@@ -646,6 +646,10 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
         self.live_preview_mode = mode
         self._ensure_mode_page(mode)
         self.stacked_widget.setCurrentIndex(self.page_index_by_mode[mode])
+        if mode == "Region Studio":
+            self.page_builder._region_studio_refresh_table()
+        elif mode == "Contacts":
+            self.page_builder._region_contacts_refresh()
         self._sync_sticky_mesh_control()
         if refresh_tabs:
             self.navigation_builder.refresh_sub_tabs()
@@ -657,7 +661,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
     def _apply_mode_panel_width(self, mode: str) -> None:
         if not hasattr(self, "_set_input_panel_width"):
             return
-        if mode == "Region Studio":
+        if mode in {"Region Studio", "Contacts"}:
             self._auto_region_panel_width = True
             self._programmatic_panel_resize = True
             try:
@@ -1343,7 +1347,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
         return True
 
     def run_generator(self, mode: str, preview: bool = False) -> None:
-        if mode == "Region Studio":
+        if mode in {"Region Studio", "Contacts"}:
             try:
                 self.page_builder._region_studio_generate(preview=preview)
             except Exception as exc:
@@ -1469,7 +1473,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
         self.status.setText(UI_LABELS[self.current_language]["status_cleared"])
 
     def save_current_stl(self) -> None:
-        if self.current_mode == "Region Studio" and getattr(self, "region_studio_project", None) is not None:
+        if self.current_mode in {"Region Studio", "Contacts"} and getattr(self, "region_studio_project", None) is not None:
             self.page_builder._region_studio_export()
             return
         if self.current_model is None:

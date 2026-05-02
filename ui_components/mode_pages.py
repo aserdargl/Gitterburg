@@ -778,6 +778,8 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
     def create_mode_page(self, mode):
         if mode == "Region Studio":
             return self._create_region_studio_page()
+        if mode == "Contacts":
+            return self._create_region_contacts_page()
         if self._is_fusion_mode(mode):
             return self._create_sequential_merge_page(mode)
         if mode in {"Waffle Slabs", "Folded Plate Structures", "Shell Structures"}:
@@ -1033,6 +1035,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         scroll, _, layout = self._make_scroll_page()
         self.app.region_studio_project = RegionProject()
         self.app.region_studio_controls = []
+        self.app.region_studio_merge_controls = []
 
         title = QLabel("Region Studio")
         title.setProperty("role", "heading")
@@ -1083,6 +1086,43 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         layout.addStretch(1)
         return scroll
 
+    def _create_region_contacts_page(self):
+        scroll, _, layout = self._make_scroll_page()
+        if not hasattr(self.app, "region_studio_project"):
+            self.app.region_studio_project = RegionProject()
+        self.app.region_studio_merge_controls = []
+
+        title = QLabel("Contacts")
+        title.setProperty("role", "heading")
+        subtitle = QLabel(
+            "Define only the region pairs that actually touch.\n"
+            "Each contact has its own merge method, tolerance and parameters."
+        )
+        subtitle.setProperty("role", "subtle")
+        subtitle.setWordWrap(True)
+        layout.addWidget(title)
+        layout.addWidget(subtitle)
+
+        contacts_group = self._make_group("Contact Map")
+        contacts_layout = contacts_group.layout()
+        self.app.region_contacts_stack_scroll = QScrollArea()
+        self.app.region_contacts_stack_scroll.setWidgetResizable(True)
+        self.app.region_contacts_stack_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.app.region_contacts_stack_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.app.region_contacts_stack_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.app.region_contacts_stack_scroll.setMinimumHeight(390)
+        self.app.region_contacts_stack_widget = QWidget()
+        self.app.region_contacts_stack_layout = QVBoxLayout(self.app.region_contacts_stack_widget)
+        self.app.region_contacts_stack_layout.setContentsMargins(0, 0, 0, 0)
+        self.app.region_contacts_stack_layout.setSpacing(REGION_INNER_GAP)
+        self.app.region_contacts_stack_scroll.setWidget(self.app.region_contacts_stack_widget)
+        contacts_layout.addWidget(self.app.region_contacts_stack_scroll)
+        layout.addWidget(contacts_group)
+        self._region_contacts_refresh()
+
+        layout.addStretch(1)
+        return scroll
+
     def _region_studio_button(self, text: str, color: str, width: int) -> QPushButton:
         button = QPushButton(text)
         button.setFixedSize(width, 30)
@@ -1105,12 +1145,14 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         added = create_project_from_stl_paths(paths, start_index=len(self.app.region_studio_project.regions) + 1)
         self.app.region_studio_project.regions.extend(added.regions)
         self._region_studio_refresh_table()
+        self._region_contacts_refresh()
         self.app.region_studio_status.setText(f"Imported {len(added.regions)} region(s) from {len(paths)} file(s).")
         self.app.status.setText(self.app.region_studio_status.text())
 
     def _region_studio_clear(self) -> None:
         self.app.region_studio_project = RegionProject()
         self._region_studio_refresh_table()
+        self._region_contacts_refresh()
         self.app.region_studio_status.setText("No geometry imported.")
 
     def _region_studio_refresh_table(self) -> None:
@@ -1120,11 +1162,8 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             return
         self._region_studio_clear_layout(layout)
         self.app.region_studio_controls = []
-        self.app.region_studio_merge_controls = []
         for index, recipe in enumerate(self.app.region_studio_project.regions):
             layout.addWidget(self._region_studio_region_card(index, recipe))
-        if self.app.region_studio_project.regions:
-            layout.addWidget(self._region_studio_contacts_section())
         if not self.app.region_studio_project.regions:
             empty = QLabel("Import geometry to create CAD regions.")
             empty.setProperty("role", "subtle")
@@ -1222,19 +1261,17 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             cleaned.append(transition)
         project.transitions = cleaned
 
-    def _region_studio_contacts_section(self) -> QFrame:
-        section = QFrame()
-        section.setObjectName("ContactsSection")
-        section.setStyleSheet(
-            f"QFrame#ContactsSection {{ background: {C_BG_PANEL}; border: 1px solid {C_BORDER}; border-radius: 16px; }}"
-        )
-        layout = QVBoxLayout(section)
-        layout.setContentsMargins(REGION_INNER_GAP, REGION_INNER_GAP, REGION_INNER_GAP, REGION_INNER_GAP)
-        layout.setSpacing(3)
+    def _region_contacts_refresh(self) -> None:
+        self._region_studio_sanitize_transitions()
+        layout = getattr(self.app, "region_contacts_stack_layout", None)
+        if layout is None:
+            return
+        self._region_studio_clear_layout(layout)
+        self.app.region_studio_merge_controls = []
 
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
-        title = QLabel("Contacts")
+        title = QLabel("Contact Pairs")
         title.setProperty("role", "heading")
         header.addWidget(title)
         header.addStretch(1)
@@ -1243,15 +1280,26 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         header.addWidget(add_btn)
         layout.addLayout(header)
 
-        if not self.app.region_studio_project.transitions:
+        project = self.app.region_studio_project
+        if not project.regions:
+            empty = QLabel("Import geometry in Region Studio first.")
+            empty.setProperty("role", "subtle")
+            layout.addWidget(empty)
+            layout.addStretch(1)
+            return
+        if len(project.regions) < 2:
+            empty = QLabel("At least two regions are required for a contact.")
+            empty.setProperty("role", "subtle")
+            layout.addWidget(empty)
+            layout.addStretch(1)
+            return
+        if not project.transitions:
             empty = QLabel("Add only the region pairs that are actually touching.")
             empty.setProperty("role", "subtle")
             layout.addWidget(empty)
-            return section
-
-        for index, transition in enumerate(self.app.region_studio_project.transitions):
+        for index, transition in enumerate(project.transitions):
             layout.addWidget(self._region_studio_merge_card(index, transition))
-        return section
+        layout.addStretch(1)
 
     def _region_studio_add_contact(self) -> None:
         self._region_studio_sync_region_cards_only()
@@ -1270,7 +1318,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                             contact_tolerance=float(getattr(project, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM)),
                         )
                     )
-                    self._region_studio_refresh_table()
+                    self._region_contacts_refresh()
                     return
 
     def _region_studio_merge_card(self, index: int, transition: TransitionRecipe) -> QFrame:
@@ -1378,7 +1426,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self._region_studio_sync_region_cards_only()
         if 0 <= index < len(self.app.region_studio_project.transitions):
             del self.app.region_studio_project.transitions[index]
-        self._region_studio_refresh_table()
+        self._region_contacts_refresh()
 
     def _region_studio_rebuild_merge_parameters(self, control: dict) -> None:
         layout = control["params_layout"]

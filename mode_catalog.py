@@ -44,6 +44,7 @@ MAIN_TABS = [
 SUB_TABS = {
     "regions": [
         "Region Studio",
+        "Contacts",
     ],
     "lattice": [
         "Normal",
@@ -95,6 +96,7 @@ PLACEHOLDER_MODES = {
 
 MODE_TITLES = {
     "Region Studio": "Region Studio",
+    "Contacts": "Contacts",
     "Normal": "Normal",
     "Gradient": "Gradient",
     "Hybrid": "Hybrid",
