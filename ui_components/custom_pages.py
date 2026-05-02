@@ -1,0 +1,301 @@
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+from constants import C_BTN_BEIGE, C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED
+from core.libraries import extract_equation_parameters, parse_custom_parameters
+from localization import PAGE_TITLES, UI_LABELS
+from .custom_widgets import _NoScrollSlider
+
+_SLIDER_MIN = -500
+_SLIDER_MAX = 500
+_SLIDER_SCALE = 100
+
+
+class CustomPageMixin:
+    def _create_placeholder_page(self, mode):
+        scroll, _, layout = self._make_scroll_page()
+        title = QLabel(self.app.mode_titles[mode])
+        title.setProperty("role", "heading")
+        subtitle = QLabel("This module is prepared for the next expansion stage.")
+        subtitle.setProperty("role", "subtle")
+        layout.addWidget(title)
+        layout.addWidget(subtitle)
+
+        intro = self._make_group("Coming Soon")
+        intro_label = QLabel(
+            "This workspace is reserved for a future generator family.\n"
+            "The navigation is ready, so we can add its own sub-tools without touching the TPMS flow."
+        )
+        intro_label.setWordWrap(True)
+        intro.layout().addWidget(intro_label)
+        layout.addWidget(intro)
+
+        roadmap = self._make_group("Planned Direction")
+        roadmap_label = QLabel(self._placeholder_description(mode))
+        roadmap_label.setWordWrap(True)
+        roadmap.layout().addWidget(roadmap_label)
+        layout.addWidget(roadmap)
+
+        self.app.page_meta[mode] = {
+            "title": title,
+            "subtitle": subtitle,
+            "section_titles": {
+                "intro": intro,
+                "roadmap": roadmap,
+            },
+            "groups": [intro, roadmap],
+        }
+        layout.addStretch()
+        return scroll
+
+    def _create_custom_field_page(self):
+        scroll, _, layout = self._make_scroll_page()
+        mode = "Custom Field"
+        title = QLabel(self.app.mode_titles[mode])
+        title.setProperty("role", "heading")
+        subtitle = QLabel("Build scalar-field geometry from your own implicit equation and parameters.")
+        subtitle.setProperty("role", "subtle")
+        title_row = QHBoxLayout()
+        title_row.setContentsMargins(0, 0, 0, 0)
+        title_row.setSpacing(6)
+        title_row.addWidget(title)
+        self._add_coordinate_selector(title_row, mode)
+        title_row.addStretch()
+        layout.addLayout(title_row)
+        layout.addWidget(subtitle)
+
+        equation_group = self._make_group("Equation Studio")
+        eq_layout = equation_group.layout()
+
+        name_row = QHBoxLayout()
+        name_label = QLabel("Model Name")
+        name_label.setMinimumWidth(108)
+        name_input = QLineEdit("Custom Field")
+        self.app.inputs["cf_name"] = name_input
+        self.app.input_meta["cf_name"] = {"label": name_label, "unit": None, "base_text": "Model Name"}
+        name_row.addWidget(name_label)
+        name_row.addStretch()
+        name_row.addWidget(name_input)
+        eq_layout.addLayout(name_row)
+
+        equation_label = QLabel("Equation")
+        equation_label.setStyleSheet("font-weight: 600;")
+        eq_layout.addWidget(equation_label)
+        equation_editor = QPlainTextEdit()
+        equation_editor.setPlaceholderText("A*sin(X) + B*cos(Y) + sin(Z) - T")
+        equation_editor.setMaximumHeight(86)
+        self.app.inputs["Custom Field_custom_eq"] = equation_editor
+        eq_layout.addWidget(equation_editor)
+
+        params_label = QLabel("Parameters")
+        params_label.setStyleSheet("font-weight: 600;")
+        eq_layout.addWidget(params_label)
+        params_editor = QPlainTextEdit()
+        params_editor.setPlaceholderText("A = 1.0\nB = 1.0\nT = 0.2")
+        params_editor.setMaximumHeight(78)
+        self.app.inputs["cf_params"] = params_editor
+        eq_layout.addWidget(params_editor)
+
+        sliders_group = QGroupBox("Parameter Sliders")
+        sliders_inner = QVBoxLayout()
+        sliders_inner.setSpacing(3)
+        sliders_group.setLayout(sliders_inner)
+        sliders_group.setVisible(False)
+        eq_layout.addWidget(sliders_group)
+
+        self.app.cf_sliders_group = sliders_group
+        self.app.cf_sliders_inner = sliders_inner
+        self.app.cf_slider_widgets = {}
+
+        def _update_params_editor():
+            lines = [
+                f"{name} = {slider.value() / _SLIDER_SCALE:.2f}"
+                for name, (slider, _lbl) in self.app.cf_slider_widgets.items()
+            ]
+            params_editor.blockSignals(True)
+            params_editor.setPlainText("\n".join(lines))
+            params_editor.blockSignals(False)
+
+        def _on_slider_changed():
+            _update_params_editor()
+            self.app.schedule_slider_preview("Custom Field")
+
+        def _rebuild_sliders():
+            expr = equation_editor.toPlainText().strip()
+            param_names = extract_equation_parameters(expr)
+            existing = set(self.app.cf_slider_widgets.keys())
+            if existing == set(param_names):
+                return
+            preserved = {
+                name: slider.value() / _SLIDER_SCALE
+                for name, (slider, _lbl) in self.app.cf_slider_widgets.items()
+                if name in param_names
+            }
+            try:
+                editor_params = parse_custom_parameters(params_editor.toPlainText())
+            except Exception:
+                editor_params = {}
+            while self.app.cf_sliders_inner.count():
+                item = self.app.cf_sliders_inner.takeAt(0)
+                if item.widget():
+                    item.widget().deleteLater()
+            self.app.cf_slider_widgets.clear()
+            if not param_names:
+                self.app.cf_sliders_group.setVisible(False)
+                return
+            self.app.cf_sliders_group.setVisible(True)
+            for name in param_names:
+                raw = preserved.get(name, editor_params.get(name, 1.0))
+                init_int = int(max(_SLIDER_MIN, min(_SLIDER_MAX, raw * _SLIDER_SCALE)))
+                row_w = QWidget()
+                row = QHBoxLayout(row_w)
+                row.setContentsMargins(0, 0, 0, 0)
+                row.setSpacing(6)
+                name_lbl = QLabel(name)
+                name_lbl.setFixedWidth(44)
+                name_lbl.setStyleSheet("font-weight: 600;")
+                slider = _NoScrollSlider(Qt.Horizontal)
+                slider.setRange(_SLIDER_MIN, _SLIDER_MAX)
+                slider.setValue(init_int)
+                val_lbl = QLabel(f"{init_int / _SLIDER_SCALE:.2f}")
+                val_lbl.setFixedWidth(42)
+                val_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+
+                def _make_conn(s, lbl):
+                    def _on_val(v):
+                        lbl.setText(f"{v / _SLIDER_SCALE:.2f}")
+                        _on_slider_changed()
+                    s.valueChanged.connect(_on_val)
+
+                _make_conn(slider, val_lbl)
+                row.addWidget(name_lbl)
+                row.addWidget(slider)
+                row.addWidget(val_lbl)
+                self.app.cf_sliders_inner.addWidget(row_w)
+                self.app.cf_slider_widgets[name] = (slider, val_lbl)
+            _update_params_editor()
+
+        rebuild_timer = QTimer()
+        rebuild_timer.setSingleShot(True)
+        rebuild_timer.setInterval(400)
+        rebuild_timer.timeout.connect(_rebuild_sliders)
+        self.app._cf_slider_rebuild_timer = rebuild_timer
+        equation_editor.textChanged.connect(rebuild_timer.start)
+
+        live_toggle = QCheckBox("Live Preview")
+        self.app.inputs["cf_live_preview"] = live_toggle
+        eq_layout.addWidget(live_toggle)
+        layout.addWidget(equation_group)
+
+        parameters = self._make_group(PAGE_TITLES["EN"]["parameters"])
+        parameters_layout = parameters.layout()
+        self.add_input(parameters_layout, "cf_density", "Relative Density", 30, "%")
+        self.add_input(parameters_layout, "cf_cell", "Unit Cell Size", 1, "mm")
+        unit_cell_group = self._build_unit_cell_group(mode, ["cf_cell"])
+        if unit_cell_group is not None:
+            layout.addWidget(unit_cell_group)
+        layout.addWidget(parameters)
+
+        sample = self._make_group(PAGE_TITLES["EN"]["sample"])
+        sample_layout = sample.layout()
+        self.add_input(sample_layout, "Custom Field_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
+        self.add_input(sample_layout, "Custom Field_radius", "Radius", 1, "mm")
+        self.add_input(sample_layout, "Custom Field_lx", "Sample Length (X)", 5, "mm")
+        self.add_input(sample_layout, "Custom Field_ly", "Sample Width (Y)", 5, "mm")
+        self.add_input(sample_layout, "Custom Field_lz", "Sample Height (Z)", 5, "mm")
+        self.add_input(sample_layout, "Custom Field_mesh", "Mesh Density Points", 30, "")
+        sample_layout.addWidget(self._create_sandwich_row(mode, default_thickness=1.0))
+        self.app.inputs["Custom Field_bound"].currentTextChanged.connect(
+            lambda _, m=mode: self.app.update_radius_state(m)
+        )
+        layout.addWidget(sample)
+        twist_group = self._add_twist_fields(mode)
+        layout.addWidget(twist_group)
+
+        actions = self._make_group(PAGE_TITLES["EN"]["actions"])
+        actions_grid = QGridLayout()
+        actions_grid.setHorizontalSpacing(6)
+        actions_grid.setVerticalSpacing(6)
+        actions.layout().addLayout(actions_grid)
+        generate_btn = self._make_action_button(UI_LABELS["EN"]["generate"], C_BTN_GREEN)
+        preview_btn = self._make_action_button(UI_LABELS["EN"]["preview"], C_BTN_BLUE)
+        save_btn = self._make_action_button(UI_LABELS["EN"]["save_stl"], C_BTN_BEIGE)
+        stop_btn = self._make_action_button(UI_LABELS["EN"]["reset_view"], C_BTN_RED)
+        generate_btn.clicked.connect(lambda: self.app.run_generator(mode))
+        preview_btn.clicked.connect(lambda: self.app.run_generator(mode, preview=True))
+        save_btn.clicked.connect(self.app.save_current_stl)
+        stop_btn.clicked.connect(self.app.clear_current_model)
+        actions_grid.addWidget(generate_btn, 0, 0)
+        actions_grid.addWidget(preview_btn, 0, 1)
+        actions_grid.addWidget(save_btn, 0, 2)
+        actions_grid.addWidget(stop_btn, 0, 3)
+        layout.addWidget(actions)
+
+        for widget in [
+            name_input,
+            equation_editor,
+            params_editor,
+            live_toggle,
+            self.app.inputs["cf_density"],
+            self.app.inputs["cf_cell"],
+            self.app.inputs["Custom Field_lx"],
+            self.app.inputs["Custom Field_ly"],
+            self.app.inputs["Custom Field_lz"],
+            self.app.inputs["Custom Field_mesh"],
+            self.app.inputs["Custom Field_sandwich_en"],
+            self.app.inputs["Custom Field_sandwich_thk"],
+            self.app.inputs["Custom Field_bound"],
+            self.app.inputs["Custom Field_radius"],
+        ]:
+            self.app.register_live_preview_widget(widget, mode)
+
+        self.app.page_meta[mode] = {
+            "title": title,
+            "subtitle": subtitle,
+            "section_titles": {
+                "equation": equation_group,
+                "unit_cell": unit_cell_group,
+                "parameters": parameters,
+                "twist": twist_group,
+                "sample": sample,
+                "actions": actions,
+            },
+            "groups": [g for g in [equation_group, unit_cell_group, parameters, twist_group, sample, actions] if g is not None],
+        }
+        self.app.update_radius_state(mode)
+        layout.addStretch()
+        return scroll
+
+    def _on_hybrid_apply(self):
+        self._on_sequential_apply("Hybrid")
+
+    def _rebuild_hybrid_regions(self, count):
+        self._rebuild_sequential_regions("Hybrid", count)
+
+    def _placeholder_description(self, mode):
+        descriptions = {
+            "Lattice Beam": "Beam-based lattices such as BCC, FCC, octet and custom strut topologies.",
+            "Lattice Sheet": "Sheet and shell lattices that complement TPMS-style continuous surfaces.",
+            "Voronoi Cell": "Voronoi and centroidal cellular structures with seed, density and thickness control.",
+            "Stochastic Foam": "Random foam-like structures with statistical pore control and seeded reproducibility.",
+            "Fusion": "Fusion tools for combining TPMS, lattice, auxetic and porous families with per-region merge methods.",
+            "Periodic": "Planned for oscillatory or repeating transition masks in the fusion region.",
+            "Union": "Planned for true voxel-domain boolean union between generated fields.",
+            "Intersection": "Planned for true voxel-domain boolean intersection between generated fields.",
+            "Difference": "Planned for true voxel-domain boolean subtraction between generated fields.",
+            "Masking / Spatial Partitioning": "Planned for voxel masks, domains and region-based partition workflows.",
+        }
+        return descriptions.get(mode, "This area is reserved for a future design workflow.")
+
+    def _create_hybrid_page(self):
+        return self._create_sequential_merge_page("Hybrid")

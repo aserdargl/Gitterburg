@@ -1,0 +1,336 @@
+import vedo
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QColorDialog,
+    QGridLayout,
+    QGroupBox,
+    QLabel,
+    QPushButton,
+    QSplitter,
+    QVBoxLayout,
+    QWidget,
+)
+from vtkmodules.qt.QVTKRenderWindowInteractor import QVTKRenderWindowInteractor
+
+from .custom_widgets import _compute_display_color, _NoScrollSlider
+
+
+class _VedoCompareWindow(QWidget):
+    """Standalone Vedo preview with adjustable backdrop lighting."""
+
+    def __init__(self, title, vertices, faces, base_color, tone, roughness, metallic, light_azimuth, light_elevation):
+        super().__init__()
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self.setWindowTitle(title)
+        self.resize(1080, 720)
+
+        self._vertices = vertices
+        self._faces = faces
+        self._color = _compute_display_color(base_color, tone)
+        self._bg_color = "#FFFFFF"
+        self._vtk_widget = None
+        self._plotter = None
+        self._vedo_mesh = None
+        self._axes_actor = None
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setChildrenCollapsible(False)
+        splitter.setHandleWidth(6)
+        splitter.setStyleSheet("QSplitter::handle { background: #C8C0A0; }")
+        root.addWidget(splitter)
+
+        self._vtk_widget = QVTKRenderWindowInteractor(self)
+        self._plotter = vedo.Plotter(qt_widget=self._vtk_widget, bg=self._bg_color, interactive=False)
+        splitter.addWidget(self._vtk_widget)
+        splitter.addWidget(self._build_ctrl_panel(roughness, metallic, light_azimuth, light_elevation))
+        splitter.setSizes([840, 240])
+
+        self._full_refresh()
+
+    def _build_ctrl_panel(self, roughness, metallic, light_azimuth, light_elevation) -> QWidget:
+        panel = QWidget()
+        panel.setFixedWidth(240)
+        panel.setStyleSheet("background: #F7F3E6;")
+        lay = QVBoxLayout(panel)
+        lay.setContentsMargins(10, 12, 10, 12)
+        lay.setSpacing(8)
+
+        heading = QLabel("Vedo Controls")
+        heading.setStyleSheet("font-size: 13px; font-weight: 700; color: #1E3018;")
+        lay.addWidget(heading)
+
+        color_box = QGroupBox("Color")
+        color_box.setStyleSheet(self._group_style())
+        color_grid = QGridLayout(color_box)
+        color_grid.setContentsMargins(8, 10, 8, 8)
+        color_grid.setHorizontalSpacing(6)
+        color_grid.setVerticalSpacing(5)
+
+        self._btn_mesh_color = QPushButton()
+        self._btn_mesh_color.setFixedSize(44, 20)
+        self._btn_mesh_color.clicked.connect(self._pick_mesh_color)
+        self._btn_mesh_color.setStyleSheet(f"background:{self._color}; border:1px solid #888; border-radius:4px;")
+
+        self._btn_bg_color = QPushButton()
+        self._btn_bg_color.setFixedSize(44, 20)
+        self._btn_bg_color.clicked.connect(self._pick_bg_color)
+        self._btn_bg_color.setStyleSheet(f"background:{self._bg_color}; border:1px solid #888; border-radius:4px;")
+
+        color_grid.addWidget(QLabel("Mesh"), 0, 0)
+        color_grid.addWidget(self._btn_mesh_color, 0, 1)
+        color_grid.addWidget(QLabel("Background"), 1, 0)
+        color_grid.addWidget(self._btn_bg_color, 1, 1)
+        lay.addWidget(color_box)
+
+        mat_box = QGroupBox("Material")
+        mat_box.setStyleSheet(self._group_style())
+        mat_grid = QGridLayout(mat_box)
+        mat_grid.setContentsMargins(8, 10, 8, 8)
+        mat_grid.setHorizontalSpacing(6)
+        mat_grid.setVerticalSpacing(5)
+        self._sl_ambient = self._make_slider(0, 100, 35, self._on_material, mat_grid, 0, "Ambient")
+        self._sl_diffuse = self._make_slider(0, 100, 70, self._on_material, mat_grid, 1, "Diffuse")
+        self._sl_specular = self._make_slider(0, 100, 20, self._on_material, mat_grid, 2, "Specular")
+        self._sl_spec_pow = self._make_slider(1, 128, 30, self._on_material, mat_grid, 3, "Spec Pow")
+        lay.addWidget(mat_box)
+
+        light_box = QGroupBox("Lighting")
+        light_box.setStyleSheet(self._group_style())
+        light_grid = QGridLayout(light_box)
+        light_grid.setContentsMargins(8, 10, 8, 8)
+        light_grid.setHorizontalSpacing(6)
+        light_grid.setVerticalSpacing(5)
+        self._sl_key_int = self._make_slider(0, 200, 110, self._on_lights, light_grid, 0, "Key")
+        self._sl_fill_int = self._make_slider(0, 200, 55, self._on_lights, light_grid, 1, "Fill")
+        self._sl_rim_int = self._make_slider(0, 200, 30, self._on_lights, light_grid, 2, "Rim")
+        self._sl_key_az = self._make_slider(-180, 180, light_azimuth, self._on_lights, light_grid, 3, "Key Az")
+        self._sl_key_el = self._make_slider(-90, 90, light_elevation, self._on_lights, light_grid, 4, "Key El")
+        lay.addWidget(light_box)
+
+        self._cb_axes = QCheckBox("Show Axes")
+        self._cb_axes.setChecked(False)
+        self._cb_axes.toggled.connect(self._toggle_axes)
+        lay.addWidget(self._cb_axes)
+
+        view_box = QGroupBox("View")
+        view_box.setStyleSheet(self._group_style())
+        view_grid = QGridLayout(view_box)
+        view_grid.setContentsMargins(8, 10, 8, 8)
+        view_grid.setHorizontalSpacing(5)
+        view_grid.setVerticalSpacing(5)
+        button_style = (
+            "QPushButton { background:#FAFAFA; color:#1E2E4A; font-weight:700; "
+            "border-radius:6px; border:1px solid #B4C2D6; font-size:11px; }"
+            "QPushButton:hover { background:#E8EEF8; border:1px solid #6A80A8; }"
+            "QPushButton:pressed { background:#D4DCF0; }"
+        )
+        for col, (label, view) in enumerate([("Front", "front"), ("Top", "top"), ("Right", "right"), ("Iso", "iso")]):
+            button = QPushButton(label)
+            button.setFixedHeight(28)
+            button.setStyleSheet(button_style)
+            button.clicked.connect(lambda _, v=view: self._set_view(v))
+            view_grid.addWidget(button, 0, col)
+        lay.addWidget(view_box)
+
+        reset_button = QPushButton("Reset Defaults")
+        reset_button.setStyleSheet(
+            "QPushButton { background:#3B5323; color:#EAE0C0; font-weight:700; "
+            "border-radius:6px; border:1px solid #2A3C18; }"
+            "QPushButton:hover { background:#4A6329; }"
+            "QPushButton:pressed { background:#2A3C18; }"
+        )
+        reset_button.clicked.connect(self._reset_defaults)
+        lay.addWidget(reset_button)
+        lay.addStretch(1)
+        return panel
+
+    @staticmethod
+    def _group_style() -> str:
+        return (
+            "QGroupBox { font-weight:700; font-size:11px; color:#2A3C18; "
+            "border:1px solid #C8B87A; border-radius:5px; margin-top:6px; background:#FDFAF0; }"
+            "QGroupBox::title { subcontrol-origin:margin; left:8px; padding:0 3px; }"
+        )
+
+    @staticmethod
+    def _make_slider(lo, hi, val, callback, grid, row, label):
+        label_widget = QLabel(label)
+        label_widget.setStyleSheet("font-size:10px; color:#2A3C18;")
+        slider = _NoScrollSlider(Qt.Orientation.Horizontal)
+        slider.setRange(lo, hi)
+        slider.setValue(val)
+        slider.setFixedHeight(16)
+        slider.valueChanged.connect(callback)
+        grid.addWidget(label_widget, row, 0)
+        grid.addWidget(slider, row, 1)
+        return slider
+
+    def _hex_to_rgb(self, hex_color: str):
+        value = hex_color.lstrip("#")
+        if len(value) == 3:
+            value = "".join(ch * 2 for ch in value)
+        return tuple(int(value[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+
+    def _key_pos(self):
+        import numpy as np
+
+        azimuth = np.radians(self._sl_key_az.value())
+        elevation = np.radians(self._sl_key_el.value())
+        distance = 8.0
+        return (
+            distance * np.cos(elevation) * np.cos(azimuth),
+            distance * np.cos(elevation) * np.sin(azimuth),
+            distance * np.sin(elevation),
+        )
+
+    def _add_lights(self) -> None:
+        import vtk as _vtk
+
+        key_pos = self._key_pos()
+        fill_pos = (-key_pos[0] * 0.7, key_pos[1] * 0.5, key_pos[2] * 0.4)
+        rim_pos = (key_pos[1] * 0.3, -key_pos[0] * 0.5, abs(key_pos[2]) * 0.6)
+        lights = [
+            (key_pos, self._sl_key_int.value() / 100.0, (1.0, 1.0, 1.0)),
+            (fill_pos, self._sl_fill_int.value() / 100.0, (1.0, 1.0, 0.98)),
+            (rim_pos, self._sl_rim_int.value() / 100.0, (0.92, 0.96, 1.0)),
+        ]
+        for position, intensity, color in lights:
+            light = _vtk.vtkLight()
+            light.SetPosition(*position)
+            light.SetFocalPoint(0, 0, 0)
+            light.SetColor(*color)
+            light.SetIntensity(intensity)
+            light.SetPositional(True)
+            light.SetConeAngle(110.0)
+            self._plotter.renderer.AddLight(light)
+
+    def _full_refresh(self) -> None:
+        if self._plotter is None:
+            return
+        self._plotter.clear()
+        renderer = self._plotter.renderer
+        renderer.RemoveAllLights()
+        renderer.SetBackground(*self._hex_to_rgb(self._bg_color))
+
+        self._vedo_mesh = vedo.Mesh([self._vertices, self._faces], c=self._color, alpha=1.0)
+        prop = self._vedo_mesh.actor.GetProperty()
+        prop.SetInterpolationToPhong()
+        prop.SetAmbient(self._sl_ambient.value() / 100.0)
+        prop.SetDiffuse(self._sl_diffuse.value() / 100.0)
+        prop.SetSpecular(self._sl_specular.value() / 100.0)
+        prop.SetSpecularPower(self._sl_spec_pow.value())
+        self._plotter.add(self._vedo_mesh)
+
+        self._axes_actor = None
+        if self._cb_axes.isChecked():
+            self._axes_actor = vedo.Axes(self._vedo_mesh, c="black")
+            self._plotter.add(self._axes_actor)
+
+        self._add_lights()
+        self._plotter.show(resetcam=True)
+
+    def _on_material(self, _=None) -> None:
+        if self._vedo_mesh is None:
+            return
+        prop = self._vedo_mesh.actor.GetProperty()
+        prop.SetAmbient(self._sl_ambient.value() / 100.0)
+        prop.SetDiffuse(self._sl_diffuse.value() / 100.0)
+        prop.SetSpecular(self._sl_specular.value() / 100.0)
+        prop.SetSpecularPower(self._sl_spec_pow.value())
+        self._plotter.render()
+
+    def _on_lights(self, _=None) -> None:
+        self._plotter.renderer.RemoveAllLights()
+        self._add_lights()
+        self._plotter.render()
+
+    def _pick_mesh_color(self) -> None:
+        selected = QColorDialog.getColor(QColor(self._color), self)
+        if not selected.isValid():
+            return
+        self._color = selected.name()
+        self._btn_mesh_color.setStyleSheet(f"background:{self._color}; border:1px solid #888; border-radius:4px;")
+        self._full_refresh()
+
+    def _pick_bg_color(self) -> None:
+        selected = QColorDialog.getColor(QColor(self._bg_color), self)
+        if not selected.isValid():
+            return
+        self._bg_color = selected.name()
+        self._btn_bg_color.setStyleSheet(f"background:{self._bg_color}; border:1px solid #888; border-radius:4px;")
+        self._plotter.renderer.SetBackground(*self._hex_to_rgb(self._bg_color))
+        self._plotter.renderer.RemoveAllLights()
+        self._add_lights()
+        self._plotter.render()
+
+    def _toggle_axes(self, state: bool) -> None:
+        if self._plotter is None or self._vedo_mesh is None:
+            return
+        if state:
+            if self._axes_actor is None:
+                self._axes_actor = vedo.Axes(self._vedo_mesh, c="black")
+            self._plotter.add(self._axes_actor)
+        elif self._axes_actor is not None:
+            self._plotter.remove(self._axes_actor)
+        self._plotter.render()
+
+    def _set_view(self, view: str) -> None:
+        if self._plotter is None or self._vedo_mesh is None:
+            return
+        bounds = self._vedo_mesh.bounds()
+        cx, cy, cz = (bounds[0] + bounds[1]) / 2, (bounds[2] + bounds[3]) / 2, (bounds[4] + bounds[5]) / 2
+        distance = max(bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4], 1.0) * 3.0
+        cam = self._plotter.renderer.GetActiveCamera()
+        cam.SetFocalPoint(cx, cy, cz)
+        if view == "front":
+            cam.SetPosition(cx, cy - distance, cz)
+            cam.SetViewUp(0, 0, 1)
+        elif view == "top":
+            cam.SetPosition(cx, cy, cz + distance)
+            cam.SetViewUp(0, 1, 0)
+        elif view == "right":
+            cam.SetPosition(cx + distance, cy, cz)
+            cam.SetViewUp(0, 0, 1)
+        else:
+            cam.SetPosition(cx + distance, cy - distance, cz + distance)
+            cam.SetViewUp(0, 0, 1)
+        self._plotter.renderer.ResetCamera()
+        try:
+            cam.Zoom(0.88)
+        except Exception:
+            pass
+        self._plotter.render()
+
+    def _reset_defaults(self) -> None:
+        self._bg_color = "#FFFFFF"
+        self._btn_bg_color.setStyleSheet(f"background:{self._bg_color}; border:1px solid #888; border-radius:4px;")
+        for slider, value in [
+            (self._sl_ambient, 35),
+            (self._sl_diffuse, 70),
+            (self._sl_specular, 20),
+            (self._sl_spec_pow, 30),
+            (self._sl_key_int, 110),
+            (self._sl_fill_int, 55),
+            (self._sl_rim_int, 30),
+            (self._sl_key_az, -40),
+            (self._sl_key_el, 50),
+        ]:
+            slider.blockSignals(True)
+            slider.setValue(value)
+            slider.blockSignals(False)
+        self._cb_axes.setChecked(False)
+        self._full_refresh()
+
+    def closeEvent(self, event):
+        try:
+            if self._plotter is not None:
+                self._plotter.close()
+        except Exception:
+            pass
+        super().closeEvent(event)

@@ -1,0 +1,52 @@
+from __future__ import annotations
+
+from .base_merge_method import BaseMergeMethod, MergeContext, MergeFieldState, MergeMethodParameter
+from .gaussian_local_merge import GaussianLocalMergeMethod
+from .iq_smin_merge import IQSmoothMinMergeMethod
+from .lerp_merge import LerpMergeMethod
+from .periodic_merge import PeriodicMergeMethod
+from .r_function_merge import RFunctionMergeMethod
+from .smoothstep_merge import SmoothstepMergeMethod
+from .threshold_grading_merge import ThresholdGradingMergeMethod
+from .voxel_boolean_merge import (
+    DifferenceMergeMethod,
+    IntersectionMergeMethod,
+    MaskingSpatialPartitionMergeMethod,
+    UnionMergeMethod,
+)
+
+MERGE_METHODS: dict[str, BaseMergeMethod] = {
+    method.key: method
+    for method in [
+        LerpMergeMethod(),
+        SmoothstepMergeMethod(),
+        IQSmoothMinMergeMethod(),
+        ThresholdGradingMergeMethod(),
+        GaussianLocalMergeMethod(),
+        PeriodicMergeMethod(),
+        RFunctionMergeMethod(),
+        UnionMergeMethod(),
+        IntersectionMergeMethod(),
+        DifferenceMergeMethod(),
+        MaskingSpatialPartitionMergeMethod(),
+    ]
+}
+
+
+def get_merge_method(method_key: str) -> BaseMergeMethod:
+    return MERGE_METHODS.get(method_key, MERGE_METHODS["smoothstep"])
+
+
+def merge_method_options() -> list[str]:
+    return [method.display_name for method in MERGE_METHODS.values()]
+
+
+def merge_method_by_display_name(display_name: str) -> BaseMergeMethod:
+    for method in MERGE_METHODS.values():
+        if method.display_name == display_name:
+            return method
+    return MERGE_METHODS["smoothstep"]
+
+
+def merge_method_key_from_display(display_name: str) -> str:
+    return merge_method_by_display_name(display_name).key

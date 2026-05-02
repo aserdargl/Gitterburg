@@ -1,0 +1,142 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Mapping
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class MergeMethodParameter:
+    key: str
+    label: str
+    default: Any
+    kind: str = "float"
+    minimum: float | None = None
+    maximum: float | None = None
+    decimals: int = 3
+    unit: str = ""
+    options: tuple[str, ...] = ()
+    tooltip: str = ""
+
+
+@dataclass
+class MergeFieldState:
+    name: str
+    family: str
+    raw_field: np.ndarray
+    threshold: np.ndarray
+    signed_field: np.ndarray | None = None
+    description_lines: list[str] = field(default_factory=list)
+
+    def as_signed(self) -> np.ndarray:
+        if self.signed_field is not None:
+            return self.signed_field
+        return np.abs(self.raw_field) - self.threshold
+
+
+@dataclass(frozen=True)
+class MergeContext:
+    axis: str
+    coord: np.ndarray
+    real_x: np.ndarray
+    real_y: np.ndarray
+    real_z: np.ndarray
+    lengths: tuple[float, float, float]
+    boundary_position: float
+    region_index: int
+    total_regions: int
+
+    def normalized_position_fields(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        lx = max(self.lengths[0], 1e-9)
+        ly = max(self.lengths[1], 1e-9)
+        lz = max(self.lengths[2], 1e-9)
+        return self.real_x / lx, self.real_y / ly, self.real_z / lz
+
+
+def _as_float_array(value: np.ndarray | float, template: np.ndarray) -> np.ndarray:
+    if isinstance(value, np.ndarray):
+        return value.astype(np.float32, copy=False)
+    return np.full(template.shape, float(value), dtype=np.float32)
+
+
+def clamp01(values: np.ndarray) -> np.ndarray:
+    return np.clip(values, 0.0, 1.0)
+
+
+def smoothstep(values: np.ndarray) -> np.ndarray:
+    values = clamp01(values)
+    return values * values * (3.0 - 2.0 * values)
+
+
+def smootherstep(values: np.ndarray) -> np.ndarray:
+    values = clamp01(values)
+    return values * values * values * (values * (values * 6.0 - 15.0) + 10.0)
+
+
+def transition_coordinate(
+    context: MergeContext,
+    width: float,
+    center_shift: float = 0.0,
+) -> np.ndarray:
+    half_width = max(float(width), 1e-5) * 0.5
+    center = float(context.boundary_position) + float(center_shift)
+    start = center - half_width
+    return clamp01((context.coord - start) / max(2.0 * half_width, 1e-5))
+
+
+def gaussian_mask(
+    context: MergeContext,
+    center_x: float,
+    center_y: float,
+    center_z: float,
+    sigma: float,
+    anisotropy_x: float = 1.0,
+    anisotropy_y: float = 1.0,
+    anisotropy_z: float = 1.0,
+) -> np.ndarray:
+    nx, ny, nz = context.normalized_position_fields()
+    dx = (nx - float(center_x)) / max(float(anisotropy_x), 1e-6)
+    dy = (ny - float(center_y)) / max(float(anisotropy_y), 1e-6)
+    dz = (nz - float(center_z)) / max(float(anisotropy_z), 1e-6)
+    radius_sq = dx * dx + dy * dy + dz * dz
+    sigma_sq = max(float(sigma), 1e-6) ** 2
+    return np.exp(-0.5 * radius_sq / sigma_sq).astype(np.float32, copy=False)
+
+
+class BaseMergeMethod:
+    key = "base"
+    display_name = "Base Merge"
+    short_description = ""
+    equation_text = ""
+    academic_note = ""
+
+    def parameter_definitions(self) -> list[MergeMethodParameter]:
+        return []
+
+    def default_parameters(self) -> dict[str, Any]:
+        return {param.key: param.default for param in self.parameter_definitions()}
+
+    def apply(
+        self,
+        left: MergeFieldState,
+        right: MergeFieldState,
+        context: MergeContext,
+        params: Mapping[str, Any],
+    ) -> MergeFieldState:
+        raise NotImplementedError
+
+    def description_block(self, region_label: str, left_name: str, right_name: str, params: Mapping[str, Any]) -> str:
+        parameter_summary = ", ".join(
+            f"{definition.label}={params.get(definition.key, definition.default)}"
+            for definition in self.parameter_definitions()
+        )
+        if parameter_summary:
+            parameter_summary = f"\nParameters: {parameter_summary}"
+        return (
+            f"{region_label} ({left_name} ↔ {right_name})\n"
+            f"{self.display_name}\n"
+            f"{self.equation_text}\n"
+            f"Academic note: {self.academic_note}"
+            f"{parameter_summary}"
+        )

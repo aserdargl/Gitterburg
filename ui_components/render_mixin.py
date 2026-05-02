@@ -1,0 +1,618 @@
+import numpy as np
+
+from .custom_widgets import (
+    _compute_display_color,
+    _slider_to_azimuth,
+    _slider_to_elevation,
+    _azimuth_to_slider,
+    _elevation_to_slider,
+)
+from localization import TEXTS, UI_LABELS
+
+
+class RenderMixin:
+    """Rendering, lighting, colour, and camera logic for the ALD application."""
+
+    def _sync_view_button_states(self, view_name: str) -> None:
+        if hasattr(self, "view_buttons"):
+            for name, button in self.view_buttons.items():
+                button.blockSignals(True)
+                button.setChecked(name == view_name)
+                button.blockSignals(False)
+        if hasattr(self, "viewport_view_buttons"):
+            for name, button in self.viewport_view_buttons.items():
+                button.blockSignals(True)
+                button.setChecked(name == view_name)
+                button.blockSignals(False)
+        axis_active = {
+            "Right": "X",
+            "Side": "X",
+            "X": "X",
+            "X'": "X'",
+            "Front": "Y",
+            "Y": "Y",
+            "Y'": "Y'",
+            "Top": "Z",
+            "Z": "Z",
+            "Bottom": "Z'",
+            "Z'": "Z'",
+        }.get(view_name)
+        if hasattr(self, "axis_view_buttons"):
+            for name, button in self.axis_view_buttons.items():
+                button.blockSignals(True)
+                button.setChecked(name == axis_active)
+                button.blockSignals(False)
+
+    # ── Camera ────────────────────────────────────────────────────────────
+
+    def _camera_parallel_scale(self, bounds: tuple[float, ...], view_name: str) -> float:
+        spans = (
+            max(bounds[1] - bounds[0], 1e-6),
+            max(bounds[3] - bounds[2], 1e-6),
+            max(bounds[5] - bounds[4], 1e-6),
+        )
+        if view_name in {"Right", "Side", "X", "X'"}:
+            return max(spans[1], spans[2]) * 0.62
+        if view_name in {"Front", "Y", "Y'"}:
+            return max(spans[0], spans[2]) * 0.62
+        if view_name == "Iso":
+            return max(spans) * 0.78
+        return max(spans[0], spans[1]) * 0.62
+
+    def _camera_bounds(self) -> tuple[float, ...]:
+        actor = getattr(self, "current_mesh_actor", None)
+        if actor is not None:
+            try:
+                bounds = tuple(float(v) for v in actor.GetBounds())
+                if len(bounds) == 6 and all(np.isfinite(bounds)):
+                    return bounds
+            except Exception:
+                pass
+        return tuple(float(v) for v in self.current_mesh.bounds)
+
+    @staticmethod
+    def _make_numbered_axes(vedo, mesh):
+        return vedo.Axes(
+            mesh,
+            xtitle="X",
+            ytitle="Y",
+            ztitle="Z",
+            c="#20242A",
+            number_of_divisions=5,
+            digits=3,
+            text_scale=1.35,
+            axes_linewidth=2,
+            grid_linewidth=1,
+            xygrid=True,
+            yzgrid=True,
+            zxgrid=True,
+            xygrid2=False,
+            yzgrid2=False,
+            zxgrid2=False,
+            xyplane_color="#F7F7F7",
+            yzplane_color="#FAFAFA",
+            zxplane_color="#FAFAFA",
+            xygrid_color="#C8CCD2",
+            yzgrid_color="#D5D8DE",
+            zxgrid_color="#D5D8DE",
+            xyalpha=0.10,
+            yzalpha=0.06,
+            zxalpha=0.06,
+            show_ticks=True,
+            xminor_ticks=1,
+            yminor_ticks=1,
+            zminor_ticks=1,
+            xtick_length=0.018,
+            ytick_length=0.018,
+            ztick_length=0.018,
+            xlabel_size=0.022,
+            ylabel_size=0.022,
+            zlabel_size=0.022,
+            xtitle_size=0.032,
+            ytitle_size=0.032,
+            ztitle_size=0.032,
+            xlabel_color="#20242A",
+            ylabel_color="#20242A",
+            zlabel_color="#20242A",
+            xtitle_color="#111827",
+            ytitle_color="#111827",
+            ztitle_color="#111827",
+            xline_color="#BD2D2D",
+            yline_color="#2D7A3E",
+            zline_color="#285A9B",
+            z_use_bounds=True,
+            use_global=False,
+        )
+
+    def set_camera_view(self, view_name: str) -> None:
+        self._sync_view_button_states(view_name)
+        if self.plotter is None or self.current_mesh is None:
+            return
+        b = self._camera_bounds()
+        center = ((b[0] + b[1]) / 2.0, (b[2] + b[3]) / 2.0, (b[4] + b[5]) / 2.0)
+        dist = max(b[1] - b[0], b[3] - b[2], b[5] - b[4], 1.0) * 2.8
+        cam = self.plotter.renderer.GetActiveCamera()
+        cam.SetWindowCenter(0.0, 0.0)
+        cam.SetFocalPoint(*center)
+        if view_name in {"Front", "Y"}:
+            cam.SetPosition(center[0], center[1] + dist, center[2])
+            cam.SetViewUp(0, 0, 1)
+        elif view_name in {"Y'"}:
+            cam.SetPosition(center[0], center[1] - dist, center[2])
+            cam.SetViewUp(0, 0, 1)
+        elif view_name in {"Top", "Z"}:
+            cam.SetPosition(center[0], center[1], center[2] + dist)
+            cam.SetViewUp(0, -1, 0)
+        elif view_name in {"Bottom", "Z'"}:
+            cam.SetPosition(center[0], center[1], center[2] - dist)
+            cam.SetViewUp(0, 1, 0)
+        elif view_name in {"Right", "Side", "X"}:
+            cam.SetPosition(center[0] + dist, center[1], center[2])
+            cam.SetViewUp(0, 0, 1)
+        elif view_name in {"X'"}:
+            cam.SetPosition(center[0] - dist, center[1], center[2])
+            cam.SetViewUp(0, 0, 1)
+        else:
+            cam.SetPosition(center[0] + dist, center[1] + dist, center[2] + dist)
+            cam.SetViewUp(0, 0, 1)
+        cam.ParallelProjectionOff()
+        try:
+            self.plotter.renderer.ResetCamera(*b)
+        except Exception:
+            try:
+                self.plotter.renderer.ResetCamera()
+            except Exception:
+                pass
+        try:
+            cam.Zoom(0.88)
+        except Exception:
+            pass
+        try:
+            self.plotter.renderer.ResetCameraClippingRange(*b)
+        except Exception:
+            try:
+                self.plotter.renderer.ResetCameraClippingRange()
+            except Exception:
+                pass
+        self.plotter.render()
+        self._refresh_embedded_preview()
+
+    # ── Rendering ─────────────────────────────────────────────────────────
+
+    def apply_render_settings(self, reset_camera: bool) -> None:
+        if self.current_mesh is None:
+            return
+        render_color = _compute_display_color(self.current_color, self.current_tone)
+        self.color_preview.setStyleSheet(f"background: {render_color}; border: none;")
+        self.preview_hint.hide()
+
+        self.plotter.clear()
+        self.plotter.renderer.RemoveAllLights()
+        self.plotter.renderer.SetBackground(1.0, 1.0, 1.0)
+        self._configure_preview_lights()
+
+        display_mesh = self._mesh_for_display()
+        if display_mesh is None or display_mesh.n_points == 0:
+            self.plotter.render()
+            self._refresh_embedded_preview()
+            return
+
+        import vedo
+
+        self.current_vedo_mesh = vedo.Mesh(display_mesh, c=render_color, alpha=1.0)
+        if self.gradient_enabled and self._gradient_data_available():
+            scalar_values, vmin, vmax = self._gradient_values_for_vertices(np.asarray(display_mesh.points, dtype=np.float32))
+            self.current_vedo_mesh.pointdata["DensityGradient"] = scalar_values
+            self.current_vedo_mesh.cmap(
+                "viridis",
+                input_array="DensityGradient",
+                on="points",
+                vmin=vmin,
+                vmax=vmax,
+            )
+            self.current_vedo_mesh.add_scalarbar(
+                title=getattr(self.current_model, "visualization_label", UI_LABELS[self.current_language]["gradient_legend"]),
+                nlabels=6,
+                label_format=":6.4g",
+            )
+        try:
+            prop = self.current_vedo_mesh.actor.GetProperty()
+            prop.SetInterpolationToPBR()
+            prop.SetRoughness(self.roughness_slider.value() / 100.0)
+            prop.SetMetallic(self.metallic_slider.value() / 100.0)
+            self.current_vedo_mesh.lighting(
+                ambient=0.58,
+                diffuse=max(0.35, 1.05 - (self.roughness_slider.value() / 150.0)),
+                specular=0.22 + (self.metallic_slider.value() / 95.0),
+                specular_power=10 + int(self.metallic_slider.value() * 0.9),
+            )
+        except Exception:
+            pass
+        self.plotter.add(self.current_vedo_mesh)
+        self.current_mesh_actor = self.current_vedo_mesh.actor
+        try:
+            self.current_axes_actor = self._make_numbered_axes(vedo, self.current_vedo_mesh)
+            self.plotter.add(self.current_axes_actor)
+        except Exception:
+            self.current_axes_actor = None
+        self._add_merge_region_overlay()
+
+        if reset_camera:
+            self.set_camera_view("Iso")
+        else:
+            self.plotter.render()
+            self._refresh_embedded_preview()
+
+    def _add_merge_region_overlay(self) -> None:
+        overlay = getattr(self.current_model, "overlay_info", None)
+        if not overlay:
+            return
+        import pyvista as pv
+
+        bounds = self.current_mesh.bounds
+        axis = str(overlay.get("axis", "Z")).upper()
+        boundaries = overlay.get("boundaries", [])
+        palette = ["#D96C6C", "#D9A44C", "#67A86B", "#5F8FD8", "#8B74CC"]
+        for index, boundary in enumerate(boundaries):
+            color = palette[index % len(palette)]
+            if axis == "X":
+                x = bounds[0] + (bounds[1] - bounds[0]) * float(boundary)
+                guide = pv.Plane(center=(x, (bounds[2] + bounds[3]) * 0.5, (bounds[4] + bounds[5]) * 0.5), direction=(1, 0, 0), i_size=max(bounds[3] - bounds[2], 1e-6), j_size=max(bounds[5] - bounds[4], 1e-6))
+            elif axis == "Y":
+                y = bounds[2] + (bounds[3] - bounds[2]) * float(boundary)
+                guide = pv.Plane(center=((bounds[0] + bounds[1]) * 0.5, y, (bounds[4] + bounds[5]) * 0.5), direction=(0, 1, 0), i_size=max(bounds[1] - bounds[0], 1e-6), j_size=max(bounds[5] - bounds[4], 1e-6))
+            else:
+                z = bounds[4] + (bounds[5] - bounds[4]) * float(boundary)
+                guide = pv.Plane(center=((bounds[0] + bounds[1]) * 0.5, (bounds[2] + bounds[3]) * 0.5, z), direction=(0, 0, 1), i_size=max(bounds[1] - bounds[0], 1e-6), j_size=max(bounds[3] - bounds[2], 1e-6))
+            try:
+                self.plotter.add_mesh(guide, color=color, opacity=0.12, lighting=False, pickable=False, show_edges=True, edge_color=color, line_width=1.5)
+            except Exception:
+                pass
+
+    def _clear_gradient_overlays(self) -> None:
+        return
+
+    def _refresh_embedded_preview(self) -> None:
+        widget = getattr(self, "preview_vtk_widget", None)
+        if widget is None:
+            return
+        try:
+            widget.GetRenderWindow().Render()
+        except Exception:
+            pass
+        try:
+            widget.update()
+        except Exception:
+            pass
+
+    def _gradient_data_available(self) -> bool:
+        return self.current_model is not None and hasattr(self.current_model, "visualization_field")
+
+    def _mesh_for_display(self):
+        if self.current_mesh is None:
+            return None
+        if not getattr(self, "section_enabled", False):
+            return self.current_mesh
+        bounds = self.current_mesh.bounds
+        axis_map = {
+            "X": ((1.0, 0.0, 0.0), bounds[0], bounds[1]),
+            "Y": ((0.0, 1.0, 0.0), bounds[2], bounds[3]),
+            "Z": ((0.0, 0.0, 1.0), bounds[4], bounds[5]),
+        }
+        normal, lower, upper = axis_map.get(getattr(self, "section_axis", "Z"), axis_map["Z"])
+        center = (lower + upper) * 0.5
+        half_span = max((upper - lower) * 0.5, 1e-6)
+        position = center + half_span * (float(getattr(self, "section_position", 0)) / 100.0)
+        origin = (
+            position if normal[0] else (bounds[0] + bounds[1]) * 0.5,
+            position if normal[1] else (bounds[2] + bounds[3]) * 0.5,
+            position if normal[2] else (bounds[4] + bounds[5]) * 0.5,
+        )
+        try:
+            clipped = self.current_mesh.clip(normal=normal, origin=origin, invert=False)
+            if self._section_should_cap_solid():
+                return self._cap_section_mesh(clipped)
+            return clipped
+        except Exception:
+            return self.current_mesh
+
+    def _section_should_cap_solid(self) -> bool:
+        profile = getattr(self.current_model, "profile", None)
+        if not isinstance(profile, dict):
+            return False
+        return float(profile.get("section_cap_solid", 0.0) or 0.0) > 0.5
+
+    def _cap_section_mesh(self, mesh):
+        if mesh is None or mesh.n_points == 0:
+            return mesh
+        try:
+            open_edges = mesh.extract_feature_edges(
+                boundary_edges=True,
+                feature_edges=False,
+                manifold_edges=False,
+                non_manifold_edges=False,
+            )
+            if open_edges.n_cells == 0:
+                return mesh
+        except Exception:
+            pass
+        try:
+            bounds = mesh.bounds
+            spans = np.array(
+                [bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4]],
+                dtype=float,
+            )
+            hole_size = max(float(np.linalg.norm(spans)) * 2.0, 1.0)
+            return mesh.fill_holes(hole_size).triangulate().clean()
+        except Exception:
+            return mesh
+
+    def _sample_scalar_field_on_vertices(self, field: np.ndarray, vertices: np.ndarray | None = None) -> np.ndarray:
+        vertices = np.asarray(self.current_model.vertices if vertices is None else vertices, dtype=np.float32)
+        values = np.asarray(field, dtype=np.float32)
+        grid_min = np.asarray(self.current_model.grid_min, dtype=np.float32)
+        grid_max = np.asarray(self.current_model.grid_max, dtype=np.float32)
+        grid_shape = np.asarray(self.current_model.grid_shape, dtype=np.int32)
+
+        span = np.maximum(grid_max - grid_min, 1e-6)
+        normalized = np.clip((vertices - grid_min) / span, 0.0, 1.0)
+        indices = np.rint(normalized * np.maximum(grid_shape - 1, 1)).astype(np.int32)
+        return values[indices[:, 0], indices[:, 1], indices[:, 2]]
+
+    def _gradient_values_for_vertices(self, vertices: np.ndarray | None = None) -> tuple[np.ndarray, float, float]:
+        field = getattr(self.current_model, "visualization_field", None)
+        vertices = np.asarray(self.current_model.vertices if vertices is None else vertices, dtype=np.float32)
+        if isinstance(field, np.ndarray) and field.ndim == 3:
+            values = self._sample_scalar_field_on_vertices(field, vertices).astype(np.float32, copy=False)
+            vmin = float(np.min(field))
+            vmax = float(np.max(field))
+        else:
+            scalar = float(field if field is not None else 0.0)
+            values = np.full(len(vertices), scalar, dtype=np.float32)
+            eps = max(abs(scalar) * 1e-6, 1e-6)
+            vmin = scalar - eps
+            vmax = scalar + eps
+        return values, vmin, vmax
+
+    def _update_gradient_overlay_labels(self) -> None:
+        return
+
+    def _add_plotly_style_axes_box(self) -> None:
+        return
+
+    # ── Lighting ──────────────────────────────────────────────────────────
+
+    def _configure_preview_lights(self) -> None:
+        import pyvista as pv
+
+        az_value = self.light_az_slider.value() if hasattr(self, "light_az_slider") else _azimuth_to_slider(45)
+        el_value = self.light_el_slider.value() if hasattr(self, "light_el_slider") else _elevation_to_slider(35)
+        az = np.radians(_slider_to_azimuth(az_value))
+        el = np.radians(_slider_to_elevation(el_value))
+        d = 6.0
+        kx = d * np.cos(el) * np.cos(az)
+        ky = d * np.cos(el) * np.sin(az)
+        kz = d * np.sin(el)
+        self.key_light = pv.Light(
+            position=(kx, ky, kz), focal_point=(0, 0, 0),
+            color="white", intensity=1.35 * (self.current_lighting / 100.0),
+        )
+        self.fill_lights = [
+            pv.Light(position=(-kx * 0.6, -ky * 0.6,  kz * 0.4), focal_point=(0, 0, 0),
+                     color=(1.0, 1.0, 1.0),  intensity=0.62 * (self.current_lighting / 100.0)),
+            pv.Light(position=( ky * 0.4, -kx * 0.4, -kz * 0.3), focal_point=(0, 0, 0),
+                     color=(0.92, 0.96, 1.0), intensity=0.42 * (self.current_lighting / 100.0)),
+            pv.Light(position=( 0.0,       0.0,      -d * 0.5),   focal_point=(0, 0, 0),
+                     color=(1.0, 0.98, 0.95), intensity=0.28 * (self.current_lighting / 100.0)),
+        ]
+        for light in [self.key_light] + self.fill_lights:
+            self.plotter.renderer.AddLight(light)
+
+    def _update_key_light(self, _=None) -> None:
+        if self.key_light is None:
+            return
+        az = np.radians(_slider_to_azimuth(self.light_az_slider.value()))
+        el = np.radians(_slider_to_elevation(self.light_el_slider.value()))
+        d = 6.0
+        self.key_light.position = (
+            d * np.cos(el) * np.cos(az),
+            d * np.cos(el) * np.sin(az),
+            d * np.sin(el),
+        )
+        self.plotter.render()
+
+    def _set_light_preset(self, az: float, el: float) -> None:
+        self.light_az_slider.setValue(_azimuth_to_slider(az))
+        self.light_el_slider.setValue(_elevation_to_slider(el))
+
+    # ── Colour ────────────────────────────────────────────────────────────
+
+    def select_color(self) -> None:
+        from PySide6.QtWidgets import QColorDialog
+        selected = QColorDialog.getColor()
+        if not selected.isValid():
+            return
+        self.current_color = selected.name()
+        self._fast_update_color()
+
+    def on_tone_changed(self, value: int) -> None:
+        self.current_tone = value
+        self._fast_update_color()
+
+    def on_lighting_changed(self, value: int) -> None:
+        self.current_lighting = value
+        if self.current_mesh is not None:
+            self.apply_render_settings(reset_camera=False)
+
+    def _fast_update_color(self, _=None) -> None:
+        render_color = _compute_display_color(self.current_color, self.current_tone)
+        self.color_preview.setStyleSheet(f"background: {render_color}; border: none;")
+        if self.current_mesh is None or self.current_mesh_actor is None:
+            return
+        if self.gradient_enabled and self._gradient_data_available():
+            self.apply_render_settings(reset_camera=False)
+            return
+        roughness = self.roughness_slider.value() / 100.0
+        metallic  = self.metallic_slider.value()  / 100.0
+        import pyvista as pv
+
+        rgb = pv.Color(render_color).float_rgb
+        if self.current_vedo_mesh is not None:
+            try:
+                self.current_vedo_mesh.c(render_color)
+            except Exception:
+                pass
+        prop = self.current_mesh_actor.GetProperty()
+        try:
+            prop.SetInterpolationToPBR()
+        except Exception:
+            pass
+        prop.SetColor(*rgb)
+        prop.SetRoughness(roughness)
+        prop.SetMetallic(metallic)
+        self.plotter.render()
+
+    # ── Viewport export ───────────────────────────────────────────────────
+
+    def export_viewport(self, fmt: str, filepath: str) -> None:
+        """Save the current 3-D viewport to a PNG, JPEG or SVG file."""
+        import vtk as _vtk
+        render_window = self.plotter.window
+        render_window.Render()
+        if fmt.upper() in {"SVG", "PDF", "PS", "EPS"}:
+            exporter = _vtk.vtkGL2PSExporter()
+            exporter.SetRenderWindow(render_window)
+            fmt_map = {"SVG": 0, "PDF": 2, "PS": 3, "EPS": 4}
+            exporter.SetFileFormat(fmt_map.get(fmt.upper(), 0))
+            # vtkGL2PSExporter appends the extension itself — strip it
+            base = filepath
+            for ext in (".svg", ".pdf", ".ps", ".eps"):
+                if base.lower().endswith(ext):
+                    base = base[: -len(ext)]
+                    break
+            exporter.SetFilePrefix(base)
+            exporter.Write()
+        else:
+            w2i = _vtk.vtkWindowToImageFilter()
+            w2i.SetInput(render_window)
+            w2i.SetScale(1)
+            w2i.ReadFrontBufferOff()
+            w2i.Update()
+            if fmt.upper() == "JPEG":
+                writer = _vtk.vtkJPEGWriter()
+                writer.SetQuality(95)
+            else:
+                writer = _vtk.vtkPNGWriter()
+            writer.SetFileName(filepath)
+            writer.SetInputConnection(w2i.GetOutputPort())
+            writer.Write()
+
+    def open_export_dialog(self) -> None:
+        """Show format picker then file-save dialog and export the viewport."""
+        from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QRadioButton, QVBoxLayout
+        if self.current_mesh is None:
+            self.status.setText("Generate a model first before exporting.")
+            return
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Export Viewport")
+        dlg.setFixedWidth(240)
+        v = QVBoxLayout(dlg)
+        v.setSpacing(6)
+        v.addWidget(QLabel("Choose export format:"))
+        rb_png  = QRadioButton("PNG")
+        rb_jpg  = QRadioButton("JPEG")
+        rb_svg  = QRadioButton("SVG")
+        rb_png.setChecked(True)
+        v.addWidget(rb_png)
+        v.addWidget(rb_jpg)
+        v.addWidget(rb_svg)
+        btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        btns.accepted.connect(dlg.accept)
+        btns.rejected.connect(dlg.reject)
+        v.addWidget(btns)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        fmt = "PNG" if rb_png.isChecked() else ("JPEG" if rb_jpg.isChecked() else "SVG")
+        ext_map = {"PNG": "PNG Files (*.png)", "JPEG": "JPEG Files (*.jpg)", "SVG": "SVG Files (*.svg)"}
+        from PySide6.QtWidgets import QFileDialog
+        filepath, _ = QFileDialog.getSaveFileName(self, "Export Viewport", f"viewport.{fmt.lower()}", ext_map[fmt])
+        if not filepath:
+            return
+        try:
+            self.export_viewport(fmt, filepath)
+            self.status.setText(f"Exported: {filepath}")
+        except Exception as exc:
+            self.status.setText(f"Export failed: {exc}")
+
+    # ── Compare windows ───────────────────────────────────────────────────
+
+    def _close_compare_windows(self) -> None:
+        for window in self.compare_windows:
+            try:
+                window.close()
+            except Exception:
+                pass
+        self.compare_windows = []
+
+    def _open_single_renderer(self, factory) -> None:
+        try:
+            win = factory()
+            win.move(self.x() + 80, self.y() + 80)
+            win.show()
+            self.compare_windows.append(win)
+        except Exception as exc:
+            self.status.setText(str(exc))
+
+    def show_vedo(self) -> None:
+        if self.current_model is None:
+            self.status.setText(self.tr("gen_first")); return
+        from .compare_windows import _VedoCompareWindow
+
+        vertices = np.asarray(self.current_model.vertices, dtype=float)
+        faces    = np.asarray(self.current_model.faces,    dtype=int)
+        self._open_single_renderer(lambda: _VedoCompareWindow(
+            "Vedo Preview", vertices, faces,
+            self.current_color, self.current_tone,
+            self.roughness_slider.value(), self.metallic_slider.value(),
+            self.light_az_slider.value(), self.light_el_slider.value(),
+        ))
+
+    def compare_renderers(self) -> None:
+        if self.current_model is None or self.current_mesh is None:
+            self.status.setText(self.tr("gen_first"))
+            return
+        self._close_compare_windows()
+        from .compare_windows import _VedoCompareWindow
+
+        vertices = np.asarray(self.current_model.vertices, dtype=float)
+        faces    = np.asarray(self.current_model.faces, dtype=int)
+        window_factories = [
+            lambda: _VedoCompareWindow(
+                "Vedo Preview", vertices, faces,
+                self.current_color, self.current_tone,
+                self.roughness_slider.value(), self.metallic_slider.value(),
+                self.light_az_slider.value(), self.light_el_slider.value(),
+            ),
+        ]
+        errors = []
+        opened_count = 0
+        for index, factory in enumerate(window_factories):
+            try:
+                window = factory()
+                window.move(self.x() + 60 + (opened_count * 40), self.y() + 60 + (opened_count * 40))
+                window.show()
+                self.compare_windows.append(window)
+                opened_count += 1
+            except Exception as exc:
+                errors.append(str(exc))
+        from localization import TEXTS
+        if opened_count == 0:
+            detail = errors[0] if errors else "Visualization windows could not be created."
+            self.status.setText(detail)
+            return
+        if errors:
+            self.status.setText(f"Opened {opened_count} visualization windows. Some failed: {errors[0]}")
+            return
+            self.status.setText(TEXTS[self.current_language].get("compare_opened", "Renderer comparison windows opened."))

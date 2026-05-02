@@ -1,0 +1,1 @@
+"""Core TPMS generation primitives."""

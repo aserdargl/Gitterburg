@@ -1,0 +1,2342 @@
+from PySide6.QtCore import QLocale, Qt, QTimer
+from PySide6.QtGui import QDoubleValidator, QPalette, QColor
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QGridLayout, QGroupBox, QHBoxLayout,
+    QLabel, QLineEdit, QPushButton, QPlainTextEdit, QSizePolicy,
+    QVBoxLayout, QWidget, QFrame, QFileDialog, QDoubleSpinBox,
+    QTableWidget, QTableWidgetItem
+)
+
+from constants import (
+    C_BTN_GREEN, C_BTN_BEIGE, C_BTN_RED, C_BTN_BLUE, C_BG_SOFT, C_BORDER,
+    TPMS_ITEMS, AXES_ITEMS, AUXETIC_ITEMS, POROUS_ITEMS, LATTICE_ITEMS,
+    LATTICE_STRUT_ITEMS, LATTICE_SHEET_ITEMS,
+)
+from core.libraries import extract_equation_parameters, get_lattice_equation, parse_custom_parameters
+from localization import MODE_SUBTITLES, PAGE_TITLES, UI_LABELS
+from mode_catalog import FUSION_GROUPS, FUSION_METHOD_DEFAULTS, FUSION_PLACEHOLDER_MODES
+from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
+from services.merge_methods import (
+    get_merge_method,
+    merge_method_by_display_name,
+    merge_method_options,
+)
+from services.export_stl import export_binary_stl
+from services.region_project import (
+    DEFAULT_STRUCTURE_BY_FAMILY,
+    RegionProject,
+    create_project_from_stl_paths,
+    generate_region_project,
+)
+from .custom_widgets import _ChoiceButtonGroup, _DragScrollArea, _DragScrollPlainTextEdit, _NoScrollComboBox, _NoScrollSlider
+from .custom_pages import CustomPageMixin
+from .fusion_pages import (
+    collect_sequential_merge_parameters as _collect_sequential_merge_parameters_helper,
+    create_sequential_merge_page as _create_sequential_merge_page_helper,
+    capture_sequential_state as _capture_sequential_state_helper,
+    hybrid_structure_items as _hybrid_structure_items_helper,
+    make_merge_card as _make_merge_card_helper,
+    make_structure_card as _make_structure_card_helper,
+    on_sequential_apply as _on_sequential_apply_helper,
+    rebuild_sequential_live_controls as _rebuild_sequential_live_controls_helper,
+    rebuild_sequential_regions as _rebuild_sequential_regions_helper,
+    refresh_sequential_merge_labels as _refresh_sequential_merge_labels_helper,
+    refresh_sequential_ui as _refresh_sequential_ui_helper,
+    sequential_equation_text as _sequential_equation_text_helper,
+    sequential_mode_state as _sequential_mode_state_helper,
+    sequential_structure_defaults as _sequential_structure_defaults_helper,
+)
+from .multibody_pages import create_multibody_page as _create_multibody_page_helper
+from .plate_pages import create_plate_page as _create_plate_page_helper, plate_equation_text as _plate_equation_text_helper
+from .porous_pages import PorousPageMixin
+
+_SLIDER_MIN = -500   # → -5.00
+_SLIDER_MAX = 500    # →  5.00
+_SLIDER_SCALE = 100  # integer / scale = float value
+
+class ModePageBuilder(PorousPageMixin, CustomPageMixin):
+    def __init__(self, app):
+        self.app = app
+
+    def _input_button_font_px(self) -> int:
+        return int(getattr(self.app, "input_button_font_size", 12))
+
+    def _action_button_font_px(self) -> int:
+        return int(getattr(self.app, "action_button_font_size", 12))
+
+    def _input_text_font_px(self) -> int:
+        return int(getattr(self.app, "input_text_font_size", 12))
+
+    def _combo_width_px(self) -> int:
+        return 108
+
+    def _numeric_input_width_px(self) -> int:
+        return 46
+
+    def _combo_style(self) -> str:
+        return self.app._global_dropdown_style()
+
+    def _is_fusion_mode(self, mode: str) -> bool:
+        return mode in FUSION_METHOD_DEFAULTS
+
+    def _sequential_mode_prefix(self, mode: str) -> str:
+        if mode == "Hybrid":
+            return "hybrid"
+        if self._is_fusion_mode(mode):
+            slug = "".join(ch.lower() if ch.isalnum() else "_" for ch in mode).strip("_")
+            return f"fusion_{slug}"
+        return mode.lower()
+
+    def _default_merge_display_for_mode(self, mode: str) -> str:
+        return FUSION_METHOD_DEFAULTS.get(mode, "Hermite Interpolation / Smoothstep")
+
+    def _merge_method_short_label(self, display_name: str) -> str:
+        short_labels = {
+            "Linear Interpolation (Lerp)": "Linear",
+            "Hermite Interpolation / Smoothstep": "Sigmoid",
+            "Gaussian Local Transition": "Radial",
+            "Periodic Oscillatory Blend": "Periodic",
+            "Polynomial Smooth Boolean / IQ Smooth Min": "IQ Min",
+            "Thickness Grading / Threshold Grading": "Treshold",
+            "R-Function Based Merge": "R Func",
+            "Voxel Boolean Union": "Union",
+            "Voxel Boolean Intersection": "Intersection",
+            "Voxel Boolean Difference": "Difference",
+            "Masking / Spatial Partitioning": "Masking",
+        }
+        return short_labels.get(display_name, display_name)
+
+    def _selected_merge_display_name(self, combo) -> str:
+        data = combo.currentData()
+        if isinstance(data, str) and data:
+            return data
+        return combo.currentText()
+
+    def _merge_method_button_style(self, active: bool) -> str:
+        font_px = int(getattr(self.app, "merge_button_font_size", 11))
+        if active:
+            return (
+                f"QPushButton {{ background: {C_BTN_BLUE}; color: white; font-weight: 700; "
+                f"border-radius: 7px; border: 1px solid rgba(0,0,0,0.10); padding: 1px 3px; font-size: {font_px}px; }}"
+            )
+        return (
+            "QPushButton { background: #FFFFFF; color: #4A4030; font-weight: 600; "
+            f"border-radius: 7px; border: 1px solid #D2C7AE; padding: 1px 3px; font-size: {font_px}px; }}"
+            "QPushButton:hover { background: #F6F2E7; border: 1px solid #A99668; }"
+        )
+
+    def _merge_group_button_style(self, active: bool) -> str:
+        font_px = int(getattr(self.app, "merge_button_font_size", 11))
+        if active:
+            return (
+                "QPushButton { background: rgba(78,53,106,0.92); color: white; font-weight: 700; "
+                f"border-radius: 8px; border: 1px solid rgba(58,38,82,0.20); padding: 1px 3px; font-size: {font_px}px; }}"
+            )
+        return (
+            "QPushButton { background: rgba(255,255,255,0.86); color: #5D4A71; font-weight: 700; "
+            f"border-radius: 8px; border: 1px solid rgba(104,84,128,0.20); padding: 1px 3px; font-size: {font_px}px; }}"
+            "QPushButton:hover { background: #F4EFFA; border: 1px solid rgba(104,84,128,0.40); }"
+        )
+
+    def _merge_method_unavailable_style(self) -> str:
+        font_px = int(getattr(self.app, "merge_button_font_size", 11))
+        return (
+            "QPushButton { background: #F3F0EA; color: #9B9285; font-weight: 600; "
+            f"border-radius: 7px; border: 1px solid #DDD4C7; padding: 1px 3px; font-size: {font_px}px; }}"
+        )
+
+    def _create_sandwich_row(self, mode: str, default_thickness: float = 1.0) -> QWidget:
+        row_widget = QWidget()
+        row = QHBoxLayout(row_widget)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+
+        toggle = QPushButton("Sandwich")
+        toggle.setCheckable(True)
+        toggle.setFixedSize(82, 24)
+        toggle.setStyleSheet(self._merge_method_button_style(False))
+
+        label = QLabel("Panel Thickness")
+        label.setMinimumWidth(92)
+        label.setMaximumWidth(92)
+        label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+
+        field = QLineEdit(str(default_thickness))
+        field.setAlignment(Qt.AlignLeft)
+        validator = QDoubleValidator(0.01, 99999.9, 3)
+        validator.setLocale(QLocale(QLocale.C))
+        field.setValidator(validator)
+        field.setMinimumWidth(self._numeric_input_width_px())
+        field.setMaximumWidth(self._numeric_input_width_px())
+        field.setEnabled(False)
+
+        unit = QLabel("mm")
+        unit.setEnabled(False)
+
+        def _sync_sandwich_state(checked: bool) -> None:
+            active = bool(checked)
+            toggle.setStyleSheet(self._merge_method_button_style(active))
+            field.setEnabled(active)
+            unit.setEnabled(active)
+
+        toggle.toggled.connect(_sync_sandwich_state)
+        _sync_sandwich_state(False)
+
+        row.addWidget(toggle)
+        row.addSpacing(8)
+        row.addWidget(label)
+        row.addWidget(field)
+        row.addWidget(unit)
+        row.addStretch()
+
+        toggle_key = f"{mode}_sandwich_en"
+        thickness_key = f"{mode}_sandwich_thk"
+        self.app.inputs[toggle_key] = toggle
+        self.app.inputs[thickness_key] = field
+        self.app.input_meta[toggle_key] = {
+            "label": None,
+            "unit": None,
+            "base_text": "Sandwich",
+            "row": row_widget,
+        }
+        self.app.input_meta[thickness_key] = {
+            "label": label,
+            "unit": unit,
+            "base_text": "Panel Thickness",
+            "row": row_widget,
+        }
+        return row_widget
+
+    def _fusion_method_specs(self) -> dict[str, list[dict[str, object]]]:
+        specs: dict[str, list[dict[str, object]]] = {}
+        compact_mode_labels = {
+            "Linear": "Linear",
+            "Sigmoid": "Sigmoid",
+            "Radial": "Radial",
+            "Periodic": "Periodic",
+            "IQ Smooth Min": "IQ Min",
+            "Threshold Grading": "Treshold",
+            "R-Function": "R Func",
+            "Union": "Union",
+            "Intersection": "Intersection",
+            "Difference": "Difference",
+            "Masking / Spatial Partitioning": "Masking",
+        }
+        for group_name, modes in FUSION_GROUPS.items():
+            group_specs: list[dict[str, object]] = []
+            for mode_name in modes:
+                display_name = FUSION_METHOD_DEFAULTS.get(mode_name)
+                group_specs.append({
+                    "mode_name": mode_name,
+                    "label": compact_mode_labels.get(mode_name, mode_name),
+                    "display_name": display_name,
+                    "enabled": display_name is not None,
+                })
+            specs[group_name] = group_specs
+        return specs
+
+    def _fusion_group_for_display_name(self, display_name: str) -> str:
+        for group_name, specs in self._fusion_method_specs().items():
+            for spec in specs:
+                if spec.get("display_name") == display_name:
+                    return group_name
+        return "Mathematical Blending"
+
+    def _format_slider_value(self, value: float, integer: bool) -> str:
+        if integer:
+            return str(int(round(value)))
+        text = f"{value:.2f}"
+        return text.rstrip("0").rstrip(".")
+
+
+    def _slider_spec_for_input(self, key: str):
+        meta = self.app.input_meta.get(key, {})
+        base_text = str(meta.get("base_text", key)).lower()
+        unit = ""
+        unit_widget = meta.get("unit")
+        if unit_widget is not None:
+            unit = unit_widget.text().strip().lower()
+
+        integer = any(token in key.lower() for token in ["seed", "count", "grid_size", "tile_size", "mesh", "iterations", "num_pores"])
+        if "random_seed" in key.lower():
+            return 0, 9999, 1, True
+        if "mesh" in key.lower():
+            return 8, 80, 1, True
+        if "iteration" in key.lower():
+            return 1, 240, 1, True
+        if "seed_count" in key.lower():
+            return 4, 128, 1, True
+        if "grid_tile_count" in key.lower():
+            return 2, 12, 1, True
+        if "tile_size" in key.lower():
+            return 2, 18, 1, True
+        if "grid_size" in key.lower():
+            return 8, 80, 1, True
+        if "num_pores" in key.lower():
+            return 1, 160, 1, True
+        if "target_porosity" in key.lower():
+            return 5, 95, 1, True
+        if "density" in key.lower() or "porosity" in key.lower():
+            return 5.0, 95.0, 100, False
+        if "threshold" in key.lower() or "bias" in key.lower():
+            return -1.0, 1.0, 100, False
+        if "feed" in key.lower() or "kill" in key.lower():
+            return 0.001, 0.12, 1000, False
+        if key.lower() in {"du", "dv", "mobility", "epsilon"}:
+            return 0.01, 3.0, 100, False
+        if "time_step" in key.lower():
+            return 0.01, 2.0, 100, False
+        if "noise" in key.lower():
+            return 0.0, 0.35, 1000, False
+        if "sigma" in key.lower() or "correlation_length" in key.lower() or "target_pore_size" in key.lower():
+            return 0.1, 10.0, 100, False
+        if "radius" in key.lower():
+            return 0.2, 20.0, 100, False
+        if "length" in base_text or "width" in base_text or "height" in base_text:
+            return 1.0, 40.0, 100, False
+        if unit == "mm":
+            return 0.1, 20.0, 100, False
+        if unit == "%":
+            return 5.0, 95.0, 100, False
+        return (1, 120, 1, True) if integer else (0.0, 10.0, 100, False)
+
+    def _add_live_slider_panel(self, layout, mode: str, slider_keys: list[str], live_widgets: list[QWidget]):
+        live_group = self._make_group("3D Live")
+        live_layout = live_group.layout()
+        live_toggle = QCheckBox("3D Live")
+        self.app.inputs[f"{mode}_live_preview"] = live_toggle
+        live_layout.addWidget(live_toggle)
+
+        controls_container = QWidget()
+        controls_layout = QVBoxLayout(controls_container)
+        controls_layout.setContentsMargins(0, 4, 0, 0)
+        controls_layout.setSpacing(6)
+        live_layout.addWidget(controls_container)
+
+        sliders_group = QGroupBox("Parameter Sliders")
+        sliders_layout = QVBoxLayout()
+        sliders_layout.setSpacing(4)
+        sliders_group.setLayout(sliders_layout)
+        controls_layout.addWidget(sliders_group)
+
+        dimensions_group = QGroupBox(PAGE_TITLES["EN"]["dimensions"])
+        dimensions_layout = QVBoxLayout()
+        dimensions_layout.setSpacing(4)
+        dimensions_group.setLayout(dimensions_layout)
+        controls_layout.addWidget(dimensions_group)
+
+        dimension_suffixes = ("_lx", "_ly", "_lz")
+        trailing_parameter_suffixes = ("_radius", "_mesh")
+
+        ordered_keys = [
+            key for key in slider_keys
+            if not key.endswith(dimension_suffixes) and not key.endswith(trailing_parameter_suffixes)
+        ]
+        ordered_keys.extend([key for key in slider_keys if key.endswith(trailing_parameter_suffixes)])
+        ordered_keys.extend([key for key in slider_keys if key.endswith(dimension_suffixes)])
+
+        parameter_slider_count = 0
+        dimension_slider_count = 0
+        for key in ordered_keys:
+            if key not in self.app.inputs or not isinstance(self.app.inputs[key], QLineEdit):
+                continue
+            minimum, maximum, scale, integer = self._slider_spec_for_input(key)
+            label_text = self.app.input_meta.get(key, {}).get("base_text", key)
+            target_layout = dimensions_layout if key.endswith(dimension_suffixes) else sliders_layout
+            self._add_bound_slider(target_layout, key, label_text, minimum, maximum, scale, mode, integer=integer)
+            if key.endswith(dimension_suffixes):
+                dimension_slider_count += 1
+            else:
+                parameter_slider_count += 1
+
+        sliders_group.setVisible(parameter_slider_count > 0)
+        dimensions_group.setVisible(dimension_slider_count > 0)
+        controls_container.setVisible(False)
+
+        def _toggle_live_controls(checked: bool):
+            controls_container.setVisible(
+                checked and (parameter_slider_count > 0 or dimension_slider_count > 0)
+            )
+
+        live_toggle.toggled.connect(_toggle_live_controls)
+
+        for widget in [live_toggle, *live_widgets]:
+            if widget is not None:
+                self.app.register_live_preview_widget(widget, mode)
+
+        return live_group, live_toggle, controls_layout
+
+    def _family_for_mode(self, mode):
+        if mode == "Auxetic":
+            return "auxetic"
+        if self.app.current_main_tab == "lattice" and mode in {"Normal", "Gradient", "Hybrid", "Anisotropic", "Graded", "Shift", "Hierarchic"}:
+            return "lattice"
+        if self.app.current_main_tab == "auxetic" and mode in {"Gradient", "Hybrid", "Anisotropic", "Graded", "Shift", "Hierarchic"}:
+            return "auxetic"
+        return "tpms"
+
+    def _items_for_mode(self, mode):
+        family = self._family_for_mode(mode)
+        if family == "auxetic":
+            return AUXETIC_ITEMS
+        if family == "lattice":
+            return self._lattice_items_for_variant()
+        return TPMS_ITEMS
+
+    def _lattice_items_for_variant(self):
+        variant = getattr(self.app, "lattice_variant", "Strut")
+        return LATTICE_SHEET_ITEMS if variant == "Sheet" else LATTICE_STRUT_ITEMS
+
+    def _hierarchic_secondary_items(self):
+        family_widget = self.app.inputs.get("hi_family2")
+        family_key = self._family_key_from_text(family_widget.currentText()) if family_widget is not None else self._family_for_mode("Hierarchic")
+        if family_key != "lattice":
+            return self._fusion_items_for_family(family_key)
+        variant_widget = self.app.inputs.get("hi_variant2")
+        variant = variant_widget.currentText() if variant_widget is not None else "Strut"
+        return LATTICE_SHEET_ITEMS if variant == "Sheet" else LATTICE_STRUT_ITEMS
+
+    def _family_key_from_text(self, text: str) -> str:
+        normalized = (text or "").strip().lower()
+        if normalized == "auxetic":
+            return "auxetic"
+        if normalized == "lattice":
+            return "lattice"
+        if normalized == "porous":
+            return "porous"
+        return "tpms"
+
+    def _family_label_from_key(self, family: str) -> str:
+        if family == "auxetic":
+            return "Auxetic"
+        if family == "lattice":
+            return "Lattice"
+        if family == "porous":
+            return "Porous"
+        return "TPMS"
+
+    def _coordinate_system_for_mode(self, mode):
+        if mode == "Gradient":
+            return getattr(self.app, "_gradient_coord_system", "cartesian")
+        return getattr(self.app, "coordinate_systems", {}).get(mode, "cartesian")
+
+    def _twist_axes_for_system(self, system):
+        if system == "cylindrical":
+            return [("radial", "Twist Radial"), ("axial", "Twist Axial"), ("angular", "Twist Angular")]
+        if system == "spherical":
+            return [("radial", "Twist Radial"), ("polar", "Twist Polar"), ("azimuth", "Twist Azimuth")]
+        return [("x", "Twist X"), ("y", "Twist Y"), ("z", "Twist Z")]
+
+    def _make_scroll_page(self):
+        scroll = _DragScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        container = QWidget()
+        container.setStyleSheet("background: transparent;")
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(8)
+        scroll.setWidget(container)
+        return scroll, container, layout
+
+    def _add_lattice_variant_selector(self, layout, mode):
+        if self._family_for_mode(mode) != "lattice":
+            return
+
+        type_meta = self.app.input_meta.get(f"{mode}_type", {})
+        row_widget = type_meta.get("row")
+        if row_widget is None:
+            return
+        row = row_widget.layout()
+        if row is None:
+            return
+
+        button_wrap = QWidget()
+        button_row = QHBoxLayout(button_wrap)
+        button_row.setContentsMargins(0, 0, 0, 0)
+        button_row.setSpacing(4)
+        strut_btn = QPushButton("Strut")
+        sheet_btn = QPushButton("Sheet")
+        for btn in (strut_btn, sheet_btn):
+            btn.setCheckable(True)
+            btn.setFixedSize(58, 28)
+        current_variant = getattr(self.app, "lattice_variant", "Strut")
+        strut_btn.setChecked(current_variant == "Strut")
+        sheet_btn.setChecked(current_variant == "Sheet")
+
+        def _apply_variant_button_styles():
+            font_px = self._input_button_font_px()
+            active_style = (
+                f"QPushButton {{ background: {C_BTN_BLUE}; color: white; font-weight: 700; "
+                f"border-radius: 6px; border: 1px solid rgba(0,0,0,0.10); font-size: {font_px}px; padding: 0 3px; }}"
+            )
+            idle_style = (
+                "QPushButton { background: #FFFFFF; color: #3A3424; font-weight: 600; "
+                f"border-radius: 6px; border: 1px solid #CDBE90; font-size: {font_px}px; padding: 0 3px; }}"
+                "QPushButton:hover { border: 1px solid #9A8754; background: #F8F3E3; }"
+            )
+            strut_btn.setStyleSheet(active_style if strut_btn.isChecked() else idle_style)
+            sheet_btn.setStyleSheet(active_style if sheet_btn.isChecked() else idle_style)
+
+        def _set_variant(variant: str):
+            self.app.lattice_variant = variant
+            strut_btn.setChecked(variant == "Strut")
+            sheet_btn.setChecked(variant == "Sheet")
+            _apply_variant_button_styles()
+            self.refresh_lattice_family_ui()
+
+        strut_btn.clicked.connect(lambda: _set_variant("Strut"))
+        sheet_btn.clicked.connect(lambda: _set_variant("Sheet"))
+        _apply_variant_button_styles()
+
+        button_row.addWidget(strut_btn)
+        button_row.addWidget(sheet_btn)
+        button_row.addStretch()
+
+        self.app.inputs[f"{mode}_lattice_variant"] = strut_btn
+        self.app.input_meta[f"{mode}_lattice_variant"] = {
+            "label": type_meta.get("label"),
+            "unit": None,
+            "base_text": "Lattice Form",
+            "row": button_wrap,
+        }
+        if not hasattr(self.app, "lattice_variant_buttons"):
+            self.app.lattice_variant_buttons = {}
+        self.app.lattice_variant_buttons[mode] = {
+            "strut": strut_btn,
+            "sheet": sheet_btn,
+            "apply_styles": _apply_variant_button_styles,
+            "container": button_wrap,
+        }
+
+    def _attach_mode_equation_toggle(self, mode: str) -> QPushButton | None:
+        variant_buttons = getattr(self.app, "lattice_variant_buttons", {}).get(mode)
+        if variant_buttons is not None:
+            type_meta = self.app.input_meta.get(f"{mode}_type", {})
+            row_widget = type_meta.get("row")
+            if row_widget is None:
+                return None
+            row = row_widget.layout()
+            if row is None:
+                return None
+            button = QPushButton(UI_LABELS["EN"].get("equation_toggle", "Equation"))
+            button.setCheckable(True)
+            button.setFixedSize(74, 28)
+            button.setStyleSheet(self._merge_method_button_style(False))
+            row.insertWidget(max(0, row.count() - 2), button)
+            return button
+        type_meta = self.app.input_meta.get(f"{mode}_type", {})
+        row_widget = type_meta.get("row")
+        if row_widget is None:
+            return None
+        row = row_widget.layout()
+        if row is None:
+            return None
+        button = QPushButton(UI_LABELS["EN"].get("equation_toggle", "Equation"))
+        button.setCheckable(True)
+        button.setFixedSize(74, 28)
+        button.setStyleSheet(self._merge_method_button_style(False))
+        row.insertWidget(max(0, row.count() - 2), button)
+        return button
+
+    def _attach_lattice_variant_buttons_to_row(self, mode: str, row_widget) -> None:
+        variant_buttons = getattr(self.app, "lattice_variant_buttons", {}).get(mode)
+        if variant_buttons is None or row_widget is None:
+            return
+        row = row_widget.layout()
+        if row is None:
+            return
+        container = variant_buttons.get("container")
+        if container is None:
+            return
+        container.show()
+        row.insertWidget(max(0, row.count() - 1), container)
+
+    def _add_hierarchic_secondary_variant_selector(self, layout):
+        row_widget = QWidget()
+        row = QHBoxLayout(row_widget)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(1)
+        label = QLabel("Secondary Form")
+        label.setMinimumWidth(108)
+        button_wrap = QWidget()
+        button_row = QHBoxLayout(button_wrap)
+        button_row.setContentsMargins(0, 0, 0, 0)
+        button_row.setSpacing(4)
+        strut_btn = QPushButton("Strut")
+        sheet_btn = QPushButton("Sheet")
+        for btn in (strut_btn, sheet_btn):
+            btn.setCheckable(True)
+            btn.setFixedSize(58, 28)
+
+        variant_combo = QComboBox()
+        variant_combo.addItems(["Strut", "Sheet"])
+        variant_combo.setMinimumWidth(self._combo_width_px())
+        variant_combo.setMaximumWidth(self._combo_width_px())
+        variant_combo.setStyleSheet(self._combo_style())
+        variant_combo.setVisible(False)
+        current_variant = "Strut"
+        strut_btn.setChecked(True)
+
+        def _apply_variant_button_styles():
+            font_px = self._input_button_font_px()
+            active_style = (
+                f"QPushButton {{ background: {C_BTN_BLUE}; color: white; font-weight: 700; "
+                f"border-radius: 6px; border: 1px solid rgba(0,0,0,0.10); font-size: {font_px}px; padding: 0 3px; }}"
+            )
+            idle_style = (
+                "QPushButton { background: #FFFFFF; color: #3A3424; font-weight: 600; "
+                f"border-radius: 6px; border: 1px solid #CDBE90; font-size: {font_px}px; padding: 0 3px; }}"
+                "QPushButton:hover { border: 1px solid #9A8754; background: #F8F3E3; }"
+            )
+            strut_btn.setStyleSheet(active_style if strut_btn.isChecked() else idle_style)
+            sheet_btn.setStyleSheet(active_style if sheet_btn.isChecked() else idle_style)
+
+        def _set_variant(variant: str):
+            variant_combo.blockSignals(True)
+            variant_combo.setCurrentText(variant)
+            variant_combo.blockSignals(False)
+            strut_btn.setChecked(variant == "Strut")
+            sheet_btn.setChecked(variant == "Sheet")
+            _apply_variant_button_styles()
+            secondary_combo = self.app.inputs.get("hi_type2")
+            if secondary_combo is not None:
+                self._replace_combo_items(secondary_combo, self._hierarchic_secondary_items())
+
+        strut_btn.clicked.connect(lambda: _set_variant("Strut"))
+        sheet_btn.clicked.connect(lambda: _set_variant("Sheet"))
+        variant_combo.currentTextChanged.connect(_set_variant)
+        _set_variant(current_variant)
+
+        button_row.addWidget(strut_btn)
+        button_row.addWidget(sheet_btn)
+
+        self.app.inputs["hi_variant2"] = variant_combo
+        self.app.input_meta["hi_variant2"] = {
+            "label": label,
+            "unit": None,
+            "base_text": "Secondary Form",
+            "row": row_widget,
+        }
+        self.app.hierarchic_secondary_variant_buttons = {
+            "strut": strut_btn,
+            "sheet": sheet_btn,
+            "apply_styles": _apply_variant_button_styles,
+        }
+
+        row.addWidget(label)
+        row.addWidget(button_wrap)
+        row.addWidget(QLabel(""))
+        row.addStretch()
+        layout.addWidget(row_widget)
+
+    def _build_unit_cell_group(self, mode, keys):
+        rows = [self.app.input_meta[key]["row"] for key in keys if key in self.app.input_meta]
+        if not rows:
+            return None
+        group = self._make_group(PAGE_TITLES["EN"]["unit_cell"])
+        for row in rows:
+            for key in keys:
+                meta = self.app.input_meta.get(key, {})
+                if meta.get("label") is not None:
+                    meta["label"].show()
+                if meta.get("unit") is not None:
+                    meta["unit"].show()
+                editor = self.app.inputs.get(key)
+                if editor is not None:
+                    editor.setAlignment(Qt.AlignLeft)
+                    editor.setMinimumWidth(self._numeric_input_width_px())
+                    editor.setMaximumWidth(self._numeric_input_width_px())
+                    editor.setMinimumHeight(20)
+                    editor.setMaximumHeight(20)
+            group.layout().addWidget(row)
+        return group
+
+    def _update_twist_ui_for_mode(self, mode):
+        controls = getattr(self.app, "twist_controls", {}).get(mode)
+        if not controls:
+            return
+        is_tr = self.app.current_language == "TR"
+        label_sets = {
+            "EN": {
+                "Twist X": "Twist X",
+                "Twist Y": "Twist Y",
+                "Twist Z": "Twist Z",
+                "Twist Radial": "Twist Radial",
+                "Twist Axial": "Twist Axial",
+                "Twist Angular": "Twist Angular",
+                "Twist Polar": "Twist Polar",
+                "Twist Azimuth": "Twist Azimuth",
+            },
+            "TR": {
+                "Twist X": "Twist X",
+                "Twist Y": "Twist Y",
+                "Twist Z": "Twist Z",
+                "Twist Radial": "Radyal Twist",
+                "Twist Axial": "Eksenel Twist",
+                "Twist Angular": "Acisal Twist",
+                "Twist Polar": "Polar Twist",
+                "Twist Azimuth": "Azimut Twist",
+            },
+        }
+        controls["group"].setTitle("Twist Parametreleri" if is_tr else "Twist Parameters")
+        controls["toggle"].setText("Twist")
+        if "after_toggle" in controls:
+            controls["after_toggle"].setText("Generated Twist" if not is_tr else "Generated Twist")
+        for row, (_axis_key, label_key) in zip(controls["rows"], self._twist_axes_for_system(self._coordinate_system_for_mode(mode))):
+            row["label"].setText(label_sets["TR" if is_tr else "EN"][label_key])
+
+    def _add_twist_fields(self, mode):
+        group = self._make_group(PAGE_TITLES["EN"]["twist"])
+        toggles_row = QWidget()
+        toggles_layout = QHBoxLayout(toggles_row)
+        toggles_layout.setContentsMargins(0, 0, 0, 0)
+        toggles_layout.setSpacing(14)
+        toggle = QCheckBox("Twist")
+        after_toggle = QCheckBox("Generated Twist")
+        toggles_layout.addWidget(toggle)
+        toggles_layout.addWidget(after_toggle)
+        toggles_layout.addStretch()
+        group.layout().addWidget(toggles_row)
+
+        rows = []
+        for index in range(3):
+            row_widget = QWidget()
+            row = QHBoxLayout(row_widget)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(1)
+            label = QLabel(f"Twist {index + 1}")
+            label.setMinimumWidth(108)
+            field = QLineEdit("0")
+            field.setAlignment(Qt.AlignLeft)
+            validator = QDoubleValidator()
+            validator.setLocale(QLocale(QLocale.C))
+            field.setValidator(validator)
+            field.setMinimumWidth(self._numeric_input_width_px())
+            field.setMaximumWidth(self._numeric_input_width_px())
+            field.setEnabled(False)
+            unit = QLabel("deg")
+            row.addWidget(label)
+            row.addWidget(field)
+            row.addWidget(unit)
+            row.addStretch()
+            group.layout().addWidget(row_widget)
+            self.app.inputs[f"{mode}_twist_{index}"] = field
+            self.app.input_meta[f"{mode}_twist_{index}"] = {
+                "label": label,
+                "unit": unit,
+                "base_text": f"Twist {index + 1}",
+                "row": row_widget,
+            }
+            rows.append({"label": label, "field": field, "unit": unit})
+
+        self.app.inputs[f"{mode}_twist_enabled"] = toggle
+        self.app.inputs[f"{mode}_twist_after_generated"] = after_toggle
+        self.app.input_meta[f"{mode}_twist_enabled"] = {
+            "label": None,
+            "unit": None,
+            "base_text": "Enable Twist",
+            "row": None,
+        }
+        self.app.input_meta[f"{mode}_twist_after_generated"] = {
+            "label": None,
+            "unit": None,
+            "base_text": "Twist After Generated",
+            "row": None,
+        }
+
+        def _sync_twist_rows():
+            enabled = toggle.isChecked() or after_toggle.isChecked()
+            for row in rows:
+                row["field"].setEnabled(enabled)
+
+        toggle.toggled.connect(lambda _checked: _sync_twist_rows())
+        after_toggle.toggled.connect(lambda _checked: _sync_twist_rows())
+        _sync_twist_rows()
+        if not hasattr(self.app, "twist_controls"):
+            self.app.twist_controls = {}
+        self.app.twist_controls[mode] = {"group": group, "toggle": toggle, "after_toggle": after_toggle, "rows": rows}
+        self._update_twist_ui_for_mode(mode)
+        return group
+
+    def create_mode_page(self, mode):
+        if mode == "Region Studio":
+            return self._create_region_studio_page()
+        if self._is_fusion_mode(mode):
+            return self._create_sequential_merge_page(mode)
+        if mode in {"Waffle Slabs", "Folded Plate Structures", "Shell Structures"}:
+            return self._create_plate_page(mode)
+        if mode in {"Multibody", "Standard", "Advanced"}:
+            return self._create_multibody_page(mode)
+        if mode in ADVANCED_POROUS_MODES:
+            return self._create_advanced_porous_page(mode)
+        if mode in {"Voronoi Cell", "Advanced Voronoi", "Stochastic Foam"}:
+            return self._create_porous_page(mode)
+        if mode in getattr(self.app, "placeholder_modes", set()):
+            return self._create_placeholder_page(mode)
+        if mode == "Custom Field":
+            return self._create_custom_field_page()
+        if mode == "Hybrid":
+            return self._create_hybrid_page()
+        scroll, _, layout = self._make_scroll_page()
+        title = QLabel(self.app.mode_titles[mode])
+        title.setProperty("role", "heading")
+        subtitle = QLabel(self._subtitle_for_mode(mode))
+        subtitle.setProperty("role", "subtle")
+        title_row = QHBoxLayout()
+        title_row.setContentsMargins(0, 0, 0, 0)
+        title_row.setSpacing(6)
+        title_row.addWidget(title)
+        self._add_coordinate_selector(title_row, mode)
+        title_row.addStretch()
+        layout.addLayout(title_row)
+        layout.addWidget(subtitle)
+
+        type_items = self._items_for_mode(mode)
+        selector_row = QWidget()
+        selector_layout = QVBoxLayout(selector_row)
+        selector_layout.setContentsMargins(0, 0, 0, 0)
+        selector_layout.setSpacing(4)
+        self.add_input(selector_layout, f"{mode}_type", "Lattice", is_dropdown=True, combo_items=type_items, wide=196)
+        if mode == "Graded":
+            type_meta = self.app.input_meta.get(f"{mode}_type", {})
+            if type_meta.get("label") is not None:
+                type_meta["label"].hide()
+            if type_meta.get("unit") is not None:
+                type_meta["unit"].hide()
+        self._add_lattice_variant_selector(selector_layout, mode)
+        if mode == "Graded":
+            variant_meta = self.app.input_meta.get(f"{mode}_lattice_variant", {})
+            variant_container = variant_meta.get("row")
+            if variant_container is not None:
+                variant_container.hide()
+        layout.addWidget(selector_row)
+
+        parameters = self._make_group(PAGE_TITLES["EN"]["parameters"])
+        parameters_layout = parameters.layout()
+        self._add_mode_specific_fields(mode, parameters_layout)
+
+        inline_unit_cell_keys = {
+            "Normal": "Normal_cell",
+            "Gradient": "g_cell",
+            "Shift": "Shift_cell",
+            "Auxetic": "Auxetic_cell",
+        }
+        inline_unit_cell_key = inline_unit_cell_keys.get(mode)
+        if inline_unit_cell_key and inline_unit_cell_key in self.app.input_meta:
+            selector_layout.addWidget(self.app.input_meta[inline_unit_cell_key]["row"])
+
+        inline_density_keys = {
+            "Normal": "Normal_dens",
+            "Shift": "Shift_dens",
+            "Auxetic": "Auxetic_dens",
+        }
+        inline_density_key = inline_density_keys.get(mode)
+        if inline_density_key and inline_density_key in self.app.input_meta:
+            selector_layout.addWidget(self.app.input_meta[inline_density_key]["row"])
+
+        variant_target_row = None
+        for candidate_key in (inline_unit_cell_key, inline_density_key):
+            if candidate_key and candidate_key in self.app.input_meta:
+                variant_target_row = self.app.input_meta[candidate_key]["row"]
+                break
+        if variant_target_row is None and mode == "Graded":
+            variant_target_row = self.app.input_meta.get(f"{mode}_type", {}).get("row")
+        if variant_target_row is None and parameters_layout.count() > 0:
+            first_item = parameters_layout.itemAt(0)
+            if first_item is not None:
+                variant_target_row = first_item.widget()
+        self._attach_lattice_variant_buttons_to_row(mode, variant_target_row)
+
+        sample = self._make_group(PAGE_TITLES["EN"]["dimensions"])
+        sample_layout = sample.layout()
+        self.add_input(sample_layout, f"{mode}_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
+        self.add_input(sample_layout, f"{mode}_radius", "Radius", 1, "mm")
+        self.add_input(sample_layout, f"{mode}_lx", "Sample Length (X)", 5, "mm")
+        self.add_input(sample_layout, f"{mode}_ly", "Sample Width (Y)", 5, "mm")
+        self.add_input(sample_layout, f"{mode}_lz", "Sample Height (Z)", 5, "mm")
+        self.add_input(sample_layout, f"{mode}_mesh", "Mesh Density Points", 30, "")
+        sample_layout.addWidget(self._create_sandwich_row(mode, default_thickness=1.0))
+        boundary_widget = self.app.inputs[f"{mode}_bound"]
+        boundary_widget.currentTextChanged.connect(lambda _, m=mode: self.app.update_radius_state(m))
+        if mode in getattr(self.app, "coordinate_selector_buttons", {}):
+            coord_note = QLabel("")
+            coord_note.setWordWrap(True)
+            coord_note.setVisible(False)
+            coord_note.setStyleSheet(
+                "QLabel { font-size: 10px; color: #6B4A00; background: #FFF8DC; "
+                "border: 1px solid #D4AF37; border-radius: 4px; padding: 3px 7px; }"
+            )
+            if not hasattr(self.app, "_coord_notes"):
+                self.app._coord_notes = {}
+            self.app._coord_notes[mode] = coord_note
+            if mode == "Gradient":
+                self.app._gradient_coord_note = coord_note
+            layout.addWidget(coord_note)
+            boundary_widget.currentTextChanged.connect(lambda _, m=mode: self._update_coord_note(m))
+
+        custom_key = f"{mode}_custom_enabled"
+        custom_toggle = self._attach_mode_equation_toggle(mode)
+        if custom_toggle is None:
+            custom_toggle = QPushButton(UI_LABELS["EN"].get("equation_toggle", "Equation"))
+            custom_toggle.setCheckable(True)
+            custom_toggle.setFixedSize(74, 28)
+            custom_toggle.setStyleSheet(self._merge_method_button_style(False))
+        self.app.inputs[custom_key] = custom_toggle
+        custom_group = self._make_group(PAGE_TITLES["EN"]["custom"])
+        custom_group.setVisible(False)
+        custom_layout = custom_group.layout()
+        custom_editor = QPlainTextEdit()
+        custom_editor.setPlaceholderText(UI_LABELS["EN"]["custom_placeholder"])
+        custom_editor.setEnabled(False)
+        custom_editor.setVisible(False)
+        custom_editor.setMaximumHeight(92)
+        
+        def on_toggle(checked):
+            custom_toggle.setStyleSheet(self._merge_method_button_style(bool(checked)))
+            custom_editor.setEnabled(checked)
+            custom_editor.setVisible(checked)
+            custom_group.setVisible(checked)
+            if checked:
+                custom_editor.setStyleSheet("background-color: white;")
+            else:
+                custom_editor.setStyleSheet("")
+
+        custom_toggle.toggled.connect(on_toggle)
+
+        self.app.inputs[f"{mode}_custom_eq"] = custom_editor
+        custom_layout.addWidget(custom_editor)
+
+        unit_cell_keys = {
+            "Normal": [],
+            "Gradient": [],
+            "Anisotropic": ["aniso_cx", "aniso_cy", "aniso_cz"],
+            "Shift": [],
+            "Auxetic": [],
+            "Hierarchic": ["hi_c1", "hi_c2"],
+        }.get(mode, [])
+        unit_cell_group = self._build_unit_cell_group(mode, unit_cell_keys)
+        if unit_cell_group is not None:
+            layout.addWidget(unit_cell_group)
+        if mode == "Gradient":
+            layout.addWidget(sample)
+        if parameters_layout.count() > 0:
+            layout.addWidget(parameters)
+        if mode != "Gradient":
+            layout.addWidget(sample)
+        if mode in getattr(self.app, "coordinate_selector_buttons", {}):
+            layout.addWidget(coord_note)
+        layout.addWidget(custom_group)
+        twist_group = self._add_twist_fields(mode)
+        twist_toggle = self.app.inputs.get(f"{mode}_twist_enabled")
+        generated_toggle = self.app.inputs.get(f"{mode}_twist_after_generated")
+        if twist_toggle is not None:
+            twist_toggle.toggled.connect(lambda _checked, m=mode: self._refresh_sequential_ui(m))
+        if generated_toggle is not None:
+            generated_toggle.toggled.connect(lambda _checked, m=mode: self._refresh_sequential_ui(m))
+        layout.addWidget(twist_group)
+
+        live_group = None
+        live_toggle = None
+        if mode == "Hierarchic":
+            live_keys = [
+                "hi_dens",
+                "hi_c1",
+                "hi_c2",
+                "hi_blend",
+                f"{mode}_radius",
+                f"{mode}_mesh",
+                f"{mode}_lx",
+                f"{mode}_ly",
+                f"{mode}_lz",
+            ]
+            live_widgets = [
+                self.app.inputs[f"{mode}_type"],
+                self.app.inputs["hi_family2"],
+                self.app.inputs["hi_type2"],
+                self.app.inputs["hi_variant2"],
+                self.app.inputs[f"{mode}_bound"],
+                self.app.inputs[f"{mode}_custom_enabled"],
+                self.app.inputs[f"{mode}_custom_eq"],
+            ]
+            live_group, live_toggle, _live_controls_layout = self._add_live_slider_panel(layout, mode, live_keys, live_widgets)
+            layout.addWidget(live_group)
+
+        actions = self._make_group(PAGE_TITLES["EN"]["actions"])
+        actions_grid = QGridLayout()
+        actions_grid.setHorizontalSpacing(6)
+        actions_grid.setVerticalSpacing(6)
+        actions.layout().addLayout(actions_grid)
+        generate_btn = self._make_action_button(UI_LABELS["EN"]["generate"], C_BTN_GREEN)
+        preview_btn = self._make_action_button(UI_LABELS["EN"]["preview"], C_BTN_BLUE)
+        save_btn = self._make_action_button(UI_LABELS["EN"]["save_stl"], C_BTN_BEIGE)
+        stop_btn = self._make_action_button(UI_LABELS["EN"]["reset_view"], C_BTN_RED)
+        generate_btn.clicked.connect(lambda _, m=mode: self.app.run_generator(m))
+        preview_btn.clicked.connect(lambda _, m=mode: self.app.run_generator(m, preview=True))
+        save_btn.clicked.connect(self.app.save_current_stl)
+        stop_btn.clicked.connect(self.app.clear_current_model)
+        actions_grid.addWidget(generate_btn, 0, 0)
+        actions_grid.addWidget(preview_btn, 0, 1)
+        actions_grid.addWidget(save_btn, 0, 2)
+        actions_grid.addWidget(stop_btn, 0, 3)
+        layout.addWidget(actions)
+
+        equation_group, equation_box = self._create_equation_group()
+        layout.addWidget(equation_group)
+        self._bind_mode_equation(mode, equation_box)
+
+        self.app.page_meta[mode] = {
+            "title": title,
+            "subtitle": subtitle,
+            "custom_toggle": custom_toggle,
+            "custom_editor": custom_editor,
+            "section_titles": {
+                "custom": custom_group,
+                "unit_cell": unit_cell_group,
+                "parameters": parameters,
+                "sample": sample,
+                "twist": twist_group,
+                "actions": actions,
+                "live": live_group,
+                "equation": equation_group,
+            },
+            "groups": [
+                g for g in (
+                    [unit_cell_group, sample, parameters, custom_group, twist_group, actions, live_group, equation_group]
+                    if mode == "Gradient"
+                    else [unit_cell_group, parameters, sample, custom_group, twist_group, actions, live_group, equation_group]
+                ) if g is not None
+            ],
+            "equation_group": equation_group,
+            "equation_box": equation_box,
+            "live_toggle": live_toggle,
+        }
+        self.app.update_radius_state(mode)
+        layout.addStretch()
+        return scroll
+
+    def _create_region_studio_page(self):
+        scroll, _, layout = self._make_scroll_page()
+        self.app.region_studio_project = RegionProject()
+        self.app.region_studio_controls = []
+
+        title = QLabel("Region Studio")
+        title.setProperty("role", "heading")
+        subtitle = QLabel("Import geometry, auto-detect separate regions, then choose Solid, TPMS, Lattice, Porous or Auxetic per region.")
+        subtitle.setProperty("role", "subtle")
+        layout.addWidget(title)
+        layout.addWidget(subtitle)
+
+        import_group = self._make_group("Import")
+        import_layout = import_group.layout()
+        import_row = QHBoxLayout()
+        import_row.setContentsMargins(0, 0, 0, 0)
+        import_row.setSpacing(5)
+        import_btn = self._region_studio_button("Import", C_BTN_GREEN, 90)
+        clear_btn = self._region_studio_button("Clear", C_BTN_RED, 80)
+        import_btn.clicked.connect(self._region_studio_import)
+        clear_btn.clicked.connect(self._region_studio_clear)
+        import_row.addWidget(import_btn)
+        import_row.addWidget(clear_btn)
+        import_row.addStretch(1)
+        import_layout.addLayout(import_row)
+        self.app.region_studio_status = QLabel("No geometry imported.")
+        self.app.region_studio_status.setProperty("role", "subtle")
+        import_layout.addWidget(self.app.region_studio_status)
+        layout.addWidget(import_group)
+
+        regions_group = self._make_group("Regions")
+        regions_layout = regions_group.layout()
+        table = QTableWidget(0, 6)
+        table.setHorizontalHeaderLabels(["Region", "Type", "Structure", "Cell", "Density", "Mesh"])
+        table.verticalHeader().setVisible(False)
+        table.setMinimumHeight(220)
+        table.horizontalHeader().setStretchLastSection(False)
+        table.setStyleSheet(
+            "QTableWidget { background: #FFFFFF; border: 1px solid #D2C7AE; gridline-color: #E6DDC7; }"
+            "QHeaderView::section { background: #F4EEDC; border: 1px solid #D2C7AE; padding: 0px; font-weight: 700; }"
+        )
+        self.app.region_studio_table = table
+        regions_layout.addWidget(table)
+        layout.addWidget(regions_group)
+
+        layout.addStretch(1)
+        return scroll
+
+    def _region_studio_button(self, text: str, color: str, width: int) -> QPushButton:
+        button = QPushButton(text)
+        button.setFixedSize(width, 30)
+        button.setStyleSheet(
+            f"QPushButton {{ background: {color}; color: white; font-weight: 700; "
+            "border-radius: 7px; padding: 0px; }}"
+            "QPushButton:pressed { padding: 0px; }"
+        )
+        return button
+
+    def _region_studio_import(self) -> None:
+        paths, _ = QFileDialog.getOpenFileNames(
+            self.app,
+            "Import Region Geometry",
+            "",
+            "Mesh files (*.stl *.obj *.ply *.vtp *.3mf);;STL files (*.stl);;All files (*.*)",
+        )
+        if not paths:
+            return
+        added = create_project_from_stl_paths(paths)
+        self.app.region_studio_project.regions.extend(added.regions)
+        self._region_studio_refresh_table()
+        self.app.region_studio_status.setText(f"Imported {len(added.regions)} region(s) from {len(paths)} file(s).")
+        self.app.status.setText(self.app.region_studio_status.text())
+
+    def _region_studio_clear(self) -> None:
+        self.app.region_studio_project = RegionProject()
+        self._region_studio_refresh_table()
+        self.app.region_studio_status.setText("No geometry imported.")
+
+    def _region_studio_refresh_table(self) -> None:
+        table = self.app.region_studio_table
+        table.setRowCount(0)
+        self.app.region_studio_controls = []
+        for index, recipe in enumerate(self.app.region_studio_project.regions):
+            row = table.rowCount()
+            table.insertRow(row)
+            table.setItem(row, 0, QTableWidgetItem(recipe.name))
+            family = QComboBox()
+            for key, label in [("solid", "Solid"), ("tpms", "TPMS"), ("lattice", "Lattice"), ("porous", "Porous"), ("auxetic", "Auxetic")]:
+                family.addItem(label, key)
+            family.setCurrentIndex(max(0, family.findData(recipe.family)))
+            structure = QComboBox()
+            family.setFixedWidth(85)
+            structure.setFixedWidth(120)
+            cell = self._region_studio_spin(0.01, 500.0, recipe.cell, 2)
+            density = self._region_studio_spin(0.0, 100.0, recipe.density, 1)
+            mesh = self._region_studio_spin(1.0, 5000.0, recipe.mesh, 0)
+            control = {"family": family, "structure": structure, "cell": cell, "density": density, "mesh": mesh}
+            family.currentIndexChanged.connect(lambda _idx, c=control: self._region_studio_family_changed(c))
+            self._region_studio_set_structure_items(control, recipe.structure)
+            table.setCellWidget(row, 1, family)
+            table.setCellWidget(row, 2, structure)
+            table.setCellWidget(row, 3, cell)
+            table.setCellWidget(row, 4, density)
+            table.setCellWidget(row, 5, mesh)
+            self.app.region_studio_controls.append(control)
+        table.setColumnWidth(0, 120)
+        table.setColumnWidth(1, 90)
+        table.setColumnWidth(2, 125)
+        table.setColumnWidth(3, 80)
+        table.setColumnWidth(4, 80)
+        table.setColumnWidth(5, 80)
+
+    def _region_studio_spin(self, minimum: float, maximum: float, value: float, decimals: int) -> QDoubleSpinBox:
+        spin = QDoubleSpinBox()
+        spin.setRange(minimum, maximum)
+        spin.setDecimals(decimals)
+        spin.setValue(float(value))
+        spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        spin.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
+        spin.setFixedSize(75, 25)
+        spin.setStyleSheet("QDoubleSpinBox { background: white; border: 1px solid #B8C3D1; border-radius: 4px; padding: 0px; }")
+        return spin
+
+    def _region_studio_set_structure_items(self, control: dict, current: str | None = None) -> None:
+        family = control["family"].currentData() or "solid"
+        items = self._region_studio_structures(family)
+        combo = control["structure"]
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItems(items)
+        target = current or DEFAULT_STRUCTURE_BY_FAMILY.get(family, items[0])
+        combo.setCurrentIndex(max(0, combo.findText(target)))
+        combo.blockSignals(False)
+        self._region_studio_apply_solid_state(control)
+
+    def _region_studio_family_changed(self, control: dict) -> None:
+        self._region_studio_set_structure_items(control)
+
+    def _region_studio_apply_solid_state(self, control: dict) -> None:
+        is_solid = control["family"].currentData() == "solid"
+        control["structure"].setEnabled(not is_solid)
+        for key in ("cell", "density", "mesh"):
+            control[key].setEnabled(not is_solid)
+
+    def _region_studio_structures(self, family: str) -> list[str]:
+        if family == "solid":
+            return ["Solid"]
+        if family == "lattice":
+            return list(LATTICE_ITEMS)
+        if family == "porous":
+            return list(POROUS_ITEMS) + list(ADVANCED_POROUS_MODES)
+        if family == "auxetic":
+            return list(AUXETIC_ITEMS)
+        return list(TPMS_ITEMS)
+
+    def _region_studio_sync_project(self) -> None:
+        table = self.app.region_studio_table
+        for row, recipe in enumerate(self.app.region_studio_project.regions):
+            if row >= len(self.app.region_studio_controls):
+                continue
+            control = self.app.region_studio_controls[row]
+            item = table.item(row, 0)
+            recipe.name = item.text().strip() if item and item.text().strip() else recipe.name
+            recipe.family = control["family"].currentData() or "solid"
+            recipe.structure = "Solid" if recipe.family == "solid" else control["structure"].currentText()
+            recipe.cell = float(control["cell"].value())
+            recipe.density = float(control["density"].value())
+            recipe.mesh = int(control["mesh"].value())
+
+    def _region_studio_generate(self, preview: bool) -> None:
+        if not self.app.region_studio_project.regions:
+            self.app.status.setText("Import geometry first.")
+            return
+        self._region_studio_sync_project()
+        model = generate_region_project(self.app.region_studio_project, preview=preview)
+        self.app.current_model = model
+        self.app._render_current_model("Region Studio", preview=preview)
+        self.app.status.setText(f"Region Studio {'preview' if preview else 'generate'} | {len(model.faces)} faces")
+
+    def _region_studio_export(self) -> None:
+        if not self.app.region_studio_project.regions:
+            self.app.status.setText("Import geometry first.")
+            return
+        self._region_studio_sync_project()
+        path, _ = QFileDialog.getSaveFileName(self.app, "Export Region Mesh", "region_studio_output.stl", "STL files (*.stl)")
+        if not path:
+            return
+        if not path.lower().endswith(".stl"):
+            path += ".stl"
+        model = generate_region_project(self.app.region_studio_project, preview=False)
+        export_binary_stl(path, model.vertices, model.faces, solid_name="Region Studio")
+        self.app.status.setText(f"Region mesh exported: {path}")
+
+    def _plate_equation_text(self, mode: str) -> str:
+        return _plate_equation_text_helper(self, mode)
+
+    def _create_plate_page(self, mode):
+        return _create_plate_page_helper(self, mode)
+
+    def _create_multibody_page(self, mode):
+        return _create_multibody_page_helper(self, mode)
+
+
+
+    def _add_bound_slider(self, layout, key, label_text, minimum, maximum, scale, mode, integer=False):
+        source = self.app.inputs[key]
+        row_widget = QWidget()
+        row = QHBoxLayout(row_widget)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+
+        font_px = self._input_text_font_px()
+        label = QLabel(label_text)
+        label.setFixedWidth(92)
+        label.setStyleSheet(f"font-size: {font_px}px; font-weight: 600;")
+
+        slider = _NoScrollSlider(Qt.Horizontal)
+        slider.setRange(int(round(minimum * scale)), int(round(maximum * scale)))
+        slider.setFixedHeight(18)
+
+        value_label = QLabel()
+        value_label.setFixedWidth(42)
+        value_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        value_label.setStyleSheet(f"font-size: {font_px}px;")
+
+        def clamp(raw_value: float) -> float:
+            return max(minimum, min(maximum, raw_value))
+
+        def sync_from_edit():
+            try:
+                numeric = float(source.text())
+            except (TypeError, ValueError):
+                numeric = minimum
+            numeric = clamp(numeric)
+            slider_value = int(round(numeric * scale))
+            slider.blockSignals(True)
+            slider.setValue(slider_value)
+            slider.blockSignals(False)
+            value_label.setText(self._format_slider_value(numeric, integer))
+
+        def sync_from_slider(raw_value: int):
+            numeric = clamp(raw_value / scale)
+            text_value = self._format_slider_value(numeric, integer)
+            source.blockSignals(True)
+            source.setText(text_value)
+            source.blockSignals(False)
+            value_label.setText(text_value)
+            self.app.schedule_live_preview(mode)
+
+        slider.valueChanged.connect(sync_from_slider)
+        source.textChanged.connect(lambda _text: sync_from_edit())
+        sync_from_edit()
+
+        row.addWidget(label)
+        row.addWidget(slider, stretch=1)
+        row.addWidget(value_label)
+        layout.addWidget(row_widget)
+
+    def _add_external_bound_slider(self, layout, source, label_text, minimum, maximum, scale, mode, integer=False):
+        row_widget = QWidget()
+        row = QHBoxLayout(row_widget)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+
+        font_px = self._input_text_font_px()
+        label = QLabel(label_text)
+        label.setFixedWidth(92)
+        label.setStyleSheet(f"font-size: {font_px}px; font-weight: 600;")
+
+        slider = _NoScrollSlider(Qt.Horizontal)
+        slider.setRange(int(round(minimum * scale)), int(round(maximum * scale)))
+        slider.setFixedHeight(18)
+
+        value_label = QLabel()
+        value_label.setFixedWidth(42)
+        value_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        value_label.setStyleSheet(f"font-size: {font_px}px;")
+
+        def clamp(raw_value: float) -> float:
+            return max(minimum, min(maximum, raw_value))
+
+        def sync_from_edit():
+            try:
+                numeric = float(source.text())
+            except (TypeError, ValueError):
+                numeric = minimum
+            numeric = clamp(numeric)
+            slider_value = int(round(numeric * scale))
+            slider.blockSignals(True)
+            slider.setValue(slider_value)
+            slider.blockSignals(False)
+            value_label.setText(self._format_slider_value(numeric, integer))
+
+        def sync_from_slider(raw_value: int):
+            numeric = clamp(raw_value / scale)
+            text_value = self._format_slider_value(numeric, integer)
+            source.blockSignals(True)
+            source.setText(text_value)
+            source.blockSignals(False)
+            value_label.setText(text_value)
+            self.app.schedule_live_preview(mode)
+
+        slider.valueChanged.connect(sync_from_slider)
+        source.textChanged.connect(lambda _text: sync_from_edit())
+        sync_from_edit()
+
+        row.addWidget(label)
+        row.addWidget(slider, stretch=1)
+        row.addWidget(value_label)
+        layout.addWidget(row_widget)
+
+    def _fusion_items_for_family(self, family: str):
+        if family == "porous":
+            return POROUS_ITEMS
+        if family == "auxetic":
+            return AUXETIC_ITEMS
+        if family == "lattice":
+            return self._lattice_items_for_variant()
+        return TPMS_ITEMS
+
+    def _sequential_mode_state(self, mode: str) -> dict:
+        return _sequential_mode_state_helper(self, mode)
+
+    def _sequential_structure_defaults(self, mode: str, index: int) -> tuple[str, str]:
+        return _sequential_structure_defaults_helper(self, mode, index)
+
+    def _hybrid_structure_items(self) -> list[str]:
+        return _hybrid_structure_items_helper(self)
+
+    def _capture_sequential_state(self, mode: str) -> tuple[list[dict], list[dict]]:
+        return _capture_sequential_state_helper(self, mode)
+
+    def _make_structure_card(self, mode: str, index: int, preserved: dict | None):
+        return _make_structure_card_helper(self, mode, index, preserved)
+
+    def _compact_merge_parameter_caption(self, parameter_key: str, fallback: str) -> str:
+        mapping = {
+            "blend_width": "Blend W.",
+            "center_shift": "T.Center S.",
+            "profile_power": "S.Profile.",
+            "smoothing_k": "Smooth k",
+            "grading_width": "Grade W.",
+            "start_scale": "Start Th.",
+            "end_scale": "End Th.",
+            "center_x": "Center X",
+            "center_y": "Center Y",
+            "center_z": "Center Z",
+            "sigma": "Sigma",
+            "strength": "Strength",
+            "anisotropy_x": "Aniso X",
+            "anisotropy_y": "Aniso Y",
+            "anisotropy_z": "Aniso Z",
+            "operator_type": "Operator",
+            "sharpness": "Sharpness",
+            "boundary_emphasis": "B.Emph.",
+        }
+        return mapping.get(parameter_key, fallback)
+
+    def _merge_parameter_slider_spec(self, parameter) -> tuple[float, float, int, bool] | None:
+        if parameter.kind == "choice":
+            return None
+        minimum = float(parameter.minimum if parameter.minimum is not None else 0.0)
+        maximum = float(parameter.maximum if parameter.maximum is not None else max(minimum + 1.0, 1.0))
+        integer = parameter.kind == "int"
+        scale = 1 if integer else max(10, 10 ** max(1, int(parameter.decimals)))
+        return minimum, maximum, scale, integer
+
+    def _populate_merge_parameter_panel(self, mode: str, merge_widget: dict, preserved: dict | None = None):
+        container = merge_widget["params_container"]
+        layout = merge_widget["params_layout"]
+        while layout.count():
+            item = layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        merge_widget["param_widgets"] = {}
+
+        method = merge_method_by_display_name(self._selected_merge_display_name(merge_widget["method"]))
+        preserved_values = (preserved or {}).get("parameters", {})
+        definitions = method.parameter_definitions()
+        if not definitions:
+            container.setVisible(False)
+            return
+
+        max_columns = 6
+        compact_width = 54
+        input_width = 54
+        label_height = 16
+        control_height = 24
+        unit_height = 12
+        label_style = "font-size: 10px; font-weight: 600; color: #5A5240; border: none; background: transparent;"
+
+        choice_defs = [p for p in definitions if p.kind == "choice"]
+        grid_defs = [p for p in definitions if p.kind != "choice"]
+
+        if choice_defs:
+            choice_row = QWidget()
+            choice_layout = QHBoxLayout(choice_row)
+            choice_layout.setContentsMargins(0, 0, 0, 0)
+            choice_layout.setSpacing(6)
+            for parameter in choice_defs:
+                lbl = QLabel(self._compact_merge_parameter_caption(parameter.key, parameter.label) + ":")
+                lbl.setStyleSheet(label_style)
+                lbl.setToolTip(parameter.label if not parameter.tooltip else f"{parameter.label}\n{parameter.tooltip}")
+                choice_layout.addWidget(lbl)
+                control = _ChoiceButtonGroup(list(parameter.options))
+                control.setCurrentText(str(preserved_values.get(parameter.key, parameter.default)))
+                control.setFixedHeight(control_height)
+                control.setToolTip(parameter.label if not parameter.tooltip else f"{parameter.label}\n{parameter.tooltip}")
+                control.currentTextChanged.connect(lambda _text, m=mode: self._refresh_sequential_ui(m))
+                merge_widget["param_widgets"][parameter.key] = control
+                choice_layout.addWidget(control)
+            choice_layout.addStretch()
+            layout.addWidget(choice_row, alignment=Qt.AlignLeft)
+
+        if grid_defs:
+            row = QWidget()
+            grid = QGridLayout(row)
+            grid.setContentsMargins(0, 0, 0, 0)
+            grid.setHorizontalSpacing(1)
+            grid.setVerticalSpacing(3)
+            for grid_index, parameter in enumerate(grid_defs):
+                col = QWidget()
+                col_layout = QVBoxLayout(col)
+                col_layout.setContentsMargins(0, 0, 0, 0)
+                col_layout.setSpacing(1)
+                col.setFixedWidth(compact_width)
+                label = QLabel(self._compact_merge_parameter_caption(parameter.key, parameter.label))
+                label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+                label.setToolTip(parameter.label if not parameter.tooltip else f"{parameter.label}\n{parameter.tooltip}")
+                label.setStyleSheet(label_style)
+                label.setFixedWidth(compact_width)
+                label.setFixedHeight(label_height)
+                control = QLineEdit(str(preserved_values.get(parameter.key, parameter.default)))
+                control.setAlignment(Qt.AlignRight)
+                control.setStyleSheet(self.app._global_line_edit_style())
+                control.setFixedWidth(input_width)
+                control.setFixedHeight(20)
+                if parameter.kind == "int":
+                    validator = QDoubleValidator(
+                        parameter.minimum if parameter.minimum is not None else -999999,
+                        parameter.maximum if parameter.maximum is not None else 999999,
+                        0,
+                    )
+                else:
+                    validator = QDoubleValidator(
+                        parameter.minimum if parameter.minimum is not None else -999999.0,
+                        parameter.maximum if parameter.maximum is not None else 999999.0,
+                        parameter.decimals,
+                    )
+                validator.setLocale(QLocale(QLocale.C))
+                control.setValidator(validator)
+                control.textChanged.connect(lambda _text, m=mode: self._refresh_sequential_ui(m))
+                control.setToolTip(parameter.label if not parameter.tooltip else f"{parameter.label}\n{parameter.tooltip}")
+                merge_widget["param_widgets"][parameter.key] = control
+                col_layout.addWidget(label)
+                col_layout.addWidget(control)
+                unit = QLabel(parameter.unit if parameter.unit else "")
+                unit.setAlignment(Qt.AlignCenter)
+                unit.setFixedHeight(unit_height)
+                unit.setStyleSheet("font-size: 9px; color: #7A6E52; border: none; background: transparent;")
+                col_layout.addWidget(unit)
+                grid.addWidget(col, grid_index // max_columns, grid_index % max_columns, alignment=Qt.AlignLeft)
+            layout.addWidget(row, alignment=Qt.AlignLeft)
+
+        container.setVisible(True)
+
+    def _make_merge_card(self, mode: str, index: int, preserved: dict | None):
+        return _make_merge_card_helper(self, mode, index, preserved)
+
+    def _refresh_sequential_merge_labels(self, mode: str):
+        return _refresh_sequential_merge_labels_helper(self, mode)
+
+    def _rebuild_sequential_regions(self, mode: str, count: int):
+        return _rebuild_sequential_regions_helper(self, mode, count)
+
+    def _refresh_sequential_ui(self, mode: str):
+        return _refresh_sequential_ui_helper(self, mode)
+
+    def _rebuild_sequential_live_controls(self, mode: str):
+        return _rebuild_sequential_live_controls_helper(self, mode)
+
+    def _collect_sequential_merge_parameters(self, merge_widget: dict) -> dict:
+        return _collect_sequential_merge_parameters_helper(self, merge_widget)
+
+    def _twist_note_text(self, mode: str) -> str:
+        twist_toggle = self.app.inputs.get(f"{mode}_twist_enabled")
+        generated_toggle = self.app.inputs.get(f"{mode}_twist_after_generated")
+        twist_enabled = bool(twist_toggle and twist_toggle.isChecked())
+        generated_enabled = bool(generated_toggle and generated_toggle.isChecked())
+        if not twist_enabled and not generated_enabled:
+            return ""
+
+        notes = []
+        if twist_enabled and not generated_enabled:
+            notes.append(
+                "Twist (Field-Space Deformation)\n"
+                "The implicit field is evaluated in a torsionally deformed coordinate frame before iso-surface extraction.\n"
+                "Academic note: This is a spatial warping of the scalar field, so local unit-cell orientation and phase evolve continuously along the selected axis while preserving the implicit-surface workflow."
+            )
+        elif twist_enabled and generated_enabled:
+            notes.append(
+                "Generated Twist (Post-Generation Dominant)\n"
+                "The generated-twist option is active, so the final surface is twisted after geometry extraction rather than twisting the scalar field beforehand.\n"
+                "Academic note: In this configuration, the post-generation geometric deformation dominates the applied torsion, which is useful when the intent is to preserve the original field construction and twist the realized shape itself."
+            )
+
+        if generated_enabled:
+            notes.append(
+                "Generated Twist (Post-Mesh Geometric Deformation)\n"
+                "The extracted mesh is rotated progressively along the selected axis after generation.\n"
+                "Academic note: This is a geometric post-processing transform applied to the realized surface, analogous to torsional morphing of the final architecture rather than modifying the underlying implicit field."
+            )
+        return "\n\n".join(notes)
+
+    def _append_twist_note(self, text: str, mode: str) -> str:
+        twist_note = self._twist_note_text(mode)
+        if not twist_note:
+            return text
+        if not text.strip():
+            return twist_note
+        return f"{text}\n\n{twist_note}"
+
+    def _sequential_equation_text(self, mode: str):
+        return _sequential_equation_text_helper(self, mode)
+
+    def _create_sequential_merge_page(self, mode: str):
+        return _create_sequential_merge_page_helper(self, mode)
+
+    def _on_sequential_apply(self, mode: str):
+        return _on_sequential_apply_helper(self, mode)
+
+    def _create_fusion_page(self):
+        return self._create_sequential_merge_page("Fusion")
+
+    def _on_fusion_apply(self):
+        self._on_sequential_apply("Fusion")
+
+    def _rebuild_fusion_regions(self, count):
+        self._rebuild_sequential_regions("Fusion", count)
+
+    def _fusion_equation_text(self):
+        return self._sequential_equation_text("Fusion")
+
+
+
+
+
+
+    def _make_group(self, title):
+        group = QGroupBox(title)
+        group.setLayout(QVBoxLayout())
+        group.layout().setContentsMargins(8, 11, 8, 8)
+        group.layout().setSpacing(5)
+        return group
+
+    def _create_equation_group(self):
+        group = self._make_group("Definitions and Equations")
+        box = _DragScrollPlainTextEdit()
+        box.setReadOnly(True)
+        box.setMaximumHeight(120)
+        box.setStyleSheet("background: #FCFBF5; color: #1E2E4A;")
+        box.setPlaceholderText("Select text with left click. Use middle-button drag to scroll long content.")
+        group.layout().addWidget(box)
+        return group, box
+
+    def _set_equation_text(self, box, text):
+        box.setPlainText(text)
+
+    def _mode_equation_text(self, mode):
+        if mode == "Hybrid" or self._is_fusion_mode(mode):
+            return self._sequential_equation_text(mode)
+        family = self._family_for_mode(mode)
+        if mode == "Hierarchic":
+            primary = self.app.inputs[f"{mode}_type"].currentText()
+            secondary_family = self._family_key_from_text(self.app.inputs["hi_family2"].currentText())
+            secondary = self.app.inputs["hi_type2"].currentText()
+            return (
+                f"Primary Lattice\n{primary}:\n{get_lattice_equation(primary, family)}\n\n"
+                f"Secondary Lattice ({self.app.inputs['hi_family2'].currentText()})\n{secondary}:\n{get_lattice_equation(secondary, secondary_family)}"
+            )
+        lattice = self.app.inputs[f"{mode}_type"].currentText()
+        return self._append_twist_note(f"{lattice}\n{get_lattice_equation(lattice, family)}", mode)
+
+    def _bind_mode_equation(self, mode, box):
+        if mode == "Hybrid" or self._is_fusion_mode(mode):
+            self._set_equation_text(box, self._sequential_equation_text(mode))
+            return
+
+        def _update():
+            self._set_equation_text(box, self._mode_equation_text(mode))
+
+        self.app.inputs[f"{mode}_type"].currentTextChanged.connect(lambda _text: _update())
+        twist_toggle = self.app.inputs.get(f"{mode}_twist_enabled")
+        generated_toggle = self.app.inputs.get(f"{mode}_twist_after_generated")
+        if twist_toggle is not None:
+            twist_toggle.toggled.connect(lambda _checked: _update())
+        if generated_toggle is not None:
+            generated_toggle.toggled.connect(lambda _checked: _update())
+        if mode == "Hierarchic":
+            self.app.inputs["hi_family2"].currentTextChanged.connect(lambda _text: _update())
+            self.app.inputs["hi_type2"].currentTextChanged.connect(lambda _text: _update())
+        _update()
+
+    def _hybrid_equation_text(self):
+        return self._sequential_equation_text("Hybrid")
+
+    def _bind_hybrid_equation(self, box):
+        self._set_equation_text(box, self._hybrid_equation_text())
+
+    def _subtitle_for_mode(self, mode):
+        family = self._family_for_mode(mode)
+        if family == "lattice":
+            lattice_subtitles = {
+                "EN": {
+                    "Normal": "Single strut-based lattice architecture with shared density and size control.",
+                    "Gradient": "Directional density transitions for strut-based lattice architectures.",
+                    "Hybrid": "Blend multiple lattice architectures across the sample volume.",
+                    "Anisotropic": "Independent strut-cell scaling along X, Y and Z axes.",
+                    "Graded": "Vary strut cell size from start to end across the model.",
+                    "Shift": "Apply phase shifting to a strut-based lattice along a selected axis.",
+                    "Hierarchic": "Combine primary and secondary lattice scales in one model.",
+                },
+                "TR": {
+                    "Normal": "Tek bir cubuk-tabanli lattice mimarisini ortak yogunluk ve hucre boyutu ile uretir.",
+                    "Gradient": "Cubuk-tabanli lattice yapilar icin yonlu yogunluk gecisleri sunar.",
+                    "Hybrid": "Numune hacmi boyunca birden fazla lattice mimarisini harmanlar.",
+                    "Anisotropic": "Lattice hucrelerini X, Y ve Z eksenlerinde bagimsiz olceklendirir.",
+                    "Graded": "Lattice hucre boyutunu model boyunca baslangictan sona degistirir.",
+                    "Shift": "Secilen eksende cubuk-tabanli lattice icin faz kaydirma uygular.",
+                    "Hierarchic": "Birincil ve ikincil lattice olceklerini ayni modelde birlestirir.",
+                },
+            }
+            return lattice_subtitles.get(self.app.current_language, {}).get(mode, mode)
+        return MODE_SUBTITLES.get(self.app.current_language, {}).get(
+            mode,
+            "Dedicated tools for this architecture family will appear here."
+        )
+
+    def _make_action_button(self, text, color):
+        btn = QPushButton(text)
+        btn.setFixedHeight(28)
+        btn.setMinimumWidth(86)
+        btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        btn.setStyleSheet(self._action_button_style(color))
+        return btn
+
+    def _action_button_style(self, color: str) -> str:
+        font_px = self._action_button_font_px()
+        return (
+            f"QPushButton {{ background: {color}; color: white; font-weight: 700; font-size: {font_px}px; border-radius: 7px; padding: 0px 8px; }}"
+            f"QPushButton:hover {{ border: 1.5px solid rgba(255,255,255,0.35); }}"
+            f"QPushButton:pressed {{ padding: 0px 8px; }}"
+        )
+
+    def _add_coordinate_selector(self, layout, mode):
+        if not hasattr(self.app, "coordinate_selector_buttons"):
+            self.app.coordinate_selector_buttons = {}
+        self.app.coordinate_selector_buttons[mode] = {}
+        if not hasattr(self.app, "coordinate_systems"):
+            self.app.coordinate_systems = {}
+
+        default_system = "cartesian"
+        if mode == "Gradient":
+            self.app._gradient_coord_system = getattr(self.app, "_gradient_coord_system", default_system)
+            active_system = self.app._gradient_coord_system
+        else:
+            active_system = self.app.coordinate_systems.get(mode, default_system)
+            self.app.coordinate_systems[mode] = active_system
+
+        layout.addStretch()
+        for key, text in [
+            ("cartesian", "Kartezyen"),
+            ("cylindrical", "Silindirik"),
+            ("spherical", "Kuresel"),
+        ]:
+            button = QPushButton(text)
+            button.setFixedHeight(24)
+            button.setMaximumWidth(76)
+            button.setStyleSheet(self._gradient_coord_button_style(key == active_system))
+            button.clicked.connect(
+                lambda _checked=False, system=key, current_mode=mode: self._on_coordinate_selector_clicked(current_mode, system)
+            )
+            self.app.coordinate_selector_buttons[mode][key] = button
+            if mode == "Gradient":
+                self.app._gradient_coord_buttons = self.app.coordinate_selector_buttons[mode]
+            layout.addWidget(button)
+
+    def _on_coordinate_selector_clicked(self, mode, system):
+        if mode == "Gradient":
+            self._set_gradient_coordinate_system(system)
+        else:
+            if not hasattr(self.app, "coordinate_systems"):
+                self.app.coordinate_systems = {}
+            self.app.coordinate_systems[mode] = system
+            for key, button in getattr(self.app, "coordinate_selector_buttons", {}).get(mode, {}).items():
+                button.setStyleSheet(self._gradient_coord_button_style(key == system))
+            if hasattr(self.app, "_update_twist_ui_for_mode"):
+                self._update_twist_ui_for_mode(mode)
+        self._update_coord_note(mode)
+
+    def _update_coord_note(self, mode):
+        coord_notes = getattr(self.app, "_coord_notes", {})
+        note = coord_notes.get(mode)
+        if note is None:
+            return
+        coord_system = self._coordinate_system_for_mode(mode)
+        boundary_widget = self.app.inputs.get(f"{mode}_bound")
+        boundary = boundary_widget.currentText() if boundary_widget else "Cuboid"
+        natural = {"cartesian": "Cuboid", "cylindrical": "Cylindrical", "spherical": "Spherical"}
+        if natural.get(coord_system) != boundary:
+            coord_labels = {"cartesian": "Kartezyen", "cylindrical": "Silindirik", "spherical": "Küresel"}
+            bound_labels = {"Cuboid": "Küboid", "Cylindrical": "Silindirik", "Spherical": "Küresel"}
+            note.setText(
+                f"\u2139\ufe0f Koordinat sistemi ({coord_labels.get(coord_system, coord_system)}) "
+                f"ile sınır şekli ({bound_labels.get(boundary, boundary)}) bağımsız seçildi."
+            )
+            note.setVisible(True)
+        else:
+            note.setVisible(False)
+
+    def _update_gradient_coord_note(self):
+        self._update_coord_note("Gradient")
+
+    def _gradient_coord_button_style(self, active):
+        font_px = self._input_button_font_px()
+        if active:
+            return (
+                f"QPushButton {{ background:{C_BTN_BLUE}; color:white; font-weight:700; "
+                f"border-radius:6px; border:1px solid #1C3555; font-size:{font_px}px; padding:1px 6px; }}"
+            )
+        return (
+            "QPushButton { background:#F0ECD8; color:#3A3020; font-weight:600; "
+            f"border-radius:6px; border:1px solid #C0AE7A; font-size:{font_px}px; padding:1px 6px; }}"
+            "QPushButton:hover { background:#E3D7AF; }"
+        )
+
+    def _set_gradient_coordinate_system(self, system):
+        self.app._gradient_coord_system = system
+        for key, button in getattr(self.app, "_gradient_coord_buttons", {}).items():
+            button.setStyleSheet(self._gradient_coord_button_style(key == system))
+
+        specs = {
+            "cartesian": [
+                ("x", "X Axis", True),
+                ("y", "Y Axis", False),
+                ("z", "Z Axis", True),
+            ],
+            "cylindrical": [
+                ("x", "Radial", True),
+                ("y", "Axial", True),
+                ("z", "Angular", False),
+            ],
+            "spherical": [
+                ("x", "Radial", True),
+                ("y", "Polar", False),
+                ("z", "Azimuth", False),
+            ],
+        }
+
+        for row_index, (axis_key, label_text, default_checked) in enumerate(specs[system]):
+            row_widget = self.app._gradient_axis_rows[axis_key]
+            check = self.app._gradient_axis_checks[axis_key]
+            axis_label = getattr(self.app, "_gradient_axis_labels", {}).get(axis_key)
+            if axis_label is not None:
+                axis_label.setText(label_text)
+            if system == "spherical" and axis_key in {"y", "z"}:
+                row_widget.hide()
+                check.setChecked(False)
+            else:
+                row_widget.show()
+                if not any(cb.isChecked() for cb in self.app._gradient_axis_checks.values()):
+                    check.setChecked(default_checked)
+                elif axis_key == "x" and system in {"cylindrical", "spherical"}:
+                    check.setChecked(default_checked)
+
+        if system != "cartesian":
+            font_px = self._input_button_font_px()
+            self.app._gradient_btn_cell.setEnabled(False)
+            self.app._gradient_btn_cell.setStyleSheet(
+                "QPushButton { background:#E3DED0; color:#8A8168; font-weight:600; "
+                f"border-radius:5px; border:1px solid #D0C6A8; font-size:{font_px}px; padding:0 6px; }}"
+            )
+            if getattr(self.app, "_gradient_mode", "density") == "cell_pitch":
+                self.app._set_gradient_mode("density")
+        else:
+            self.app._gradient_btn_cell.setEnabled(True)
+            self.app._set_gradient_mode(getattr(self.app, "_gradient_mode", "density"))
+
+    def _add_mode_specific_fields(self, mode, layout):
+        if mode == "Normal":
+            self.add_input(layout, "Normal_dens", "Relative Density", 30, "%")
+            self.add_input(layout, "Normal_cell", "Unit Cell Size", 1, "mm")
+
+        elif mode == "Gradient":
+            # ── Mode toggle ───────────────────────────────────────────────
+            self.app._gradient_mode = "density"
+            font_px = self._input_button_font_px()
+
+            _style_active = (
+                f"QPushButton {{ background:{C_BTN_GREEN}; color:white; font-weight:700; "
+                f"border-radius:5px; border:1px solid #2A4810; font-size:{font_px}px; padding:0px 6px; }}"
+            )
+            _style_idle = (
+                f"QPushButton {{ background:#F0ECD8; color:#3A3020; font-weight:600; "
+                f"border-radius:5px; border:1px solid #C0AE7A; font-size:{font_px}px; padding:0px 6px; }}"
+                f"QPushButton:hover {{ background:#DED090; }}"
+            )
+
+            btn_dens = QPushButton("Density")
+            btn_dens.setFixedSize(50, 24)
+            btn_cell = QPushButton("Cell Pitch")
+            btn_cell.setFixedSize(58, 24)
+            btn_dens.setStyleSheet(_style_active)
+            btn_cell.setStyleSheet(_style_idle)
+            self.app._gradient_btn_density  = btn_dens
+            self.app._gradient_btn_cell     = btn_cell
+
+            # ── Cell Pitch extra input (Relative Density) — hidden by default ──
+            cp_wrap = QWidget()
+            cp_wrap_lay = QVBoxLayout(cp_wrap)
+            cp_wrap_lay.setContentsMargins(0, 0, 0, 0)
+            cp_wrap_lay.setSpacing(0)
+            self.add_input(cp_wrap_lay, "g_cp_dens", "Relative Density", 30, "%")
+            cp_wrap.hide()
+            self.app._gradient_cp_widget = cp_wrap
+            layout.addWidget(cp_wrap)
+
+            # ── Unit Cell Size (always visible) ──────────────────────────
+            self.add_input(layout, "g_cell", "Unit Cell Size", 1, "mm")
+
+            helical_wrap = QWidget()
+            helical_wrap_layout = QVBoxLayout(helical_wrap)
+            helical_wrap_layout.setContentsMargins(0, 3, 0, 8)
+            helical_wrap_layout.setSpacing(4)
+            helical_layout = QHBoxLayout()
+            helical_layout.setContentsMargins(0, 0, 0, 0)
+            helical_layout.setSpacing(4)
+            helical_toggle = QPushButton("Helical")
+            helical_toggle.setCheckable(True)
+            helical_toggle.setFixedSize(56, 24)
+            helical_toggle.setStyleSheet(_style_idle)
+            self.app.inputs["g_helical_en"] = helical_toggle
+            self.app.input_meta["g_helical_en"] = {"label": None, "unit": None, "base_text": "Helical", "row": helical_wrap}
+            helical_layout.addWidget(helical_toggle)
+            turns_label = QLabel("Helical Turns")
+            turns_label.setFixedWidth(72)
+            turns_label.setStyleSheet("font-size: 10px; color: #1E3018;")
+            turns_field = QLineEdit("1.0")
+            turns_field.setAlignment(Qt.AlignCenter)
+            turns_field.setValidator(QDoubleValidator())
+            turns_field.setFixedWidth(48)
+            turns_field.setEnabled(False)
+            self.app.inputs["g_helical_turns"] = turns_field
+            self.app.input_meta["g_helical_turns"] = {"label": turns_label, "unit": None, "base_text": "Helical Turns", "row": helical_wrap}
+            helical_layout.addWidget(turns_label)
+            helical_layout.addWidget(turns_field)
+            helical_layout.addStretch()
+            helical_layout.addWidget(btn_dens)
+            helical_layout.addWidget(btn_cell)
+            helical_layout.addStretch()
+            helical_wrap_layout.addLayout(helical_layout)
+
+            soft_row = QHBoxLayout()
+            soft_row.setContentsMargins(0, 0, 0, 0)
+            soft_row.setSpacing(4)
+            soft_toggle = QPushButton("Soft")
+            soft_toggle.setCheckable(True)
+            soft_toggle.setFixedSize(56, 24)
+            soft_toggle.setEnabled(False)
+            soft_toggle.setStyleSheet(_style_idle)
+            self.app.inputs["g_helical_soft"] = soft_toggle
+            self.app.input_meta["g_helical_soft"] = {"label": None, "unit": None, "base_text": "Soft", "row": helical_wrap}
+            soft_row.addWidget(soft_toggle)
+            softness_label = QLabel("Softness")
+            softness_label.setFixedWidth(72)
+            softness_label.setStyleSheet("font-size: 10px; color: #1E3018;")
+            softness_label.setEnabled(False)
+            soft_row.addWidget(softness_label)
+            softness_field = QLineEdit("1.1")
+            softness_validator = QDoubleValidator(0.1, 10.0, 2)
+            softness_validator.setLocale(QLocale(QLocale.C))
+            softness_field.setValidator(softness_validator)
+            softness_field.setAlignment(Qt.AlignCenter)
+            softness_field.setFixedWidth(48)
+            softness_field.setEnabled(False)
+            self.app.inputs["g_helical_softness"] = softness_field
+            self.app.input_meta["g_helical_softness"] = {"label": softness_label, "unit": None, "base_text": "Softness", "row": helical_wrap}
+            soft_row.addWidget(softness_field)
+            soft_row.addStretch()
+            helical_wrap_layout.addLayout(soft_row)
+            self.app._gradient_helical_button = helical_toggle
+            self.app._gradient_soft_button = soft_toggle
+
+            def _sync_helical_controls(checked: bool) -> None:
+                helical_toggle.setStyleSheet(_style_active if checked else _style_idle)
+                turns_label.setEnabled(checked)
+                turns_field.setEnabled(checked)
+                soft_toggle.setEnabled(checked)
+                soft_toggle.setStyleSheet(_style_active if checked and soft_toggle.isChecked() else _style_idle)
+                soft_enabled = checked and soft_toggle.isChecked()
+                softness_label.setEnabled(soft_enabled)
+                softness_field.setEnabled(soft_enabled)
+
+            helical_toggle.toggled.connect(_sync_helical_controls)
+            soft_toggle.toggled.connect(lambda _checked: _sync_helical_controls(helical_toggle.isChecked()))
+            _sync_helical_controls(False)
+            layout.addWidget(helical_wrap)
+
+            # ── Column headers ────────────────────────────────────────────
+            hdr = QHBoxLayout()
+            hdr.setContentsMargins(0, 0, 0, 0)
+            hdr.setSpacing(4)
+            hdr.addSpacing(86)
+            self.app._gradient_hdr = []
+            for lbl in ["Start (%)", "End (%)"]:
+                h = QLabel(lbl)
+                h.setStyleSheet("font-size: 9px; color: #2F2414; font-weight: 600;")
+                h.setFixedWidth(46)
+                h.setAlignment(Qt.AlignCenter)
+                hdr.addWidget(h)
+                self.app._gradient_hdr.append(h)
+            hdr.addStretch()
+            layout.addLayout(hdr)
+
+            # ── Axis rows ─────────────────────────────────────────────────
+            self.app._gradient_axis_fields = []
+            self.app._gradient_axis_checks = {}
+            self.app._gradient_axis_labels = {}
+            self.app._gradient_axis_rows = {}
+            for axis_key, axis_lbl, checked in [
+                ("x", "X Axis", False),
+                ("y", "Y Axis", False),
+                ("z", "Z Axis", True),
+            ]:
+                row_widget = QWidget()
+                row = QHBoxLayout(row_widget)
+                row.setContentsMargins(0, 4, 0, 4)
+                row.setSpacing(4)
+                check = QCheckBox("")
+                check.setChecked(checked)
+                check.setFixedSize(20, 22)
+                self.app.inputs[f"g_{axis_key}_en"] = check
+                self.app._gradient_axis_checks[axis_key] = check
+                row.addWidget(check)
+                axis_label = QLabel(axis_lbl)
+                axis_label.setFixedWidth(62)
+                axis_label.setStyleSheet("font-size: 10px; color: #1E3018;")
+                self.app._gradient_axis_labels[axis_key] = axis_label
+                row.addWidget(axis_label)
+                s_field = QLineEdit("80")
+                e_field = QLineEdit("15")
+                for field, key in [(s_field, f"g_{axis_key}_s"), (e_field, f"g_{axis_key}_e")]:
+                    field.setAlignment(Qt.AlignCenter)
+                    v = QDoubleValidator()
+                    v.setLocale(QLocale(QLocale.C))
+                    field.setValidator(v)
+                    field.setFixedSize(46, 22)
+                    self.app.inputs[key] = field
+                    self.app.input_meta[key] = {"label": None, "unit": None, "base_text": key}
+                    row.addWidget(field)
+                row.addStretch()
+                self.app._gradient_axis_fields.append((s_field, e_field))
+                self.app._gradient_axis_rows[axis_key] = row_widget
+                layout.addWidget(row_widget)
+
+            # ── Toggle logic ──────────────────────────────────────────────
+            def _set_gradient_mode(new_mode,
+                                   _btn_dens=btn_dens, _btn_cell=btn_cell,
+                                   _cp_wrap=cp_wrap,
+                                   _sa=_style_active, _si=_style_idle):
+                self.app._gradient_mode = new_mode
+                if new_mode == "density":
+                    _btn_dens.setStyleSheet(_sa)
+                    _btn_cell.setStyleSheet(_si)
+                    _cp_wrap.hide()
+                    self.app._gradient_hdr[0].setText("Start (%)")
+                    self.app._gradient_hdr[1].setText("End (%)")
+                    defaults = [(80, 15), (80, 15), (80, 15)]
+                else:
+                    _btn_dens.setStyleSheet(_si)
+                    _btn_cell.setStyleSheet(_sa)
+                    _cp_wrap.show()
+                    self.app._gradient_hdr[0].setText("Start (n)")
+                    self.app._gradient_hdr[1].setText("End (n)")
+                    defaults = [(3, 9), (3, 9), (3, 9)]
+                for (sf, ef), (ds, de) in zip(self.app._gradient_axis_fields, defaults):
+                    sf.setText(str(ds))
+                    ef.setText(str(de))
+
+            self.app._set_gradient_mode = _set_gradient_mode
+            btn_dens.clicked.connect(lambda: _set_gradient_mode("density"))
+            btn_cell.clicked.connect(lambda: _set_gradient_mode("cell_pitch"))
+            self._set_gradient_coordinate_system("cartesian")
+
+        elif mode == "Anisotropic":
+            self.add_input(layout, "aniso_dens", "Relative Density", 30, "%")
+            self.add_input(layout, "aniso_cx", "Unit Cell Size X", 1.5, "mm")
+            self.add_input(layout, "aniso_cy", "Unit Cell Size Y", 1.0, "mm")
+            self.add_input(layout, "aniso_cz", "Unit Cell Size Z", 0.5, "mm")
+
+        elif mode == "Graded":
+            self._add_graded_mode_selector(layout)
+            hdr = QHBoxLayout()
+            hdr.setContentsMargins(0, 4, 0, 0)
+            hdr.setSpacing(3)
+            hdr.addSpacing(27)
+            for lbl in ["Start", "End"]:
+                h = QLabel(lbl)
+                h.setStyleSheet("font-size: 10px; color: #2F2414; font-weight: 600;")
+                h.setFixedWidth(46)
+                h.setAlignment(Qt.AlignCenter)
+                hdr.addWidget(h)
+            hdr.addStretch()
+            layout.addLayout(hdr)
+            self.app._graded_unit_labels = []
+            for axis_lbl, ks_key, ke_key in [
+                ("X", "gr_xs", "gr_xe"),
+                ("Y", "gr_ys", "gr_ye"),
+                ("Z", "gr_zs", "gr_ze"),
+            ]:
+                row = QHBoxLayout()
+                row.setContentsMargins(0, 2, 0, 2)
+                row.setSpacing(3)
+                al = QLabel(axis_lbl)
+                al.setFixedWidth(24)
+                al.setStyleSheet("font-size: 10px; font-weight: 600; color: #1E3018;")
+                row.addWidget(al)
+                for key, default in [(ks_key, 0.5), (ke_key, 2.0)]:
+                    field = QLineEdit(str(default))
+                    field.setAlignment(Qt.AlignCenter)
+                    v = QDoubleValidator()
+                    v.setLocale(QLocale(QLocale.C))
+                    field.setValidator(v)
+                    field.setFixedSize(46, 22)
+                    self.app.inputs[key] = field
+                    self.app.input_meta[key] = {"label": None, "unit": None, "base_text": key}
+                    row.addWidget(field)
+                unit_lbl = QLabel("mm")
+                unit_lbl.setFixedWidth(26)
+                unit_lbl.setStyleSheet("font-size: 10px; color: #1E3018;")
+                self.app._graded_unit_labels.append(unit_lbl)
+                row.addWidget(unit_lbl)
+                if axis_lbl == "X":
+                    dens_label = QLabel("Relative Density")
+                    dens_label.setFixedWidth(88)
+                    dens_label.setStyleSheet("font-size: 10px; font-weight: 600; color: #1E3018;")
+                    row.addSpacing(8)
+                    row.addWidget(dens_label)
+                    dens_field = QLineEdit("30")
+                    dens_field.setAlignment(Qt.AlignCenter)
+                    dens_validator = QDoubleValidator()
+                    dens_validator.setLocale(QLocale(QLocale.C))
+                    dens_field.setValidator(dens_validator)
+                    dens_field.setFixedSize(46, 22)
+                    dens_field.setStyleSheet(self.app._global_line_edit_style())
+                    self.app.inputs["gr_dens"] = dens_field
+                    self.app.input_meta["gr_dens"] = {"label": dens_label, "unit": None, "base_text": "Relative Density"}
+                    row.addWidget(dens_field)
+                    dens_unit = QLabel("%")
+                    dens_unit.setFixedWidth(20)
+                    dens_unit.setStyleSheet("font-size: 10px; color: #1E3018;")
+                    self.app.input_meta["gr_dens"]["unit"] = dens_unit
+                    row.addWidget(dens_unit)
+                row.addStretch()
+                layout.addLayout(row)
+            self._on_graded_mode_changed(getattr(self.app, "graded_mode_value", "mm"))
+
+        elif mode == "Shift":
+            self.add_input(layout, "Shift_dens", "Relative Density", 30, "%")
+            self.add_input(layout, "Shift_cell", "Unit Cell Size", 1, "mm")
+            self.add_input(layout, "shift_axis", "Shift Axis", is_dropdown=True, combo_items=AXES_ITEMS, wide=196)
+            self.add_input(layout, "shift_angle", "Shift Angle", 45, "deg")
+
+        elif mode == "Auxetic":
+            self.add_input(layout, "Auxetic_dens", "Relative Density", 30, "%")
+            self.add_input(layout, "Auxetic_cell", "Unit Cell Size", 1, "mm")
+
+        elif mode == "Hierarchic":
+            self.add_input(layout, "hi_dens", "Relative Density", 30, "%")
+            self.add_input(layout, "hi_c1", "Primary Cell Size", 2.0, "mm")
+            self.add_input(layout, "hi_c2", "Secondary Cell Size", 0.5, "mm")
+            self.add_input(layout, "hi_family2", "Secondary Family", is_dropdown=True, combo_items=["TPMS", "Porous"], wide=196)
+            self._add_hierarchic_secondary_variant_selector(layout)
+            self.add_input(layout, "hi_type2", "Secondary Lattice", is_dropdown=True, combo_items=self._items_for_mode("Hierarchic"), wide=196)
+            self.add_input(layout, "hi_blend", "Blend Strength", 0.35, "0-1")
+            family_combo = self.app.inputs["hi_family2"]
+            lattice_combo = self.app.inputs["hi_type2"]
+            variant_row = self.app.input_meta["hi_variant2"]["row"]
+            family_combo.setCurrentText(self._family_label_from_key(self._family_for_mode("Hierarchic")))
+
+            def _on_secondary_family_change(text):
+                family_key = self._family_key_from_text(text)
+                current = lattice_combo.currentText()
+                variant_row.setVisible(family_key == "lattice")
+                lattice_combo.blockSignals(True)
+                lattice_combo.clear()
+                lattice_combo.addItems(self._hierarchic_secondary_items())
+                idx = lattice_combo.findText(current)
+                lattice_combo.setCurrentIndex(idx if idx >= 0 else 0)
+                lattice_combo.blockSignals(False)
+
+            family_combo.currentTextChanged.connect(_on_secondary_family_change)
+            _on_secondary_family_change(family_combo.currentText())
+
+    def add_input(self, layout, key, label_text, default_val="", unit_text="", is_dropdown=False, combo_items=None, wide=False):
+        row_widget = QWidget()
+        row = QHBoxLayout(row_widget)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(1)
+        label = QLabel(label_text)
+        label.setMinimumWidth(108)
+
+        if is_dropdown:
+            widget = QComboBox()
+            widget.addItems(combo_items or [])
+            combo_width = self._combo_width_px()
+            widget.setMinimumWidth(combo_width)
+            widget.setMaximumWidth(combo_width)
+            widget.setStyleSheet(self._combo_style())
+            view = widget.view()
+            view.setStyleSheet(
+                "background-color: #FFFFFF !important; color: #1F1F1F !important; "
+                f"background: #FFFFFF !important; font-size: {self._input_text_font_px()}px;"
+            )
+            pal = view.palette()
+            pal.setColor(QPalette.Base, QColor("#FFFFFF"))
+            pal.setColor(QPalette.Text, QColor("#1F1F1F"))
+            view.setPalette(pal)
+            if hasattr(view, "viewport") and view.viewport():
+                view.viewport().setStyleSheet("background: #FFFFFF !important;")
+        else:
+            widget = QLineEdit(str(default_val))
+            widget.setAlignment(Qt.AlignLeft)
+            validator = QDoubleValidator()
+            validator.setLocale(QLocale(QLocale.C))
+            widget.setValidator(validator)
+            widget.setMinimumWidth(self._numeric_input_width_px())
+            widget.setMaximumWidth(self._numeric_input_width_px())
+            widget.setMinimumHeight(20)
+            widget.setMaximumHeight(20)
+            widget.setStyleSheet(self.app._global_line_edit_style())
+
+        self.app.inputs[key] = widget
+        self.app.input_meta[key] = {"label": label, "unit": None, "base_text": label_text, "row": row_widget}
+        unit_label = QLabel(unit_text)
+        unit_label.setMinimumWidth(24)
+        self.app.input_meta[key]["unit"] = unit_label
+
+        row.addWidget(label)
+        row.addWidget(widget)
+        row.addWidget(unit_label)
+        row.addStretch()
+        layout.addWidget(row_widget)
+
+    def _replace_combo_items(self, combo, items):
+        current = combo.currentText()
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItems(items)
+        idx = combo.findText(current)
+        combo.setCurrentIndex(idx if idx >= 0 else 0)
+        combo.blockSignals(False)
+
+    def refresh_lattice_family_ui(self):
+        for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic", "Auxetic"]:
+            combo = self.app.inputs.get(f"{mode}_type")
+            if combo is not None:
+                self._replace_combo_items(combo, self._items_for_mode(mode))
+            variant_buttons = getattr(self.app, "lattice_variant_buttons", {}).get(mode)
+            if variant_buttons is not None:
+                variant_buttons["strut"].blockSignals(True)
+                variant_buttons["sheet"].blockSignals(True)
+                variant_buttons["strut"].setChecked(getattr(self.app, "lattice_variant", "Strut") == "Strut")
+                variant_buttons["sheet"].setChecked(getattr(self.app, "lattice_variant", "Strut") == "Sheet")
+                variant_buttons["strut"].blockSignals(False)
+                variant_buttons["sheet"].blockSignals(False)
+                variant_buttons["apply_styles"]()
+                button_wrap = self.app.input_meta.get(f"{mode}_lattice_variant", {}).get("row")
+                if button_wrap is not None:
+                    button_wrap.setVisible(self._family_for_mode(mode) == "lattice")
+        secondary = self.app.inputs.get("hi_type2")
+        if secondary is not None:
+            family_widget = self.app.inputs.get("hi_family2")
+            family_key = self._family_key_from_text(family_widget.currentText()) if family_widget is not None else self._family_for_mode("Hierarchic")
+            self._replace_combo_items(secondary, self._hierarchic_secondary_items())
+        secondary_variant_buttons = getattr(self.app, "hierarchic_secondary_variant_buttons", None)
+        if secondary_variant_buttons is not None:
+            variant_widget = self.app.inputs.get("hi_variant2")
+            current_variant = variant_widget.currentText() if variant_widget is not None else "Strut"
+            secondary_variant_buttons["strut"].blockSignals(True)
+            secondary_variant_buttons["sheet"].blockSignals(True)
+            secondary_variant_buttons["strut"].setChecked(current_variant == "Strut")
+            secondary_variant_buttons["sheet"].setChecked(current_variant == "Sheet")
+            secondary_variant_buttons["strut"].blockSignals(False)
+            secondary_variant_buttons["sheet"].blockSignals(False)
+            secondary_variant_buttons["apply_styles"]()
+            row = self.app.input_meta.get("hi_variant2", {}).get("row")
+            if row is not None:
+                family_widget = self.app.inputs.get("hi_family2")
+                family_key = self._family_key_from_text(family_widget.currentText()) if family_widget is not None else self._family_for_mode("Hierarchic")
+                row.setVisible(family_key == "lattice")
+        fusion_modes = [mode_name for mode_name in self.app.sub_tabs_by_main.get("fusion", []) if self._is_fusion_mode(mode_name)]
+        for mode_name in ["Hybrid", *fusion_modes]:
+            state = self._sequential_mode_state(mode_name)
+            for region in getattr(self.app, state["structure_widgets_attr"], []):
+                if mode_name == "Hybrid":
+                    family = self._family_for_mode("Hybrid")
+                    region["family"].blockSignals(True)
+                    region["family"].setCurrentText(self._family_label_from_key(family))
+                    region["family"].blockSignals(False)
+                    variant_wrap = region.get("variant_wrap")
+                    if variant_wrap is not None:
+                        variant_wrap.setVisible(family == "lattice")
+                else:
+                    family = self._family_key_from_text(region["family"].currentText())
+                self._replace_combo_items(region["tpms"], self._fusion_items_for_family(family))
+        for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic", "Auxetic"]:
+            box = self.app.page_meta.get(mode, {}).get("equation_box")
+            if box is not None:
+                self._set_equation_text(box, self._mode_equation_text(mode))
+        hybrid_box = self.app.page_meta.get("Hybrid", {}).get("equation_box")
+        if hybrid_box is not None:
+            self._set_equation_text(hybrid_box, self._hybrid_equation_text())
+        for mode_name in fusion_modes:
+            fusion_box = self.app.page_meta.get(mode_name, {}).get("equation_box")
+            if fusion_box is not None:
+                self._set_equation_text(fusion_box, self._sequential_equation_text(mode_name))
+
+    def _add_graded_mode_selector(self, layout):
+        mm_btn = QPushButton("Millimeters")
+        mm_btn.setCheckable(True)
+        mm_btn.setFixedSize(76, 28)
+        count_btn = QPushButton("Unit Cell")
+        count_btn.setCheckable(True)
+        count_btn.setFixedSize(70, 28)
+
+        self.app.graded_mode_buttons = {
+            "mm": mm_btn,
+            "count": count_btn,
+        }
+        self.app.graded_mode_value = "mm"
+
+        def set_mode(mode_key):
+            if mode_key == "count":
+                mm_btn.setChecked(False)
+                count_btn.setChecked(True)
+                self.app.graded_mode_value = "count"
+            else:
+                mm_btn.setChecked(True)
+                count_btn.setChecked(False)
+                self.app.graded_mode_value = "mm"
+            self._refresh_graded_mode_buttons()
+            self._on_graded_mode_changed(self.app.graded_mode_value)
+
+        mm_btn.clicked.connect(lambda: set_mode("mm"))
+        count_btn.clicked.connect(lambda: set_mode("count"))
+
+        button_wrap = QWidget()
+        button_row = QHBoxLayout(button_wrap)
+        button_row.setContentsMargins(0, 0, 0, 0)
+        button_row.setSpacing(3)
+        button_row.addSpacing(27)
+        button_row.addWidget(mm_btn)
+        button_row.addWidget(count_btn)
+        button_row.addStretch()
+
+        row_widget = QWidget()
+        row = QHBoxLayout(row_widget)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        row.addWidget(button_wrap)
+        row.addStretch()
+        layout.addWidget(row_widget)
+        self.app.graded_mode_row = row_widget
+        set_mode("mm")
+
+    def _refresh_graded_mode_buttons(self):
+        buttons = getattr(self.app, "graded_mode_buttons", {})
+        font_px = self._input_button_font_px()
+        for mode_key, button in buttons.items():
+            checked = button.isChecked()
+            if checked:
+                button.setStyleSheet(
+                    f"QPushButton {{ background: {C_BTN_BLUE}; color: white; font-weight: 700; "
+                    f"border-radius: 6px; border: 1px solid rgba(0,0,0,0.08); font-size: {font_px}px; }}"
+                )
+            else:
+                button.setStyleSheet(
+                    "QPushButton { background: white; color: #3A3424; font-weight: 600; "
+                    f"border-radius: 6px; border: 1px solid #CDBE90; font-size: {font_px}px; }}"
+                    "QPushButton:hover { border: 1px solid #9A8754; background: #F8F3E3; }"
+                )
+
+    def _make_combo(self, items):
+        widget = _NoScrollComboBox()
+        widget.addItems(items)
+        widget.setMinimumWidth(self._combo_width_px())
+        widget.setMaximumWidth(self._combo_width_px())
+        widget.setStyleSheet(self._combo_style())
+        view = widget.view()
+        view.setStyleSheet(
+            "background-color: #FFFFFF !important; color: #1F1F1F !important; "
+            f"font-size: {self._input_text_font_px()}px;"
+        )
+        pal = view.palette()
+        pal.setColor(QPalette.Base, QColor("#FFFFFF"))
+        pal.setColor(QPalette.Text, QColor("#1F1F1F"))
+        view.setPalette(pal)
+        if hasattr(view, "viewport") and view.viewport():
+            view.viewport().setStyleSheet("background: #FFFFFF !important;")
+        return widget
+
+    def _on_graded_mode_changed(self, text):
+        unit = "cells" if text in {"count", "Unit Cell"} else "mm"
+        for lbl in getattr(self.app, "_graded_unit_labels", []):
+            lbl.setText(unit)
+
+
+
+    def _default_region_name(self, index):
+        prefix = "Bolge" if self.app.current_language == "TR" else "Region"
+        return f"{prefix} {index}"
+
+
