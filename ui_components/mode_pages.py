@@ -1114,7 +1114,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self.app.region_studio_status.setText("No geometry imported.")
 
     def _region_studio_refresh_table(self) -> None:
-        self._region_studio_ensure_transitions()
+        self._region_studio_sanitize_transitions()
         layout = getattr(self.app, "region_studio_stack_layout", None)
         if layout is None:
             return
@@ -1123,8 +1123,8 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self.app.region_studio_merge_controls = []
         for index, recipe in enumerate(self.app.region_studio_project.regions):
             layout.addWidget(self._region_studio_region_card(index, recipe))
-            if index < len(self.app.region_studio_project.transitions):
-                layout.addWidget(self._region_studio_merge_card(index, self.app.region_studio_project.transitions[index]))
+        if self.app.region_studio_project.regions:
+            layout.addWidget(self._region_studio_contacts_section())
         if not self.app.region_studio_project.regions:
             empty = QLabel("Import geometry to create CAD regions.")
             empty.setProperty("role", "subtle")
@@ -1191,21 +1191,6 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         for widget in (cell["box"], density["box"], mesh["box"]):
             basic_row.addWidget(widget)
         basic_row.addStretch(1)
-        tolerance_input = None
-        if index < len(self.app.region_studio_project.transitions):
-            transition = self.app.region_studio_project.transitions[index]
-            tolerance = self._region_studio_labeled_spin(
-                "Tol.",
-                0.0,
-                1.0,
-                getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM),
-                2,
-                55,
-                "Tolerance from this region to the next region. Values above 0.20 mm are saved but capped for boundary padding.",
-            )
-            tolerance["input"].setSingleStep(0.01)
-            basic_row.addWidget(tolerance["box"])
-            tolerance_input = tolerance["input"]
         layout.addLayout(basic_row)
 
         control = {
@@ -1215,7 +1200,6 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "cell": cell["input"],
             "density": density["input"],
             "mesh": mesh["input"],
-            "tolerance": tolerance_input,
         }
         name.editingFinished.connect(self._region_studio_update_merge_titles)
         family.currentIndexChanged.connect(lambda _idx, c=control: self._region_studio_family_changed(c))
@@ -1223,24 +1207,71 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self.app.region_studio_controls.append(control)
         return card
 
-    def _region_studio_ensure_transitions(self) -> None:
+    def _region_studio_sanitize_transitions(self) -> None:
         project = self.app.region_studio_project
-        needed = max(0, len(project.regions) - 1)
-        existing = list(getattr(project, "transitions", []))[:needed]
-        while len(existing) < needed:
-            left = project.regions[len(existing)].name
-            right = project.regions[len(existing) + 1].name
-            existing.append(
-                TransitionRecipe(
-                    left=left,
-                    right=right,
-                    contact_tolerance=float(getattr(project, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM)),
-                )
-            )
-        for index, transition in enumerate(existing):
-            transition.left = project.regions[index].name
-            transition.right = project.regions[index + 1].name
-        project.transitions = existing
+        names = {region.name for region in project.regions}
+        cleaned = []
+        seen = set()
+        for transition in getattr(project, "transitions", []):
+            if transition.left not in names or transition.right not in names or transition.left == transition.right:
+                continue
+            key = tuple(sorted((transition.left, transition.right)))
+            if key in seen:
+                continue
+            seen.add(key)
+            cleaned.append(transition)
+        project.transitions = cleaned
+
+    def _region_studio_contacts_section(self) -> QFrame:
+        section = QFrame()
+        section.setObjectName("ContactsSection")
+        section.setStyleSheet(
+            f"QFrame#ContactsSection {{ background: {C_BG_PANEL}; border: 1px solid {C_BORDER}; border-radius: 16px; }}"
+        )
+        layout = QVBoxLayout(section)
+        layout.setContentsMargins(REGION_INNER_GAP, REGION_INNER_GAP, REGION_INNER_GAP, REGION_INNER_GAP)
+        layout.setSpacing(3)
+
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        title = QLabel("Contacts")
+        title.setProperty("role", "heading")
+        header.addWidget(title)
+        header.addStretch(1)
+        add_btn = self._region_studio_button("Add Contact", C_BTN_GREEN, 95)
+        add_btn.clicked.connect(self._region_studio_add_contact)
+        header.addWidget(add_btn)
+        layout.addLayout(header)
+
+        if not self.app.region_studio_project.transitions:
+            empty = QLabel("Add only the region pairs that are actually touching.")
+            empty.setProperty("role", "subtle")
+            layout.addWidget(empty)
+            return section
+
+        for index, transition in enumerate(self.app.region_studio_project.transitions):
+            layout.addWidget(self._region_studio_merge_card(index, transition))
+        return section
+
+    def _region_studio_add_contact(self) -> None:
+        self._region_studio_sync_region_cards_only()
+        project = self.app.region_studio_project
+        if len(project.regions) < 2:
+            return
+        existing = {tuple(sorted((transition.left, transition.right))) for transition in project.transitions}
+        for left_index, left in enumerate(project.regions):
+            for right in project.regions[left_index + 1:]:
+                key = tuple(sorted((left.name, right.name)))
+                if key not in existing:
+                    project.transitions.append(
+                        TransitionRecipe(
+                            left=left.name,
+                            right=right.name,
+                            contact_tolerance=float(getattr(project, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM)),
+                        )
+                    )
+                    self._region_studio_refresh_table()
+                    return
 
     def _region_studio_merge_card(self, index: int, transition: TransitionRecipe) -> QFrame:
         card = QFrame()
@@ -1255,8 +1286,17 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         title_row = QHBoxLayout()
         title_row.setContentsMargins(0, 0, 0, 0)
         title_row.setSpacing(2)
-        title = QLabel(f"M{index + 1}: {transition.left}-{transition.right}")
+        title = QLabel(f"C{index + 1}")
         title_row.addWidget(title)
+        left_combo = _LightPopupComboBox()
+        right_combo = _LightPopupComboBox()
+        for combo, current in ((left_combo, transition.left), (right_combo, transition.right)):
+            for region in self.app.region_studio_project.regions:
+                combo.addItem(region.name, region.name)
+            found = combo.findData(current)
+            combo.setCurrentIndex(found if found >= 0 else 0)
+            RegionDesignerDialog._apply_ald_combo_style(combo, 60)
+            title_row.addWidget(combo)
         method = _LightPopupComboBox()
         for display_name in merge_method_options():
             method.addItem(self._merge_method_short_label(display_name), display_name)
@@ -1264,6 +1304,20 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         selected_index = method.findData(transition.method)
         method.setCurrentIndex(selected_index if selected_index >= 0 else 0)
         title_row.addWidget(method)
+        tolerance = self._region_studio_labeled_spin(
+            "Tol.",
+            0.0,
+            1.0,
+            getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM),
+            2,
+            55,
+            "Penetration tolerance for this contact pair only.",
+        )
+        tolerance["input"].setSingleStep(0.01)
+        title_row.addWidget(tolerance["box"])
+        remove_btn = self._region_studio_button("Remove", C_BTN_RED, 70)
+        remove_btn.clicked.connect(lambda _checked=False, i=index: self._region_studio_remove_contact(i))
+        title_row.addWidget(remove_btn)
         layout.addLayout(title_row)
 
         description = QLabel("")
@@ -1279,13 +1333,18 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
 
         control = {
             "title": title,
+            "left": left_combo,
+            "right": right_combo,
             "method": method,
             "params": {},
             "params_layout": params_layout,
             "description": description,
             "transition": transition,
+            "tolerance": tolerance["input"],
         }
         method.currentIndexChanged.connect(lambda _idx, ctl=control: self._region_studio_rebuild_merge_parameters(ctl))
+        left_combo.currentIndexChanged.connect(lambda _idx: self._region_studio_update_merge_titles())
+        right_combo.currentIndexChanged.connect(lambda _idx: self._region_studio_update_merge_titles())
         self.app.region_studio_merge_controls.append(control)
         self._region_studio_rebuild_merge_parameters(control)
         return card
@@ -1303,15 +1362,23 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                     recipe.name = name
             names.append(name)
         for index, transition in enumerate(project.transitions):
-            if index + 1 >= len(names):
-                continue
-            transition.left = names[index]
-            transition.right = names[index + 1]
             merge_controls = getattr(self.app, "region_studio_merge_controls", [])
             if index < len(merge_controls):
+                left_combo = merge_controls[index].get("left")
+                right_combo = merge_controls[index].get("right")
+                if isinstance(left_combo, QComboBox):
+                    transition.left = left_combo.currentData() or left_combo.currentText()
+                if isinstance(right_combo, QComboBox):
+                    transition.right = right_combo.currentData() or right_combo.currentText()
                 title = merge_controls[index].get("title")
                 if isinstance(title, QLabel):
-                    title.setText(f"M{index + 1}: {transition.left}-{transition.right}")
+                    title.setText(f"C{index + 1}")
+
+    def _region_studio_remove_contact(self, index: int) -> None:
+        self._region_studio_sync_region_cards_only()
+        if 0 <= index < len(self.app.region_studio_project.transitions):
+            del self.app.region_studio_project.transitions[index]
+        self._region_studio_refresh_table()
 
     def _region_studio_rebuild_merge_parameters(self, control: dict) -> None:
         layout = control["params_layout"]
@@ -1485,7 +1552,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             return list(AUXETIC_ITEMS)
         return list(TPMS_ITEMS)
 
-    def _region_studio_sync_project(self) -> None:
+    def _region_studio_sync_region_cards_only(self) -> None:
         for index, recipe in enumerate(self.app.region_studio_project.regions):
             if index >= len(self.app.region_studio_controls):
                 continue
@@ -1498,13 +1565,20 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             recipe.cell = float(control["cell"].value())
             recipe.density = float(control["density"].value())
             recipe.mesh = int(control["mesh"].value())
-        self._region_studio_ensure_transitions()
+
+    def _region_studio_sync_project(self) -> None:
+        self._region_studio_sync_region_cards_only()
+        self._region_studio_sanitize_transitions()
         self._region_studio_update_merge_titles()
         for index, transition in enumerate(self.app.region_studio_project.transitions):
             merge_controls = getattr(self.app, "region_studio_merge_controls", [])
             control = merge_controls[index] if index < len(merge_controls) else {}
-            transition.left = self.app.region_studio_project.regions[index].name
-            transition.right = self.app.region_studio_project.regions[index + 1].name
+            left_widget = control.get("left")
+            right_widget = control.get("right")
+            if isinstance(left_widget, QComboBox):
+                transition.left = left_widget.currentData() or left_widget.currentText()
+            if isinstance(right_widget, QComboBox):
+                transition.right = right_widget.currentData() or right_widget.currentText()
             method_widget = control.get("method")
             if method_widget is not None:
                 transition.method = method_widget.currentData() or method_widget.currentText()
@@ -1521,20 +1595,24 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                 transition.strength = float(params["blend_strength"])
             elif "smoothness" in params:
                 transition.strength = float(params["smoothness"])
-            region_control = self.app.region_studio_controls[index] if index < len(self.app.region_studio_controls) else {}
-            tolerance_widget = region_control.get("tolerance") if isinstance(region_control, dict) else None
+            tolerance_widget = control.get("tolerance")
             transition.contact_tolerance = (
                 float(tolerance_widget.value())
                 if hasattr(tolerance_widget, "value")
                 else float(getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM))
             )
+        self._region_studio_sanitize_transitions()
         tolerances = [float(getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM)) for transition in self.app.region_studio_project.transitions]
         self.app.region_studio_project.contact_tolerance = max(tolerances) if tolerances else SOLIDWORKS_BOUNDARY_PADDING_MM
         for index, recipe in enumerate(self.app.region_studio_project.regions):
             recipe.contact_tolerance = (
-                float(self.app.region_studio_project.transitions[index].contact_tolerance)
-                if index < len(self.app.region_studio_project.transitions)
-                else 0.0
+                max(
+                    [
+                        float(transition.contact_tolerance)
+                        for transition in self.app.region_studio_project.transitions
+                        if transition.left == recipe.name
+                    ] or [0.0]
+                )
             )
 
     def _region_studio_generate(self, preview: bool) -> None:

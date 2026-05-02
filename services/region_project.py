@@ -406,6 +406,13 @@ def _should_generate_merged_region_project(project: RegionProject) -> bool:
         # into one implicit boundary keeps those internal contact faces and can
         # carve a local depression at the Region 1 / Region 2 interface.
         return False
+    expected = [
+        (project.regions[index].name, project.regions[index + 1].name)
+        for index in range(len(project.regions) - 1)
+    ]
+    actual = [(transition.left, transition.right) for transition in project.transitions]
+    if actual != expected:
+        return False
     return True
 
 
@@ -466,7 +473,7 @@ def _merge_boundaries_from_regions(project: RegionProject, axis: str, origin: np
     axis_index = {"X": 0, "Y": 1, "Z": 2}[axis]
     regions_by_name = {region.name: region for region in project.regions}
     boundaries: list[float] = []
-    for index, transition in enumerate(project.transitions[: max(0, len(project.regions) - 1)]):
+    for index, transition in enumerate(project.transitions):
         left = regions_by_name.get(transition.left)
         right = regions_by_name.get(transition.right)
         if left is None or right is None:
@@ -544,14 +551,10 @@ def generate_merged_region_project(project: RegionProject, preview: bool = False
                 **_merge_region_from_transition(transition, float(extents[axis_index])),
                 "boundaries": merge_boundaries,
             }
-            for transition in project.transitions[: max(0, len(project.regions) - 1)]
+            for transition in project.transitions
         ],
         "merge_axis": axis,
     }
-    while len(values["merge_regions"]) < len(project.regions) - 1:
-        values["merge_regions"].append(
-            _merge_region_from_transition(TransitionRecipe("", ""), float(extents[axis_index]))
-        )
 
     model = generate_model("Hybrid", values, mesh_pts_override=mesh, point_budget=point_budget)
     model.vertices = np.asarray(model.vertices, dtype=np.float32) + origin
