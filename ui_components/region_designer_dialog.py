@@ -124,6 +124,39 @@ ALD_POPUP_SELECTED = "#DEE4D6"
 ALD_POPUP_HOVER = "#F1F4EE"
 
 
+class _LightPopupComboBox(QComboBox):
+    def showPopup(self) -> None:
+        self._force_light_popup()
+        super().showPopup()
+        self._force_light_popup()
+
+    def _force_light_popup(self) -> None:
+        view = self.view()
+        if view is None:
+            return
+        popup = view.window()
+        popup_style = RegionDesignerDialog._combo_popup_style() if "RegionDesignerDialog" in globals() else ""
+        for widget in (popup, view, view.viewport()):
+            try:
+                widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+                widget.setAutoFillBackground(True)
+                widget.setStyleSheet(
+                    popup_style
+                    + f" QWidget {{ background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY}; }}"
+                    + f" QListView {{ background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY}; }}"
+                )
+                palette = widget.palette()
+                palette.setColor(QPalette.ColorRole.Window, QColor(ALD_FIELD_BG))
+                palette.setColor(QPalette.ColorRole.Base, QColor(ALD_FIELD_BG))
+                palette.setColor(QPalette.ColorRole.Text, QColor(ALD_TEXT_PRIMARY))
+                palette.setColor(QPalette.ColorRole.WindowText, QColor(ALD_TEXT_PRIMARY))
+                palette.setColor(QPalette.ColorRole.Highlight, QColor(ALD_POPUP_SELECTED))
+                palette.setColor(QPalette.ColorRole.HighlightedText, QColor(ALD_TEXT_HEADING))
+                widget.setPalette(palette)
+            except Exception:
+                pass
+
+
 def _structure_key(label: str) -> str:
     text = str(label or "").strip()
     if text.endswith(EXPERIMENTAL_REFERENCE_SUFFIX):
@@ -558,11 +591,20 @@ class RegionDesignerDialog(QDialog):
             f"alternate-background-color: {ALD_FIELD_BG}; border: 1px solid #D5DFEA; "
             f"border-radius: 4px; selection-background-color: {ALD_POPUP_SELECTED}; "
             f"selection-color: {ALD_TEXT_HEADING}; outline: 0px; padding: 0px; }}"
+            f"QListView {{ background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY}; "
+            f"alternate-background-color: {ALD_FIELD_BG}; border: 1px solid #D5DFEA; "
+            f"selection-background-color: {ALD_POPUP_SELECTED}; selection-color: {ALD_TEXT_HEADING}; "
+            "outline: 0px; padding: 0px; }}"
             "QAbstractItemView::item { min-height: 24px; padding: 0px; "
+            f"background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY}; }}"
+            "QListView::item { min-height: 24px; padding: 0px; "
             f"background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY}; }}"
             f"QAbstractItemView::item:hover {{ background: {ALD_POPUP_HOVER}; color: {ALD_TEXT_PRIMARY}; }}"
             f"QAbstractItemView::item:selected {{ background: {ALD_POPUP_SELECTED}; color: {ALD_TEXT_HEADING}; }}"
             f"QAbstractItemView::item:selected:hover {{ background: {ALD_POPUP_SELECTED}; color: {ALD_TEXT_HEADING}; }}"
+            f"QListView::item:hover {{ background: {ALD_POPUP_HOVER}; color: {ALD_TEXT_PRIMARY}; }}"
+            f"QListView::item:selected {{ background: {ALD_POPUP_SELECTED}; color: {ALD_TEXT_HEADING}; }}"
+            f"QListView::item:selected:hover {{ background: {ALD_POPUP_SELECTED}; color: {ALD_TEXT_HEADING}; }}"
         )
 
     @staticmethod
@@ -570,6 +612,10 @@ class RegionDesignerDialog(QDialog):
         popup_view = QListView(combo)
         popup_view.setUniformItemSizes(True)
         popup_view.setMouseTracking(True)
+        popup_view.setAutoFillBackground(True)
+        popup_view.viewport().setAutoFillBackground(True)
+        popup_view.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        popup_view.viewport().setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         combo.setView(popup_view)
         combo.setStyleSheet(RegionDesignerDialog._combo_style())
         view = combo.view()
@@ -589,6 +635,8 @@ class RegionDesignerDialog(QDialog):
         combo.setFixedSize(width, ALD_COMBO_HEIGHT)
         combo.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         _fit_combo_popup_width(combo)
+        if isinstance(combo, _LightPopupComboBox):
+            combo._force_light_popup()
 
     @staticmethod
     def _apply_combo_item_roles(combo: QComboBox) -> None:
@@ -681,13 +729,13 @@ class RegionDesignerDialog(QDialog):
             row_tint = REGION_ROW_TINTS[row % len(REGION_ROW_TINTS)]
             self.table.setItem(row, 0, self._region_name_item(recipe.name, self._region_color(row)))
 
-            family_combo = QComboBox()
+            family_combo = _LightPopupComboBox()
             for family_key, family_label in FAMILY_LABELS.items():
                 family_combo.addItem(family_label, family_key)
             self._apply_ald_combo_style(family_combo, TABLE_FAMILY_WIDTH)
             family_index = family_combo.findData(recipe.family)
             family_combo.setCurrentIndex(family_index if family_index >= 0 else 0)
-            structure_combo = QComboBox()
+            structure_combo = _LightPopupComboBox()
             self._set_structure_items(structure_combo, recipe.family, recipe.structure)
             self._apply_ald_combo_style(structure_combo, TABLE_STRUCTURE_WIDTH)
             family_combo.currentIndexChanged.connect(
@@ -939,13 +987,13 @@ class RegionDesignerDialog(QDialog):
         selector_row = QHBoxLayout()
         selector_row.setContentsMargins(0, 0, 0, 0)
         selector_row.setSpacing(2)
-        family_combo = QComboBox()
+        family_combo = _LightPopupComboBox()
         for family_key, family_label in FAMILY_LABELS.items():
             family_combo.addItem(family_label, family_key)
         self._apply_ald_combo_style(family_combo, TABLE_FAMILY_WIDTH)
         family_index = family_combo.findData(recipe.family)
         family_combo.setCurrentIndex(family_index if family_index >= 0 else 0)
-        structure_combo = QComboBox()
+        structure_combo = _LightPopupComboBox()
         self._set_structure_items(structure_combo, recipe.family, recipe.structure)
         self._apply_ald_combo_style(structure_combo, TABLE_STRUCTURE_WIDTH)
         selector_row.addWidget(family_combo)
@@ -1102,7 +1150,7 @@ class RegionDesignerDialog(QDialog):
         rng.setAlignment(Qt.AlignmentFlag.AlignCenter)
         rng.setProperty("role", "subtle")
         rng.setFixedHeight(12)
-        combo = QComboBox()
+        combo = _LightPopupComboBox()
         combo.addItem("Off", False)
         combo.addItem("On", True)
         self._apply_ald_combo_style(combo, 65)
@@ -1127,7 +1175,7 @@ class RegionDesignerDialog(QDialog):
         title_row.setSpacing(2)
         title = QLabel(f"M{index + 1}: {transition.left}-{transition.right}")
         title_row.addWidget(title)
-        method_combo = QComboBox()
+        method_combo = _LightPopupComboBox()
         for display_name in merge_method_options():
             method_combo.addItem(self._short_method_name(display_name), display_name)
         self._apply_ald_combo_style(method_combo, MERGE_METHOD_WIDTH)
@@ -1185,7 +1233,7 @@ class RegionDesignerDialog(QDialog):
             title_row.setSpacing(5)
             title = QLabel(f"M{index + 1}: {transition.left}-{transition.right}")
             title_row.addWidget(title)
-            method_combo = QComboBox()
+            method_combo = _LightPopupComboBox()
             for display_name in merge_method_options():
                 method_combo.addItem(self._short_method_name(display_name), display_name)
             self._apply_ald_combo_style(method_combo, MERGE_METHOD_WIDTH)
@@ -1278,7 +1326,7 @@ class RegionDesignerDialog(QDialog):
 
             value = saved.get(parameter.key, parameter.default)
             if parameter.kind == "choice":
-                widget = QComboBox()
+                widget = _LightPopupComboBox()
                 widget.addItems(list(parameter.options))
                 widget.setCurrentText(str(value))
                 self._apply_ald_combo_style(widget, MERGE_CHOICE_WIDTH)
