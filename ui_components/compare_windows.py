@@ -35,6 +35,7 @@ class _VedoCompareWindow(QWidget):
         self._vedo_mesh = None
         self._axes_actor = None
         self._use_pbr = True
+        self._current_view = "iso"
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -142,6 +143,14 @@ class _VedoCompareWindow(QWidget):
             button.setStyleSheet(button_style)
             button.clicked.connect(lambda _, v=view: self._set_view(v))
             view_grid.addWidget(button, 0, col)
+        self._cb_ortho = QCheckBox("Ortho")
+        self._cb_ortho.setChecked(True)
+        self._cb_ortho.toggled.connect(self._toggle_projection)
+        view_grid.addWidget(self._cb_ortho, 1, 0, 1, 2)
+        self._cb_3d_effect = QCheckBox("3D Effect")
+        self._cb_3d_effect.setChecked(False)
+        self._cb_3d_effect.toggled.connect(self._toggle_3d_effect)
+        view_grid.addWidget(self._cb_3d_effect, 1, 2, 1, 2)
         lay.addWidget(view_box)
 
         reset_button = QPushButton("Reset Defaults")
@@ -348,6 +357,7 @@ class _VedoCompareWindow(QWidget):
     def _set_view(self, view: str) -> None:
         if self._plotter is None or self._vedo_mesh is None:
             return
+        self._current_view = view
         bounds = self._vedo_mesh.bounds()
         cx, cy, cz = (bounds[0] + bounds[1]) / 2, (bounds[2] + bounds[3]) / 2, (bounds[4] + bounds[5]) / 2
         distance = max(bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4], 1.0) * 3.0
@@ -365,12 +375,49 @@ class _VedoCompareWindow(QWidget):
         else:
             cam.SetPosition(cx + distance, cy - distance, cz + distance)
             cam.SetViewUp(0, 0, 1)
+        if self._orthographic_active_for_view(view):
+            cam.ParallelProjectionOn()
+            cam.SetParallelScale(self._parallel_scale_for_view(bounds, view))
+        else:
+            cam.ParallelProjectionOff()
         self._plotter.renderer.ResetCamera()
+        if self._orthographic_active_for_view(view):
+            cam.ParallelProjectionOn()
+            cam.SetParallelScale(self._parallel_scale_for_view(bounds, view))
         try:
-            cam.Zoom(0.88)
+            if not self._orthographic_active_for_view(view):
+                cam.Zoom(0.88)
         except Exception:
             pass
         self._plotter.render()
+
+    def _orthographic_active_for_view(self, view: str) -> bool:
+        return self._cb_ortho.isChecked() and view in {"front", "top", "right"}
+
+    @staticmethod
+    def _parallel_scale_for_view(bounds, view: str) -> float:
+        sx = max(bounds[1] - bounds[0], 1e-6)
+        sy = max(bounds[3] - bounds[2], 1e-6)
+        sz = max(bounds[5] - bounds[4], 1e-6)
+        if view == "front":
+            return max(sx, sz) * 0.62
+        if view == "right":
+            return max(sy, sz) * 0.62
+        if view == "top":
+            return max(sx, sy) * 0.62
+        return max(sx, sy, sz) * 0.78
+
+    def _toggle_projection(self, checked: bool) -> None:
+        self._cb_3d_effect.blockSignals(True)
+        self._cb_3d_effect.setChecked(not checked)
+        self._cb_3d_effect.blockSignals(False)
+        self._set_view(self._current_view)
+
+    def _toggle_3d_effect(self, checked: bool) -> None:
+        self._cb_ortho.blockSignals(True)
+        self._cb_ortho.setChecked(not checked)
+        self._cb_ortho.blockSignals(False)
+        self._set_view(self._current_view)
 
     def _reset_defaults(self) -> None:
         self._bg_color = "#FFFFFF"
@@ -392,7 +439,10 @@ class _VedoCompareWindow(QWidget):
             slider.blockSignals(False)
         self._cb_axes.setChecked(True)
         self._cb_planes.setChecked(False)
+        self._cb_ortho.setChecked(True)
+        self._cb_3d_effect.setChecked(False)
         self._full_refresh()
+        self._set_view(self._current_view)
 
     @staticmethod
     def _make_numbered_axes(mesh, show_planes: bool = False):
