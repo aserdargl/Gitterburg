@@ -48,7 +48,6 @@ from .fusion_pages import (
     sequential_mode_state as _sequential_mode_state_helper,
     sequential_structure_defaults as _sequential_structure_defaults_helper,
 )
-from .multibody_pages import create_multibody_page as _create_multibody_page_helper
 from .plate_pages import create_plate_page as _create_plate_page_helper, plate_equation_text as _plate_equation_text_helper
 from .porous_pages import PorousPageMixin
 from .region_designer_dialog import (
@@ -783,8 +782,6 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             return self._create_sequential_merge_page(mode)
         if mode in {"Waffle Slabs", "Folded Plate Structures", "Shell Structures"}:
             return self._create_plate_page(mode)
-        if mode in {"Multibody", "Standard", "Advanced"}:
-            return self._create_multibody_page(mode)
         if mode in ADVANCED_POROUS_MODES:
             return self._create_advanced_porous_page(mode)
         if mode in {"Voronoi Cell", "Advanced Voronoi", "Stochastic Foam"}:
@@ -1543,11 +1540,6 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
 
     def _create_plate_page(self, mode):
         return _create_plate_page_helper(self, mode)
-
-    def _create_multibody_page(self, mode):
-        return _create_multibody_page_helper(self, mode)
-
-
 
     def _add_bound_slider(self, layout, key, label_text, minimum, maximum, scale, mode, integer=False):
         source = self.app.inputs[key]

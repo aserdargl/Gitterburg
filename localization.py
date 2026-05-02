@@ -31,9 +31,6 @@ MODE_SUBTITLES = {
         "Waffle Slabs": "Generate ribbed slab geometries with orthogonal waffle beams and a top plate.",
         "Folded Plate Structures": "Create folded plate strips from a repeated angular profile and plate thickness.",
         "Shell Structures": "Build shell-like surfaces such as domes, barrel vaults and hypar forms with thickness.",
-        "Multibody": "Create nested shell bodies so outer and inner regions can use different geometric envelopes.",
-        "Standard": "Define concentric bodies from outside to inside, each with its own structure, density and cell size.",
-        "Advanced": "Fill voids of a primary structure with a second interpenetrating material (bi-material void fill).",
     },
     "TR": {
         "Normal": "Tek bir TPMS mimarisini ortak yogunluk ve hucre boyutu ile uretir.",
@@ -67,9 +64,6 @@ MODE_SUBTITLES = {
         "Waffle Slabs": "Dik kesisen nervurler ve ust plakadan olusan waffle doseme geometrileri uretir.",
         "Folded Plate Structures": "Tekrarlayan acili profil ve plak kalinligi ile katlanmis plak seritleri olusturur.",
         "Shell Structures": "Kubbe, tonoz ve hypar gibi kalinlik verilmis shell benzeri yuzeyler uretir.",
-        "Multibody": "Dis ve ic bolgeleri farkli geometrik zarflarla ic ice tanimlanan coklu govdeler uretir.",
-        "Standard": "Her birinin kendi yapisi, yogunlugu ve hucre boyutu olan ic ice govdeleri disaridan iceriye dogru tanimlar.",
-        "Advanced": "Birincil yapinin bosluklarini ikinci bir icice materyal ile doldurur (iki malzemeli bosluk dolgu).",
     },
 }
 
