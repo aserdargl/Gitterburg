@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, Qt
+from PySide6.QtCore import QPoint, QLocale, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -126,9 +126,38 @@ ALD_POPUP_HOVER = "#F1F4EE"
 
 class _LightPopupComboBox(QComboBox):
     def showPopup(self) -> None:
-        self._force_light_popup()
-        super().showPopup()
-        self._force_light_popup()
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        menu.setMinimumWidth(max(self.width(), self.view().minimumWidth() if self.view() is not None else 0))
+        menu.setStyleSheet(
+            f"QMenu {{ background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY}; "
+            "border: 1px solid #D5DFEA; border-radius: 5px; padding: 4px; }}"
+            f"QMenu::item {{ background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY}; "
+            "min-height: 25px; padding: 0px 10px; border-radius: 5px; }}"
+            f"QMenu::item:selected {{ background: {ALD_POPUP_SELECTED}; color: {ALD_TEXT_HEADING}; }}"
+            f"QMenu::item:checked {{ background: {ALD_POPUP_SELECTED}; color: {ALD_TEXT_HEADING}; }}"
+            f"QMenu::item:disabled {{ background: {ALD_FIELD_BG}; color: {ALD_FIELD_DISABLED_TEXT}; }}"
+        )
+        palette = menu.palette()
+        palette.setColor(QPalette.ColorRole.Window, QColor(ALD_FIELD_BG))
+        palette.setColor(QPalette.ColorRole.Base, QColor(ALD_FIELD_BG))
+        palette.setColor(QPalette.ColorRole.Text, QColor(ALD_TEXT_PRIMARY))
+        palette.setColor(QPalette.ColorRole.WindowText, QColor(ALD_TEXT_PRIMARY))
+        palette.setColor(QPalette.ColorRole.Highlight, QColor(ALD_POPUP_SELECTED))
+        palette.setColor(QPalette.ColorRole.HighlightedText, QColor(ALD_TEXT_HEADING))
+        menu.setPalette(palette)
+
+        for index in range(self.count()):
+            action = menu.addAction(self.itemText(index))
+            action.setData(index)
+            action.setCheckable(True)
+            action.setChecked(index == self.currentIndex())
+            model_index = self.model().index(index, 0)
+            action.setEnabled(bool(self.model().flags(model_index) & Qt.ItemFlag.ItemIsEnabled))
+
+        chosen = menu.exec(self.mapToGlobal(QPoint(0, self.height())))
+        if chosen is not None and chosen.data() is not None:
+            self.setCurrentIndex(int(chosen.data()))
 
     def _force_light_popup(self) -> None:
         view = self.view()
