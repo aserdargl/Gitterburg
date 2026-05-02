@@ -1312,14 +1312,12 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             quick_btn.clicked.connect(lambda _checked=False, value=key, combo=family: combo.setCurrentIndex(max(0, combo.findData(value))))
             quick_buttons[key] = quick_btn
             title_row.addWidget(quick_btn)
-        title_row.addSpacing(5)
         transparent_btn = QPushButton("Transp")
         invisible_btn = QPushButton("Hide")
         for button in (transparent_btn, invisible_btn):
             button.setCheckable(True)
             button.setFixedSize(55, 20)
             button.setToolTip("Toggle transparent / invisible state for this region.")
-            title_row.addWidget(button)
         title_row.addStretch(1)
         diagnostics = self._region_studio_diagnostics(recipe)
         split_btn = None
@@ -1356,6 +1354,9 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         selector_row.setSpacing(2)
         selector_row.addWidget(family)
         selector_row.addWidget(structure)
+        selector_row.addSpacing(5)
+        selector_row.addWidget(transparent_btn)
+        selector_row.addWidget(invisible_btn)
         selector_row.addStretch(1)
         layout.addLayout(selector_row)
 
