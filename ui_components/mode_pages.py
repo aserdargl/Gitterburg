@@ -1338,6 +1338,12 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         basic_row.addStretch(1)
         layout.addLayout(basic_row)
 
+        params_widget = QWidget()
+        params_layout = QVBoxLayout(params_widget)
+        params_layout.setContentsMargins(0, 0, 0, 0)
+        params_layout.setSpacing(2)
+        layout.addWidget(params_widget)
+
         control = {
             "name": name,
             "family": family,
@@ -1348,12 +1354,16 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "quick_buttons": quick_buttons,
             "transparent": transparent_btn,
             "hidden": invisible_btn,
+            "params_layout": params_layout,
+            "params": {},
         }
         name.editingFinished.connect(self._region_studio_update_merge_titles)
         family.currentIndexChanged.connect(lambda _idx, c=control: self._region_studio_family_changed(c))
+        structure.currentIndexChanged.connect(lambda _idx, c=control: self._region_studio_structure_changed(c))
         transparent_btn.clicked.connect(lambda _checked=False, c=control: self._region_studio_toggle_region_visibility(c, "transparent"))
         invisible_btn.clicked.connect(lambda _checked=False, c=control: self._region_studio_toggle_region_visibility(c, "hidden"))
         self._region_studio_set_structure_items(control, recipe.structure)
+        self._region_studio_rebuild_region_parameters(control, getattr(recipe, "parameters", {}))
         transparent_btn.setChecked(bool(getattr(recipe, "transparent", False)))
         invisible_btn.setChecked(bool(getattr(recipe, "hidden", False)))
         self._region_studio_update_visibility_buttons(control)
@@ -1963,6 +1973,11 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
 
     def _region_studio_family_changed(self, control: dict) -> None:
         self._region_studio_set_structure_items(control)
+        self._region_studio_rebuild_region_parameters(control, {})
+
+    def _region_studio_structure_changed(self, control: dict) -> None:
+        saved = self._region_studio_collect_region_parameters(control)
+        self._region_studio_rebuild_region_parameters(control, saved)
 
     def _region_studio_apply_solid_state(self, control: dict) -> None:
         is_solid = control["family"].currentData() == "solid"
@@ -1970,6 +1985,154 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         for key in ("cell", "density", "mesh"):
             control[key].setEnabled(not is_solid)
         self._region_studio_update_quick_buttons(control)
+
+    def _region_studio_rebuild_region_parameters(self, control: dict, saved: dict | None = None) -> None:
+        layout = control.get("params_layout")
+        if layout is None:
+            return
+        self._region_studio_clear_layout(layout)
+        control["params"] = {}
+        definitions = self._region_studio_parameter_definitions(control)
+        if not definitions:
+            return
+        saved_values = dict(saved or {})
+        row_layout = None
+        for parameter_index, definition in enumerate(definitions):
+            if parameter_index % MERGE_PARAMS_PER_ROW == 0:
+                if parameter_index > 0:
+                    separator = QFrame()
+                    separator.setFrameShape(QFrame.Shape.HLine)
+                    separator.setFixedHeight(1)
+                    separator.setStyleSheet(f"background: {C_BORDER}; border: none;")
+                    layout.addWidget(separator)
+                row_widget = QWidget()
+                row_layout = QHBoxLayout(row_widget)
+                row_layout.setContentsMargins(0, 0, 0, 0)
+                row_layout.setSpacing(2)
+                row_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
+                layout.addWidget(row_widget)
+            value = saved_values.get(definition["key"], definition["default"])
+            if definition.get("kind") == "bool":
+                param = self._region_studio_bool_parameter(definition, bool(value))
+            else:
+                param = self._region_studio_labeled_spin(
+                    definition["label"],
+                    definition["minimum"],
+                    definition["maximum"],
+                    value,
+                    definition.get("decimals", 2),
+                    definition.get("width", 55),
+                    definition.get("tooltip", ""),
+                )
+            if row_layout is not None:
+                row_layout.addWidget(param["box"])
+            control["params"][definition["key"]] = param["input"]
+
+    def _region_studio_parameter_definitions(self, control: dict) -> list[dict]:
+        family = str(control["family"].currentData() or "").lower()
+        if family != "porous":
+            return []
+        structure = control["structure"].currentText()
+        if structure == "Voronoi Cell":
+            return [
+                {"key": "seed_count", "label": "Seeds", "default": 24, "minimum": 4, "maximum": 500, "decimals": 0, "width": 50, "tooltip": "Number of porous seed points."},
+                {"key": "random_seed", "label": "Seed ID", "default": 42, "minimum": 0, "maximum": 999999, "decimals": 0, "width": 65, "tooltip": "Random seed for repeatable porous patterns."},
+            ]
+        if structure == "Advanced Voronoi":
+            return [
+                {"key": "seed_count", "label": "Seeds", "default": 32, "minimum": 4, "maximum": 500, "decimals": 0, "width": 50, "tooltip": "Number of porous seed points."},
+                {"key": "random_seed", "label": "Seed ID", "default": 42, "minimum": 0, "maximum": 999999, "decimals": 0, "width": 65, "tooltip": "Random seed for repeatable porous patterns."},
+                {"key": "weight_scale", "label": "Weight", "default": 0.35, "minimum": 0.0, "maximum": 2.0, "decimals": 2, "width": 55, "tooltip": "Weighted Voronoi influence strength."},
+                {"key": "centroidal_iterations", "label": "Iter.", "default": 2, "minimum": 0, "maximum": 20, "decimals": 0, "width": 50, "tooltip": "Centroidal relaxation iterations."},
+                {"key": "weighted_voronoi", "label": "Weighted", "default": True, "kind": "bool", "tooltip": "Enable weighted Voronoi behavior."},
+                {"key": "centroidal_voronoi", "label": "Centroid", "default": True, "kind": "bool", "tooltip": "Enable centroidal Voronoi relaxation."},
+            ]
+        if structure == "Stochastic Foam":
+            return [
+                {"key": "foam_sigma", "label": "Sigma", "default": 1.6, "minimum": 0.1, "maximum": 10.0, "decimals": 2, "width": 55, "tooltip": "Smoothing scale for stochastic foam."},
+                {"key": "random_seed", "label": "Seed ID", "default": 42, "minimum": 0, "maximum": 999999, "decimals": 0, "width": 65, "tooltip": "Random seed for repeatable porous patterns."},
+            ]
+        if structure in ADVANCED_POROUS_MODES:
+            definitions = []
+            for parameter in get_advanced_porous_generator(structure).parameter_definitions():
+                minimum, maximum, decimals, width = self._region_studio_advanced_parameter_range(parameter.key)
+                definitions.append({
+                    "key": parameter.key,
+                    "label": self._region_studio_short_parameter_label(parameter.key, parameter.label),
+                    "default": parameter.default,
+                    "minimum": minimum,
+                    "maximum": maximum,
+                    "decimals": decimals,
+                    "width": width,
+                    "tooltip": f"{parameter.label} {parameter.unit}".strip(),
+                })
+            return definitions
+        return []
+
+    def _region_studio_advanced_parameter_range(self, key: str) -> tuple[float, float, int, int]:
+        key_l = key.lower()
+        if "random_seed" in key_l:
+            return 0, 999999, 0, 65
+        if "iteration" in key_l:
+            return 1, 240, 0, 55
+        if "grid_tile_count" in key_l:
+            return 2, 24, 0, 55
+        if "tile_size" in key_l:
+            return 2, 32, 0, 55
+        if "grid_size" in key_l:
+            return 8, 120, 0, 55
+        if "target_porosity" in key_l:
+            return 5, 95, 0, 60
+        if "threshold" in key_l or "bias" in key_l:
+            return -1.0, 1.0, 2, 55
+        if "feed" in key_l or "kill" in key_l:
+            return 0.001, 0.12, 4, 60
+        if key_l in {"du", "dv", "mobility", "epsilon"}:
+            return 0.01, 3.0, 2, 55
+        if "time_step" in key_l:
+            return 0.01, 2.0, 2, 55
+        if "noise" in key_l:
+            return 0.0, 0.35, 3, 55
+        if "sigma" in key_l or "correlation_length" in key_l or "target_pore_size" in key_l:
+            return 0.1, 10.0, 2, 60
+        return 0.0, 10.0, 2, 55
+
+    def _region_studio_bool_parameter(self, definition: dict, value: bool) -> dict:
+        box = QWidget()
+        box.setFixedWidth(65)
+        box_layout = QVBoxLayout(box)
+        box_layout.setContentsMargins(0, 0, 0, 0)
+        box_layout.setSpacing(1)
+        label = QLabel(definition["label"])
+        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        label.setFixedHeight(16)
+        label.setToolTip(definition.get("tooltip", ""))
+        range_label = QLabel("off-on")
+        range_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        range_label.setProperty("role", "subtle")
+        range_label.setFixedHeight(12)
+        combo = _LightPopupComboBox()
+        combo.addItem("Off", False)
+        combo.addItem("On", True)
+        combo.setCurrentIndex(1 if value else 0)
+        RegionDesignerDialog._apply_ald_combo_style(combo, 65)
+        combo.setFixedSize(65, 22)
+        combo.setToolTip(definition.get("tooltip", ""))
+        box_layout.addWidget(label)
+        box_layout.addWidget(range_label)
+        box_layout.addWidget(combo)
+        return {"box": box, "input": combo}
+
+    def _region_studio_collect_region_parameters(self, control: dict) -> dict:
+        parameters = {}
+        for key, widget in control.get("params", {}).items():
+            if isinstance(widget, QComboBox):
+                data = widget.currentData()
+                parameters[key] = data if data is not None else widget.currentText()
+            elif isinstance(widget, QDoubleSpinBox):
+                value = widget.value()
+                parameters[key] = int(round(value)) if widget.decimals() == 0 else float(value)
+        return parameters
 
     def _region_studio_update_quick_buttons(self, control: dict) -> None:
         current = control["family"].currentData() or "solid"
@@ -2067,6 +2230,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             recipe.mesh = int(control["mesh"].value())
             recipe.transparent = bool(control.get("transparent").isChecked()) if control.get("transparent") is not None else bool(getattr(recipe, "transparent", False))
             recipe.hidden = bool(control.get("hidden").isChecked()) if control.get("hidden") is not None else bool(getattr(recipe, "hidden", False))
+            recipe.parameters = self._region_studio_collect_region_parameters(control)
 
     def _region_studio_apply_merge_control_to_transition(self, control: dict, transition: TransitionRecipe) -> None:
         left_widget = control.get("left")
