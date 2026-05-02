@@ -1772,7 +1772,13 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         RegionDesignerDialog._apply_ald_combo_style(method, 190)
         selected_index = method.findData(transition.method)
         method.setCurrentIndex(selected_index if selected_index >= 0 else 0)
-        top_row.addWidget(method)
+        method_box = self._region_studio_labeled_combo(
+            "Merge",
+            "type",
+            method,
+            190,
+            "Merge method for this contact pair.",
+        )
         tolerance = self._region_studio_labeled_spin(
             "Tol.",
             0.0,
@@ -1783,6 +1789,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "Penetration tolerance for this contact pair only.",
         )
         tolerance["input"].setSingleStep(0.01)
+        top_row.addWidget(method_box["box"])
         top_row.addWidget(tolerance["box"])
         top_row.addStretch(1)
         layout.addLayout(top_row)
@@ -1850,7 +1857,14 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         RegionDesignerDialog._apply_ald_combo_style(method, MERGE_METHOD_WIDTH)
         selected_index = method.findData(transition.method)
         method.setCurrentIndex(selected_index if selected_index >= 0 else 0)
-        title_row.addWidget(method)
+        method_box = self._region_studio_labeled_combo(
+            "Merge",
+            "type",
+            method,
+            MERGE_METHOD_WIDTH,
+            "Merge method for this contact pair.",
+        )
+        title_row.addWidget(method_box["box"])
         tolerance = self._region_studio_labeled_spin(
             "Tol.",
             0.0,
@@ -2053,6 +2067,35 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         box_layout.addWidget(range_label)
         box_layout.addWidget(spin)
         return {"box": box, "input": spin}
+
+    def _region_studio_labeled_combo(
+        self,
+        label: str,
+        range_text: str,
+        combo: QComboBox,
+        width: int,
+        tooltip: str,
+    ) -> dict:
+        box = QWidget()
+        box.setFixedWidth(width)
+        box_layout = QVBoxLayout(box)
+        box_layout.setContentsMargins(0, 0, 0, 0)
+        box_layout.setSpacing(1)
+        name = QLabel(label)
+        name.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        name.setFixedHeight(16)
+        name.setToolTip(tooltip)
+        range_label = QLabel(range_text)
+        range_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        range_label.setProperty("role", "subtle")
+        range_label.setFixedHeight(12)
+        range_label.setToolTip(tooltip)
+        combo.setFixedSize(width, 22)
+        combo.setToolTip(tooltip)
+        box_layout.addWidget(name)
+        box_layout.addWidget(range_label)
+        box_layout.addWidget(combo)
+        return {"box": box, "input": combo}
 
     def _region_studio_spin(self, minimum: float, maximum: float, value: float, decimals: int) -> QDoubleSpinBox:
         spin = QDoubleSpinBox()
