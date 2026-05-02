@@ -1,10 +1,12 @@
-from PySide6.QtCore import QLocale, Qt, QTimer
-from PySide6.QtGui import QDoubleValidator, QPalette, QColor
+from PySide6.QtCore import QLocale, QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import QBrush, QColor, QDoubleValidator, QPalette, QPen
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QGridLayout, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QPushButton, QPlainTextEdit, QSizePolicy,
     QVBoxLayout, QWidget, QFrame, QFileDialog, QDoubleSpinBox,
-    QScrollArea
+    QScrollArea, QDialog, QDialogButtonBox, QGraphicsEllipseItem,
+    QGraphicsItem, QGraphicsLineItem, QGraphicsRectItem, QGraphicsScene,
+    QGraphicsSimpleTextItem, QGraphicsView
 )
 
 from constants import (
@@ -68,6 +70,53 @@ from .region_designer_dialog import (
 _SLIDER_MIN = -500   # → -5.00
 _SLIDER_MAX = 500    # →  5.00
 _SLIDER_SCALE = 100  # integer / scale = float value
+
+class _RegionContactNode(QGraphicsRectItem):
+    def __init__(self, builder, index: int, name: str, color: str):
+        super().__init__(0, 0, 75, 45)
+        self.builder = builder
+        self.region_index = index
+        self.region_name = name
+        self.setBrush(QBrush(QColor("#FFFDF5")))
+        self.setPen(QPen(QColor(C_BORDER), 1.4))
+        self.setFlags(
+            QGraphicsItem.GraphicsItemFlag.ItemIsMovable
+            | QGraphicsItem.GraphicsItemFlag.ItemIsSelectable
+            | QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges
+        )
+        chip = QGraphicsEllipseItem(6, 12, 16, 16, self)
+        chip.setBrush(QBrush(QColor(color)))
+        chip.setPen(QPen(QColor("#4A4030"), 1.0))
+        label = QGraphicsSimpleTextItem(name, self)
+        label.setBrush(QBrush(QColor("#10233F")))
+        label.setPos(28, 13)
+
+    def itemChange(self, change, value):
+        if change == QGraphicsItem.GraphicsItemChange.ItemPositionHasChanged:
+            self.builder._region_contact_graph_update_edges()
+        return super().itemChange(change, value)
+
+    def mouseReleaseEvent(self, event):
+        super().mouseReleaseEvent(event)
+        self.builder._region_contact_node_released(self)
+
+
+class _RegionMergeLabel(QGraphicsRectItem):
+    def __init__(self, builder, index: int):
+        super().__init__(0, 0, 36, 22)
+        self.builder = builder
+        self.merge_index = index
+        self.setBrush(QBrush(QColor("#1F4F82")))
+        self.setPen(QPen(QColor("#17385C"), 1.0))
+        self.setAcceptedMouseButtons(Qt.MouseButton.LeftButton)
+        text = QGraphicsSimpleTextItem(f"M{index + 1}", self)
+        text.setBrush(QBrush(QColor("#FFFFFF")))
+        text.setPos(8, 3)
+
+    def mousePressEvent(self, event):
+        self.builder._region_studio_open_merge_dialog(self.merge_index)
+        event.accept()
+
 
 class ModePageBuilder(PorousPageMixin, CustomPageMixin):
     def __init__(self, app):
@@ -1105,18 +1154,19 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
 
         contacts_group = self._make_group("Contact Map")
         contacts_layout = contacts_group.layout()
-        self.app.region_contacts_stack_scroll = QScrollArea()
-        self.app.region_contacts_stack_scroll.setWidgetResizable(True)
-        self.app.region_contacts_stack_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.app.region_contacts_stack_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.app.region_contacts_stack_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.app.region_contacts_stack_scroll.setMinimumHeight(390)
-        self.app.region_contacts_stack_widget = QWidget()
-        self.app.region_contacts_stack_layout = QVBoxLayout(self.app.region_contacts_stack_widget)
-        self.app.region_contacts_stack_layout.setContentsMargins(0, 0, 0, 0)
-        self.app.region_contacts_stack_layout.setSpacing(REGION_INNER_GAP)
-        self.app.region_contacts_stack_scroll.setWidget(self.app.region_contacts_stack_widget)
-        contacts_layout.addWidget(self.app.region_contacts_stack_scroll)
+        self.app.region_contacts_scene = QGraphicsScene()
+        self.app.region_contacts_scene.setSceneRect(0, 0, 430, 430)
+        self.app.region_contacts_view = QGraphicsView(self.app.region_contacts_scene)
+        self.app.region_contacts_view.setMinimumHeight(430)
+        self.app.region_contacts_view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.app.region_contacts_view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.app.region_contacts_view.setStyleSheet(
+            "QGraphicsView { background: #FCFBF5; border: 1px solid #C9B16B; border-radius: 8px; }"
+        )
+        self.app.region_contact_nodes = []
+        self.app.region_contact_edges = []
+        self.app.region_contact_node_positions = getattr(self.app, "region_contact_node_positions", {})
+        contacts_layout.addWidget(self.app.region_contacts_view)
         layout.addWidget(contacts_group)
         self._region_contacts_refresh()
 
@@ -1263,43 +1313,109 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
 
     def _region_contacts_refresh(self) -> None:
         self._region_studio_sanitize_transitions()
-        layout = getattr(self.app, "region_contacts_stack_layout", None)
-        if layout is None:
+        scene = getattr(self.app, "region_contacts_scene", None)
+        if scene is None:
             return
-        self._region_studio_clear_layout(layout)
+        scene.clear()
         self.app.region_studio_merge_controls = []
-
-        header = QHBoxLayout()
-        header.setContentsMargins(0, 0, 0, 0)
-        title = QLabel("Contact Pairs")
-        title.setProperty("role", "heading")
-        header.addWidget(title)
-        header.addStretch(1)
-        add_btn = self._region_studio_button("Add Contact", C_BTN_GREEN, 95)
-        add_btn.clicked.connect(self._region_studio_add_contact)
-        header.addWidget(add_btn)
-        layout.addLayout(header)
+        self.app.region_contact_nodes = []
+        self.app.region_contact_edges = []
 
         project = self.app.region_studio_project
         if not project.regions:
-            empty = QLabel("Import geometry in Region Studio first.")
-            empty.setProperty("role", "subtle")
-            layout.addWidget(empty)
-            layout.addStretch(1)
+            scene.addText("Import geometry in Region Studio first.").setPos(18, 18)
             return
         if len(project.regions) < 2:
-            empty = QLabel("At least two regions are required for a contact.")
-            empty.setProperty("role", "subtle")
-            layout.addWidget(empty)
-            layout.addStretch(1)
+            scene.addText("At least two regions are required for a contact.").setPos(18, 18)
             return
-        if not project.transitions:
-            empty = QLabel("Add only the region pairs that are actually touching.")
-            empty.setProperty("role", "subtle")
-            layout.addWidget(empty)
-        for index, transition in enumerate(project.transitions):
-            layout.addWidget(self._region_studio_merge_card(index, transition))
-        layout.addStretch(1)
+        hint = scene.addText("Drag one region onto another to create a contact. Click M labels to edit merge settings.")
+        hint.setDefaultTextColor(QColor("#6D6048"))
+        hint.setPos(14, 10)
+        self._region_contact_graph_build_nodes()
+        self._region_contact_graph_build_edges()
+
+    def _region_contact_graph_build_nodes(self) -> None:
+        scene = self.app.region_contacts_scene
+        project = self.app.region_studio_project
+        positions = getattr(self.app, "region_contact_node_positions", {})
+        width = 430
+        top = 70
+        gap_x = 110
+        gap_y = 90
+        for index, recipe in enumerate(project.regions):
+            color = getattr(recipe, "color", None) or REGION_COLORS[index % len(REGION_COLORS)]
+            node = _RegionContactNode(self, index, recipe.name, color)
+            saved = positions.get(recipe.name)
+            if saved is not None:
+                pos = QPointF(float(saved[0]), float(saved[1]))
+            else:
+                col = index % 3
+                row = index // 3
+                pos = QPointF(35 + col * gap_x, top + row * gap_y)
+                if index >= 6:
+                    pos = QPointF(35 + (index % 4) * 95, top + row * 75)
+            node.setPos(pos)
+            scene.addItem(node)
+            self.app.region_contact_nodes.append(node)
+        scene.setSceneRect(0, 0, max(width, 120 + len(project.regions) * 40), max(430, top + ((len(project.regions) + 2) // 3) * gap_y + 80))
+
+    def _region_contact_graph_build_edges(self) -> None:
+        scene = self.app.region_contacts_scene
+        nodes_by_name = {node.region_name: node for node in getattr(self.app, "region_contact_nodes", [])}
+        for index, transition in enumerate(self.app.region_studio_project.transitions):
+            left = nodes_by_name.get(transition.left)
+            right = nodes_by_name.get(transition.right)
+            if left is None or right is None:
+                continue
+            line = QGraphicsLineItem()
+            line.setPen(QPen(QColor("#24496F"), 2.0))
+            line.setZValue(-1)
+            label = _RegionMergeLabel(self, index)
+            scene.addItem(line)
+            scene.addItem(label)
+            self.app.region_contact_edges.append({"line": line, "label": label, "left": left, "right": right})
+        self._region_contact_graph_update_edges()
+
+    def _region_contact_graph_update_edges(self) -> None:
+        edges = getattr(self.app, "region_contact_edges", [])
+        positions = getattr(self.app, "region_contact_node_positions", {})
+        for node in getattr(self.app, "region_contact_nodes", []):
+            positions[node.region_name] = (float(node.pos().x()), float(node.pos().y()))
+        self.app.region_contact_node_positions = positions
+        for edge in edges:
+            left = edge["left"].sceneBoundingRect().center()
+            right = edge["right"].sceneBoundingRect().center()
+            edge["line"].setLine(left.x(), left.y(), right.x(), right.y())
+            mid = QPointF((left.x() + right.x()) * 0.5 - 18, (left.y() + right.y()) * 0.5 - 11)
+            edge["label"].setPos(mid)
+
+    def _region_contact_node_released(self, node: _RegionContactNode) -> None:
+        self._region_contact_graph_update_edges()
+        for other in getattr(self.app, "region_contact_nodes", []):
+            if other is node:
+                continue
+            if not node.sceneBoundingRect().intersects(other.sceneBoundingRect()):
+                continue
+            self._region_contact_add_pair(node.region_name, other.region_name)
+            return
+
+    def _region_contact_add_pair(self, left_name: str, right_name: str) -> bool:
+        if left_name == right_name:
+            return False
+        project = self.app.region_studio_project
+        existing = {tuple(sorted((transition.left, transition.right))) for transition in project.transitions}
+        key = tuple(sorted((left_name, right_name)))
+        if key in existing:
+            return False
+        project.transitions.append(
+            TransitionRecipe(
+                left=left_name,
+                right=right_name,
+                contact_tolerance=float(getattr(project, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM)),
+            )
+        )
+        self._region_contacts_refresh()
+        return True
 
     def _region_studio_add_contact(self) -> None:
         self._region_studio_sync_region_cards_only()
@@ -1320,6 +1436,79 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                     )
                     self._region_contacts_refresh()
                     return
+
+    def _region_studio_open_merge_dialog(self, index: int) -> None:
+        project = self.app.region_studio_project
+        if index < 0 or index >= len(project.transitions):
+            return
+        transition = project.transitions[index]
+        dialog = QDialog(self.app)
+        dialog.setWindowTitle(f"M{index + 1} Merge Settings")
+        dialog.setMinimumWidth(430)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(6)
+
+        pair = QLabel(f"M{index + 1}: {transition.left} - {transition.right}")
+        pair.setProperty("role", "heading")
+        layout.addWidget(pair)
+
+        top_row = QHBoxLayout()
+        top_row.setContentsMargins(0, 0, 0, 0)
+        top_row.setSpacing(4)
+        method = _LightPopupComboBox()
+        for display_name in merge_method_options():
+            method.addItem(self._merge_method_short_label(display_name), display_name)
+        RegionDesignerDialog._apply_ald_combo_style(method, 190)
+        selected_index = method.findData(transition.method)
+        method.setCurrentIndex(selected_index if selected_index >= 0 else 0)
+        top_row.addWidget(method)
+        tolerance = self._region_studio_labeled_spin(
+            "Tol.",
+            0.0,
+            1.0,
+            getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM),
+            2,
+            55,
+            "Penetration tolerance for this contact pair only.",
+        )
+        tolerance["input"].setSingleStep(0.01)
+        top_row.addWidget(tolerance["box"])
+        top_row.addStretch(1)
+        layout.addLayout(top_row)
+
+        description = QLabel("")
+        description.setWordWrap(True)
+        description.setProperty("role", "subtle")
+        layout.addWidget(description)
+
+        params_widget = QWidget()
+        params_layout = QVBoxLayout(params_widget)
+        params_layout.setContentsMargins(0, 0, 0, 0)
+        params_layout.setSpacing(2)
+        layout.addWidget(params_widget)
+
+        control = {
+            "method": method,
+            "params": {},
+            "params_layout": params_layout,
+            "description": description,
+            "transition": transition,
+            "tolerance": tolerance["input"],
+        }
+        method.currentIndexChanged.connect(lambda _idx, ctl=control: self._region_studio_rebuild_merge_parameters(ctl))
+        self._region_studio_rebuild_merge_parameters(control)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        remove_btn = buttons.addButton("Remove", QDialogButtonBox.ButtonRole.DestructiveRole)
+        layout.addWidget(buttons)
+
+        remove_btn.clicked.connect(lambda: (self._region_studio_remove_contact(index), dialog.reject()))
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._region_studio_apply_merge_control_to_transition(control, transition)
+            self._region_contacts_refresh()
 
     def _region_studio_merge_card(self, index: int, transition: TransitionRecipe) -> QFrame:
         card = QFrame()
@@ -1607,48 +1796,62 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             control = self.app.region_studio_controls[index]
             name_widget = control.get("name")
             if isinstance(name_widget, QLineEdit) and name_widget.text().strip():
+                old_name = recipe.name
                 recipe.name = name_widget.text().strip()
+                if recipe.name != old_name:
+                    for transition in self.app.region_studio_project.transitions:
+                        if transition.left == old_name:
+                            transition.left = recipe.name
+                        if transition.right == old_name:
+                            transition.right = recipe.name
+                    positions = getattr(self.app, "region_contact_node_positions", {})
+                    if old_name in positions:
+                        positions[recipe.name] = positions.pop(old_name)
             recipe.family = control["family"].currentData() or "solid"
             recipe.structure = "Solid" if recipe.family == "solid" else control["structure"].currentText()
             recipe.cell = float(control["cell"].value())
             recipe.density = float(control["density"].value())
             recipe.mesh = int(control["mesh"].value())
 
+    def _region_studio_apply_merge_control_to_transition(self, control: dict, transition: TransitionRecipe) -> None:
+        left_widget = control.get("left")
+        right_widget = control.get("right")
+        if isinstance(left_widget, QComboBox):
+            transition.left = left_widget.currentData() or left_widget.currentText()
+        if isinstance(right_widget, QComboBox):
+            transition.right = right_widget.currentData() or right_widget.currentText()
+        method_widget = control.get("method")
+        if method_widget is not None:
+            transition.method = method_widget.currentData() or method_widget.currentText()
+        params = {}
+        for key, widget in control.get("params", {}).items():
+            if isinstance(widget, QComboBox):
+                params[key] = widget.currentData() if widget.currentData() is not None else widget.currentText()
+            elif hasattr(widget, "value"):
+                params[key] = float(widget.value())
+        transition.parameters = params
+        if "blend_width" in params:
+            transition.width = float(params["blend_width"])
+        if "blend_strength" in params:
+            transition.strength = float(params["blend_strength"])
+        elif "smoothness" in params:
+            transition.strength = float(params["smoothness"])
+        tolerance_widget = control.get("tolerance")
+        transition.contact_tolerance = (
+            float(tolerance_widget.value())
+            if hasattr(tolerance_widget, "value")
+            else float(getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM))
+        )
+
     def _region_studio_sync_project(self) -> None:
         self._region_studio_sync_region_cards_only()
         self._region_studio_sanitize_transitions()
         self._region_studio_update_merge_titles()
+        merge_controls = getattr(self.app, "region_studio_merge_controls", [])
         for index, transition in enumerate(self.app.region_studio_project.transitions):
-            merge_controls = getattr(self.app, "region_studio_merge_controls", [])
-            control = merge_controls[index] if index < len(merge_controls) else {}
-            left_widget = control.get("left")
-            right_widget = control.get("right")
-            if isinstance(left_widget, QComboBox):
-                transition.left = left_widget.currentData() or left_widget.currentText()
-            if isinstance(right_widget, QComboBox):
-                transition.right = right_widget.currentData() or right_widget.currentText()
-            method_widget = control.get("method")
-            if method_widget is not None:
-                transition.method = method_widget.currentData() or method_widget.currentText()
-            params = {}
-            for key, widget in control.get("params", {}).items():
-                if isinstance(widget, QComboBox):
-                    params[key] = widget.currentData() if widget.currentData() is not None else widget.currentText()
-                elif hasattr(widget, "value"):
-                    params[key] = float(widget.value())
-            transition.parameters = params
-            if "blend_width" in params:
-                transition.width = float(params["blend_width"])
-            if "blend_strength" in params:
-                transition.strength = float(params["blend_strength"])
-            elif "smoothness" in params:
-                transition.strength = float(params["smoothness"])
-            tolerance_widget = control.get("tolerance")
-            transition.contact_tolerance = (
-                float(tolerance_widget.value())
-                if hasattr(tolerance_widget, "value")
-                else float(getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM))
-            )
+            if index >= len(merge_controls):
+                continue
+            self._region_studio_apply_merge_control_to_transition(merge_controls[index], transition)
         self._region_studio_sanitize_transitions()
         tolerances = [float(getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM)) for transition in self.app.region_studio_project.transitions]
         self.app.region_studio_project.contact_tolerance = max(tolerances) if tolerances else SOLIDWORKS_BOUNDARY_PADDING_MM
