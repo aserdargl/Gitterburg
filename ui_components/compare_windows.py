@@ -119,6 +119,10 @@ class _VedoCompareWindow(QWidget):
         self._cb_axes.setChecked(True)
         self._cb_axes.toggled.connect(self._toggle_axes)
         lay.addWidget(self._cb_axes)
+        self._cb_planes = QCheckBox("Planes")
+        self._cb_planes.setChecked(False)
+        self._cb_planes.toggled.connect(self._toggle_axis_planes)
+        lay.addWidget(self._cb_planes)
 
         view_box = QGroupBox("View")
         view_box.setStyleSheet(self._group_style())
@@ -273,7 +277,7 @@ class _VedoCompareWindow(QWidget):
 
         self._axes_actor = None
         if self._cb_axes.isChecked():
-            self._axes_actor = self._make_numbered_axes(self._vedo_mesh)
+            self._axes_actor = self._make_numbered_axes(self._vedo_mesh, self._cb_planes.isChecked())
             self._plotter.add(self._axes_actor)
 
         self._add_lights()
@@ -323,10 +327,22 @@ class _VedoCompareWindow(QWidget):
             return
         if state:
             if self._axes_actor is None:
-                self._axes_actor = self._make_numbered_axes(self._vedo_mesh)
+                self._axes_actor = self._make_numbered_axes(self._vedo_mesh, self._cb_planes.isChecked())
             self._plotter.add(self._axes_actor)
         elif self._axes_actor is not None:
             self._plotter.remove(self._axes_actor)
+        self._plotter.render()
+
+    def _toggle_axis_planes(self, _state: bool) -> None:
+        if self._plotter is None or self._vedo_mesh is None or not self._cb_axes.isChecked():
+            return
+        if self._axes_actor is not None:
+            try:
+                self._plotter.remove(self._axes_actor)
+            except Exception:
+                pass
+        self._axes_actor = self._make_numbered_axes(self._vedo_mesh, self._cb_planes.isChecked())
+        self._plotter.add(self._axes_actor)
         self._plotter.render()
 
     def _set_view(self, view: str) -> None:
@@ -375,10 +391,11 @@ class _VedoCompareWindow(QWidget):
             slider.setValue(value)
             slider.blockSignals(False)
         self._cb_axes.setChecked(True)
+        self._cb_planes.setChecked(False)
         self._full_refresh()
 
     @staticmethod
-    def _make_numbered_axes(mesh):
+    def _make_numbered_axes(mesh, show_planes: bool = False):
         return vedo.Axes(
             mesh,
             xtitle="X",
@@ -390,9 +407,9 @@ class _VedoCompareWindow(QWidget):
             text_scale=1.35,
             axes_linewidth=2,
             grid_linewidth=1,
-            xygrid=True,
-            yzgrid=True,
-            zxgrid=True,
+            xygrid=show_planes,
+            yzgrid=show_planes,
+            zxgrid=show_planes,
             xygrid2=False,
             yzgrid2=False,
             zxgrid2=False,
@@ -402,9 +419,9 @@ class _VedoCompareWindow(QWidget):
             xygrid_color="#C8CCD2",
             yzgrid_color="#D5D8DE",
             zxgrid_color="#D5D8DE",
-            xyalpha=0.10,
-            yzalpha=0.06,
-            zxalpha=0.06,
+            xyalpha=0.10 if show_planes else 0.0,
+            yzalpha=0.06 if show_planes else 0.0,
+            zxalpha=0.06 if show_planes else 0.0,
             show_ticks=True,
             xminor_ticks=1,
             yminor_ticks=1,
