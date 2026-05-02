@@ -1,4 +1,5 @@
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QProgressBar,
     QPushButton, QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
@@ -7,6 +8,64 @@ from PySide6.QtWidgets import (
 from constants import C_BG_HEADER_DARK, C_BTN_BEIGE, C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED
 from localization import PAGE_TITLES, UI_LABELS
 from .custom_widgets import _EditablePercentLabel, _NoScrollSlider
+
+
+class _GothicHeaderFrame(QFrame):
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        rect = self.rect().adjusted(10, 6, -10, -6)
+        painter.setClipRect(rect)
+        self._draw_arch_band(painter, rect, top=True)
+        self._draw_arch_band(painter, rect, top=False)
+        self._draw_corner_tracery(painter, rect)
+        painter.end()
+
+    @staticmethod
+    def _draw_arch_band(painter: QPainter, rect, top: bool) -> None:
+        span = 30
+        half = span / 2
+        if top:
+            base_y = rect.top() + 20
+            apex_y = rect.top() + 4
+            inner_base_y = rect.top() + 18
+            inner_apex_y = rect.top() + 9
+        else:
+            base_y = rect.bottom() - 20
+            apex_y = rect.bottom() - 4
+            inner_base_y = rect.bottom() - 18
+            inner_apex_y = rect.bottom() - 9
+
+        painter.setPen(QPen(QColor(213, 184, 109, 82), 1.2))
+        start_x = rect.left() - span
+        end_x = rect.right() + span
+        x = start_x
+        while x < end_x:
+            arch = QPainterPath()
+            arch.moveTo(QPointF(x, base_y))
+            arch.quadTo(QPointF(x + half, apex_y), QPointF(x + span, base_y))
+            painter.drawPath(arch)
+
+            inner = QPainterPath()
+            inner.moveTo(QPointF(x + 5, inner_base_y))
+            inner.quadTo(QPointF(x + half, inner_apex_y), QPointF(x + span - 5, inner_base_y))
+            painter.drawPath(inner)
+            painter.drawLine(QPointF(x + half, base_y), QPointF(x + half, apex_y))
+            x += span
+
+    @staticmethod
+    def _draw_corner_tracery(painter: QPainter, rect) -> None:
+        painter.setPen(QPen(QColor(236, 213, 142, 115), 1.3))
+        size = 18
+        for x in (rect.left() + 8, rect.right() - size - 8):
+            for y in (rect.top() + 8, rect.bottom() - size - 8):
+                box = QRectF(x, y, size, size)
+                painter.drawEllipse(box.adjusted(4, 0, -4, -8))
+                painter.drawEllipse(box.adjusted(4, 8, -4, 0))
+                painter.drawEllipse(box.adjusted(0, 4, -8, -4))
+                painter.drawEllipse(box.adjusted(8, 4, 0, -4))
 
 
 class MainWindowLayoutMixin:
@@ -109,7 +168,7 @@ class MainWindowLayoutMixin:
         )
 
     def build_header(self) -> None:
-        self.header_frame = QFrame()
+        self.header_frame = _GothicHeaderFrame()
         self.header_frame.setObjectName("PanelFrame")
         self.header_frame.setStyleSheet(
             f"QFrame#PanelFrame {{ "
