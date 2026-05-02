@@ -114,25 +114,37 @@ class MainWindowLayoutMixin:
         self.header_frame.setStyleSheet(
             f"QFrame#PanelFrame {{ "
             f"background: qlineargradient(x1:0, y1:0, x2:1, y2:0, "
-            f"stop:0 #192A14, stop:0.5 {C_BG_HEADER_DARK}, stop:1 #192A14); "
-            f"border: 1px solid #0E1C0A; border-radius: 8px; }}"
+            f"stop:0 #101E0D, stop:0.5 {C_BG_HEADER_DARK}, stop:1 #101E0D); "
+            f"border: 2px solid #9B8141; border-radius: 8px; }}"
         )
         layout = QHBoxLayout(self.header_frame)
-        layout.setContentsMargins(16, 9, 16, 9)
-        layout.setSpacing(6)
+        layout.setContentsMargins(15, 10, 15, 10)
+        layout.setSpacing(5)
 
         title_wrap = QVBoxLayout()
         title_wrap.setSpacing(1)
-        self.title_label = QLabel("LatticeDesigner")
+        title_row = QHBoxLayout()
+        title_row.setSpacing(10)
+        self.header_ornament_left = QLabel("◆")
+        self.header_ornament_left.setObjectName("HeaderOrnament")
+        self.header_ornament_left.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        self.title_label = QLabel("Lattice Designer")
         self.title_label.setStyleSheet(
-            "color: #EAE0C0; font-size: 20px; font-weight: 700; letter-spacing: 0.4px;"
+            "color: #F3E6B8; font-size: 20px; font-weight: 700; letter-spacing: 0px;"
         )
+        self.header_ornament_right = QLabel("◆")
+        self.header_ornament_right.setObjectName("HeaderOrnament")
+        self.header_ornament_right.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        title_row.addWidget(self.header_ornament_left)
+        title_row.addWidget(self.title_label)
+        title_row.addWidget(self.header_ornament_right)
+        title_row.addStretch()
         self.subtitle_label = QLabel(UI_LABELS["EN"]["app_subtitle"])
         self.subtitle_label.setStyleSheet("color: #82A870; font-size: 12px;")
         self.imported_geometry_label = QLabel("")
         self.imported_geometry_label.setStyleSheet("color: #D8E7CB; font-size: 11px; padding-top: 2px;")
         self.imported_geometry_label.hide()
-        title_wrap.addWidget(self.title_label)
+        title_wrap.addLayout(title_row)
         title_wrap.addWidget(self.subtitle_label)
         title_wrap.addWidget(self.imported_geometry_label)
         layout.addLayout(title_wrap)

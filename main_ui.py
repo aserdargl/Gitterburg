@@ -138,7 +138,7 @@ def _build_splash_pixmap(base_pixmap: QPixmap) -> QPixmap:
     subtitle_font.setBold(True)
     painter.setFont(subtitle_font)
     painter.setPen(QColor("#5F4721"))
-    painter.drawText(subtitle_rect, Qt.AlignmentFlag.AlignCenter, "LatticeDesigner")
+    painter.drawText(subtitle_rect, Qt.AlignmentFlag.AlignCenter, "Lattice Designer")
 
     version_font = QFont("Segoe UI", 9)
     painter.setFont(version_font)
@@ -291,7 +291,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
         self.slider_preview_timer.setInterval(180)
         self.slider_preview_timer.timeout.connect(self._run_slider_preview)
 
-        self.setWindowTitle("LatticeDesigner")
+        self.setWindowTitle("Lattice Designer")
         icon_path = resource_path("ALD_icon.png")
         if icon_path.exists():
             self.setWindowIcon(QIcon(str(icon_path)))
@@ -2423,8 +2423,8 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
         section_titles = PAGE_TITLES[self.current_language]
         field_labels = FIELD_LABELS.get(self.current_language, {})
         is_tr = self.current_language == "TR"
-        self.setWindowTitle("LatticeDesigner")
-        self.title_label.setText("LatticeDesigner")
+        self.setWindowTitle("Lattice Designer")
+        self.title_label.setText("Lattice Designer")
         self.subtitle_label.setText(ui["app_subtitle"])
         self.btn_open_project.setText("Ac" if is_tr else "Open")
         self.btn_save_project.setText("Kaydet" if is_tr else "Save")
@@ -2546,12 +2546,33 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
         layout.setContentsMargins(28, 28, 28, 28)
         layout.setSpacing(14)
 
+        title_panel = QFrame()
+        title_panel.setObjectName("AboutTitlePanel")
+        title_panel.setStyleSheet(
+            "QFrame#AboutTitlePanel { "
+            "background: qlineargradient(x1:0, y1:0, x2:1, y2:0, "
+            "stop:0 #F3E7C0, stop:0.5 #FFF9EA, stop:1 #F3E7C0); "
+            "border: 2px solid #B79A4F; border-radius: 8px; }"
+        )
+        title_layout = QHBoxLayout(title_panel)
+        title_layout.setContentsMargins(15, 8, 15, 8)
+        title_layout.setSpacing(10)
+
+        left_ornament = QLabel("◆")
+        left_ornament.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        left_ornament.setStyleSheet("color: #B79A4F; font-size: 18px; font-weight: 700;")
         header = QLabel("Lattice Designer")
         header.setStyleSheet(
-            f"color: {C_TEXT_BLUE}; font-size: 22px; font-weight: 700; letter-spacing: 0.3px;"
+            f"color: {C_TEXT_BLUE}; font-size: 22px; font-weight: 700; letter-spacing: 0px;"
         )
         header.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(header)
+        right_ornament = QLabel("◆")
+        right_ornament.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        right_ornament.setStyleSheet("color: #B79A4F; font-size: 18px; font-weight: 700;")
+        title_layout.addWidget(left_ornament)
+        title_layout.addWidget(header, 1)
+        title_layout.addWidget(right_ornament)
+        layout.addWidget(title_panel)
 
         version_label = QLabel(f"V{APP_VERSION}")
         version_label.setAlignment(Qt.AlignmentFlag.AlignCenter)

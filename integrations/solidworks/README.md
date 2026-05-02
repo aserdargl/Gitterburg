@@ -1,7 +1,7 @@
 # SolidWorks Integration MVP
 
 This folder is the starting point for a SolidWorks add-in that exports a selected
-region body, asks LatticeDesigner to generate lattice geometry, then
+region body, asks Lattice Designer to generate lattice geometry, then
 imports the generated STL back into the active SolidWorks document.
 
 ## First target
