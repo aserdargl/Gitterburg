@@ -1052,9 +1052,9 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         regions_group = self._make_group("Regions")
         regions_layout = regions_group.layout()
         table = QTableWidget(0, 6)
-        table.setHorizontalHeaderLabels(["Region", "Type", "Structure", "Cell", "Density", "Mesh"])
+        table.setHorizontalHeaderLabels(["Region / Merge", "Type / Method", "Structure / Tol.", "Cell / Width", "Density / Strength", "Mesh"])
         table.verticalHeader().setVisible(False)
-        table.setMinimumHeight(220)
+        table.setMinimumHeight(340)
         table.horizontalHeader().setStretchLastSection(False)
         table.setStyleSheet(
             "QTableWidget { background: #FFFFFF; border: 1px solid #D2C7AE; gridline-color: #E6DDC7; }"
@@ -1063,21 +1063,6 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self.app.region_studio_table = table
         regions_layout.addWidget(table)
         layout.addWidget(regions_group)
-
-        merge_group = self._make_group("Merge")
-        merge_layout = merge_group.layout()
-        merge_table = QTableWidget(0, 5)
-        merge_table.setHorizontalHeaderLabels(["Between", "Method", "Tol.", "Width", "Strength"])
-        merge_table.verticalHeader().setVisible(False)
-        merge_table.setMinimumHeight(120)
-        merge_table.horizontalHeader().setStretchLastSection(False)
-        merge_table.setStyleSheet(
-            "QTableWidget { background: #FFFFFF; border: 1px solid #D2C7AE; gridline-color: #E6DDC7; }"
-            "QHeaderView::section { background: #F4EEDC; border: 1px solid #D2C7AE; padding: 0px; font-weight: 700; }"
-        )
-        self.app.region_studio_merge_table = merge_table
-        merge_layout.addWidget(merge_table)
-        layout.addWidget(merge_group)
 
         layout.addStretch(1)
         return scroll
@@ -1117,6 +1102,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         table = self.app.region_studio_table
         table.setRowCount(0)
         self.app.region_studio_controls = []
+        self.app.region_studio_merge_controls = []
         for index, recipe in enumerate(self.app.region_studio_project.regions):
             row = table.rowCount()
             table.insertRow(row)
@@ -1131,7 +1117,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             cell = self._region_studio_spin(0.01, 500.0, recipe.cell, 2)
             density = self._region_studio_spin(0.0, 100.0, recipe.density, 1)
             mesh = self._region_studio_spin(1.0, 5000.0, recipe.mesh, 0)
-            control = {"family": family, "structure": structure, "cell": cell, "density": density, "mesh": mesh}
+            control = {"row": row, "family": family, "structure": structure, "cell": cell, "density": density, "mesh": mesh}
             family.currentIndexChanged.connect(lambda _idx, c=control: self._region_studio_family_changed(c))
             self._region_studio_set_structure_items(control, recipe.structure)
             table.setCellWidget(row, 1, family)
@@ -1139,14 +1125,16 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             table.setCellWidget(row, 3, cell)
             table.setCellWidget(row, 4, density)
             table.setCellWidget(row, 5, mesh)
+            table.setRowHeight(row, 30)
             self.app.region_studio_controls.append(control)
-        table.setColumnWidth(0, 120)
-        table.setColumnWidth(1, 90)
-        table.setColumnWidth(2, 125)
+            if index < len(self.app.region_studio_project.transitions):
+                self._region_studio_add_merge_row(table, index, self.app.region_studio_project.transitions[index])
+        table.setColumnWidth(0, 125)
+        table.setColumnWidth(1, 130)
+        table.setColumnWidth(2, 80)
         table.setColumnWidth(3, 80)
-        table.setColumnWidth(4, 80)
-        table.setColumnWidth(5, 80)
-        self._region_studio_refresh_merge_table()
+        table.setColumnWidth(4, 90)
+        table.setColumnWidth(5, 55)
 
     def _region_studio_ensure_transitions(self) -> None:
         project = self.app.region_studio_project
@@ -1167,42 +1155,41 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             transition.right = project.regions[index + 1].name
         project.transitions = existing
 
-    def _region_studio_refresh_merge_table(self) -> None:
-        table = self.app.region_studio_merge_table
-        table.setRowCount(0)
-        self.app.region_studio_merge_controls = []
-        for index, transition in enumerate(self.app.region_studio_project.transitions):
-            row = table.rowCount()
-            table.insertRow(row)
-            table.setItem(row, 0, QTableWidgetItem(f"{transition.left} - {transition.right}"))
-            method = _LightPopupComboBox()
-            for display_name in merge_method_options():
-                method.addItem(self._merge_method_short_label(display_name), display_name)
-            RegionDesignerDialog._apply_ald_combo_style(method, 125)
-            selected_index = method.findData(transition.method)
-            if selected_index < 0:
-                selected_index = method.findText(self._merge_method_short_label(transition.method))
-            method.setCurrentIndex(selected_index if selected_index >= 0 else 0)
-            tolerance = self._region_studio_spin(0.0, 1.0, getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM), 2)
-            tolerance.setSingleStep(0.01)
-            tolerance.setToolTip("Overlap/tolerance for this adjacent region pair.")
-            width = self._region_studio_spin(0.0, 500.0, transition.width, 2)
-            strength = self._region_studio_spin(0.0, 5.0, transition.strength, 2)
-            table.setCellWidget(row, 1, method)
-            table.setCellWidget(row, 2, tolerance)
-            table.setCellWidget(row, 3, width)
-            table.setCellWidget(row, 4, strength)
-            self.app.region_studio_merge_controls.append({
-                "method": method,
-                "tolerance": tolerance,
-                "width": width,
-                "strength": strength,
-            })
-        table.setColumnWidth(0, 170)
-        table.setColumnWidth(1, 130)
-        table.setColumnWidth(2, 65)
-        table.setColumnWidth(3, 75)
-        table.setColumnWidth(4, 75)
+    def _region_studio_add_merge_row(self, table: QTableWidget, index: int, transition: TransitionRecipe) -> None:
+        row = table.rowCount()
+        table.insertRow(row)
+        label_item = QTableWidgetItem(f"Merge R{index + 1}-R{index + 2}")
+        label_item.setBackground(QColor("#F8F2DF"))
+        label_item.setForeground(QColor("#5A4620"))
+        table.setItem(row, 0, label_item)
+
+        method = _LightPopupComboBox()
+        for display_name in merge_method_options():
+            method.addItem(self._merge_method_short_label(display_name), display_name)
+        RegionDesignerDialog._apply_ald_combo_style(method, 125)
+        selected_index = method.findData(transition.method)
+        if selected_index < 0:
+            selected_index = method.findText(self._merge_method_short_label(transition.method))
+        method.setCurrentIndex(selected_index if selected_index >= 0 else 0)
+
+        tolerance = self._region_studio_spin(0.0, 1.0, getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM), 2)
+        tolerance.setSingleStep(0.01)
+        tolerance.setToolTip("Overlap/tolerance for this adjacent region pair.")
+        width = self._region_studio_spin(0.0, 500.0, transition.width, 2)
+        strength = self._region_studio_spin(0.0, 5.0, transition.strength, 2)
+        table.setCellWidget(row, 1, method)
+        table.setCellWidget(row, 2, tolerance)
+        table.setCellWidget(row, 3, width)
+        table.setCellWidget(row, 4, strength)
+        table.setItem(row, 5, QTableWidgetItem(""))
+        table.setRowHeight(row, 30)
+        self.app.region_studio_merge_controls.append({
+            "row": row,
+            "method": method,
+            "tolerance": tolerance,
+            "width": width,
+            "strength": strength,
+        })
 
     def _region_studio_spin(self, minimum: float, maximum: float, value: float, decimals: int) -> QDoubleSpinBox:
         spin = QDoubleSpinBox()
@@ -1251,11 +1238,11 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
 
     def _region_studio_sync_project(self) -> None:
         table = self.app.region_studio_table
-        for row, recipe in enumerate(self.app.region_studio_project.regions):
-            if row >= len(self.app.region_studio_controls):
+        for index, recipe in enumerate(self.app.region_studio_project.regions):
+            if index >= len(self.app.region_studio_controls):
                 continue
-            control = self.app.region_studio_controls[row]
-            item = table.item(row, 0)
+            control = self.app.region_studio_controls[index]
+            item = table.item(int(control.get("row", index)), 0)
             recipe.name = item.text().strip() if item and item.text().strip() else recipe.name
             recipe.family = control["family"].currentData() or "solid"
             recipe.structure = "Solid" if recipe.family == "solid" else control["structure"].currentText()
