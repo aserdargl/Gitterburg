@@ -26,6 +26,7 @@ DEFAULT_STRUCTURE_BY_FAMILY = {
 }
 
 SOLIDWORKS_BOUNDARY_PADDING_MM = 0.03
+MAX_EFFECTIVE_BOUNDARY_PADDING_MM = 0.20
 
 POROUS_MODE_BY_STRUCTURE = {
     "Voronoi Cell": "Voronoi Cell",
@@ -248,6 +249,10 @@ def _normalize_merge_method_name(name: str) -> str:
     return aliases.get(name, name)
 
 
+def _effective_boundary_padding(value: float) -> float:
+    return min(max(float(value), 0.0), MAX_EFFECTIVE_BOUNDARY_PADDING_MM)
+
+
 def generate_region_model(recipe: RegionRecipe, preview: bool = False) -> GeneratedModel:
     imported_geometry = load_imported_geometry(recipe.input)
     bounds = np.array(imported_geometry.mesh.bounds, dtype=float)
@@ -274,7 +279,9 @@ def generate_region_model(recipe: RegionRecipe, preview: bool = False) -> Genera
         "radius": 1.0,
         "lattice_family": family if family in {"tpms", "lattice", "auxetic"} else "tpms",
         "imported_geometry": imported_geometry,
-        "boundary_padding": max(float(getattr(recipe, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM)), 0.0),
+        "boundary_padding": _effective_boundary_padding(
+            float(getattr(recipe, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM))
+        ),
         "sandwich_enabled": False,
     }
     if family == "porous":
@@ -545,10 +552,10 @@ def generate_merged_region_project(project: RegionProject, preview: bool = False
         "radius": 1.0,
         "lattice_family": "tpms",
         "imported_geometry": imported_geometry,
-        "boundary_padding": max(
+        "boundary_padding": _effective_boundary_padding(max(
             [_transition_contact_tolerance(project, index) for index in range(len(project.transitions))]
             or [float(project.contact_tolerance)]
-        ),
+        )),
         "sandwich_enabled": False,
         "structures": [_structure_from_recipe(region) for region in project.regions],
         "merge_regions": [

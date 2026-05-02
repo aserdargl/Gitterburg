@@ -1039,6 +1039,21 @@ class RegionDesignerDialog(QDialog):
         for widget in (cell["box"], density["box"], mesh["box"]):
             basic_row.addWidget(widget)
         basic_row.addStretch(1)
+        tolerance_input = None
+        if index < len(self.project.transitions):
+            transition = self.project.transitions[index]
+            tolerance = self._region_spin(
+                "Tol.",
+                0.0,
+                1.0,
+                getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM),
+                decimals=2,
+                width=55,
+                tooltip="Tolerance from this region to the next region. Values above 0.20 mm are saved but capped for boundary padding.",
+            )
+            tolerance["input"].setSingleStep(0.01)
+            basic_row.addWidget(tolerance["box"])
+            tolerance_input = tolerance["input"]
         layout.addLayout(basic_row)
 
         params_widget = QWidget()
@@ -1055,6 +1070,7 @@ class RegionDesignerDialog(QDialog):
             "cell": cell["input"],
             "density": density["input"],
             "mesh": mesh["input"],
+            "tolerance": tolerance_input,
             "params_layout": params_layout,
             "params": {},
         }
@@ -1488,6 +1504,10 @@ class RegionDesignerDialog(QDialog):
             "center_y": "Center Y",
             "center_z": "Center Z",
             "sigma": "Sigma",
+            "smoothing_k": "Smooth k",
+            "operator_type": "Operator",
+            "sharpness": "Sharp.",
+            "boundary_emphasis": "B.Emph.",
             "anisotropy_x": "Aniso X",
             "anisotropy_y": "Aniso Y",
             "anisotropy_z": "Aniso Z",
@@ -1536,10 +1556,10 @@ class RegionDesignerDialog(QDialog):
 
         self._update_merge_titles()
         for index, transition in enumerate(self.project.transitions):
-            if index >= len(self.merge_controls):
-                continue
-            control = self.merge_controls[index]
-            transition.method = control["method"].currentData() or control["method"].currentText()
+            control = self.merge_controls[index] if index < len(self.merge_controls) else {}
+            method_widget = control.get("method")
+            if method_widget is not None:
+                transition.method = method_widget.currentData() or method_widget.currentText()
             parameters = {}
             for key, widget in control.get("params", {}).items():
                 if isinstance(widget, QComboBox):
@@ -1557,6 +1577,13 @@ class RegionDesignerDialog(QDialog):
                 transition.strength = float(parameters["smoothness"])
             elif "blend_strength" in parameters:
                 transition.strength = float(parameters["blend_strength"])
+            region_control = self.region_controls[index] if index < len(getattr(self, "region_controls", [])) else {}
+            tolerance_widget = region_control.get("tolerance") if isinstance(region_control, dict) else None
+            transition.contact_tolerance = (
+                float(tolerance_widget.value())
+                if hasattr(tolerance_widget, "value")
+                else float(getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM))
+            )
 
     def _item_text(self, row: int, col: int, fallback: str) -> str:
         item = self.table.item(row, col)

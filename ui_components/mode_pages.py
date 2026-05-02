@@ -1191,6 +1191,21 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         for widget in (cell["box"], density["box"], mesh["box"]):
             basic_row.addWidget(widget)
         basic_row.addStretch(1)
+        tolerance_input = None
+        if index < len(self.app.region_studio_project.transitions):
+            transition = self.app.region_studio_project.transitions[index]
+            tolerance = self._region_studio_labeled_spin(
+                "Tol.",
+                0.0,
+                1.0,
+                getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM),
+                2,
+                55,
+                "Tolerance from this region to the next region. Values above 0.20 mm are saved but capped for boundary padding.",
+            )
+            tolerance["input"].setSingleStep(0.01)
+            basic_row.addWidget(tolerance["box"])
+            tolerance_input = tolerance["input"]
         layout.addLayout(basic_row)
 
         control = {
@@ -1200,6 +1215,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "cell": cell["input"],
             "density": density["input"],
             "mesh": mesh["input"],
+            "tolerance": tolerance_input,
         }
         name.editingFinished.connect(self._region_studio_update_merge_titles)
         family.currentIndexChanged.connect(lambda _idx, c=control: self._region_studio_family_changed(c))
@@ -1255,23 +1271,6 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         description.setProperty("role", "subtle")
         layout.addWidget(description)
 
-        tolerance_row = QHBoxLayout()
-        tolerance_row.setContentsMargins(0, 0, 0, 0)
-        tolerance_row.setSpacing(2)
-        tolerance = self._region_studio_labeled_spin(
-            "Tol.",
-            0.0,
-            1.0,
-            getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM),
-            2,
-            55,
-            "Overlap/tolerance for this adjacent region pair.",
-        )
-        tolerance["input"].setSingleStep(0.01)
-        tolerance_row.addWidget(tolerance["box"])
-        tolerance_row.addStretch(1)
-        layout.addLayout(tolerance_row)
-
         params_widget = QWidget()
         params_layout = QVBoxLayout(params_widget)
         params_layout.setContentsMargins(0, 0, 0, 0)
@@ -1285,7 +1284,6 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "params_layout": params_layout,
             "description": description,
             "transition": transition,
-            "tolerance": tolerance["input"],
         }
         method.currentIndexChanged.connect(lambda _idx, ctl=control: self._region_studio_rebuild_merge_parameters(ctl))
         self.app.region_studio_merge_controls.append(control)
@@ -1359,11 +1357,13 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             label.setFixedHeight(16)
             param_layout.addWidget(label)
+            label.setToolTip(f"{parameter.label}\n{RegionDesignerDialog._parameter_range_text(parameter)}")
 
             range_label = QLabel(RegionDesignerDialog._parameter_range_text(parameter))
             range_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             range_label.setProperty("role", "subtle")
             range_label.setFixedHeight(12)
+            range_label.setToolTip(parameter.label)
             param_layout.addWidget(range_label)
 
             value = saved.get(parameter.key, parameter.default)
@@ -1502,12 +1502,13 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self._region_studio_ensure_transitions()
         self._region_studio_update_merge_titles()
         for index, transition in enumerate(self.app.region_studio_project.transitions):
-            if index >= len(getattr(self.app, "region_studio_merge_controls", [])):
-                continue
-            control = self.app.region_studio_merge_controls[index]
+            merge_controls = getattr(self.app, "region_studio_merge_controls", [])
+            control = merge_controls[index] if index < len(merge_controls) else {}
             transition.left = self.app.region_studio_project.regions[index].name
             transition.right = self.app.region_studio_project.regions[index + 1].name
-            transition.method = control["method"].currentData() or control["method"].currentText()
+            method_widget = control.get("method")
+            if method_widget is not None:
+                transition.method = method_widget.currentData() or method_widget.currentText()
             params = {}
             for key, widget in control.get("params", {}).items():
                 if isinstance(widget, QComboBox):
@@ -1521,7 +1522,8 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                 transition.strength = float(params["blend_strength"])
             elif "smoothness" in params:
                 transition.strength = float(params["smoothness"])
-            tolerance_widget = control.get("tolerance")
+            region_control = self.app.region_studio_controls[index] if index < len(self.app.region_studio_controls) else {}
+            tolerance_widget = region_control.get("tolerance") if isinstance(region_control, dict) else None
             transition.contact_tolerance = (
                 float(tolerance_widget.value())
                 if hasattr(tolerance_widget, "value")
