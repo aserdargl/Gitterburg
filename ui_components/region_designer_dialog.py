@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QLocale, Qt
-from PySide6.QtGui import QColor, QFont, QPalette
+from PySide6.QtGui import QBrush, QColor, QFont, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListView,
     QMessageBox,
     QMenu,
     QPushButton,
@@ -566,6 +567,10 @@ class RegionDesignerDialog(QDialog):
 
     @staticmethod
     def _apply_ald_combo_style(combo: QComboBox, width: int = ALD_COMBO_WIDTH) -> None:
+        popup_view = QListView(combo)
+        popup_view.setUniformItemSizes(True)
+        popup_view.setMouseTracking(True)
+        combo.setView(popup_view)
         combo.setStyleSheet(RegionDesignerDialog._combo_style())
         view = combo.view()
         view.setStyleSheet(RegionDesignerDialog._combo_popup_style())
@@ -577,11 +582,29 @@ class RegionDesignerDialog(QDialog):
         palette.setColor(QPalette.ColorRole.HighlightedText, QColor(ALD_TEXT_HEADING))
         view.setPalette(palette)
         view.viewport().setPalette(palette)
+        combo.setPalette(palette)
+        RegionDesignerDialog._apply_combo_item_roles(combo)
         combo.setMinimumSize(width, ALD_COMBO_HEIGHT)
         combo.setMaximumSize(width, ALD_COMBO_HEIGHT)
         combo.setFixedSize(width, ALD_COMBO_HEIGHT)
         combo.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         _fit_combo_popup_width(combo)
+
+    @staticmethod
+    def _apply_combo_item_roles(combo: QComboBox) -> None:
+        model = combo.model()
+        if model is None:
+            return
+        fg = QBrush(QColor(ALD_TEXT_PRIMARY))
+        bg = QBrush(QColor(ALD_FIELD_BG))
+        for index in range(combo.count()):
+            item = model.item(index) if hasattr(model, "item") else None
+            if item is not None:
+                item.setForeground(fg)
+                item.setBackground(bg)
+            else:
+                model.setData(model.index(index, 0), fg, Qt.ItemDataRole.ForegroundRole)
+                model.setData(model.index(index, 0), bg, Qt.ItemDataRole.BackgroundRole)
 
     @staticmethod
     def _spin_style() -> str:
@@ -844,6 +867,7 @@ class RegionDesignerDialog(QDialog):
         combo.clear()
         items = STRUCTURES_BY_FAMILY.get(family, STRUCTURES_BY_FAMILY["tpms"])
         combo.addItems(items)
+        RegionDesignerDialog._apply_combo_item_roles(combo)
         target = current or DEFAULT_STRUCTURE_BY_FAMILY.get(family, "Gyroid")
         target_index = combo.findText(target)
         if target_index < 0:
