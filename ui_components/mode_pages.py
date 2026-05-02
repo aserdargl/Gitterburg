@@ -1269,16 +1269,13 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         name.setFixedWidth(60)
         title_row.addWidget(color_chip)
         title_row.addWidget(name)
+        quick_buttons = {}
         for key, label in family_items:
             quick_btn = QPushButton(label)
             quick_btn.setFixedSize(50 if key != "lattice" else 55, 20)
             quick_btn.setToolTip(f"Set region type to {label}")
-            quick_btn.setStyleSheet(
-                "QPushButton { background: #F7F4E8; color: #1E2E4A; border: 1px solid #B8C3D1; "
-                "border-radius: 5px; padding: 0px; font-size: 10px; font-weight: 700; }"
-                "QPushButton:pressed { padding: 0px; }"
-            )
             quick_btn.clicked.connect(lambda _checked=False, value=key, combo=family: combo.setCurrentIndex(max(0, combo.findData(value))))
+            quick_buttons[key] = quick_btn
             title_row.addWidget(quick_btn)
         title_row.addStretch(1)
         diagnostics = self._region_studio_diagnostics(recipe)
@@ -1321,6 +1318,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "cell": cell["input"],
             "density": density["input"],
             "mesh": mesh["input"],
+            "quick_buttons": quick_buttons,
         }
         name.editingFinished.connect(self._region_studio_update_merge_titles)
         family.currentIndexChanged.connect(lambda _idx, c=control: self._region_studio_family_changed(c))
@@ -1866,6 +1864,23 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         control["structure"].setEnabled(not is_solid)
         for key in ("cell", "density", "mesh"):
             control[key].setEnabled(not is_solid)
+        self._region_studio_update_quick_buttons(control)
+
+    def _region_studio_update_quick_buttons(self, control: dict) -> None:
+        current = control["family"].currentData() or "solid"
+        for key, button in control.get("quick_buttons", {}).items():
+            if key == current:
+                button.setStyleSheet(
+                    f"QPushButton {{ background: {C_BTN_GREEN}; color: white; border: 1px solid {C_BTN_GREEN}; "
+                    "border-radius: 5px; padding: 0px; font-size: 10px; font-weight: 700; }}"
+                    "QPushButton:pressed { padding: 0px; }"
+                )
+            else:
+                button.setStyleSheet(
+                    "QPushButton { background: #F7F4E8; color: #1E2E4A; border: 1px solid #B8C3D1; "
+                    "border-radius: 5px; padding: 0px; font-size: 10px; font-weight: 700; }"
+                    "QPushButton:pressed { padding: 0px; }"
+                )
 
     def _region_studio_structures(self, family: str) -> list[str]:
         if family == "solid":
