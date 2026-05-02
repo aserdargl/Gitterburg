@@ -1,4 +1,4 @@
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QProgressBar,
@@ -16,29 +16,30 @@ class _GothicHeaderFrame(QFrame):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-        rect = self.rect().adjusted(10, 6, -10, -6)
+        rect = self.rect().adjusted(15, 5, -15, -5)
         painter.setClipRect(rect)
-        self._draw_arch_band(painter, rect, top=True)
-        self._draw_arch_band(painter, rect, top=False)
-        self._draw_corner_tracery(painter, rect)
+        self._draw_arcade_band(painter, rect, top=True)
+        self._draw_arcade_band(painter, rect, top=False)
+        self._draw_eastern_lattice(painter, rect)
+        self._draw_corner_rosettes(painter, rect)
         painter.end()
 
     @staticmethod
-    def _draw_arch_band(painter: QPainter, rect, top: bool) -> None:
-        span = 30
+    def _draw_arcade_band(painter: QPainter, rect, top: bool) -> None:
+        span = 40
         half = span / 2
         if top:
-            base_y = rect.top() + 20
-            apex_y = rect.top() + 4
-            inner_base_y = rect.top() + 18
-            inner_apex_y = rect.top() + 9
+            base_y = rect.top() + 22
+            apex_y = rect.top() + 5
+            inner_base_y = rect.top() + 19
+            inner_apex_y = rect.top() + 11
         else:
-            base_y = rect.bottom() - 20
-            apex_y = rect.bottom() - 4
-            inner_base_y = rect.bottom() - 18
-            inner_apex_y = rect.bottom() - 9
+            base_y = rect.bottom() - 22
+            apex_y = rect.bottom() - 5
+            inner_base_y = rect.bottom() - 19
+            inner_apex_y = rect.bottom() - 11
 
-        painter.setPen(QPen(QColor(213, 184, 109, 82), 1.2))
+        painter.setPen(QPen(QColor(228, 199, 125, 42), 1.0))
         start_x = rect.left() - span
         end_x = rect.right() + span
         x = start_x
@@ -49,23 +50,42 @@ class _GothicHeaderFrame(QFrame):
             painter.drawPath(arch)
 
             inner = QPainterPath()
-            inner.moveTo(QPointF(x + 5, inner_base_y))
+            inner.moveTo(QPointF(x + 7, inner_base_y))
             inner.quadTo(QPointF(x + half, inner_apex_y), QPointF(x + span - 5, inner_base_y))
             painter.drawPath(inner)
-            painter.drawLine(QPointF(x + half, base_y), QPointF(x + half, apex_y))
+            painter.drawLine(QPointF(x + half, base_y), QPointF(x + half, apex_y + 3))
             x += span
 
     @staticmethod
-    def _draw_corner_tracery(painter: QPainter, rect) -> None:
-        painter.setPen(QPen(QColor(236, 213, 142, 115), 1.3))
-        size = 18
-        for x in (rect.left() + 8, rect.right() - size - 8):
-            for y in (rect.top() + 8, rect.bottom() - size - 8):
-                box = QRectF(x, y, size, size)
-                painter.drawEllipse(box.adjusted(4, 0, -4, -8))
-                painter.drawEllipse(box.adjusted(4, 8, -4, 0))
-                painter.drawEllipse(box.adjusted(0, 4, -8, -4))
-                painter.drawEllipse(box.adjusted(8, 4, 0, -4))
+    def _draw_eastern_lattice(painter: QPainter, rect) -> None:
+        painter.setPen(QPen(QColor(238, 215, 151, 28), 0.9))
+        step = 30
+        top = rect.top() + 10
+        bottom = rect.bottom() - 10
+        x = rect.left()
+        while x <= rect.right() + step:
+            painter.drawLine(QPointF(x, top), QPointF(x + step, bottom))
+            painter.drawLine(QPointF(x + step, top), QPointF(x, bottom))
+            x += step
+
+    @staticmethod
+    def _draw_corner_rosettes(painter: QPainter, rect) -> None:
+        painter.setPen(QPen(QColor(244, 218, 145, 72), 1.1))
+        radius = 16
+        centers = (
+            QPointF(rect.left() + 30, rect.center().y()),
+            QPointF(rect.right() - 30, rect.center().y()),
+        )
+        for center in centers:
+            painter.drawEllipse(center, radius, radius)
+            painter.drawEllipse(center, radius / 2, radius / 2)
+            diamond = QPainterPath()
+            diamond.moveTo(QPointF(center.x(), center.y() - radius - 5))
+            diamond.lineTo(QPointF(center.x() + radius + 5, center.y()))
+            diamond.lineTo(QPointF(center.x(), center.y() + radius + 5))
+            diamond.lineTo(QPointF(center.x() - radius - 5, center.y()))
+            diamond.closeSubpath()
+            painter.drawPath(diamond)
 
 
 class MainWindowLayoutMixin:
@@ -189,7 +209,8 @@ class MainWindowLayoutMixin:
         self.header_ornament_left.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         self.title_label = QLabel("Lattice Designer")
         self.title_label.setStyleSheet(
-            "color: #F3E6B8; font-size: 20px; font-weight: 700; letter-spacing: 0px;"
+            "color: #F7E9BC; background: rgba(16, 30, 13, 120); border-radius: 5px; "
+            "font-size: 20px; font-weight: 700; letter-spacing: 0px;"
         )
         self.header_ornament_right = QLabel("◆")
         self.header_ornament_right.setObjectName("HeaderOrnament")
@@ -199,7 +220,10 @@ class MainWindowLayoutMixin:
         title_row.addWidget(self.header_ornament_right)
         title_row.addStretch()
         self.subtitle_label = QLabel(UI_LABELS["EN"]["app_subtitle"])
-        self.subtitle_label.setStyleSheet("color: #82A870; font-size: 12px;")
+        self.subtitle_label.setStyleSheet(
+            "color: #94BE82; background: rgba(16, 30, 13, 90); border-radius: 4px; "
+            "font-size: 12px;"
+        )
         self.imported_geometry_label = QLabel("")
         self.imported_geometry_label.setStyleSheet("color: #D8E7CB; font-size: 11px; padding-top: 2px;")
         self.imported_geometry_label.hide()

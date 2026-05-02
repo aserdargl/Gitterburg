@@ -1,4 +1,5 @@
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from constants import C_BG_MAIN, C_BG_SOFT, C_BORDER, C_BTN_GREEN
@@ -19,6 +20,50 @@ MAIN_TAB_HEIGHT = 40
 SUB_TAB_HEIGHT = 38
 FUSION_TAB_WIDTH = 86
 FUSION_TAB_HEIGHT = 30
+
+
+class _EasternPatternFrame(QFrame):
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = self.rect().adjusted(10, 10, -10, -10)
+        painter.setClipRect(rect)
+
+        step = 40
+        painter.setPen(QPen(QColor(119, 88, 42, 34), 1.0))
+        x = rect.left()
+        while x <= rect.right() + step:
+            self._draw_star_tile(painter, QPointF(x, rect.center().y()), 14)
+            x += step
+
+        painter.setPen(QPen(QColor(47, 79, 73, 24), 0.9))
+        x = rect.left() - step
+        while x <= rect.right() + step:
+            painter.drawLine(QPointF(x, rect.top()), QPointF(x + step, rect.bottom()))
+            painter.drawLine(QPointF(x + step, rect.top()), QPointF(x, rect.bottom()))
+            x += step
+        painter.end()
+
+    @staticmethod
+    def _draw_star_tile(painter: QPainter, center: QPointF, radius: float) -> None:
+        star = QPainterPath()
+        points = [
+            QPointF(center.x(), center.y() - radius),
+            QPointF(center.x() + radius * 0.38, center.y() - radius * 0.38),
+            QPointF(center.x() + radius, center.y()),
+            QPointF(center.x() + radius * 0.38, center.y() + radius * 0.38),
+            QPointF(center.x(), center.y() + radius),
+            QPointF(center.x() - radius * 0.38, center.y() + radius * 0.38),
+            QPointF(center.x() - radius, center.y()),
+            QPointF(center.x() - radius * 0.38, center.y() - radius * 0.38),
+        ]
+        star.moveTo(points[0])
+        for point in points[1:]:
+            star.lineTo(point)
+        star.closeSubpath()
+        painter.drawPath(star)
+        painter.drawEllipse(center, radius * 0.35, radius * 0.35)
 
 
 class NavigationBuilder:
@@ -43,7 +88,7 @@ class NavigationBuilder:
 
     def build_main_tabs(self):
         theme = getattr(self.app, "theme_colors", {})
-        frame = QFrame()
+        frame = _EasternPatternFrame()
         self.app.main_tabs_frame = frame
         frame.setObjectName("PanelFrame")
         frame.setStyleSheet(
