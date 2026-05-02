@@ -95,7 +95,7 @@ class _VedoCompareWindow(QWidget):
         mat_grid.setContentsMargins(8, 10, 8, 8)
         mat_grid.setHorizontalSpacing(6)
         mat_grid.setVerticalSpacing(5)
-        self._sl_ambient = self._make_slider(0, 100, 68, self._on_material, mat_grid, 0, "Ambient")
+        self._sl_ambient = self._make_slider(0, 100, 0, self._on_material, mat_grid, 0, "Shadow")
         self._sl_diffuse = self._make_slider(0, 100, 88, self._on_material, mat_grid, 1, "Diffuse")
         self._sl_specular = self._make_slider(0, 100, 30, self._on_material, mat_grid, 2, "Specular")
         self._sl_spec_pow = self._make_slider(1, 128, 42, self._on_material, mat_grid, 3, "Spec Pow")
@@ -217,13 +217,19 @@ class _VedoCompareWindow(QWidget):
         if self._vedo_mesh is None:
             return
         prop = self._vedo_mesh.actor.GetProperty()
-        ambient = self._sl_ambient.value() / 100.0
+        shadow = self._sl_ambient.value() / 100.0
+        ambient = 1.0 - (0.62 * shadow)
         diffuse = self._sl_diffuse.value() / 100.0
         specular = self._sl_specular.value() / 100.0
         try:
+            if shadow <= 0.01:
+                prop.LightingOff()
+                prop.SetColor(*self._hex_to_rgb(self._color))
+                return
+            prop.LightingOn()
             if self._use_pbr:
                 prop.SetInterpolationToPBR()
-                prop.SetRoughness(0.34)
+                prop.SetRoughness(0.24 + 0.18 * shadow)
                 prop.SetMetallic(0.02)
                 prop.SetBaseColor(*self._hex_to_rgb(self._color))
             else:
@@ -341,7 +347,7 @@ class _VedoCompareWindow(QWidget):
         self._bg_color = "#FFFFFF"
         self._btn_bg_color.setStyleSheet(f"background:{self._bg_color}; border:1px solid #888; border-radius:4px;")
         for slider, value in [
-            (self._sl_ambient, 68),
+            (self._sl_ambient, 0),
             (self._sl_diffuse, 88),
             (self._sl_specular, 30),
             (self._sl_spec_pow, 42),
