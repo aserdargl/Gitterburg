@@ -1094,34 +1094,31 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self.app.region_studio_controls = []
         self.app.region_studio_merge_controls = []
 
+        header_row = QHBoxLayout()
+        header_row.setContentsMargins(0, 0, 0, 0)
+        header_row.setSpacing(5)
         title = QLabel("Region Studio")
         title.setProperty("role", "heading")
+        header_row.addWidget(title)
+        header_row.addSpacing(5)
+        import_btn = self._region_studio_button("Import", C_BTN_GREEN, 80)
+        clear_btn = self._region_studio_button("Clear", C_BTN_RED, 70)
+        import_btn.clicked.connect(self._region_studio_import)
+        clear_btn.clicked.connect(self._region_studio_clear)
+        header_row.addWidget(import_btn)
+        header_row.addWidget(clear_btn)
+        header_row.addStretch(1)
         subtitle = QLabel(
             "Import geometry and auto-detect separate regions.\n"
             "Choose Solid, TPMS, Lattice, Porous or Auxetic per region."
         )
         subtitle.setProperty("role", "subtle")
         subtitle.setWordWrap(True)
-        layout.addWidget(title)
+        layout.addLayout(header_row)
         layout.addWidget(subtitle)
-
-        import_group = self._make_group("Import")
-        import_layout = import_group.layout()
-        import_row = QHBoxLayout()
-        import_row.setContentsMargins(0, 0, 0, 0)
-        import_row.setSpacing(5)
-        import_btn = self._region_studio_button("Import", C_BTN_GREEN, 90)
-        clear_btn = self._region_studio_button("Clear", C_BTN_RED, 80)
-        import_btn.clicked.connect(self._region_studio_import)
-        clear_btn.clicked.connect(self._region_studio_clear)
-        import_row.addWidget(import_btn)
-        import_row.addWidget(clear_btn)
-        import_row.addStretch(1)
-        import_layout.addLayout(import_row)
         self.app.region_studio_status = QLabel("No geometry imported.")
         self.app.region_studio_status.setProperty("role", "subtle")
-        import_layout.addWidget(self.app.region_studio_status)
-        layout.addWidget(import_group)
+        layout.addWidget(self.app.region_studio_status)
 
         regions_group = self._make_group("Regions")
         regions_layout = regions_group.layout()
