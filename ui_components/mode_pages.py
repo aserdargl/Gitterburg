@@ -73,25 +73,23 @@ _SLIDER_MIN = -500   # → -5.00
 _SLIDER_MAX = 500    # →  5.00
 _SLIDER_SCALE = 100  # integer / scale = float value
 
-class _RegionContactNode(QGraphicsRectItem):
+class _RegionContactNode(QGraphicsEllipseItem):
     def __init__(self, builder, index: int, name: str, color: str):
-        super().__init__(0, 0, 75, 45)
+        super().__init__(0, 0, 45, 45)
         self.builder = builder
         self.region_index = index
         self.region_name = name
-        self.setBrush(QBrush(QColor("#FFFDF5")))
-        self.setPen(QPen(QColor(C_BORDER), 1.4))
+        self.setBrush(QBrush(QColor(color)))
+        self.setPen(QPen(QColor("#203040"), 1.4))
         self.setFlags(
             QGraphicsItem.GraphicsItemFlag.ItemIsMovable
             | QGraphicsItem.GraphicsItemFlag.ItemIsSelectable
             | QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges
         )
-        chip = QGraphicsEllipseItem(6, 12, 16, 16, self)
-        chip.setBrush(QBrush(QColor(color)))
-        chip.setPen(QPen(QColor("#4A4030"), 1.0))
         label = QGraphicsSimpleTextItem(name, self)
-        label.setBrush(QBrush(QColor("#10233F")))
-        label.setPos(28, 13)
+        label.setBrush(QBrush(QColor("#FFFFFF")))
+        bounds = label.boundingRect()
+        label.setPos((45 - bounds.width()) * 0.5, (45 - bounds.height()) * 0.5 - 1)
         self._drag_start_pos = QPointF(0, 0)
 
     def itemChange(self, change, value):
@@ -1422,8 +1420,8 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         positions = getattr(self.app, "region_contact_node_positions", {})
         width = 430
         top = 70
-        gap_x = 110
-        gap_y = 90
+        gap_x = 85
+        gap_y = 75
         for index, recipe in enumerate(project.regions):
             color = getattr(recipe, "color", None) or REGION_COLORS[index % len(REGION_COLORS)]
             node = _RegionContactNode(self, index, recipe.name, color)
@@ -1433,9 +1431,9 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             else:
                 col = index % 3
                 row = index // 3
-                pos = QPointF(35 + col * gap_x, top + row * gap_y)
+                pos = QPointF(40 + col * gap_x, top + row * gap_y)
                 if index >= 6:
-                    pos = QPointF(35 + (index % 4) * 95, top + row * 75)
+                    pos = QPointF(40 + (index % 4) * 75, top + row * 65)
             node.setPos(pos)
             scene.addItem(node)
             self.app.region_contact_nodes.append(node)
