@@ -90,15 +90,20 @@ class _RegionContactNode(QGraphicsRectItem):
         label = QGraphicsSimpleTextItem(name, self)
         label.setBrush(QBrush(QColor("#10233F")))
         label.setPos(28, 13)
+        self._drag_start_pos = QPointF(0, 0)
 
     def itemChange(self, change, value):
         if change == QGraphicsItem.GraphicsItemChange.ItemPositionHasChanged:
             self.builder._region_contact_graph_update_edges()
         return super().itemChange(change, value)
 
+    def mousePressEvent(self, event):
+        self._drag_start_pos = QPointF(self.pos())
+        super().mousePressEvent(event)
+
     def mouseReleaseEvent(self, event):
         super().mouseReleaseEvent(event)
-        self.builder._region_contact_node_released(self)
+        self.builder._region_contact_node_released(self, QPointF(self._drag_start_pos))
 
 
 class _RegionMergeLabel(QGraphicsRectItem):
@@ -1389,14 +1394,19 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             mid = QPointF((left.x() + right.x()) * 0.5 - 18, (left.y() + right.y()) * 0.5 - 11)
             edge["label"].setPos(mid)
 
-    def _region_contact_node_released(self, node: _RegionContactNode) -> None:
+    def _region_contact_node_released(self, node: _RegionContactNode, start_pos: QPointF) -> None:
         self._region_contact_graph_update_edges()
         for other in getattr(self.app, "region_contact_nodes", []):
             if other is node:
                 continue
             if not node.sceneBoundingRect().intersects(other.sceneBoundingRect()):
                 continue
-            self._region_contact_add_pair(node.region_name, other.region_name)
+            positions = getattr(self.app, "region_contact_node_positions", {})
+            positions[node.region_name] = (float(start_pos.x()), float(start_pos.y()))
+            self.app.region_contact_node_positions = positions
+            if not self._region_contact_add_pair(node.region_name, other.region_name):
+                node.setPos(start_pos)
+                self._region_contact_graph_update_edges()
             return
 
     def _region_contact_add_pair(self, left_name: str, right_name: str) -> bool:
