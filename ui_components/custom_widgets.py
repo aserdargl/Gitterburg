@@ -1,7 +1,7 @@
 import colorsys
 import numpy as np
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, Signal
-from PySide6.QtWidgets import QApplication, QComboBox, QHBoxLayout, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSlider, QWidget
+from PySide6.QtWidgets import QApplication, QAbstractSpinBox, QComboBox, QHBoxLayout, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSlider, QWidget
 
 
 class _EditableLabel(QLineEdit):
@@ -466,7 +466,7 @@ class _DragScrollPlainTextEdit(QPlainTextEdit):
 
 
 class _ComboScrollFilter(QObject):
-    """Application-level filter: block wheel on any QComboBox unless its popup is open."""
+    """Application-level filter: keep wheel scrolling from changing form values."""
     def eventFilter(self, obj, event):
         if isinstance(obj, QComboBox) and event.type() in {
             QEvent.Type.MouseButtonPress,
@@ -478,6 +478,9 @@ class _ComboScrollFilter(QObject):
             if not obj.view().isVisible():
                 event.ignore()
                 return True
+        if isinstance(obj, QAbstractSpinBox) and event.type() == QEvent.Type.Wheel:
+            event.ignore()
+            return True
         return False
 
 
