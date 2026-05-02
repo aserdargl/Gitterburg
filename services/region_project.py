@@ -168,7 +168,7 @@ def _regions_from_mesh_path(path: str, *, start_index: int = 1) -> list[RegionRe
 def _split_connected_components(mesh: pv.PolyData) -> list[pv.PolyData]:
     connected = mesh.connectivity()
     if "RegionId" not in connected.cell_data:
-        return [mesh]
+        return _split_nonmanifold_face_components(mesh)
     region_ids = np.asarray(connected.cell_data["RegionId"], dtype=np.int32)
     unique_ids = sorted(int(value) for value in np.unique(region_ids))
     components: list[pv.PolyData] = []
@@ -180,11 +180,62 @@ def _split_connected_components(mesh: pv.PolyData) -> list[pv.PolyData]:
             .clean()
         )
         if part.n_points > 0 and part.n_cells > 0:
-            components.append(part)
+            components.extend(_split_nonmanifold_face_components(part))
     components.sort(key=lambda item: item.n_cells, reverse=True)
     if not _components_are_spatially_separate(components):
         return [mesh]
     return components or [mesh]
+
+
+def _split_nonmanifold_face_components(mesh: pv.PolyData) -> list[pv.PolyData]:
+    surface = mesh.extract_surface(algorithm="dataset_surface").triangulate().clean()
+    faces_raw = np.asarray(surface.faces, dtype=np.int64)
+    if faces_raw.size == 0 or faces_raw.size % 4 != 0:
+        return [surface]
+    faces = faces_raw.reshape(-1, 4)[:, 1:4]
+    if len(faces) <= 1:
+        return [surface]
+
+    edge_to_faces: dict[tuple[int, int], list[int]] = {}
+    for face_index, face in enumerate(faces):
+        for left, right in ((face[0], face[1]), (face[1], face[2]), (face[2], face[0])):
+            key = tuple(sorted((int(left), int(right))))
+            edge_to_faces.setdefault(key, []).append(face_index)
+
+    adjacency: list[set[int]] = [set() for _ in range(len(faces))]
+    for owners in edge_to_faces.values():
+        if len(owners) != 2:
+            continue
+        left, right = owners
+        adjacency[left].add(right)
+        adjacency[right].add(left)
+
+    groups: list[list[int]] = []
+    seen: set[int] = set()
+    for start in range(len(faces)):
+        if start in seen:
+            continue
+        stack = [start]
+        seen.add(start)
+        group: list[int] = []
+        while stack:
+            current = stack.pop()
+            group.append(current)
+            for neighbor in adjacency[current]:
+                if neighbor not in seen:
+                    seen.add(neighbor)
+                    stack.append(neighbor)
+        groups.append(group)
+
+    if len(groups) <= 1:
+        return [surface]
+
+    parts: list[pv.PolyData] = []
+    for group in groups:
+        part = surface.extract_cells(np.asarray(group, dtype=np.int64)).extract_surface(algorithm="dataset_surface").triangulate().clean()
+        if part.n_points > 0 and part.n_cells > 0:
+            parts.append(part)
+    return parts or [surface]
 
 
 def _components_are_spatially_separate(components: list[pv.PolyData]) -> bool:
