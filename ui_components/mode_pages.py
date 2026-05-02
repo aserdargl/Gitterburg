@@ -1498,7 +1498,6 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             recipe.cell = float(control["cell"].value())
             recipe.density = float(control["density"].value())
             recipe.mesh = int(control["mesh"].value())
-            recipe.contact_tolerance = float(self.app.region_studio_project.contact_tolerance)
         self._region_studio_ensure_transitions()
         self._region_studio_update_merge_titles()
         for index, transition in enumerate(self.app.region_studio_project.transitions):
@@ -1532,12 +1531,11 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         tolerances = [float(getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM)) for transition in self.app.region_studio_project.transitions]
         self.app.region_studio_project.contact_tolerance = max(tolerances) if tolerances else SOLIDWORKS_BOUNDARY_PADDING_MM
         for index, recipe in enumerate(self.app.region_studio_project.regions):
-            adjacent = []
-            if index > 0 and index - 1 < len(self.app.region_studio_project.transitions):
-                adjacent.append(float(self.app.region_studio_project.transitions[index - 1].contact_tolerance))
-            if index < len(self.app.region_studio_project.transitions):
-                adjacent.append(float(self.app.region_studio_project.transitions[index].contact_tolerance))
-            recipe.contact_tolerance = max(adjacent) if adjacent else float(self.app.region_studio_project.contact_tolerance)
+            recipe.contact_tolerance = (
+                float(self.app.region_studio_project.transitions[index].contact_tolerance)
+                if index < len(self.app.region_studio_project.transitions)
+                else 0.0
+            )
 
     def _region_studio_generate(self, preview: bool) -> None:
         if not self.app.region_studio_project.regions:

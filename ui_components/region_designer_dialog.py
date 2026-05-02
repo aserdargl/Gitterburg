@@ -1533,7 +1533,6 @@ class RegionDesignerDialog(QDialog):
                 recipe.cell = float(control["cell"].value())
                 recipe.density = float(control["density"].value())
                 recipe.mesh = int(shared_mesh if shared_mesh is not None else control["mesh"].value())
-                recipe.contact_tolerance = float(self.project.contact_tolerance)
                 parameters = {}
                 for key, widget in control.get("params", {}).items():
                     if isinstance(widget, QComboBox):
@@ -1583,6 +1582,12 @@ class RegionDesignerDialog(QDialog):
                 float(tolerance_widget.value())
                 if hasattr(tolerance_widget, "value")
                 else float(getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM))
+            )
+        for index, recipe in enumerate(self.project.regions):
+            recipe.contact_tolerance = (
+                float(self.project.transitions[index].contact_tolerance)
+                if index < len(self.project.transitions)
+                else 0.0
             )
 
     def _item_text(self, row: int, col: int, fallback: str) -> str:
