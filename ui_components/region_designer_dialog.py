@@ -723,7 +723,7 @@ class RegionDesignerDialog(QDialog):
         )
         if not paths:
             return
-        added = create_project_from_stl_paths(paths)
+        added = create_project_from_stl_paths(paths, start_index=len(self.project.regions) + 1)
         self.project.regions.extend(added.regions)
         self.project.transitions.extend(added.transitions)
         self._populate_table()
@@ -1061,6 +1061,7 @@ class RegionDesignerDialog(QDialog):
         family_combo.currentIndexChanged.connect(
             lambda _idx, ctl=control: self._on_region_family_changed(ctl)
         )
+        name.editingFinished.connect(self._update_merge_titles)
         self.region_controls.append(control)
         self._rebuild_region_parameters(control, recipe.parameters)
         self._apply_region_solid_state(control)
@@ -1222,6 +1223,7 @@ class RegionDesignerDialog(QDialog):
         params_layout.setSpacing(2)
         layout.addWidget(params_widget)
         merge_control = {
+            "title": title,
             "method": method_combo,
             "params": {},
             "params_layout": params_layout,
@@ -1232,6 +1234,27 @@ class RegionDesignerDialog(QDialog):
         self.merge_controls.append(merge_control)
         self._rebuild_merge_parameters(merge_control)
         return card
+
+    def _update_merge_titles(self) -> None:
+        names = []
+        controls = getattr(self, "region_controls", [])
+        for index, recipe in enumerate(self.project.regions):
+            name = recipe.name
+            if index < len(controls):
+                widget = controls[index].get("name")
+                if isinstance(widget, QLineEdit) and widget.text().strip():
+                    name = widget.text().strip()
+                    recipe.name = name
+            names.append(name)
+        for index, transition in enumerate(self.project.transitions):
+            if index + 1 >= len(names):
+                continue
+            transition.left = names[index]
+            transition.right = names[index + 1]
+            if index < len(getattr(self, "merge_controls", [])):
+                title = self.merge_controls[index].get("title")
+                if isinstance(title, QLabel):
+                    title.setText(f"M{index + 1}: {transition.left}-{transition.right}")
 
     def _populate_merge_controls(self) -> None:
         while self.merge_scroll_layout.count():
@@ -1283,6 +1306,7 @@ class RegionDesignerDialog(QDialog):
             layout.addWidget(params_widget)
 
             merge_control = {
+                "title": title,
                 "method": method_combo,
                 "params": {},
                 "params_layout": params_layout,
@@ -1510,6 +1534,7 @@ class RegionDesignerDialog(QDialog):
                 recipe.density = self._float_item(row, 4, recipe.density)
                 recipe.mesh = shared_mesh if shared_mesh is not None else int(self._float_item(row, 5, recipe.mesh))
 
+        self._update_merge_titles()
         for index, transition in enumerate(self.project.transitions):
             if index >= len(self.merge_controls):
                 continue

@@ -1102,7 +1102,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         )
         if not paths:
             return
-        added = create_project_from_stl_paths(paths)
+        added = create_project_from_stl_paths(paths, start_index=len(self.app.region_studio_project.regions) + 1)
         self.app.region_studio_project.regions.extend(added.regions)
         self._region_studio_refresh_table()
         self.app.region_studio_status.setText(f"Imported {len(added.regions)} region(s) from {len(paths)} file(s).")
@@ -1161,7 +1161,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         )
         name = _EditableLabel(recipe.name)
         name.setFixedHeight(22)
-        name.setFixedWidth(180)
+        name.setFixedWidth(60)
         title_row.addWidget(color_chip)
         title_row.addWidget(name)
         title_row.addStretch(1)
@@ -1201,6 +1201,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "density": density["input"],
             "mesh": mesh["input"],
         }
+        name.editingFinished.connect(self._region_studio_update_merge_titles)
         family.currentIndexChanged.connect(lambda _idx, c=control: self._region_studio_family_changed(c))
         self._region_studio_set_structure_items(control, recipe.structure)
         self.app.region_studio_controls.append(control)
@@ -1278,6 +1279,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         layout.addWidget(params_widget)
 
         control = {
+            "title": title,
             "method": method,
             "params": {},
             "params_layout": params_layout,
@@ -1289,6 +1291,29 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self.app.region_studio_merge_controls.append(control)
         self._region_studio_rebuild_merge_parameters(control)
         return card
+
+    def _region_studio_update_merge_titles(self) -> None:
+        project = self.app.region_studio_project
+        controls = getattr(self.app, "region_studio_controls", [])
+        names = []
+        for index, recipe in enumerate(project.regions):
+            name = recipe.name
+            if index < len(controls):
+                widget = controls[index].get("name")
+                if isinstance(widget, QLineEdit) and widget.text().strip():
+                    name = widget.text().strip()
+                    recipe.name = name
+            names.append(name)
+        for index, transition in enumerate(project.transitions):
+            if index + 1 >= len(names):
+                continue
+            transition.left = names[index]
+            transition.right = names[index + 1]
+            merge_controls = getattr(self.app, "region_studio_merge_controls", [])
+            if index < len(merge_controls):
+                title = merge_controls[index].get("title")
+                if isinstance(title, QLabel):
+                    title.setText(f"M{index + 1}: {transition.left}-{transition.right}")
 
     def _region_studio_rebuild_merge_parameters(self, control: dict) -> None:
         layout = control["params_layout"]
@@ -1475,6 +1500,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             recipe.mesh = int(control["mesh"].value())
             recipe.contact_tolerance = float(self.app.region_studio_project.contact_tolerance)
         self._region_studio_ensure_transitions()
+        self._region_studio_update_merge_titles()
         for index, transition in enumerate(self.app.region_studio_project.transitions):
             if index >= len(getattr(self.app, "region_studio_merge_controls", [])):
                 continue

@@ -135,10 +135,10 @@ def region_project_to_dict(project: RegionProject) -> dict[str, Any]:
     }
 
 
-def create_project_from_stl_paths(paths: list[str], output: str | None = None) -> RegionProject:
+def create_project_from_stl_paths(paths: list[str], output: str | None = None, start_index: int = 1) -> RegionProject:
     regions: list[RegionRecipe] = []
     for path in paths:
-        regions.extend(_regions_from_mesh_path(path, start_index=len(regions) + 1))
+        regions.extend(_regions_from_mesh_path(path, start_index=start_index + len(regions)))
     return RegionProject(regions=regions, transitions=[], output=output)
 
 
@@ -147,7 +147,7 @@ def _regions_from_mesh_path(path: str, *, start_index: int = 1) -> list[RegionRe
     mesh = load_imported_geometry(str(source)).mesh
     components = _split_connected_components(mesh)
     if len(components) <= 1:
-        return [RegionRecipe(name=source.stem or f"Region {start_index}", input=str(source))]
+        return [RegionRecipe(name=f"R{start_index}", input=str(source))]
 
     output_dir = source.with_name(f"{source.stem}_ald_regions")
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -158,7 +158,7 @@ def _regions_from_mesh_path(path: str, *, start_index: int = 1) -> list[RegionRe
         component.save(str(component_path), binary=True)
         regions.append(
             RegionRecipe(
-                name=f"{source.stem} Region {offset + 1}",
+                name=f"R{region_number}",
                 input=str(component_path),
             )
         )
