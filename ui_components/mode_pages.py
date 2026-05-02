@@ -4,7 +4,7 @@ from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QGridLayout, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QPushButton, QPlainTextEdit, QSizePolicy,
     QVBoxLayout, QWidget, QFrame, QFileDialog, QDoubleSpinBox,
-    QTableWidget, QTableWidgetItem
+    QScrollArea
 )
 
 from constants import (
@@ -51,7 +51,22 @@ from .fusion_pages import (
 from .multibody_pages import create_multibody_page as _create_multibody_page_helper
 from .plate_pages import create_plate_page as _create_plate_page_helper, plate_equation_text as _plate_equation_text_helper
 from .porous_pages import PorousPageMixin
-from .region_designer_dialog import RegionDesignerDialog, _LightPopupComboBox
+from .region_designer_dialog import (
+    ALD_FIELD_BORDER,
+    ALD_FIELD_BG,
+    ALD_TEXT_PRIMARY,
+    C_BG_PANEL,
+    MERGE_CHOICE_WIDTH,
+    MERGE_INPUT_WIDTH,
+    MERGE_METHOD_WIDTH,
+    MERGE_PARAMS_PER_ROW,
+    REGION_COLORS,
+    REGION_INNER_GAP,
+    TABLE_FAMILY_WIDTH,
+    TABLE_STRUCTURE_WIDTH,
+    RegionDesignerDialog,
+    _LightPopupComboBox,
+)
 
 _SLIDER_MIN = -500   # → -5.00
 _SLIDER_MAX = 500    # →  5.00
@@ -1051,18 +1066,20 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
 
         regions_group = self._make_group("Regions")
         regions_layout = regions_group.layout()
-        table = QTableWidget(0, 6)
-        table.setHorizontalHeaderLabels(["Region / Merge", "Type / Method", "Structure / Tol.", "Cell / Width", "Density / Strength", "Mesh"])
-        table.verticalHeader().setVisible(False)
-        table.setMinimumHeight(340)
-        table.horizontalHeader().setStretchLastSection(False)
-        table.setStyleSheet(
-            "QTableWidget { background: #FFFFFF; border: 1px solid #D2C7AE; gridline-color: #E6DDC7; }"
-            "QHeaderView::section { background: #F4EEDC; border: 1px solid #D2C7AE; padding: 0px; font-weight: 700; }"
-        )
-        self.app.region_studio_table = table
-        regions_layout.addWidget(table)
+        self.app.region_studio_stack_scroll = QScrollArea()
+        self.app.region_studio_stack_scroll.setWidgetResizable(True)
+        self.app.region_studio_stack_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.app.region_studio_stack_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.app.region_studio_stack_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.app.region_studio_stack_scroll.setMinimumHeight(340)
+        self.app.region_studio_stack_widget = QWidget()
+        self.app.region_studio_stack_layout = QVBoxLayout(self.app.region_studio_stack_widget)
+        self.app.region_studio_stack_layout.setContentsMargins(0, 0, 0, 0)
+        self.app.region_studio_stack_layout.setSpacing(REGION_INNER_GAP)
+        self.app.region_studio_stack_scroll.setWidget(self.app.region_studio_stack_widget)
+        regions_layout.addWidget(self.app.region_studio_stack_scroll)
         layout.addWidget(regions_group)
+        self._region_studio_refresh_table()
 
         layout.addStretch(1)
         return scroll
@@ -1099,42 +1116,98 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
 
     def _region_studio_refresh_table(self) -> None:
         self._region_studio_ensure_transitions()
-        table = self.app.region_studio_table
-        table.setRowCount(0)
+        layout = getattr(self.app, "region_studio_stack_layout", None)
+        if layout is None:
+            return
+        self._region_studio_clear_layout(layout)
         self.app.region_studio_controls = []
         self.app.region_studio_merge_controls = []
         for index, recipe in enumerate(self.app.region_studio_project.regions):
-            row = table.rowCount()
-            table.insertRow(row)
-            table.setItem(row, 0, QTableWidgetItem(recipe.name))
-            family = _LightPopupComboBox()
-            for key, label in [("solid", "Solid"), ("tpms", "TPMS"), ("lattice", "Lattice"), ("porous", "Porous"), ("auxetic", "Auxetic")]:
-                family.addItem(label, key)
-            RegionDesignerDialog._apply_ald_combo_style(family, 85)
-            family.setCurrentIndex(max(0, family.findData(recipe.family)))
-            structure = _LightPopupComboBox()
-            RegionDesignerDialog._apply_ald_combo_style(structure, 120)
-            cell = self._region_studio_spin(0.01, 500.0, recipe.cell, 2)
-            density = self._region_studio_spin(0.0, 100.0, recipe.density, 1)
-            mesh = self._region_studio_spin(1.0, 5000.0, recipe.mesh, 0)
-            control = {"row": row, "family": family, "structure": structure, "cell": cell, "density": density, "mesh": mesh}
-            family.currentIndexChanged.connect(lambda _idx, c=control: self._region_studio_family_changed(c))
-            self._region_studio_set_structure_items(control, recipe.structure)
-            table.setCellWidget(row, 1, family)
-            table.setCellWidget(row, 2, structure)
-            table.setCellWidget(row, 3, cell)
-            table.setCellWidget(row, 4, density)
-            table.setCellWidget(row, 5, mesh)
-            table.setRowHeight(row, 30)
-            self.app.region_studio_controls.append(control)
+            layout.addWidget(self._region_studio_region_card(index, recipe))
             if index < len(self.app.region_studio_project.transitions):
-                self._region_studio_add_merge_row(table, index, self.app.region_studio_project.transitions[index])
-        table.setColumnWidth(0, 125)
-        table.setColumnWidth(1, 130)
-        table.setColumnWidth(2, 80)
-        table.setColumnWidth(3, 80)
-        table.setColumnWidth(4, 90)
-        table.setColumnWidth(5, 55)
+                layout.addWidget(self._region_studio_merge_card(index, self.app.region_studio_project.transitions[index]))
+        if not self.app.region_studio_project.regions:
+            empty = QLabel("Import geometry to create CAD regions.")
+            empty.setProperty("role", "subtle")
+            layout.addWidget(empty)
+        layout.addStretch(1)
+
+    def _region_studio_clear_layout(self, layout) -> None:
+        while layout.count():
+            item = layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+            elif item.layout():
+                self._region_studio_clear_layout(item.layout())
+
+    def _region_studio_region_card(self, index: int, recipe) -> QFrame:
+        card = QFrame()
+        card.setObjectName("RegionCard")
+        card.setStyleSheet(
+            f"QFrame#RegionCard {{ background: {C_BG_PANEL}; border: 1px solid {C_BORDER}; border-radius: 16px; }}"
+        )
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(REGION_INNER_GAP, REGION_INNER_GAP, REGION_INNER_GAP, REGION_INNER_GAP)
+        layout.setSpacing(2)
+
+        title_row = QHBoxLayout()
+        title_row.setContentsMargins(0, 0, 0, 0)
+        title_row.setSpacing(2)
+        color_chip = QPushButton("")
+        color_chip.setEnabled(False)
+        color_chip.setFixedSize(20, 20)
+        color = getattr(recipe, "color", None) or REGION_COLORS[index % len(REGION_COLORS)]
+        color_chip.setStyleSheet(
+            f"QPushButton {{ background: {color}; border: 1px solid {ALD_FIELD_BORDER}; border-radius: 4px; padding: 0px; }}"
+        )
+        name = QLineEdit(recipe.name)
+        name.setFixedHeight(22)
+        name.setStyleSheet(
+            f"QLineEdit {{ background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY}; border: 1px solid {ALD_FIELD_BORDER}; "
+            "border-radius: 4px; padding: 0px; font-size: 10pt; }}"
+        )
+        title_row.addWidget(color_chip)
+        title_row.addWidget(name, 1)
+        layout.addLayout(title_row)
+
+        selector_row = QHBoxLayout()
+        selector_row.setContentsMargins(0, 0, 0, 0)
+        selector_row.setSpacing(2)
+        family = _LightPopupComboBox()
+        for key, label in [("solid", "Solid"), ("tpms", "TPMS"), ("lattice", "Lattice"), ("porous", "Porous"), ("auxetic", "Auxetic")]:
+            family.addItem(label, key)
+        RegionDesignerDialog._apply_ald_combo_style(family, TABLE_FAMILY_WIDTH)
+        family.setCurrentIndex(max(0, family.findData(recipe.family)))
+        structure = _LightPopupComboBox()
+        RegionDesignerDialog._apply_ald_combo_style(structure, TABLE_STRUCTURE_WIDTH)
+        selector_row.addWidget(family)
+        selector_row.addWidget(structure)
+        selector_row.addStretch(1)
+        layout.addLayout(selector_row)
+
+        basic_row = QHBoxLayout()
+        basic_row.setContentsMargins(0, 0, 0, 0)
+        basic_row.setSpacing(2)
+        cell = self._region_studio_labeled_spin("Cell", 0.01, 500.0, recipe.cell, 2, 55, "Unit cell size for this region.")
+        density = self._region_studio_labeled_spin("Density", 0.0, 100.0, recipe.density, 1, 55, "Target relative density percentage.")
+        mesh = self._region_studio_labeled_spin("Mesh", 1.0, 5000.0, recipe.mesh, 0, 50, "Sampling mesh density for this region.")
+        for widget in (cell["box"], density["box"], mesh["box"]):
+            basic_row.addWidget(widget)
+        basic_row.addStretch(1)
+        layout.addLayout(basic_row)
+
+        control = {
+            "name": name,
+            "family": family,
+            "structure": structure,
+            "cell": cell["input"],
+            "density": density["input"],
+            "mesh": mesh["input"],
+        }
+        family.currentIndexChanged.connect(lambda _idx, c=control: self._region_studio_family_changed(c))
+        self._region_studio_set_structure_items(control, recipe.structure)
+        self.app.region_studio_controls.append(control)
+        return card
 
     def _region_studio_ensure_transitions(self) -> None:
         project = self.app.region_studio_project
@@ -1155,41 +1228,195 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             transition.right = project.regions[index + 1].name
         project.transitions = existing
 
-    def _region_studio_add_merge_row(self, table: QTableWidget, index: int, transition: TransitionRecipe) -> None:
-        row = table.rowCount()
-        table.insertRow(row)
-        label_item = QTableWidgetItem(f"Merge R{index + 1}-R{index + 2}")
-        label_item.setBackground(QColor("#F8F2DF"))
-        label_item.setForeground(QColor("#5A4620"))
-        table.setItem(row, 0, label_item)
+    def _region_studio_merge_card(self, index: int, transition: TransitionRecipe) -> QFrame:
+        card = QFrame()
+        card.setObjectName("MergeCard")
+        card.setStyleSheet(
+            f"QFrame#MergeCard {{ background: {C_BG_PANEL}; border: 1px solid {C_BORDER}; border-radius: 16px; }}"
+        )
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(REGION_INNER_GAP, REGION_INNER_GAP, REGION_INNER_GAP, REGION_INNER_GAP)
+        layout.setSpacing(2)
 
+        title_row = QHBoxLayout()
+        title_row.setContentsMargins(0, 0, 0, 0)
+        title_row.setSpacing(2)
+        title = QLabel(f"M{index + 1}: {transition.left}-{transition.right}")
+        title_row.addWidget(title)
         method = _LightPopupComboBox()
         for display_name in merge_method_options():
             method.addItem(self._merge_method_short_label(display_name), display_name)
-        RegionDesignerDialog._apply_ald_combo_style(method, 125)
+        RegionDesignerDialog._apply_ald_combo_style(method, MERGE_METHOD_WIDTH)
         selected_index = method.findData(transition.method)
-        if selected_index < 0:
-            selected_index = method.findText(self._merge_method_short_label(transition.method))
         method.setCurrentIndex(selected_index if selected_index >= 0 else 0)
+        title_row.addWidget(method)
+        layout.addLayout(title_row)
 
-        tolerance = self._region_studio_spin(0.0, 1.0, getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM), 2)
-        tolerance.setSingleStep(0.01)
-        tolerance.setToolTip("Overlap/tolerance for this adjacent region pair.")
-        width = self._region_studio_spin(0.0, 500.0, transition.width, 2)
-        strength = self._region_studio_spin(0.0, 5.0, transition.strength, 2)
-        table.setCellWidget(row, 1, method)
-        table.setCellWidget(row, 2, tolerance)
-        table.setCellWidget(row, 3, width)
-        table.setCellWidget(row, 4, strength)
-        table.setItem(row, 5, QTableWidgetItem(""))
-        table.setRowHeight(row, 30)
-        self.app.region_studio_merge_controls.append({
-            "row": row,
+        description = QLabel("")
+        description.setWordWrap(True)
+        description.setProperty("role", "subtle")
+        layout.addWidget(description)
+
+        tolerance_row = QHBoxLayout()
+        tolerance_row.setContentsMargins(0, 0, 0, 0)
+        tolerance_row.setSpacing(2)
+        tolerance = self._region_studio_labeled_spin(
+            "Tol.",
+            0.0,
+            1.0,
+            getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM),
+            2,
+            55,
+            "Overlap/tolerance for this adjacent region pair.",
+        )
+        tolerance["input"].setSingleStep(0.01)
+        tolerance_row.addWidget(tolerance["box"])
+        tolerance_row.addStretch(1)
+        layout.addLayout(tolerance_row)
+
+        params_widget = QWidget()
+        params_layout = QVBoxLayout(params_widget)
+        params_layout.setContentsMargins(0, 0, 0, 0)
+        params_layout.setSpacing(2)
+        layout.addWidget(params_widget)
+
+        control = {
             "method": method,
-            "tolerance": tolerance,
-            "width": width,
-            "strength": strength,
-        })
+            "params": {},
+            "params_layout": params_layout,
+            "description": description,
+            "transition": transition,
+            "tolerance": tolerance["input"],
+        }
+        method.currentIndexChanged.connect(lambda _idx, ctl=control: self._region_studio_rebuild_merge_parameters(ctl))
+        self.app.region_studio_merge_controls.append(control)
+        self._region_studio_rebuild_merge_parameters(control)
+        return card
+
+    def _region_studio_rebuild_merge_parameters(self, control: dict) -> None:
+        layout = control["params_layout"]
+        self._region_studio_clear_layout(layout)
+        control["params"] = {}
+
+        transition = control["transition"]
+        display_name = control["method"].currentData() or control["method"].currentText()
+        method = merge_method_by_display_name(display_name)
+        control["description"].setText(method.short_description)
+        saved = dict(getattr(transition, "parameters", {}) or {})
+
+        definitions = method.parameter_definitions()
+        if not definitions:
+            empty = QLabel("No numeric parameters for this boolean merge.")
+            empty.setProperty("role", "subtle")
+            layout.addWidget(empty)
+            return
+
+        row_layout = None
+        for parameter_index, parameter in enumerate(definitions):
+            if parameter_index % MERGE_PARAMS_PER_ROW == 0:
+                if parameter_index > 0:
+                    separator = QFrame()
+                    separator.setFrameShape(QFrame.Shape.HLine)
+                    separator.setFixedHeight(1)
+                    separator.setStyleSheet(f"background: {C_BORDER}; border: none;")
+                    layout.addWidget(separator)
+                row_widget = QWidget()
+                row_layout = QHBoxLayout(row_widget)
+                row_layout.setContentsMargins(0, 0, 0, 0)
+                row_layout.setSpacing(2)
+                row_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
+                layout.addWidget(row_widget)
+
+            param_box = QWidget()
+            param_box.setFixedWidth(MERGE_CHOICE_WIDTH if parameter.kind == "choice" else MERGE_INPUT_WIDTH)
+            param_layout = QVBoxLayout(param_box)
+            param_layout.setContentsMargins(0, 0, 0, 0)
+            param_layout.setSpacing(1)
+
+            label = QLabel(self._region_studio_compact_param_label(parameter.key, parameter.label))
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            label.setFixedHeight(16)
+            param_layout.addWidget(label)
+
+            range_label = QLabel(RegionDesignerDialog._parameter_range_text(parameter))
+            range_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            range_label.setProperty("role", "subtle")
+            range_label.setFixedHeight(12)
+            param_layout.addWidget(range_label)
+
+            value = saved.get(parameter.key, parameter.default)
+            if parameter.kind == "choice":
+                widget = _LightPopupComboBox()
+                widget.addItems(list(parameter.options))
+                widget.setCurrentText(str(value))
+                RegionDesignerDialog._apply_ald_combo_style(widget, MERGE_CHOICE_WIDTH)
+            else:
+                widget = QDoubleSpinBox()
+                widget.setLocale(QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
+                widget.setStyleSheet(RegionDesignerDialog._spin_style())
+                widget.setFixedWidth(MERGE_INPUT_WIDTH)
+                widget.setDecimals(0 if parameter.kind == "int" else min(max(int(parameter.decimals), 0), 2))
+                widget.setRange(
+                    float(parameter.minimum if parameter.minimum is not None else -9999.0),
+                    float(parameter.maximum if parameter.maximum is not None else 9999.0),
+                )
+                widget.setSingleStep(1.0 if parameter.kind == "int" else 0.01)
+                widget.setValue(float(value))
+                widget.setMinimumHeight(22)
+                widget.setMaximumHeight(22)
+            param_layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignHCenter)
+            if row_layout is not None:
+                row_layout.addWidget(param_box)
+            control["params"][parameter.key] = widget
+
+    @staticmethod
+    def _region_studio_compact_param_label(key: str, label: str) -> str:
+        mapping = {
+            "blend_width": "Blend W.",
+            "center_shift": "Shift",
+            "profile_power": "Profile",
+            "smoothness": "Smooth",
+            "blend_strength": "Strength",
+            "center_x": "CX",
+            "center_y": "CY",
+            "center_z": "CZ",
+            "anisotropy_x": "Aniso X",
+            "anisotropy_y": "Aniso Y",
+            "anisotropy_z": "Aniso Z",
+        }
+        return mapping.get(key, label)
+
+    def _region_studio_labeled_spin(
+        self,
+        label: str,
+        minimum: float,
+        maximum: float,
+        value: float,
+        decimals: int,
+        width: int,
+        tooltip: str,
+    ) -> dict:
+        box = QWidget()
+        box.setFixedWidth(width)
+        box_layout = QVBoxLayout(box)
+        box_layout.setContentsMargins(0, 0, 0, 0)
+        box_layout.setSpacing(1)
+        name = QLabel(label)
+        name.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        name.setFixedHeight(16)
+        name.setToolTip(tooltip)
+        range_label = QLabel(f"{minimum:g}-{maximum:g}")
+        range_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        range_label.setProperty("role", "subtle")
+        range_label.setFixedHeight(12)
+        range_label.setToolTip(tooltip)
+        spin = self._region_studio_spin(minimum, maximum, value, decimals)
+        spin.setFixedSize(width, 22)
+        spin.setToolTip(tooltip)
+        box_layout.addWidget(name)
+        box_layout.addWidget(range_label)
+        box_layout.addWidget(spin)
+        return {"box": box, "input": spin}
 
     def _region_studio_spin(self, minimum: float, maximum: float, value: float, decimals: int) -> QDoubleSpinBox:
         spin = QDoubleSpinBox()
@@ -1237,13 +1464,13 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         return list(TPMS_ITEMS)
 
     def _region_studio_sync_project(self) -> None:
-        table = self.app.region_studio_table
         for index, recipe in enumerate(self.app.region_studio_project.regions):
             if index >= len(self.app.region_studio_controls):
                 continue
             control = self.app.region_studio_controls[index]
-            item = table.item(int(control.get("row", index)), 0)
-            recipe.name = item.text().strip() if item and item.text().strip() else recipe.name
+            name_widget = control.get("name")
+            if isinstance(name_widget, QLineEdit) and name_widget.text().strip():
+                recipe.name = name_widget.text().strip()
             recipe.family = control["family"].currentData() or "solid"
             recipe.structure = "Solid" if recipe.family == "solid" else control["structure"].currentText()
             recipe.cell = float(control["cell"].value())
@@ -1258,9 +1485,25 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             transition.left = self.app.region_studio_project.regions[index].name
             transition.right = self.app.region_studio_project.regions[index + 1].name
             transition.method = control["method"].currentData() or control["method"].currentText()
-            transition.contact_tolerance = float(control["tolerance"].value())
-            transition.width = float(control["width"].value())
-            transition.strength = float(control["strength"].value())
+            params = {}
+            for key, widget in control.get("params", {}).items():
+                if isinstance(widget, QComboBox):
+                    params[key] = widget.currentData() if widget.currentData() is not None else widget.currentText()
+                elif hasattr(widget, "value"):
+                    params[key] = float(widget.value())
+            transition.parameters = params
+            if "blend_width" in params:
+                transition.width = float(params["blend_width"])
+            if "blend_strength" in params:
+                transition.strength = float(params["blend_strength"])
+            elif "smoothness" in params:
+                transition.strength = float(params["smoothness"])
+            tolerance_widget = control.get("tolerance")
+            transition.contact_tolerance = (
+                float(tolerance_widget.value())
+                if hasattr(tolerance_widget, "value")
+                else float(getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM))
+            )
         tolerances = [float(getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM)) for transition in self.app.region_studio_project.transitions]
         self.app.region_studio_project.contact_tolerance = max(tolerances) if tolerances else SOLIDWORKS_BOUNDARY_PADDING_MM
         for index, recipe in enumerate(self.app.region_studio_project.regions):
