@@ -1049,24 +1049,6 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         import_layout.addWidget(self.app.region_studio_status)
         layout.addWidget(import_group)
 
-        settings_group = self._make_group("Contact")
-        settings_layout = settings_group.layout()
-        settings_row = QHBoxLayout()
-        settings_row.setContentsMargins(0, 0, 0, 0)
-        settings_row.setSpacing(5)
-        tolerance_label = QLabel("Tolerance")
-        tolerance_label.setProperty("role", "subtle")
-        self.app.region_studio_tolerance = self._region_studio_spin(0.0, 1.0, SOLIDWORKS_BOUNDARY_PADDING_MM, 2)
-        self.app.region_studio_tolerance.setFixedSize(75, 25)
-        self.app.region_studio_tolerance.setSingleStep(0.01)
-        self.app.region_studio_tolerance.setToolTip("Adjacent CAD regions overlap by this amount so there is no gap at contact faces.")
-        settings_row.addWidget(tolerance_label)
-        settings_row.addWidget(self.app.region_studio_tolerance)
-        settings_row.addWidget(QLabel("mm"))
-        settings_row.addStretch(1)
-        settings_layout.addLayout(settings_row)
-        layout.addWidget(settings_group)
-
         regions_group = self._make_group("Regions")
         regions_layout = regions_group.layout()
         table = QTableWidget(0, 6)
@@ -1084,8 +1066,8 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
 
         merge_group = self._make_group("Merge")
         merge_layout = merge_group.layout()
-        merge_table = QTableWidget(0, 4)
-        merge_table.setHorizontalHeaderLabels(["Between", "Method", "Width", "Strength"])
+        merge_table = QTableWidget(0, 5)
+        merge_table.setHorizontalHeaderLabels(["Between", "Method", "Tol.", "Width", "Strength"])
         merge_table.verticalHeader().setVisible(False)
         merge_table.setMinimumHeight(120)
         merge_table.horizontalHeader().setStretchLastSection(False)
@@ -1132,10 +1114,6 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
 
     def _region_studio_refresh_table(self) -> None:
         self._region_studio_ensure_transitions()
-        if hasattr(self.app, "region_studio_tolerance"):
-            self.app.region_studio_tolerance.blockSignals(True)
-            self.app.region_studio_tolerance.setValue(float(getattr(self.app.region_studio_project, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM)))
-            self.app.region_studio_tolerance.blockSignals(False)
         table = self.app.region_studio_table
         table.setRowCount(0)
         self.app.region_studio_controls = []
@@ -1177,7 +1155,13 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         while len(existing) < needed:
             left = project.regions[len(existing)].name
             right = project.regions[len(existing) + 1].name
-            existing.append(TransitionRecipe(left=left, right=right))
+            existing.append(
+                TransitionRecipe(
+                    left=left,
+                    right=right,
+                    contact_tolerance=float(getattr(project, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM)),
+                )
+            )
         for index, transition in enumerate(existing):
             transition.left = project.regions[index].name
             transition.right = project.regions[index + 1].name
@@ -1199,20 +1183,26 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             if selected_index < 0:
                 selected_index = method.findText(self._merge_method_short_label(transition.method))
             method.setCurrentIndex(selected_index if selected_index >= 0 else 0)
+            tolerance = self._region_studio_spin(0.0, 1.0, getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM), 2)
+            tolerance.setSingleStep(0.01)
+            tolerance.setToolTip("Overlap/tolerance for this adjacent region pair.")
             width = self._region_studio_spin(0.0, 500.0, transition.width, 2)
             strength = self._region_studio_spin(0.0, 5.0, transition.strength, 2)
             table.setCellWidget(row, 1, method)
-            table.setCellWidget(row, 2, width)
-            table.setCellWidget(row, 3, strength)
+            table.setCellWidget(row, 2, tolerance)
+            table.setCellWidget(row, 3, width)
+            table.setCellWidget(row, 4, strength)
             self.app.region_studio_merge_controls.append({
                 "method": method,
+                "tolerance": tolerance,
                 "width": width,
                 "strength": strength,
             })
         table.setColumnWidth(0, 170)
         table.setColumnWidth(1, 130)
-        table.setColumnWidth(2, 75)
+        table.setColumnWidth(2, 65)
         table.setColumnWidth(3, 75)
+        table.setColumnWidth(4, 75)
 
     def _region_studio_spin(self, minimum: float, maximum: float, value: float, decimals: int) -> QDoubleSpinBox:
         spin = QDoubleSpinBox()
@@ -1261,8 +1251,6 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
 
     def _region_studio_sync_project(self) -> None:
         table = self.app.region_studio_table
-        if hasattr(self.app, "region_studio_tolerance"):
-            self.app.region_studio_project.contact_tolerance = float(self.app.region_studio_tolerance.value())
         for row, recipe in enumerate(self.app.region_studio_project.regions):
             if row >= len(self.app.region_studio_controls):
                 continue
@@ -1283,8 +1271,18 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             transition.left = self.app.region_studio_project.regions[index].name
             transition.right = self.app.region_studio_project.regions[index + 1].name
             transition.method = control["method"].currentData() or control["method"].currentText()
+            transition.contact_tolerance = float(control["tolerance"].value())
             transition.width = float(control["width"].value())
             transition.strength = float(control["strength"].value())
+        tolerances = [float(getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM)) for transition in self.app.region_studio_project.transitions]
+        self.app.region_studio_project.contact_tolerance = max(tolerances) if tolerances else SOLIDWORKS_BOUNDARY_PADDING_MM
+        for index, recipe in enumerate(self.app.region_studio_project.regions):
+            adjacent = []
+            if index > 0 and index - 1 < len(self.app.region_studio_project.transitions):
+                adjacent.append(float(self.app.region_studio_project.transitions[index - 1].contact_tolerance))
+            if index < len(self.app.region_studio_project.transitions):
+                adjacent.append(float(self.app.region_studio_project.transitions[index].contact_tolerance))
+            recipe.contact_tolerance = max(adjacent) if adjacent else float(self.app.region_studio_project.contact_tolerance)
 
     def _region_studio_generate(self, preview: bool) -> None:
         if not self.app.region_studio_project.regions:

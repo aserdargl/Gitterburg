@@ -55,6 +55,7 @@ class TransitionRecipe:
     left: str
     right: str
     method: str = "Hermite Interpolation / Smoothstep"
+    contact_tolerance: float = SOLIDWORKS_BOUNDARY_PADDING_MM
     width: float = 5.0
     strength: float = 1.0
     center_shift: float = 0.0
@@ -106,6 +107,7 @@ def region_project_from_dict(raw: dict[str, Any]) -> RegionProject:
             left=str(item.get("left", "")),
             right=str(item.get("right", "")),
             method=_normalize_merge_method_name(str(item.get("method", "Hermite Interpolation / Smoothstep"))),
+            contact_tolerance=float(item.get("contact_tolerance", raw.get("contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM))),
             width=float(item.get("width", 5.0)),
             strength=float(item.get("strength", 1.0)),
             center_shift=float(item.get("center_shift", 0.0)),
@@ -345,8 +347,8 @@ def generate_region_project(project: RegionProject, preview: bool = False) -> Ge
     face_offset = 0
     face_ranges = []
     descriptions = []
-    for recipe in project.regions:
-        recipe.contact_tolerance = float(project.contact_tolerance)
+    for index, recipe in enumerate(project.regions):
+        recipe.contact_tolerance = _region_contact_tolerance(project, index)
         model = generate_region_model(recipe, preview=preview)
         if first_model is None:
             first_model = model
@@ -405,6 +407,23 @@ def _should_generate_merged_region_project(project: RegionProject) -> bool:
         # carve a local depression at the Region 1 / Region 2 interface.
         return False
     return True
+
+
+def _transition_contact_tolerance(project: RegionProject, index: int) -> float:
+    if 0 <= index < len(project.transitions):
+        return max(float(getattr(project.transitions[index], "contact_tolerance", project.contact_tolerance)), 0.0)
+    return max(float(project.contact_tolerance), 0.0)
+
+
+def _region_contact_tolerance(project: RegionProject, index: int) -> float:
+    adjacent = []
+    if index > 0:
+        adjacent.append(_transition_contact_tolerance(project, index - 1))
+    if index < len(project.regions) - 1:
+        adjacent.append(_transition_contact_tolerance(project, index))
+    if not adjacent:
+        adjacent.append(max(float(project.contact_tolerance), 0.0))
+    return max(adjacent)
 
 
 def _combined_imported_geometry(project: RegionProject) -> tuple[ImportedGeometry, np.ndarray, np.ndarray]:
@@ -526,7 +545,10 @@ def generate_merged_region_project(project: RegionProject, preview: bool = False
         "radius": 1.0,
         "lattice_family": "tpms",
         "imported_geometry": imported_geometry,
-        "boundary_padding": max(float(project.contact_tolerance), 0.0),
+        "boundary_padding": max(
+            [_transition_contact_tolerance(project, index) for index in range(len(project.transitions))]
+            or [float(project.contact_tolerance)]
+        ),
         "sandwich_enabled": False,
         "structures": [_structure_from_recipe(region) for region in project.regions],
         "merge_regions": [
