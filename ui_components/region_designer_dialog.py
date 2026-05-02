@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QLocale, Qt
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -551,8 +551,32 @@ class RegionDesignerDialog(QDialog):
         )
 
     @staticmethod
+    def _combo_popup_style() -> str:
+        return (
+            f"QAbstractItemView {{ background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY}; "
+            f"alternate-background-color: {ALD_FIELD_BG}; border: 1px solid #D5DFEA; "
+            f"border-radius: 4px; selection-background-color: {ALD_POPUP_SELECTED}; "
+            f"selection-color: {ALD_TEXT_HEADING}; outline: 0px; padding: 0px; }}"
+            "QAbstractItemView::item { min-height: 24px; padding: 0px; "
+            f"background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY}; }}"
+            f"QAbstractItemView::item:hover {{ background: {ALD_POPUP_HOVER}; color: {ALD_TEXT_PRIMARY}; }}"
+            f"QAbstractItemView::item:selected {{ background: {ALD_POPUP_SELECTED}; color: {ALD_TEXT_HEADING}; }}"
+            f"QAbstractItemView::item:selected:hover {{ background: {ALD_POPUP_SELECTED}; color: {ALD_TEXT_HEADING}; }}"
+        )
+
+    @staticmethod
     def _apply_ald_combo_style(combo: QComboBox, width: int = ALD_COMBO_WIDTH) -> None:
         combo.setStyleSheet(RegionDesignerDialog._combo_style())
+        view = combo.view()
+        view.setStyleSheet(RegionDesignerDialog._combo_popup_style())
+        view.viewport().setStyleSheet(f"background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY};")
+        palette = view.palette()
+        palette.setColor(QPalette.ColorRole.Base, QColor(ALD_FIELD_BG))
+        palette.setColor(QPalette.ColorRole.Text, QColor(ALD_TEXT_PRIMARY))
+        palette.setColor(QPalette.ColorRole.Highlight, QColor(ALD_POPUP_SELECTED))
+        palette.setColor(QPalette.ColorRole.HighlightedText, QColor(ALD_TEXT_HEADING))
+        view.setPalette(palette)
+        view.viewport().setPalette(palette)
         combo.setMinimumSize(width, ALD_COMBO_HEIGHT)
         combo.setMaximumSize(width, ALD_COMBO_HEIGHT)
         combo.setFixedSize(width, ALD_COMBO_HEIGHT)
