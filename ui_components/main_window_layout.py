@@ -1,5 +1,7 @@
+from pathlib import Path
+
 from PySide6.QtCore import QPointF, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QProgressBar,
     QPushButton, QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
@@ -11,6 +13,8 @@ from .custom_widgets import _EditablePercentLabel, _NoScrollSlider
 
 
 class _GothicHeaderFrame(QFrame):
+    _background_tile: QPixmap | None = None
+
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
         painter = QPainter(self)
@@ -18,11 +22,39 @@ class _GothicHeaderFrame(QFrame):
 
         rect = self.rect().adjusted(15, 5, -15, -5)
         painter.setClipRect(rect)
-        self._draw_arcade_band(painter, rect, top=True)
-        self._draw_arcade_band(painter, rect, top=False)
-        self._draw_eastern_lattice(painter, rect)
+        has_image = self._draw_background_tile(painter, rect)
+        if not has_image:
+            self._draw_arcade_band(painter, rect, top=True)
+            self._draw_arcade_band(painter, rect, top=False)
+            self._draw_eastern_lattice(painter, rect)
         self._draw_corner_rosettes(painter, rect)
         painter.end()
+
+    @classmethod
+    def _load_background_tile(cls) -> QPixmap:
+        if cls._background_tile is None:
+            image_path = Path(__file__).resolve().parents[1] / "Background1.jpg"
+            source = QPixmap(str(image_path))
+            if source.isNull():
+                cls._background_tile = QPixmap()
+            else:
+                cls._background_tile = source.scaledToHeight(
+                    170,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+        return cls._background_tile
+
+    def _draw_background_tile(self, painter: QPainter, rect) -> bool:
+        tile = self._load_background_tile()
+        if tile.isNull():
+            return False
+        painter.save()
+        painter.setOpacity(0.24)
+        painter.drawTiledPixmap(rect, tile, QPointF(0, 0).toPoint())
+        painter.setOpacity(1.0)
+        painter.fillRect(rect, QColor(8, 19, 12, 118))
+        painter.restore()
+        return True
 
     @staticmethod
     def _draw_arcade_band(painter: QPainter, rect, top: bool) -> None:

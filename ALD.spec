@@ -19,6 +19,7 @@ hiddenimports += collect_submodules("vtkmodules")
 datas += [
     ("ALD.png", "."),
     ("ALD_icon.png", "."),
+    ("Background1.jpg", "."),
 ]
 
 a = Analysis(
