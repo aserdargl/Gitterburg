@@ -1160,9 +1160,10 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         )
         name = _EditableLabel(recipe.name)
         name.setFixedHeight(22)
-        name.setMinimumWidth(120)
+        name.setFixedWidth(180)
         title_row.addWidget(color_chip)
-        title_row.addWidget(name, 1)
+        title_row.addWidget(name)
+        title_row.addStretch(1)
         layout.addLayout(title_row)
 
         selector_row = QHBoxLayout()
