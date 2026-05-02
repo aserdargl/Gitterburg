@@ -33,8 +33,10 @@ class _VedoCompareWindow(QWidget):
         self._plotter = None
         self._vedo_mesh = None
         self._axes_actor = None
-        self._use_pbr = True
+        self._use_pbr = False
         self._current_view = "iso"
+        self._active_preset = "studio"
+        self._preset_buttons = {}
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -89,17 +91,30 @@ class _VedoCompareWindow(QWidget):
         color_grid.addWidget(self._btn_bg_color, 1, 1)
         lay.addWidget(color_box)
 
+        preset_box = QGroupBox("Presets")
+        preset_box.setStyleSheet(self._group_style())
+        preset_grid = QGridLayout(preset_box)
+        preset_grid.setContentsMargins(8, 10, 8, 8)
+        preset_grid.setHorizontalSpacing(2)
+        preset_grid.setVerticalSpacing(2)
+        for col, (label, preset) in enumerate([("Clean", "clean"), ("Studio", "studio"), ("Inspect", "inspect")]):
+            button = self._make_preset_button(label, preset == self._active_preset)
+            button.clicked.connect(lambda _, p=preset: self._apply_preset(p))
+            self._preset_buttons[preset] = button
+            preset_grid.addWidget(button, 0, col)
+        lay.addWidget(preset_box)
+
         mat_box = QGroupBox("Material")
         mat_box.setStyleSheet(self._group_style())
         mat_grid = QGridLayout(mat_box)
         mat_grid.setContentsMargins(8, 10, 8, 8)
         mat_grid.setHorizontalSpacing(6)
         mat_grid.setVerticalSpacing(5)
-        self._sl_shadow = self._make_slider(0, 100, 25, self._on_shadow, mat_grid, 0, "Shadow")
-        self._sl_ambient = self._make_slider(0, 100, 82, self._on_material, mat_grid, 1, "Ambient")
-        self._sl_diffuse = self._make_slider(0, 100, 76, self._on_material, mat_grid, 2, "Diffuse")
-        self._sl_specular = self._make_slider(0, 100, 24, self._on_material, mat_grid, 3, "Specular")
-        self._sl_spec_pow = self._make_slider(1, 128, 42, self._on_material, mat_grid, 4, "Spec Pow")
+        self._sl_shadow = self._make_slider(0, 100, 30, self._on_shadow, mat_grid, 0, "Shadow")
+        self._sl_ambient = self._make_slider(0, 100, 76, self._on_material, mat_grid, 1, "Ambient")
+        self._sl_diffuse = self._make_slider(0, 100, 82, self._on_material, mat_grid, 2, "Diffuse")
+        self._sl_specular = self._make_slider(0, 100, 26, self._on_material, mat_grid, 3, "Specular")
+        self._sl_spec_pow = self._make_slider(1, 128, 45, self._on_material, mat_grid, 4, "Spec Pow")
         lay.addWidget(mat_box)
 
         light_box = QGroupBox("Lighting")
@@ -108,9 +123,9 @@ class _VedoCompareWindow(QWidget):
         light_grid.setContentsMargins(8, 10, 8, 8)
         light_grid.setHorizontalSpacing(6)
         light_grid.setVerticalSpacing(5)
-        self._sl_key_int = self._make_slider(0, 240, 125, self._on_lights, light_grid, 0, "Key")
-        self._sl_fill_int = self._make_slider(0, 240, 150, self._on_lights, light_grid, 1, "Fill")
-        self._sl_rim_int = self._make_slider(0, 240, 55, self._on_lights, light_grid, 2, "Rim")
+        self._sl_key_int = self._make_slider(0, 240, 135, self._on_lights, light_grid, 0, "Key")
+        self._sl_fill_int = self._make_slider(0, 240, 135, self._on_lights, light_grid, 1, "Fill")
+        self._sl_rim_int = self._make_slider(0, 240, 65, self._on_lights, light_grid, 2, "Rim")
         self._sl_key_az = self._make_slider(-180, 180, light_azimuth, self._on_lights, light_grid, 3, "Key Az")
         self._sl_key_el = self._make_slider(-90, 90, light_elevation, self._on_lights, light_grid, 4, "Key El")
         lay.addWidget(light_box)
@@ -128,9 +143,6 @@ class _VedoCompareWindow(QWidget):
         self._cb_planes = self._make_toggle_button("Planes", False)
         self._cb_planes.setChecked(False)
         self._cb_planes.toggled.connect(self._toggle_axis_planes)
-        self._cb_soft = self._make_toggle_button("Soft Light", False)
-        self._cb_soft.setChecked(False)
-        self._cb_soft.toggled.connect(self._toggle_soft_lighting)
         self._cb_ortho = self._make_toggle_button("Ortho", True)
         self._cb_ortho.setChecked(True)
         self._cb_ortho.toggled.connect(self._toggle_projection)
@@ -138,7 +150,6 @@ class _VedoCompareWindow(QWidget):
         for index, button in enumerate([
             self._cb_axes,
             self._cb_planes,
-            self._cb_soft,
             self._cb_ortho,
         ]):
             toggle_grid.addWidget(button, index // 3, index % 3)
@@ -152,24 +163,25 @@ class _VedoCompareWindow(QWidget):
         view_grid.setVerticalSpacing(5)
         button_style = (
             "QPushButton { background:#FAFAFA; color:#1E2E4A; font-weight:700; "
-            "border-radius:6px; border:1px solid #B4C2D6; font-size:11px; }"
+            "border-radius:6px; border:1px solid #B4C2D6; padding:0px; font-size:11px; }"
             "QPushButton:hover { background:#E8EEF8; border:1px solid #6A80A8; }"
             "QPushButton:pressed { background:#D4DCF0; }"
         )
         for col, (label, view) in enumerate([("Front", "front"), ("Top", "top"), ("Right", "right"), ("Iso", "iso")]):
             button = QPushButton(label)
-            button.setFixedHeight(28)
+            button.setFixedHeight(25)
             button.setStyleSheet(button_style)
             button.clicked.connect(lambda _, v=view: self._set_view(v))
             view_grid.addWidget(button, 0, col)
         lay.addWidget(view_box)
 
         reset_button = QPushButton("Reset Defaults")
+        reset_button.setFixedHeight(30)
         reset_button.setStyleSheet(
             "QPushButton { background:#3B5323; color:#EAE0C0; font-weight:700; "
-            "border-radius:6px; border:1px solid #2A3C18; }"
+            "border-radius:6px; border:1px solid #2A3C18; padding:0px; }"
             "QPushButton:hover { background:#4A6329; }"
-            "QPushButton:pressed { background:#2A3C18; }"
+            "QPushButton:pressed { background:#2A3C18; padding:0px; }"
         )
         reset_button.clicked.connect(self._reset_defaults)
         lay.addWidget(reset_button)
@@ -212,6 +224,95 @@ class _VedoCompareWindow(QWidget):
         )
         return button
 
+    @staticmethod
+    def _make_preset_button(text: str, checked: bool) -> QPushButton:
+        button = QPushButton(text)
+        button.setCheckable(True)
+        button.setChecked(checked)
+        button.setFixedSize(65, 25)
+        button.setStyleSheet(
+            "QPushButton { background:#FAFAFA; color:#1E2E4A; font-weight:700; "
+            "border-radius:5px; border:1px solid #B4C2D6; padding:0px; font-size:11px; }"
+            "QPushButton:hover { background:#E8EEF8; border:1px solid #6A80A8; }"
+            "QPushButton:checked { background:#3B5323; color:#F6F1D8; border:1px solid #2A3C18; }"
+            "QPushButton:pressed { padding:0px; }"
+        )
+        return button
+
+    @staticmethod
+    def _preset_values(name: str) -> dict:
+        presets = {
+            "clean": {
+                "shadow": 0,
+                "ambient": 94,
+                "diffuse": 54,
+                "specular": 8,
+                "spec_pow": 20,
+                "key": 70,
+                "fill": 190,
+                "rim": 25,
+                "key_az": -35,
+                "key_el": 45,
+            },
+            "studio": {
+                "shadow": 30,
+                "ambient": 76,
+                "diffuse": 82,
+                "specular": 26,
+                "spec_pow": 45,
+                "key": 135,
+                "fill": 135,
+                "rim": 65,
+                "key_az": -40,
+                "key_el": 50,
+            },
+            "inspect": {
+                "shadow": 5,
+                "ambient": 92,
+                "diffuse": 58,
+                "specular": 10,
+                "spec_pow": 25,
+                "key": 85,
+                "fill": 205,
+                "rim": 35,
+                "key_az": -35,
+                "key_el": 50,
+            },
+        }
+        return presets.get(name, presets["studio"])
+
+    def _apply_preset(self, name: str, render: bool = True) -> None:
+        self._active_preset = name if name in {"clean", "studio", "inspect"} else "studio"
+        for preset, button in getattr(self, "_preset_buttons", {}).items():
+            button.blockSignals(True)
+            button.setChecked(preset == self._active_preset)
+            button.blockSignals(False)
+
+        values = self._preset_values(self._active_preset)
+        slider_values = [
+            (self._sl_shadow, values["shadow"]),
+            (self._sl_ambient, values["ambient"]),
+            (self._sl_diffuse, values["diffuse"]),
+            (self._sl_specular, values["specular"]),
+            (self._sl_spec_pow, values["spec_pow"]),
+            (self._sl_key_int, values["key"]),
+            (self._sl_fill_int, values["fill"]),
+            (self._sl_rim_int, values["rim"]),
+            (self._sl_key_az, values["key_az"]),
+            (self._sl_key_el, values["key_el"]),
+        ]
+        for slider, value in slider_values:
+            slider.blockSignals(True)
+            slider.setValue(value)
+            slider.blockSignals(False)
+
+        if not render or self._plotter is None or self._vedo_mesh is None:
+            return
+        self._apply_material()
+        self._plotter.renderer.RemoveAllLights()
+        self._add_lights()
+        self._plotter.render()
+
     def _hex_to_rgb(self, hex_color: str):
         value = hex_color.lstrip("#")
         if len(value) == 3:
@@ -234,18 +335,27 @@ class _VedoCompareWindow(QWidget):
         import vtk as _vtk
 
         soft_mode = self._soft_lighting_enabled()
-        shadow = 0.0 if soft_mode else self._shadow_amount()
+        shadow = self._shadow_amount()
         key_pos = self._key_pos()
         fill_pos = (-key_pos[0] * 0.65, -key_pos[1] * 0.55, key_pos[2] * 0.35)
         rim_pos = (key_pos[1] * 0.45, -key_pos[0] * 0.55, abs(key_pos[2]) * 0.75)
         head_pos = (0.0, -8.0, 6.0)
+        key_scale = 0.45 + 0.55 * shadow
+        fill_scale = 1.30 - 0.28 * shadow
+        rim_scale = 0.75 + 0.25 * shadow
+        head_intensity = 0.82 - 0.22 * shadow
+        if soft_mode:
+            key_scale *= 0.62
+            fill_scale *= 1.22
+            rim_scale *= 0.72
+            head_intensity += 0.14
         lights = [
-            (key_pos, (self._sl_key_int.value() / 100.0) * (0.35 + 0.65 * shadow), (1.0, 1.0, 1.0)),
-            (fill_pos, (self._sl_fill_int.value() / 100.0) * (1.35 - 0.35 * shadow), (1.0, 0.98, 0.92)),
-            (rim_pos, (self._sl_rim_int.value() / 100.0) * (0.70 + 0.30 * shadow), (0.88, 0.94, 1.0)),
-            (head_pos, 0.78 - 0.28 * shadow, (1.0, 1.0, 1.0)),
+            (key_pos, (self._sl_key_int.value() / 100.0) * key_scale, (1.0, 1.0, 1.0)),
+            (fill_pos, (self._sl_fill_int.value() / 100.0) * fill_scale, (1.0, 0.98, 0.92)),
+            (rim_pos, (self._sl_rim_int.value() / 100.0) * rim_scale, (0.88, 0.94, 1.0)),
+            (head_pos, head_intensity, (1.0, 1.0, 1.0)),
         ]
-        soft_intensity = (0.55 if soft_mode else max(0.0, 1.0 - shadow) * 0.32)
+        soft_intensity = (0.52 if soft_mode else max(0.0, 1.0 - shadow) * 0.24)
         if soft_intensity > 0.01:
             for soft_pos in [(8, 0, 0), (-8, 0, 0), (0, 8, 0), (0, -8, 0), (0, 0, 8), (0, 0, -8)]:
                 lights.append((soft_pos, soft_intensity, (1.0, 1.0, 1.0)))
@@ -268,18 +378,12 @@ class _VedoCompareWindow(QWidget):
             return
         prop = self._vedo_mesh.actor.GetProperty()
         prop.LightingOn()
-        shadow = 0.0 if self._soft_lighting_enabled() else self._shadow_amount()
-        ambient = max(self._sl_ambient.value() / 100.0, 0.94 - 0.42 * shadow)
-        diffuse = (self._sl_diffuse.value() / 100.0) * (0.28 + 0.72 * shadow)
-        specular = (self._sl_specular.value() / 100.0) * (0.20 + 0.80 * shadow)
+        shadow = self._shadow_amount()
+        ambient = max(self._sl_ambient.value() / 100.0, 0.88 - 0.28 * shadow)
+        diffuse = (self._sl_diffuse.value() / 100.0) * (0.72 + 0.28 * shadow)
+        specular = (self._sl_specular.value() / 100.0) * (0.45 + 0.55 * shadow)
         try:
-            if self._use_pbr:
-                prop.SetInterpolationToPBR()
-                prop.SetRoughness(0.58 - 0.16 * shadow)
-                prop.SetMetallic(0.02)
-                prop.SetBaseColor(*self._hex_to_rgb(self._color))
-            else:
-                prop.SetInterpolationToPhong()
+            prop.SetInterpolationToPhong()
         except Exception:
             self._use_pbr = False
             try:
@@ -360,15 +464,7 @@ class _VedoCompareWindow(QWidget):
         self._plotter.render()
 
     def _soft_lighting_enabled(self) -> bool:
-        return bool(getattr(self, "_cb_soft", None) and self._cb_soft.isChecked())
-
-    def _toggle_soft_lighting(self, _checked: bool) -> None:
-        if self._plotter is None or self._vedo_mesh is None:
-            return
-        self._apply_material()
-        self._plotter.renderer.RemoveAllLights()
-        self._add_lights()
-        self._plotter.render()
+        return self._active_preset in {"clean", "inspect"}
 
     def _toggle_axes(self, state: bool) -> None:
         if self._plotter is None or self._vedo_mesh is None:
@@ -452,24 +548,9 @@ class _VedoCompareWindow(QWidget):
     def _reset_defaults(self) -> None:
         self._bg_color = "#FFFFFF"
         self._btn_bg_color.setStyleSheet(f"background:{self._bg_color}; border:1px solid #888; border-radius:4px;")
-        for slider, value in [
-            (self._sl_shadow, 25),
-            (self._sl_ambient, 82),
-            (self._sl_diffuse, 76),
-            (self._sl_specular, 24),
-            (self._sl_spec_pow, 42),
-            (self._sl_key_int, 125),
-            (self._sl_fill_int, 150),
-            (self._sl_rim_int, 55),
-            (self._sl_key_az, -40),
-            (self._sl_key_el, 50),
-        ]:
-            slider.blockSignals(True)
-            slider.setValue(value)
-            slider.blockSignals(False)
+        self._apply_preset("studio", render=False)
         self._cb_axes.setChecked(True)
         self._cb_planes.setChecked(False)
-        self._cb_soft.setChecked(False)
         self._cb_ortho.setChecked(True)
         self._full_refresh()
         self._set_view(self._current_view)
