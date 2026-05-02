@@ -818,6 +818,17 @@ class AppearanceMixin:
                     "QPushButton:checked { background: #6C735B; color: #FFFFFF; border: 1px solid #565D48; }"
                     "QPushButton:pressed { background: #EEF2F7; border: 1px solid #64748B; padding: 0px; }"
                 )
+        for button_name in ("section_quick_minus", "section_quick_plus"):
+            if hasattr(self, button_name):
+                button = getattr(self, button_name)
+                button.setEnabled(self.section_enabled)
+                button.setStyleSheet(
+                    "QPushButton { background: #FFFFFF; color: #18212F; font-weight: 800; "
+                    "border-radius: 5px; border: 1px solid #CBD5E1; padding: 0px; font-size: 12px; }"
+                    "QPushButton:hover { background: #F8FAFC; border: 1px solid #94A3B8; }"
+                    "QPushButton:disabled { background: #F1F5F9; color: #94A3B8; border: 1px solid #E2E8F0; }"
+                    "QPushButton:pressed { background: #EEF2F7; border: 1px solid #64748B; padding: 0px; }"
+                )
 
     def _on_section_button_toggled(self, checked: bool) -> None:
         self.section_enabled = checked
@@ -851,6 +862,11 @@ class AppearanceMixin:
         if self.section_enabled and self.current_mesh is not None:
             if not self._apply_fast_section_plane():
                 self.apply_render_settings(reset_camera=False)
+
+    def _nudge_section_position(self, delta: int) -> None:
+        self.section_position = int(max(-100, min(100, int(self.section_position) + int(delta))))
+        self._refresh_section_controls()
+        self._schedule_section_render()
 
     def _schedule_section_render(self) -> None:
         if not self.section_enabled or self.current_mesh is None:
