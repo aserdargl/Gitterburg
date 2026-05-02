@@ -143,6 +143,9 @@ class _VedoCompareWindow(QWidget):
         self._cb_planes = self._make_toggle_button("Planes", False)
         self._cb_planes.setChecked(False)
         self._cb_planes.toggled.connect(self._toggle_axis_planes)
+        self._cb_smooth = self._make_toggle_button("Smooth", True)
+        self._cb_smooth.setChecked(True)
+        self._cb_smooth.toggled.connect(self._toggle_smooth_shading)
         self._cb_ortho = self._make_toggle_button("Ortho", True)
         self._cb_ortho.setChecked(True)
         self._cb_ortho.toggled.connect(self._toggle_projection)
@@ -150,6 +153,7 @@ class _VedoCompareWindow(QWidget):
         for index, button in enumerate([
             self._cb_axes,
             self._cb_planes,
+            self._cb_smooth,
             self._cb_ortho,
         ]):
             toggle_grid.addWidget(button, index // 3, index % 3)
@@ -413,6 +417,7 @@ class _VedoCompareWindow(QWidget):
             pass
 
         self._vedo_mesh = vedo.Mesh([self._vertices, self._faces], c=self._color, alpha=1.0)
+        self._apply_smooth_shading()
         self._apply_material()
         self._plotter.add(self._vedo_mesh)
 
@@ -489,6 +494,24 @@ class _VedoCompareWindow(QWidget):
         self._plotter.add(self._axes_actor)
         self._plotter.render()
 
+    def _apply_smooth_shading(self) -> None:
+        smooth_button = getattr(self, "_cb_smooth", None)
+        if self._vedo_mesh is None or smooth_button is None or not smooth_button.isChecked():
+            return
+        try:
+            self._vedo_mesh.compute_normals(points=True, cells=True, feature_angle=120, consistency=True)
+        except Exception:
+            try:
+                self._vedo_mesh.compute_normals(points=True, cells=True)
+            except Exception:
+                pass
+
+    def _toggle_smooth_shading(self, _checked: bool) -> None:
+        if self._plotter is None or self._vedo_mesh is None:
+            return
+        self._full_refresh()
+        self._set_view(self._current_view)
+
     def _set_view(self, view: str) -> None:
         if self._plotter is None or self._vedo_mesh is None:
             return
@@ -551,6 +574,7 @@ class _VedoCompareWindow(QWidget):
         self._apply_preset("studio", render=False)
         self._cb_axes.setChecked(True)
         self._cb_planes.setChecked(False)
+        self._cb_smooth.setChecked(True)
         self._cb_ortho.setChecked(True)
         self._full_refresh()
         self._set_view(self._current_view)
