@@ -49,6 +49,7 @@ from .fusion_pages import (
 from .multibody_pages import create_multibody_page as _create_multibody_page_helper
 from .plate_pages import create_plate_page as _create_plate_page_helper, plate_equation_text as _plate_equation_text_helper
 from .porous_pages import PorousPageMixin
+from .region_designer_dialog import RegionDesignerDialog, _LightPopupComboBox
 
 _SLIDER_MIN = -500   # → -5.00
 _SLIDER_MAX = 500    # →  5.00
@@ -1102,13 +1103,13 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             row = table.rowCount()
             table.insertRow(row)
             table.setItem(row, 0, QTableWidgetItem(recipe.name))
-            family = QComboBox()
+            family = _LightPopupComboBox()
             for key, label in [("solid", "Solid"), ("tpms", "TPMS"), ("lattice", "Lattice"), ("porous", "Porous"), ("auxetic", "Auxetic")]:
                 family.addItem(label, key)
+            RegionDesignerDialog._apply_ald_combo_style(family, 85)
             family.setCurrentIndex(max(0, family.findData(recipe.family)))
-            structure = QComboBox()
-            family.setFixedWidth(85)
-            structure.setFixedWidth(120)
+            structure = _LightPopupComboBox()
+            RegionDesignerDialog._apply_ald_combo_style(structure, 120)
             cell = self._region_studio_spin(0.01, 500.0, recipe.cell, 2)
             density = self._region_studio_spin(0.0, 100.0, recipe.density, 1)
             mesh = self._region_studio_spin(1.0, 5000.0, recipe.mesh, 0)
@@ -1146,6 +1147,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         combo.blockSignals(True)
         combo.clear()
         combo.addItems(items)
+        RegionDesignerDialog._apply_combo_item_roles(combo)
         target = current or DEFAULT_STRUCTURE_BY_FAMILY.get(family, items[0])
         combo.setCurrentIndex(max(0, combo.findText(target)))
         combo.blockSignals(False)
