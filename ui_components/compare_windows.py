@@ -2,7 +2,6 @@ import vedo
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QCheckBox,
     QColorDialog,
     QGridLayout,
     QGroupBox,
@@ -116,11 +115,11 @@ class _VedoCompareWindow(QWidget):
         self._sl_key_el = self._make_slider(-90, 90, light_elevation, self._on_lights, light_grid, 4, "Key El")
         lay.addWidget(light_box)
 
-        self._cb_axes = QCheckBox("Show Axes")
+        self._cb_axes = self._make_toggle_button("Axes", True)
         self._cb_axes.setChecked(True)
         self._cb_axes.toggled.connect(self._toggle_axes)
         lay.addWidget(self._cb_axes)
-        self._cb_planes = QCheckBox("Planes")
+        self._cb_planes = self._make_toggle_button("Planes", False)
         self._cb_planes.setChecked(False)
         self._cb_planes.toggled.connect(self._toggle_axis_planes)
         lay.addWidget(self._cb_planes)
@@ -143,11 +142,11 @@ class _VedoCompareWindow(QWidget):
             button.setStyleSheet(button_style)
             button.clicked.connect(lambda _, v=view: self._set_view(v))
             view_grid.addWidget(button, 0, col)
-        self._cb_ortho = QCheckBox("Ortho")
+        self._cb_ortho = self._make_toggle_button("Ortho", True)
         self._cb_ortho.setChecked(True)
         self._cb_ortho.toggled.connect(self._toggle_projection)
         view_grid.addWidget(self._cb_ortho, 1, 0, 1, 2)
-        self._cb_3d_effect = QCheckBox("3D Effect")
+        self._cb_3d_effect = self._make_toggle_button("3D Effect", False)
         self._cb_3d_effect.setChecked(False)
         self._cb_3d_effect.toggled.connect(self._toggle_3d_effect)
         view_grid.addWidget(self._cb_3d_effect, 1, 2, 1, 2)
@@ -185,6 +184,21 @@ class _VedoCompareWindow(QWidget):
         grid.addWidget(label_widget, row, 0)
         grid.addWidget(slider, row, 1)
         return slider
+
+    @staticmethod
+    def _make_toggle_button(text: str, checked: bool) -> QPushButton:
+        button = QPushButton(text)
+        button.setCheckable(True)
+        button.setChecked(checked)
+        button.setFixedHeight(25)
+        button.setStyleSheet(
+            "QPushButton { background:#A83A2E; color:white; font-weight:700; "
+            "border-radius:5px; border:1px solid #76251D; padding:0px; font-size:11px; }"
+            "QPushButton:hover { border:1px solid #5F1D17; }"
+            "QPushButton:checked { background:#3B5323; color:#F6F1D8; border:1px solid #2A3C18; }"
+            "QPushButton:pressed { padding:0px; }"
+        )
+        return button
 
     def _hex_to_rgb(self, hex_color: str):
         value = hex_color.lstrip("#")
