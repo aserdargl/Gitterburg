@@ -123,6 +123,10 @@ class _VedoCompareWindow(QWidget):
         self._cb_planes.setChecked(False)
         self._cb_planes.toggled.connect(self._toggle_axis_planes)
         lay.addWidget(self._cb_planes)
+        self._cb_flat = self._make_toggle_button("Flat Light", False)
+        self._cb_flat.setChecked(False)
+        self._cb_flat.toggled.connect(self._toggle_flat_lighting)
+        lay.addWidget(self._cb_flat)
 
         view_box = QGroupBox("View")
         view_box.setStyleSheet(self._group_style())
@@ -254,6 +258,14 @@ class _VedoCompareWindow(QWidget):
         if self._vedo_mesh is None:
             return
         prop = self._vedo_mesh.actor.GetProperty()
+        if self._flat_lighting_enabled():
+            prop.LightingOff()
+            try:
+                prop.SetColor(*self._hex_to_rgb(self._color))
+            except Exception:
+                pass
+            return
+        prop.LightingOn()
         shadow = self._shadow_amount()
         ambient = max(self._sl_ambient.value() / 100.0, 0.94 - 0.42 * shadow)
         diffuse = (self._sl_diffuse.value() / 100.0) * (0.28 + 0.72 * shadow)
@@ -303,7 +315,8 @@ class _VedoCompareWindow(QWidget):
             self._axes_actor = self._make_numbered_axes(self._vedo_mesh, self._cb_planes.isChecked())
             self._plotter.add(self._axes_actor)
 
-        self._add_lights()
+        if not self._flat_lighting_enabled():
+            self._add_lights()
         self._plotter.show(resetcam=True)
         QTimer.singleShot(0, self._plotter.render)
 
@@ -318,12 +331,14 @@ class _VedoCompareWindow(QWidget):
             return
         self._apply_material()
         self._plotter.renderer.RemoveAllLights()
-        self._add_lights()
+        if not self._flat_lighting_enabled():
+            self._add_lights()
         self._plotter.render()
 
     def _on_lights(self, _=None) -> None:
         self._plotter.renderer.RemoveAllLights()
-        self._add_lights()
+        if not self._flat_lighting_enabled():
+            self._add_lights()
         self._plotter.render()
 
     def _pick_mesh_color(self) -> None:
@@ -342,7 +357,20 @@ class _VedoCompareWindow(QWidget):
         self._btn_bg_color.setStyleSheet(f"background:{self._bg_color}; border:1px solid #888; border-radius:4px;")
         self._plotter.renderer.SetBackground(*self._hex_to_rgb(self._bg_color))
         self._plotter.renderer.RemoveAllLights()
-        self._add_lights()
+        if not self._flat_lighting_enabled():
+            self._add_lights()
+        self._plotter.render()
+
+    def _flat_lighting_enabled(self) -> bool:
+        return bool(getattr(self, "_cb_flat", None) and self._cb_flat.isChecked())
+
+    def _toggle_flat_lighting(self, _checked: bool) -> None:
+        if self._plotter is None or self._vedo_mesh is None:
+            return
+        self._apply_material()
+        self._plotter.renderer.RemoveAllLights()
+        if not self._flat_lighting_enabled():
+            self._add_lights()
         self._plotter.render()
 
     def _toggle_axes(self, state: bool) -> None:
@@ -453,6 +481,7 @@ class _VedoCompareWindow(QWidget):
             slider.blockSignals(False)
         self._cb_axes.setChecked(True)
         self._cb_planes.setChecked(False)
+        self._cb_flat.setChecked(False)
         self._cb_ortho.setChecked(True)
         self._cb_3d_effect.setChecked(False)
         self._full_refresh()
