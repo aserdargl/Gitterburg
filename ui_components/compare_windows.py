@@ -1,5 +1,5 @@
 import vedo
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -34,6 +34,7 @@ class _VedoCompareWindow(QWidget):
         self._plotter = None
         self._vedo_mesh = None
         self._axes_actor = None
+        self._use_pbr = True
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -94,10 +95,10 @@ class _VedoCompareWindow(QWidget):
         mat_grid.setContentsMargins(8, 10, 8, 8)
         mat_grid.setHorizontalSpacing(6)
         mat_grid.setVerticalSpacing(5)
-        self._sl_ambient = self._make_slider(0, 100, 35, self._on_material, mat_grid, 0, "Ambient")
-        self._sl_diffuse = self._make_slider(0, 100, 70, self._on_material, mat_grid, 1, "Diffuse")
-        self._sl_specular = self._make_slider(0, 100, 20, self._on_material, mat_grid, 2, "Specular")
-        self._sl_spec_pow = self._make_slider(1, 128, 30, self._on_material, mat_grid, 3, "Spec Pow")
+        self._sl_ambient = self._make_slider(0, 100, 68, self._on_material, mat_grid, 0, "Ambient")
+        self._sl_diffuse = self._make_slider(0, 100, 88, self._on_material, mat_grid, 1, "Diffuse")
+        self._sl_specular = self._make_slider(0, 100, 30, self._on_material, mat_grid, 2, "Specular")
+        self._sl_spec_pow = self._make_slider(1, 128, 42, self._on_material, mat_grid, 3, "Spec Pow")
         lay.addWidget(mat_box)
 
         light_box = QGroupBox("Lighting")
@@ -106,9 +107,9 @@ class _VedoCompareWindow(QWidget):
         light_grid.setContentsMargins(8, 10, 8, 8)
         light_grid.setHorizontalSpacing(6)
         light_grid.setVerticalSpacing(5)
-        self._sl_key_int = self._make_slider(0, 200, 110, self._on_lights, light_grid, 0, "Key")
-        self._sl_fill_int = self._make_slider(0, 200, 55, self._on_lights, light_grid, 1, "Fill")
-        self._sl_rim_int = self._make_slider(0, 200, 30, self._on_lights, light_grid, 2, "Rim")
+        self._sl_key_int = self._make_slider(0, 240, 150, self._on_lights, light_grid, 0, "Key")
+        self._sl_fill_int = self._make_slider(0, 240, 115, self._on_lights, light_grid, 1, "Fill")
+        self._sl_rim_int = self._make_slider(0, 240, 70, self._on_lights, light_grid, 2, "Rim")
         self._sl_key_az = self._make_slider(-180, 180, light_azimuth, self._on_lights, light_grid, 3, "Key Az")
         self._sl_key_el = self._make_slider(-90, 90, light_elevation, self._on_lights, light_grid, 4, "Key El")
         lay.addWidget(light_box)
@@ -193,12 +194,14 @@ class _VedoCompareWindow(QWidget):
         import vtk as _vtk
 
         key_pos = self._key_pos()
-        fill_pos = (-key_pos[0] * 0.7, key_pos[1] * 0.5, key_pos[2] * 0.4)
-        rim_pos = (key_pos[1] * 0.3, -key_pos[0] * 0.5, abs(key_pos[2]) * 0.6)
+        fill_pos = (-key_pos[0] * 0.65, -key_pos[1] * 0.55, key_pos[2] * 0.35)
+        rim_pos = (key_pos[1] * 0.45, -key_pos[0] * 0.55, abs(key_pos[2]) * 0.75)
+        head_pos = (0.0, -8.0, 6.0)
         lights = [
             (key_pos, self._sl_key_int.value() / 100.0, (1.0, 1.0, 1.0)),
-            (fill_pos, self._sl_fill_int.value() / 100.0, (1.0, 1.0, 0.98)),
-            (rim_pos, self._sl_rim_int.value() / 100.0, (0.92, 0.96, 1.0)),
+            (fill_pos, self._sl_fill_int.value() / 100.0, (1.0, 0.98, 0.92)),
+            (rim_pos, self._sl_rim_int.value() / 100.0, (0.88, 0.94, 1.0)),
+            (head_pos, 0.58, (1.0, 1.0, 1.0)),
         ]
         for position, intensity, color in lights:
             light = _vtk.vtkLight()
@@ -210,6 +213,36 @@ class _VedoCompareWindow(QWidget):
             light.SetConeAngle(110.0)
             self._plotter.renderer.AddLight(light)
 
+    def _apply_material(self) -> None:
+        if self._vedo_mesh is None:
+            return
+        prop = self._vedo_mesh.actor.GetProperty()
+        ambient = self._sl_ambient.value() / 100.0
+        diffuse = self._sl_diffuse.value() / 100.0
+        specular = self._sl_specular.value() / 100.0
+        try:
+            if self._use_pbr:
+                prop.SetInterpolationToPBR()
+                prop.SetRoughness(0.34)
+                prop.SetMetallic(0.02)
+                prop.SetBaseColor(*self._hex_to_rgb(self._color))
+            else:
+                prop.SetInterpolationToPhong()
+        except Exception:
+            self._use_pbr = False
+            try:
+                prop.SetInterpolationToPhong()
+            except Exception:
+                pass
+        prop.SetAmbient(ambient)
+        prop.SetDiffuse(diffuse)
+        prop.SetSpecular(specular)
+        prop.SetSpecularPower(self._sl_spec_pow.value())
+        try:
+            prop.SetColor(*self._hex_to_rgb(self._color))
+        except Exception:
+            pass
+
     def _full_refresh(self) -> None:
         if self._plotter is None:
             return
@@ -217,19 +250,14 @@ class _VedoCompareWindow(QWidget):
         renderer = self._plotter.renderer
         renderer.RemoveAllLights()
         renderer.SetBackground(*self._hex_to_rgb(self._bg_color))
+        try:
+            renderer.SetUseImageBasedLighting(False)
+            renderer.SetAutomaticLightCreation(False)
+        except Exception:
+            pass
 
         self._vedo_mesh = vedo.Mesh([self._vertices, self._faces], c=self._color, alpha=1.0)
-        prop = self._vedo_mesh.actor.GetProperty()
-        try:
-            prop.SetInterpolationToPBR()
-            prop.SetRoughness(0.28)
-            prop.SetMetallic(0.18)
-        except Exception:
-            prop.SetInterpolationToPhong()
-        prop.SetAmbient(self._sl_ambient.value() / 100.0)
-        prop.SetDiffuse(self._sl_diffuse.value() / 100.0)
-        prop.SetSpecular(self._sl_specular.value() / 100.0)
-        prop.SetSpecularPower(self._sl_spec_pow.value())
+        self._apply_material()
         self._plotter.add(self._vedo_mesh)
 
         self._axes_actor = None
@@ -239,15 +267,12 @@ class _VedoCompareWindow(QWidget):
 
         self._add_lights()
         self._plotter.show(resetcam=True)
+        QTimer.singleShot(0, self._plotter.render)
 
     def _on_material(self, _=None) -> None:
         if self._vedo_mesh is None:
             return
-        prop = self._vedo_mesh.actor.GetProperty()
-        prop.SetAmbient(self._sl_ambient.value() / 100.0)
-        prop.SetDiffuse(self._sl_diffuse.value() / 100.0)
-        prop.SetSpecular(self._sl_specular.value() / 100.0)
-        prop.SetSpecularPower(self._sl_spec_pow.value())
+        self._apply_material()
         self._plotter.render()
 
     def _on_lights(self, _=None) -> None:
@@ -316,13 +341,13 @@ class _VedoCompareWindow(QWidget):
         self._bg_color = "#FFFFFF"
         self._btn_bg_color.setStyleSheet(f"background:{self._bg_color}; border:1px solid #888; border-radius:4px;")
         for slider, value in [
-            (self._sl_ambient, 35),
-            (self._sl_diffuse, 70),
-            (self._sl_specular, 20),
-            (self._sl_spec_pow, 30),
-            (self._sl_key_int, 110),
-            (self._sl_fill_int, 55),
-            (self._sl_rim_int, 30),
+            (self._sl_ambient, 68),
+            (self._sl_diffuse, 88),
+            (self._sl_specular, 30),
+            (self._sl_spec_pow, 42),
+            (self._sl_key_int, 150),
+            (self._sl_fill_int, 115),
+            (self._sl_rim_int, 70),
             (self._sl_key_az, -40),
             (self._sl_key_el, 50),
         ]:
