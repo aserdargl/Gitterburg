@@ -400,6 +400,12 @@ def _rebuild_multibody_cards(builder, count: int):
     widgets = []
     count = max(1, int(count))
     for index in range(count):
+        if index > 0:
+            separator = QFrame()
+            separator.setFrameShape(QFrame.Shape.HLine)
+            separator.setFixedHeight(1)
+            separator.setStyleSheet("QFrame { background: #CFC7B4; border: none; margin: 4px 0px; }")
+            layout.addWidget(separator)
         card, info = _make_multibody_card(
             builder, index, count,
             preserved[index] if index < len(preserved) else None,
@@ -778,6 +784,12 @@ def _create_multibody_standard_page_v2(builder, mode: str):
         body_widgets_list.clear()
         total_count = max(1, int(count))
         for index in range(total_count):
+            if index > 0:
+                separator = QFrame()
+                separator.setFrameShape(QFrame.Shape.HLine)
+                separator.setFixedHeight(1)
+                separator.setStyleSheet("QFrame { background: #CFC7B4; border: none; margin: 4px 0px; }")
+                cards_layout.addWidget(separator)
             card, widget_info = _make_shape_card(
                 index,
                 total_count,
@@ -918,6 +930,14 @@ def _create_multibody_standard_page(builder, mode: str):
         auto_name = ("Layer 1  ·  Outer Shell" if idx == 0 else f"Layer {idx + 1}")
         p = preserved or {}
 
+        separator = None
+        if body_widgets_list:
+            separator = QFrame()
+            separator.setFrameShape(QFrame.Shape.HLine)
+            separator.setFixedHeight(1)
+            separator.setStyleSheet("QFrame { background: #CFC7B4; border: none; margin: 4px 0px; }")
+            rows_l.addWidget(separator)
+
         frame = QFrame()
         frame.setStyleSheet(
             "QFrame { background: #FAFAF5; border: 1px solid #DDD8C8; border-radius: 4px; }"
@@ -996,7 +1016,7 @@ def _create_multibody_standard_page(builder, mode: str):
         fam_combo.currentTextChanged.connect(_on_fam)
 
         winfo = {
-            "frame": frame, "name": name_edit,
+            "frame": frame, "separator": separator, "name": name_edit,
             "shape": shape_combo, "family": fam_combo, "structure": struct_combo,
             "density": dens_edit, "cell": cell_edit,
             "x_start": xs_edit, "x_end": xe_edit,
@@ -1009,6 +1029,8 @@ def _create_multibody_standard_page(builder, mode: str):
 
         def _remove():
             body_widgets_list.remove(winfo)
+            if separator is not None:
+                separator.deleteLater()
             frame.deleteLater()
         del_btn.clicked.connect(_remove)
 
