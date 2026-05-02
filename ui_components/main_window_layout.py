@@ -20,7 +20,7 @@ class _GothicHeaderFrame(QFrame):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-        rect = self.rect().adjusted(15, 5, -15, -5)
+        rect = self.rect().adjusted(2, 2, -2, -2)
         painter.setClipRect(rect)
         has_image = self._draw_background_tile(painter, rect)
         if not has_image:
