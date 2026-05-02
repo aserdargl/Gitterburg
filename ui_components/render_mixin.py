@@ -155,7 +155,24 @@ class RenderMixin:
         else:
             cam.SetPosition(center[0] + dist, center[1] + dist, center[2] + dist)
             cam.SetViewUp(0, 0, 1)
-        cam.ParallelProjectionOff()
+        is_orthographic_view = view_name in {
+            "Front",
+            "Right",
+            "Side",
+            "Top",
+            "Bottom",
+            "X",
+            "X'",
+            "Y",
+            "Y'",
+            "Z",
+            "Z'",
+        }
+        if is_orthographic_view:
+            cam.ParallelProjectionOn()
+            cam.SetParallelScale(self._camera_parallel_scale(b, view_name))
+        else:
+            cam.ParallelProjectionOff()
         try:
             self.plotter.renderer.ResetCamera(*b)
         except Exception:
@@ -163,8 +180,12 @@ class RenderMixin:
                 self.plotter.renderer.ResetCamera()
             except Exception:
                 pass
+        if is_orthographic_view:
+            cam.ParallelProjectionOn()
+            cam.SetParallelScale(self._camera_parallel_scale(b, view_name))
         try:
-            cam.Zoom(0.88)
+            if not is_orthographic_view:
+                cam.Zoom(0.88)
         except Exception:
             pass
         try:
