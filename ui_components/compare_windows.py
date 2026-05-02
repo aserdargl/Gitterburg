@@ -114,7 +114,7 @@ class _VedoCompareWindow(QWidget):
         lay.addWidget(light_box)
 
         self._cb_axes = QCheckBox("Show Axes")
-        self._cb_axes.setChecked(False)
+        self._cb_axes.setChecked(True)
         self._cb_axes.toggled.connect(self._toggle_axes)
         lay.addWidget(self._cb_axes)
 
@@ -220,7 +220,12 @@ class _VedoCompareWindow(QWidget):
 
         self._vedo_mesh = vedo.Mesh([self._vertices, self._faces], c=self._color, alpha=1.0)
         prop = self._vedo_mesh.actor.GetProperty()
-        prop.SetInterpolationToPhong()
+        try:
+            prop.SetInterpolationToPBR()
+            prop.SetRoughness(0.28)
+            prop.SetMetallic(0.18)
+        except Exception:
+            prop.SetInterpolationToPhong()
         prop.SetAmbient(self._sl_ambient.value() / 100.0)
         prop.SetDiffuse(self._sl_diffuse.value() / 100.0)
         prop.SetSpecular(self._sl_specular.value() / 100.0)
@@ -229,7 +234,7 @@ class _VedoCompareWindow(QWidget):
 
         self._axes_actor = None
         if self._cb_axes.isChecked():
-            self._axes_actor = vedo.Axes(self._vedo_mesh, c="black")
+            self._axes_actor = self._make_numbered_axes(self._vedo_mesh)
             self._plotter.add(self._axes_actor)
 
         self._add_lights()
@@ -274,7 +279,7 @@ class _VedoCompareWindow(QWidget):
             return
         if state:
             if self._axes_actor is None:
-                self._axes_actor = vedo.Axes(self._vedo_mesh, c="black")
+                self._axes_actor = self._make_numbered_axes(self._vedo_mesh)
             self._plotter.add(self._axes_actor)
         elif self._axes_actor is not None:
             self._plotter.remove(self._axes_actor)
@@ -324,8 +329,62 @@ class _VedoCompareWindow(QWidget):
             slider.blockSignals(True)
             slider.setValue(value)
             slider.blockSignals(False)
-        self._cb_axes.setChecked(False)
+        self._cb_axes.setChecked(True)
         self._full_refresh()
+
+    @staticmethod
+    def _make_numbered_axes(mesh):
+        return vedo.Axes(
+            mesh,
+            xtitle="X",
+            ytitle="Y",
+            ztitle="Z",
+            c="#20242A",
+            number_of_divisions=5,
+            digits=3,
+            text_scale=1.35,
+            axes_linewidth=2,
+            grid_linewidth=1,
+            xygrid=True,
+            yzgrid=True,
+            zxgrid=True,
+            xygrid2=False,
+            yzgrid2=False,
+            zxgrid2=False,
+            xyplane_color="#F7F7F7",
+            yzplane_color="#FAFAFA",
+            zxplane_color="#FAFAFA",
+            xygrid_color="#C8CCD2",
+            yzgrid_color="#D5D8DE",
+            zxgrid_color="#D5D8DE",
+            xyalpha=0.10,
+            yzalpha=0.06,
+            zxalpha=0.06,
+            show_ticks=True,
+            xminor_ticks=1,
+            yminor_ticks=1,
+            zminor_ticks=1,
+            xtick_length=0.018,
+            ytick_length=0.018,
+            ztick_length=0.018,
+            xlabel_size=0.022,
+            ylabel_size=0.022,
+            zlabel_size=0.022,
+            xtitle_size=0.032,
+            ytitle_size=0.032,
+            ztitle_size=0.032,
+            xlabel_color="#20242A",
+            ylabel_color="#20242A",
+            zlabel_color="#20242A",
+            xtitle_color="#111827",
+            ytitle_color="#111827",
+            ztitle_color="#111827",
+            xline_color="#BD2D2D",
+            yline_color="#2D7A3E",
+            zline_color="#285A9B",
+            z_use_bounds=True,
+            use_global=False,
+        )
 
     def closeEvent(self, event):
         try:

@@ -310,7 +310,7 @@ class RegionDesignerDialog(QDialog):
         self.contact_tolerance_input.setStyleSheet(self._spin_style())
         self.contact_tolerance_input.setFixedSize(60, 20)
         tolerance_tip = (
-            "Temas eden SolidWorks body'leri arasinda bosluk kalmamasi icin boundary'ye eklenen tolerans.\n"
+            "Temas eden CAD region'lari arasinda bosluk kalmamasi icin boundary'ye eklenen tolerans.\n"
             "0 daha keskin sinir, daha buyuk deger daha fazla overlap anlamina gelir."
         )
         tolerance_label.setToolTip(tolerance_tip)
@@ -395,8 +395,8 @@ class RegionDesignerDialog(QDialog):
         self.send_btn.setVisible(self.app_window is not None)
         self.send_sw_btn = self._button("Send SW", 85, REGION_BTN_GREEN)
         self.send_sw_btn.clicked.connect(self.send_to_solidworks)
-        self.send_sw_btn.setEnabled(True)
-        self.send_sw_btn.setVisible(True)
+        self.send_sw_btn.setEnabled(False)
+        self.send_sw_btn.setVisible(False)
         self.export_btn = self._button("Export", 75, REGION_BTN_BLUE)
         self.export_btn.clicked.connect(self.export_stl)
         self.close_btn = self._button("Close", 70, REGION_BTN_RED)
@@ -852,7 +852,7 @@ class RegionDesignerDialog(QDialog):
                 transition = self.project.transitions[index]
                 self.region_stack_layout.addWidget(self._make_merge_card(index, transition))
         if not self.project.regions:
-            empty = QLabel("Add STL or open a SolidWorks region project.")
+            empty = QLabel("Add STL or import a CAD region project.")
             empty.setProperty("role", "subtle")
             self.region_stack_layout.addWidget(empty)
         self.region_stack_layout.addStretch(1)

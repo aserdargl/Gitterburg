@@ -189,7 +189,6 @@ class RenderMixin:
         self.plotter.clear()
         self.plotter.renderer.RemoveAllLights()
         self.plotter.renderer.SetBackground(1.0, 1.0, 1.0)
-        self._configure_preview_lights()
 
         display_mesh = self._mesh_for_display()
         if display_mesh is None or display_mesh.n_points == 0:
@@ -217,24 +216,16 @@ class RenderMixin:
             )
         try:
             prop = self.current_vedo_mesh.actor.GetProperty()
-            prop.SetInterpolationToPBR()
-            prop.SetRoughness(self.roughness_slider.value() / 100.0)
-            prop.SetMetallic(self.metallic_slider.value() / 100.0)
-            self.current_vedo_mesh.lighting(
-                ambient=0.58,
-                diffuse=max(0.35, 1.05 - (self.roughness_slider.value() / 150.0)),
-                specular=0.22 + (self.metallic_slider.value() / 95.0),
-                specular_power=10 + int(self.metallic_slider.value() * 0.9),
-            )
+            prop.SetInterpolationToFlat()
+            prop.SetAmbient(0.72)
+            prop.SetDiffuse(0.68)
+            prop.SetSpecular(0.08)
+            prop.SetSpecularPower(10)
         except Exception:
             pass
         self.plotter.add(self.current_vedo_mesh)
         self.current_mesh_actor = self.current_vedo_mesh.actor
-        try:
-            self.current_axes_actor = self._make_numbered_axes(vedo, self.current_vedo_mesh)
-            self.plotter.add(self.current_axes_actor)
-        except Exception:
-            self.current_axes_actor = None
+        self.current_axes_actor = None
         self._add_merge_region_overlay()
 
         if reset_camera:
@@ -309,10 +300,7 @@ class RenderMixin:
             position if normal[2] else (bounds[4] + bounds[5]) * 0.5,
         )
         try:
-            clipped = self.current_mesh.clip(normal=normal, origin=origin, invert=False)
-            if self._section_should_cap_solid():
-                return self._cap_section_mesh(clipped)
-            return clipped
+            return self.current_mesh.clip(normal=normal, origin=origin, invert=False)
         except Exception:
             return self.current_mesh
 
