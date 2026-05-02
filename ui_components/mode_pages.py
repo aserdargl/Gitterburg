@@ -1216,6 +1216,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
 
     def _region_studio_spin(self, minimum: float, maximum: float, value: float, decimals: int) -> QDoubleSpinBox:
         spin = QDoubleSpinBox()
+        spin.setLocale(QLocale(QLocale.C))
         spin.setRange(minimum, maximum)
         spin.setDecimals(decimals)
         spin.setValue(float(value))

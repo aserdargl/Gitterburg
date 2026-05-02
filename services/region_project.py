@@ -397,6 +397,8 @@ def generate_region_project(project: RegionProject, preview: bool = False) -> Ge
 def _should_generate_merged_region_project(project: RegionProject) -> bool:
     if len(project.regions) < 2 or not project.transitions:
         return False
+    if all(region.family.lower() == "solid" for region in project.regions):
+        return False
     if isinstance(project.solidworks, dict):
         # SolidWorks region bodies often touch at real CAD faces. Combining them
         # into one implicit boundary keeps those internal contact faces and can
