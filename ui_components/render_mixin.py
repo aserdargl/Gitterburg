@@ -9,6 +9,17 @@ from .custom_widgets import (
 )
 from localization import TEXTS, UI_LABELS
 
+REGION_RENDER_COLORS = [
+    "#B7892F",
+    "#7D8F45",
+    "#B05F3C",
+    "#5F7F73",
+    "#A37A58",
+    "#8A6F9E",
+    "#C49A47",
+    "#6F8A55",
+]
+
 
 class RenderMixin:
     """Rendering, lighting, colour, and camera logic for the ALD application."""
@@ -235,6 +246,8 @@ class RenderMixin:
                 nlabels=6,
                 label_format=":6.4g",
             )
+        elif self._apply_region_cell_colors(self.current_vedo_mesh):
+            pass
         try:
             prop = self.current_vedo_mesh.actor.GetProperty()
             prop.SetInterpolationToFlat()
@@ -255,6 +268,33 @@ class RenderMixin:
         else:
             self.plotter.render()
             self._refresh_embedded_preview()
+
+    def _apply_region_cell_colors(self, mesh) -> bool:
+        overlay = getattr(self.current_model, "overlay_info", None)
+        if not isinstance(overlay, dict) or overlay.get("mode") != "regions":
+            return False
+        regions = overlay.get("regions", [])
+        if not regions:
+            return False
+        try:
+            import pyvista as pv
+
+            face_count = int(mesh.ncells)
+            colors = np.zeros((face_count, 4), dtype=np.uint8)
+            colors[:, :] = np.array([95, 127, 115, 255], dtype=np.uint8)
+            for index, region in enumerate(regions):
+                start = max(0, min(int(region.get("start", 0)), face_count))
+                end = max(start, min(int(region.get("end", start)), face_count))
+                if end <= start:
+                    continue
+                color = str(region.get("color") or REGION_RENDER_COLORS[index % len(REGION_RENDER_COLORS)])
+                rgb = np.rint(np.asarray(pv.Color(color).float_rgb, dtype=float) * 255.0).astype(np.uint8)
+                colors[start:end, :3] = rgb
+                colors[start:end, 3] = 255
+            mesh.cellcolors = colors
+            return True
+        except Exception:
+            return False
 
     def _add_merge_region_overlay(self) -> None:
         overlay = getattr(self.current_model, "overlay_info", None)
@@ -500,6 +540,9 @@ class RenderMixin:
         if self.gradient_enabled and self._gradient_data_available():
             self.apply_render_settings(reset_camera=False)
             return
+        if self._region_colored_render_active():
+            self.apply_render_settings(reset_camera=False)
+            return
         roughness = self.roughness_slider.value() / 100.0
         metallic  = self.metallic_slider.value()  / 100.0
         import pyvista as pv
@@ -519,6 +562,10 @@ class RenderMixin:
         prop.SetRoughness(roughness)
         prop.SetMetallic(metallic)
         self.plotter.render()
+
+    def _region_colored_render_active(self) -> bool:
+        overlay = getattr(self.current_model, "overlay_info", None)
+        return isinstance(overlay, dict) and overlay.get("mode") == "regions"
 
     # ── Viewport export ───────────────────────────────────────────────────
 
