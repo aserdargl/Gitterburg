@@ -450,7 +450,12 @@ class MainWindowLayoutMixin:
         ]:
             btn = QPushButton(label)
             btn.setFixedSize(60, 26)
-            btn.setStyleSheet(self._modern_view_button_style(accent=True))
+            btn.setStyleSheet(
+                "QPushButton { background: #3B5323; color: #EAE0C0; font-weight: 700; "
+                "border-radius: 5px; border: 1px solid #2A3C18; padding: 0px; font-size: 11px; }"
+                "QPushButton:hover { background: #4A6329; border: 1px solid #36501F; }"
+                "QPushButton:pressed { background: #2A3C18; padding: 0px; }"
+            )
             btn.clicked.connect(slot)
             view_group_layout.addWidget(btn, alignment=Qt.AlignmentFlag.AlignHCenter)
 
