@@ -30,6 +30,8 @@ from services.region_project import (
     TransitionRecipe,
     create_project_from_stl_paths,
     generate_region_project,
+    mesh_region_diagnostics,
+    split_region_recipe,
     SOLIDWORKS_BOUNDARY_PADDING_MM,
 )
 from .custom_widgets import _ChoiceButtonGroup, _DragScrollArea, _DragScrollPlainTextEdit, _EditableLabel, _NoScrollComboBox, _NoScrollSlider
@@ -1259,7 +1261,19 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         title_row.addWidget(color_chip)
         title_row.addWidget(name)
         title_row.addStretch(1)
+        diagnostics = self._region_studio_diagnostics(recipe)
+        split_btn = None
+        if diagnostics.get("can_split"):
+            split_btn = self._region_studio_button("Split", C_BTN_BLUE, 55)
+            split_btn.clicked.connect(lambda _checked=False, i=index: self._region_studio_split_region(i))
+            title_row.addWidget(split_btn)
         layout.addLayout(title_row)
+
+        diag_label = QLabel(diagnostics["label"])
+        diag_label.setProperty("role", "subtle")
+        diag_label.setToolTip(diagnostics["tooltip"])
+        diag_label.setWordWrap(True)
+        layout.addWidget(diag_label)
 
         selector_row = QHBoxLayout()
         selector_row.setContentsMargins(0, 0, 0, 0)
@@ -1300,6 +1314,58 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self._region_studio_set_structure_items(control, recipe.structure)
         self.app.region_studio_controls.append(control)
         return card
+
+    def _region_studio_diagnostics(self, recipe) -> dict:
+        try:
+            data = mesh_region_diagnostics(recipe.input)
+        except Exception as exc:
+            return {
+                "label": "Diag: unreadable mesh",
+                "tooltip": str(exc),
+                "can_split": False,
+            }
+        status = "Closed" if data["closed"] else "Check"
+        label = (
+            f"Diag: {status} | parts {data['split_components']} | "
+            f"faces {data['faces']} | open {data['open_edges']} | non-manifold {data['nonmanifold_edges']}"
+        )
+        tooltip = (
+            f"Connected components: {data['connected_components']}\n"
+            f"Non-manifold-safe split components: {data['split_components']}\n"
+            f"Points: {data['points']}\n"
+            f"Faces: {data['faces']}\n"
+            f"Open edges: {data['open_edges']}\n"
+            f"Non-manifold edges: {data['nonmanifold_edges']}"
+        )
+        return {
+            "label": label,
+            "tooltip": tooltip,
+            "can_split": data["split_components"] > 1,
+        }
+
+    def _region_studio_split_region(self, index: int) -> None:
+        self._region_studio_sync_project()
+        project = self.app.region_studio_project
+        if index < 0 or index >= len(project.regions):
+            return
+        original = project.regions[index]
+        next_index = len(project.regions) + 1
+        parts = split_region_recipe(original, start_index=next_index)
+        if len(parts) <= 1:
+            self.app.status.setText(f"{original.name} cannot be split further.")
+            return
+        old_name = original.name
+        project.regions[index:index + 1] = parts
+        project.transitions = [
+            transition
+            for transition in project.transitions
+            if transition.left != old_name and transition.right != old_name
+        ]
+        positions = getattr(self.app, "region_contact_node_positions", {})
+        positions.pop(old_name, None)
+        self._region_studio_refresh_table()
+        self._region_contacts_refresh()
+        self.app.status.setText(f"{old_name} split into {len(parts)} region(s).")
 
     def _region_studio_sanitize_transitions(self) -> None:
         project = self.app.region_studio_project

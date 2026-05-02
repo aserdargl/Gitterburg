@@ -135,11 +135,56 @@ def region_project_to_dict(project: RegionProject) -> dict[str, Any]:
     }
 
 
+def mesh_region_diagnostics(path: str) -> dict[str, Any]:
+    mesh = load_imported_geometry(path).mesh
+    surface = mesh.extract_surface(algorithm="dataset_surface").triangulate().clean()
+    face_count = int(surface.n_cells)
+    point_count = int(surface.n_points)
+    open_edges = int(getattr(surface, "n_open_edges", 0))
+    nonmanifold_edges = _nonmanifold_edge_count(surface)
+    split_count = len(_split_nonmanifold_face_components(surface))
+    connected = surface.connectivity()
+    connected_count = 1
+    if "RegionId" in connected.cell_data:
+        connected_count = int(len(np.unique(np.asarray(connected.cell_data["RegionId"], dtype=np.int32))))
+    return {
+        "faces": face_count,
+        "points": point_count,
+        "open_edges": open_edges,
+        "nonmanifold_edges": nonmanifold_edges,
+        "connected_components": connected_count,
+        "split_components": split_count,
+        "closed": open_edges == 0 and nonmanifold_edges == 0,
+    }
+
+
 def create_project_from_stl_paths(paths: list[str], output: str | None = None, start_index: int = 1) -> RegionProject:
     regions: list[RegionRecipe] = []
     for path in paths:
         regions.extend(_regions_from_mesh_path(path, start_index=start_index + len(regions)))
     return RegionProject(regions=regions, transitions=[], output=output)
+
+
+def split_region_recipe(recipe: RegionRecipe, *, start_index: int = 1) -> list[RegionRecipe]:
+    source = Path(recipe.input)
+    mesh = load_imported_geometry(str(source)).mesh
+    components = _split_connected_components(mesh)
+    if len(components) <= 1:
+        return [recipe]
+
+    output_dir = source.with_name(f"{source.stem}_ald_split")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    regions: list[RegionRecipe] = []
+    for offset, component in enumerate(components, start=0):
+        region_number = start_index + offset
+        component_path = output_dir / f"{source.stem}_split_{region_number:02d}.stl"
+        component.save(str(component_path), binary=True)
+        clone = replace(recipe)
+        suffix = chr(65 + offset) if offset < 26 else str(offset + 1)
+        clone.name = f"{recipe.name}{suffix}"
+        clone.input = str(component_path)
+        regions.append(clone)
+    return regions
 
 
 def _regions_from_mesh_path(path: str, *, start_index: int = 1) -> list[RegionRecipe]:
@@ -236,6 +281,20 @@ def _split_nonmanifold_face_components(mesh: pv.PolyData) -> list[pv.PolyData]:
         if part.n_points > 0 and part.n_cells > 0:
             parts.append(part)
     return parts or [surface]
+
+
+def _nonmanifold_edge_count(mesh: pv.PolyData) -> int:
+    surface = mesh.extract_surface(algorithm="dataset_surface").triangulate().clean()
+    faces_raw = np.asarray(surface.faces, dtype=np.int64)
+    if faces_raw.size == 0 or faces_raw.size % 4 != 0:
+        return 0
+    faces = faces_raw.reshape(-1, 4)[:, 1:4]
+    edge_to_faces: dict[tuple[int, int], int] = {}
+    for face in faces:
+        for left, right in ((face[0], face[1]), (face[1], face[2]), (face[2], face[0])):
+            key = tuple(sorted((int(left), int(right))))
+            edge_to_faces[key] = edge_to_faces.get(key, 0) + 1
+    return sum(1 for owner_count in edge_to_faces.values() if owner_count > 2)
 
 
 def _components_are_spatially_separate(components: list[pv.PolyData]) -> bool:
