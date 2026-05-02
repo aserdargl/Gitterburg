@@ -650,6 +650,38 @@ class MainWindowLayoutMixin:
         if getattr(self, "preview_camera_panel", None) is not None:
             self.preview_camera_panel.move(10, 10)
             self.preview_camera_panel.raise_()
+        self._schedule_layout_repaint()
+
+    def _schedule_layout_repaint(self) -> None:
+        timer = getattr(self, "_layout_repaint_timer", None)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(45)
+            timer.timeout.connect(self._force_layout_repaint)
+            self._layout_repaint_timer = timer
+        timer.start()
+
+    def _force_layout_repaint(self) -> None:
+        for widget in (
+            self.centralWidget(),
+            getattr(self, "header_frame", None),
+            getattr(self, "main_tabs_frame", None),
+            getattr(self, "sub_tabs_frame", None),
+            getattr(self, "content_splitter", None),
+            getattr(self, "left_panel", None),
+            getattr(self, "right_panel", None),
+        ):
+            if widget is not None:
+                widget.update()
+                widget.repaint()
+        preview = getattr(self, "preview_vtk_widget", None)
+        if preview is not None:
+            try:
+                preview.GetRenderWindow().Render()
+            except Exception:
+                pass
+            preview.update()
 
     def build_status_bar(self) -> None:
         frame = QFrame()

@@ -505,6 +505,8 @@ class AppearanceMixin:
         if not getattr(self, "_programmatic_panel_resize", False):
             self._auto_region_panel_width = False
         self._set_input_panel_width(int(left_width), update_controls=True)
+        if hasattr(self, "_schedule_layout_repaint"):
+            self._schedule_layout_repaint()
 
     def _set_input_panel_width(self, width: int, update_controls: bool = True) -> None:
         width = max(280, min(720, int(width)))
