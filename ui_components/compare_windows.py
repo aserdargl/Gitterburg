@@ -115,18 +115,38 @@ class _VedoCompareWindow(QWidget):
         self._sl_key_el = self._make_slider(-90, 90, light_elevation, self._on_lights, light_grid, 4, "Key El")
         lay.addWidget(light_box)
 
-        self._cb_axes = self._make_toggle_button("Axes", True)
+        toggle_box = QGroupBox("Toggles")
+        toggle_box.setStyleSheet(self._group_style())
+        toggle_grid = QGridLayout(toggle_box)
+        toggle_grid.setContentsMargins(8, 10, 8, 8)
+        toggle_grid.setHorizontalSpacing(5)
+        toggle_grid.setVerticalSpacing(5)
+
+        self._cb_axes = self._make_toggle_button("Show Axes", True)
         self._cb_axes.setChecked(True)
         self._cb_axes.toggled.connect(self._toggle_axes)
-        lay.addWidget(self._cb_axes)
         self._cb_planes = self._make_toggle_button("Planes", False)
         self._cb_planes.setChecked(False)
         self._cb_planes.toggled.connect(self._toggle_axis_planes)
-        lay.addWidget(self._cb_planes)
         self._cb_flat = self._make_toggle_button("Flat Light", False)
         self._cb_flat.setChecked(False)
         self._cb_flat.toggled.connect(self._toggle_flat_lighting)
-        lay.addWidget(self._cb_flat)
+        self._cb_ortho = self._make_toggle_button("Ortho", True)
+        self._cb_ortho.setChecked(True)
+        self._cb_ortho.toggled.connect(self._toggle_projection)
+        self._cb_3d_effect = self._make_toggle_button("3D Effect", False)
+        self._cb_3d_effect.setChecked(False)
+        self._cb_3d_effect.toggled.connect(self._toggle_3d_effect)
+
+        for index, button in enumerate([
+            self._cb_axes,
+            self._cb_planes,
+            self._cb_flat,
+            self._cb_ortho,
+            self._cb_3d_effect,
+        ]):
+            toggle_grid.addWidget(button, index // 3, index % 3)
+        lay.addWidget(toggle_box)
 
         view_box = QGroupBox("View")
         view_box.setStyleSheet(self._group_style())
@@ -146,14 +166,6 @@ class _VedoCompareWindow(QWidget):
             button.setStyleSheet(button_style)
             button.clicked.connect(lambda _, v=view: self._set_view(v))
             view_grid.addWidget(button, 0, col)
-        self._cb_ortho = self._make_toggle_button("Ortho", True)
-        self._cb_ortho.setChecked(True)
-        self._cb_ortho.toggled.connect(self._toggle_projection)
-        view_grid.addWidget(self._cb_ortho, 1, 0, 1, 2)
-        self._cb_3d_effect = self._make_toggle_button("3D Effect", False)
-        self._cb_3d_effect.setChecked(False)
-        self._cb_3d_effect.toggled.connect(self._toggle_3d_effect)
-        view_grid.addWidget(self._cb_3d_effect, 1, 2, 1, 2)
         lay.addWidget(view_box)
 
         reset_button = QPushButton("Reset Defaults")
@@ -194,7 +206,7 @@ class _VedoCompareWindow(QWidget):
         button = QPushButton(text)
         button.setCheckable(True)
         button.setChecked(checked)
-        button.setFixedHeight(25)
+        button.setFixedSize(70, 25)
         button.setStyleSheet(
             "QPushButton { background:#A83A2E; color:white; font-weight:700; "
             "border-radius:5px; border:1px solid #76251D; padding:0px; font-size:11px; }"
