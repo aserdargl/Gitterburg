@@ -210,8 +210,6 @@ class RenderMixin:
         self.plotter.clear()
         self.plotter.renderer.RemoveAllLights()
         self.plotter.renderer.SetBackground(1.0, 1.0, 1.0)
-        self.preview_edge_actor = None
-        self.preview_silhouette_actor = None
 
         display_mesh = self._mesh_for_display()
         if display_mesh is None or display_mesh.n_points == 0:
@@ -238,13 +236,17 @@ class RenderMixin:
                 label_format=":6.4g",
             )
         try:
-            self._apply_technical_preview_material(self.current_vedo_mesh.actor)
+            prop = self.current_vedo_mesh.actor.GetProperty()
+            prop.SetInterpolationToFlat()
+            prop.SetAmbient(0.72)
+            prop.SetDiffuse(0.68)
+            prop.SetSpecular(0.08)
+            prop.SetSpecularPower(10)
         except Exception:
             pass
         self.plotter.add(self.current_vedo_mesh)
         self.current_mesh_actor = self.current_vedo_mesh.actor
         self.current_axes_actor = None
-        self._add_technical_edge_guides(display_mesh)
         self._apply_fast_section_plane()
         self._add_merge_region_overlay()
 
@@ -253,73 +255,6 @@ class RenderMixin:
         else:
             self.plotter.render()
             self._refresh_embedded_preview()
-
-    @staticmethod
-    def _apply_technical_preview_material(actor) -> None:
-        prop = actor.GetProperty()
-        try:
-            prop.SetInterpolationToFlat()
-        except Exception:
-            pass
-        try:
-            prop.LightingOff()
-        except Exception:
-            pass
-        prop.SetAmbient(1.0)
-        prop.SetDiffuse(0.0)
-        prop.SetSpecular(0.0)
-        try:
-            prop.SetEdgeVisibility(False)
-        except Exception:
-            pass
-
-    def _add_technical_edge_guides(self, display_mesh) -> None:
-        try:
-            import vtk
-        except Exception:
-            return
-        try:
-            polydata = display_mesh.extract_surface().clean()
-        except Exception:
-            polydata = display_mesh
-
-        try:
-            silhouette = vtk.vtkPolyDataSilhouette()
-            silhouette.SetInputData(polydata)
-            silhouette.SetCamera(self.plotter.renderer.GetActiveCamera())
-            silhouette_mapper = vtk.vtkPolyDataMapper()
-            silhouette_mapper.SetInputConnection(silhouette.GetOutputPort())
-            silhouette_actor = vtk.vtkActor()
-            silhouette_actor.SetMapper(silhouette_mapper)
-            silhouette_prop = silhouette_actor.GetProperty()
-            silhouette_prop.SetColor(0.05, 0.06, 0.05)
-            silhouette_prop.SetLineWidth(1.4)
-            silhouette_prop.LightingOff()
-            self.plotter.renderer.AddActor(silhouette_actor)
-            self.preview_silhouette_actor = silhouette_actor
-        except Exception:
-            self.preview_silhouette_actor = None
-
-        try:
-            feature_edges = vtk.vtkFeatureEdges()
-            feature_edges.SetInputData(polydata)
-            feature_edges.BoundaryEdgesOn()
-            feature_edges.FeatureEdgesOn()
-            feature_edges.NonManifoldEdgesOn()
-            feature_edges.ManifoldEdgesOff()
-            feature_edges.SetFeatureAngle(35.0)
-            edge_mapper = vtk.vtkPolyDataMapper()
-            edge_mapper.SetInputConnection(feature_edges.GetOutputPort())
-            edge_actor = vtk.vtkActor()
-            edge_actor.SetMapper(edge_mapper)
-            edge_prop = edge_actor.GetProperty()
-            edge_prop.SetColor(0.12, 0.14, 0.12)
-            edge_prop.SetLineWidth(0.8)
-            edge_prop.LightingOff()
-            self.plotter.renderer.AddActor(edge_actor)
-            self.preview_edge_actor = edge_actor
-        except Exception:
-            self.preview_edge_actor = None
 
     def _add_merge_region_overlay(self) -> None:
         overlay = getattr(self.current_model, "overlay_info", None)
@@ -565,6 +500,8 @@ class RenderMixin:
         if self.gradient_enabled and self._gradient_data_available():
             self.apply_render_settings(reset_camera=False)
             return
+        roughness = self.roughness_slider.value() / 100.0
+        metallic  = self.metallic_slider.value()  / 100.0
         import pyvista as pv
 
         rgb = pv.Color(render_color).float_rgb
@@ -574,11 +511,13 @@ class RenderMixin:
             except Exception:
                 pass
         prop = self.current_mesh_actor.GetProperty()
-        prop.SetColor(*rgb)
         try:
-            self._apply_technical_preview_material(self.current_mesh_actor)
+            prop.SetInterpolationToPBR()
         except Exception:
             pass
+        prop.SetColor(*rgb)
+        prop.SetRoughness(roughness)
+        prop.SetMetallic(metallic)
         self.plotter.render()
 
     # ── Viewport export ───────────────────────────────────────────────────
