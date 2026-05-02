@@ -46,6 +46,8 @@ class RegionRecipe:
     mesh: int = 48
     point_budget: int = 1_200_000
     color: str | None = None
+    transparent: bool = False
+    hidden: bool = False
     contact_tolerance: float = SOLIDWORKS_BOUNDARY_PADDING_MM
     parameters: dict[str, Any] = field(default_factory=dict)
 
@@ -97,6 +99,8 @@ def region_project_from_dict(raw: dict[str, Any]) -> RegionProject:
                 mesh=int(item.get("mesh", raw.get("mesh", 48))),
                 point_budget=int(item.get("point_budget", raw.get("point_budget", 1_200_000))),
                 color=str(item.get("color")) if item.get("color") else None,
+                transparent=bool(item.get("transparent", False)),
+                hidden=bool(item.get("hidden", False)),
                 contact_tolerance=float(item.get("contact_tolerance", raw.get("contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM))),
                 parameters=dict(item.get("parameters", {})),
             )
@@ -472,6 +476,8 @@ def generate_region_project(project: RegionProject, preview: bool = False) -> Ge
             "family": recipe.family,
             "structure": recipe.structure,
             "color": recipe.color,
+            "transparent": bool(getattr(recipe, "transparent", False)),
+            "hidden": bool(getattr(recipe, "hidden", False)),
             "start": face_offset,
             "end": face_offset + len(faces),
         })
@@ -548,6 +554,8 @@ def _structure_from_recipe(recipe: RegionRecipe) -> dict[str, Any]:
         "custom_enabled": False,
         "custom_equation": "",
         "color": recipe.color,
+        "transparent": bool(getattr(recipe, "transparent", False)),
+        "hidden": bool(getattr(recipe, "hidden", False)),
     }
     data.update(recipe.parameters or {})
     return data

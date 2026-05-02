@@ -74,13 +74,14 @@ _SLIDER_MAX = 500    # →  5.00
 _SLIDER_SCALE = 100  # integer / scale = float value
 
 class _RegionContactNode(QGraphicsEllipseItem):
-    def __init__(self, builder, index: int, name: str, color: str):
+    def __init__(self, builder, index: int, name: str, color: str, transparent: bool = False, hidden: bool = False):
         super().__init__(0, 0, 45, 45)
         self.builder = builder
         self.region_index = index
         self.region_name = name
         self.setBrush(QBrush(QColor(color)))
         self.setPen(QPen(QColor("#203040"), 1.4))
+        self.setOpacity(0.25 if hidden else (0.45 if transparent else 1.0))
         self.setFlags(
             QGraphicsItem.GraphicsItemFlag.ItemIsMovable
             | QGraphicsItem.GraphicsItemFlag.ItemIsSelectable
@@ -1159,7 +1160,19 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
 
         contacts_group = self._make_group("Contact Map")
         contacts_layout = contacts_group.layout()
+        contacts_toolbar = QHBoxLayout()
+        contacts_toolbar.setContentsMargins(0, 0, 0, 0)
+        contacts_toolbar.setSpacing(5)
+        self.app.region_contact_transparent_btn = self._region_contact_state_button("Transparent")
+        self.app.region_contact_hidden_btn = self._region_contact_state_button("Invisible")
+        self.app.region_contact_transparent_btn.clicked.connect(lambda: self._region_contact_toggle_selected("transparent"))
+        self.app.region_contact_hidden_btn.clicked.connect(lambda: self._region_contact_toggle_selected("hidden"))
+        contacts_toolbar.addWidget(self.app.region_contact_transparent_btn)
+        contacts_toolbar.addWidget(self.app.region_contact_hidden_btn)
+        contacts_toolbar.addStretch(1)
+        contacts_layout.addLayout(contacts_toolbar)
         self.app.region_contacts_scene = QGraphicsScene()
+        self.app.region_contacts_scene.selectionChanged.connect(self._region_contact_selection_changed)
         self.app.region_contacts_scene.setSceneRect(0, 0, 430, 430)
         self.app.region_contacts_view = QGraphicsView(self.app.region_contacts_scene)
         self.app.region_contacts_view.setMinimumHeight(430)
@@ -1186,6 +1199,14 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "border-radius: 7px; padding: 0px; }}"
             "QPushButton:pressed { padding: 0px; }"
         )
+        return button
+
+    def _region_contact_state_button(self, text: str) -> QPushButton:
+        button = QPushButton(text)
+        button.setCheckable(True)
+        button.setEnabled(False)
+        button.setFixedSize(90, 25)
+        self._region_contact_style_state_button(button)
         return button
 
     def _region_studio_import(self) -> None:
@@ -1275,6 +1296,14 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             quick_btn.clicked.connect(lambda _checked=False, value=key, combo=family: combo.setCurrentIndex(max(0, combo.findData(value))))
             quick_buttons[key] = quick_btn
             title_row.addWidget(quick_btn)
+        title_row.addSpacing(5)
+        transparent_btn = QPushButton("Transp")
+        invisible_btn = QPushButton("Hide")
+        for button in (transparent_btn, invisible_btn):
+            button.setCheckable(True)
+            button.setFixedSize(55, 20)
+            button.setToolTip("Toggle transparent / invisible state for this region.")
+            title_row.addWidget(button)
         title_row.addStretch(1)
         diagnostics = self._region_studio_diagnostics(recipe)
         split_btn = None
@@ -1317,10 +1346,17 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "density": density["input"],
             "mesh": mesh["input"],
             "quick_buttons": quick_buttons,
+            "transparent": transparent_btn,
+            "hidden": invisible_btn,
         }
         name.editingFinished.connect(self._region_studio_update_merge_titles)
         family.currentIndexChanged.connect(lambda _idx, c=control: self._region_studio_family_changed(c))
+        transparent_btn.clicked.connect(lambda _checked=False, c=control: self._region_studio_toggle_region_visibility(c, "transparent"))
+        invisible_btn.clicked.connect(lambda _checked=False, c=control: self._region_studio_toggle_region_visibility(c, "hidden"))
         self._region_studio_set_structure_items(control, recipe.structure)
+        transparent_btn.setChecked(bool(getattr(recipe, "transparent", False)))
+        invisible_btn.setChecked(bool(getattr(recipe, "hidden", False)))
+        self._region_studio_update_visibility_buttons(control)
         self.app.region_studio_controls.append(control)
         return card
 
@@ -1424,7 +1460,14 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         gap_y = 75
         for index, recipe in enumerate(project.regions):
             color = getattr(recipe, "color", None) or REGION_COLORS[index % len(REGION_COLORS)]
-            node = _RegionContactNode(self, index, recipe.name, color)
+            node = _RegionContactNode(
+                self,
+                index,
+                recipe.name,
+                color,
+                bool(getattr(recipe, "transparent", False)),
+                bool(getattr(recipe, "hidden", False)),
+            )
             saved = positions.get(recipe.name)
             if saved is not None:
                 pos = QPointF(float(saved[0]), float(saved[1]))
@@ -1455,6 +1498,70 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             scene.addItem(label)
             self.app.region_contact_edges.append({"line": line, "label": label, "left": left, "right": right})
         self._region_contact_graph_update_edges()
+        self._region_contact_selection_changed()
+
+    def _region_contact_selected_recipe(self):
+        scene = getattr(self.app, "region_contacts_scene", None)
+        if scene is None:
+            return None
+        selected = [
+            item for item in scene.selectedItems()
+            if isinstance(item, _RegionContactNode)
+        ]
+        if not selected:
+            return None
+        name = selected[0].region_name
+        for recipe in self.app.region_studio_project.regions:
+            if recipe.name == name:
+                return recipe
+        return None
+
+    def _region_contact_selection_changed(self) -> None:
+        recipe = self._region_contact_selected_recipe()
+        for attr, button_name in (
+            ("transparent", "region_contact_transparent_btn"),
+            ("hidden", "region_contact_hidden_btn"),
+        ):
+            button = getattr(self.app, button_name, None)
+            if button is None:
+                continue
+            button.setEnabled(recipe is not None)
+            button.blockSignals(True)
+            button.setChecked(bool(getattr(recipe, attr, False)) if recipe is not None else False)
+            button.blockSignals(False)
+            self._region_contact_style_state_button(button)
+
+    def _region_contact_style_state_button(self, button: QPushButton) -> None:
+        if button.isChecked():
+            button.setStyleSheet(
+                f"QPushButton {{ background: {C_BTN_RED}; color: white; border: 1px solid {C_BTN_RED}; "
+                "border-radius: 5px; padding: 0px; font-size: 10px; font-weight: 700; }}"
+                "QPushButton:pressed { padding: 0px; }"
+            )
+        else:
+            button.setStyleSheet(
+                "QPushButton { background: #F7F4E8; color: #1E2E4A; border: 1px solid #B8C3D1; "
+                "border-radius: 5px; padding: 0px; font-size: 10px; font-weight: 700; }"
+                "QPushButton:disabled { background: #F1F5F9; color: #94A3B8; border: 1px solid #E2E8F0; }"
+                "QPushButton:pressed { padding: 0px; }"
+            )
+
+    def _region_contact_toggle_selected(self, mode: str) -> None:
+        recipe = self._region_contact_selected_recipe()
+        if recipe is None:
+            self._region_contact_selection_changed()
+            return
+        if mode == "hidden":
+            recipe.hidden = not bool(getattr(recipe, "hidden", False))
+            if recipe.hidden:
+                recipe.transparent = False
+        elif mode == "transparent":
+            recipe.transparent = not bool(getattr(recipe, "transparent", False))
+            if recipe.transparent:
+                recipe.hidden = False
+        self._region_contacts_refresh()
+        self._region_studio_refresh_table()
+        self._region_studio_refresh_current_region_render()
 
     def _region_contact_graph_update_edges(self) -> None:
         edges = getattr(self.app, "region_contact_edges", [])
@@ -1880,6 +1987,50 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                     "QPushButton:pressed { padding: 0px; }"
                 )
 
+    def _region_studio_toggle_region_visibility(self, control: dict, mode: str) -> None:
+        if mode == "hidden" and control["hidden"].isChecked():
+            control["transparent"].setChecked(False)
+        elif mode == "transparent" and control["transparent"].isChecked():
+            control["hidden"].setChecked(False)
+        self._region_studio_update_visibility_buttons(control)
+        self._region_studio_sync_region_cards_only()
+        self._region_contacts_refresh()
+        self._region_studio_refresh_current_region_render()
+
+    def _region_studio_update_visibility_buttons(self, control: dict) -> None:
+        for key, label in (("transparent", "Transp"), ("hidden", "Hide")):
+            button = control.get(key)
+            if button is None:
+                continue
+            if button.isChecked():
+                button.setStyleSheet(
+                    f"QPushButton {{ background: {C_BTN_RED}; color: white; border: 1px solid {C_BTN_RED}; "
+                    "border-radius: 5px; padding: 0px; font-size: 10px; font-weight: 700; }}"
+                    "QPushButton:pressed { padding: 0px; }"
+                )
+            else:
+                button.setStyleSheet(
+                    "QPushButton { background: #F7F4E8; color: #1E2E4A; border: 1px solid #B8C3D1; "
+                    "border-radius: 5px; padding: 0px; font-size: 10px; font-weight: 700; }"
+                    "QPushButton:pressed { padding: 0px; }"
+                )
+            button.setText(label)
+
+    def _region_studio_refresh_current_region_render(self) -> None:
+        model = getattr(self.app, "current_model", None)
+        overlay = getattr(model, "overlay_info", None)
+        if not isinstance(overlay, dict) or overlay.get("mode") != "regions":
+            return
+        recipes = {recipe.name: recipe for recipe in self.app.region_studio_project.regions}
+        for region in overlay.get("regions", []):
+            recipe = recipes.get(region.get("name"))
+            if recipe is None:
+                continue
+            region["transparent"] = bool(getattr(recipe, "transparent", False))
+            region["hidden"] = bool(getattr(recipe, "hidden", False))
+        if getattr(self.app, "current_mesh", None) is not None:
+            self.app.apply_render_settings(reset_camera=False)
+
     def _region_studio_structures(self, family: str) -> list[str]:
         if family == "solid":
             return ["Solid"]
@@ -1914,6 +2065,8 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             recipe.cell = float(control["cell"].value())
             recipe.density = float(control["density"].value())
             recipe.mesh = int(control["mesh"].value())
+            recipe.transparent = bool(control.get("transparent").isChecked()) if control.get("transparent") is not None else bool(getattr(recipe, "transparent", False))
+            recipe.hidden = bool(control.get("hidden").isChecked()) if control.get("hidden") is not None else bool(getattr(recipe, "hidden", False))
 
     def _region_studio_apply_merge_control_to_transition(self, control: dict, transition: TransitionRecipe) -> None:
         left_widget = control.get("left")
