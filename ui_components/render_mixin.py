@@ -247,6 +247,7 @@ class RenderMixin:
         self.plotter.add(self.current_vedo_mesh)
         self.current_mesh_actor = self.current_vedo_mesh.actor
         self.current_axes_actor = None
+        self._apply_fast_section_plane()
         self._add_merge_region_overlay()
 
         if reset_camera:
@@ -303,8 +304,11 @@ class RenderMixin:
     def _mesh_for_display(self):
         if self.current_mesh is None:
             return None
-        if not getattr(self, "section_enabled", False):
-            return self.current_mesh
+        return self.current_mesh
+
+    def _section_plane_definition(self):
+        if self.current_mesh is None:
+            return None
         bounds = self.current_mesh.bounds
         axis_map = {
             "X": ((1.0, 0.0, 0.0), bounds[0], bounds[1]),
@@ -320,10 +324,45 @@ class RenderMixin:
             position if normal[1] else (bounds[2] + bounds[3]) * 0.5,
             position if normal[2] else (bounds[4] + bounds[5]) * 0.5,
         )
+        return normal, origin
+
+    def _apply_fast_section_plane(self) -> bool:
+        actor = getattr(self, "current_mesh_actor", None)
+        if actor is None:
+            return False
         try:
-            return self.current_mesh.clip(normal=normal, origin=origin, invert=False)
+            mapper = actor.GetMapper()
         except Exception:
-            return self.current_mesh
+            return False
+        if mapper is None:
+            return False
+        try:
+            mapper.RemoveAllClippingPlanes()
+        except Exception:
+            pass
+        if not getattr(self, "section_enabled", False):
+            try:
+                self.plotter.render()
+                self._refresh_embedded_preview()
+            except Exception:
+                pass
+            return True
+        plane_data = self._section_plane_definition()
+        if plane_data is None:
+            return False
+        normal, origin = plane_data
+        try:
+            import vtk
+
+            plane = vtk.vtkPlane()
+            plane.SetNormal(*normal)
+            plane.SetOrigin(*origin)
+            mapper.AddClippingPlane(plane)
+            self.plotter.render()
+            self._refresh_embedded_preview()
+            return True
+        except Exception:
+            return False
 
     def _section_should_cap_solid(self) -> bool:
         profile = getattr(self.current_model, "profile", None)

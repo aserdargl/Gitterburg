@@ -1,6 +1,6 @@
 ﻿import re
 
-from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QGridLayout, QGroupBox,
@@ -819,19 +819,22 @@ class AppearanceMixin:
         self.section_enabled = checked
         self._refresh_section_controls()
         if self.current_mesh is not None:
-            self.apply_render_settings(reset_camera=False)
+            if not self._apply_fast_section_plane():
+                self.apply_render_settings(reset_camera=False)
 
     def _on_section_toggle_changed(self, checked: bool) -> None:
         self.section_enabled = checked
         self._refresh_section_controls()
         if self.current_mesh is not None:
-            self.apply_render_settings(reset_camera=False)
+            if not self._apply_fast_section_plane():
+                self.apply_render_settings(reset_camera=False)
 
     def _set_section_axis(self, axis: str) -> None:
         self.section_axis = axis
         self._refresh_section_controls()
         if self.section_enabled and self.current_mesh is not None:
-            self.apply_render_settings(reset_camera=False)
+            if not self._apply_fast_section_plane():
+                self.apply_render_settings(reset_camera=False)
 
     def _on_section_slider_changed(self, value: int) -> None:
         self.section_position = value
@@ -842,22 +845,18 @@ class AppearanceMixin:
         self.section_position = int(max(-100, min(100, value)))
         self._refresh_section_controls()
         if self.section_enabled and self.current_mesh is not None:
-            self.apply_render_settings(reset_camera=False)
+            if not self._apply_fast_section_plane():
+                self.apply_render_settings(reset_camera=False)
 
     def _schedule_section_render(self) -> None:
         if not self.section_enabled or self.current_mesh is None:
             return
-        timer = getattr(self, "_section_render_timer", None)
-        if timer is None:
-            timer = QTimer(self)
-            timer.setSingleShot(True)
-            timer.timeout.connect(self._render_section_from_timer)
-            self._section_render_timer = timer
-        timer.start(70)
+        self._apply_fast_section_plane()
 
     def _render_section_from_timer(self) -> None:
         if self.section_enabled and self.current_mesh is not None:
-            self.apply_render_settings(reset_camera=False)
+            if not self._apply_fast_section_plane():
+                self.apply_render_settings(reset_camera=False)
 
     def open_appearance_dialog(self) -> None:
         if self.appearance_dialog is None:
