@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
     QPushButton, QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from constants import C_BG_HEADER_DARK, C_BTN_BEIGE, C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED
+from constants import C_BTN_BEIGE, C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED
 from localization import PAGE_TITLES, UI_LABELS
 from .custom_widgets import _EditablePercentLabel, _NoScrollSlider
 
@@ -27,7 +27,6 @@ class _GothicHeaderFrame(QFrame):
             self._draw_arcade_band(painter, rect, top=True)
             self._draw_arcade_band(painter, rect, top=False)
             self._draw_eastern_lattice(painter, rect)
-        self._draw_corner_rosettes(painter, rect)
         painter.end()
 
     @classmethod
@@ -49,10 +48,10 @@ class _GothicHeaderFrame(QFrame):
         if tile.isNull():
             return False
         painter.save()
-        painter.setOpacity(0.24)
+        painter.setOpacity(0.28)
         painter.drawTiledPixmap(rect, tile, QPointF(0, 0).toPoint())
         painter.setOpacity(1.0)
-        painter.fillRect(rect, QColor(8, 19, 12, 118))
+        painter.fillRect(rect, QColor(12, 48, 72, 78))
         painter.restore()
         return True
 
@@ -99,26 +98,6 @@ class _GothicHeaderFrame(QFrame):
             painter.drawLine(QPointF(x, top), QPointF(x + step, bottom))
             painter.drawLine(QPointF(x + step, top), QPointF(x, bottom))
             x += step
-
-    @staticmethod
-    def _draw_corner_rosettes(painter: QPainter, rect) -> None:
-        painter.setPen(QPen(QColor(244, 218, 145, 72), 1.1))
-        radius = 16
-        centers = (
-            QPointF(rect.left() + 30, rect.center().y()),
-            QPointF(rect.right() - 30, rect.center().y()),
-        )
-        for center in centers:
-            painter.drawEllipse(center, radius, radius)
-            painter.drawEllipse(center, radius / 2, radius / 2)
-            diamond = QPainterPath()
-            diamond.moveTo(QPointF(center.x(), center.y() - radius - 5))
-            diamond.lineTo(QPointF(center.x() + radius + 5, center.y()))
-            diamond.lineTo(QPointF(center.x(), center.y() + radius + 5))
-            diamond.lineTo(QPointF(center.x() - radius - 5, center.y()))
-            diamond.closeSubpath()
-            painter.drawPath(diamond)
-
 
 class MainWindowLayoutMixin:
     def _initialize_preview_viewport(self) -> None:
@@ -225,7 +204,7 @@ class MainWindowLayoutMixin:
         self.header_frame.setStyleSheet(
             f"QFrame#PanelFrame {{ "
             f"background: qlineargradient(x1:0, y1:0, x2:1, y2:0, "
-            f"stop:0 #101E0D, stop:0.5 {C_BG_HEADER_DARK}, stop:1 #101E0D); "
+            f"stop:0 #0E2A3B, stop:0.5 #14394C, stop:1 #0E2A3B); "
             f"border: 2px solid #9B8141; border-radius: 8px; }}"
         )
         layout = QHBoxLayout(self.header_frame)
@@ -235,25 +214,17 @@ class MainWindowLayoutMixin:
         title_wrap = QVBoxLayout()
         title_wrap.setSpacing(1)
         title_row = QHBoxLayout()
-        title_row.setSpacing(10)
-        self.header_ornament_left = QLabel("◆")
-        self.header_ornament_left.setObjectName("HeaderOrnament")
-        self.header_ornament_left.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        title_row.setSpacing(0)
         self.title_label = QLabel("Lattice Designer")
         self.title_label.setStyleSheet(
-            "color: #F7E9BC; background: rgba(16, 30, 13, 120); border-radius: 5px; "
+            "color: #F7E9BC; background: rgba(12, 48, 72, 95); border-radius: 5px; "
             "font-size: 20px; font-weight: 700; letter-spacing: 0px;"
         )
-        self.header_ornament_right = QLabel("◆")
-        self.header_ornament_right.setObjectName("HeaderOrnament")
-        self.header_ornament_right.setAlignment(Qt.AlignmentFlag.AlignVCenter)
-        title_row.addWidget(self.header_ornament_left)
         title_row.addWidget(self.title_label)
-        title_row.addWidget(self.header_ornament_right)
         title_row.addStretch()
         self.subtitle_label = QLabel(UI_LABELS["EN"]["app_subtitle"])
         self.subtitle_label.setStyleSheet(
-            "color: #94BE82; background: rgba(16, 30, 13, 90); border-radius: 4px; "
+            "color: #B7D3DF; background: rgba(12, 48, 72, 70); border-radius: 4px; "
             "font-size: 12px;"
         )
         self.imported_geometry_label = QLabel("")

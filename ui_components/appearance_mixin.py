@@ -60,12 +60,9 @@ class AppearanceMixin:
         self.header_frame.setStyleSheet(
             f"QFrame#PanelFrame {{ "
             f"background: qlineargradient(x1:0, y1:0, x2:1, y2:0, "
-            f"stop:0 #101E0D, stop:0.5 {self.theme_colors.get('header_dark', C_BG_HEADER_DARK)}, stop:1 #101E0D); "
+            f"stop:0 #0E2A3B, stop:0.5 #14394C, stop:1 #0E2A3B); "
             f"border: 2px solid #9B8141; border-radius: 8px; }}"
         )
-        for ornament in (getattr(self, "header_ornament_left", None), getattr(self, "header_ornament_right", None)):
-            if ornament is not None:
-                ornament.setStyleSheet("color: #D5B86D; font-size: 18px; font-weight: 700;")
         if hasattr(self, "main_tab_buttons"):
             self.navigation_builder.refresh_theme()
         if hasattr(self, "display_group") and hasattr(self, "_apply_display_group_style"):

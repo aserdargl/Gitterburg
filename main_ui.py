@@ -2546,33 +2546,12 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
         layout.setContentsMargins(28, 28, 28, 28)
         layout.setSpacing(14)
 
-        title_panel = QFrame()
-        title_panel.setObjectName("AboutTitlePanel")
-        title_panel.setStyleSheet(
-            "QFrame#AboutTitlePanel { "
-            "background: qlineargradient(x1:0, y1:0, x2:1, y2:0, "
-            "stop:0 #F3E7C0, stop:0.5 #FFF9EA, stop:1 #F3E7C0); "
-            "border: 2px solid #B79A4F; border-radius: 8px; }"
-        )
-        title_layout = QHBoxLayout(title_panel)
-        title_layout.setContentsMargins(15, 8, 15, 8)
-        title_layout.setSpacing(10)
-
-        left_ornament = QLabel("◆")
-        left_ornament.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        left_ornament.setStyleSheet("color: #B79A4F; font-size: 18px; font-weight: 700;")
         header = QLabel("Lattice Designer")
         header.setStyleSheet(
             f"color: {C_TEXT_BLUE}; font-size: 22px; font-weight: 700; letter-spacing: 0px;"
         )
         header.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        right_ornament = QLabel("◆")
-        right_ornament.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        right_ornament.setStyleSheet("color: #B79A4F; font-size: 18px; font-weight: 700;")
-        title_layout.addWidget(left_ornament)
-        title_layout.addWidget(header, 1)
-        title_layout.addWidget(right_ornament)
-        layout.addWidget(title_panel)
+        layout.addWidget(header)
 
         version_label = QLabel(f"V{APP_VERSION}")
         version_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
