@@ -1039,8 +1039,12 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
 
         title = QLabel("Region Studio")
         title.setProperty("role", "heading")
-        subtitle = QLabel("Import geometry, auto-detect separate regions, then choose Solid, TPMS, Lattice, Porous or Auxetic per region.")
+        subtitle = QLabel(
+            "Import geometry and auto-detect separate regions.\n"
+            "Choose Solid, TPMS, Lattice, Porous or Auxetic per region."
+        )
         subtitle.setProperty("role", "subtle")
+        subtitle.setWordWrap(True)
         layout.addWidget(title)
         layout.addWidget(subtitle)
 

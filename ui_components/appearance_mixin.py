@@ -502,6 +502,8 @@ class AppearanceMixin:
 
     def _on_content_splitter_moved(self, pos: int, index: int) -> None:
         left_width = self.content_splitter.sizes()[0]
+        if not getattr(self, "_programmatic_panel_resize", False):
+            self._auto_region_panel_width = False
         self._set_input_panel_width(int(left_width), update_controls=True)
 
     def _set_input_panel_width(self, width: int, update_controls: bool = True) -> None:

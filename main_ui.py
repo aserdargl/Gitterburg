@@ -652,7 +652,26 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
             self.navigation_builder.refresh_sub_tabs()
         else:
             self.navigation_builder._apply_tab_styles()
+        self._apply_mode_panel_width(mode)
         self.status.setText(self.tr("ready"))
+
+    def _apply_mode_panel_width(self, mode: str) -> None:
+        if not hasattr(self, "_set_input_panel_width"):
+            return
+        if mode == "Region Studio":
+            self._auto_region_panel_width = True
+            self._programmatic_panel_resize = True
+            try:
+                self._set_input_panel_width(360, update_controls=True)
+            finally:
+                self._programmatic_panel_resize = False
+        elif getattr(self, "_auto_region_panel_width", False):
+            self._auto_region_panel_width = False
+            self._programmatic_panel_resize = True
+            try:
+                self._set_input_panel_width(getattr(self, "left_panel_default_width", 430), update_controls=True)
+            finally:
+                self._programmatic_panel_resize = False
 
     def _sync_sticky_mesh_control(self) -> None:
         widget = self.inputs.get(f"{self.current_mode}_mesh")
