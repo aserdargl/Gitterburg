@@ -1504,7 +1504,7 @@ class RegionDesignerDialog(QDialog):
             "center_y": "Center Y",
             "center_z": "Center Z",
             "sigma": "Sigma",
-            "smoothing_k": "Smooth k",
+            "smoothing_k": "S. Fact.",
             "operator_type": "Operator",
             "sharpness": "Sharp.",
             "boundary_emphasis": "B.Emph.",

@@ -1705,7 +1705,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "blend_width": "Blend W.",
             "center_shift": "T.Center S.",
             "profile_power": "S.Profile.",
-            "smoothing_k": "Smooth k",
+            "smoothing_k": "S. Fact.",
             "grading_width": "Grade W.",
             "start_scale": "Start Th.",
             "end_scale": "End Th.",
