@@ -103,6 +103,7 @@ class _VedoCompareWindow(QWidget):
         self._btn_mesh_color.setStyleSheet(f"background:{self._color}; border:1px solid #888; border-radius:4px;")
         color_grid.addWidget(QLabel("Mesh"), 0, 0)
         color_grid.addWidget(self._btn_mesh_color, 0, 1)
+        self._sl_opacity = self._make_slider(0, 100, 100, self._on_opacity, color_grid, 1, "Opacity")
         lay.addWidget(color_box)
 
         # ── Background ─────────────────────────────────────────────────────────
@@ -640,6 +641,7 @@ class _VedoCompareWindow(QWidget):
         prop.SetSpecularPower(self._sl_spec_pow.value())
         try:
             prop.SetColor(*self._hex_to_rgb(self._color))
+            prop.SetOpacity(self._sl_opacity.value() / 100.0)
         except Exception:
             pass
 
@@ -688,6 +690,15 @@ class _VedoCompareWindow(QWidget):
     def _on_lights(self, _=None) -> None:
         self._plotter.renderer.RemoveAllLights()
         self._add_lights()
+        self._plotter.render()
+
+    def _on_opacity(self, _=None) -> None:
+        if self._vedo_mesh is None:
+            return
+        try:
+            self._vedo_mesh.actor.GetProperty().SetOpacity(self._sl_opacity.value() / 100.0)
+        except Exception:
+            return
         self._plotter.render()
 
     def _pick_mesh_color(self) -> None:
