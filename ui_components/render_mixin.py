@@ -290,12 +290,15 @@ class RenderMixin:
                 color = str(region.get("color") or REGION_RENDER_COLORS[index % len(REGION_RENDER_COLORS)])
                 rgb = np.rint(np.asarray(pv.Color(color).float_rgb, dtype=float) * 255.0).astype(np.uint8)
                 colors[start:end, :3] = rgb
-                if bool(region.get("hidden", False)):
-                    colors[start:end, 3] = 0
+                if "invisibility" in region:
+                    invisibility = max(0, min(100, int(region.get("invisibility", 0))))
+                elif bool(region.get("hidden", False)):
+                    invisibility = 100
                 elif bool(region.get("transparent", False)):
-                    colors[start:end, 3] = 75
+                    invisibility = 70
                 else:
-                    colors[start:end, 3] = 255
+                    invisibility = 0
+                colors[start:end, 3] = int(round(255.0 * (100 - invisibility) / 100.0))
             mesh.cellcolors = colors
             try:
                 prop = mesh.actor.GetProperty()

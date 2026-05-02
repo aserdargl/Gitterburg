@@ -74,14 +74,16 @@ _SLIDER_MAX = 500    # →  5.00
 _SLIDER_SCALE = 100  # integer / scale = float value
 
 class _RegionContactNode(QGraphicsEllipseItem):
-    def __init__(self, builder, index: int, name: str, color: str, transparent: bool = False, hidden: bool = False):
+    def __init__(self, builder, index: int, name: str, color: str, transparent: bool = False, hidden: bool = False, invisibility: int = 0):
         super().__init__(0, 0, 45, 45)
         self.builder = builder
         self.region_index = index
         self.region_name = name
         self.setBrush(QBrush(QColor(color)))
         self.setPen(QPen(QColor("#203040"), 1.4))
-        self.setOpacity(0.25 if hidden else (0.45 if transparent else 1.0))
+        if invisibility <= 0:
+            invisibility = 100 if hidden else (70 if transparent else 0)
+        self.setOpacity(max(0.0, min(1.0, (100.0 - float(invisibility)) / 100.0)))
         self.setFlags(
             QGraphicsItem.GraphicsItemFlag.ItemIsMovable
             | QGraphicsItem.GraphicsItemFlag.ItemIsSelectable
@@ -1171,6 +1173,23 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         contacts_toolbar.addWidget(self.app.region_contact_hidden_btn)
         contacts_toolbar.addStretch(1)
         contacts_layout.addLayout(contacts_toolbar)
+        invisibility_row = QHBoxLayout()
+        invisibility_row.setContentsMargins(0, 0, 0, 0)
+        invisibility_row.setSpacing(5)
+        self.app.region_contact_invisibility_label = QLabel("Invisibility")
+        self.app.region_contact_invisibility_label.setProperty("role", "subtle")
+        self.app.region_contact_invisibility_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
+        self.app.region_contact_invisibility_slider.setRange(0, 100)
+        self.app.region_contact_invisibility_slider.setFixedHeight(20)
+        self.app.region_contact_invisibility_slider.setEnabled(False)
+        self.app.region_contact_invisibility_slider.valueChanged.connect(self._region_contact_invisibility_changed)
+        self.app.region_contact_invisibility_value = QLabel("0%")
+        self.app.region_contact_invisibility_value.setFixedWidth(35)
+        self.app.region_contact_invisibility_value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        invisibility_row.addWidget(self.app.region_contact_invisibility_label)
+        invisibility_row.addWidget(self.app.region_contact_invisibility_slider, 1)
+        invisibility_row.addWidget(self.app.region_contact_invisibility_value)
+        contacts_layout.addLayout(invisibility_row)
         self.app.region_contacts_scene = QGraphicsScene()
         self.app.region_contacts_scene.selectionChanged.connect(self._region_contact_selection_changed)
         self.app.region_contacts_scene.setSceneRect(0, 0, 430, 430)
@@ -1313,6 +1332,22 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             title_row.addWidget(split_btn)
         layout.addLayout(title_row)
 
+        invisibility_row = QHBoxLayout()
+        invisibility_row.setContentsMargins(25, 0, 0, 0)
+        invisibility_row.setSpacing(5)
+        invisibility_label = QLabel("Invisibility")
+        invisibility_label.setProperty("role", "subtle")
+        invisibility_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
+        invisibility_slider.setRange(0, 100)
+        invisibility_slider.setFixedHeight(20)
+        invisibility_value = QLabel("0%")
+        invisibility_value.setFixedWidth(35)
+        invisibility_value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        invisibility_row.addWidget(invisibility_label)
+        invisibility_row.addWidget(invisibility_slider, 1)
+        invisibility_row.addWidget(invisibility_value)
+        layout.addLayout(invisibility_row)
+
         diag_label = QLabel(diagnostics["label"])
         diag_label.setProperty("role", "subtle")
         diag_label.setToolTip(diagnostics["tooltip"])
@@ -1354,6 +1389,8 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "quick_buttons": quick_buttons,
             "transparent": transparent_btn,
             "hidden": invisible_btn,
+            "invisibility": invisibility_slider,
+            "invisibility_value": invisibility_value,
             "params_layout": params_layout,
             "params": {},
         }
@@ -1362,10 +1399,12 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         structure.currentIndexChanged.connect(lambda _idx, c=control: self._region_studio_structure_changed(c))
         transparent_btn.clicked.connect(lambda _checked=False, c=control: self._region_studio_toggle_region_visibility(c, "transparent"))
         invisible_btn.clicked.connect(lambda _checked=False, c=control: self._region_studio_toggle_region_visibility(c, "hidden"))
+        invisibility_slider.valueChanged.connect(lambda value, c=control: self._region_studio_invisibility_changed(c, value))
         self._region_studio_set_structure_items(control, recipe.structure)
         self._region_studio_rebuild_region_parameters(control, getattr(recipe, "parameters", {}))
         transparent_btn.setChecked(bool(getattr(recipe, "transparent", False)))
         invisible_btn.setChecked(bool(getattr(recipe, "hidden", False)))
+        invisibility_slider.setValue(self._region_studio_recipe_invisibility(recipe))
         self._region_studio_update_visibility_buttons(control)
         self.app.region_studio_controls.append(control)
         return card
@@ -1477,6 +1516,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                 color,
                 bool(getattr(recipe, "transparent", False)),
                 bool(getattr(recipe, "hidden", False)),
+                self._region_studio_recipe_invisibility(recipe),
             )
             saved = positions.get(recipe.name)
             if saved is not None:
@@ -1514,10 +1554,13 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         scene = getattr(self.app, "region_contacts_scene", None)
         if scene is None:
             return None
-        selected = [
-            item for item in scene.selectedItems()
-            if isinstance(item, _RegionContactNode)
-        ]
+        try:
+            selected = [
+                item for item in scene.selectedItems()
+                if isinstance(item, _RegionContactNode)
+            ]
+        except RuntimeError:
+            return None
         if not selected:
             return None
         name = selected[0].region_name
@@ -1535,11 +1578,27 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             button = getattr(self.app, button_name, None)
             if button is None:
                 continue
-            button.setEnabled(recipe is not None)
-            button.blockSignals(True)
-            button.setChecked(bool(getattr(recipe, attr, False)) if recipe is not None else False)
-            button.blockSignals(False)
-            self._region_contact_style_state_button(button)
+            try:
+                button.setEnabled(recipe is not None)
+                button.blockSignals(True)
+                button.setChecked(bool(getattr(recipe, attr, False)) if recipe is not None else False)
+                button.blockSignals(False)
+                self._region_contact_style_state_button(button)
+            except RuntimeError:
+                return
+        slider = getattr(self.app, "region_contact_invisibility_slider", None)
+        value_label = getattr(self.app, "region_contact_invisibility_value", None)
+        if slider is not None:
+            try:
+                slider.setEnabled(recipe is not None)
+                slider.blockSignals(True)
+                value = self._region_studio_recipe_invisibility(recipe) if recipe is not None else 0
+                slider.setValue(value)
+                slider.blockSignals(False)
+                if value_label is not None:
+                    value_label.setText(f"{value}%")
+            except RuntimeError:
+                return
 
     def _region_contact_style_state_button(self, button: QPushButton) -> None:
         if button.isChecked():
@@ -1565,13 +1624,64 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             recipe.hidden = not bool(getattr(recipe, "hidden", False))
             if recipe.hidden:
                 recipe.transparent = False
+                recipe.invisibility = 100
+            else:
+                recipe.invisibility = 0
         elif mode == "transparent":
             recipe.transparent = not bool(getattr(recipe, "transparent", False))
             if recipe.transparent:
                 recipe.hidden = False
+                recipe.invisibility = max(1, min(99, int(getattr(recipe, "invisibility", 70) or 70)))
+            else:
+                recipe.invisibility = 0
         self._region_contacts_refresh()
         self._region_studio_refresh_table()
         self._region_studio_refresh_current_region_render()
+
+    def _region_contact_invisibility_changed(self, value: int) -> None:
+        recipe = self._region_contact_selected_recipe()
+        if recipe is None:
+            self._region_contact_selection_changed()
+            return
+        self._region_studio_apply_invisibility_to_recipe(recipe, int(value))
+        value_label = getattr(self.app, "region_contact_invisibility_value", None)
+        if value_label is not None:
+            value_label.setText(f"{int(value)}%")
+        self._region_contact_selection_changed()
+        self._region_contact_update_selected_node_opacity(recipe)
+        self._region_studio_update_controls_for_recipe(recipe)
+        self._region_studio_refresh_current_region_render()
+
+    def _region_contact_update_selected_node_opacity(self, recipe) -> None:
+        scene = getattr(self.app, "region_contacts_scene", None)
+        if scene is None:
+            return
+        opacity = max(0.0, min(1.0, (100.0 - float(self._region_studio_recipe_invisibility(recipe))) / 100.0))
+        for item in scene.selectedItems():
+            if isinstance(item, _RegionContactNode) and item.region_name == recipe.name:
+                item.setOpacity(opacity)
+
+    def _region_studio_update_controls_for_recipe(self, recipe) -> None:
+        controls = getattr(self.app, "region_studio_controls", [])
+        regions = getattr(self.app.region_studio_project, "regions", [])
+        for index, candidate in enumerate(regions):
+            if candidate is not recipe or index >= len(controls):
+                continue
+            control = controls[index]
+            value = self._region_studio_recipe_invisibility(recipe)
+            for key, state in (("transparent", bool(getattr(recipe, "transparent", False))), ("hidden", bool(getattr(recipe, "hidden", False)))):
+                button = control.get(key)
+                if button is not None:
+                    button.blockSignals(True)
+                    button.setChecked(state)
+                    button.blockSignals(False)
+            slider = control.get("invisibility")
+            if slider is not None:
+                slider.blockSignals(True)
+                slider.setValue(value)
+                slider.blockSignals(False)
+            self._region_studio_update_visibility_buttons(control)
+            return
 
     def _region_contact_graph_update_edges(self) -> None:
         edges = getattr(self.app, "region_contact_edges", [])
@@ -2153,14 +2263,59 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
     def _region_studio_toggle_region_visibility(self, control: dict, mode: str) -> None:
         if mode == "hidden" and control["hidden"].isChecked():
             control["transparent"].setChecked(False)
+            control["invisibility"].setValue(100)
+        elif mode == "hidden":
+            control["invisibility"].setValue(0)
         elif mode == "transparent" and control["transparent"].isChecked():
             control["hidden"].setChecked(False)
+            current = int(control["invisibility"].value())
+            control["invisibility"].setValue(current if 0 < current < 100 else 70)
+        elif mode == "transparent":
+            control["invisibility"].setValue(0)
         self._region_studio_update_visibility_buttons(control)
         self._region_studio_sync_region_cards_only()
         self._region_contacts_refresh()
         self._region_studio_refresh_current_region_render()
 
+    def _region_studio_invisibility_changed(self, control: dict, value: int) -> None:
+        value = int(max(0, min(100, value)))
+        control["hidden"].blockSignals(True)
+        control["transparent"].blockSignals(True)
+        control["hidden"].setChecked(value >= 100)
+        control["transparent"].setChecked(0 < value < 100)
+        control["hidden"].blockSignals(False)
+        control["transparent"].blockSignals(False)
+        self._region_studio_update_visibility_buttons(control)
+        self._region_studio_sync_region_cards_only()
+        self._region_contacts_refresh()
+        self._region_studio_refresh_current_region_render()
+
+    @staticmethod
+    def _region_studio_recipe_invisibility(recipe) -> int:
+        if recipe is None:
+            return 0
+        if hasattr(recipe, "invisibility"):
+            value = int(max(0, min(100, int(getattr(recipe, "invisibility", 0)))))
+            if value > 0:
+                return value
+        if bool(getattr(recipe, "hidden", False)):
+            return 100
+        if bool(getattr(recipe, "transparent", False)):
+            return 70
+        return 0
+
+    @staticmethod
+    def _region_studio_apply_invisibility_to_recipe(recipe, value: int) -> None:
+        value = int(max(0, min(100, value)))
+        recipe.invisibility = value
+        recipe.hidden = value >= 100
+        recipe.transparent = 0 < value < 100
+
     def _region_studio_update_visibility_buttons(self, control: dict) -> None:
+        value = int(control.get("invisibility").value()) if control.get("invisibility") is not None else 0
+        value_label = control.get("invisibility_value")
+        if value_label is not None:
+            value_label.setText(f"{value}%")
         for key, label in (("transparent", "Transp"), ("hidden", "Hide")):
             button = control.get(key)
             if button is None:
@@ -2191,6 +2346,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                 continue
             region["transparent"] = bool(getattr(recipe, "transparent", False))
             region["hidden"] = bool(getattr(recipe, "hidden", False))
+            region["invisibility"] = self._region_studio_recipe_invisibility(recipe)
         if getattr(self.app, "current_mesh", None) is not None:
             self.app.apply_render_settings(reset_camera=False)
 
@@ -2230,6 +2386,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             recipe.mesh = int(control["mesh"].value())
             recipe.transparent = bool(control.get("transparent").isChecked()) if control.get("transparent") is not None else bool(getattr(recipe, "transparent", False))
             recipe.hidden = bool(control.get("hidden").isChecked()) if control.get("hidden") is not None else bool(getattr(recipe, "hidden", False))
+            recipe.invisibility = int(control.get("invisibility").value()) if control.get("invisibility") is not None else self._region_studio_recipe_invisibility(recipe)
             recipe.parameters = self._region_studio_collect_region_parameters(control)
 
     def _region_studio_apply_merge_control_to_transition(self, control: dict, transition: TransitionRecipe) -> None:

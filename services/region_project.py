@@ -48,6 +48,7 @@ class RegionRecipe:
     color: str | None = None
     transparent: bool = False
     hidden: bool = False
+    invisibility: int = 0
     contact_tolerance: float = SOLIDWORKS_BOUNDARY_PADDING_MM
     parameters: dict[str, Any] = field(default_factory=dict)
 
@@ -88,6 +89,8 @@ def region_project_from_dict(raw: dict[str, Any]) -> RegionProject:
     for index, item in enumerate(raw.get("regions", []), start=1):
         family = str(item.get("family", "solid")).lower()
         structure = str(item.get("structure") or DEFAULT_STRUCTURE_BY_FAMILY.get(family, "Gyroid"))
+        transparent = bool(item.get("transparent", False))
+        hidden = bool(item.get("hidden", False))
         regions.append(
             RegionRecipe(
                 name=str(item.get("name") or f"Region {index}"),
@@ -99,8 +102,9 @@ def region_project_from_dict(raw: dict[str, Any]) -> RegionProject:
                 mesh=int(item.get("mesh", raw.get("mesh", 48))),
                 point_budget=int(item.get("point_budget", raw.get("point_budget", 1_200_000))),
                 color=str(item.get("color")) if item.get("color") else None,
-                transparent=bool(item.get("transparent", False)),
-                hidden=bool(item.get("hidden", False)),
+                transparent=transparent,
+                hidden=hidden,
+                invisibility=int(item.get("invisibility", 100 if hidden else (70 if transparent else 0))),
                 contact_tolerance=float(item.get("contact_tolerance", raw.get("contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM))),
                 parameters=dict(item.get("parameters", {})),
             )
@@ -478,6 +482,7 @@ def generate_region_project(project: RegionProject, preview: bool = False) -> Ge
             "color": recipe.color,
             "transparent": bool(getattr(recipe, "transparent", False)),
             "hidden": bool(getattr(recipe, "hidden", False)),
+            "invisibility": _recipe_invisibility(recipe),
             "start": face_offset,
             "end": face_offset + len(faces),
         })
@@ -556,9 +561,21 @@ def _structure_from_recipe(recipe: RegionRecipe) -> dict[str, Any]:
         "color": recipe.color,
         "transparent": bool(getattr(recipe, "transparent", False)),
         "hidden": bool(getattr(recipe, "hidden", False)),
+        "invisibility": _recipe_invisibility(recipe),
     }
     data.update(recipe.parameters or {})
     return data
+
+
+def _recipe_invisibility(recipe: RegionRecipe) -> int:
+    value = int(max(0, min(100, int(getattr(recipe, "invisibility", 0)))))
+    if value > 0:
+        return value
+    if bool(getattr(recipe, "hidden", False)):
+        return 100
+    if bool(getattr(recipe, "transparent", False)):
+        return 70
+    return 0
 
 
 def _merge_axis_from_regions(project: RegionProject) -> str:
@@ -683,6 +700,9 @@ def generate_merged_region_project(project: RegionProject, preview: bool = False
                 "family": region.family,
                 "structure": region.structure,
                 "color": region.color,
+                "transparent": bool(getattr(region, "transparent", False)),
+                "hidden": bool(getattr(region, "hidden", False)),
+                "invisibility": _recipe_invisibility(region),
             }
             for region in project.regions
         ],
