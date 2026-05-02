@@ -665,7 +665,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
             self._auto_region_panel_width = True
             self._programmatic_panel_resize = True
             try:
-                self._set_input_panel_width(360, update_controls=True)
+                self._set_input_panel_width(430, update_controls=True)
             finally:
                 self._programmatic_panel_resize = False
         elif getattr(self, "_auto_region_panel_width", False):

@@ -1245,9 +1245,18 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         layout.setContentsMargins(REGION_INNER_GAP, REGION_INNER_GAP, REGION_INNER_GAP, REGION_INNER_GAP)
         layout.setSpacing(2)
 
+        family = _LightPopupComboBox()
+        family_items = [("solid", "Solid"), ("tpms", "TPMS"), ("lattice", "Lattice"), ("porous", "Porous"), ("auxetic", "Auxetic")]
+        for key, label in family_items:
+            family.addItem(label, key)
+        RegionDesignerDialog._apply_ald_combo_style(family, TABLE_FAMILY_WIDTH)
+        family.setCurrentIndex(max(0, family.findData(recipe.family)))
+        structure = _LightPopupComboBox()
+        RegionDesignerDialog._apply_ald_combo_style(structure, TABLE_STRUCTURE_WIDTH)
+
         title_row = QHBoxLayout()
         title_row.setContentsMargins(0, 0, 0, 0)
-        title_row.setSpacing(2)
+        title_row.setSpacing(5)
         color_chip = QPushButton("")
         color_chip.setEnabled(False)
         color_chip.setFixedSize(20, 20)
@@ -1260,6 +1269,17 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         name.setFixedWidth(60)
         title_row.addWidget(color_chip)
         title_row.addWidget(name)
+        for key, label in family_items:
+            quick_btn = QPushButton(label)
+            quick_btn.setFixedSize(50 if key != "lattice" else 55, 20)
+            quick_btn.setToolTip(f"Set region type to {label}")
+            quick_btn.setStyleSheet(
+                "QPushButton { background: #F7F4E8; color: #1E2E4A; border: 1px solid #B8C3D1; "
+                "border-radius: 5px; padding: 0px; font-size: 10px; font-weight: 700; }"
+                "QPushButton:pressed { padding: 0px; }"
+            )
+            quick_btn.clicked.connect(lambda _checked=False, value=key, combo=family: combo.setCurrentIndex(max(0, combo.findData(value))))
+            title_row.addWidget(quick_btn)
         title_row.addStretch(1)
         diagnostics = self._region_studio_diagnostics(recipe)
         split_btn = None
@@ -1278,13 +1298,6 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         selector_row = QHBoxLayout()
         selector_row.setContentsMargins(0, 0, 0, 0)
         selector_row.setSpacing(2)
-        family = _LightPopupComboBox()
-        for key, label in [("solid", "Solid"), ("tpms", "TPMS"), ("lattice", "Lattice"), ("porous", "Porous"), ("auxetic", "Auxetic")]:
-            family.addItem(label, key)
-        RegionDesignerDialog._apply_ald_combo_style(family, TABLE_FAMILY_WIDTH)
-        family.setCurrentIndex(max(0, family.findData(recipe.family)))
-        structure = _LightPopupComboBox()
-        RegionDesignerDialog._apply_ald_combo_style(structure, TABLE_STRUCTURE_WIDTH)
         selector_row.addWidget(family)
         selector_row.addWidget(structure)
         selector_row.addStretch(1)
