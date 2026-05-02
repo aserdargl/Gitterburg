@@ -397,23 +397,13 @@ def generate_region_project(project: RegionProject, preview: bool = False) -> Ge
 
 
 def _should_generate_merged_region_project(project: RegionProject) -> bool:
-    if len(project.regions) < 2 or not project.transitions:
-        return False
-    if any(region.family.lower() == "solid" for region in project.regions):
-        return False
-    if isinstance(project.solidworks, dict):
-        # SolidWorks region bodies often touch at real CAD faces. Combining them
-        # into one implicit boundary keeps those internal contact faces and can
-        # carve a local depression at the Region 1 / Region 2 interface.
-        return False
-    expected = [
-        (project.regions[index].name, project.regions[index + 1].name)
-        for index in range(len(project.regions) - 1)
-    ]
-    actual = [(transition.left, transition.right) for transition in project.transitions]
-    if actual != expected:
-        return False
-    return True
+    # CAD imports are real mesh regions, not a synthetic cuboid split along one
+    # axis. The old implicit Hybrid path combines all imported surfaces into one
+    # boundary; contact faces and open STL seams can then become false internal
+    # clipping planes, which looks like material has been cut out. Keep CAD
+    # generation region-local until the contact graph has a real boolean/voxel
+    # merge implementation.
+    return False
 
 
 def _transition_contact_tolerance(project: RegionProject, index: int) -> float:
