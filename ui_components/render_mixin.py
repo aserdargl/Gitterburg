@@ -10,14 +10,14 @@ from .custom_widgets import (
 from localization import TEXTS, UI_LABELS
 
 REGION_RENDER_COLORS = [
-    "#B7892F",
-    "#7D8F45",
-    "#B05F3C",
-    "#5F7F73",
-    "#A37A58",
-    "#8A6F9E",
-    "#C49A47",
-    "#6F8A55",
+    "#E53935",
+    "#1E88E5",
+    "#43A047",
+    "#FDD835",
+    "#8E24AA",
+    "#FB8C00",
+    "#00ACC1",
+    "#3949AB",
 ]
 
 
