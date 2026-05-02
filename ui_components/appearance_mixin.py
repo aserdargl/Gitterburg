@@ -823,11 +823,12 @@ class AppearanceMixin:
                 button = getattr(self, button_name)
                 button.setEnabled(self.section_enabled)
                 button.setStyleSheet(
-                    "QPushButton { background: #FFFFFF; color: #18212F; font-weight: 800; "
-                    "border-radius: 5px; border: 1px solid #CBD5E1; padding: 0px; font-size: 12px; }"
-                    "QPushButton:hover { background: #F8FAFC; border: 1px solid #94A3B8; }"
-                    "QPushButton:disabled { background: #F1F5F9; color: #94A3B8; border: 1px solid #E2E8F0; }"
-                    "QPushButton:pressed { background: #EEF2F7; border: 1px solid #64748B; padding: 0px; }"
+                    "QPushButton { background: transparent; color: #18212F; font-weight: 800; "
+                    "border-radius: 4px; border: 0px; padding: 0px; font-size: 10px; "
+                    "min-width: 15px; max-width: 15px; min-height: 15px; max-height: 15px; }"
+                    "QPushButton:hover { background: #F1F5F9; border: 1px solid #CBD5E1; }"
+                    "QPushButton:disabled { background: transparent; color: #94A3B8; border: 0px; }"
+                    "QPushButton:pressed { background: #E2E8F0; border: 1px solid #94A3B8; padding: 0px; }"
                 )
 
     def _on_section_button_toggled(self, checked: bool) -> None:
