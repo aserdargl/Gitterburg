@@ -230,6 +230,21 @@ class RenderMixin:
 
         import vedo
 
+        self.current_region_vedo_meshes = []
+        self.current_region_mesh_actors = []
+        if self._add_region_actor_meshes(display_mesh):
+            self.current_vedo_mesh = self.current_region_vedo_meshes[0] if self.current_region_vedo_meshes else None
+            self.current_mesh_actor = None
+            self.current_axes_actor = None
+            self._apply_fast_section_plane()
+            self._add_merge_region_overlay()
+            if reset_camera:
+                self.set_camera_view("Iso")
+            else:
+                self.plotter.render()
+                self._refresh_embedded_preview()
+            return
+
         self.current_vedo_mesh = vedo.Mesh(display_mesh, c=render_color, alpha=1.0)
         if self.gradient_enabled and self._gradient_data_available():
             scalar_values, vmin, vmax = self._gradient_values_for_vertices(np.asarray(display_mesh.points, dtype=np.float32))
@@ -249,12 +264,7 @@ class RenderMixin:
         elif self._apply_region_cell_colors(self.current_vedo_mesh):
             pass
         try:
-            prop = self.current_vedo_mesh.actor.GetProperty()
-            prop.SetInterpolationToFlat()
-            prop.SetAmbient(0.72)
-            prop.SetDiffuse(0.68)
-            prop.SetSpecular(0.08)
-            prop.SetSpecularPower(10)
+            self._style_main_mesh_actor(self.current_vedo_mesh.actor)
         except Exception:
             pass
         self.plotter.add(self.current_vedo_mesh)
@@ -269,13 +279,82 @@ class RenderMixin:
             self.plotter.render()
             self._refresh_embedded_preview()
 
-    def _apply_region_cell_colors(self, mesh) -> bool:
+    def _style_main_mesh_actor(self, actor) -> None:
+        prop = actor.GetProperty()
+        prop.SetInterpolationToFlat()
+        prop.SetAmbient(0.72)
+        prop.SetDiffuse(0.68)
+        prop.SetSpecular(0.08)
+        prop.SetSpecularPower(10)
+
+    def _region_invisibility(self, region: dict) -> int:
+        if "invisibility" in region:
+            return max(0, min(100, int(region.get("invisibility", 0))))
+        if bool(region.get("hidden", False)):
+            return 100
+        if bool(region.get("transparent", False)):
+            return 70
+        return 0
+
+    def _region_overlay_for_display(self) -> dict | None:
         overlay = getattr(self.current_model, "overlay_info", None)
         if not isinstance(overlay, dict) or overlay.get("mode") != "regions":
-            return False
+            return None
         regions = overlay.get("regions", [])
         if not regions:
+            return None
+        return overlay
+
+    def _add_region_actor_meshes(self, display_mesh) -> bool:
+        self.current_region_vedo_meshes = []
+        self.current_region_mesh_actors = []
+        overlay = self._region_overlay_for_display()
+        if overlay is None or self.gradient_enabled:
             return False
+        regions = overlay.get("regions", [])
+        if not any(self._region_invisibility(region) > 0 for region in regions):
+            return False
+        try:
+            import vedo
+            face_count = int(display_mesh.n_cells)
+            any_added = False
+            for index, region in enumerate(regions):
+                start = max(0, min(int(region.get("start", 0)), face_count))
+                end = max(start, min(int(region.get("end", start)), face_count))
+                if end <= start:
+                    continue
+                invisibility = self._region_invisibility(region)
+                opacity = max(0.0, min(1.0, (100.0 - float(invisibility)) / 100.0))
+                if opacity <= 0.0:
+                    continue
+                color = str(region.get("color") or REGION_RENDER_COLORS[index % len(REGION_RENDER_COLORS)])
+                cells = np.arange(start, end, dtype=np.int64)
+                part = display_mesh.extract_cells(cells).extract_surface(algorithm="dataset_surface").triangulate().clean()
+                if part.n_points <= 0 or part.n_cells <= 0:
+                    continue
+                region_mesh = vedo.Mesh(part, c=color, alpha=opacity)
+                self._style_main_mesh_actor(region_mesh.actor)
+                prop = region_mesh.actor.GetProperty()
+                prop.SetOpacity(opacity)
+                self.plotter.add(region_mesh)
+                self.current_region_vedo_meshes.append(region_mesh)
+                self.current_region_mesh_actors.append(region_mesh.actor)
+                any_added = True
+            return any_added
+        except Exception:
+            self.current_region_vedo_meshes = []
+            self.current_region_mesh_actors = []
+            try:
+                self.plotter.clear()
+            except Exception:
+                pass
+            return False
+
+    def _apply_region_cell_colors(self, mesh) -> bool:
+        overlay = self._region_overlay_for_display()
+        if overlay is None:
+            return False
+        regions = overlay.get("regions", [])
         try:
             import pyvista as pv
 
@@ -290,14 +369,7 @@ class RenderMixin:
                 color = str(region.get("color") or REGION_RENDER_COLORS[index % len(REGION_RENDER_COLORS)])
                 rgb = np.rint(np.asarray(pv.Color(color).float_rgb, dtype=float) * 255.0).astype(np.uint8)
                 colors[start:end, :3] = rgb
-                if "invisibility" in region:
-                    invisibility = max(0, min(100, int(region.get("invisibility", 0))))
-                elif bool(region.get("hidden", False)):
-                    invisibility = 100
-                elif bool(region.get("transparent", False)):
-                    invisibility = 70
-                else:
-                    invisibility = 0
+                invisibility = self._region_invisibility(region)
                 colors[start:end, 3] = int(round(255.0 * (100 - invisibility) / 100.0))
             mesh.cellcolors = colors
             try:
@@ -380,19 +452,26 @@ class RenderMixin:
         return normal, origin
 
     def _apply_fast_section_plane(self) -> bool:
+        actors = list(getattr(self, "current_region_mesh_actors", []) or [])
         actor = getattr(self, "current_mesh_actor", None)
-        if actor is None:
+        if actor is not None:
+            actors.append(actor)
+        if not actors:
             return False
-        try:
-            mapper = actor.GetMapper()
-        except Exception:
+        mappers = []
+        for item in actors:
+            try:
+                mapper = item.GetMapper()
+            except Exception:
+                mapper = None
+            if mapper is not None:
+                try:
+                    mapper.RemoveAllClippingPlanes()
+                except Exception:
+                    pass
+                mappers.append(mapper)
+        if not mappers:
             return False
-        if mapper is None:
-            return False
-        try:
-            mapper.RemoveAllClippingPlanes()
-        except Exception:
-            pass
         if not getattr(self, "section_enabled", False):
             try:
                 self.plotter.render()
@@ -407,10 +486,11 @@ class RenderMixin:
         try:
             import vtk
 
-            plane = vtk.vtkPlane()
-            plane.SetNormal(*normal)
-            plane.SetOrigin(*origin)
-            mapper.AddClippingPlane(plane)
+            for mapper in mappers:
+                plane = vtk.vtkPlane()
+                plane.SetNormal(*normal)
+                plane.SetOrigin(*origin)
+                mapper.AddClippingPlane(plane)
             self.plotter.render()
             self._refresh_embedded_preview()
             return True
@@ -548,13 +628,15 @@ class RenderMixin:
     def _fast_update_color(self, _=None) -> None:
         render_color = _compute_display_color(self.current_color, self.current_tone)
         self.color_preview.setStyleSheet(f"background: {render_color}; border: none;")
-        if self.current_mesh is None or self.current_mesh_actor is None:
+        if self.current_mesh is None:
             return
         if self.gradient_enabled and self._gradient_data_available():
             self.apply_render_settings(reset_camera=False)
             return
         if self._region_colored_render_active():
             self.apply_render_settings(reset_camera=False)
+            return
+        if self.current_mesh_actor is None:
             return
         roughness = self.roughness_slider.value() / 100.0
         metallic  = self.metallic_slider.value()  / 100.0
