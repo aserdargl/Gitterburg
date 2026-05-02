@@ -95,9 +95,9 @@ class _VedoCompareWindow(QWidget):
         mat_grid.setContentsMargins(8, 10, 8, 8)
         mat_grid.setHorizontalSpacing(6)
         mat_grid.setVerticalSpacing(5)
-        self._sl_ambient = self._make_slider(0, 100, 68, self._on_material, mat_grid, 0, "Ambient")
-        self._sl_diffuse = self._make_slider(0, 100, 88, self._on_material, mat_grid, 1, "Diffuse")
-        self._sl_specular = self._make_slider(0, 100, 30, self._on_material, mat_grid, 2, "Specular")
+        self._sl_ambient = self._make_slider(0, 100, 82, self._on_material, mat_grid, 0, "Ambient")
+        self._sl_diffuse = self._make_slider(0, 100, 76, self._on_material, mat_grid, 1, "Diffuse")
+        self._sl_specular = self._make_slider(0, 100, 24, self._on_material, mat_grid, 2, "Specular")
         self._sl_spec_pow = self._make_slider(1, 128, 42, self._on_material, mat_grid, 3, "Spec Pow")
         lay.addWidget(mat_box)
 
@@ -107,9 +107,9 @@ class _VedoCompareWindow(QWidget):
         light_grid.setContentsMargins(8, 10, 8, 8)
         light_grid.setHorizontalSpacing(6)
         light_grid.setVerticalSpacing(5)
-        self._sl_key_int = self._make_slider(0, 240, 150, self._on_lights, light_grid, 0, "Key")
-        self._sl_fill_int = self._make_slider(0, 240, 115, self._on_lights, light_grid, 1, "Fill")
-        self._sl_rim_int = self._make_slider(0, 240, 70, self._on_lights, light_grid, 2, "Rim")
+        self._sl_key_int = self._make_slider(0, 240, 125, self._on_lights, light_grid, 0, "Key")
+        self._sl_fill_int = self._make_slider(0, 240, 150, self._on_lights, light_grid, 1, "Fill")
+        self._sl_rim_int = self._make_slider(0, 240, 55, self._on_lights, light_grid, 2, "Rim")
         self._sl_key_az = self._make_slider(-180, 180, light_azimuth, self._on_lights, light_grid, 3, "Key Az")
         self._sl_key_el = self._make_slider(-90, 90, light_elevation, self._on_lights, light_grid, 4, "Key El")
         lay.addWidget(light_box)
@@ -223,7 +223,7 @@ class _VedoCompareWindow(QWidget):
         try:
             if self._use_pbr:
                 prop.SetInterpolationToPBR()
-                prop.SetRoughness(0.34)
+                prop.SetRoughness(0.42)
                 prop.SetMetallic(0.02)
                 prop.SetBaseColor(*self._hex_to_rgb(self._color))
             else:
@@ -341,13 +341,13 @@ class _VedoCompareWindow(QWidget):
         self._bg_color = "#FFFFFF"
         self._btn_bg_color.setStyleSheet(f"background:{self._bg_color}; border:1px solid #888; border-radius:4px;")
         for slider, value in [
-            (self._sl_ambient, 68),
-            (self._sl_diffuse, 88),
-            (self._sl_specular, 30),
+            (self._sl_ambient, 82),
+            (self._sl_diffuse, 76),
+            (self._sl_specular, 24),
             (self._sl_spec_pow, 42),
-            (self._sl_key_int, 150),
-            (self._sl_fill_int, 115),
-            (self._sl_rim_int, 70),
+            (self._sl_key_int, 125),
+            (self._sl_fill_int, 150),
+            (self._sl_rim_int, 55),
             (self._sl_key_az, -40),
             (self._sl_key_el, 50),
         ]:
