@@ -30,7 +30,7 @@ from services.region_project import (
     generate_region_project,
     SOLIDWORKS_BOUNDARY_PADDING_MM,
 )
-from .custom_widgets import _ChoiceButtonGroup, _DragScrollArea, _DragScrollPlainTextEdit, _NoScrollComboBox, _NoScrollSlider
+from .custom_widgets import _ChoiceButtonGroup, _DragScrollArea, _DragScrollPlainTextEdit, _EditableLabel, _NoScrollComboBox, _NoScrollSlider
 from .custom_pages import CustomPageMixin
 from .fusion_pages import (
     collect_sequential_merge_parameters as _collect_sequential_merge_parameters_helper,
@@ -53,8 +53,6 @@ from .plate_pages import create_plate_page as _create_plate_page_helper, plate_e
 from .porous_pages import PorousPageMixin
 from .region_designer_dialog import (
     ALD_FIELD_BORDER,
-    ALD_FIELD_BG,
-    ALD_TEXT_PRIMARY,
     C_BG_PANEL,
     MERGE_CHOICE_WIDTH,
     MERGE_INPUT_WIDTH,
@@ -1160,12 +1158,9 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         color_chip.setStyleSheet(
             f"QPushButton {{ background: {color}; border: 1px solid {ALD_FIELD_BORDER}; border-radius: 4px; padding: 0px; }}"
         )
-        name = QLineEdit(recipe.name)
+        name = _EditableLabel(recipe.name)
         name.setFixedHeight(22)
-        name.setStyleSheet(
-            f"QLineEdit {{ background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY}; border: 1px solid {ALD_FIELD_BORDER}; "
-            "border-radius: 4px; padding: 0px; font-size: 10pt; }}"
-        )
+        name.setMinimumWidth(120)
         title_row.addWidget(color_chip)
         title_row.addWidget(name, 1)
         layout.addLayout(title_row)
