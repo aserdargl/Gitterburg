@@ -394,6 +394,32 @@ class RenderMixin:
             return self._field_view_cmap()
         return self._engineering_gradient_cmap()
 
+    @staticmethod
+    def _rgba_from_scalar_values(values: np.ndarray, vmin: float, vmax: float, palette_hex: list[str]) -> np.ndarray:
+        raw_values = np.asarray(values, dtype=np.float32)
+        span = max(float(vmax) - float(vmin), 1e-9)
+        normalized = np.clip((raw_values - float(vmin)) / span, 0.0, 1.0)
+        palette: list[list[int]] = []
+        for color in palette_hex:
+            raw = str(color).strip().lstrip("#")
+            if len(raw) != 6:
+                palette.append([255, 255, 255])
+                continue
+            try:
+                palette.append([int(raw[0:2], 16), int(raw[2:4], 16), int(raw[4:6], 16)])
+            except ValueError:
+                palette.append([255, 255, 255])
+        palette_array = np.asarray(palette, dtype=np.uint8)
+        indices = np.clip(
+            np.rint(normalized * (len(palette_array) - 1)).astype(np.int32),
+            0,
+            len(palette_array) - 1,
+        )
+        colors = np.zeros((len(raw_values), 4), dtype=np.uint8)
+        colors[:, :3] = palette_array[indices]
+        colors[:, 3] = 255
+        return colors
+
     def _apply_scalar_overlay_colors(self, mesh, display_mesh) -> bool:
         try:
             scalar_values, vmin, vmax = self._cached_gradient_values_for_vertices(display_mesh)
@@ -404,20 +430,7 @@ class RenderMixin:
                 int(getattr(display_mesh, "n_points", 0) or 0) > 300_000
             ):
                 return self._apply_scalar_cell_colors(mesh, display_mesh, scalar_values, vmin, vmax)
-            mesh.pointdata["DensityGradient"] = scalar_values
-            mesh.cmap(
-                self._active_scalar_cmap(),
-                input_array="DensityGradient",
-                on="points",
-                vmin=vmin,
-                vmax=vmax,
-            )
-            if int(getattr(display_mesh, "n_cells", 0) or 0) <= 160_000:
-                mesh.add_scalarbar(
-                    title=getattr(self.current_model, "visualization_label", UI_LABELS[self.current_language]["gradient_legend"]),
-                    nlabels=6,
-                    label_format=":6.4g",
-                )
+            mesh.pointcolors = self._rgba_from_scalar_values(scalar_values, vmin, vmax, self._active_scalar_cmap())
             return True
         except Exception:
             return False
@@ -445,8 +458,6 @@ class RenderMixin:
 
     def _apply_scalar_cell_colors(self, mesh, display_mesh, scalar_values: np.ndarray, vmin: float, vmax: float) -> bool:
         try:
-            import pyvista as pv
-
             face_count = int(mesh.ncells)
             if face_count <= 0:
                 return False
@@ -463,19 +474,7 @@ class RenderMixin:
             if colors is None:
                 faces = np.asarray(display_mesh.faces.reshape((-1, 4))[:, 1:4], dtype=np.int64)
                 face_values = scalar_values[faces].mean(axis=1)
-                span = max(float(vmax) - float(vmin), 1e-9)
-                normalized = np.clip((face_values - float(vmin)) / span, 0.0, 1.0)
-                palette = np.asarray(
-                    [
-                        np.rint(np.asarray(pv.Color(color).float_rgb, dtype=float) * 255.0).astype(np.uint8)
-                        for color in palette_hex
-                    ],
-                    dtype=np.uint8,
-                )
-                indices = np.clip(np.rint(normalized * (len(palette) - 1)).astype(np.int32), 0, len(palette) - 1)
-                colors = np.zeros((face_count, 4), dtype=np.uint8)
-                colors[:, :3] = palette[indices]
-                colors[:, 3] = 255
+                colors = self._rgba_from_scalar_values(face_values, vmin, vmax, list(palette_hex))
                 self._scalar_cell_color_cache_key = cache_key
                 self._scalar_cell_color_cache_value = colors
             mesh.cellcolors = colors
