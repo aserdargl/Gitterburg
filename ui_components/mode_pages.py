@@ -1159,8 +1159,38 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self.app.region_studio_status.setProperty("role", "subtle")
         layout.addWidget(self.app.region_studio_status)
 
-        regions_group = self._make_group("Regions")
+        if not hasattr(self.app, "region_card_alpha"):
+            self.app.region_card_alpha = 62
+        regions_group = self._make_group("")
         regions_layout = regions_group.layout()
+        regions_header = QHBoxLayout()
+        regions_header.setContentsMargins(0, 0, 0, 0)
+        regions_header.setSpacing(5)
+        regions_title = QLabel("Regions")
+        regions_title.setStyleSheet("font-weight: 700; color: #1E2E4A;")
+        opacity_btn = QPushButton("Opacity")
+        opacity_btn.setCheckable(True)
+        opacity_btn.setFixedSize(65, 25)
+        opacity_btn.setToolTip("Adjust transparent region card background intensity.")
+        opacity_btn.setStyleSheet(self._region_studio_opacity_button_style(False))
+        opacity_value = QLabel(f"{int(self.app.region_card_alpha)}")
+        opacity_value.setFixedWidth(25)
+        opacity_value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        opacity_value.setProperty("role", "subtle")
+        opacity_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
+        opacity_slider.setRange(0, 120)
+        opacity_slider.setValue(int(self.app.region_card_alpha))
+        opacity_slider.setFixedSize(120, 20)
+        opacity_slider.setVisible(False)
+        opacity_value.setVisible(False)
+        opacity_btn.toggled.connect(lambda checked, b=opacity_btn, s=opacity_slider, v=opacity_value: self._region_studio_toggle_opacity_slider(b, s, v, checked))
+        opacity_slider.valueChanged.connect(lambda value, v=opacity_value: self._region_studio_card_opacity_changed(value, v))
+        regions_header.addWidget(regions_title)
+        regions_header.addWidget(opacity_btn)
+        regions_header.addWidget(opacity_slider)
+        regions_header.addWidget(opacity_value)
+        regions_header.addStretch(1)
+        regions_layout.addLayout(regions_header)
         self.app.region_studio_stack_scroll = QScrollArea()
         self.app.region_studio_stack_scroll.setWidgetResizable(True)
         self.app.region_studio_stack_scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -2422,12 +2452,40 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                 parameters[key] = int(round(value)) if widget.decimals() == 0 else float(value)
         return parameters
 
-    @staticmethod
-    def _region_studio_card_background(color: str) -> str:
+    def _region_studio_opacity_button_style(self, active: bool) -> str:
+        bg = C_BTN_GREEN if active else "#F7F4E8"
+        fg = "white" if active else "#1E2E4A"
+        border = C_BTN_GREEN if active else "#B8C3D1"
+        return (
+            f"QPushButton {{ background: {bg}; color: {fg}; border: 1px solid {border}; "
+            "border-radius: 5px; padding: 0px; font-size: 10px; font-weight: 700; }}"
+            "QPushButton:pressed { padding: 0px; }"
+        )
+
+    def _region_studio_toggle_opacity_slider(
+        self,
+        button: QPushButton,
+        slider: _NoScrollSlider,
+        value_label: QLabel,
+        active: bool,
+    ) -> None:
+        slider.setVisible(bool(active))
+        value_label.setVisible(bool(active))
+        button.setStyleSheet(self._region_studio_opacity_button_style(bool(active)))
+
+    def _region_studio_card_opacity_changed(self, value: int, value_label: QLabel | None = None) -> None:
+        self.app.region_card_alpha = int(max(0, min(120, int(value))))
+        if value_label is not None:
+            value_label.setText(str(int(self.app.region_card_alpha)))
+        for control in getattr(self.app, "region_studio_controls", []):
+            self._region_studio_apply_region_card_color(control, str(control.get("color") or "#FFFFFF"))
+
+    def _region_studio_card_background(self, color: str) -> str:
         qcolor = QColor(color if color else C_BG_PANEL)
         if not qcolor.isValid():
             qcolor = QColor(C_BG_PANEL)
-        return f"rgba({qcolor.red()}, {qcolor.green()}, {qcolor.blue()}, 62)"
+        alpha = int(max(0, min(120, int(getattr(self.app, "region_card_alpha", 62)))))
+        return f"rgba({qcolor.red()}, {qcolor.green()}, {qcolor.blue()}, {alpha})"
 
     @staticmethod
     def _region_studio_card_border(color: str) -> str:
