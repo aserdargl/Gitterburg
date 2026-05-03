@@ -1310,10 +1310,14 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             current_model = getattr(self.app, "current_model", None)
             overlay = getattr(current_model, "overlay_info", None)
             overlay_regions = overlay.get("regions", []) if isinstance(overlay, dict) and overlay.get("mode") == "regions" else []
-            if current_model is None or len(overlay_regions) != len(self.app.region_studio_project.regions):
-                model = generate_region_project(self.app.region_studio_project, preview=preview)
-            else:
+            if current_model is None:
+                model = generate_region_project(RegionProject(regions=[recipe], transitions=[]), preview=preview)
+            elif len(overlay_regions) == len(self.app.region_studio_project.regions):
                 model = replace_region_in_project_model(current_model, self.app.region_studio_project, index, region_model)
+            elif len(overlay_regions) == 1:
+                model = replace_region_in_project_model(current_model, RegionProject(regions=[recipe], transitions=[]), 0, region_model)
+            else:
+                model = generate_region_project(RegionProject(regions=[recipe], transitions=[]), preview=preview)
             self.app.current_model = model
             self.app._render_current_model("Region Studio", preview=preview)
             self.app.status.setText(f"{recipe.name} {'live' if preview else 'generate'} | {len(region_model.faces)} faces")
