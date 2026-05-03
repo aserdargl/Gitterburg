@@ -1167,7 +1167,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         regions_header.setContentsMargins(0, 0, 0, 0)
         regions_header.setSpacing(5)
         regions_title = QLabel("Regions")
-        regions_title.setStyleSheet("font-weight: 700; color: #1E2E4A;")
+        regions_title.setStyleSheet("font-weight: 400; color: #000000;")
         opacity_btn = QPushButton("Opacity")
         opacity_btn.setCheckable(True)
         opacity_btn.setFixedSize(65, 25)
@@ -2557,6 +2557,9 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             card.setStyleSheet(
                 f"QFrame#RegionCard {{ background: {self._region_studio_card_background(qcolor.name())}; "
                 f"border: 1px solid {self._region_studio_card_border(qcolor.name())}; border-radius: 16px; }}"
+                "QFrame#RegionCard QLabel { color: #000000; }"
+                "QFrame#RegionCard QLineEdit { color: #000000; }"
+                "QFrame#RegionCard QDoubleSpinBox { color: #000000; }"
             )
         chip = control.get("color_chip")
         if chip is not None:
