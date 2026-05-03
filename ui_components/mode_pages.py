@@ -1421,6 +1421,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             if button is not None:
                 button.setEnabled(False)
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        self._region_studio_clear_view_before_generate()
         self.app.status.setText("Region Studio generation running...")
         QApplication.processEvents()
         temp_dir = tempfile.TemporaryDirectory(prefix="ald_region_generate_")
@@ -1470,6 +1471,26 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
     def _region_studio_process_running(self) -> bool:
         process = getattr(self.app, "_region_generation_process", None)
         return bool(process is not None and process.state() != QProcess.ProcessState.NotRunning)
+
+    def _region_studio_clear_view_before_generate(self) -> None:
+        self.app._hide_visual_preview()
+        self.app._close_compare_windows()
+        self.app.current_model = None
+        self.app.current_mesh = None
+        self.app.current_vedo_mesh = None
+        self.app.current_mesh_actor = None
+        self.app.current_region_vedo_meshes = []
+        self.app.current_region_mesh_actors = []
+        self.app.gradient_enabled = False
+        self.app.field_view_enabled = False
+        self.app._update_gradient_button_state()
+        try:
+            self.app.plotter.clear()
+            self.app.plotter.renderer.SetBackground(0.93, 0.93, 0.93)
+            self.app.plotter.render()
+        except Exception:
+            pass
+        self.app.preview_hint.show()
 
     def cancel_region_generation(self) -> bool:
         process = getattr(self.app, "_region_generation_process", None)
