@@ -349,6 +349,8 @@ class RenderMixin:
             )
         elif self._apply_region_cell_colors(self.current_vedo_mesh):
             pass
+        elif self._apply_sequential_structure_cell_colors(self.current_vedo_mesh, display_mesh):
+            pass
         try:
             self._style_main_mesh_actor(self.current_vedo_mesh.actor)
         except Exception:
@@ -493,6 +495,42 @@ class RenderMixin:
                 prop.SetOpacity(1.0)
             except Exception:
                 pass
+            return True
+        except Exception:
+            return False
+
+    def _apply_sequential_structure_cell_colors(self, mesh, display_mesh) -> bool:
+        overlay = getattr(self.current_model, "overlay_info", None)
+        if not isinstance(overlay, dict) or overlay.get("mode") not in {"Hybrid", "Fusion", "Fusion Studio"}:
+            return False
+        structures = overlay.get("structures", [])
+        if not structures:
+            return False
+        try:
+            import pyvista as pv
+
+            face_count = int(mesh.ncells)
+            faces = np.asarray(display_mesh.faces.reshape((-1, 4))[:, 1:4], dtype=np.int64)
+            points = np.asarray(display_mesh.points, dtype=np.float32)
+            centers = points[faces].mean(axis=1)
+            axis_index = {"X": 0, "Y": 1, "Z": 2}.get(str(overlay.get("axis", "Z")).upper(), 2)
+            bounds = display_mesh.bounds
+            lower = float(bounds[axis_index * 2])
+            upper = float(bounds[axis_index * 2 + 1])
+            span = max(upper - lower, 1e-6)
+            coord = np.clip((centers[:, axis_index] - lower) / span, 0.0, 1.0)
+            boundaries = np.asarray(overlay.get("boundaries", []), dtype=np.float32)
+            region_index = np.searchsorted(boundaries, coord, side="right")
+            colors = np.zeros((face_count, 4), dtype=np.uint8)
+            colors[:, :] = np.array([95, 127, 115, 255], dtype=np.uint8)
+            for index, structure in enumerate(structures):
+                mask = region_index == index
+                if not np.any(mask):
+                    continue
+                color = str(structure.get("color") or REGION_RENDER_COLORS[index % len(REGION_RENDER_COLORS)])
+                rgb = np.rint(np.asarray(pv.Color(color).float_rgb, dtype=float) * 255.0).astype(np.uint8)
+                colors[mask, :3] = rgb
+            mesh.cellcolors = colors
             return True
         except Exception:
             return False

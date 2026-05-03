@@ -3254,6 +3254,22 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
     def _rebuild_sequential_live_controls(self, mode: str):
         return _rebuild_sequential_live_controls_helper(self, mode)
 
+    def _toggle_hybrid_field_view(self, button: QPushButton, checked: bool) -> None:
+        self.app.field_view_enabled = bool(checked)
+        if checked and getattr(self.app, "gradient_enabled", False):
+            self.app.gradient_enabled = False
+            if hasattr(self.app, "gradient_button"):
+                self.app.gradient_button.blockSignals(True)
+                self.app.gradient_button.setChecked(False)
+                self.app.gradient_button.blockSignals(False)
+        if hasattr(self.app, "field_view_button"):
+            self.app.field_view_button.blockSignals(True)
+            self.app.field_view_button.setChecked(bool(checked))
+            self.app.field_view_button.blockSignals(False)
+        button.setStyleSheet(self._action_button_style(C_BTN_GREEN if checked else C_BTN_BLUE))
+        if getattr(self.app, "current_model", None) is not None:
+            self.app.apply_render_settings(reset_camera=False)
+
     def _collect_sequential_merge_parameters(self, merge_widget: dict) -> dict:
         return _collect_sequential_merge_parameters_helper(self, merge_widget)
 

@@ -835,6 +835,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
                     "density": dens,
                     "custom_enabled": region["custom"].isChecked(),
                     "custom_equation": region["eq"].toPlainText().strip(),
+                    "color": self._sequential_structure_color(region, len(structures)),
                 })
             merge_regions = []
             for merge in merge_widgets:
@@ -986,6 +987,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
                     "custom_enabled":  r["custom"].isChecked(),
                     "custom_equation": r["eq"].toPlainText().strip(),
                     "density":         float(r["density"].text() or "30"),
+                    "color":           self._sequential_structure_color(r, len(structures)),
                 })
             merge_regions = []
             for merge in getattr(self, "hybrid_merge_widgets", []):
@@ -1115,6 +1117,19 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
             return value
 
         return {key: _sanitize(value) for key, value in values.items() if key != "imported_geometry"}
+
+    def _sequential_structure_color(self, widget: dict, index: int) -> str:
+        default_colors = ["#E53935", "#1E88E5", "#43A047", "#FDD835", "#8E24AA", "#FB8C00", "#00ACC1", "#3949AB"]
+        chip = widget.get("color_chip") if isinstance(widget, dict) else None
+        if chip is not None:
+            value = chip.property("structure_color")
+            if isinstance(value, str) and value:
+                return value
+        if isinstance(widget, dict):
+            value = widget.get("color")
+            if isinstance(value, str) and value:
+                return value
+        return default_colors[index % len(default_colors)]
 
     def _build_model_cache_key(self, mode: str, values: dict, mesh_pts_override: int | None) -> str:
         payload = {
@@ -1614,6 +1629,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
                     "custom_enabled": region["custom"].isChecked(),
                     "custom_equation": region["eq"].toPlainText(),
                     "density": region["density"].text(),
+                    "color": self._sequential_structure_color(region, index - 1),
                 })
             merge_regions = []
             for region in getattr(self, state["merge_widgets_attr"], []):

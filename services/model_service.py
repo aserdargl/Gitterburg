@@ -1336,6 +1336,7 @@ def generate_model(
                 {
                     "label": f"S{index + 1}",
                     "generator": str(structure.get("tpms", structure.get("name", f"Structure {index + 1}"))),
+                    "color": str(structure.get("color", "")),
                 }
                 for index, structure in enumerate(structures)
             ],

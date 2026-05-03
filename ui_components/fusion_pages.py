@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QLocale, Qt
-from PySide6.QtGui import QDoubleValidator
+from PySide6.QtGui import QColor, QDoubleValidator
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
+    QColorDialog,
     QDoubleSpinBox,
     QVBoxLayout,
     QWidget,
@@ -24,6 +25,8 @@ from localization import PAGE_TITLES, UI_LABELS
 from services.merge_methods import merge_method_by_display_name, merge_method_options
 from services.advanced_porous_generators import get_advanced_porous_generator
 from ui_components.custom_widgets import _ChoiceButtonGroup, _EditableLabel, _NoScrollComboBox
+
+HYBRID_STRUCTURE_COLORS = ["#E53935", "#1E88E5", "#43A047", "#FDD835", "#8E24AA", "#FB8C00", "#00ACC1", "#3949AB"]
 
 
 def _strip_lattice_variant_suffix(name: str) -> str:
@@ -37,6 +40,15 @@ def _strip_lattice_variant_suffix(name: str) -> str:
 def _combo_selected_value(combo: QComboBox) -> str:
     data = combo.currentData()
     return data if isinstance(data, str) and data else combo.currentText()
+
+
+def _structure_color(widget: dict, index: int) -> str:
+    chip = widget.get("color_chip")
+    if chip is not None:
+        value = chip.property("structure_color")
+        if isinstance(value, str) and value:
+            return value
+    return str(widget.get("color") or HYBRID_STRUCTURE_COLORS[index % len(HYBRID_STRUCTURE_COLORS)])
 
 
 def sequential_mode_state(builder, mode: str) -> dict:
@@ -71,7 +83,7 @@ def capture_sequential_state(builder, mode: str) -> tuple[list[dict], list[dict]
     state = sequential_mode_state(builder, mode)
     structures = []
     merges = []
-    for widget in getattr(builder.app, state["structure_widgets_attr"], []):
+    for index, widget in enumerate(getattr(builder.app, state["structure_widgets_attr"], [])):
         structures.append({
             "name": widget["name"].text().strip(),
             "family": builder._family_key_from_text(widget["family"].currentText()),
@@ -79,6 +91,7 @@ def capture_sequential_state(builder, mode: str) -> tuple[list[dict], list[dict]
             "density": widget["density"].text(),
             "custom_enabled": widget["custom"].isChecked(),
             "custom_equation": widget["eq"].toPlainText(),
+            "color": _structure_color(widget, index),
         })
     for widget in getattr(builder.app, state["merge_widgets_attr"], []):
         merges.append({
@@ -112,6 +125,22 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     # widget_info["name"] points here — API-compatible with QLineEdit.
     default_name = f"S{index + 1}" if mode == "Hybrid" else f"Structure {index + 1}"
     header = _EditableLabel((preserved or {}).get("name") or default_name)
+    structure_color = str((preserved or {}).get("color") or HYBRID_STRUCTURE_COLORS[index % len(HYBRID_STRUCTURE_COLORS)])
+    color_chip = QPushButton("")
+    color_chip.setFixedSize(20, 20)
+    color_chip.setToolTip("Choose sample color")
+    def _color_chip_style(color: str) -> str:
+        qcolor = QColor(color if color else "#FFFFFF")
+        if not qcolor.isValid():
+            qcolor = QColor("#FFFFFF")
+        return (
+            f"QPushButton {{ background: {qcolor.name()}; border: 2px solid #42546A; "
+            "border-radius: 5px; padding: 0px; }}"
+            "QPushButton:hover { border: 2px solid #1E2E4A; }"
+            "QPushButton:pressed { padding: 0px; }"
+        )
+    color_chip.setStyleSheet(_color_chip_style(structure_color))
+    color_chip.setProperty("structure_color", structure_color)
     header_row.addWidget(header)
 
     family_key, structure_name = sequential_structure_defaults(builder, mode, index)
@@ -203,6 +232,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     if mode == "Hybrid":
         header.setFixedWidth(44)
         type_combo.setFixedWidth(116)
+        header_row.insertWidget(0, color_chip)
         header_row.addWidget(type_combo)
         header_row.addWidget(dens_input)
         header_row.addStretch()
@@ -216,6 +246,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
             hybrid_row.addWidget(hybrid_variant_wrap, 0, Qt.AlignRight)
             fl.addLayout(hybrid_row)
     else:
+        header_row.insertWidget(0, color_chip)
         header_row.addWidget(custom_check)
         header_row.addStretch()
         fl.addLayout(header_row)
@@ -264,6 +295,16 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         eq_editor.setEnabled(checked)
         if mode == "Hybrid":
             custom_check.setStyleSheet(builder._merge_method_button_style(bool(checked)))
+
+    def _choose_color():
+        nonlocal structure_color
+        selected = QColorDialog.getColor(QColor(structure_color), builder.app, "Choose sample color")
+        if not selected.isValid():
+            return
+        structure_color = selected.name()
+        color_chip.setProperty("structure_color", structure_color)
+        color_chip.setStyleSheet(_color_chip_style(structure_color))
+        builder._refresh_sequential_ui(mode)
 
     def _apply_hybrid_variant_styles():
         if hybrid_strut_btn is None or hybrid_sheet_btn is None:
@@ -315,6 +356,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         builder._refresh_sequential_ui(mode)
 
     custom_check.toggled.connect(_toggle_custom)
+    color_chip.clicked.connect(_choose_color)
     if builder._is_fusion_mode(mode):
         family_combo.currentTextChanged.connect(_on_family_changed)
     else:
@@ -345,6 +387,8 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         "custom": custom_check,
         "eq": eq_editor,
         "layout": fl,
+        "color": structure_color,
+        "color_chip": color_chip,
     }
 
 
@@ -788,14 +832,19 @@ def create_sequential_merge_page(builder, mode: str):
     preview_btn = builder._make_action_button(UI_LABELS["EN"]["preview"], C_BTN_BLUE)
     save_btn = builder._make_action_button(UI_LABELS["EN"]["save_stl"], C_BTN_BEIGE)
     stop_btn = builder._make_action_button(UI_LABELS["EN"]["reset_view"], C_BTN_RED)
+    field_btn = builder._make_action_button("Field", C_BTN_BLUE)
+    field_btn.setCheckable(True)
+    field_btn.setToolTip("Show scalar field coloring for this hybrid/fusion model.")
     generate_btn.clicked.connect(lambda: builder.app.run_generator(mode))
     preview_btn.clicked.connect(lambda: builder.app.run_generator(mode, preview=True))
     save_btn.clicked.connect(builder.app.save_current_stl)
     stop_btn.clicked.connect(builder.app.clear_current_model)
+    field_btn.toggled.connect(lambda checked: builder._toggle_hybrid_field_view(field_btn, checked))
     actions_grid.addWidget(generate_btn, 0, 0)
     actions_grid.addWidget(preview_btn, 0, 1)
     actions_grid.addWidget(save_btn, 0, 2)
     actions_grid.addWidget(stop_btn, 0, 3)
+    actions_grid.addWidget(field_btn, 1, 0)
     layout.addWidget(actions)
 
     live_widgets = [
@@ -859,6 +908,7 @@ def create_sequential_merge_page(builder, mode: str):
         "live_dynamic_group": live_dynamic_group,
         "live_dynamic_layout": live_dynamic_layout,
         "debug_label": debug_label,
+        "field_button": field_btn,
     }
     rebuild_sequential_live_controls(builder, mode)
     refresh_sequential_ui(builder, mode)
