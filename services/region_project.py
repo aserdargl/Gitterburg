@@ -63,6 +63,8 @@ class TransitionRecipe:
     interphase_thickness: float = 0.25
     interphase_family: str = "solid"
     interphase_structure: str = "Solid"
+    interphase_cell: float = 1.0
+    interphase_density: float = 30.0
     width: float = 5.0
     strength: float = 1.0
     center_shift: float = 0.0
@@ -124,6 +126,8 @@ def region_project_from_dict(raw: dict[str, Any]) -> RegionProject:
             interphase_thickness=float(item.get("interphase_thickness", 0.25)),
             interphase_family=str(item.get("interphase_family", "solid")).lower(),
             interphase_structure=str(item.get("interphase_structure", "Solid")),
+            interphase_cell=float(item.get("interphase_cell", 1.0)),
+            interphase_density=float(item.get("interphase_density", 30.0)),
             width=float(item.get("width", 5.0)),
             strength=float(item.get("strength", 1.0)),
             center_shift=float(item.get("center_shift", 0.0)),
@@ -710,8 +714,8 @@ def _generate_contact_interphases(
             continue
         family = str(getattr(transition, "interphase_family", "solid") or "solid").lower()
         structure = str(getattr(transition, "interphase_structure", "Solid") or DEFAULT_STRUCTURE_BY_FAMILY.get(family, "Solid"))
-        if family == "tpms":
-            model = _tpms_interphase_model(transition, left_recipe, right_recipe, bounds, preview=preview)
+        if family in {"tpms", "lattice", "porous", "auxetic"}:
+            model = _structured_interphase_model(transition, family, structure, left_recipe, right_recipe, bounds, preview=preview)
         else:
             family = "solid"
             structure = "Solid"
@@ -796,8 +800,10 @@ def _solid_interphase_model(bounds: np.ndarray, title: str) -> GeneratedModel:
     )
 
 
-def _tpms_interphase_model(
+def _structured_interphase_model(
     transition: TransitionRecipe,
+    family: str,
+    structure: str,
     left_recipe: RegionRecipe,
     right_recipe: RegionRecipe,
     bounds: np.ndarray,
@@ -806,23 +812,34 @@ def _tpms_interphase_model(
 ) -> GeneratedModel:
     extents = np.maximum(bounds[:, 1] - bounds[:, 0], 1e-6)
     mesh = max(12, min(int(min(left_recipe.mesh, right_recipe.mesh)), 28 if preview else 72))
+    mode = POROUS_MODE_BY_STRUCTURE.get(structure, "Normal") if family == "porous" else "Normal"
     values = {
         "length": float(extents[0]),
         "width": float(extents[1]),
         "height": float(extents[2]),
         "mesh": mesh,
-        "cell": float((left_recipe.cell + right_recipe.cell) * 0.5),
-        "density": float((left_recipe.density + right_recipe.density) * 0.5),
-        "tpms": str(getattr(transition, "interphase_structure", "Gyroid") or "Gyroid"),
+        "cell": float(getattr(transition, "interphase_cell", 1.0) or ((left_recipe.cell + right_recipe.cell) * 0.5)),
+        "density": float(getattr(transition, "interphase_density", 30.0) or ((left_recipe.density + right_recipe.density) * 0.5)),
+        "tpms": structure,
         "boundary": "Cuboid",
         "radius": 1.0,
-        "lattice_family": "tpms",
+        "lattice_family": family if family in {"tpms", "lattice", "auxetic"} else "tpms",
         "sandwich_enabled": False,
     }
-    model = generate_model("Normal", values, mesh_pts_override=mesh, point_budget=500_000 if preview else max(left_recipe.point_budget, right_recipe.point_budget))
+    if family == "porous":
+        values.update({
+            "seed_count": 24,
+            "random_seed": 42,
+            "foam_sigma": 1.6,
+            "weight_scale": 0.35,
+            "centroidal_iterations": 2,
+            "weighted_voronoi": True,
+            "centroidal_voronoi": True,
+        })
+    model = generate_model(mode, values, mesh_pts_override=mesh, point_budget=500_000 if preview else max(left_recipe.point_budget, right_recipe.point_budget))
     model.vertices = np.asarray(model.vertices, dtype=np.float32) + bounds[:, 0]
     model.title = "Interphase"
-    model.description = f"tpms:{values['tpms']} interphase"
+    model.description = f"{family}:{values['tpms']} interphase"
     return model
 
 

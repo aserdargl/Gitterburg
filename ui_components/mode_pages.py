@@ -2227,6 +2227,8 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "interphase_thickness": interphase_controls["thickness"],
             "interphase_family": interphase_controls["family"],
             "interphase_structure": interphase_controls["structure"],
+            "interphase_cell": interphase_controls["cell"],
+            "interphase_density": interphase_controls["density"],
         }
         method.currentIndexChanged.connect(lambda _idx, ctl=control: self._region_studio_rebuild_merge_parameters(ctl))
         self._region_studio_rebuild_merge_parameters(control)
@@ -2360,6 +2362,8 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "interphase_thickness": interphase_controls["thickness"],
             "interphase_family": interphase_controls["family"],
             "interphase_structure": interphase_controls["structure"],
+            "interphase_cell": interphase_controls["cell"],
+            "interphase_density": interphase_controls["density"],
         }
         method.currentIndexChanged.connect(lambda _idx, ctl=control: self._region_studio_rebuild_merge_parameters(ctl))
         left_combo.currentIndexChanged.connect(lambda _idx: self._region_studio_update_merge_titles())
@@ -2375,6 +2379,8 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                 interphase_controls["thickness"],
                 interphase_controls["family"],
                 interphase_controls["structure"],
+                interphase_controls["cell"],
+                interphase_controls["density"],
             ],
             "Contacts" if self.app.current_mode == "Contacts" else "Region Studio",
         )
@@ -2508,10 +2514,16 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         return combo
 
     def _region_studio_interphase_controls(self, transition: TransitionRecipe) -> dict:
+        container = QWidget()
+        outer = QVBoxLayout(container)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(3)
+
         row = QWidget()
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(3)
+        outer.addWidget(row)
 
         enabled = QPushButton("Interphase")
         enabled.setCheckable(True)
@@ -2519,33 +2531,105 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         enabled.setToolTip("Add a separate interphase material band between this contact pair.")
         enabled.setChecked(bool(getattr(transition, "interphase_enabled", False)))
 
+        panel = QFrame()
+        panel.setObjectName("CADInterphasePanel")
+        panel.setStyleSheet(
+            "QFrame#CADInterphasePanel { background: rgba(246, 200, 95, 0.24); "
+            "border: 1px solid rgba(166, 119, 24, 0.34); border-radius: 5px; }"
+            "QFrame#CADInterphasePanel QLabel { background: transparent; color: #2F2817; }"
+        )
+        grid = QGridLayout(panel)
+        grid.setContentsMargins(5, 4, 5, 4)
+        grid.setHorizontalSpacing(5)
+        grid.setVerticalSpacing(2)
+        outer.addWidget(panel)
+
+        def small_label(text: str) -> QLabel:
+            label = QLabel(text)
+            label.setStyleSheet("font-size: 10px; font-weight: 700; border: none; background: transparent;")
+            return label
+
         thickness = QDoubleSpinBox()
         thickness.setLocale(QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
         thickness.setRange(0.0, 5.0)
         thickness.setDecimals(2)
         thickness.setSingleStep(0.05)
         thickness.setValue(float(getattr(transition, "interphase_thickness", 0.25)))
-        thickness.setSuffix(" mm")
         thickness.setAlignment(Qt.AlignmentFlag.AlignCenter)
         thickness.setStyleSheet(RegionDesignerDialog._spin_style())
-        thickness.setFixedSize(65, 22)
+        thickness.setFixedSize(55, 22)
         thickness.setToolTip("Physical thickness of the generated interphase material.")
+        unit_label = QLabel("mm")
+        unit_label.setProperty("role", "subtle")
 
         family = _LightPopupComboBox()
         family.addItem("Solid", "solid")
         family.addItem("TPMS", "tpms")
+        family.addItem("Lattice", "lattice")
+        family.addItem("Porous", "porous")
+        family.addItem("Auxetic", "auxetic")
         family.setCurrentIndex(max(0, family.findData(str(getattr(transition, "interphase_family", "solid")).lower())))
-        RegionDesignerDialog._apply_ald_combo_style(family, 80)
-        family.setFixedSize(80, 22)
+        RegionDesignerDialog._apply_ald_combo_style(family, 95)
+        family.setFixedSize(95, 22)
         family.setToolTip("Interphase material family.")
 
         structure = _LightPopupComboBox()
-        for item in TPMS_ITEMS:
-            structure.addItem(item, item)
-        structure.setCurrentText(str(getattr(transition, "interphase_structure", "Gyroid") or "Gyroid"))
-        RegionDesignerDialog._apply_ald_combo_style(structure, 110)
-        structure.setFixedSize(110, 22)
-        structure.setToolTip("TPMS structure used when Interphase type is TPMS.")
+        RegionDesignerDialog._apply_ald_combo_style(structure, 140)
+        structure.setFixedSize(140, 22)
+        structure.setToolTip("Interphase structure.")
+
+        cell = QDoubleSpinBox()
+        cell.setLocale(QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
+        cell.setRange(0.001, 9999.0)
+        cell.setDecimals(3)
+        cell.setSingleStep(0.1)
+        cell.setValue(float(getattr(transition, "interphase_cell", 1.0)))
+        cell.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        cell.setStyleSheet(RegionDesignerDialog._spin_style())
+        cell.setFixedSize(55, 22)
+        cell.setToolTip("Interphase unit cell size.")
+
+        density = QDoubleSpinBox()
+        density.setLocale(QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
+        density.setRange(0.1, 99.9)
+        density.setDecimals(2)
+        density.setSingleStep(1.0)
+        density.setValue(float(getattr(transition, "interphase_density", 30.0)))
+        density.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        density.setStyleSheet(RegionDesignerDialog._spin_style())
+        density.setFixedSize(55, 22)
+        density.setToolTip("Interphase relative density.")
+
+        grid.addWidget(small_label("Thickness"), 0, 0)
+        grid.addWidget(thickness, 0, 1)
+        grid.addWidget(unit_label, 0, 2)
+        grid.addWidget(small_label("Type"), 0, 3)
+        grid.addWidget(family, 0, 4)
+        grid.addWidget(small_label("Structure"), 1, 0)
+        grid.addWidget(structure, 1, 1, 1, 2)
+        grid.addWidget(small_label("Cell"), 1, 3)
+        grid.addWidget(cell, 1, 4)
+        grid.addWidget(small_label("Density"), 1, 5)
+        grid.addWidget(density, 1, 6)
+        grid.setColumnStretch(7, 1)
+
+        def sync_structure_items() -> None:
+            fam = family.currentData() or "solid"
+            items = self._region_studio_structures(str(fam))
+            current = structure.currentData() or structure.currentText() or str(getattr(transition, "interphase_structure", "Gyroid"))
+            structure.blockSignals(True)
+            structure.clear()
+            for item in items:
+                structure.addItem(item, item)
+            found = structure.findText(str(current))
+            if found < 0:
+                found = structure.findText(str(getattr(transition, "interphase_structure", "")))
+            structure.setCurrentIndex(found if found >= 0 else 0)
+            structure.blockSignals(False)
+            structured = fam != "solid"
+            structure.setEnabled(structured)
+            cell.setEnabled(structured)
+            density.setEnabled(structured)
 
         def sync(_checked: bool | None = None) -> None:
             active = enabled.isChecked()
@@ -2555,29 +2639,27 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                 "font-size: 10px; font-weight: 700; }}"
                 "QPushButton:pressed { padding: 0px; }"
             )
+            panel.setVisible(active)
             thickness.setEnabled(active)
             family.setEnabled(active)
-            structure.setEnabled(active and family.currentData() == "tpms")
-            structure.setVisible(family.currentData() == "tpms")
+            sync_structure_items()
 
         enabled.toggled.connect(sync)
         family.currentIndexChanged.connect(sync)
+        for widget in (thickness, structure, cell, density):
+            self.app.register_live_preview_widget(widget, "Contacts" if self.app.current_mode == "Contacts" else "Region Studio")
         sync()
 
-        label = QLabel("Material")
-        label.setProperty("role", "subtle")
         layout.addWidget(enabled)
-        layout.addWidget(thickness)
-        layout.addWidget(label)
-        layout.addWidget(family)
-        layout.addWidget(structure)
         layout.addStretch(1)
         return {
-            "row": row,
+            "row": container,
             "enabled": enabled,
             "thickness": thickness,
             "family": family,
             "structure": structure,
+            "cell": cell,
+            "density": density,
         }
 
     @staticmethod
@@ -3164,6 +3246,12 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         interphase_structure = control.get("interphase_structure")
         if isinstance(interphase_structure, QComboBox):
             transition.interphase_structure = interphase_structure.currentData() or interphase_structure.currentText()
+        interphase_cell = control.get("interphase_cell")
+        if hasattr(interphase_cell, "value"):
+            transition.interphase_cell = float(interphase_cell.value())
+        interphase_density = control.get("interphase_density")
+        if hasattr(interphase_density, "value"):
+            transition.interphase_density = float(interphase_density.value())
 
     def _region_studio_sync_project(self) -> None:
         self._region_studio_sync_region_cards_only()
