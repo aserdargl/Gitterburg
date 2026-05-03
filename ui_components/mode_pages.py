@@ -1,7 +1,11 @@
 import copy
+import json
+import sys
+import tempfile
 import traceback
+from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QLocale, QPointF, QRectF, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QLocale, QPointF, QRectF, Qt, QProcess, QThread, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QDoubleValidator, QIcon, QPainterPath, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QColorDialog, QComboBox, QGridLayout, QGroupBox, QHBoxLayout,
@@ -34,7 +38,9 @@ from services.region_project import (
     create_project_from_stl_paths,
     generate_region_model,
     generate_region_project,
+    load_generated_model_npz,
     mesh_region_diagnostics,
+    region_project_to_dict,
     replace_region_in_project_model,
     split_region_recipe,
     SOLIDWORKS_BOUNDARY_PADDING_MM,
@@ -1402,7 +1408,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         if not self.app.region_studio_project.regions:
             self.app.status.setText("Import geometry first.")
             return
-        if getattr(self.app, "_region_generation_thread", None) is not None:
+        if self._region_studio_process_running():
             self.app.status.setText("Region generation already running.")
             return
         self._region_studio_sync_project()
@@ -1417,23 +1423,112 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         self.app.status.setText("Region Studio generation running...")
         QApplication.processEvents()
-        generated_model = None
+        temp_dir = tempfile.TemporaryDirectory(prefix="ald_region_generate_")
+        work_dir = Path(temp_dir.name)
+        input_path = work_dir / "region_project.json"
+        output_path = work_dir / "region_model.npz"
+        input_path.write_text(
+            json.dumps({"project": region_project_to_dict(project), "preview": bool(preview)}),
+            encoding="utf-8",
+        )
+        process = QProcess(self.app)
+        process.setWorkingDirectory(str(Path(__file__).resolve().parents[1]))
+        if getattr(sys, "frozen", False):
+            program = sys.executable
+            args = ["--region-project-worker", str(input_path), str(output_path)]
+        else:
+            program = sys.executable
+            args = ["-m", "services.region_project_worker", str(input_path), str(output_path)]
+        self.app._region_generation_process = process
+        self.app._region_generation_temp_dir = temp_dir
+        self.app._region_generation_output_path = output_path
+        self.app._region_generation_preview = bool(preview)
+        self.app._region_generation_cancelled = False
+        process.finished.connect(
+            lambda exit_code, exit_status, proc=process: self._region_studio_generation_finished(
+                proc,
+                int(exit_code),
+                exit_status,
+                busy_buttons,
+            )
+        )
+        process.errorOccurred.connect(
+            lambda _error, proc=process: self._region_studio_generation_error(proc, busy_buttons)
+        )
+        process.start(program, args)
+        if not process.waitForStarted(3000):
+            self._region_studio_generation_error(process, busy_buttons)
+
+    def _region_studio_process_running(self) -> bool:
+        process = getattr(self.app, "_region_generation_process", None)
+        return bool(process is not None and process.state() != QProcess.ProcessState.NotRunning)
+
+    def cancel_region_generation(self) -> bool:
+        process = getattr(self.app, "_region_generation_process", None)
+        if process is None or process.state() == QProcess.ProcessState.NotRunning:
+            return False
+        self.app._region_generation_cancelled = True
+        self.app.status.setText("Region Studio generation stopped.")
+        process.kill()
+        return True
+
+    def _region_studio_generation_error(self, process: QProcess, busy_buttons: list[QWidget]) -> None:
+        if process is not getattr(self.app, "_region_generation_process", None):
+            return
+        reason = bytes(process.errorString().encode("utf-8", errors="ignore")).decode("utf-8", errors="ignore")
+        self._region_studio_generation_cleanup(busy_buttons)
+        self.app.status.setText(f"Region Studio generate failed: {reason or 'worker could not start'}")
+
+    def _region_studio_generation_finished(
+        self,
+        process: QProcess,
+        exit_code: int,
+        exit_status: QProcess.ExitStatus,
+        busy_buttons: list[QWidget],
+    ) -> None:
+        if process is not getattr(self.app, "_region_generation_process", None):
+            return
+        cancelled = bool(getattr(self.app, "_region_generation_cancelled", False))
+        output_path = getattr(self.app, "_region_generation_output_path", None)
+        preview = bool(getattr(self.app, "_region_generation_preview", False))
+        stderr = bytes(process.readAllStandardError()).decode("utf-8", errors="ignore").strip()
+        if cancelled:
+            self._region_studio_generation_cleanup(busy_buttons)
+            self.app.status.setText("Region Studio generation stopped.")
+            return
+        if exit_status != QProcess.ExitStatus.NormalExit or exit_code != 0 or output_path is None or not Path(output_path).exists():
+            reason = stderr.splitlines()[-1] if stderr else f"worker exit code {exit_code}"
+            self._region_studio_generation_cleanup(busy_buttons)
+            self.app.status.setText(f"Region Studio generate failed: {reason}")
+            return
         try:
-            model = generate_region_project(project, preview=preview)
-            generated_model = model
+            model = load_generated_model_npz(output_path)
             self.app.current_model = model
             self.app._render_current_model("Region Studio", preview=preview)
             self.app.status.setText(f"Region Studio {'preview' if preview else 'generate'} | {len(model.faces)} faces")
+            self._region_studio_show_generation_warnings(model)
         except Exception as exc:
             reason = str(exc).splitlines()[0] if str(exc) else "Unknown error"
             self.app.status.setText(f"Region Studio generate failed: {reason}")
         finally:
-            for button in busy_buttons:
-                if button is not None:
-                    button.setEnabled(True)
+            self._region_studio_generation_cleanup(busy_buttons)
+
+    def _region_studio_generation_cleanup(self, busy_buttons: list[QWidget]) -> None:
+        for button in busy_buttons:
+            if button is not None:
+                button.setEnabled(True)
+        try:
             QApplication.restoreOverrideCursor()
-        if generated_model is not None:
-            self._region_studio_show_generation_warnings(generated_model)
+        except Exception:
+            pass
+        temp_dir = getattr(self.app, "_region_generation_temp_dir", None)
+        self.app._region_generation_process = None
+        self.app._region_generation_temp_dir = None
+        self.app._region_generation_output_path = None
+        self.app._region_generation_preview = False
+        self.app._region_generation_cancelled = False
+        if temp_dir is not None:
+            temp_dir.cleanup()
 
     def _region_studio_show_generation_warnings(self, model) -> None:
         overlay = getattr(model, "overlay_info", None)

@@ -1022,13 +1022,54 @@ def _run_structured_interphase_worker(
             if result.returncode != 0 or not output_path.exists():
                 _log.warning("Structured interphase worker failed: %s %s", result.returncode, result.stderr[-1000:])
                 return None
-            return _load_generated_model_npz(output_path)
+            return load_generated_model_npz(output_path)
     except Exception as exc:
         _log.warning("Structured interphase worker could not run: %s", exc)
         return None
 
 
-def _load_generated_model_npz(path: Path) -> GeneratedModel:
+def _field_payload(field: Any) -> tuple[str, np.ndarray]:
+    if field is None:
+        return "none", np.zeros(1, dtype=np.float32)
+    if np.isscalar(field):
+        return "scalar", np.asarray([float(field)], dtype=np.float32)
+    return "array", np.asarray(field, dtype=np.float32)
+
+
+def save_generated_model_npz(model: GeneratedModel, path: str | Path) -> None:
+    field_kind, field_values = _field_payload(model.visualization_field)
+    metadata = {
+        "visualization_field": field_kind,
+        "visualization_label": model.visualization_label,
+        "title": model.title,
+        "description": model.description,
+        "profile": model.profile,
+        "grid_min": model.grid_min,
+        "grid_max": model.grid_max,
+        "grid_shape": model.grid_shape,
+        "debug_label": getattr(model, "debug_label", ""),
+        "overlay_info": getattr(model, "overlay_info", None),
+        "thickness_field": float(model.thickness_field) if np.isscalar(model.thickness_field) else 0.0,
+    }
+    np.savez_compressed(
+        path,
+        vertices=np.asarray(model.vertices, dtype=np.float32),
+        faces=np.asarray(model.faces, dtype=np.int32),
+        stats=np.asarray(
+            [
+                model.stats.relative_density,
+                model.stats.porosity,
+                model.stats.solid_volume,
+                model.stats.surface_area,
+            ],
+            dtype=np.float64,
+        ),
+        visualization_field=field_values,
+        metadata=np.asarray(json.dumps(metadata), dtype=np.str_),
+    )
+
+
+def load_generated_model_npz(path: str | Path) -> GeneratedModel:
     with np.load(path, allow_pickle=False) as data:
         metadata = json.loads(str(data["metadata"].item()))
         stats_values = data["stats"].astype(np.float64, copy=False)
@@ -1057,6 +1098,8 @@ def _load_generated_model_npz(path: Path) -> GeneratedModel:
             grid_min=tuple(float(v) for v in metadata.get("grid_min", (0.0, 0.0, 0.0))),
             grid_max=tuple(float(v) for v in metadata.get("grid_max", (0.0, 0.0, 0.0))),
             grid_shape=tuple(int(v) for v in metadata.get("grid_shape", (1, 1, 1))),
+            debug_label=str(metadata.get("debug_label", "") or ""),
+            overlay_info=metadata.get("overlay_info") if isinstance(metadata.get("overlay_info"), dict) else None,
         )
 
 

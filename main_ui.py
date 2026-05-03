@@ -1553,6 +1553,8 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
     def clear_current_model(self) -> None:
         if self.cancel_active_generation():
             return
+        if hasattr(self, "page_builder") and self.page_builder.cancel_region_generation():
+            return
         self._close_compare_windows()
         self._hide_visual_preview()
         self.current_model = None
@@ -2397,6 +2399,13 @@ if __name__ == "__main__":
         from services.region_project_interphase_worker import main as interphase_worker_main
 
         sys.exit(interphase_worker_main([sys.argv[0], sys.argv[arg_index + 1], sys.argv[arg_index + 2]]))
+    if "--region-project-worker" in sys.argv:
+        arg_index = sys.argv.index("--region-project-worker")
+        if arg_index + 2 >= len(sys.argv):
+            sys.exit(2)
+        from services.region_project_worker import main as region_project_worker_main
+
+        sys.exit(region_project_worker_main([sys.argv[0], sys.argv[arg_index + 1], sys.argv[arg_index + 2]]))
 
     from PySide6.QtGui import QSurfaceFormat
     fmt = QSurfaceFormat()

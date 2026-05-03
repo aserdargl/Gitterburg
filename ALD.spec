@@ -16,7 +16,7 @@ for package in ["vedo", "pyvista", "vtkmodules", "scipy", "skimage"]:
 
 datas += collect_data_files("pyvista")
 hiddenimports += collect_submodules("vtkmodules")
-hiddenimports += ["services.region_project_interphase_worker"]
+hiddenimports += ["services.region_project_interphase_worker", "services.region_project_worker"]
 datas += [
     ("ALD.png", "."),
     ("ALD_icon.png", "."),
