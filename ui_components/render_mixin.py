@@ -333,6 +333,13 @@ class RenderMixin:
             getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False)
         )
         if scalar_overlay_enabled and self._gradient_data_available():
+            if int(getattr(display_mesh, "n_cells", 0) or 0) > 180_000:
+                try:
+                    from PySide6.QtWidgets import QApplication
+
+                    QApplication.processEvents()
+                except Exception:
+                    pass
             if not self._apply_scalar_overlay_colors(self.current_vedo_mesh, display_mesh):
                 self.gradient_enabled = False
                 self.field_view_enabled = False
@@ -402,6 +409,25 @@ class RenderMixin:
         except Exception:
             return False
 
+    def _try_fast_scalar_overlay_update(self) -> bool:
+        scalar_overlay_enabled = (
+            getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False)
+        )
+        if not scalar_overlay_enabled or not self._gradient_data_available():
+            return False
+        if self.current_mesh is None or self.current_vedo_mesh is None:
+            return False
+        if getattr(self, "current_region_mesh_actors", None):
+            return False
+        try:
+            if not self._apply_scalar_overlay_colors(self.current_vedo_mesh, self.current_mesh):
+                return False
+            self.plotter.render()
+            self._refresh_embedded_preview()
+            return True
+        except Exception:
+            return False
+
     def _apply_scalar_cell_colors(self, mesh, display_mesh, scalar_values: np.ndarray, vmin: float, vmax: float) -> bool:
         try:
             import pyvista as pv
@@ -409,21 +435,34 @@ class RenderMixin:
             face_count = int(mesh.ncells)
             if face_count <= 0:
                 return False
-            faces = np.asarray(display_mesh.faces.reshape((-1, 4))[:, 1:4], dtype=np.int64)
-            face_values = scalar_values[faces].mean(axis=1)
-            span = max(float(vmax) - float(vmin), 1e-9)
-            normalized = np.clip((face_values - float(vmin)) / span, 0.0, 1.0)
-            palette = np.asarray(
-                [
-                    np.rint(np.asarray(pv.Color(color).float_rgb, dtype=float) * 255.0).astype(np.uint8)
-                    for color in self._engineering_gradient_cmap()
-                ],
-                dtype=np.uint8,
+            palette_hex = tuple(self._engineering_gradient_cmap())
+            cache_key = (
+                self._scalar_field_cache_key(display_mesh),
+                face_count,
+                round(float(vmin), 9),
+                round(float(vmax), 9),
+                palette_hex,
             )
-            indices = np.clip(np.rint(normalized * (len(palette) - 1)).astype(np.int32), 0, len(palette) - 1)
-            colors = np.zeros((face_count, 4), dtype=np.uint8)
-            colors[:, :3] = palette[indices]
-            colors[:, 3] = 255
+            cached_key = getattr(self, "_scalar_cell_color_cache_key", None)
+            colors = getattr(self, "_scalar_cell_color_cache_value", None) if cached_key == cache_key else None
+            if colors is None:
+                faces = np.asarray(display_mesh.faces.reshape((-1, 4))[:, 1:4], dtype=np.int64)
+                face_values = scalar_values[faces].mean(axis=1)
+                span = max(float(vmax) - float(vmin), 1e-9)
+                normalized = np.clip((face_values - float(vmin)) / span, 0.0, 1.0)
+                palette = np.asarray(
+                    [
+                        np.rint(np.asarray(pv.Color(color).float_rgb, dtype=float) * 255.0).astype(np.uint8)
+                        for color in palette_hex
+                    ],
+                    dtype=np.uint8,
+                )
+                indices = np.clip(np.rint(normalized * (len(palette) - 1)).astype(np.int32), 0, len(palette) - 1)
+                colors = np.zeros((face_count, 4), dtype=np.uint8)
+                colors[:, :3] = palette[indices]
+                colors[:, 3] = 255
+                self._scalar_cell_color_cache_key = cache_key
+                self._scalar_cell_color_cache_value = colors
             mesh.cellcolors = colors
             return True
         except Exception:

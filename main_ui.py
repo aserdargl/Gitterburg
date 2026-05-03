@@ -1216,7 +1216,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
         if hasattr(self, "field_view_button"):
             self.field_view_button.setEnabled(self._gradient_data_available())
         if self.current_model is not None:
-            self.apply_render_settings(reset_camera=False)
+            self._schedule_scalar_overlay_render()
 
     def toggle_field_view_overlay(self, checked: bool) -> None:
         self.field_view_enabled = checked
@@ -1226,7 +1226,22 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
             self.gradient_button.setChecked(False)
             self.gradient_button.blockSignals(False)
         if self.current_model is not None:
-            self.apply_render_settings(reset_camera=False)
+            self._schedule_scalar_overlay_render()
+
+    def _schedule_scalar_overlay_render(self) -> None:
+        if getattr(self, "_scalar_overlay_render_pending", False):
+            return
+        self._scalar_overlay_render_pending = True
+        self.status.setText("Preparing scalar view...")
+        QApplication.processEvents()
+
+        def render_later() -> None:
+            self._scalar_overlay_render_pending = False
+            if not self._try_fast_scalar_overlay_update():
+                self.apply_render_settings(reset_camera=False)
+            self.status.setText(self.tr("ready"))
+
+        QTimer.singleShot(0, render_later)
 
     def _render_current_model(self, mode: str, preview: bool) -> None:
         self._hide_visual_preview()
