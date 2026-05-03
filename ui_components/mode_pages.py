@@ -1,12 +1,12 @@
 from PySide6.QtCore import QLocale, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QBrush, QColor, QDoubleValidator, QPainterPath, QPalette, QPen
+from PySide6.QtGui import QBrush, QColor, QDoubleValidator, QIcon, QPainterPath, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QGridLayout, QGroupBox, QHBoxLayout,
+    QCheckBox, QColorDialog, QComboBox, QGridLayout, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QPushButton, QPlainTextEdit, QSizePolicy,
     QVBoxLayout, QWidget, QFrame, QFileDialog, QDoubleSpinBox,
     QScrollArea, QDialog, QDialogButtonBox, QGraphicsEllipseItem,
     QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene,
-    QGraphicsSimpleTextItem, QGraphicsView
+    QGraphicsSimpleTextItem, QGraphicsView, QMenu
 )
 
 from constants import (
@@ -1351,9 +1351,9 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
     def _region_studio_region_card(self, index: int, recipe) -> QFrame:
         card = QFrame()
         card.setObjectName("RegionCard")
-        card.setStyleSheet(
-            f"QFrame#RegionCard {{ background: {C_BG_PANEL}; border: 1px solid {C_BORDER}; border-radius: 16px; }}"
-        )
+        color = getattr(recipe, "color", None) or REGION_COLORS[index % len(REGION_COLORS)]
+        recipe.color = color
+        self._region_studio_apply_region_card_color({"card": card}, color)
         layout = QVBoxLayout(card)
         layout.setContentsMargins(REGION_INNER_GAP, REGION_INNER_GAP, REGION_INNER_GAP, REGION_INNER_GAP)
         layout.setSpacing(2)
@@ -1371,12 +1371,9 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         title_row.setContentsMargins(0, 0, 0, 0)
         title_row.setSpacing(5)
         color_chip = QPushButton("")
-        color_chip.setEnabled(False)
         color_chip.setFixedSize(20, 20)
-        color = getattr(recipe, "color", None) or REGION_COLORS[index % len(REGION_COLORS)]
-        color_chip.setStyleSheet(
-            f"QPushButton {{ background: {color}; border: 1px solid {ALD_FIELD_BORDER}; border-radius: 4px; padding: 0px; }}"
-        )
+        color_chip.setToolTip("Choose region color")
+        color_chip.setStyleSheet(self._region_studio_color_chip_style(color))
         name = _EditableLabel(recipe.name)
         name.setFixedHeight(22)
         name.setFixedWidth(60)
@@ -1462,6 +1459,9 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "cell": cell["input"],
             "density": density["input"],
             "mesh": mesh["input"],
+            "card": card,
+            "color": color,
+            "color_chip": color_chip,
             "quick_buttons": quick_buttons,
             "transparent": transparent_btn,
             "hidden": invisible_btn,
@@ -1471,6 +1471,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "params": {},
         }
         name.editingFinished.connect(self._region_studio_update_merge_titles)
+        color_chip.clicked.connect(lambda _checked=False, c=control: self._region_studio_show_color_menu(c))
         family.currentIndexChanged.connect(lambda _idx, c=control: self._region_studio_family_changed(c))
         structure.currentIndexChanged.connect(lambda _idx, c=control: self._region_studio_structure_changed(c))
         transparent_btn.clicked.connect(lambda _checked=False, c=control: self._region_studio_toggle_region_visibility(c, "transparent"))
@@ -2421,6 +2422,75 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                 parameters[key] = int(round(value)) if widget.decimals() == 0 else float(value)
         return parameters
 
+    @staticmethod
+    def _region_studio_card_background(color: str) -> str:
+        qcolor = QColor(color if color else C_BG_PANEL)
+        if not qcolor.isValid():
+            qcolor = QColor(C_BG_PANEL)
+        return f"rgba({qcolor.red()}, {qcolor.green()}, {qcolor.blue()}, 38)"
+
+    @staticmethod
+    def _region_studio_color_chip_style(color: str) -> str:
+        qcolor = QColor(color if color else "#FFFFFF")
+        if not qcolor.isValid():
+            qcolor = QColor("#FFFFFF")
+        return (
+            f"QPushButton {{ background: {qcolor.name()}; border: 1px solid {ALD_FIELD_BORDER}; "
+            "border-radius: 4px; padding: 0px; }}"
+            "QPushButton:hover { border: 2px solid #1E2E4A; padding: 0px; }"
+            "QPushButton:pressed { padding: 0px; }"
+        )
+
+    @staticmethod
+    def _region_studio_color_icon(color: str) -> QIcon:
+        pixmap = QPixmap(16, 16)
+        qcolor = QColor(color)
+        pixmap.fill(qcolor if qcolor.isValid() else QColor("#FFFFFF"))
+        return QIcon(pixmap)
+
+    def _region_studio_apply_region_card_color(self, control: dict, color: str) -> None:
+        qcolor = QColor(color if color else "#FFFFFF")
+        if not qcolor.isValid():
+            qcolor = QColor("#FFFFFF")
+        card = control.get("card")
+        if card is not None:
+            card.setStyleSheet(
+                f"QFrame#RegionCard {{ background: {self._region_studio_card_background(qcolor.name())}; "
+                f"border: 1px solid {C_BORDER}; border-radius: 16px; }}"
+            )
+        chip = control.get("color_chip")
+        if chip is not None:
+            chip.setStyleSheet(self._region_studio_color_chip_style(qcolor.name()))
+        control["color"] = qcolor.name()
+
+    def _region_studio_show_color_menu(self, control: dict) -> None:
+        chip = control.get("color_chip")
+        if chip is None:
+            return
+        menu = QMenu(chip)
+        for color in REGION_COLORS:
+            action = menu.addAction(self._region_studio_color_icon(color), color)
+            action.setData(color)
+        menu.addSeparator()
+        custom_action = menu.addAction("Custom...")
+        custom_action.setData("__custom__")
+        chosen = menu.exec(chip.mapToGlobal(chip.rect().bottomLeft()))
+        if chosen is None:
+            return
+        value = chosen.data()
+        if value == "__custom__":
+            selected = QColorDialog.getColor(QColor(control.get("color") or "#FFFFFF"), self.app, "Choose region color")
+            if not selected.isValid():
+                return
+            value = selected.name()
+        if not value:
+            return
+        self._region_studio_apply_region_card_color(control, str(value))
+        self._region_studio_sync_region_cards_only()
+        self._region_contacts_refresh()
+        self._region_studio_refresh_current_region_render()
+        self.app.schedule_live_preview("Region Studio")
+
     def _region_studio_update_quick_buttons(self, control: dict) -> None:
         current = control["family"].currentData() or "solid"
         for key, button in control.get("quick_buttons", {}).items():
@@ -2567,6 +2637,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             recipe.cell = float(control["cell"].value())
             recipe.density = float(control["density"].value())
             recipe.mesh = int(control["mesh"].value())
+            recipe.color = str(control.get("color") or getattr(recipe, "color", "") or REGION_COLORS[index % len(REGION_COLORS)])
             recipe.transparent = bool(control.get("transparent").isChecked()) if control.get("transparent") is not None else bool(getattr(recipe, "transparent", False))
             recipe.hidden = bool(control.get("hidden").isChecked()) if control.get("hidden") is not None else bool(getattr(recipe, "hidden", False))
             recipe.invisibility = int(control.get("invisibility").value()) if control.get("invisibility") is not None else self._region_studio_recipe_invisibility(recipe)
