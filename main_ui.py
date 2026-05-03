@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPlainTextEdit,
+    QDoubleSpinBox,
     QMainWindow,
     QMessageBox,
     QProgressBar,
@@ -45,6 +46,7 @@ else:
 
 from services.export_stl import export_binary_stl
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
+from services.merge_methods import merge_method_key_from_display
 
 from constants import (
     C_BG_MAIN, C_BG_SOFT, C_BG_PANEL, C_BG_HEADER, C_BG_HEADER_DARK, C_BORDER,
@@ -839,13 +841,17 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
                 for key, control in merge.get("param_widgets", {}).items():
                     if isinstance(control, (QComboBox, _NoScrollComboBox)):
                         parameters[key] = control.currentText()
+                    elif isinstance(control, QDoubleSpinBox):
+                        parameters[key] = float(control.value())
                     else:
                         try:
                             parameters[key] = float(control.text())
                         except ValueError:
                             parameters[key] = control.text()
+                method_display = merge["method"].currentData() or merge["method"].currentText()
                 merge_regions.append({
-                    "method": merge["method"].currentText(),
+                    "method": merge_method_key_from_display(str(method_display)),
+                    "contact_tolerance": float(merge.get("tolerance").value()) if merge.get("tolerance") is not None else 0.0,
                     "parameters": parameters,
                 })
             n = len(structures)
@@ -986,13 +992,17 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
                 for key, control in merge.get("param_widgets", {}).items():
                     if isinstance(control, (QComboBox, _NoScrollComboBox)):
                         parameters[key] = control.currentText()
+                    elif isinstance(control, QDoubleSpinBox):
+                        parameters[key] = float(control.value())
                     else:
                         try:
                             parameters[key] = float(control.text())
                         except ValueError:
                             parameters[key] = control.text()
+                method_display = merge["method"].currentData() or merge["method"].currentText()
                 merge_regions.append({
-                    "method": merge["method"].currentText(),
+                    "method": merge_method_key_from_display(str(method_display)),
+                    "contact_tolerance": float(merge.get("tolerance").value()) if merge.get("tolerance") is not None else 0.0,
                     "parameters": parameters,
                 })
             values.update({
@@ -1513,6 +1523,8 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
     def _serialize_widget_value(self, widget):
         if isinstance(widget, QLineEdit):
             return widget.text()
+        if isinstance(widget, QDoubleSpinBox):
+            return widget.value()
         if isinstance(widget, QPlainTextEdit):
             return widget.toPlainText()
         if isinstance(widget, QCheckBox):
@@ -1528,6 +1540,11 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
             return
         if isinstance(widget, QLineEdit):
             widget.setText(str(value))
+        elif isinstance(widget, QDoubleSpinBox):
+            try:
+                widget.setValue(float(value))
+            except (TypeError, ValueError):
+                return
         elif isinstance(widget, QPlainTextEdit):
             widget.setPlainText(str(value))
         elif isinstance(widget, QCheckBox):
@@ -1566,9 +1583,14 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
             merge_regions = []
             for region in getattr(self, state["merge_widgets_attr"], []):
                 merge_regions.append({
-                    "method": region["method"].currentText(),
+                    "method": region["method"].currentData() or region["method"].currentText(),
+                    "contact_tolerance": region["tolerance"].value() if region.get("tolerance") is not None else 0.0,
                     "parameters": {
-                        key: (widget.currentText() if isinstance(widget, (QComboBox, _NoScrollComboBox)) else widget.text())
+                        key: (
+                            widget.currentText()
+                            if isinstance(widget, (QComboBox, _NoScrollComboBox))
+                            else (widget.value() if isinstance(widget, QDoubleSpinBox) else widget.text())
+                        )
                         for key, widget in region.get("param_widgets", {}).items()
                     },
                 })
@@ -1677,6 +1699,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
                 break
             region = self.hybrid_merge_widgets[index]
             self._apply_widget_value(region["method"], merge_state.get("method"))
+            self._apply_widget_value(region.get("tolerance"), merge_state.get("contact_tolerance"))
             for key, value in merge_state.get("parameters", {}).items():
                 widget = region.get("param_widgets", {}).get(key)
                 if widget is not None:
@@ -1712,6 +1735,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
                     break
                 region = merge_widgets[index]
                 self._apply_widget_value(region["method"], merge_state.get("method"))
+                self._apply_widget_value(region.get("tolerance"), merge_state.get("contact_tolerance"))
                 for key, value in merge_state.get("parameters", {}).items():
                     widget = region.get("param_widgets", {}).get(key)
                     if widget is not None:

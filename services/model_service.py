@@ -232,6 +232,8 @@ def _build_sequential_merge(
         boundaries = np.linspace(0.0, 1.0, len(structure_states) + 1)[1:-1]
     composite = structure_states[0]
     equation_blocks = []
+    axis_index = {"X": 0, "Y": 1, "Z": 2}.get(str(axis).upper(), 2)
+    axis_length = max(float(lengths[axis_index]), 1e-6)
 
     for index, right_state in enumerate(structure_states[1:]):
         region_config = merge_regions[index] if index < len(merge_regions) else {}
@@ -239,6 +241,12 @@ def _build_sequential_merge(
         params = method.default_parameters()
         params.update(region_config.get("parameters", {}))
         params.setdefault("blend_width", region_config.get("blend_width", params.get("blend_width", 0.16)))
+        contact_tolerance = max(float(region_config.get("contact_tolerance", 0.0) or 0.0), 0.0)
+        tolerance_width = contact_tolerance / axis_length
+        for width_key in ("blend_width", "grading_width", "transition_width"):
+            if width_key in params:
+                params[width_key] = max(float(params[width_key]), tolerance_width)
+        params["contact_tolerance"] = contact_tolerance
         context = MergeContext(
             axis=str(axis).upper(),
             coord=coord,

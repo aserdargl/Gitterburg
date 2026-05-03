@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
+    QDoubleSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -81,7 +82,8 @@ def capture_sequential_state(builder, mode: str) -> tuple[list[dict], list[dict]
         })
     for widget in getattr(builder.app, state["merge_widgets_attr"], []):
         merges.append({
-            "method_display": widget["method"].currentText(),
+            "method_display": widget["method"].currentData() or widget["method"].currentText(),
+            "contact_tolerance": widget["tolerance"].value(),
             "parameters": {
                 key: (
                     control.currentText()
@@ -379,6 +381,29 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
     group_rows = {}
     method_combo.setToolTip("Merge Method")
     title_row.addWidget(method_combo)
+
+    tol_label = QLabel("Tol.")
+    tol_label.setStyleSheet(
+        f"font-size: {builder._input_text_font_px()}px; font-weight: 700; "
+        "color: #5A5240; border: none; background: transparent;"
+    )
+    tol_label.setToolTip("Contact tolerance for this merge pair.")
+    tolerance_spin = QDoubleSpinBox()
+    tolerance_spin.setLocale(QLocale(QLocale.C))
+    tolerance_spin.setRange(0.0, 1.0)
+    tolerance_spin.setDecimals(2)
+    tolerance_spin.setSingleStep(0.01)
+    tolerance_spin.setValue(float((preserved or {}).get("contact_tolerance", 0.0) or 0.0))
+    tolerance_spin.setAlignment(Qt.AlignCenter)
+    tolerance_spin.setFixedSize(55, 25)
+    tolerance_spin.setToolTip("Contact tolerance for this merge pair.")
+    tolerance_spin.setStyleSheet(
+        "QDoubleSpinBox { background: white; color: #18160F; border: 1px solid #BEB082; "
+        "border-radius: 4px; padding: 0px; }"
+        "QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 12px; border: none; }"
+    )
+    title_row.addWidget(tol_label)
+    title_row.addWidget(tolerance_spin)
     title_row.addStretch()
     fl.addLayout(title_row)
 
@@ -397,6 +422,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         "title": title,
         "method": method_combo,
         "method_buttons": method_buttons,
+        "tolerance": tolerance_spin,
         "group_buttons": group_buttons,
         "group_rows": group_rows,
         "description": desc,
@@ -417,6 +443,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         builder._refresh_sequential_ui(mode)
 
     method_combo.currentTextChanged.connect(_on_method_changed)
+    tolerance_spin.valueChanged.connect(lambda _value, m=mode: builder._refresh_sequential_ui(m))
     _on_method_changed(method_combo.currentText())
     if preserved:
         builder._populate_merge_parameter_panel(mode, merge_widget, preserved)
@@ -483,6 +510,7 @@ def rebuild_sequential_regions(builder, mode: str, count: int):
             builder.app.register_live_preview_widget(region["family"], mode)
     for merge in merge_widgets:
         builder.app.register_live_preview_widget(merge["method"], mode)
+        builder.app.register_live_preview_widget(merge["tolerance"], mode)
         for widget in merge.get("param_widgets", {}).values():
             builder.app.register_live_preview_widget(widget, mode)
     builder._refresh_sequential_ui(mode)
@@ -576,6 +604,9 @@ def rebuild_sequential_live_controls(builder, mode: str):
 def collect_sequential_merge_parameters(builder, merge_widget: dict) -> dict:
     method = merge_method_by_display_name(builder._selected_merge_display_name(merge_widget["method"]))
     parameters = method.default_parameters()
+    tolerance = merge_widget.get("tolerance")
+    if isinstance(tolerance, QDoubleSpinBox):
+        parameters["contact_tolerance"] = float(tolerance.value())
     for definition in method.parameter_definitions():
         control = merge_widget["param_widgets"].get(definition.key)
         if control is None:
@@ -786,6 +817,7 @@ def create_sequential_merge_page(builder, mode: str):
             live_widgets.append(region["family"])
     for merge in getattr(builder.app, state["merge_widgets_attr"], []):
         live_widgets.append(merge["method"])
+        live_widgets.append(merge["tolerance"])
         live_widgets.extend(merge.get("param_widgets", {}).values())
     live_keys = [
         cell_key,
