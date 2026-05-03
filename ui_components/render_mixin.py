@@ -1,3 +1,5 @@
+import colorsys
+
 import numpy as np
 
 from .custom_widgets import (
@@ -214,7 +216,7 @@ class RenderMixin:
     def apply_render_settings(self, reset_camera: bool) -> None:
         if self.current_mesh is None:
             return
-        render_color = _compute_display_color(self.current_color, self.current_tone)
+        render_color = self._apply_matte_to_hex(_compute_display_color(self.current_color, self.current_tone))
         self.color_preview.setStyleSheet(f"background: {render_color}; border: none;")
         self.preview_hint.hide()
 
@@ -287,9 +289,32 @@ class RenderMixin:
         prop.SetSpecular(0.02)
         prop.SetSpecularPower(6)
 
-    @staticmethod
-    def _engineering_gradient_cmap() -> list[str]:
-        return ["#1F8A3B", "#7CB342", "#D6C445", "#E9862A", "#C62828"]
+    def _engineering_gradient_cmap(self) -> list[str]:
+        return [
+            self._apply_matte_to_hex(color)
+            for color in ["#1F8A3B", "#7CB342", "#D6C445", "#E9862A", "#C62828"]
+        ]
+
+    def _apply_matte_to_hex(self, color: str) -> str:
+        if not bool(getattr(self, "matte_enabled", False)):
+            return color
+        strength = max(0.0, min(100.0, float(getattr(self, "matte_strength", 35)))) / 100.0
+        raw = str(color).strip().lstrip("#")
+        if len(raw) != 6:
+            return color
+        try:
+            r, g, b = (int(raw[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+            h, s, v = colorsys.rgb_to_hsv(r, g, b)
+            s *= 1.0 - (0.65 * strength)
+            v *= 1.0 - (0.18 * strength)
+            r2, g2, b2 = colorsys.hsv_to_rgb(h, max(0.0, min(1.0, s)), max(0.0, min(1.0, v)))
+            return "#{:02X}{:02X}{:02X}".format(
+                int(round(max(0.0, min(1.0, r2)) * 255)),
+                int(round(max(0.0, min(1.0, g2)) * 255)),
+                int(round(max(0.0, min(1.0, b2)) * 255)),
+            )
+        except Exception:
+            return color
 
     def _region_invisibility(self, region: dict) -> int:
         if "invisibility" in region:
@@ -629,8 +654,20 @@ class RenderMixin:
         if self.current_mesh is not None:
             self.apply_render_settings(reset_camera=False)
 
+    def on_matte_toggled(self, checked: bool) -> None:
+        self.matte_enabled = bool(checked)
+        self._refresh_matte_controls()
+        if self.current_mesh is not None:
+            self.apply_render_settings(reset_camera=False)
+
+    def on_matte_strength_changed(self, value: int) -> None:
+        self.matte_strength = int(value)
+        self._refresh_matte_controls()
+        if self.current_mesh is not None:
+            self.apply_render_settings(reset_camera=False)
+
     def _fast_update_color(self, _=None) -> None:
-        render_color = _compute_display_color(self.current_color, self.current_tone)
+        render_color = self._apply_matte_to_hex(_compute_display_color(self.current_color, self.current_tone))
         self.color_preview.setStyleSheet(f"background: {render_color}; border: none;")
         if self.current_mesh is None:
             return

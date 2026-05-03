@@ -216,6 +216,8 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
         self.current_color = MODEL_COLOR
         self.current_tone = 0
         self.current_lighting = 100
+        self.matte_enabled = False
+        self.matte_strength = 35
         self.section_enabled = False
         self.section_axis = "Z"
         self.section_position = 0
@@ -1603,6 +1605,8 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
                 "theme_colors": self.theme_colors,
                 "tone": self.current_tone,
                 "lighting": self.current_lighting,
+                "matte_enabled": self.matte_enabled,
+                "matte_strength": self.matte_strength,
                 "gradient_enabled": self.gradient_enabled,
                 "section_enabled": self.section_enabled,
                 "section_axis": self.section_axis,
@@ -1735,11 +1739,18 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
             self.current_color = appearance.get("color", self.current_color)
             self.current_tone = int(appearance.get("tone", self.current_tone))
             self.current_lighting = int(appearance.get("lighting", self.current_lighting))
+            self.matte_enabled = bool(appearance.get("matte_enabled", self.matte_enabled))
+            self.matte_strength = int(appearance.get("matte_strength", self.matte_strength))
             self.color_preview.setStyleSheet(
                 f"background: {self.current_color}; border: 1px solid #9D9171; border-radius: 6px;"
             )
             self.tone_slider.setValue(self.current_tone)
             self.lighting_slider.setValue(self.current_lighting)
+            if hasattr(self, "matte_button"):
+                self.matte_button.setChecked(self.matte_enabled)
+            if hasattr(self, "matte_slider"):
+                self.matte_slider.setValue(self.matte_strength)
+            self._refresh_matte_controls()
             self.gradient_enabled = bool(appearance.get("gradient_enabled", self.gradient_enabled))
             self.section_enabled = bool(appearance.get("section_enabled", self.section_enabled))
             self.section_axis = str(appearance.get("section_axis", self.section_axis))

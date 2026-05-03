@@ -584,6 +584,36 @@ class AppearanceMixin:
             for widget in self.stacked_widget.findChildren(QCheckBox):
                 self._apply_widget_font_px(widget, font_px)
 
+    def _refresh_matte_controls(self) -> None:
+        active = bool(getattr(self, "matte_enabled", False))
+        button_style = (
+            "QPushButton { background: #3B5323; color: white; font-weight: 700; "
+            "border-radius: 5px; border: 1px solid #2A3C18; padding: 0px; font-size: 10px; }"
+            if active else
+            "QPushButton { background: #F7F4E8; color: #1E2E4A; font-weight: 700; "
+            "border-radius: 5px; border: 1px solid #B8C3D1; padding: 0px; font-size: 10px; }"
+        )
+        for button_name, active_text, inactive_text in (
+            ("matte_button", "On", "Off"),
+            ("matte_quick_button", "Matte", "Matte"),
+        ):
+            button = getattr(self, button_name, None)
+            if button is None:
+                continue
+            button.blockSignals(True)
+            button.setChecked(active)
+            button.setText(active_text if active else inactive_text)
+            button.blockSignals(False)
+            button.setStyleSheet(button_style)
+        for slider_name in ("matte_slider", "matte_quick_slider"):
+            slider = getattr(self, slider_name, None)
+            if slider is None:
+                continue
+            slider.blockSignals(True)
+            slider.setValue(int(getattr(self, "matte_strength", 35)))
+            slider.blockSignals(False)
+            slider.setEnabled(active)
+
     def _apply_widget_font_px(self, widget, font_px: int) -> None:
         style = widget.styleSheet() or ""
         if "font-size:" in style:
@@ -629,6 +659,26 @@ class AppearanceMixin:
         self.lighting_slider.setValue(100)
         self.lighting_slider.setFixedHeight(16)
         self.lighting_slider.valueChanged.connect(self.on_lighting_changed)
+
+        self.matte_label = QLabel("Matte")
+        self.matte_button = QPushButton("Off")
+        self.matte_button.setCheckable(True)
+        self.matte_button.setChecked(bool(getattr(self, "matte_enabled", False)))
+        self.matte_button.setFixedSize(45, 20)
+        self.matte_button.clicked.connect(self.on_matte_toggled)
+        self.matte_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
+        self.matte_slider.setRange(0, 100)
+        self.matte_slider.setValue(int(getattr(self, "matte_strength", 35)))
+        self.matte_slider.setFixedHeight(16)
+        self.matte_slider.valueChanged.connect(self.on_matte_strength_changed)
+        matte_row = QHBoxLayout()
+        matte_row.setContentsMargins(0, 0, 0, 0)
+        matte_row.setSpacing(5)
+        matte_row.addWidget(self.matte_button)
+        matte_row.addWidget(self.matte_slider, 1)
+        matte_widget = QWidget()
+        matte_widget.setLayout(matte_row)
+        self._refresh_matte_controls()
 
         self.roughness_label = QLabel("Roughness")
         self.roughness_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
@@ -680,19 +730,21 @@ class AppearanceMixin:
         appearance_layout.addWidget(self.tone_slider,      1, 1)
         appearance_layout.addWidget(self.lighting_label,   2, 0)
         appearance_layout.addWidget(self.lighting_slider,  2, 1)
-        appearance_layout.addWidget(self.roughness_label,  3, 0)
-        appearance_layout.addWidget(self.roughness_slider, 3, 1)
-        appearance_layout.addWidget(self.metallic_label,   4, 0)
-        appearance_layout.addWidget(self.metallic_slider,  4, 1)
-        appearance_layout.addWidget(self.light_az_label,   5, 0)
-        appearance_layout.addWidget(self.light_az_slider,  5, 1)
-        appearance_layout.addWidget(self.light_el_label,   6, 0)
-        appearance_layout.addWidget(self.light_el_slider,  6, 1)
+        appearance_layout.addWidget(self.matte_label,      3, 0)
+        appearance_layout.addWidget(matte_widget,          3, 1)
+        appearance_layout.addWidget(self.roughness_label,  4, 0)
+        appearance_layout.addWidget(self.roughness_slider, 4, 1)
+        appearance_layout.addWidget(self.metallic_label,   5, 0)
+        appearance_layout.addWidget(self.metallic_slider,  5, 1)
+        appearance_layout.addWidget(self.light_az_label,   6, 0)
+        appearance_layout.addWidget(self.light_az_slider,  6, 1)
+        appearance_layout.addWidget(self.light_el_label,   7, 0)
+        appearance_layout.addWidget(self.light_el_slider,  7, 1)
         preset_widget = QWidget()
         preset_widget.setLayout(preset_row)
         self.presets_label = QLabel("Presets")
-        appearance_layout.addWidget(self.presets_label, 7, 0)
-        appearance_layout.addWidget(preset_widget,      7, 1)
+        appearance_layout.addWidget(self.presets_label, 8, 0)
+        appearance_layout.addWidget(preset_widget,      8, 1)
 
         self.section_group = QGroupBox("Section Cut")
         dialog_layout.addWidget(self.section_group)
