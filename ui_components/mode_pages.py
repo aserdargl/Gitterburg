@@ -1101,10 +1101,20 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         title.setProperty("role", "heading")
         header_row.addWidget(title)
         header_row.addSpacing(5)
+        live_btn = QPushButton("3D Live")
+        live_btn.setCheckable(True)
+        live_btn.setFixedSize(80, 30)
+        live_btn.setToolTip("Enable lightweight live 3D preview for CAD edits.")
+        live_btn.toggled.connect(lambda checked, b=live_btn: self._region_studio_update_live_button(b, checked))
+        self._region_studio_update_live_button(live_btn, False)
+        self.app.inputs["Region Studio_live_preview"] = live_btn
+        self.app.inputs["Contacts_live_preview"] = live_btn
+        self.app.register_live_preview_widget(live_btn, "Region Studio")
         import_btn = self._region_studio_button("Import", C_BTN_GREEN, 80)
         clear_btn = self._region_studio_button("Clear", C_BTN_RED, 70)
         import_btn.clicked.connect(self._region_studio_import)
         clear_btn.clicked.connect(self._region_studio_clear)
+        header_row.addWidget(live_btn)
         header_row.addWidget(import_btn)
         header_row.addWidget(clear_btn)
         header_row.addStretch(1)
@@ -1140,11 +1150,26 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         layout.addStretch(1)
         return scroll
 
+    def _region_studio_update_live_button(self, button: QPushButton, active: bool) -> None:
+        color = C_BTN_GREEN if active else C_BTN_RED
+        button.setStyleSheet(
+            f"QPushButton {{ background: {color}; color: white; border: 1px solid {color}; "
+            "border-radius: 7px; padding: 0px; font-weight: 700; font-size: 10px; }}"
+            "QPushButton:pressed { padding: 0px; }"
+        )
+
+    def _region_studio_register_live_controls(self, controls: list[QWidget], mode: str = "Region Studio") -> None:
+        for widget in controls:
+            if widget is not None:
+                self.app.register_live_preview_widget(widget, mode)
+
     def _create_region_contacts_page(self):
         scroll, _, layout = self._make_scroll_page()
         if not hasattr(self.app, "region_studio_project"):
             self.app.region_studio_project = RegionProject()
         self.app.region_studio_merge_controls = []
+        if "Contacts_live_preview" not in self.app.inputs and "Region Studio_live_preview" in self.app.inputs:
+            self.app.inputs["Contacts_live_preview"] = self.app.inputs["Region Studio_live_preview"]
 
         title = QLabel("Contacts")
         title.setProperty("role", "heading")
@@ -1183,6 +1208,14 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self.app.region_contact_invisibility_value = QLabel("0%")
         self.app.region_contact_invisibility_value.setFixedWidth(35)
         self.app.region_contact_invisibility_value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self._region_studio_register_live_controls(
+            [
+                self.app.region_contact_transparent_btn,
+                self.app.region_contact_hidden_btn,
+                self.app.region_contact_invisibility_slider,
+            ],
+            "Contacts",
+        )
         invisibility_row.addWidget(self.app.region_contact_invisibility_label)
         invisibility_row.addWidget(self.app.region_contact_invisibility_slider, 1)
         invisibility_row.addWidget(self.app.region_contact_invisibility_value)
@@ -1240,12 +1273,16 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self._region_contacts_refresh()
         self.app.region_studio_status.setText(f"Imported {len(added.regions)} region(s) from {len(paths)} file(s).")
         self.app.status.setText(self.app.region_studio_status.text())
+        self.app.schedule_live_preview("Region Studio")
 
     def _region_studio_clear(self) -> None:
         self.app.region_studio_project = RegionProject()
         self._region_studio_refresh_table()
         self._region_contacts_refresh()
+        if getattr(self.app, "current_mode", "") == "Region Studio":
+            self.app.clear_current_model()
         self.app.region_studio_status.setText("No geometry imported.")
+        self.app.status.setText("No geometry imported.")
 
     def _region_studio_refresh_table(self) -> None:
         self._region_studio_sanitize_transitions()
@@ -1404,6 +1441,19 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         invisible_btn.setChecked(bool(getattr(recipe, "hidden", False)))
         invisibility_slider.setValue(self._region_studio_recipe_invisibility(recipe))
         self._region_studio_update_visibility_buttons(control)
+        self._region_studio_register_live_controls(
+            [
+                name,
+                family,
+                structure,
+                cell["input"],
+                density["input"],
+                mesh["input"],
+                transparent_btn,
+                invisible_btn,
+                invisibility_slider,
+            ]
+        )
         self.app.region_studio_controls.append(control)
         return card
 
@@ -1635,6 +1685,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self._region_contacts_refresh()
         self._region_studio_refresh_table()
         self._region_studio_refresh_current_region_render()
+        self.app.schedule_live_preview("Contacts")
 
     def _region_contact_invisibility_changed(self, value: int) -> None:
         recipe = self._region_contact_selected_recipe()
@@ -1649,6 +1700,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self._region_contact_update_selected_node_opacity(recipe)
         self._region_studio_update_controls_for_recipe(recipe)
         self._region_studio_refresh_current_region_render()
+        self.app.schedule_live_preview("Contacts")
 
     def _region_contact_update_selected_node_opacity(self, recipe) -> None:
         scene = getattr(self.app, "region_contacts_scene", None)
@@ -1725,6 +1777,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             )
         )
         self._region_contacts_refresh()
+        self.app.schedule_live_preview("Contacts")
         return True
 
     def _region_studio_add_contact(self) -> None:
@@ -1745,6 +1798,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                         )
                     )
                     self._region_contacts_refresh()
+                    self.app.schedule_live_preview("Contacts" if self.app.current_mode == "Contacts" else "Region Studio")
                     return
 
     def _region_studio_open_merge_dialog(self, index: int) -> None:
@@ -1826,6 +1880,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self._region_studio_apply_merge_control_to_transition(control, transition)
             self._region_contacts_refresh()
+            self.app.schedule_live_preview("Contacts" if self.app.current_mode == "Contacts" else "Region Studio")
 
     def _region_studio_merge_card(self, index: int, transition: TransitionRecipe) -> QFrame:
         card = QFrame()
@@ -1906,6 +1961,10 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         method.currentIndexChanged.connect(lambda _idx, ctl=control: self._region_studio_rebuild_merge_parameters(ctl))
         left_combo.currentIndexChanged.connect(lambda _idx: self._region_studio_update_merge_titles())
         right_combo.currentIndexChanged.connect(lambda _idx: self._region_studio_update_merge_titles())
+        self._region_studio_register_live_controls(
+            [left_combo, right_combo, method, tolerance["input"]],
+            "Contacts" if self.app.current_mode == "Contacts" else "Region Studio",
+        )
         self.app.region_studio_merge_controls.append(control)
         self._region_studio_rebuild_merge_parameters(control)
         return card
@@ -1940,6 +1999,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         if 0 <= index < len(self.app.region_studio_project.transitions):
             del self.app.region_studio_project.transitions[index]
         self._region_contacts_refresh()
+        self.app.schedule_live_preview("Contacts" if self.app.current_mode == "Contacts" else "Region Studio")
 
     def _region_studio_rebuild_merge_parameters(self, control: dict) -> None:
         layout = control["params_layout"]
@@ -2018,6 +2078,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             if row_layout is not None:
                 row_layout.addWidget(param_box)
             control["params"][parameter.key] = widget
+            self.app.register_live_preview_widget(widget, "Contacts" if self.app.current_mode == "Contacts" else "Region Studio")
 
     @staticmethod
     def _region_studio_compact_param_label(key: str, label: str) -> str:
@@ -2174,10 +2235,11 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                     definition.get("decimals", 2),
                     definition.get("width", 55),
                     definition.get("tooltip", ""),
-                )
+            )
             if row_layout is not None:
                 row_layout.addWidget(param["box"])
             control["params"][definition["key"]] = param["input"]
+            self.app.register_live_preview_widget(param["input"], "Region Studio")
 
     def _region_studio_parameter_definitions(self, control: dict) -> list[dict]:
         family = str(control["family"].currentData() or "").lower()

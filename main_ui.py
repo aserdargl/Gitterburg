@@ -1057,6 +1057,8 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
             widget.toggled.connect(lambda _checked: schedule())
         elif isinstance(widget, QSlider):
             widget.valueChanged.connect(lambda _value: schedule())
+        elif isinstance(widget, QDoubleSpinBox):
+            widget.valueChanged.connect(lambda _value: schedule())
         elif isinstance(widget, (QComboBox, _NoScrollComboBox)):
             widget.currentTextChanged.connect(lambda _text: schedule())
 
