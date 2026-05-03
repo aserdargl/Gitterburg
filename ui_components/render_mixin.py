@@ -389,7 +389,11 @@ class RenderMixin:
             if scalar_values.size == 0 or not np.isfinite(scalar_values).any():
                 return False
             scalar_values = np.nan_to_num(scalar_values.astype(np.float32, copy=False), nan=vmin, posinf=vmax, neginf=vmin)
-            if int(getattr(display_mesh, "n_points", 0) or 0) > 300_000 or self._region_overlay_for_display() is not None:
+            if (
+                int(getattr(display_mesh, "n_points", 0) or 0) > 300_000
+                or self._region_overlay_for_display() is not None
+                or self._sequential_overlay_for_display() is not None
+            ):
                 return self._apply_scalar_cell_colors(mesh, display_mesh, scalar_values, vmin, vmax)
             mesh.pointdata["DensityGradient"] = scalar_values
             mesh.cmap(
@@ -418,6 +422,8 @@ class RenderMixin:
         if self.current_mesh is None or self.current_vedo_mesh is None:
             return False
         if getattr(self, "current_region_mesh_actors", None):
+            return False
+        if self._sequential_overlay_for_display() is not None:
             return False
         try:
             if not self._apply_scalar_overlay_colors(self.current_vedo_mesh, self.current_mesh):
@@ -507,6 +513,15 @@ class RenderMixin:
             return None
         return overlay
 
+    def _sequential_overlay_for_display(self) -> dict | None:
+        overlay = getattr(self.current_model, "overlay_info", None)
+        if not isinstance(overlay, dict) or overlay.get("mode") not in {"Hybrid", "Fusion", "Fusion Studio"}:
+            return None
+        structures = overlay.get("structures", [])
+        if not structures:
+            return None
+        return overlay
+
     def _add_region_actor_meshes(self, display_mesh) -> bool:
         self.current_region_vedo_meshes = []
         self.current_region_mesh_actors = []
@@ -587,12 +602,10 @@ class RenderMixin:
             return False
 
     def _apply_sequential_structure_cell_colors(self, mesh, display_mesh) -> bool:
-        overlay = getattr(self.current_model, "overlay_info", None)
-        if not isinstance(overlay, dict) or overlay.get("mode") not in {"Hybrid", "Fusion", "Fusion Studio"}:
+        overlay = self._sequential_overlay_for_display()
+        if overlay is None:
             return False
         structures = overlay.get("structures", [])
-        if not structures:
-            return False
         try:
             import pyvista as pv
 
