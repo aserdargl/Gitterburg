@@ -1193,19 +1193,22 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
 
     def _update_gradient_button_state(self) -> None:
         available = self.current_model is not None and not self.visual_preview_active
+        scalar_available = bool(available and self._gradient_data_available())
         self.gradient_button.blockSignals(True)
-        self.gradient_button.setEnabled(bool(available))
-        if not available:
+        self.gradient_button.setEnabled(scalar_available)
+        if not scalar_available:
             self.gradient_enabled = False
             self.gradient_button.setChecked(False)
-            self.gradient_button.setToolTip(self.tr("gradient_unavailable"))
+            self.gradient_button.setToolTip(
+                self.tr("gradient_unavailable") if not available else "No scalar field is available for this model."
+            )
         else:
             self.gradient_button.setChecked(self.gradient_enabled)
             self.gradient_button.setToolTip(self.tr("gradient_tooltip"))
         self.gradient_button.blockSignals(False)
         field_button = getattr(self, "field_view_button", None)
         if field_button is not None:
-            field_available = bool(available and self._gradient_data_available())
+            field_available = scalar_available
             field_button.blockSignals(True)
             field_button.setEnabled(field_available)
             if not field_available:
@@ -1249,8 +1252,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
 
         def render_later() -> None:
             self._scalar_overlay_render_pending = False
-            if not self._try_fast_scalar_overlay_update():
-                self.apply_render_settings(reset_camera=False)
+            self.apply_render_settings(reset_camera=False)
             self.status.setText(self.tr("ready"))
 
         QTimer.singleShot(0, render_later)
