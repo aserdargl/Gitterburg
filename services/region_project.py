@@ -525,6 +525,101 @@ def generate_region_project(project: RegionProject, preview: bool = False) -> Ge
     )
 
 
+def replace_region_in_project_model(
+    current_model: GeneratedModel,
+    project: RegionProject,
+    region_index: int,
+    region_model: GeneratedModel,
+) -> GeneratedModel:
+    overlay = getattr(current_model, "overlay_info", None)
+    if not isinstance(overlay, dict) or overlay.get("mode") != "regions":
+        raise ValueError("Current model does not contain replaceable region ranges.")
+    ranges = list(overlay.get("regions", []))
+    if region_index < 0 or region_index >= len(project.regions) or region_index >= len(ranges):
+        raise IndexError("Region index is out of range.")
+
+    current_vertices = np.asarray(current_model.vertices, dtype=np.float32)
+    current_faces = np.asarray(current_model.faces, dtype=np.int32)
+    current_values = getattr(current_model, "visualization_field", None)
+    has_vertex_values = isinstance(current_values, np.ndarray) and current_values.ndim == 1 and len(current_values) == len(current_vertices)
+
+    vertices_parts: list[np.ndarray] = []
+    faces_parts: list[np.ndarray] = []
+    value_parts: list[np.ndarray] = []
+    face_ranges: list[dict[str, Any]] = []
+    vertex_offset = 0
+    face_offset = 0
+
+    for index, recipe in enumerate(project.regions):
+        if index == region_index:
+            vertices = np.asarray(region_model.vertices, dtype=np.float32)
+            faces = np.asarray(region_model.faces, dtype=np.int32)
+            values = np.zeros(len(vertices), dtype=np.float32)
+        else:
+            region_range = ranges[index]
+            start = max(0, min(int(region_range.get("start", 0)), len(current_faces)))
+            end = max(start, min(int(region_range.get("end", start)), len(current_faces)))
+            faces_slice = current_faces[start:end]
+            if faces_slice.size:
+                used = np.unique(faces_slice.reshape(-1))
+                vertices = current_vertices[used]
+                remap = np.full(len(current_vertices), -1, dtype=np.int32)
+                remap[used] = np.arange(len(used), dtype=np.int32)
+                faces = remap[faces_slice]
+                values = np.asarray(current_values[used], dtype=np.float32) if has_vertex_values else np.zeros(len(vertices), dtype=np.float32)
+            else:
+                vertices = np.empty((0, 3), dtype=np.float32)
+                faces = np.empty((0, 3), dtype=np.int32)
+                values = np.empty((0,), dtype=np.float32)
+
+        if len(vertices):
+            vertices_parts.append(vertices)
+            faces_parts.append(faces + vertex_offset)
+            value_parts.append(values)
+        face_ranges.append({
+            "name": recipe.name,
+            "family": recipe.family,
+            "structure": recipe.structure,
+            "color": recipe.color,
+            "transparent": bool(getattr(recipe, "transparent", False)),
+            "hidden": bool(getattr(recipe, "hidden", False)),
+            "invisibility": _recipe_invisibility(recipe),
+            "start": face_offset,
+            "end": face_offset + len(faces),
+        })
+        vertex_offset += len(vertices)
+        face_offset += len(faces)
+
+    vertices_all = np.vstack(vertices_parts).astype(np.float32, copy=False) if vertices_parts else np.empty((0, 3), dtype=np.float32)
+    faces_all = np.vstack(faces_parts).astype(np.int32, copy=False) if faces_parts else np.empty((0, 3), dtype=np.int32)
+    values_all = np.concatenate(value_parts).astype(np.float32, copy=False) if value_parts else np.empty((0,), dtype=np.float32)
+    if len(vertices_all):
+        bounds_min = np.min(vertices_all, axis=0)
+        bounds_max = np.max(vertices_all, axis=0)
+    else:
+        bounds_min = np.zeros(3, dtype=np.float32)
+        bounds_max = np.ones(3, dtype=np.float32)
+
+    return GeneratedModel(
+        vertices=vertices_all,
+        faces=faces_all,
+        stats=current_model.stats,
+        thickness_field=getattr(current_model, "thickness_field", 0.0),
+        visualization_field=values_all,
+        visualization_label=getattr(current_model, "visualization_label", "Overlap Density"),
+        title=getattr(current_model, "title", "Region Designer"),
+        description=getattr(current_model, "description", ""),
+        profile=getattr(current_model, "profile", {}),
+        grid_min=tuple(float(v) for v in bounds_min),
+        grid_max=tuple(float(v) for v in bounds_max),
+        grid_shape=(1, 1, 1),
+        overlay_info={
+            "mode": "regions",
+            "regions": face_ranges,
+        },
+    )
+
+
 def _apply_contact_penetrations(project: RegionProject, region_models: dict[str, GeneratedModel]) -> None:
     """Extend selected contact-side surfaces into their paired region.
 

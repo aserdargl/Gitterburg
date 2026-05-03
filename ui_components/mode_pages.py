@@ -29,8 +29,10 @@ from services.region_project import (
     RegionProject,
     TransitionRecipe,
     create_project_from_stl_paths,
+    generate_region_model,
     generate_region_project,
     mesh_region_diagnostics,
+    replace_region_in_project_model,
     split_region_recipe,
     SOLIDWORKS_BOUNDARY_PADDING_MM,
 )
@@ -1219,6 +1221,101 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "QPushButton:pressed { padding: 0px; }"
         )
 
+    def _region_studio_update_region_live_button(self, button: QPushButton, active: bool) -> None:
+        color = C_BTN_GREEN if active else "#C7C2B1"
+        text_color = "white" if active else "#5F5A4D"
+        button.setText("Live")
+        button.setStyleSheet(
+            f"QPushButton {{ background: {color}; color: {text_color}; border: 1px solid {color}; "
+            "border-radius: 5px; padding: 0px; font-weight: 700; font-size: 10px; }}"
+            "QPushButton:pressed { padding: 0px; }"
+        )
+
+    def _region_studio_register_region_live_controls(self, control: dict) -> None:
+        widgets = [
+            control.get("name"),
+            control.get("family"),
+            control.get("structure"),
+            control.get("cell"),
+            control.get("density"),
+            control.get("mesh"),
+            control.get("transparent"),
+            control.get("hidden"),
+            control.get("invisibility"),
+        ]
+        for widget in widgets:
+            self._region_studio_connect_region_live_widget(widget, control)
+
+    def _region_studio_connect_region_live_widget(self, widget, control: dict) -> None:
+        if widget is None:
+            return
+        schedule = lambda: self._region_studio_schedule_single_region(control)
+        if isinstance(widget, QLineEdit):
+            widget.textChanged.connect(lambda _text: schedule())
+        elif isinstance(widget, QCheckBox):
+            widget.toggled.connect(lambda _checked: schedule())
+        elif isinstance(widget, QPushButton) and widget.isCheckable():
+            widget.toggled.connect(lambda _checked: schedule())
+        elif isinstance(widget, QDoubleSpinBox):
+            widget.valueChanged.connect(lambda _value: schedule())
+        elif isinstance(widget, _NoScrollSlider):
+            widget.valueChanged.connect(lambda _value: schedule())
+        elif isinstance(widget, (QComboBox, _NoScrollComboBox)):
+            widget.currentTextChanged.connect(lambda _text: schedule())
+
+    def _region_studio_schedule_single_region(self, control: dict) -> None:
+        live_button = control.get("local_live")
+        if live_button is None or not live_button.isChecked():
+            return
+        if getattr(self.app, "current_mode", "") != "Region Studio":
+            return
+        timers = getattr(self.app, "region_studio_region_live_timers", None)
+        if timers is None:
+            timers = {}
+            self.app.region_studio_region_live_timers = timers
+        timer = timers.get(id(control))
+        if timer is None:
+            timer = QTimer(self.app)
+            timer.setSingleShot(True)
+            timer.setInterval(450)
+            timer.timeout.connect(lambda c=control: self._region_studio_generate_single_region(c, preview=True))
+            timers[id(control)] = timer
+        timer.start()
+
+    def _region_studio_control_index(self, control: dict) -> int:
+        try:
+            return list(getattr(self.app, "region_studio_controls", [])).index(control)
+        except ValueError:
+            return -1
+
+    def _region_studio_generate_single_region(self, control: dict, preview: bool) -> None:
+        index = self._region_studio_control_index(control)
+        if index < 0 or index >= len(self.app.region_studio_project.regions):
+            return
+        self._region_studio_sync_project()
+        recipe = self.app.region_studio_project.regions[index]
+        generate_btn = control.get("local_generate")
+        live_btn = control.get("local_live")
+        for button in (generate_btn, live_btn):
+            if button is not None:
+                button.setEnabled(False)
+        try:
+            region_model = generate_region_model(recipe, preview=preview)
+            current_model = getattr(self.app, "current_model", None)
+            if current_model is None:
+                model = generate_region_project(RegionProject(regions=[recipe], transitions=[]), preview=preview)
+            else:
+                model = replace_region_in_project_model(current_model, self.app.region_studio_project, index, region_model)
+            self.app.current_model = model
+            self.app._render_current_model("Region Studio", preview=preview)
+            self.app.status.setText(f"{recipe.name} {'live' if preview else 'generate'} | {len(region_model.faces)} faces")
+        except Exception as exc:
+            self.app.status.setText(f"{recipe.name} region generate failed: {exc}")
+        finally:
+            for button in (generate_btn, live_btn):
+                if button is not None:
+                    button.setEnabled(True)
+
     def _region_studio_register_live_controls(self, controls: list[QWidget], mode: str = "Region Studio") -> None:
         for widget in controls:
             if widget is not None:
@@ -1482,6 +1579,21 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         params_layout.setSpacing(2)
         layout.addWidget(params_widget)
 
+        local_action_row = QHBoxLayout()
+        local_action_row.setContentsMargins(0, 2, 0, 0)
+        local_action_row.setSpacing(5)
+        local_live_btn = QPushButton("Live")
+        local_live_btn.setCheckable(True)
+        local_live_btn.setFixedSize(50, 25)
+        local_live_btn.setToolTip("Regenerate only this region after local parameter changes.")
+        local_generate_btn = QPushButton("Generate")
+        local_generate_btn.setFixedSize(75, 25)
+        local_generate_btn.setToolTip("Regenerate only this region and replace it in the current CAD model.")
+        local_action_row.addStretch(1)
+        local_action_row.addWidget(local_live_btn)
+        local_action_row.addWidget(local_generate_btn)
+        layout.addLayout(local_action_row)
+
         control = {
             "name": name,
             "family": family,
@@ -1499,6 +1611,8 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "invisibility_value": invisibility_value,
             "params_layout": params_layout,
             "params": {},
+            "local_live": local_live_btn,
+            "local_generate": local_generate_btn,
         }
         name.editingFinished.connect(self._region_studio_update_merge_titles)
         color_chip.clicked.connect(lambda _checked=False, c=control: self._region_studio_show_color_menu(c))
@@ -1507,6 +1621,9 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         transparent_btn.clicked.connect(lambda _checked=False, c=control: self._region_studio_toggle_region_visibility(c, "transparent"))
         invisible_btn.clicked.connect(lambda _checked=False, c=control: self._region_studio_toggle_region_visibility(c, "hidden"))
         invisibility_slider.valueChanged.connect(lambda value, c=control: self._region_studio_invisibility_changed(c, value))
+        local_live_btn.toggled.connect(lambda checked, b=local_live_btn: self._region_studio_update_region_live_button(b, checked))
+        local_generate_btn.clicked.connect(lambda _checked=False, c=control: self._region_studio_generate_single_region(c, preview=False))
+        self._region_studio_update_region_live_button(local_live_btn, False)
         self._region_studio_set_structure_items(control, recipe.structure)
         self._region_studio_rebuild_region_parameters(control, getattr(recipe, "parameters", {}))
         transparent_btn.setChecked(bool(getattr(recipe, "transparent", False)))
@@ -1526,6 +1643,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                 invisibility_slider,
             ]
         )
+        self._region_studio_register_region_live_controls(control)
         self.app.region_studio_controls.append(control)
         return card
 
@@ -2393,6 +2511,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                 row_layout.addWidget(param["box"])
             control["params"][definition["key"]] = param["input"]
             self.app.register_live_preview_widget(param["input"], "Region Studio")
+            self._region_studio_connect_region_live_widget(param["input"], control)
 
     def _region_studio_parameter_definitions(self, control: dict) -> list[dict]:
         family = str(control["family"].currentData() or "").lower()
