@@ -1445,6 +1445,11 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self.app._region_generation_preview = bool(preview)
         self.app._region_generation_cancelled = False
         self.app._region_generation_handled = False
+        watchdog = QTimer(self.app)
+        watchdog.setSingleShot(True)
+        watchdog.setInterval(120_000)
+        watchdog.timeout.connect(lambda proc=process: self._region_studio_generation_timeout(proc))
+        self.app._region_generation_watchdog = watchdog
         process.finished.connect(
             lambda exit_code, exit_status, proc=process: self._region_studio_generation_finished(
                 proc,
@@ -1459,6 +1464,8 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         process.start(program, args)
         if not process.waitForStarted(3000):
             self._region_studio_generation_error(process, busy_buttons)
+            return
+        watchdog.start()
 
     def _region_studio_process_running(self) -> bool:
         process = getattr(self.app, "_region_generation_process", None)
@@ -1472,6 +1479,18 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self.app.status.setText("Region Studio generation stopped.")
         process.kill()
         return True
+
+    def _region_studio_generation_timeout(self, process: QProcess) -> None:
+        if bool(getattr(self.app, "_region_generation_handled", False)):
+            return
+        if not self._qobject_is_valid(process):
+            return
+        self.app._region_generation_cancelled = True
+        self.app.status.setText("Region Studio generation timed out and was stopped.")
+        try:
+            process.kill()
+        except RuntimeError:
+            pass
 
     def _region_studio_generation_error(self, process: QProcess, busy_buttons: list[QWidget]) -> None:
         if bool(getattr(self.app, "_region_generation_handled", False)):
@@ -1528,18 +1547,24 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
 
     def _region_studio_generation_cleanup(self, busy_buttons: list[QWidget]) -> None:
         for button in busy_buttons:
-            if button is not None:
+            if button is not None and self._qobject_is_valid(button):
                 button.setEnabled(True)
         try:
             QApplication.restoreOverrideCursor()
         except Exception:
             pass
         temp_dir = getattr(self.app, "_region_generation_temp_dir", None)
+        watchdog = getattr(self.app, "_region_generation_watchdog", None)
+        if watchdog is not None and self._qobject_is_valid(watchdog):
+            watchdog.stop()
+            watchdog.deleteLater()
         self.app._region_generation_process = None
         self.app._region_generation_temp_dir = None
         self.app._region_generation_output_path = None
         self.app._region_generation_preview = False
         self.app._region_generation_cancelled = False
+        self.app._region_generation_handled = False
+        self.app._region_generation_watchdog = None
         if temp_dir is not None:
             temp_dir.cleanup()
 
