@@ -642,12 +642,19 @@ class UiEditMixin:
     def _show_ui_edit_context_menu(self, widget: QWidget, global_pos: QPoint, additive: bool = False) -> None:
         self._select_ui_edit_widget(widget, additive=additive)
         menu = QMenu(self)
+        view_name = str(getattr(widget, "_view_name", ""))
+        default_view_action = None
+        if view_name in {"Front", "Side", "Top"} and hasattr(self, "_set_custom_camera_default"):
+            default_view_action = menu.addAction(f"Default görüntü yap: {view_name}")
+            menu.addSeparator()
         edit_action = menu.addAction("Quick Edit")
         advanced_edit_action = menu.addAction("Advanced Edit")
         menu.addSeparator()
         export_action = menu.addAction("Export All UI Changes")
         action = menu.exec(global_pos)
-        if action is edit_action:
+        if default_view_action is not None and action is default_view_action:
+            self._set_custom_camera_default(view_name)
+        elif action is edit_action:
             self._open_ui_edit_inspector(widget)
         elif action is advanced_edit_action:
             self._open_ui_edit_advanced(widget)
