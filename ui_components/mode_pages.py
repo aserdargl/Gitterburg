@@ -1225,10 +1225,16 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         color = C_BTN_GREEN if active else "#C7C2B1"
         text_color = "white" if active else "#5F5A4D"
         button.setText("Live")
-        button.setStyleSheet(
+        button.setStyleSheet(self._region_studio_local_action_button_style(color, text_color))
+
+    def _region_studio_local_action_button_style(self, color: str, text_color: str = "white") -> str:
+        font_px = self._action_button_font_px()
+        return (
             f"QPushButton {{ background: {color}; color: {text_color}; border: 1px solid {color}; "
-            "border-radius: 5px; padding: 0px; font-weight: 700; font-size: 10px; }}"
+            f"border-radius: 3px; padding: 0px; font-weight: 700; font-size: {font_px}px; }}"
+            "QPushButton:hover { border: 1px solid rgba(30,46,74,0.45); }"
             "QPushButton:pressed { padding: 0px; }"
+            "QPushButton:disabled { background: #D8D2C2; color: #8A8272; border: 1px solid #C9C0AD; }"
         )
 
     def _region_studio_register_region_live_controls(self, control: dict) -> None:
@@ -1589,6 +1595,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         local_generate_btn = QPushButton("Generate")
         local_generate_btn.setFixedSize(75, 25)
         local_generate_btn.setToolTip("Regenerate only this region and replace it in the current CAD model.")
+        local_generate_btn.setStyleSheet(self._region_studio_local_action_button_style(C_BTN_GREEN))
         local_action_row.addStretch(1)
         local_action_row.addWidget(local_live_btn)
         local_action_row.addWidget(local_generate_btn)
