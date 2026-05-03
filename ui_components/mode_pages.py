@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget, QFrame, QFileDialog, QDoubleSpinBox,
     QScrollArea, QDialog, QDialogButtonBox, QGraphicsEllipseItem,
     QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene,
-    QGraphicsSimpleTextItem, QGraphicsView, QMenu
+    QGraphicsSimpleTextItem, QGraphicsView, QMenu, QMessageBox
 )
 
 from constants import (
@@ -1417,8 +1417,10 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         self.app.status.setText("Region Studio generation running...")
         QApplication.processEvents()
+        generated_model = None
         try:
             model = generate_region_project(project, preview=preview)
+            generated_model = model
             self.app.current_model = model
             self.app._render_current_model("Region Studio", preview=preview)
             self.app.status.setText(f"Region Studio {'preview' if preview else 'generate'} | {len(model.faces)} faces")
@@ -1430,6 +1432,33 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                 if button is not None:
                     button.setEnabled(True)
             QApplication.restoreOverrideCursor()
+        if generated_model is not None:
+            self._region_studio_show_generation_warnings(generated_model)
+
+    def _region_studio_show_generation_warnings(self, model) -> None:
+        overlay = getattr(model, "overlay_info", None)
+        warnings = overlay.get("warnings", []) if isinstance(overlay, dict) else []
+        if not warnings:
+            return
+        lines = ["Interphase otomatik hafifletildi."]
+        for warning in warnings:
+            name = str(warning.get("name", "Interphase"))
+            lines.append("")
+            lines.append(f"{name}")
+            lines.append(f"Neden: {warning.get('reason', 'Heavy interphase generation')}")
+            lines.append(
+                "Uygulanan: "
+                f"mesh {warning.get('requested_mesh')} -> {warning.get('applied_mesh')}, "
+                f"point budget {warning.get('requested_point_budget')} -> {warning.get('applied_point_budget')}"
+            )
+            if "grid_size" in warning:
+                lines.append(
+                    "Porous ayari: "
+                    f"grid {warning.get('grid_size')}, seed {warning.get('seed_count')}, "
+                    f"iteration {warning.get('centroidal_iterations')}"
+                )
+            lines.append(f"Tavsiye: {warning.get('recommendation', 'Use lower mesh or larger cell size.')}")
+        QMessageBox.warning(self.app, "Interphase Auto-Lightening", "\n".join(lines))
 
     def _region_studio_register_live_controls(self, controls: list[QWidget], mode: str = "Region Studio") -> None:
         for widget in controls:

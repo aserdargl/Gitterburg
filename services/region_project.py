@@ -34,10 +34,13 @@ DEFAULT_STRUCTURE_BY_FAMILY = {
 SOLIDWORKS_BOUNDARY_PADDING_MM = 0.03
 STRUCTURED_INTERPHASE_FAMILIES = {"tpms", "lattice", "porous", "auxetic"}
 STRUCTURED_INTERPHASE_MIN_EXTENT_MM = 0.04
-STRUCTURED_INTERPHASE_PREVIEW_MESH = 16
-STRUCTURED_INTERPHASE_FINAL_MESH = 24
-STRUCTURED_INTERPHASE_PREVIEW_BUDGET = 120_000
-STRUCTURED_INTERPHASE_FINAL_BUDGET = 250_000
+STRUCTURED_INTERPHASE_PREVIEW_MESH = 12
+STRUCTURED_INTERPHASE_FINAL_MESH = 16
+STRUCTURED_INTERPHASE_PREVIEW_BUDGET = 60_000
+STRUCTURED_INTERPHASE_FINAL_BUDGET = 120_000
+STRUCTURED_INTERPHASE_WORKER_TIMEOUT_SEC = 18
+STRUCTURED_INTERPHASE_THIN_ASPECT = 8.0
+STRUCTURED_INTERPHASE_HEAVY_POINTS = 160_000
 
 POROUS_MODE_BY_STRUCTURE = {
     "Voronoi Cell": "Voronoi Cell",
@@ -530,6 +533,11 @@ def generate_region_project(project: RegionProject, preview: bool = False) -> Ge
         })
         face_offset += len(faces)
         descriptions.append(f"{interphase['name']}={interphase['family']}:{interphase['structure']}")
+    interphase_warnings = [
+        {"name": interphase["name"], **interphase["warning"]}
+        for interphase in interphase_models
+        if isinstance(interphase.get("warning"), dict)
+    ]
 
     vertices_all = np.vstack(vertices_parts).astype(np.float32, copy=False)
     faces_all = np.vstack(faces_parts).astype(np.int32, copy=False)
@@ -574,6 +582,7 @@ def generate_region_project(project: RegionProject, preview: bool = False) -> Ge
         overlay_info={
             "mode": "regions",
             "regions": face_ranges,
+            "warnings": interphase_warnings,
         },
     )
 
@@ -745,6 +754,7 @@ def _generate_contact_interphases(
             "structure": structure,
             "color": "#F6C85F",
             "model": model,
+            "warning": _interphase_warning_from_model(model),
         })
     return generated
 
@@ -831,7 +841,7 @@ def _structured_interphase_model(
     if not _structured_interphase_bounds_are_safe(extents):
         return None
 
-    mode, values, mesh, point_budget = _structured_interphase_spec(
+    mode, values, mesh, point_budget, lighten_info = _structured_interphase_spec(
         transition,
         family,
         structure,
@@ -846,6 +856,8 @@ def _structured_interphase_model(
     model.vertices = np.asarray(model.vertices, dtype=np.float32) + bounds[:, 0]
     model.title = "Interphase"
     model.description = f"{family}:{values['tpms']} interphase"
+    if lighten_info:
+        model.debug_label = json.dumps({"interphase_auto_lighten": lighten_info}, ensure_ascii=False)
     return model
 
 
@@ -866,17 +878,40 @@ def _structured_interphase_spec(
     extents: np.ndarray,
     *,
     preview: bool,
-) -> tuple[str, dict[str, Any], int, int]:
+) -> tuple[str, dict[str, Any], int, int, dict[str, Any] | None]:
     max_mesh = STRUCTURED_INTERPHASE_PREVIEW_MESH if preview else STRUCTURED_INTERPHASE_FINAL_MESH
     point_budget = STRUCTURED_INTERPHASE_PREVIEW_BUDGET if preview else STRUCTURED_INTERPHASE_FINAL_BUDGET
     mesh = max(10, min(int(min(left_recipe.mesh, right_recipe.mesh)), max_mesh))
+    cell = max(
+        float(getattr(transition, "interphase_cell", 1.0) or ((left_recipe.cell + right_recipe.cell) * 0.5)),
+        1e-6,
+    )
+    estimated_points = _structured_interphase_estimated_points(extents, cell, mesh)
+    aspect = float(np.max(extents) / max(float(np.min(extents)), 1e-6))
+    requested_mesh = mesh
+    requested_budget = point_budget
+    lighten_info: dict[str, Any] | None = None
+    if aspect >= STRUCTURED_INTERPHASE_THIN_ASPECT or estimated_points > STRUCTURED_INTERPHASE_HEAVY_POINTS:
+        mesh = max(8, min(mesh, 10 if preview else 12))
+        point_budget = min(point_budget, 45_000 if preview else 80_000)
+        lighten_info = {
+            "reason": "Thin/high-aspect or heavy interphase band",
+            "aspect_ratio": round(aspect, 2),
+            "estimated_points": int(estimated_points),
+            "requested_mesh": int(requested_mesh),
+            "applied_mesh": int(mesh),
+            "requested_point_budget": int(requested_budget),
+            "applied_point_budget": int(point_budget),
+            "recommended_cell_mm": _recommended_interphase_cell(extents, cell),
+            "recommendation": _interphase_recommendation_text(family, extents, cell, mesh, point_budget),
+        }
     mode = POROUS_MODE_BY_STRUCTURE.get(structure, "Normal") if family == "porous" else "Normal"
     values = {
         "length": float(extents[0]),
         "width": float(extents[1]),
         "height": float(extents[2]),
         "mesh": mesh,
-        "cell": float(getattr(transition, "interphase_cell", 1.0) or ((left_recipe.cell + right_recipe.cell) * 0.5)),
+        "cell": cell,
         "density": float(getattr(transition, "interphase_density", 30.0) or ((left_recipe.density + right_recipe.density) * 0.5)),
         "tpms": structure,
         "boundary": "Cuboid",
@@ -885,16 +920,71 @@ def _structured_interphase_spec(
         "sandwich_enabled": False,
     }
     if family == "porous":
+        values["_preview"] = True
+        values["grid_size"] = min(mesh, 12 if preview else 14)
         values.update({
-            "seed_count": 24,
+            "seed_count": 12,
             "random_seed": 42,
             "foam_sigma": 1.6,
             "weight_scale": 0.35,
-            "centroidal_iterations": 2,
+            "centroidal_iterations": 1,
             "weighted_voronoi": True,
             "centroidal_voronoi": True,
         })
-    return mode, values, mesh, point_budget
+        if lighten_info is None:
+            lighten_info = {
+                "reason": "Porous interphase uses bounded stochastic settings",
+                "aspect_ratio": round(aspect, 2),
+                "estimated_points": int(estimated_points),
+                "requested_mesh": int(requested_mesh),
+                "applied_mesh": int(mesh),
+                "requested_point_budget": int(requested_budget),
+                "applied_point_budget": int(point_budget),
+                "recommended_cell_mm": _recommended_interphase_cell(extents, cell),
+                "recommendation": _interphase_recommendation_text(family, extents, cell, mesh, point_budget),
+            }
+        lighten_info.update({
+            "grid_size": int(values["grid_size"]),
+            "seed_count": int(values["seed_count"]),
+            "centroidal_iterations": int(values["centroidal_iterations"]),
+        })
+    return mode, values, mesh, point_budget, lighten_info
+
+
+def _structured_interphase_estimated_points(extents: np.ndarray, cell: float, mesh: int) -> int:
+    dims = np.maximum(np.asarray(extents, dtype=np.float64) / max(float(cell), 1e-6), 1e-6)
+    counts = np.maximum(np.round(float(mesh) * dims), 8).astype(np.int64)
+    return int(np.prod(counts, dtype=np.int64))
+
+
+def _recommended_interphase_cell(extents: np.ndarray, current_cell: float) -> float:
+    thin = max(float(np.min(extents)), STRUCTURED_INTERPHASE_MIN_EXTENT_MM)
+    broad = max(float(np.max(extents)), thin)
+    target = max(float(current_cell), thin * 1.5, broad / 16.0)
+    return round(float(target), 3)
+
+
+def _interphase_recommendation_text(
+    family: str,
+    extents: np.ndarray,
+    cell: float,
+    mesh: int,
+    point_budget: int,
+) -> str:
+    recommended_cell = _recommended_interphase_cell(extents, cell)
+    base = f"Use cell >= {recommended_cell:g} mm, mesh {int(mesh)} or lower, point budget <= {int(point_budget)}."
+    if family == "porous":
+        return f"{base} For porous interphase, validate first with Solid or TPMS; then increase porous detail gradually."
+    return base
+
+
+def _interphase_warning_from_model(model: GeneratedModel) -> dict[str, Any] | None:
+    try:
+        payload = json.loads(str(getattr(model, "debug_label", "") or "{}"))
+    except Exception:
+        return None
+    warning = payload.get("interphase_auto_lighten")
+    return warning if isinstance(warning, dict) else None
 
 
 def _run_structured_interphase_worker(
@@ -926,7 +1016,7 @@ def _run_structured_interphase_worker(
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
-                timeout=90,
+                timeout=STRUCTURED_INTERPHASE_WORKER_TIMEOUT_SEC,
                 check=False,
             )
             if result.returncode != 0 or not output_path.exists():
