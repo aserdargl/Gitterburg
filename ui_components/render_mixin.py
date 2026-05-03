@@ -26,6 +26,14 @@ REGION_RENDER_COLORS = [
 class RenderMixin:
     """Rendering, lighting, colour, and camera logic for the ALD application."""
 
+    @staticmethod
+    def _unit_vector(values) -> np.ndarray:
+        vector = np.asarray(values, dtype=float)
+        norm = float(np.linalg.norm(vector))
+        if norm <= 1e-9:
+            return vector
+        return vector / norm
+
     def _sync_view_button_states(self, view_name: str) -> None:
         if hasattr(self, "view_buttons"):
             for name, button in self.view_buttons.items():
@@ -82,6 +90,73 @@ class RenderMixin:
             except Exception:
                 pass
         return tuple(float(v) for v in self.current_mesh.bounds)
+
+    def _current_camera_vectors(self) -> tuple[np.ndarray, np.ndarray] | None:
+        if self.plotter is None or self.current_mesh is None:
+            return None
+        cam = self.plotter.renderer.GetActiveCamera()
+        b = self._camera_bounds()
+        center = np.asarray(
+            ((b[0] + b[1]) / 2.0, (b[2] + b[3]) / 2.0, (b[4] + b[5]) / 2.0),
+            dtype=float,
+        )
+        position = np.asarray(cam.GetPosition(), dtype=float)
+        normal = self._unit_vector(position - center)
+        up = self._unit_vector(cam.GetViewUp())
+        if np.linalg.norm(normal) <= 1e-9 or np.linalg.norm(up) <= 1e-9:
+            return None
+        return normal, up
+
+    def _set_custom_camera_default(self, view_name: str) -> None:
+        vectors = self._current_camera_vectors()
+        if vectors is None:
+            return
+        normal, up = vectors
+        if view_name == "Front":
+            front_n, front_up = normal, up
+        elif view_name == "Side":
+            side_n, side_up = normal, up
+            front_up = side_up
+            front_n = self._unit_vector(-np.cross(side_up, side_n))
+        elif view_name == "Top":
+            top_n, top_up = normal, up
+            front_n = self._unit_vector(-top_up)
+            front_up = top_n
+        else:
+            return
+        if np.linalg.norm(front_n) <= 1e-9 or np.linalg.norm(front_up) <= 1e-9:
+            return
+        side_n = self._unit_vector(np.cross(front_up, front_n))
+        top_n = self._unit_vector(front_up)
+        self.custom_camera_views = {
+            "Front": (front_n, front_up),
+            "Side": (side_n, front_up),
+            "Top": (top_n, -front_n),
+        }
+        self.status.setText(f"{view_name} view default updated.")
+
+    def show_camera_default_menu(self, view_name: str, button, pos) -> None:
+        if view_name not in {"Front", "Side", "Top"}:
+            return
+        from PySide6.QtWidgets import QMenu
+
+        menu = QMenu(button)
+        action = menu.addAction(f"Make current view default {view_name}")
+        chosen = menu.exec(button.mapToGlobal(pos))
+        if chosen is action:
+            self._set_custom_camera_default(view_name)
+
+    def rotate_camera_roll(self, angle: float) -> None:
+        if self.plotter is None or self.current_mesh is None:
+            return
+        cam = self.plotter.renderer.GetActiveCamera()
+        cam.Roll(float(angle))
+        try:
+            self.plotter.renderer.ResetCameraClippingRange()
+        except Exception:
+            pass
+        self.plotter.render()
+        self._refresh_embedded_preview()
 
     @staticmethod
     def _make_numbered_axes(vedo, mesh):
@@ -147,7 +222,13 @@ class RenderMixin:
         cam = self.plotter.renderer.GetActiveCamera()
         cam.SetWindowCenter(0.0, 0.0)
         cam.SetFocalPoint(*center)
-        if view_name in {"Front", "Y"}:
+        custom = getattr(self, "custom_camera_views", {}).get(view_name)
+        if custom is not None:
+            normal, up = custom
+            position = np.asarray(center, dtype=float) + self._unit_vector(normal) * dist
+            cam.SetPosition(float(position[0]), float(position[1]), float(position[2]))
+            cam.SetViewUp(*self._unit_vector(up))
+        elif view_name in {"Front", "Y"}:
             cam.SetPosition(center[0], center[1] + dist, center[2])
             cam.SetViewUp(0, 0, 1)
         elif view_name in {"Y'"}:

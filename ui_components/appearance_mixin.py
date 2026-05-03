@@ -641,6 +641,8 @@ class AppearanceMixin:
             slider.setValue(int(getattr(self, "matte_strength", 35)))
             slider.blockSignals(False)
             slider.setEnabled(active)
+            if slider_name == "matte_quick_slider":
+                slider.setVisible(active)
 
     def _apply_widget_font_px(self, widget, font_px: int) -> None:
         style = widget.styleSheet() or ""

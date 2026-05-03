@@ -1639,6 +1639,13 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
                 "metallic": self.metallic_slider.value(),
                 "light_az": self.light_az_slider.value(),
                 "light_el": self.light_el_slider.value(),
+                "custom_camera_views": {
+                    name: {
+                        "normal": [float(v) for v in vectors[0]],
+                        "up": [float(v) for v in vectors[1]],
+                    }
+                    for name, vectors in getattr(self, "custom_camera_views", {}).items()
+                },
             },
         }
 
@@ -1785,6 +1792,20 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
             self.metallic_slider.setValue(int(appearance.get("metallic", self.metallic_slider.value())))
             self.light_az_slider.setValue(int(appearance.get("light_az", self.light_az_slider.value())))
             self.light_el_slider.setValue(int(appearance.get("light_el", self.light_el_slider.value())))
+            custom_camera_views = appearance.get("custom_camera_views")
+            if isinstance(custom_camera_views, dict):
+                restored_views = {}
+                for name, data in custom_camera_views.items():
+                    if not isinstance(data, dict):
+                        continue
+                    normal = data.get("normal")
+                    up = data.get("up")
+                    if isinstance(normal, list) and isinstance(up, list) and len(normal) == 3 and len(up) == 3:
+                        restored_views[str(name)] = (
+                            np.asarray(normal, dtype=float),
+                            np.asarray(up, dtype=float),
+                        )
+                self.custom_camera_views = restored_views
             self._refresh_section_controls()
 
         for mode in self.all_modes:

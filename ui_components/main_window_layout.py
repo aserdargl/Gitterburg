@@ -471,6 +471,11 @@ class MainWindowLayoutMixin:
             btn.setFixedSize(50, 30)
             btn.setStyleSheet(self._modern_view_button_style())
             btn.clicked.connect(lambda _, v=name: self.set_camera_view(v))
+            if name in {"Front", "Side", "Top"}:
+                btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+                btn.customContextMenuRequested.connect(
+                    lambda pos, v=name, b=btn: self.show_camera_default_menu(v, b, pos)
+                )
             self.viewport_view_buttons[name] = btn
             preview_camera_layout.addWidget(btn)
         self.preview_camera_panel.adjustSize()
@@ -514,6 +519,17 @@ class MainWindowLayoutMixin:
         view_group_layout = QVBoxLayout(self.view_group)
         view_group_layout.setContentsMargins(8, 11, 8, 8)
         view_group_layout.setSpacing(4)
+        rotate_row = QHBoxLayout()
+        rotate_row.setContentsMargins(0, 0, 0, 0)
+        rotate_row.setSpacing(2)
+        self.view_rotate_minus_btn = QPushButton("-90")
+        self.view_rotate_plus_btn = QPushButton("+90")
+        for btn, angle in ((self.view_rotate_minus_btn, -90), (self.view_rotate_plus_btn, 90)):
+            btn.setFixedSize(29, 25)
+            btn.setStyleSheet(self._modern_view_button_style())
+            btn.clicked.connect(lambda _checked=False, a=angle: self.rotate_camera_roll(a))
+            rotate_row.addWidget(btn)
+        view_group_layout.addLayout(rotate_row)
         self.view_buttons = {}
         for name in ["Front", "Side", "Top", "Iso"]:
             btn = QPushButton(name)
@@ -521,6 +537,11 @@ class MainWindowLayoutMixin:
             btn.setFixedSize(60, 30)
             btn.setStyleSheet(self._modern_view_button_style())
             btn.clicked.connect(lambda _, v=name: self.set_camera_view(v))
+            if name in {"Front", "Side", "Top"}:
+                btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+                btn.customContextMenuRequested.connect(
+                    lambda pos, v=name, b=btn: self.show_camera_default_menu(v, b, pos)
+                )
             self.view_buttons[name] = btn
             view_group_layout.addWidget(btn, alignment=Qt.AlignmentFlag.AlignHCenter)
 
@@ -572,9 +593,13 @@ class MainWindowLayoutMixin:
         display_layout.setContentsMargins(8, 11, 8, 8)
         display_layout.setSpacing(4)
         display_layout.addWidget(self.gradient_button, alignment=Qt.AlignmentFlag.AlignCenter)
-        display_layout.addWidget(self.matte_quick_button, alignment=Qt.AlignmentFlag.AlignCenter)
-        display_layout.addWidget(self.matte_quick_slider, alignment=Qt.AlignmentFlag.AlignCenter)
         display_layout.addWidget(self.section_button, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.matte_quick_group = QWidget()
+        matte_quick_layout = QVBoxLayout(self.matte_quick_group)
+        matte_quick_layout.setContentsMargins(0, 0, 0, 0)
+        matte_quick_layout.setSpacing(3)
+        matte_quick_layout.addWidget(self.matte_quick_button, alignment=Qt.AlignmentFlag.AlignCenter)
+        matte_quick_layout.addWidget(self.matte_quick_slider, alignment=Qt.AlignmentFlag.AlignCenter)
         self._refresh_matte_controls()
         self.section_quick_panel = QWidget()
         self.section_quick_panel.setFixedWidth(96)
@@ -631,11 +656,17 @@ class MainWindowLayoutMixin:
         # without shifting any other widget when it is shown or hidden.
         self.section_quick_panel.hide()
         display_layout.addWidget(self.section_quick_panel, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.display_matte_row = QWidget()
+        display_matte_layout = QHBoxLayout(self.display_matte_row)
+        display_matte_layout.setContentsMargins(0, 0, 0, 0)
+        display_matte_layout.setSpacing(4)
+        display_matte_layout.addWidget(self.matte_quick_group, alignment=Qt.AlignmentFlag.AlignTop)
+        display_matte_layout.addWidget(self.display_group, alignment=Qt.AlignmentFlag.AlignTop)
         viewer_row.addWidget(self.preview_container, stretch=1)
         cam_col.addWidget(self.export_btn, alignment=Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         cam_col.addWidget(self.view_group, alignment=Qt.AlignmentFlag.AlignTop)
         cam_col.addWidget(self.axes_group, alignment=Qt.AlignmentFlag.AlignTop)
-        cam_col.addWidget(self.display_group, alignment=Qt.AlignmentFlag.AlignTop)
+        cam_col.addWidget(self.display_matte_row, alignment=Qt.AlignmentFlag.AlignTop)
         cam_col.addStretch(1)
         viewer_row.addLayout(cam_col)
         outer.addLayout(viewer_row, stretch=1)
