@@ -242,7 +242,7 @@ def _build_sequential_merge(
         params.update(region_config.get("parameters", {}))
         params.setdefault("blend_width", region_config.get("blend_width", params.get("blend_width", 0.16)))
         contact_tolerance = max(float(region_config.get("contact_tolerance", 0.0) or 0.0), 0.0)
-        tolerance_width = contact_tolerance / axis_length
+        tolerance_width = min(contact_tolerance / axis_length, 0.45)
         for width_key in ("blend_width", "grading_width", "transition_width"):
             if width_key in params:
                 params[width_key] = max(float(params[width_key]), tolerance_width)
@@ -257,6 +257,7 @@ def _build_sequential_merge(
             boundary_position=float(boundaries[index]),
             region_index=index,
             total_regions=len(structure_states) - 1,
+            penetration_shift=float(tolerance_width),
         )
         composite = method.apply(composite, right_state, context, params)
         equation_blocks.append(

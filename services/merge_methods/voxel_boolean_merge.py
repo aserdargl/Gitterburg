@@ -90,7 +90,7 @@ class MaskingSpatialPartitionMergeMethod(BaseMergeMethod):
         context: MergeContext,
         params: Mapping[str, float | str],
     ) -> MergeFieldState:
-        center = float(params.get("partition_center", 0.5))
+        center = float(params.get("partition_center", 0.5)) + float(getattr(context, "penetration_shift", 0.0))
         width = max(float(params.get("transition_width", 0.08)), 1e-5)
         start = center - 0.5 * width
         weight = smoothstep(clamp01((context.coord - start) / width))

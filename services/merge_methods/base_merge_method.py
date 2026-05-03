@@ -46,6 +46,7 @@ class MergeContext:
     boundary_position: float
     region_index: int
     total_regions: int
+    penetration_shift: float = 0.0
 
     def normalized_position_fields(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         lx = max(self.lengths[0], 1e-9)
@@ -80,7 +81,7 @@ def transition_coordinate(
     center_shift: float = 0.0,
 ) -> np.ndarray:
     half_width = max(float(width), 1e-5) * 0.5
-    center = float(context.boundary_position) + float(center_shift)
+    center = float(context.boundary_position) + float(center_shift) + float(getattr(context, "penetration_shift", 0.0))
     start = center - half_width
     return clamp01((context.coord - start) / max(2.0 * half_width, 1e-5))
 
