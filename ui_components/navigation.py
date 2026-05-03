@@ -122,28 +122,38 @@ class NavigationBuilder:
 
         if self.app.current_main_tab == "regions":
             if getattr(self.app, "sub_tabs_frame", None) is not None:
-                self.app.sub_tabs_frame.setFixedHeight(45)
+                self.app.sub_tabs_frame.setFixedHeight(50)
                 self.app.sub_tabs_frame.setStyleSheet(
                     f"QFrame#PanelFrame {{ background: rgba(238,242,231,0.70); "
                     f"border: 1px solid {theme.get('border', C_BORDER)}; border-radius: 6px; }}"
                 )
-            self.app.sub_tabs_layout.setContentsMargins(6, 5, 6, 5)
+            self.app.sub_tabs_layout.setContentsMargins(5, 5, 5, 5)
             self.app.sub_tabs_layout.setSpacing(5)
+            cad_group = QFrame()
+            cad_group.setObjectName("CADSubTabGroup")
+            cad_group.setStyleSheet(
+                "QFrame#CADSubTabGroup { background: rgba(255,253,248,0.72); "
+                "border: 1px solid rgba(47,111,115,0.35); border-radius: 6px; }"
+            )
+            cad_layout = QHBoxLayout(cad_group)
+            cad_layout.setContentsMargins(5, 4, 5, 4)
+            cad_layout.setSpacing(5)
             label = QLabel("CAD Settings")
             label.setStyleSheet(
                 "QLabel { color: rgba(47,111,115,0.78); font-weight: 700; "
                 "font-size: 10px; border: none; background: transparent; }"
             )
-            self.app.sub_tabs_layout.addWidget(label)
+            cad_layout.addWidget(label)
             for mode in self.app.sub_tabs_by_main.get(self.app.current_main_tab, []):
                 title = self.app.mode_titles[mode]
                 button = QPushButton(title)
                 button.setFixedHeight(CAD_SUB_TAB_HEIGHT)
-                button.setMinimumWidth(max(95, len(title) * 6 + 22))
+                button.setMinimumWidth(max(100, len(title) * 6 + 25))
                 button.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
                 button.clicked.connect(lambda checked=False, mode_id=mode: self.app.switch_sub_tab(mode_id))
                 self.app.sub_tab_buttons[mode] = button
-                self.app.sub_tabs_layout.addWidget(button)
+                cad_layout.addWidget(button)
+            self.app.sub_tabs_layout.addWidget(cad_group)
             self.app.sub_tabs_layout.addStretch()
             if getattr(self.app, "sub_tabs_display_container", None) is not None:
                 self.app.sub_tabs_layout.addWidget(self.app.sub_tabs_display_container, 0, Qt.AlignmentFlag.AlignRight)
