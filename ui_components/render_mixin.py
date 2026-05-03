@@ -400,21 +400,21 @@ class RenderMixin:
                 values = scalar_values[faces].mean(axis=1)
             else:
                 values = scalar_values
-            colors = self._rgba_from_scalar_values(values, vmin, vmax, self._active_scalar_cmap())
-            rgba = np.ascontiguousarray(colors, dtype=np.uint8)
-            array = numpy_to_vtk(rgba, deep=True, array_type=vtk.VTK_UNSIGNED_CHAR)
-            array.SetName("ALDScalarRGBA")
-            array.SetNumberOfComponents(4)
+            scalar_array = numpy_to_vtk(np.ascontiguousarray(values, dtype=np.float32), deep=True)
+            scalar_array.SetName("ALDScalar")
             if use_cell_data:
-                mesh.GetCellData().SetScalars(array)
-                mesh.GetCellData().SetActiveScalars("ALDScalarRGBA")
+                mesh.GetCellData().SetScalars(scalar_array)
+                mesh.GetCellData().SetActiveScalars("ALDScalar")
             else:
-                mesh.GetPointData().SetScalars(array)
-                mesh.GetPointData().SetActiveScalars("ALDScalarRGBA")
+                mesh.GetPointData().SetScalars(scalar_array)
+                mesh.GetPointData().SetActiveScalars("ALDScalar")
+            lut = self._vtk_lookup_table(self._active_scalar_cmap(), vmin, vmax)
             mapper = vtk.vtkPolyDataMapper()
             mapper.SetInputData(mesh)
             mapper.ScalarVisibilityOn()
-            mapper.SetColorModeToDirectScalars()
+            mapper.SetLookupTable(lut)
+            mapper.SetScalarRange(float(vmin), float(vmax))
+            mapper.SetColorModeToMapScalars()
             if use_cell_data:
                 mapper.SetScalarModeToUseCellData()
             else:
@@ -425,10 +425,51 @@ class RenderMixin:
             self.plotter.renderer.AddActor(actor)
             self.current_mesh_actor = actor
             self.current_scalar_actor = actor
+            self.current_scalarbar_actor = self._add_vtk_scalarbar(lut, getattr(self.current_model, "visualization_label", None))
             return True
         except Exception as exc:
             self.status.setText(f"Scalar render failed: {exc}")
             return False
+
+    @staticmethod
+    def _vtk_lookup_table(palette_hex: list[str], vmin: float, vmax: float):
+        import vtk
+
+        lut = vtk.vtkLookupTable()
+        lut.SetNumberOfTableValues(max(len(palette_hex), 2))
+        lut.SetRange(float(vmin), float(vmax))
+        for index, color in enumerate(palette_hex):
+            raw = str(color).strip().lstrip("#")
+            try:
+                r = int(raw[0:2], 16) / 255.0
+                g = int(raw[2:4], 16) / 255.0
+                b = int(raw[4:6], 16) / 255.0
+            except Exception:
+                r, g, b = 1.0, 1.0, 1.0
+            lut.SetTableValue(index, r, g, b, 1.0)
+        lut.Build()
+        return lut
+
+    def _add_vtk_scalarbar(self, lut, title: str | None):
+        import vtk
+
+        scalarbar = vtk.vtkScalarBarActor()
+        scalarbar.SetLookupTable(lut)
+        scalarbar.SetTitle(str(title or ("Field" if getattr(self, "field_view_enabled", False) else "Gradient")))
+        scalarbar.SetNumberOfLabels(6)
+        scalarbar.SetMaximumWidthInPixels(70)
+        scalarbar.SetMaximumHeightInPixels(260)
+        scalarbar.SetPosition(0.87, 0.18)
+        scalarbar.SetWidth(0.10)
+        scalarbar.SetHeight(0.58)
+        text_prop = scalarbar.GetLabelTextProperty()
+        text_prop.SetColor(0.10, 0.12, 0.16)
+        text_prop.SetFontSize(12)
+        title_prop = scalarbar.GetTitleTextProperty()
+        title_prop.SetColor(0.10, 0.12, 0.16)
+        title_prop.SetFontSize(13)
+        self.plotter.renderer.AddActor2D(scalarbar)
+        return scalarbar
 
     def _engineering_gradient_cmap(self) -> list[str]:
         return [
