@@ -46,12 +46,13 @@ else:
 
 from services.export_stl import export_binary_stl
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
-from services.merge_methods import merge_method_key_from_display
+from services.merge_methods import merge_method_by_display_name, merge_method_key_from_display, merge_method_options
+from core.libraries import get_lattice_equation
 
 from constants import (
     C_BG_MAIN, C_BG_SOFT, C_BG_PANEL, C_BG_HEADER, C_BG_HEADER_DARK, C_BORDER,
     C_BTN_GREEN, C_BTN_BEIGE, C_BTN_RED, C_BTN_BLUE, C_TEXT_BLUE,
-    MODEL_COLOR,
+    MODEL_COLOR, TPMS_ITEMS, LATTICE_ITEMS, AUXETIC_ITEMS, POROUS_ITEMS,
 )
 from localization import (
     MODE_SUBTITLES, PAGE_TITLES, FIELD_LABELS, UI_LABELS, TEXTS,
@@ -2024,6 +2025,8 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
         self.btn_upload_geometry.setText("Yukle" if is_tr else "Upload")
         self.btn_clear_geometry.setText("Temizle" if is_tr else "Clear")
         self.btn_settings.setText(ui.get("settings", "Settings"))
+        if hasattr(self, "btn_academics"):
+            self.btn_academics.setText("Academics")
         if self.imported_geometry is None:
             self.imported_geometry_label.setText("")
             self.imported_geometry_label.hide()
@@ -2183,6 +2186,150 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
         layout.addWidget(close_btn)
 
         dialog.exec()
+
+    def show_academics(self) -> None:
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Academics")
+        dialog.resize(780, 620)
+        dialog.setStyleSheet(f"background-color: {C_BG_SOFT};")
+
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(10)
+
+        header = QLabel("Academics")
+        header.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        header.setStyleSheet(f"color: {C_TEXT_BLUE}; font-size: 22px; font-weight: 700;")
+        layout.addWidget(header)
+
+        subtitle = QLabel("Calculation notes, visualization meanings, merge methods, and lattice equations.")
+        subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        subtitle.setWordWrap(True)
+        subtitle.setStyleSheet("color: #4A5568; font-size: 12px;")
+        layout.addWidget(subtitle)
+
+        text = QPlainTextEdit()
+        text.setReadOnly(True)
+        text.setPlainText(self._build_academics_text())
+        text.setStyleSheet(
+            "QPlainTextEdit { background: #FFFFFF; color: #172033; border: 1px solid #C9D3DF; "
+            "border-radius: 6px; padding: 8px; font-family: Consolas, 'Courier New', monospace; font-size: 10pt; }"
+        )
+        layout.addWidget(text, 1)
+
+        close_btn = QPushButton("Close")
+        close_btn.setFixedHeight(35)
+        close_btn.setStyleSheet(
+            f"QPushButton {{ background: {C_BTN_BLUE}; color: white; font-weight: 700; border-radius: 6px; padding: 0px; }}"
+            "QPushButton:pressed { padding: 0px; }"
+        )
+        close_btn.clicked.connect(dialog.accept)
+        layout.addWidget(close_btn)
+
+        dialog.exec()
+
+    def _build_academics_text(self) -> str:
+        sections = [
+            "LATTICE DESIGNER - ACADEMIC NOTES",
+            "",
+            "1. Geometry generation model",
+            "The program represents TPMS, lattice, porous, auxetic, hybrid, and CAD-derived regions as scalar fields or imported triangle meshes.",
+            "For implicit structures, a field phi(x,y,z) is sampled on a Cartesian grid. A target density is converted to an iso-threshold, and the final surface is extracted as an iso-surface. Mesh Density Points controls sampling resolution: higher values preserve details but increase memory, generation time, and render cost.",
+            "",
+            "2. Display and visualization buttons",
+            "Preview: generates a lower-cost view for inspection.",
+            "Generate: generates the current model with the selected mesh density and parameters.",
+            "Export Mesh: writes the visible generated mesh to STL or the relevant export target.",
+            "Section: applies a clipping plane in the viewport. In the fast view this uses renderer clipping, so it is quick and non-destructive.",
+            "Front / Side / Top / Iso: camera presets. Front, Side, and Top are intended for orthographic inspection of geometric errors.",
+            "Rotate left/right: rolls the current camera by 90 degrees without changing the model.",
+            "Vedo: opens the higher-quality rendering view with lighting, axes, and visual controls.",
+            "",
+            "3. Field button",
+            "Field displays the scalar field attached to the generated model. For stochastic porous structures this can be the random/filtered foam field. For CAD Region Studio it can be the overlap/penetration-related scalar used to inspect contact intensity. Colors are mapped with an engineering ramp: green -> yellow -> orange -> red. Low values are greenish; high values are warmer.",
+            "Academically, Field is useful because it shows the underlying continuous quantity that created or explains the surface, rather than only the extracted mesh.",
+            "",
+            "4. Gradient button",
+            "Gradient displays the model's visualization field as a scalar overlay on mesh vertices. It samples the stored field at vertex coordinates and maps values to the same engineering color scale. In Hybrid/Fusion this is commonly the merge or thickness field. In CAD, overlap-aware values can highlight areas affected by contact penetration.",
+            "Gradient is not a separate material by itself; it is a diagnostic visualization of a scalar distribution.",
+            "",
+            "5. CAD Region Studio",
+            "Imported geometry is split into regions R1, R2, ... when separate mesh components can be detected. Each region can be kept Solid or converted to TPMS, Lattice, Porous, or Auxetic. Region color affects the card background and the rendered mesh region for easier inspection.",
+            "Transparent and Invisible controls are display states. They do not delete geometry; they help inspect contacts and internal areas.",
+            "Local region Generate regenerates the selected region only when possible. Full Generate evaluates the full Region Studio project and should be used when contact/merge relations must be recomputed consistently.",
+            "",
+            "6. Contact and merge interpretation",
+            "Contacts define which region pairs physically interact. Merge tolerance is interpreted as penetration/transition depth at a specified contact, not as a global shape scaling parameter. A contact can have a method, tolerance, penetrating side, and method-specific parameters.",
+            "",
+            self._academic_merge_methods_text(),
+            "",
+            "7. Hybrid and Fusion",
+            "Hybrid/Fusion combine multiple structures along a selected merge axis. Each S region has its own structure type, density, optional custom equation, and color. The colored card background and rendered colored bands help track which scalar field belongs to which structure.",
+            "The Field button in Hybrid/Fusion shows the merge/thickness scalar, while normal color rendering shows assigned structure colors across the merge axis.",
+            "",
+            "8. Structure families and equations",
+            self._academic_structure_equations_text(),
+            "",
+            "9. Parameter interpretation",
+            "Cell / Unit Cell Size: spatial period of the implicit lattice pattern.",
+            "Density: target relative density or porosity-derived threshold target depending on family.",
+            "Mesh: sampling resolution; high mesh improves detail but slows generation and rendering.",
+            "Blend / transition width: the normalized distance over which neighboring fields are mixed.",
+            "Shift / center shift: moves a transition center along the merge coordinate.",
+            "Smoothing factor / smoothness: controls how sharp or soft a contact blend becomes.",
+            "Random seed: fixes stochastic generation so a random porous geometry can be reproduced.",
+            "Opacity controls in cards affect UI/card readability only; transparent/invisible controls affect viewport display.",
+            "",
+            "10. Practical interpretation",
+            "Use structure colors to verify region assignment. Use Field/Gradient to inspect scalar intensity, transition quality, overlap, and stochastic field behavior. Use section and orthographic camera views to inspect geometric errors. Use full Generate when changes affect global relationships, and local Generate only for isolated region edits.",
+        ]
+        return "\n".join(sections)
+
+    def _academic_merge_methods_text(self) -> str:
+        lines = ["Merge methods:"]
+        for display_name in merge_method_options():
+            method = merge_method_by_display_name(display_name)
+            lines.append(f"- {method.display_name}")
+            if method.equation_text:
+                lines.append(f"  Equation: {method.equation_text}")
+            if method.academic_note:
+                lines.append(f"  Academic note: {method.academic_note}")
+            params = method.parameter_definitions()
+            if params:
+                lines.append("  Parameters:")
+                for param in params:
+                    span = ""
+                    if param.minimum is not None or param.maximum is not None:
+                        span = f" [{param.minimum if param.minimum is not None else '-inf'}..{param.maximum if param.maximum is not None else '+inf'}]"
+                    unit = f" {param.unit}" if param.unit else ""
+                    tooltip = f" - {param.tooltip}" if param.tooltip else ""
+                    lines.append(f"    {param.label} ({param.key}) default={param.default}{unit}{span}{tooltip}")
+        return "\n".join(lines)
+
+    def _academic_structure_equations_text(self) -> str:
+        groups = [
+            ("TPMS", "tpms", TPMS_ITEMS[:8]),
+            ("Lattice", "lattice", LATTICE_ITEMS[:8]),
+            ("Auxetic", "auxetic", AUXETIC_ITEMS[:8]),
+            ("Porous", "porous", POROUS_ITEMS[:8]),
+        ]
+        lines = []
+        for title, family, items in groups:
+            lines.append(f"{title}:")
+            for name in items:
+                equation = get_lattice_equation(name, family)
+                compact = " ".join(str(equation).split())
+                if len(compact) > 240:
+                    compact = compact[:237] + "..."
+                lines.append(f"- {name}: {compact}")
+            lines.append("")
+        if ADVANCED_POROUS_MODES:
+            lines.append("Advanced porous generators:")
+            for mode in ADVANCED_POROUS_MODES:
+                generator = get_advanced_porous_generator(mode)
+                params = ", ".join(param.label for param in generator.parameter_definitions()) or "no exposed parameters"
+                lines.append(f"- {mode}: {getattr(generator, 'summary', mode)} Parameters: {params}.")
+        return "\n".join(lines).strip()
 
 
 if __name__ == "__main__":

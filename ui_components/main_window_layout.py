@@ -277,6 +277,8 @@ class MainWindowLayoutMixin:
         self.btn_region_designer.clicked.connect(self.open_region_designer)
         self.btn_settings = self._make_header_button("Settings", C_BTN_BEIGE, 96)
         self.btn_settings.clicked.connect(self.open_theme_dialog)
+        self.btn_academics = self._make_header_button("Academics", C_BTN_GREEN, 104)
+        self.btn_academics.clicked.connect(self.show_academics)
         self.btn_about = self._make_header_button("About", C_BTN_BLUE, 92)
         self.btn_about.clicked.connect(self.show_about)
 
@@ -284,6 +286,7 @@ class MainWindowLayoutMixin:
         layout.addWidget(self.btn_tr)
         layout.addWidget(self.btn_region_designer)
         layout.addWidget(self.btn_settings)
+        layout.addWidget(self.btn_academics)
         layout.addWidget(self.btn_about)
         self.main_layout.addWidget(self.header_frame)
 
