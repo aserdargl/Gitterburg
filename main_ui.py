@@ -2280,6 +2280,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
             "",
             "7. Hybrid and Fusion",
             "Hybrid/Fusion combine multiple structures along a selected merge axis. Each S region has its own structure type, density, optional custom equation, and color. The colored card background and rendered colored bands help track which scalar field belongs to which structure.",
+            "Hybrid does not expose a separate tolerance control because its merge is an implicit transition between scalar fields, not a physical CAD contact. Use merge width, shift, smoothing, and the selected merge method to control that transition. CAD Contacts keep tolerance because they operate on explicit region contact pairs and can apply local penetration.",
             "The Field button in Hybrid/Fusion shows the merge/thickness scalar, while normal color rendering shows assigned structure colors across the merge axis.",
             "",
             "8. Structure families and equations",

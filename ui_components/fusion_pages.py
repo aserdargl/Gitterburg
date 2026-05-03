@@ -164,7 +164,7 @@ def capture_sequential_state(builder, mode: str) -> tuple[list[dict], list[dict]
     for widget in getattr(builder.app, state["merge_widgets_attr"], []):
         merges.append({
             "method_display": widget["method"].currentData() or widget["method"].currentText(),
-            "contact_tolerance": widget["tolerance"].value(),
+            "contact_tolerance": widget["tolerance"].value() if widget.get("tolerance") is not None else 0.0,
             "parameters": {
                 key: (
                     control.currentText()
@@ -526,28 +526,30 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
     method_combo.setToolTip("Merge Method")
     title_row.addWidget(method_combo)
 
-    tol_label = QLabel("Tol.")
-    tol_label.setStyleSheet(
-        f"font-size: {builder._input_text_font_px()}px; font-weight: 700; "
-        "color: #5A5240; border: none; background: transparent;"
-    )
-    tol_label.setToolTip("Contact tolerance for this merge pair.")
-    tolerance_spin = QDoubleSpinBox()
-    tolerance_spin.setLocale(QLocale(QLocale.C))
-    tolerance_spin.setRange(0.0, 1.0)
-    tolerance_spin.setDecimals(2)
-    tolerance_spin.setSingleStep(0.01)
-    tolerance_spin.setValue(float((preserved or {}).get("contact_tolerance", 0.0) or 0.0))
-    tolerance_spin.setAlignment(Qt.AlignCenter)
-    tolerance_spin.setFixedSize(55, 25)
-    tolerance_spin.setToolTip("Contact tolerance for this merge pair.")
-    tolerance_spin.setStyleSheet(
-        "QDoubleSpinBox { background: white; color: #18160F; border: 1px solid #BEB082; "
-        "border-radius: 4px; padding: 0px; }"
-        "QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 12px; border: none; }"
-    )
-    title_row.addWidget(tol_label)
-    title_row.addWidget(tolerance_spin)
+    tolerance_spin = None
+    if mode != "Hybrid":
+        tol_label = QLabel("Tol.")
+        tol_label.setStyleSheet(
+            f"font-size: {builder._input_text_font_px()}px; font-weight: 700; "
+            "color: #5A5240; border: none; background: transparent;"
+        )
+        tol_label.setToolTip("Contact tolerance for this merge pair.")
+        tolerance_spin = QDoubleSpinBox()
+        tolerance_spin.setLocale(QLocale(QLocale.C))
+        tolerance_spin.setRange(0.0, 1.0)
+        tolerance_spin.setDecimals(2)
+        tolerance_spin.setSingleStep(0.01)
+        tolerance_spin.setValue(float((preserved or {}).get("contact_tolerance", 0.0) or 0.0))
+        tolerance_spin.setAlignment(Qt.AlignCenter)
+        tolerance_spin.setFixedSize(55, 25)
+        tolerance_spin.setToolTip("Contact tolerance for this merge pair.")
+        tolerance_spin.setStyleSheet(
+            "QDoubleSpinBox { background: white; color: #18160F; border: 1px solid #BEB082; "
+            "border-radius: 4px; padding: 0px; }"
+            "QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 12px; border: none; }"
+        )
+        title_row.addWidget(tol_label)
+        title_row.addWidget(tolerance_spin)
     title_row.addStretch()
     fl.addLayout(title_row)
 
@@ -587,7 +589,8 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         builder._refresh_sequential_ui(mode)
 
     method_combo.currentTextChanged.connect(_on_method_changed)
-    tolerance_spin.valueChanged.connect(lambda _value, m=mode: builder._refresh_sequential_ui(m))
+    if tolerance_spin is not None:
+        tolerance_spin.valueChanged.connect(lambda _value, m=mode: builder._refresh_sequential_ui(m))
     _on_method_changed(method_combo.currentText())
     if preserved:
         builder._populate_merge_parameter_panel(mode, merge_widget, preserved)
@@ -654,7 +657,8 @@ def rebuild_sequential_regions(builder, mode: str, count: int):
             builder.app.register_live_preview_widget(region["family"], mode)
     for merge in merge_widgets:
         builder.app.register_live_preview_widget(merge["method"], mode)
-        builder.app.register_live_preview_widget(merge["tolerance"], mode)
+        if merge.get("tolerance") is not None:
+            builder.app.register_live_preview_widget(merge["tolerance"], mode)
         for widget in merge.get("param_widgets", {}).values():
             builder.app.register_live_preview_widget(widget, mode)
     builder._refresh_sequential_ui(mode)
