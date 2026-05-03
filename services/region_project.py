@@ -59,6 +59,10 @@ class TransitionRecipe:
     right: str
     method: str = "Hermite Interpolation / Smoothstep"
     contact_tolerance: float = SOLIDWORKS_BOUNDARY_PADDING_MM
+    interphase_enabled: bool = False
+    interphase_thickness: float = 0.25
+    interphase_family: str = "solid"
+    interphase_structure: str = "Solid"
     width: float = 5.0
     strength: float = 1.0
     center_shift: float = 0.0
@@ -116,6 +120,10 @@ def region_project_from_dict(raw: dict[str, Any]) -> RegionProject:
             right=str(item.get("right", "")),
             method=_normalize_merge_method_name(str(item.get("method", "Hermite Interpolation / Smoothstep"))),
             contact_tolerance=float(item.get("contact_tolerance", raw.get("contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM))),
+            interphase_enabled=bool(item.get("interphase_enabled", False)),
+            interphase_thickness=float(item.get("interphase_thickness", 0.25)),
+            interphase_family=str(item.get("interphase_family", "solid")).lower(),
+            interphase_structure=str(item.get("interphase_structure", "Solid")),
             width=float(item.get("width", 5.0)),
             strength=float(item.get("strength", 1.0)),
             center_shift=float(item.get("center_shift", 0.0)),
@@ -468,6 +476,7 @@ def generate_region_project(project: RegionProject, preview: bool = False) -> Ge
             first_model = model
 
     _apply_contact_penetrations(project, region_models)
+    interphase_models = _generate_contact_interphases(project, region_models, preview=preview)
 
     vertices_parts: list[np.ndarray] = []
     faces_parts: list[np.ndarray] = []
@@ -496,9 +505,37 @@ def generate_region_project(project: RegionProject, preview: bool = False) -> Ge
         face_offset += len(faces)
         descriptions.append(f"{recipe.name}={recipe.family}:{recipe.structure}")
 
+    for interphase in interphase_models:
+        model = interphase["model"]
+        vertices = np.asarray(model.vertices, dtype=np.float32)
+        faces = np.asarray(model.faces, dtype=np.int32)
+        vertices_parts.append(vertices)
+        faces_parts.append(faces + offset)
+        offset += len(vertices)
+        face_ranges.append({
+            "name": interphase["name"],
+            "family": interphase["family"],
+            "structure": interphase["structure"],
+            "color": interphase["color"],
+            "transparent": False,
+            "hidden": False,
+            "invisibility": 0,
+            "start": face_offset,
+            "end": face_offset + len(faces),
+        })
+        face_offset += len(faces)
+        descriptions.append(f"{interphase['name']}={interphase['family']}:{interphase['structure']}")
+
     vertices_all = np.vstack(vertices_parts).astype(np.float32, copy=False)
     faces_all = np.vstack(faces_parts).astype(np.int32, copy=False)
-    overlap_values = _region_overlap_vertex_field(project, region_models, vertices_parts)
+    overlap_values = _region_overlap_vertex_field(project, region_models, vertices_parts[:len(project.regions)])
+    if len(vertices_parts) > len(project.regions):
+        interphase_values = [
+            np.full(len(vertices), 1.0, dtype=np.float32)
+            for vertices in vertices_parts[len(project.regions):]
+        ]
+        if interphase_values:
+            overlap_values = np.concatenate([overlap_values, *interphase_values]).astype(np.float32, copy=False)
     assert first_model is not None
     bounds_min = np.min(vertices_all, axis=0)
     bounds_max = np.max(vertices_all, axis=0)
@@ -646,6 +683,147 @@ def _apply_contact_penetrations(project: RegionProject, region_models: dict[str,
             _penetrate_model_vertices(left_model, axis, tolerance, method.key, params, positive_side=True)
         if selection in {"right", "both"}:
             _penetrate_model_vertices(right_model, axis, tolerance, method.key, params, positive_side=False)
+
+
+def _generate_contact_interphases(
+    project: RegionProject,
+    region_models: dict[str, GeneratedModel],
+    *,
+    preview: bool = False,
+) -> list[dict[str, Any]]:
+    regions_by_name = {region.name: region for region in project.regions}
+    generated: list[dict[str, Any]] = []
+    for index, transition in enumerate(project.transitions):
+        if not bool(getattr(transition, "interphase_enabled", False)):
+            continue
+        thickness = max(float(getattr(transition, "interphase_thickness", 0.0) or 0.0), 0.0)
+        if thickness <= 0.0:
+            continue
+        left_model = region_models.get(transition.left)
+        right_model = region_models.get(transition.right)
+        left_recipe = regions_by_name.get(transition.left)
+        right_recipe = regions_by_name.get(transition.right)
+        if left_model is None or right_model is None or left_recipe is None or right_recipe is None:
+            continue
+        bounds = _contact_interphase_bounds(left_model, right_model, thickness)
+        if bounds is None:
+            continue
+        family = str(getattr(transition, "interphase_family", "solid") or "solid").lower()
+        structure = str(getattr(transition, "interphase_structure", "Solid") or DEFAULT_STRUCTURE_BY_FAMILY.get(family, "Solid"))
+        if family == "tpms":
+            model = _tpms_interphase_model(transition, left_recipe, right_recipe, bounds, preview=preview)
+        else:
+            family = "solid"
+            structure = "Solid"
+            model = _solid_interphase_model(bounds, title=f"M{index + 1} Interphase")
+        if len(np.asarray(model.vertices)) == 0 or len(np.asarray(model.faces)) == 0:
+            continue
+        generated.append({
+            "name": f"M{index + 1} Interphase",
+            "family": family,
+            "structure": structure,
+            "color": "#F6C85F",
+            "model": model,
+        })
+    return generated
+
+
+def _contact_interphase_bounds(
+    left_model: GeneratedModel,
+    right_model: GeneratedModel,
+    thickness: float,
+) -> np.ndarray | None:
+    left_vertices = np.asarray(left_model.vertices, dtype=np.float32)
+    right_vertices = np.asarray(right_model.vertices, dtype=np.float32)
+    if left_vertices.size == 0 or right_vertices.size == 0:
+        return None
+    left_min = np.min(left_vertices, axis=0)
+    left_max = np.max(left_vertices, axis=0)
+    right_min = np.min(right_vertices, axis=0)
+    right_max = np.max(right_vertices, axis=0)
+    left_center = (left_min + left_max) * 0.5
+    right_center = (right_min + right_max) * 0.5
+    direction = right_center - left_center
+    axis_index = int(np.argmax(np.abs(direction)))
+    if abs(float(direction[axis_index])) < 1e-9:
+        axis = _contact_axis(left_model, right_model)
+        if axis is None:
+            axis_index = int(np.argmax(np.maximum(left_max, right_max) - np.minimum(left_min, right_min)))
+        else:
+            axis_index = int(np.argmax(np.abs(axis)))
+
+    bounds = np.zeros((3, 2), dtype=np.float32)
+    half = max(float(thickness), 1e-6) * 0.5
+    if left_center[axis_index] <= right_center[axis_index]:
+        contact = (float(left_max[axis_index]) + float(right_min[axis_index])) * 0.5
+    else:
+        contact = (float(right_max[axis_index]) + float(left_min[axis_index])) * 0.5
+    bounds[axis_index, 0] = contact - half
+    bounds[axis_index, 1] = contact + half
+    for idx in range(3):
+        if idx == axis_index:
+            continue
+        overlap_min = max(float(left_min[idx]), float(right_min[idx]))
+        overlap_max = min(float(left_max[idx]), float(right_max[idx]))
+        if overlap_max > overlap_min:
+            bounds[idx, 0] = overlap_min
+            bounds[idx, 1] = overlap_max
+        else:
+            bounds[idx, 0] = min(float(left_min[idx]), float(right_min[idx]))
+            bounds[idx, 1] = max(float(left_max[idx]), float(right_max[idx]))
+    if np.any((bounds[:, 1] - bounds[:, 0]) <= 1e-6):
+        return None
+    return bounds
+
+
+def _solid_interphase_model(bounds: np.ndarray, title: str) -> GeneratedModel:
+    mesh = pv.Box(bounds=(bounds[0, 0], bounds[0, 1], bounds[1, 0], bounds[1, 1], bounds[2, 0], bounds[2, 1])).triangulate()
+    vertices = np.asarray(mesh.points, dtype=np.float32)
+    faces = np.asarray(mesh.faces, dtype=np.int32).reshape(-1, 4)[:, 1:4]
+    return GeneratedModel(
+        vertices=vertices,
+        faces=faces,
+        stats=MeshStats(relative_density=1.0, porosity=0.0, solid_volume=abs(float(mesh.volume)), surface_area=float(mesh.area)),
+        thickness_field=0.0,
+        visualization_field=None,
+        visualization_label="Interphase",
+        title=title,
+        description="solid interphase",
+        profile={"solid": 1.0, "section_cap_solid": 1.0},
+        grid_min=tuple(float(v) for v in bounds[:, 0]),
+        grid_max=tuple(float(v) for v in bounds[:, 1]),
+        grid_shape=(1, 1, 1),
+    )
+
+
+def _tpms_interphase_model(
+    transition: TransitionRecipe,
+    left_recipe: RegionRecipe,
+    right_recipe: RegionRecipe,
+    bounds: np.ndarray,
+    *,
+    preview: bool = False,
+) -> GeneratedModel:
+    extents = np.maximum(bounds[:, 1] - bounds[:, 0], 1e-6)
+    mesh = max(12, min(int(min(left_recipe.mesh, right_recipe.mesh)), 28 if preview else 72))
+    values = {
+        "length": float(extents[0]),
+        "width": float(extents[1]),
+        "height": float(extents[2]),
+        "mesh": mesh,
+        "cell": float((left_recipe.cell + right_recipe.cell) * 0.5),
+        "density": float((left_recipe.density + right_recipe.density) * 0.5),
+        "tpms": str(getattr(transition, "interphase_structure", "Gyroid") or "Gyroid"),
+        "boundary": "Cuboid",
+        "radius": 1.0,
+        "lattice_family": "tpms",
+        "sandwich_enabled": False,
+    }
+    model = generate_model("Normal", values, mesh_pts_override=mesh, point_budget=500_000 if preview else max(left_recipe.point_budget, right_recipe.point_budget))
+    model.vertices = np.asarray(model.vertices, dtype=np.float32) + bounds[:, 0]
+    model.title = "Interphase"
+    model.description = f"tpms:{values['tpms']} interphase"
+    return model
 
 
 def _region_overlap_vertex_field(

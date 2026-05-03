@@ -2201,6 +2201,8 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         top_row.addWidget(penetrating_box["box"])
         top_row.addStretch(1)
         layout.addLayout(top_row)
+        interphase_controls = self._region_studio_interphase_controls(transition)
+        layout.addWidget(interphase_controls["row"])
 
         description = QLabel("")
         description.setWordWrap(True)
@@ -2221,6 +2223,10 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "transition": transition,
             "tolerance": tolerance["input"],
             "penetrating": penetrating,
+            "interphase_enabled": interphase_controls["enabled"],
+            "interphase_thickness": interphase_controls["thickness"],
+            "interphase_family": interphase_controls["family"],
+            "interphase_structure": interphase_controls["structure"],
         }
         method.currentIndexChanged.connect(lambda _idx, ctl=control: self._region_studio_rebuild_merge_parameters(ctl))
         self._region_studio_rebuild_merge_parameters(control)
@@ -2325,6 +2331,8 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         remove_btn.clicked.connect(lambda _checked=False, i=index: self._region_studio_remove_contact(i))
         title_row.addWidget(remove_btn)
         layout.addLayout(title_row)
+        interphase_controls = self._region_studio_interphase_controls(transition)
+        layout.addWidget(interphase_controls["row"])
 
         description = QLabel("")
         description.setWordWrap(True)
@@ -2348,12 +2356,26 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "transition": transition,
             "tolerance": tolerance["input"],
             "penetrating": penetrating,
+            "interphase_enabled": interphase_controls["enabled"],
+            "interphase_thickness": interphase_controls["thickness"],
+            "interphase_family": interphase_controls["family"],
+            "interphase_structure": interphase_controls["structure"],
         }
         method.currentIndexChanged.connect(lambda _idx, ctl=control: self._region_studio_rebuild_merge_parameters(ctl))
         left_combo.currentIndexChanged.connect(lambda _idx: self._region_studio_update_merge_titles())
         right_combo.currentIndexChanged.connect(lambda _idx: self._region_studio_update_merge_titles())
         self._region_studio_register_live_controls(
-            [left_combo, right_combo, method, tolerance["input"], penetrating],
+            [
+                left_combo,
+                right_combo,
+                method,
+                tolerance["input"],
+                penetrating,
+                interphase_controls["enabled"],
+                interphase_controls["thickness"],
+                interphase_controls["family"],
+                interphase_controls["structure"],
+            ],
             "Contacts" if self.app.current_mode == "Contacts" else "Region Studio",
         )
         self.app.region_studio_merge_controls.append(control)
@@ -2484,6 +2506,79 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         combo.setFixedSize(90, 22)
         combo.setToolTip("Auto Small uses the smaller bounding-box region. Left/Right refer to the contact pair order.")
         return combo
+
+    def _region_studio_interphase_controls(self, transition: TransitionRecipe) -> dict:
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(3)
+
+        enabled = QPushButton("Interphase")
+        enabled.setCheckable(True)
+        enabled.setFixedSize(85, 25)
+        enabled.setToolTip("Add a separate interphase material band between this contact pair.")
+        enabled.setChecked(bool(getattr(transition, "interphase_enabled", False)))
+
+        thickness = QDoubleSpinBox()
+        thickness.setLocale(QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
+        thickness.setRange(0.0, 5.0)
+        thickness.setDecimals(2)
+        thickness.setSingleStep(0.05)
+        thickness.setValue(float(getattr(transition, "interphase_thickness", 0.25)))
+        thickness.setSuffix(" mm")
+        thickness.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        thickness.setStyleSheet(RegionDesignerDialog._spin_style())
+        thickness.setFixedSize(65, 22)
+        thickness.setToolTip("Physical thickness of the generated interphase material.")
+
+        family = _LightPopupComboBox()
+        family.addItem("Solid", "solid")
+        family.addItem("TPMS", "tpms")
+        family.setCurrentIndex(max(0, family.findData(str(getattr(transition, "interphase_family", "solid")).lower())))
+        RegionDesignerDialog._apply_ald_combo_style(family, 80)
+        family.setFixedSize(80, 22)
+        family.setToolTip("Interphase material family.")
+
+        structure = _LightPopupComboBox()
+        for item in TPMS_ITEMS:
+            structure.addItem(item, item)
+        structure.setCurrentText(str(getattr(transition, "interphase_structure", "Gyroid") or "Gyroid"))
+        RegionDesignerDialog._apply_ald_combo_style(structure, 110)
+        structure.setFixedSize(110, 22)
+        structure.setToolTip("TPMS structure used when Interphase type is TPMS.")
+
+        def sync(_checked: bool | None = None) -> None:
+            active = enabled.isChecked()
+            enabled.setStyleSheet(
+                f"QPushButton {{ background: {C_BTN_GREEN if active else C_BTN_RED}; color: white; "
+                "border: 1px solid rgba(0,0,0,0.20); border-radius: 5px; padding: 0px; "
+                "font-size: 10px; font-weight: 700; }}"
+                "QPushButton:pressed { padding: 0px; }"
+            )
+            thickness.setEnabled(active)
+            family.setEnabled(active)
+            structure.setEnabled(active and family.currentData() == "tpms")
+            structure.setVisible(family.currentData() == "tpms")
+
+        enabled.toggled.connect(sync)
+        family.currentIndexChanged.connect(sync)
+        sync()
+
+        label = QLabel("Material")
+        label.setProperty("role", "subtle")
+        layout.addWidget(enabled)
+        layout.addWidget(thickness)
+        layout.addWidget(label)
+        layout.addWidget(family)
+        layout.addWidget(structure)
+        layout.addStretch(1)
+        return {
+            "row": row,
+            "enabled": enabled,
+            "thickness": thickness,
+            "family": family,
+            "structure": structure,
+        }
 
     @staticmethod
     def _region_studio_compact_param_label(key: str, label: str) -> str:
@@ -3057,6 +3152,18 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             if hasattr(tolerance_widget, "value")
             else float(getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM))
         )
+        interphase_enabled = control.get("interphase_enabled")
+        if isinstance(interphase_enabled, QPushButton):
+            transition.interphase_enabled = bool(interphase_enabled.isChecked())
+        interphase_thickness = control.get("interphase_thickness")
+        if hasattr(interphase_thickness, "value"):
+            transition.interphase_thickness = float(interphase_thickness.value())
+        interphase_family = control.get("interphase_family")
+        if isinstance(interphase_family, QComboBox):
+            transition.interphase_family = str(interphase_family.currentData() or interphase_family.currentText()).lower()
+        interphase_structure = control.get("interphase_structure")
+        if isinstance(interphase_structure, QComboBox):
+            transition.interphase_structure = interphase_structure.currentData() or interphase_structure.currentText()
 
     def _region_studio_sync_project(self) -> None:
         self._region_studio_sync_region_cards_only()

@@ -2285,6 +2285,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
             "",
             "6. Contact and merge interpretation",
             "Contacts define which region pairs physically interact. Merge tolerance is interpreted as penetration/transition depth at a specified contact, not as a global shape scaling parameter. A contact can have a method, tolerance, penetrating side, and method-specific parameters.",
+            "CAD Interphase is separate from tolerance. When enabled for a contact, the program inserts an additional interphase material band between the two selected regions. The MVP uses an axis-aligned contact band from the pair bounding boxes; Solid creates a dense solid band, while TPMS fills that band with the chosen TPMS structure.",
             "",
             self._academic_merge_methods_text(),
             "",
