@@ -319,7 +319,7 @@ class RenderMixin:
             self.current_vedo_mesh = self.current_region_vedo_meshes[0] if self.current_region_vedo_meshes else None
             self.current_mesh_actor = None
             self.current_axes_actor = None
-            self._apply_fast_section_plane()
+            self._apply_fast_section_plane(render=False)
             self._add_merge_region_overlay()
             if reset_camera:
                 self.set_camera_view("Iso")
@@ -333,7 +333,7 @@ class RenderMixin:
             getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False)
         )
         if scalar_overlay_enabled and self._gradient_data_available():
-            scalar_values, vmin, vmax = self._gradient_values_for_vertices(np.asarray(display_mesh.points, dtype=np.float32))
+            scalar_values, vmin, vmax = self._cached_gradient_values_for_vertices(display_mesh)
             self.current_vedo_mesh.pointdata["DensityGradient"] = scalar_values
             self.current_vedo_mesh.cmap(
                 self._engineering_gradient_cmap(),
@@ -356,7 +356,7 @@ class RenderMixin:
         self.plotter.add(self.current_vedo_mesh)
         self.current_mesh_actor = self.current_vedo_mesh.actor
         self.current_axes_actor = None
-        self._apply_fast_section_plane()
+        self._apply_fast_section_plane(render=False)
         self._add_merge_region_overlay()
 
         if reset_camera:
@@ -542,6 +542,26 @@ class RenderMixin:
     def _gradient_data_available(self) -> bool:
         return self.current_model is not None and hasattr(self.current_model, "visualization_field")
 
+    def _scalar_field_cache_key(self, display_mesh) -> tuple[int, int, int, int]:
+        field = getattr(self.current_model, "visualization_field", None)
+        return (
+            id(self.current_model),
+            id(field),
+            id(display_mesh),
+            int(getattr(display_mesh, "n_points", 0) or 0),
+        )
+
+    def _cached_gradient_values_for_vertices(self, display_mesh) -> tuple[np.ndarray, float, float]:
+        cache_key = self._scalar_field_cache_key(display_mesh)
+        cached_key = getattr(self, "_scalar_field_cache_key", None)
+        cached_value = getattr(self, "_scalar_field_cache_value", None)
+        if cached_key == cache_key and cached_value is not None:
+            return cached_value
+        values = self._gradient_values_for_vertices(np.asarray(display_mesh.points, dtype=np.float32))
+        self._scalar_field_cache_key = cache_key
+        self._scalar_field_cache_value = values
+        return values
+
     def _mesh_for_display(self):
         if self.current_mesh is None:
             return None
@@ -567,7 +587,7 @@ class RenderMixin:
         )
         return normal, origin
 
-    def _apply_fast_section_plane(self) -> bool:
+    def _apply_fast_section_plane(self, render: bool = True) -> bool:
         actors = list(getattr(self, "current_region_mesh_actors", []) or [])
         actor = getattr(self, "current_mesh_actor", None)
         if actor is not None:
@@ -589,11 +609,12 @@ class RenderMixin:
         if not mappers:
             return False
         if not getattr(self, "section_enabled", False):
-            try:
-                self.plotter.render()
-                self._refresh_embedded_preview()
-            except Exception:
-                pass
+            if render:
+                try:
+                    self.plotter.render()
+                    self._refresh_embedded_preview()
+                except Exception:
+                    pass
             return True
         plane_data = self._section_plane_definition()
         if plane_data is None:
@@ -607,8 +628,9 @@ class RenderMixin:
                 plane.SetNormal(*normal)
                 plane.SetOrigin(*origin)
                 mapper.AddClippingPlane(plane)
-            self.plotter.render()
-            self._refresh_embedded_preview()
+            if render:
+                self.plotter.render()
+                self._refresh_embedded_preview()
             return True
         except Exception:
             return False
