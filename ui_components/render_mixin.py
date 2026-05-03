@@ -1069,6 +1069,11 @@ class RenderMixin:
             self.current_color, self.current_tone,
             self.roughness_slider.value(), self.metallic_slider.value(),
             self.light_az_slider.value(), self.light_el_slider.value(),
+            getattr(self.current_model, "visualization_field", None),
+            getattr(self.current_model, "visualization_label", None),
+            getattr(self.current_model, "grid_min", None),
+            getattr(self.current_model, "grid_max", None),
+            getattr(self.current_model, "grid_shape", None),
         ))
 
     def compare_renderers(self) -> None:
@@ -1086,6 +1091,11 @@ class RenderMixin:
                 self.current_color, self.current_tone,
                 self.roughness_slider.value(), self.metallic_slider.value(),
                 self.light_az_slider.value(), self.light_el_slider.value(),
+                getattr(self.current_model, "visualization_field", None),
+                getattr(self.current_model, "visualization_label", None),
+                getattr(self.current_model, "grid_min", None),
+                getattr(self.current_model, "grid_max", None),
+                getattr(self.current_model, "grid_shape", None),
             ),
         ]
         errors = []

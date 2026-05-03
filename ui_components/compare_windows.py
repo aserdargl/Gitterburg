@@ -28,7 +28,23 @@ _BG_PRESETS: dict[str, tuple[tuple[float, ...], tuple[float, ...]]] = {
 class _VedoCompareWindow(QWidget):
     """Standalone Vedo preview with studio-quality lighting and ambient occlusion."""
 
-    def __init__(self, title, vertices, faces, base_color, tone, roughness, metallic, light_azimuth, light_elevation):
+    def __init__(
+        self,
+        title,
+        vertices,
+        faces,
+        base_color,
+        tone,
+        roughness,
+        metallic,
+        light_azimuth,
+        light_elevation,
+        visualization_field=None,
+        visualization_label=None,
+        grid_min=None,
+        grid_max=None,
+        grid_shape=None,
+    ):
         super().__init__()
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self.setWindowTitle(title)
@@ -36,6 +52,11 @@ class _VedoCompareWindow(QWidget):
 
         self._vertices = vertices
         self._faces = faces
+        self._visualization_field = visualization_field
+        self._visualization_label = visualization_label or "Field"
+        self._grid_min = grid_min
+        self._grid_max = grid_max
+        self._grid_shape = grid_shape
         self._color = _compute_display_color(base_color, tone)
         self._bg_preset = "Studio"
         self._vtk_widget = None
@@ -48,6 +69,8 @@ class _VedoCompareWindow(QWidget):
         self._preset_buttons = {}
         self._bg_buttons: dict[str, QPushButton] = {}
         self._ssao_enabled = False
+        self._gradient_enabled = False
+        self._field_enabled = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -206,9 +229,20 @@ class _VedoCompareWindow(QWidget):
         self._cb_ortho.setChecked(True)
         self._cb_ortho.toggled.connect(self._toggle_projection)
 
+        self._cb_gradient = self._make_toggle_button("Gradient", False)
+        self._cb_gradient.setToolTip("Color the Vedo mesh by the generated scalar/gradient field.")
+        self._cb_gradient.setEnabled(self._has_scalar_field())
+        self._cb_gradient.toggled.connect(self._toggle_gradient)
+
+        self._cb_field = self._make_toggle_button("Field", False)
+        self._cb_field.setToolTip("Show the model field colors in the Vedo renderer.")
+        self._cb_field.setEnabled(self._has_scalar_field())
+        self._cb_field.toggled.connect(self._toggle_field)
+
         for index, btn in enumerate([
             self._cb_smooth, self._cb_axes, self._cb_edges,
             self._cb_ao, self._cb_planes, self._cb_ortho,
+            self._cb_gradient, self._cb_field,
         ]):
             toggle_grid.addWidget(btn, index // 3, index % 3)
         lay.addWidget(toggle_box)
@@ -334,6 +368,58 @@ class _VedoCompareWindow(QWidget):
             "QPushButton:pressed { padding:0px; }"
         )
         return btn
+
+    def _has_scalar_field(self) -> bool:
+        field = self._visualization_field
+        if field is None:
+            return False
+        if isinstance(field, np.ndarray):
+            return field.size > 0
+        try:
+            float(field)
+            return True
+        except Exception:
+            return False
+
+    @staticmethod
+    def _engineering_gradient_cmap() -> list[str]:
+        return ["#1F8A3B", "#7CB342", "#D6C445", "#E9862A", "#C62828"]
+
+    def _scalar_values_for_vertices(self) -> tuple[np.ndarray, float, float] | None:
+        if not self._has_scalar_field():
+            return None
+        vertices = np.asarray(self._vertices, dtype=np.float32)
+        field = self._visualization_field
+        if isinstance(field, np.ndarray):
+            values_array = np.asarray(field, dtype=np.float32)
+            if values_array.ndim == 1 and len(values_array) == len(vertices):
+                values = values_array
+                finite_source = values_array[np.isfinite(values_array)]
+            elif values_array.ndim == 3 and self._grid_min is not None and self._grid_max is not None and self._grid_shape is not None:
+                grid_min = np.asarray(self._grid_min, dtype=np.float32)
+                grid_max = np.asarray(self._grid_max, dtype=np.float32)
+                grid_shape = np.asarray(self._grid_shape, dtype=np.int32)
+                span = np.maximum(grid_max - grid_min, 1e-6)
+                normalized = np.clip((vertices - grid_min) / span, 0.0, 1.0)
+                indices = np.rint(normalized * np.maximum(grid_shape - 1, 1)).astype(np.int32)
+                values = values_array[indices[:, 0], indices[:, 1], indices[:, 2]]
+                finite_source = values_array[np.isfinite(values_array)]
+            else:
+                return None
+            values = np.nan_to_num(values.astype(np.float32, copy=False), nan=0.0, posinf=0.0, neginf=0.0)
+            vmin = float(np.min(finite_source)) if finite_source.size else float(np.min(values))
+            vmax = float(np.max(finite_source)) if finite_source.size else float(np.max(values))
+        else:
+            scalar = float(field)
+            values = np.full(len(vertices), scalar, dtype=np.float32)
+            eps = max(abs(scalar) * 1e-6, 1e-6)
+            vmin = scalar - eps
+            vmax = scalar + eps
+        if abs(vmax - vmin) <= 1e-9:
+            eps = max(abs(vmax) * 1e-6, 1e-6)
+            vmin -= eps
+            vmax += eps
+        return values, vmin, vmax
 
     # ── Preset definitions ─────────────────────────────────────────────────────
 
@@ -463,6 +549,8 @@ class _VedoCompareWindow(QWidget):
             renderer.SetBackground2(*top)
 
         self._vedo_mesh = vedo.Mesh([self._vertices, self._faces], c=self._color, alpha=1.0)
+        if self._gradient_enabled or self._field_enabled:
+            self._apply_scalar_overlay()
         self._apply_smooth_shading()
         self._apply_material()
 
@@ -481,6 +569,32 @@ class _VedoCompareWindow(QWidget):
 
         self._plotter.show(resetcam=True)
         QTimer.singleShot(0, lambda: self._set_view(self._current_view))
+
+    def _apply_scalar_overlay(self) -> bool:
+        if self._vedo_mesh is None:
+            return False
+        values = self._scalar_values_for_vertices()
+        if values is None:
+            return False
+        scalar_values, vmin, vmax = values
+        try:
+            self._vedo_mesh.pointdata["DensityGradient"] = scalar_values
+            self._vedo_mesh.cmap(
+                self._engineering_gradient_cmap(),
+                input_array="DensityGradient",
+                on="points",
+                vmin=vmin,
+                vmax=vmax,
+            )
+            if int(len(self._faces)) <= 160_000:
+                self._vedo_mesh.add_scalarbar(
+                    title=str(self._visualization_label or "Field"),
+                    nlabels=6,
+                    label_format=":6.4g",
+                )
+            return True
+        except Exception:
+            return False
 
     def _setup_render_passes(self) -> None:
         """Enable SSAO (ambient occlusion) and FXAA anti-aliasing if available."""
@@ -639,11 +753,12 @@ class _VedoCompareWindow(QWidget):
         prop.SetDiffuse(diffuse)
         prop.SetSpecular(specular)
         prop.SetSpecularPower(self._sl_spec_pow.value())
-        try:
-            prop.SetColor(*self._hex_to_rgb(self._color))
-            prop.SetOpacity(self._sl_opacity.value() / 100.0)
-        except Exception:
-            pass
+        if not (self._gradient_enabled or self._field_enabled):
+            try:
+                prop.SetColor(*self._hex_to_rgb(self._color))
+                prop.SetOpacity(self._sl_opacity.value() / 100.0)
+            except Exception:
+                pass
 
     def _apply_edge_visibility(self, show: bool) -> None:
         if self._vedo_mesh is None:
@@ -707,7 +822,7 @@ class _VedoCompareWindow(QWidget):
             return
         self._color = selected.name()
         self._btn_mesh_color.setStyleSheet(f"background:{self._color}; border:1px solid #888; border-radius:4px;")
-        if self._vedo_mesh is not None:
+        if self._vedo_mesh is not None and not (self._gradient_enabled or self._field_enabled):
             try:
                 self._vedo_mesh.actor.GetProperty().SetColor(*self._hex_to_rgb(self._color))
             except Exception:
@@ -761,6 +876,24 @@ class _VedoCompareWindow(QWidget):
 
     def _toggle_projection(self, _checked: bool) -> None:
         self._set_view(self._current_view)
+
+    def _toggle_gradient(self, checked: bool) -> None:
+        self._gradient_enabled = bool(checked)
+        if checked and self._cb_field.isChecked():
+            self._cb_field.blockSignals(True)
+            self._cb_field.setChecked(False)
+            self._cb_field.blockSignals(False)
+            self._field_enabled = False
+        self._full_refresh()
+
+    def _toggle_field(self, checked: bool) -> None:
+        self._field_enabled = bool(checked)
+        if checked and self._cb_gradient.isChecked():
+            self._cb_gradient.blockSignals(True)
+            self._cb_gradient.setChecked(False)
+            self._cb_gradient.blockSignals(False)
+            self._gradient_enabled = False
+        self._full_refresh()
 
     # ── Camera ──────────────────────────────────────────────────────────────────
 
