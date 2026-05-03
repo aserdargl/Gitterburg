@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QProgressBar,
     QPushButton, QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
@@ -111,6 +111,13 @@ class _CameraViewButton(QPushButton):
 
     def _show_default_menu(self, pos) -> None:
         self._owner.show_camera_default_menu(self._view_name, self, pos)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if self._view_name in {"Front", "Side", "Top"} and event.button() == Qt.MouseButton.RightButton:
+            self._owner.show_camera_default_menu(self._view_name, self, event.pos())
+            event.accept()
+            return
+        super().mousePressEvent(event)
 
     def contextMenuEvent(self, event) -> None:
         if self._view_name in {"Front", "Side", "Top"}:
