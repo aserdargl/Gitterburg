@@ -220,10 +220,7 @@ class RenderMixin:
 
         self.plotter.clear()
         self.plotter.renderer.RemoveAllLights()
-        if self.gradient_enabled and self._gradient_data_available():
-            self.plotter.renderer.SetBackground(0.965, 0.972, 0.965)
-        else:
-            self.plotter.renderer.SetBackground(0.985, 0.985, 0.975)
+        self.plotter.renderer.SetBackground(0.965, 0.972, 0.965)
 
         display_mesh = self._mesh_for_display()
         if display_mesh is None or display_mesh.n_points == 0:
@@ -267,10 +264,7 @@ class RenderMixin:
         elif self._apply_region_cell_colors(self.current_vedo_mesh):
             pass
         try:
-            self._style_main_mesh_actor(
-                self.current_vedo_mesh.actor,
-                soft_gradient=bool(self.gradient_enabled and self._gradient_data_available()),
-            )
+            self._style_main_mesh_actor(self.current_vedo_mesh.actor)
         except Exception:
             pass
         self.plotter.add(self.current_vedo_mesh)
@@ -285,19 +279,13 @@ class RenderMixin:
             self.plotter.render()
             self._refresh_embedded_preview()
 
-    def _style_main_mesh_actor(self, actor, soft_gradient: bool = False) -> None:
+    def _style_main_mesh_actor(self, actor) -> None:
         prop = actor.GetProperty()
         prop.SetInterpolationToFlat()
-        if soft_gradient:
-            prop.SetAmbient(0.58)
-            prop.SetDiffuse(0.58)
-            prop.SetSpecular(0.02)
-            prop.SetSpecularPower(6)
-        else:
-            prop.SetAmbient(0.72)
-            prop.SetDiffuse(0.68)
-            prop.SetSpecular(0.08)
-            prop.SetSpecularPower(10)
+        prop.SetAmbient(0.58)
+        prop.SetDiffuse(0.58)
+        prop.SetSpecular(0.02)
+        prop.SetSpecularPower(6)
 
     @staticmethod
     def _engineering_gradient_cmap() -> list[str]:
