@@ -542,11 +542,14 @@ def _apply_contact_penetrations(project: RegionProject, region_models: dict[str,
         axis = _contact_axis(left_model, right_model)
         if axis is None:
             continue
+        method = merge_method_by_display_name(_normalize_merge_method_name(transition.method))
+        params = method.default_parameters()
+        params.update(getattr(transition, "parameters", {}) or {})
         selection = _penetrating_region_selection(transition, left_model, right_model)
         if selection in {"left", "both"}:
-            _penetrate_model_vertices(left_model, axis, tolerance, positive_side=True)
+            _penetrate_model_vertices(left_model, axis, tolerance, method.key, params, positive_side=True)
         if selection in {"right", "both"}:
-            _penetrate_model_vertices(right_model, axis, tolerance, positive_side=False)
+            _penetrate_model_vertices(right_model, axis, tolerance, method.key, params, positive_side=False)
 
 
 def _contact_axis(left_model: GeneratedModel, right_model: GeneratedModel) -> np.ndarray | None:
@@ -605,6 +608,8 @@ def _penetrate_model_vertices(
     model: GeneratedModel,
     axis: np.ndarray,
     tolerance: float,
+    method_key: str,
+    params: dict[str, Any],
     *,
     positive_side: bool,
 ) -> None:
@@ -617,18 +622,75 @@ def _penetrate_model_vertices(
     span = float(np.max(projections) - np.min(projections))
     if span <= 1e-6:
         return
-    band = max(float(tolerance) * 2.0, span * 0.04)
+    band, strength, center_shift, profile_power = _penetration_profile_settings(method_key, params, span, tolerance)
     if positive_side:
-        distance_from_contact_side = float(np.max(projections)) - projections
+        distance_from_contact_side = float(np.max(projections)) - projections - center_shift
         direction = axis
     else:
-        distance_from_contact_side = projections - float(np.min(projections))
+        distance_from_contact_side = projections - float(np.min(projections)) - center_shift
         direction = -axis
-    weights = np.clip(1.0 - (distance_from_contact_side / max(band, 1e-6)), 0.0, 1.0)
-    weights = weights * weights * (3.0 - 2.0 * weights)
+    t = np.clip(1.0 - (distance_from_contact_side / max(band, 1e-6)), 0.0, 1.0)
+    weights = _penetration_weights(t, method_key, params, profile_power)
     if not np.any(weights > 0.0):
         return
-    model.vertices = (vertices + (weights[:, None] * float(tolerance) * direction)).astype(np.float32, copy=False)
+    model.vertices = (vertices + (weights[:, None] * float(tolerance) * strength * direction)).astype(np.float32, copy=False)
+
+
+def _penetration_profile_settings(
+    method_key: str,
+    params: dict[str, Any],
+    span: float,
+    tolerance: float,
+) -> tuple[float, float, float, float]:
+    blend_width = float(params.get("blend_width", 0.12) or 0.12)
+    blend_width = max(0.01, min(0.9, blend_width))
+    band = max(float(tolerance) * 2.0, float(span) * blend_width)
+    strength = float(params.get("blend_strength", params.get("smoothness", params.get("strength", 1.0))) or 1.0)
+    strength = max(0.05, min(2.0, strength))
+    profile_power = max(0.2, min(4.0, float(params.get("profile_power", 1.0) or 1.0)))
+    center_shift = max(-0.45, min(0.45, float(params.get("center_shift", 0.0) or 0.0))) * float(span)
+
+    if method_key == "iq_smin":
+        band *= 1.0 + max(0.0, min(1.0, float(params.get("smoothing_k", 0.12) or 0.12))) * 1.5
+    elif method_key == "gaussian_local":
+        sigma = max(0.03, min(1.0, float(params.get("sigma", 0.18) or 0.18)))
+        band = max(band, float(span) * sigma)
+    elif method_key == "threshold_grading":
+        scale = 0.5 * (float(params.get("start_scale", 1.0) or 1.0) + float(params.get("end_scale", 1.0) or 1.0))
+        strength *= max(0.2, min(2.0, scale))
+    elif method_key == "intersection":
+        strength *= 0.55
+        band *= 0.6
+    elif method_key == "difference":
+        strength *= 0.35
+        band *= 0.45
+    elif method_key == "masking_partition":
+        band *= 0.35
+    return float(band), float(strength), float(center_shift), float(profile_power)
+
+
+def _penetration_weights(t: np.ndarray, method_key: str, params: dict[str, Any], profile_power: float) -> np.ndarray:
+    t = np.clip(t.astype(np.float32, copy=False), 0.0, 1.0)
+    if method_key == "lerp":
+        weights = t
+    elif method_key == "periodic":
+        amplitude = max(0.0, min(1.0, float(params.get("amplitude", 1.0) or 1.0)))
+        frequency = max(0.5, min(12.0, float(params.get("frequency", 3.0) or 3.0)))
+        phase = np.radians(float(params.get("phase", 0.0) or 0.0))
+        base = t * t * (3.0 - 2.0 * t)
+        weights = base * (1.0 + 0.18 * amplitude * np.sin(2.0 * np.pi * frequency * t + phase))
+    elif method_key == "gaussian_local":
+        sigma = max(0.03, min(1.0, float(params.get("sigma", 0.18) or 0.18)))
+        weights = np.exp(-0.5 * ((1.0 - t) / sigma) ** 2)
+    elif method_key == "threshold_grading":
+        start_scale = max(0.2, min(3.0, float(params.get("start_scale", 1.0) or 1.0)))
+        end_scale = max(0.2, min(3.0, float(params.get("end_scale", 1.0) or 1.0)))
+        smooth = t * t * (3.0 - 2.0 * t)
+        weights = smooth * ((1.0 - smooth) * start_scale + smooth * end_scale)
+    else:
+        weights = t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+    weights = np.power(np.clip(weights, 0.0, 1.0), 1.0 / max(float(profile_power), 1e-6))
+    return np.clip(weights, 0.0, 1.0).astype(np.float32, copy=False)
 
 
 def _axis_aligned_contact_points(
