@@ -253,7 +253,7 @@ class RenderMixin:
             scalar_values, vmin, vmax = self._gradient_values_for_vertices(np.asarray(display_mesh.points, dtype=np.float32))
             self.current_vedo_mesh.pointdata["DensityGradient"] = scalar_values
             self.current_vedo_mesh.cmap(
-                "cividis",
+                self._soft_viridis_cmap(),
                 input_array="DensityGradient",
                 on="points",
                 vmin=vmin,
@@ -298,6 +298,11 @@ class RenderMixin:
             prop.SetDiffuse(0.68)
             prop.SetSpecular(0.08)
             prop.SetSpecularPower(10)
+
+    @staticmethod
+    def _soft_viridis_cmap() -> list[str]:
+        # Viridis-like palette with the high end stopped before the harsh yellow.
+        return ["#440154", "#3B528B", "#21918C", "#35B779", "#7AD151"]
 
     def _region_invisibility(self, region: dict) -> int:
         if "invisibility" in region:
