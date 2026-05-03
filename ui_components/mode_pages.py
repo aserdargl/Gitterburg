@@ -1986,9 +1986,23 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self._region_studio_rebuild_merge_parameters(control)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        generate_btn = buttons.addButton("Generate", QDialogButtonBox.ButtonRole.ActionRole)
+        generate_btn.setFixedSize(80, 25)
+        generate_btn.setStyleSheet(
+            f"QPushButton {{ background: {C_BTN_GREEN}; color: white; border: 1px solid #2F5E2B; "
+            "border-radius: 5px; padding: 0px; font-size: 10px; font-weight: 700; }}"
+            "QPushButton:hover { border: 1px solid #1F3E1D; }"
+            "QPushButton:pressed { padding: 0px; }"
+        )
         remove_btn = buttons.addButton("Remove", QDialogButtonBox.ButtonRole.DestructiveRole)
         layout.addWidget(buttons)
 
+        def generate_merge_change() -> None:
+            self._region_studio_apply_merge_control_to_transition(control, transition)
+            self._region_contacts_refresh()
+            self._region_studio_generate(preview=False)
+
+        generate_btn.clicked.connect(generate_merge_change)
         remove_btn.clicked.connect(lambda: (self._region_studio_remove_contact(index), dialog.reject()))
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
