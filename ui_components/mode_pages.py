@@ -1444,6 +1444,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self.app._region_generation_output_path = output_path
         self.app._region_generation_preview = bool(preview)
         self.app._region_generation_cancelled = False
+        self.app._region_generation_handled = False
         process.finished.connect(
             lambda exit_code, exit_status, proc=process: self._region_studio_generation_finished(
                 proc,
@@ -1473,9 +1474,15 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         return True
 
     def _region_studio_generation_error(self, process: QProcess, busy_buttons: list[QWidget]) -> None:
-        if process is not getattr(self.app, "_region_generation_process", None):
+        if bool(getattr(self.app, "_region_generation_handled", False)):
             return
-        reason = bytes(process.errorString().encode("utf-8", errors="ignore")).decode("utf-8", errors="ignore")
+        self.app._region_generation_handled = True
+        reason = "worker process error"
+        if self._qobject_is_valid(process):
+            try:
+                reason = str(process.errorString() or reason)
+            except RuntimeError:
+                pass
         self._region_studio_generation_cleanup(busy_buttons)
         self.app.status.setText(f"Region Studio generate failed: {reason or 'worker could not start'}")
 
@@ -1486,12 +1493,18 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         exit_status: QProcess.ExitStatus,
         busy_buttons: list[QWidget],
     ) -> None:
-        if process is not getattr(self.app, "_region_generation_process", None):
+        if bool(getattr(self.app, "_region_generation_handled", False)):
             return
+        self.app._region_generation_handled = True
         cancelled = bool(getattr(self.app, "_region_generation_cancelled", False))
         output_path = getattr(self.app, "_region_generation_output_path", None)
         preview = bool(getattr(self.app, "_region_generation_preview", False))
-        stderr = bytes(process.readAllStandardError()).decode("utf-8", errors="ignore").strip()
+        stderr = ""
+        if self._qobject_is_valid(process):
+            try:
+                stderr = bytes(process.readAllStandardError()).decode("utf-8", errors="ignore").strip()
+            except RuntimeError:
+                stderr = ""
         if cancelled:
             self._region_studio_generation_cleanup(busy_buttons)
             self.app.status.setText("Region Studio generation stopped.")
@@ -1529,6 +1542,19 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self.app._region_generation_cancelled = False
         if temp_dir is not None:
             temp_dir.cleanup()
+
+    @staticmethod
+    def _qobject_is_valid(obj) -> bool:
+        try:
+            import shiboken6
+
+            return bool(shiboken6.isValid(obj))
+        except Exception:
+            try:
+                obj.objectName()
+                return True
+            except Exception:
+                return False
 
     def _region_studio_show_generation_warnings(self, model) -> None:
         overlay = getattr(model, "overlay_info", None)
