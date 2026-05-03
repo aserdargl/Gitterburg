@@ -534,10 +534,21 @@ def generate_region_project(project: RegionProject, preview: bool = False) -> Ge
     vertices_all = np.vstack(vertices_parts).astype(np.float32, copy=False)
     faces_all = np.vstack(faces_parts).astype(np.int32, copy=False)
     overlap_values = _region_overlap_vertex_field(project, region_models, vertices_parts[:len(project.regions)])
+    visualization_label = "Overlap Density"
+    if len(project.regions) > 1 and overlap_values.size and float(np.ptp(overlap_values)) <= 1e-9:
+        overlap_values = np.concatenate(
+            [
+                np.full(len(vertices), float(index + 1), dtype=np.float32)
+                for index, vertices in enumerate(vertices_parts[:len(project.regions)])
+            ]
+        ).astype(np.float32, copy=False)
+        visualization_label = "Region Index"
     if len(vertices_parts) > len(project.regions):
         interphase_values = [
-            np.full(len(vertices), 1.0, dtype=np.float32)
-            for vertices in vertices_parts[len(project.regions):]
+            np.full(len(vertices), float(len(project.regions) + index + 1), dtype=np.float32)
+            if visualization_label == "Region Index"
+            else np.full(len(vertices), 1.0, dtype=np.float32)
+            for index, vertices in enumerate(vertices_parts[len(project.regions):])
         ]
         if interphase_values:
             overlap_values = np.concatenate([overlap_values, *interphase_values]).astype(np.float32, copy=False)
@@ -550,7 +561,7 @@ def generate_region_project(project: RegionProject, preview: bool = False) -> Ge
         stats=first_model.stats if isinstance(first_model.stats, MeshStats) else first_model.stats,
         thickness_field=0.0,
         visualization_field=overlap_values,
-        visualization_label="Overlap Density",
+        visualization_label=visualization_label,
         title="Region Designer",
         description=" | ".join(descriptions),
         profile={
