@@ -149,8 +149,6 @@ class MainWindowLayoutMixin:
 
             self.preview_vtk_widget.lower()
             self.preview_image_label.raise_()
-            if hasattr(self, "preview_camera_panel"):
-                self.preview_camera_panel.raise_()
             self.preview_loading_label.hide()
         except Exception as exc:
             self.preview_loading_label.setText("Viewport initialization failed.")
@@ -455,32 +453,7 @@ class MainWindowLayoutMixin:
         self.preview_image_label.hide()
         self.preview_layout.addWidget(self.preview_image_label, 0, 0)
 
-        self.preview_camera_panel = QWidget(self.preview_container)
-        self.preview_camera_panel.setObjectName("PreviewCameraPanel")
-        self.preview_camera_panel.setStyleSheet(
-            "QWidget#PreviewCameraPanel { background: rgba(255, 255, 255, 0.92); "
-            "border: 1px solid #D1D5DB; border-radius: 8px; }"
-        )
-        preview_camera_layout = QHBoxLayout(self.preview_camera_panel)
-        preview_camera_layout.setContentsMargins(5, 5, 5, 5)
-        preview_camera_layout.setSpacing(5)
         self.viewport_view_buttons = {}
-        for name in ["Front", "Side", "Top", "Iso"]:
-            btn = QPushButton(name, self.preview_camera_panel)
-            btn.setCheckable(True)
-            btn.setFixedSize(50, 30)
-            btn.setStyleSheet(self._modern_view_button_style())
-            btn.clicked.connect(lambda _, v=name: self.set_camera_view(v))
-            if name in {"Front", "Side", "Top"}:
-                btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-                btn.customContextMenuRequested.connect(
-                    lambda pos, v=name, b=btn: self.show_camera_default_menu(v, b, pos)
-                )
-            self.viewport_view_buttons[name] = btn
-            preview_camera_layout.addWidget(btn)
-        self.preview_camera_panel.adjustSize()
-        self.preview_camera_panel.move(10, 10)
-        self.preview_camera_panel.raise_()
 
         self.appearance_button = QPushButton(UI_LABELS["EN"]["display_panel"])
         self.appearance_button.setFixedSize(84, 28)
@@ -687,9 +660,6 @@ class MainWindowLayoutMixin:
             and self.section_quick_panel.parentWidget() is self
         ):
             self._reposition_section_panel()
-        if getattr(self, "preview_camera_panel", None) is not None:
-            self.preview_camera_panel.move(10, 10)
-            self.preview_camera_panel.raise_()
         self._schedule_layout_repaint()
 
     def _schedule_layout_repaint(self) -> None:
