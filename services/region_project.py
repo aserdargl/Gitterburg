@@ -243,21 +243,10 @@ def _regions_from_mesh_path(path: str, *, start_index: int = 1) -> list[RegionRe
 
 
 def _split_connected_components(mesh: pv.PolyData) -> list[pv.PolyData]:
-    connected = mesh.connectivity()
-    if "RegionId" not in connected.cell_data:
-        return _split_nonmanifold_face_components(mesh)
-    region_ids = np.asarray(connected.cell_data["RegionId"], dtype=np.int32)
-    unique_ids = sorted(int(value) for value in np.unique(region_ids))
-    components: list[pv.PolyData] = []
-    for region_id in unique_ids:
-        part = (
-            connected.extract_cells(region_ids == region_id)
-            .extract_surface(algorithm="dataset_surface")
-            .triangulate()
-            .clean()
-        )
-        if part.n_points > 0 and part.n_cells > 0:
-            components.extend(_split_nonmanifold_face_components(part))
+    try:
+        components = _split_nonmanifold_face_components(mesh)
+    except Exception:
+        return [mesh]
     components.sort(key=lambda item: item.n_cells, reverse=True)
     if not _components_are_spatially_separate(components):
         return [mesh]

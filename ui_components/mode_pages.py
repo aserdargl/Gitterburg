@@ -1574,7 +1574,6 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self._region_contacts_refresh()
         self.app.region_studio_status.setText(f"Imported {len(added.regions)} region(s) from {len(paths)} file(s).")
         self.app.status.setText(self.app.region_studio_status.text())
-        self.app.schedule_live_preview("Region Studio")
 
     def _region_studio_clear(self) -> None:
         self.app.region_studio_project = RegionProject()
