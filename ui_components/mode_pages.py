@@ -2468,6 +2468,14 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         if chip is None:
             return
         menu = QMenu(chip)
+        menu.setStyleSheet(
+            "QMenu { background: #FFFFFF; color: #18212F; border: 1px solid #D5DFEA; "
+            "border-radius: 4px; padding: 4px; }"
+            "QMenu::item { background: transparent; color: #18212F; min-height: 20px; "
+            "padding: 3px 24px 3px 6px; }"
+            "QMenu::item:selected { background: #DEE4D6; color: #0F172A; border-radius: 4px; }"
+            "QMenu::separator { height: 1px; background: #D5DFEA; margin: 4px 3px; }"
+        )
         for color in REGION_COLORS:
             action = menu.addAction(self._region_studio_color_icon(color), color)
             action.setData(color)
