@@ -1,11 +1,11 @@
 from PySide6.QtCore import QLocale, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QBrush, QColor, QDoubleValidator, QPalette, QPen
+from PySide6.QtGui import QBrush, QColor, QDoubleValidator, QPainterPath, QPalette, QPen
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QGridLayout, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QPushButton, QPlainTextEdit, QSizePolicy,
     QVBoxLayout, QWidget, QFrame, QFileDialog, QDoubleSpinBox,
     QScrollArea, QDialog, QDialogButtonBox, QGraphicsEllipseItem,
-    QGraphicsItem, QGraphicsLineItem, QGraphicsRectItem, QGraphicsScene,
+    QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene,
     QGraphicsSimpleTextItem, QGraphicsView
 )
 
@@ -117,13 +117,43 @@ class _RegionMergeLabel(QGraphicsRectItem):
         self.setBrush(QBrush(QColor("#1F4F82")))
         self.setPen(QPen(QColor("#17385C"), 1.0))
         self.setAcceptedMouseButtons(Qt.MouseButton.LeftButton)
+        self.setFlags(
+            QGraphicsItem.GraphicsItemFlag.ItemIsMovable
+            | QGraphicsItem.GraphicsItemFlag.ItemIsSelectable
+            | QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges
+        )
         text = QGraphicsSimpleTextItem(f"M{index + 1}", self)
         text.setBrush(QBrush(QColor("#FFFFFF")))
         text.setPos(8, 3)
+        self._press_scene_pos = QPointF(0, 0)
+        self._press_item_pos = QPointF(0, 0)
+        self._dragged = False
+        self._updating_position = False
+
+    def itemChange(self, change, value):
+        if change == QGraphicsItem.GraphicsItemChange.ItemPositionHasChanged and not self._updating_position:
+            self.builder._region_contact_label_moved(self.merge_index, QPointF(self.pos()))
+            self.builder._region_contact_graph_update_edges()
+        return super().itemChange(change, value)
 
     def mousePressEvent(self, event):
-        self.builder._region_studio_open_merge_dialog(self.merge_index)
-        event.accept()
+        self._press_scene_pos = QPointF(event.scenePos())
+        self._press_item_pos = QPointF(self.pos())
+        self._dragged = False
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        delta = event.scenePos() - self._press_scene_pos
+        if abs(delta.x()) > 3 or abs(delta.y()) > 3:
+            self._dragged = True
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        super().mouseReleaseEvent(event)
+        if not self._dragged:
+            self.setPos(self._press_item_pos)
+            self.builder._region_studio_open_merge_dialog(self.merge_index)
+            event.accept()
 
 
 class ModePageBuilder(PorousPageMixin, CustomPageMixin):
@@ -1243,6 +1273,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         self.app.region_contact_nodes = []
         self.app.region_contact_edges = []
         self.app.region_contact_node_positions = getattr(self.app, "region_contact_node_positions", {})
+        self.app.region_contact_label_positions = getattr(self.app, "region_contact_label_positions", {})
         contacts_layout.addWidget(self.app.region_contacts_view)
         layout.addWidget(contacts_group)
         self._region_contacts_refresh()
@@ -1598,15 +1629,33 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             right = nodes_by_name.get(transition.right)
             if left is None or right is None:
                 continue
-            line = QGraphicsLineItem()
-            line.setPen(QPen(QColor("#24496F"), 2.0))
-            line.setZValue(-1)
+            path = QGraphicsPathItem()
+            path.setPen(QPen(QColor("#24496F"), 2.0))
+            path.setZValue(-1)
             label = _RegionMergeLabel(self, index)
-            scene.addItem(line)
+            scene.addItem(path)
             scene.addItem(label)
-            self.app.region_contact_edges.append({"line": line, "label": label, "left": left, "right": right})
+            self.app.region_contact_edges.append({
+                "path": path,
+                "label": label,
+                "left": left,
+                "right": right,
+                "key": self._region_contact_transition_key(transition),
+            })
         self._region_contact_graph_update_edges()
         self._region_contact_selection_changed()
+
+    @staticmethod
+    def _region_contact_transition_key(transition: TransitionRecipe) -> tuple[str, str]:
+        return tuple(sorted((str(transition.left), str(transition.right))))
+
+    def _region_contact_label_moved(self, index: int, pos: QPointF) -> None:
+        transitions = getattr(self.app.region_studio_project, "transitions", [])
+        if not (0 <= index < len(transitions)):
+            return
+        positions = getattr(self.app, "region_contact_label_positions", {})
+        positions[self._region_contact_transition_key(transitions[index])] = (float(pos.x()), float(pos.y()))
+        self.app.region_contact_label_positions = positions
 
     def _region_contact_selected_recipe(self):
         scene = getattr(self.app, "region_contacts_scene", None)
@@ -1749,12 +1798,27 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         for node in getattr(self.app, "region_contact_nodes", []):
             positions[node.region_name] = (float(node.pos().x()), float(node.pos().y()))
         self.app.region_contact_node_positions = positions
+        label_positions = getattr(self.app, "region_contact_label_positions", {})
         for edge in edges:
             left = edge["left"].sceneBoundingRect().center()
             right = edge["right"].sceneBoundingRect().center()
-            edge["line"].setLine(left.x(), left.y(), right.x(), right.y())
-            mid = QPointF((left.x() + right.x()) * 0.5 - 18, (left.y() + right.y()) * 0.5 - 11)
-            edge["label"].setPos(mid)
+            label = edge["label"]
+            default_pos = QPointF((left.x() + right.x()) * 0.5 - 18, (left.y() + right.y()) * 0.5 - 11)
+            saved = label_positions.get(edge.get("key"))
+            if saved is not None:
+                label_pos = QPointF(float(saved[0]), float(saved[1]))
+            else:
+                label_pos = default_pos
+            label._updating_position = True
+            label.setPos(label_pos)
+            label._updating_position = False
+            label_center = label.sceneBoundingRect().center()
+            path = QPainterPath(left)
+            control_left = QPointF((left.x() + label_center.x()) * 0.5, label_center.y())
+            control_right = QPointF((right.x() + label_center.x()) * 0.5, label_center.y())
+            path.quadTo(control_left, label_center)
+            path.quadTo(control_right, right)
+            edge["path"].setPath(path)
 
     def _region_contact_node_released(self, node: _RegionContactNode, start_pos: QPointF) -> None:
         self._region_contact_graph_update_edges()
@@ -2492,6 +2556,12 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                     positions = getattr(self.app, "region_contact_node_positions", {})
                     if old_name in positions:
                         positions[recipe.name] = positions.pop(old_name)
+                    label_positions = getattr(self.app, "region_contact_label_positions", {})
+                    for key in list(label_positions.keys()):
+                        if old_name not in key:
+                            continue
+                        updated_key = tuple(sorted((recipe.name if part == old_name else part) for part in key))
+                        label_positions[updated_key] = label_positions.pop(key)
             recipe.family = control["family"].currentData() or "solid"
             recipe.structure = "Solid" if recipe.family == "solid" else control["structure"].currentText()
             recipe.cell = float(control["cell"].value())
