@@ -23,8 +23,8 @@ class LerpMergeMethod(BaseMergeMethod):
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         return [
-            MergeMethodParameter("blend_width", "Blend Width", 0.16, minimum=0.01, maximum=0.9, unit="norm"),
-            MergeMethodParameter("center_shift", "Center Shift", 0.0, minimum=-0.45, maximum=0.45, unit="norm"),
+            MergeMethodParameter("blend_width", "Blend Width", 0.16, minimum=0.001, maximum=2.0, unit="norm"),
+            MergeMethodParameter("center_shift", "Center Shift", 0.0, minimum=-1.0, maximum=1.0, unit="norm"),
         ]
 
     def apply(

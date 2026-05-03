@@ -78,8 +78,8 @@ class MaskingSpatialPartitionMergeMethod(BaseMergeMethod):
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         return [
-            MergeMethodParameter("partition_center", "Partition Center", 0.5, minimum=0.0, maximum=1.0, unit="norm"),
-            MergeMethodParameter("transition_width", "Transition Width", 0.08, minimum=0.0, maximum=0.5, unit="norm"),
+            MergeMethodParameter("partition_center", "Partition Center", 0.5, minimum=-0.5, maximum=1.5, unit="norm"),
+            MergeMethodParameter("transition_width", "Transition Width", 0.08, minimum=0.0, maximum=2.0, unit="norm"),
             MergeMethodParameter("invert_mask", "Invert Mask", "No", kind="choice", options=("No", "Yes")),
         ]
 

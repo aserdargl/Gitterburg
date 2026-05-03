@@ -32,8 +32,8 @@ class IQSmoothMinMergeMethod(BaseMergeMethod):
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         return [
-            MergeMethodParameter("smoothing_k", "Smoothing Factor k", 0.12, minimum=0.001, maximum=1.0),
-            MergeMethodParameter("blend_width", "Local Blend Width", 0.18, minimum=0.01, maximum=0.9, unit="norm"),
+            MergeMethodParameter("smoothing_k", "Smoothing Factor k", 0.12, minimum=0.0001, maximum=5.0),
+            MergeMethodParameter("blend_width", "Local Blend Width", 0.18, minimum=0.001, maximum=2.0, unit="norm"),
         ]
 
     def apply(

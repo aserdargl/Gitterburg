@@ -25,10 +25,10 @@ class PeriodicMergeMethod(BaseMergeMethod):
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         return [
-            MergeMethodParameter("blend_width", "Blend Width", 0.22, minimum=0.01, maximum=0.9, unit="norm"),
-            MergeMethodParameter("frequency", "Frequency", 3.0, minimum=0.5, maximum=12.0),
-            MergeMethodParameter("phase", "Phase", 0.0, minimum=0.0, maximum=360.0, unit="deg"),
-            MergeMethodParameter("amplitude", "Amplitude", 1.0, minimum=0.0, maximum=1.0),
+            MergeMethodParameter("blend_width", "Blend Width", 0.22, minimum=0.001, maximum=2.0, unit="norm"),
+            MergeMethodParameter("frequency", "Frequency", 3.0, minimum=0.1, maximum=50.0),
+            MergeMethodParameter("phase", "Phase", 0.0, minimum=-720.0, maximum=720.0, unit="deg"),
+            MergeMethodParameter("amplitude", "Amplitude", 1.0, minimum=0.0, maximum=3.0),
         ]
 
     def apply(

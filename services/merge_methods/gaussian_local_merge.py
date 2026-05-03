@@ -25,15 +25,15 @@ class GaussianLocalMergeMethod(BaseMergeMethod):
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         return [
-            MergeMethodParameter("blend_width", "Blend Width", 0.18, minimum=0.01, maximum=0.9, unit="norm"),
-            MergeMethodParameter("center_x", "Center X", 0.5, minimum=0.0, maximum=1.0, unit="norm"),
-            MergeMethodParameter("center_y", "Center Y", 0.5, minimum=0.0, maximum=1.0, unit="norm"),
-            MergeMethodParameter("center_z", "Center Z", 0.5, minimum=0.0, maximum=1.0, unit="norm"),
-            MergeMethodParameter("sigma", "Sigma", 0.18, minimum=0.02, maximum=1.0, unit="norm"),
-            MergeMethodParameter("strength", "Strength", 1.0, minimum=0.0, maximum=1.0),
-            MergeMethodParameter("anisotropy_x", "Anisotropy X", 1.0, minimum=0.2, maximum=3.0),
-            MergeMethodParameter("anisotropy_y", "Anisotropy Y", 1.0, minimum=0.2, maximum=3.0),
-            MergeMethodParameter("anisotropy_z", "Anisotropy Z", 1.0, minimum=0.2, maximum=3.0),
+            MergeMethodParameter("blend_width", "Blend Width", 0.18, minimum=0.001, maximum=2.0, unit="norm"),
+            MergeMethodParameter("center_x", "Center X", 0.5, minimum=-0.5, maximum=1.5, unit="norm"),
+            MergeMethodParameter("center_y", "Center Y", 0.5, minimum=-0.5, maximum=1.5, unit="norm"),
+            MergeMethodParameter("center_z", "Center Z", 0.5, minimum=-0.5, maximum=1.5, unit="norm"),
+            MergeMethodParameter("sigma", "Sigma", 0.18, minimum=0.001, maximum=3.0, unit="norm"),
+            MergeMethodParameter("strength", "Strength", 1.0, minimum=0.0, maximum=3.0),
+            MergeMethodParameter("anisotropy_x", "Anisotropy X", 1.0, minimum=0.05, maximum=10.0),
+            MergeMethodParameter("anisotropy_y", "Anisotropy Y", 1.0, minimum=0.05, maximum=10.0),
+            MergeMethodParameter("anisotropy_z", "Anisotropy Z", 1.0, minimum=0.05, maximum=10.0),
         ]
 
     def apply(

@@ -24,9 +24,9 @@ class SmoothstepMergeMethod(BaseMergeMethod):
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         return [
-            MergeMethodParameter("blend_width", "Blend Width", 0.18, minimum=0.01, maximum=0.9, unit="norm"),
-            MergeMethodParameter("center_shift", "Transition Center Shift", 0.0, minimum=-0.45, maximum=0.45, unit="norm"),
-            MergeMethodParameter("profile_power", "Smoothness Profile", 1.0, minimum=0.5, maximum=3.0),
+            MergeMethodParameter("blend_width", "Blend Width", 0.18, minimum=0.001, maximum=2.0, unit="norm"),
+            MergeMethodParameter("center_shift", "Transition Center Shift", 0.0, minimum=-1.0, maximum=1.0, unit="norm"),
+            MergeMethodParameter("profile_power", "Smoothness Profile", 1.0, minimum=0.1, maximum=8.0),
         ]
 
     def apply(

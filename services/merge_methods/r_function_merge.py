@@ -35,9 +35,9 @@ class RFunctionMergeMethod(BaseMergeMethod):
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         return [
             MergeMethodParameter("operator_type", "Operator Type", "Union", kind="choice", options=("Union", "Intersection")),
-            MergeMethodParameter("sharpness", "Sharpness", 2.0, minimum=1.0, maximum=12.0),
-            MergeMethodParameter("boundary_emphasis", "Boundary Emphasis", 1.0, minimum=0.2, maximum=2.0),
-            MergeMethodParameter("blend_width", "Local Blend Width", 0.14, minimum=0.01, maximum=0.9, unit="norm"),
+            MergeMethodParameter("sharpness", "Sharpness", 2.0, minimum=1.0, maximum=64.0),
+            MergeMethodParameter("boundary_emphasis", "Boundary Emphasis", 1.0, minimum=0.0, maximum=6.0),
+            MergeMethodParameter("blend_width", "Local Blend Width", 0.14, minimum=0.001, maximum=2.0, unit="norm"),
         ]
 
     def apply(

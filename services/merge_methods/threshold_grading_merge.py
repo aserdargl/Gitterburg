@@ -24,9 +24,9 @@ class ThresholdGradingMergeMethod(BaseMergeMethod):
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         return [
-            MergeMethodParameter("start_scale", "Start Threshold Scale", 1.0, minimum=0.2, maximum=3.0),
-            MergeMethodParameter("end_scale", "End Threshold Scale", 1.0, minimum=0.2, maximum=3.0),
-            MergeMethodParameter("grading_width", "Grading Width", 0.2, minimum=0.01, maximum=0.9, unit="norm"),
+            MergeMethodParameter("start_scale", "Start Threshold Scale", 1.0, minimum=0.05, maximum=10.0),
+            MergeMethodParameter("end_scale", "End Threshold Scale", 1.0, minimum=0.05, maximum=10.0),
+            MergeMethodParameter("grading_width", "Grading Width", 0.2, minimum=0.001, maximum=2.0, unit="norm"),
         ]
 
     def apply(
