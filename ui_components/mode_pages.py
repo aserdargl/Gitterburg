@@ -2455,10 +2455,11 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
     def _region_studio_opacity_button_style(self, active: bool) -> str:
         bg = C_BTN_GREEN if active else "#F7F4E8"
         fg = "white" if active else "#1E2E4A"
-        border = C_BTN_GREEN if active else "#B8C3D1"
+        border = "#2F5E2B" if active else "#6F7F91"
         return (
             f"QPushButton {{ background: {bg}; color: {fg}; border: 1px solid {border}; "
             "border-radius: 5px; padding: 0px; font-size: 10px; font-weight: 700; }}"
+            "QPushButton:hover { border: 1px solid #34465A; }"
             "QPushButton:pressed { padding: 0px; }"
         )
 
@@ -2500,9 +2501,9 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         if not qcolor.isValid():
             qcolor = QColor("#FFFFFF")
         return (
-            f"QPushButton {{ background: {qcolor.name()}; border: 1px solid {ALD_FIELD_BORDER}; "
+            f"QPushButton {{ background: {qcolor.name()}; border: 2px solid #42546A; "
             "border-radius: 4px; padding: 0px; }}"
-            "QPushButton:hover { border: 2px solid #1E2E4A; padding: 0px; }"
+            "QPushButton:hover { border: 2px solid #111827; padding: 0px; }"
             "QPushButton:pressed { padding: 0px; }"
         )
 
@@ -2569,14 +2570,16 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         for key, button in control.get("quick_buttons", {}).items():
             if key == current:
                 button.setStyleSheet(
-                    f"QPushButton {{ background: {C_BTN_GREEN}; color: white; border: 1px solid {C_BTN_GREEN}; "
+                    f"QPushButton {{ background: {C_BTN_GREEN}; color: white; border: 1px solid #2F5E2B; "
                     "border-radius: 5px; padding: 0px; font-size: 10px; font-weight: 700; }}"
+                    "QPushButton:hover { border: 1px solid #1F3E1D; }"
                     "QPushButton:pressed { padding: 0px; }"
                 )
             else:
                 button.setStyleSheet(
-                    "QPushButton { background: #F7F4E8; color: #1E2E4A; border: 1px solid #B8C3D1; "
+                    "QPushButton { background: #F7F4E8; color: #1E2E4A; border: 1px solid #6F7F91; "
                     "border-radius: 5px; padding: 0px; font-size: 10px; font-weight: 700; }"
+                    "QPushButton:hover { border: 1px solid #34465A; }"
                     "QPushButton:pressed { padding: 0px; }"
                 )
 
@@ -2642,14 +2645,16 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                 continue
             if button.isChecked():
                 button.setStyleSheet(
-                    f"QPushButton {{ background: {C_BTN_RED}; color: white; border: 1px solid {C_BTN_RED}; "
+                    f"QPushButton {{ background: {C_BTN_RED}; color: white; border: 1px solid #7F241C; "
                     "border-radius: 5px; padding: 0px; font-size: 10px; font-weight: 700; }}"
+                    "QPushButton:hover { border: 1px solid #4F1712; }"
                     "QPushButton:pressed { padding: 0px; }"
                 )
             else:
                 button.setStyleSheet(
-                    "QPushButton { background: #F7F4E8; color: #1E2E4A; border: 1px solid #B8C3D1; "
+                    "QPushButton { background: #F7F4E8; color: #1E2E4A; border: 1px solid #6F7F91; "
                     "border-radius: 5px; padding: 0px; font-size: 10px; font-weight: 700; }"
+                    "QPushButton:hover { border: 1px solid #34465A; }"
                     "QPushButton:pressed { padding: 0px; }"
                 )
             button.setText(label)
