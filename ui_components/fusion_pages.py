@@ -210,8 +210,8 @@ def capture_sequential_state(builder, mode: str) -> tuple[list[dict], list[dict]
             "contact_tolerance": widget["tolerance"].value() if widget.get("tolerance") is not None else 0.0,
             "interphase_enabled": widget["interphase_enabled"].isChecked() if widget.get("interphase_enabled") is not None else False,
             "interphase_thickness": widget["interphase_thickness"].value() if widget.get("interphase_thickness") is not None else 0.0,
-            "interphase_family": widget["interphase_family"].currentText() if widget.get("interphase_family") is not None else "Blend",
-            "interphase_structure": widget["interphase_structure"].currentData() or widget["interphase_structure"].currentText() if widget.get("interphase_structure") is not None else "Blend",
+            "interphase_family": widget["interphase_family"].currentText() if widget.get("interphase_family") is not None else "Solid",
+            "interphase_structure": widget["interphase_structure"].currentData() or widget["interphase_structure"].currentText() if widget.get("interphase_structure") is not None else "Solid",
             "interphase_cell": widget["interphase_cell"].text() if widget.get("interphase_cell") is not None else "1",
             "interphase_density": widget["interphase_density"].text() if widget.get("interphase_density") is not None else "30",
             "parameters": {
@@ -636,6 +636,9 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
     if mode == "Hybrid":
         interphase_panel = QFrame()
         interphase_panel.setObjectName("HybridInterphasePanel")
+        interphase_panel.setToolTip(
+            "Hybrid interphase controls. Solid is the default physical transition band; Blend keeps only a mathematical smooth transition."
+        )
         interphase_panel.setStyleSheet(
             "QFrame#HybridInterphasePanel { background: rgba(246, 200, 95, 0.26); "
             "border: 1px solid rgba(166, 119, 24, 0.34); border-radius: 5px; }"
@@ -654,6 +657,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         unit_label = QLabel("mm")
         unit_label.setFixedWidth(22)
         unit_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        unit_label.setToolTip("Thickness unit is fixed to millimeters.")
         unit_label.setStyleSheet("font-size: 10px; color: #6B5A32; border: none; background: transparent;")
         interphase_thickness = _InterphaseThicknessEdit(float((preserved or {}).get("interphase_thickness", 0.25) or 0.0), unit_label)
         thickness_box = QWidget()
@@ -665,7 +669,11 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
 
         interphase_family = builder._make_combo(["Blend", "Solid", "TPMS", "Lattice", "Porous", "Auxetic"])
         interphase_family.setFixedWidth(90)
-        family_value = str((preserved or {}).get("interphase_family", "blend")).lower()
+        interphase_family.setToolTip(
+            "Interphase type. Solid inserts a dense transition band. Blend only smooths the mathematical transition, "
+            "without adding a separate material structure."
+        )
+        family_value = str((preserved or {}).get("interphase_family", "solid")).lower()
         family_index = interphase_family.findText({
             "blend": "Blend",
             "solid": "Solid",
@@ -673,17 +681,19 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
             "lattice": "Lattice",
             "porous": "Porous",
             "auxetic": "Auxetic",
-        }.get(family_value, "Blend"))
+        }.get(family_value, "Solid"))
         interphase_family.setCurrentIndex(family_index if family_index >= 0 else 0)
 
         interphase_structure = builder._make_combo([])
         interphase_structure.setFixedWidth(120)
+        interphase_structure.setToolTip("Structure used inside the interphase band when TPMS, Lattice, Porous, or Auxetic is selected.")
 
         interphase_cell = QLineEdit(str((preserved or {}).get("interphase_cell", "1")))
         interphase_cell.setAlignment(Qt.AlignCenter)
         interphase_cell.setFixedSize(45, 25)
         interphase_cell.setValidator(QDoubleValidator(0.001, 9999.0, 3))
         interphase_cell.validator().setLocale(QLocale(QLocale.C))
+        interphase_cell.setToolTip("Interphase unit cell size in millimeters. Active only for structured interphase types.")
         interphase_cell.setStyleSheet(
             "QLineEdit { background: #FFFFFF; color: #18212F; border: 1px solid #B8C3D1; "
             "border-radius: 4px; padding: 0px; font-size: 10pt; }"
@@ -694,6 +704,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         interphase_density.setFixedSize(45, 25)
         interphase_density.setValidator(QDoubleValidator(0.1, 99.9, 2))
         interphase_density.validator().setLocale(QLocale(QLocale.C))
+        interphase_density.setToolTip("Target relative density for the interphase structure. Active only for structured interphase types.")
         interphase_density.setStyleSheet(
             "QLineEdit { background: #FFFFFF; color: #18212F; border: 1px solid #B8C3D1; "
             "border-radius: 4px; padding: 0px; font-size: 10pt; }"
@@ -731,7 +742,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
             interphase_btn.setStyleSheet(_interphase_style(active))
             interphase_panel.setVisible(active)
             items = ["Blend"] if key == "blend" else (["Solid"] if key == "solid" else builder._fusion_items_for_family(key))
-            current = str((preserved or {}).get("interphase_structure", "Gyroid"))
+            current = str((preserved or {}).get("interphase_structure", "Solid" if key == "solid" else "Gyroid"))
             existing = interphase_structure.currentData() or interphase_structure.currentText()
             interphase_structure.blockSignals(True)
             interphase_structure.clear()

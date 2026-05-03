@@ -282,9 +282,9 @@ def _build_sequential_merge(
             total_regions=len(structure_states) - 1,
             penetration_shift=float(tolerance_width),
         )
-        interphase_family = str(region_config.get("interphase_family", params.get("interphase_family", "blend")) or "blend").lower()
+        interphase_family = str(region_config.get("interphase_family", params.get("interphase_family", "solid")) or "solid").lower()
         if interphase_enabled and interphase_width > 0.0 and interphase_family not in {"", "blend"}:
-            interphase_structure = str(region_config.get("interphase_structure", params.get("interphase_structure", "Gyroid")) or "Gyroid")
+            interphase_structure = str(region_config.get("interphase_structure", params.get("interphase_structure", "Solid")) or "Solid")
             if interphase_family == "solid":
                 interphase_state = _solid_merge_structure(composite, name=f"Interphase {index + 1}")
             else:
