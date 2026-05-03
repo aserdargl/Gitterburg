@@ -2382,6 +2382,14 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
 
 
 if __name__ == "__main__":
+    if "--interphase-worker" in sys.argv:
+        arg_index = sys.argv.index("--interphase-worker")
+        if arg_index + 2 >= len(sys.argv):
+            sys.exit(2)
+        from services.region_project_interphase_worker import main as interphase_worker_main
+
+        sys.exit(interphase_worker_main([sys.argv[0], sys.argv[arg_index + 1], sys.argv[arg_index + 2]]))
+
     from PySide6.QtGui import QSurfaceFormat
     fmt = QSurfaceFormat()
     fmt.setDepthBufferSize(24)

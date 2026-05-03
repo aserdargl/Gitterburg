@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import json
 import copy
+import logging
+import subprocess
+import sys
+import tempfile
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -16,6 +20,8 @@ from services.model_service import GeneratedModel, generate_model
 from services.merge_methods import merge_method_by_display_name
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 
+_log = logging.getLogger(__name__)
+
 
 DEFAULT_STRUCTURE_BY_FAMILY = {
     "solid": "Solid",
@@ -26,6 +32,12 @@ DEFAULT_STRUCTURE_BY_FAMILY = {
 }
 
 SOLIDWORKS_BOUNDARY_PADDING_MM = 0.03
+STRUCTURED_INTERPHASE_FAMILIES = {"tpms", "lattice", "porous", "auxetic"}
+STRUCTURED_INTERPHASE_MIN_EXTENT_MM = 0.04
+STRUCTURED_INTERPHASE_PREVIEW_MESH = 16
+STRUCTURED_INTERPHASE_FINAL_MESH = 24
+STRUCTURED_INTERPHASE_PREVIEW_BUDGET = 120_000
+STRUCTURED_INTERPHASE_FINAL_BUDGET = 250_000
 
 POROUS_MODE_BY_STRUCTURE = {
     "Voronoi Cell": "Voronoi Cell",
@@ -714,8 +726,13 @@ def _generate_contact_interphases(
             continue
         family = str(getattr(transition, "interphase_family", "solid") or "solid").lower()
         structure = str(getattr(transition, "interphase_structure", "Solid") or DEFAULT_STRUCTURE_BY_FAMILY.get(family, "Solid"))
-        if family in {"tpms", "lattice", "porous", "auxetic"}:
+        if family in STRUCTURED_INTERPHASE_FAMILIES:
             model = _structured_interphase_model(transition, family, structure, left_recipe, right_recipe, bounds, preview=preview)
+            if model is None:
+                model = _solid_interphase_model(bounds, title=f"M{index + 1} Interphase")
+                model.description = f"solid fallback for {family}:{structure} interphase"
+                family = "solid"
+                structure = "Solid"
         else:
             family = "solid"
             structure = "Solid"
@@ -809,9 +826,50 @@ def _structured_interphase_model(
     bounds: np.ndarray,
     *,
     preview: bool = False,
-) -> GeneratedModel:
-    extents = np.maximum(bounds[:, 1] - bounds[:, 0], 1e-6)
-    mesh = max(12, min(int(min(left_recipe.mesh, right_recipe.mesh)), 28 if preview else 72))
+) -> GeneratedModel | None:
+    extents = np.asarray(bounds[:, 1] - bounds[:, 0], dtype=np.float32)
+    if not _structured_interphase_bounds_are_safe(extents):
+        return None
+
+    mode, values, mesh, point_budget = _structured_interphase_spec(
+        transition,
+        family,
+        structure,
+        left_recipe,
+        right_recipe,
+        extents,
+        preview=preview,
+    )
+    model = _run_structured_interphase_worker(mode, values, mesh, point_budget)
+    if model is None:
+        return None
+    model.vertices = np.asarray(model.vertices, dtype=np.float32) + bounds[:, 0]
+    model.title = "Interphase"
+    model.description = f"{family}:{values['tpms']} interphase"
+    return model
+
+
+def _structured_interphase_bounds_are_safe(extents: np.ndarray) -> bool:
+    if not np.all(np.isfinite(extents)):
+        return False
+    if np.any(extents < STRUCTURED_INTERPHASE_MIN_EXTENT_MM):
+        return False
+    return float(np.prod(extents, dtype=np.float64)) > 1e-7
+
+
+def _structured_interphase_spec(
+    transition: TransitionRecipe,
+    family: str,
+    structure: str,
+    left_recipe: RegionRecipe,
+    right_recipe: RegionRecipe,
+    extents: np.ndarray,
+    *,
+    preview: bool,
+) -> tuple[str, dict[str, Any], int, int]:
+    max_mesh = STRUCTURED_INTERPHASE_PREVIEW_MESH if preview else STRUCTURED_INTERPHASE_FINAL_MESH
+    point_budget = STRUCTURED_INTERPHASE_PREVIEW_BUDGET if preview else STRUCTURED_INTERPHASE_FINAL_BUDGET
+    mesh = max(10, min(int(min(left_recipe.mesh, right_recipe.mesh)), max_mesh))
     mode = POROUS_MODE_BY_STRUCTURE.get(structure, "Normal") if family == "porous" else "Normal"
     values = {
         "length": float(extents[0]),
@@ -836,11 +894,80 @@ def _structured_interphase_model(
             "weighted_voronoi": True,
             "centroidal_voronoi": True,
         })
-    model = generate_model(mode, values, mesh_pts_override=mesh, point_budget=500_000 if preview else max(left_recipe.point_budget, right_recipe.point_budget))
-    model.vertices = np.asarray(model.vertices, dtype=np.float32) + bounds[:, 0]
-    model.title = "Interphase"
-    model.description = f"{family}:{values['tpms']} interphase"
-    return model
+    return mode, values, mesh, point_budget
+
+
+def _run_structured_interphase_worker(
+    mode: str,
+    values: dict[str, Any],
+    mesh: int,
+    point_budget: int,
+) -> GeneratedModel | None:
+    payload = {
+        "mode": mode,
+        "values": values,
+        "mesh": mesh,
+        "point_budget": point_budget,
+    }
+    try:
+        with tempfile.TemporaryDirectory(prefix="ald_interphase_") as tmp:
+            work_dir = Path(tmp)
+            input_path = work_dir / "input.json"
+            output_path = work_dir / "output.npz"
+            input_path.write_text(json.dumps(payload), encoding="utf-8")
+            command = (
+                [sys.executable, "--interphase-worker", str(input_path), str(output_path)]
+                if getattr(sys, "frozen", False)
+                else [sys.executable, "-m", "services.region_project_interphase_worker", str(input_path), str(output_path)]
+            )
+            result = subprocess.run(
+                command,
+                cwd=str(Path(__file__).resolve().parents[1]),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=90,
+                check=False,
+            )
+            if result.returncode != 0 or not output_path.exists():
+                _log.warning("Structured interphase worker failed: %s %s", result.returncode, result.stderr[-1000:])
+                return None
+            return _load_generated_model_npz(output_path)
+    except Exception as exc:
+        _log.warning("Structured interphase worker could not run: %s", exc)
+        return None
+
+
+def _load_generated_model_npz(path: Path) -> GeneratedModel:
+    with np.load(path, allow_pickle=False) as data:
+        metadata = json.loads(str(data["metadata"].item()))
+        stats_values = data["stats"].astype(np.float64, copy=False)
+        field_kind = str(metadata.get("visualization_field", "none"))
+        if field_kind == "array":
+            visualization_field: np.ndarray | float | None = data["visualization_field"].astype(np.float32, copy=False)
+        elif field_kind == "scalar":
+            visualization_field = float(data["visualization_field"][0])
+        else:
+            visualization_field = None
+        return GeneratedModel(
+            vertices=data["vertices"].astype(np.float32, copy=False),
+            faces=data["faces"].astype(np.int32, copy=False),
+            stats=MeshStats(
+                relative_density=float(stats_values[0]),
+                porosity=float(stats_values[1]),
+                solid_volume=float(stats_values[2]),
+                surface_area=float(stats_values[3]),
+            ),
+            thickness_field=float(metadata.get("thickness_field", 0.0)),
+            visualization_field=visualization_field,
+            visualization_label=metadata.get("visualization_label"),
+            title=metadata.get("title", "Interphase"),
+            description=metadata.get("description", ""),
+            profile=dict(metadata.get("profile", {})),
+            grid_min=tuple(float(v) for v in metadata.get("grid_min", (0.0, 0.0, 0.0))),
+            grid_max=tuple(float(v) for v in metadata.get("grid_max", (0.0, 0.0, 0.0))),
+            grid_shape=tuple(int(v) for v in metadata.get("grid_shape", (1, 1, 1))),
+        )
 
 
 def _region_overlap_vertex_field(
