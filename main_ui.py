@@ -224,6 +224,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
         self.section_axis = "Z"
         self.section_position = 0
         self.gradient_enabled = False
+        self.field_view_enabled = False
         self.key_light = None
         self.fill_lights = []
         self.compare_windows = []
@@ -1174,9 +1175,40 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
             self.gradient_button.setChecked(self.gradient_enabled)
             self.gradient_button.setToolTip(self.tr("gradient_tooltip"))
         self.gradient_button.blockSignals(False)
+        field_button = getattr(self, "field_view_button", None)
+        if field_button is not None:
+            field_available = available and self._gradient_data_available()
+            field_button.blockSignals(True)
+            field_button.setEnabled(field_available)
+            if not field_available:
+                self.field_view_enabled = False
+                field_button.setChecked(False)
+                field_button.setToolTip("No scalar field is available for this model.")
+            else:
+                field_button.setChecked(self.field_view_enabled)
+                field_button.setToolTip("Show the generated scalar field colors.")
+            field_button.blockSignals(False)
 
     def toggle_gradient_overlay(self, checked: bool) -> None:
         self.gradient_enabled = checked
+        if checked and getattr(self, "field_view_enabled", False):
+            self.field_view_enabled = False
+            if hasattr(self, "field_view_button"):
+                self.field_view_button.blockSignals(True)
+                self.field_view_button.setChecked(False)
+                self.field_view_button.blockSignals(False)
+        if hasattr(self, "field_view_button"):
+            self.field_view_button.setEnabled(self._gradient_data_available())
+        if self.current_model is not None:
+            self.apply_render_settings(reset_camera=False)
+
+    def toggle_field_view_overlay(self, checked: bool) -> None:
+        self.field_view_enabled = checked
+        if checked and self.gradient_enabled:
+            self.gradient_enabled = False
+            self.gradient_button.blockSignals(True)
+            self.gradient_button.setChecked(False)
+            self.gradient_button.blockSignals(False)
         if self.current_model is not None:
             self.apply_render_settings(reset_camera=False)
 
@@ -1479,6 +1511,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
         self.current_mesh = None
         self.current_vedo_mesh = None
         self.gradient_enabled = False
+        self.field_view_enabled = False
         self._update_gradient_button_state()
         self.plotter.clear()
         self.plotter.renderer.SetBackground(0.93, 0.93, 0.93)
@@ -1632,6 +1665,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
                 "matte_enabled": self.matte_enabled,
                 "matte_strength": self.matte_strength,
                 "gradient_enabled": self.gradient_enabled,
+                "field_view_enabled": self.field_view_enabled,
                 "section_enabled": self.section_enabled,
                 "section_axis": self.section_axis,
                 "section_position": self.section_position,
@@ -1785,6 +1819,9 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
                 self.matte_slider.setValue(self.matte_strength)
             self._refresh_matte_controls()
             self.gradient_enabled = bool(appearance.get("gradient_enabled", self.gradient_enabled))
+            self.field_view_enabled = bool(appearance.get("field_view_enabled", self.field_view_enabled))
+            if self.gradient_enabled and self.field_view_enabled:
+                self.field_view_enabled = False
             self.section_enabled = bool(appearance.get("section_enabled", self.section_enabled))
             self.section_axis = str(appearance.get("section_axis", self.section_axis))
             self.section_position = int(appearance.get("section_position", self.section_position))
@@ -1986,6 +2023,8 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
         self.display_group.setTitle(ui.get("display_panel", "Display"))
         self.appearance_button.setText(ui.get("display_panel", "Display"))
         self.gradient_button.setText(ui["gradient_button"])
+        if hasattr(self, "field_view_button"):
+            self.field_view_button.setText("Field")
         self.section_button.setText("Kesit" if is_tr else "Section")
         if hasattr(self, "sticky_actions_title"):
             self.sticky_actions_title.setText(section_titles.get("actions", "Actions"))

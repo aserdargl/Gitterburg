@@ -329,7 +329,10 @@ class RenderMixin:
             return
 
         self.current_vedo_mesh = vedo.Mesh(display_mesh, c=render_color, alpha=1.0)
-        if self.gradient_enabled and self._gradient_data_available():
+        scalar_overlay_enabled = (
+            getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False)
+        )
+        if scalar_overlay_enabled and self._gradient_data_available():
             scalar_values, vmin, vmax = self._gradient_values_for_vertices(np.asarray(display_mesh.points, dtype=np.float32))
             self.current_vedo_mesh.pointdata["DensityGradient"] = scalar_values
             self.current_vedo_mesh.cmap(
@@ -419,7 +422,10 @@ class RenderMixin:
         self.current_region_vedo_meshes = []
         self.current_region_mesh_actors = []
         overlay = self._region_overlay_for_display()
-        if overlay is None or self.gradient_enabled:
+        scalar_overlay_enabled = (
+            getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False)
+        )
+        if overlay is None or scalar_overlay_enabled:
             return False
         regions = overlay.get("regions", [])
         if not any(self._region_invisibility(region) > 0 for region in regions):
@@ -760,7 +766,10 @@ class RenderMixin:
         self.color_preview.setStyleSheet(f"background: {render_color}; border: none;")
         if self.current_mesh is None:
             return
-        if self.gradient_enabled and self._gradient_data_available():
+        scalar_overlay_enabled = (
+            getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False)
+        )
+        if scalar_overlay_enabled and self._gradient_data_available():
             self.apply_render_settings(reset_camera=False)
             return
         if self._region_colored_render_active():
