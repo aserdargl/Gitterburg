@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import re
-
 from PySide6.QtCore import QEvent, QObject, QLocale, Qt
 from PySide6.QtGui import QColor, QDoubleValidator, QIcon, QPixmap
 from PySide6.QtWidgets import (
@@ -39,24 +37,15 @@ class _NoScrollDoubleSpinBox(QDoubleSpinBox):
 
 
 class _InterphaseThicknessEdit(QLineEdit):
-    _UNIT_FACTORS = {
-        "mm": 1.0,
-        "millimeter": 1.0,
-        "millimeters": 1.0,
-        "cm": 10.0,
-        "m": 1000.0,
-        "um": 0.001,
-        "micron": 0.001,
-        "microns": 0.001,
-    }
-
     def __init__(self, value: float, unit_label: QLabel):
         super().__init__(f"{float(value):g}")
         self.unit_label = unit_label
-        self.current_unit = "mm"
         self.setAlignment(Qt.AlignCenter)
         self.setFixedSize(55, 25)
-        self.setToolTip("Physical thickness. You can type units such as 0.5 mm, 1 cm, or 0.001 m.")
+        self.setToolTip("Physical thickness in millimeters.")
+        validator = QDoubleValidator(0.0, 9999.0, 3, self)
+        validator.setLocale(QLocale(QLocale.C))
+        self.setValidator(validator)
         self.setStyleSheet(
             "QLineEdit { background: white; color: #18160F; border: 1px solid #BEB082; "
             "border-radius: 4px; padding: 0px; }"
@@ -65,31 +54,24 @@ class _InterphaseThicknessEdit(QLineEdit):
         self.editingFinished.connect(self.normalize_text)
 
     def value(self) -> float:
-        number, unit = self._parse_text(self.text())
-        return max(float(number) * self._UNIT_FACTORS.get(unit, 1.0), 0.0)
+        return max(self._parse_value(self.text()), 0.0)
 
     def setValue(self, value: float) -> None:
-        self.current_unit = "mm"
         self.unit_label.setText("mm")
         self.setText(f"{max(float(value), 0.0):g}")
 
     def normalize_text(self) -> None:
-        number, unit = self._parse_text(self.text())
-        self.current_unit = unit
-        self.unit_label.setText(unit)
+        number = self._parse_value(self.text())
+        self.unit_label.setText("mm")
         self.setText(f"{max(float(number), 0.0):g}")
 
-    @classmethod
-    def _parse_text(cls, text: str) -> tuple[float, str]:
+    @staticmethod
+    def _parse_value(text: str) -> float:
         cleaned = str(text).strip().replace(",", ".")
-        match = re.match(r"^\s*([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*([a-zA-Zµ]*)\s*$", cleaned)
-        if not match:
-            return 0.0, "mm"
-        number = float(match.group(1))
-        unit = match.group(2).strip().lower().replace("µ", "u") or "mm"
-        if unit not in cls._UNIT_FACTORS:
-            unit = "mm"
-        return number, unit
+        try:
+            return float(cleaned)
+        except ValueError:
+            return 0.0
 
 
 class _HybridOpacityCloser(QObject):
@@ -674,6 +656,12 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         unit_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         unit_label.setStyleSheet("font-size: 10px; color: #6B5A32; border: none; background: transparent;")
         interphase_thickness = _InterphaseThicknessEdit(float((preserved or {}).get("interphase_thickness", 0.25) or 0.0), unit_label)
+        thickness_box = QWidget()
+        thickness_box_layout = QHBoxLayout(thickness_box)
+        thickness_box_layout.setContentsMargins(0, 0, 0, 0)
+        thickness_box_layout.setSpacing(2)
+        thickness_box_layout.addWidget(interphase_thickness)
+        thickness_box_layout.addWidget(unit_label)
 
         interphase_family = builder._make_combo(["Blend", "Solid", "TPMS", "Lattice", "Porous", "Auxetic"])
         interphase_family.setFixedWidth(90)
@@ -712,8 +700,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         )
 
         ip_layout.addWidget(_ip_label("Thickness"), 0, 0)
-        ip_layout.addWidget(interphase_thickness, 0, 1)
-        ip_layout.addWidget(unit_label, 0, 2)
+        ip_layout.addWidget(thickness_box, 0, 1, 1, 2)
         ip_layout.addWidget(_ip_label("Type"), 0, 3)
         ip_layout.addWidget(interphase_family, 0, 4)
         ip_layout.addWidget(_ip_label("Structure"), 1, 0)

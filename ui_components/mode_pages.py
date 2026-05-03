@@ -2561,6 +2561,12 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         thickness.setToolTip("Physical thickness of the generated interphase material.")
         unit_label = QLabel("mm")
         unit_label.setProperty("role", "subtle")
+        thickness_box = QWidget()
+        thickness_box_layout = QHBoxLayout(thickness_box)
+        thickness_box_layout.setContentsMargins(0, 0, 0, 0)
+        thickness_box_layout.setSpacing(2)
+        thickness_box_layout.addWidget(thickness)
+        thickness_box_layout.addWidget(unit_label)
 
         family = _LightPopupComboBox()
         family.addItem("Solid", "solid")
@@ -2601,8 +2607,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         density.setToolTip("Interphase relative density.")
 
         grid.addWidget(small_label("Thickness"), 0, 0)
-        grid.addWidget(thickness, 0, 1)
-        grid.addWidget(unit_label, 0, 2)
+        grid.addWidget(thickness_box, 0, 1, 1, 2)
         grid.addWidget(small_label("Type"), 0, 3)
         grid.addWidget(family, 0, 4)
         grid.addWidget(small_label("Structure"), 1, 0)
