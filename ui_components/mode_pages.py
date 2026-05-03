@@ -2427,7 +2427,14 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         qcolor = QColor(color if color else C_BG_PANEL)
         if not qcolor.isValid():
             qcolor = QColor(C_BG_PANEL)
-        return f"rgba({qcolor.red()}, {qcolor.green()}, {qcolor.blue()}, 38)"
+        return f"rgba({qcolor.red()}, {qcolor.green()}, {qcolor.blue()}, 62)"
+
+    @staticmethod
+    def _region_studio_card_border(color: str) -> str:
+        qcolor = QColor(color if color else C_BORDER)
+        if not qcolor.isValid():
+            qcolor = QColor(C_BORDER)
+        return qcolor.darker(150).name()
 
     @staticmethod
     def _region_studio_color_chip_style(color: str) -> str:
@@ -2456,7 +2463,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         if card is not None:
             card.setStyleSheet(
                 f"QFrame#RegionCard {{ background: {self._region_studio_card_background(qcolor.name())}; "
-                f"border: 1px solid {C_BORDER}; border-radius: 16px; }}"
+                f"border: 1px solid {self._region_studio_card_border(qcolor.name())}; border-radius: 16px; }}"
             )
         chip = control.get("color_chip")
         if chip is not None:
