@@ -105,6 +105,12 @@ class _CameraViewButton(QPushButton):
         super().__init__(view_name)
         self._owner = owner
         self._view_name = view_name
+        if view_name in {"Front", "Side", "Top"}:
+            self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            self.customContextMenuRequested.connect(self._show_default_menu)
+
+    def _show_default_menu(self, pos) -> None:
+        self._owner.show_camera_default_menu(self._view_name, self, pos)
 
     def contextMenuEvent(self, event) -> None:
         if self._view_name in {"Front", "Side", "Top"}:
