@@ -1,4 +1,7 @@
-from PySide6.QtCore import QLocale, QPointF, QRectF, Qt, QTimer
+import copy
+import traceback
+
+from PySide6.QtCore import QObject, QLocale, QPointF, QRectF, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QDoubleValidator, QIcon, QPainterPath, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QColorDialog, QComboBox, QGridLayout, QGroupBox, QHBoxLayout,
@@ -74,6 +77,23 @@ from .region_designer_dialog import (
 _SLIDER_MIN = -500   # → -5.00
 _SLIDER_MAX = 500    # →  5.00
 _SLIDER_SCALE = 100  # integer / scale = float value
+
+
+class _RegionProjectGenerationWorker(QObject):
+    finished = Signal(object, bool)
+    failed = Signal(str)
+
+    def __init__(self, project: RegionProject, preview: bool):
+        super().__init__()
+        self.project = project
+        self.preview = preview
+
+    def run(self) -> None:
+        try:
+            self.finished.emit(generate_region_project(self.project, preview=self.preview), self.preview)
+        except Exception as exc:
+            self.failed.emit(f"{exc}\n{traceback.format_exc()}")
+
 
 class _RegionContactNode(QGraphicsEllipseItem):
     def __init__(self, builder, index: int, name: str, color: str, transparent: bool = False, hidden: bool = False, invisibility: int = 0):
@@ -1328,6 +1348,45 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                 if button is not None:
                     button.setEnabled(True)
 
+    def _region_studio_generate_async(self, preview: bool) -> None:
+        if not self.app.region_studio_project.regions:
+            self.app.status.setText("Import geometry first.")
+            return
+        if getattr(self.app, "_region_generation_thread", None) is not None:
+            self.app.status.setText("Region generation already running.")
+            return
+        self._region_studio_sync_project()
+        project = copy.deepcopy(self.app.region_studio_project)
+        thread = QThread(self.app)
+        worker = _RegionProjectGenerationWorker(project, preview)
+        worker.moveToThread(thread)
+        self.app._region_generation_thread = thread
+        self.app._region_generation_worker = worker
+
+        def finish(model, worker_preview: bool) -> None:
+            self.app.current_model = model
+            self.app._render_current_model("Region Studio", preview=worker_preview)
+            self.app.status.setText(f"Region Studio {'preview' if worker_preview else 'generate'} | {len(model.faces)} faces")
+
+        def fail(error: str) -> None:
+            reason = str(error).splitlines()[0] if error else "Unknown error"
+            self.app.status.setText(f"Region Studio generate failed: {reason}")
+
+        def cleanup() -> None:
+            self.app._region_generation_thread = None
+            self.app._region_generation_worker = None
+
+        thread.started.connect(worker.run)
+        worker.finished.connect(finish)
+        worker.failed.connect(fail)
+        worker.finished.connect(thread.quit)
+        worker.failed.connect(thread.quit)
+        thread.finished.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(cleanup)
+        self.app.status.setText("Region Studio generation running...")
+        thread.start()
+
     def _region_studio_register_live_controls(self, controls: list[QWidget], mode: str = "Region Studio") -> None:
         for widget in controls:
             if widget is not None:
@@ -2129,9 +2188,21 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         layout.addWidget(buttons)
 
         def generate_merge_change() -> None:
+            if getattr(self.app, "_region_generation_thread", None) is not None:
+                self.app.status.setText("Region generation already running.")
+                return
             self._region_studio_apply_merge_control_to_transition(control, transition)
             self._region_contacts_refresh()
-            self._region_studio_generate(preview=False)
+            generate_btn.setEnabled(False)
+            self._region_studio_generate_async(preview=False)
+
+            def reenable_generate_button() -> None:
+                try:
+                    generate_btn.setEnabled(True)
+                except RuntimeError:
+                    pass
+
+            QTimer.singleShot(1200, reenable_generate_button)
 
         generate_btn.clicked.connect(generate_merge_change)
         remove_btn.clicked.connect(lambda: (self._region_studio_remove_contact(index), dialog.reject()))
