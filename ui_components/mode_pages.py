@@ -1412,6 +1412,14 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         worker.moveToThread(thread)
         self.app._region_generation_thread = thread
         self.app._region_generation_worker = worker
+        busy_buttons = [
+            getattr(self.app, "sticky_generate_btn", None),
+            getattr(self.app, "sticky_preview_btn", None),
+        ]
+        for button in busy_buttons:
+            if button is not None:
+                button.setEnabled(False)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
 
         def finish(model, worker_preview: bool) -> None:
             self.app.current_model = model
@@ -1425,6 +1433,10 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         def cleanup() -> None:
             self.app._region_generation_thread = None
             self.app._region_generation_worker = None
+            for button in busy_buttons:
+                if button is not None:
+                    button.setEnabled(True)
+            QApplication.restoreOverrideCursor()
 
         thread.started.connect(worker.run)
         worker.finished.connect(finish)
@@ -3282,14 +3294,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             )
 
     def _region_studio_generate(self, preview: bool) -> None:
-        if not self.app.region_studio_project.regions:
-            self.app.status.setText("Import geometry first.")
-            return
-        self._region_studio_sync_project()
-        model = generate_region_project(self.app.region_studio_project, preview=preview)
-        self.app.current_model = model
-        self.app._render_current_model("Region Studio", preview=preview)
-        self.app.status.setText(f"Region Studio {'preview' if preview else 'generate'} | {len(model.faces)} faces")
+        self._region_studio_generate_async(preview=preview)
 
     def _region_studio_export(self) -> None:
         if not self.app.region_studio_project.regions:
