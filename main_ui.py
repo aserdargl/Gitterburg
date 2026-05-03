@@ -1253,9 +1253,24 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
         def render_later() -> None:
             self._scalar_overlay_render_pending = False
             self.apply_render_settings(reset_camera=False)
-            self.status.setText(self.tr("ready"))
+            self._set_scalar_overlay_status()
 
         QTimer.singleShot(0, render_later)
+
+    def _set_scalar_overlay_status(self) -> None:
+        if not (self.gradient_enabled or self.field_view_enabled) or self.current_mesh is None:
+            self.status.setText(self.tr("ready"))
+            return
+        try:
+            values, vmin, vmax = self._cached_gradient_values_for_vertices(self.current_mesh)
+            label = getattr(self.current_model, "visualization_label", None) or "Scalar field"
+            mode = "Field" if self.field_view_enabled else "Gradient"
+            if values.size and float(np.ptp(values)) <= 1e-9:
+                self.status.setText(f"{mode}: {label} is constant ({float(values[0]):.4g}); visible color change is limited.")
+            else:
+                self.status.setText(f"{mode}: {label} [{float(vmin):.4g} - {float(vmax):.4g}]")
+        except Exception:
+            self.status.setText(self.tr("ready"))
 
     def _render_current_model(self, mode: str, preview: bool) -> None:
         if mode in {"Region Studio", "Contacts"}:
