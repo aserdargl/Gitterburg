@@ -514,17 +514,21 @@ class MainWindowLayoutMixin:
         view_group_layout = QVBoxLayout(self.view_group)
         view_group_layout.setContentsMargins(8, 11, 8, 8)
         view_group_layout.setSpacing(4)
-        rotate_row = QHBoxLayout()
+        view_group_layout.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        rotate_wrap = QWidget()
+        rotate_wrap.setFixedWidth(60)
+        rotate_row = QHBoxLayout(rotate_wrap)
         rotate_row.setContentsMargins(0, 0, 0, 0)
-        rotate_row.setSpacing(2)
-        self.view_rotate_minus_btn = QPushButton("-90")
-        self.view_rotate_plus_btn = QPushButton("+90")
+        rotate_row.setSpacing(5)
+        self.view_rotate_minus_btn = QPushButton("↶")
+        self.view_rotate_plus_btn = QPushButton("↷")
         for btn, angle in ((self.view_rotate_minus_btn, -90), (self.view_rotate_plus_btn, 90)):
-            btn.setFixedSize(29, 25)
+            btn.setFixedSize(25, 25)
+            btn.setToolTip("Rotate view -90°" if angle < 0 else "Rotate view +90°")
             btn.setStyleSheet(self._modern_view_button_style())
             btn.clicked.connect(lambda _checked=False, a=angle: self.rotate_camera_roll(a))
             rotate_row.addWidget(btn)
-        view_group_layout.addLayout(rotate_row)
+        view_group_layout.addWidget(rotate_wrap, alignment=Qt.AlignmentFlag.AlignHCenter)
         self.view_buttons = {}
         for name in ["Front", "Side", "Top", "Iso"]:
             btn = _CameraViewButton(self, name)
@@ -560,8 +564,9 @@ class MainWindowLayoutMixin:
 
         _divider = QFrame()
         _divider.setFrameShape(QFrame.Shape.HLine)
+        _divider.setFixedWidth(60)
         _divider.setStyleSheet("color: #D8E0EA; margin: 2px 4px;")
-        view_group_layout.addWidget(_divider)
+        view_group_layout.addWidget(_divider, alignment=Qt.AlignmentFlag.AlignHCenter)
 
         for label, slot, bg, hover in [
             ("Vedo", self.show_vedo, "#7A4020", "#9A5030"),
