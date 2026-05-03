@@ -2147,6 +2147,13 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         dialog = QDialog(self.app)
         dialog.setWindowTitle(f"M{index + 1} Merge Settings")
         dialog.setMinimumWidth(430)
+        dialog.setModal(False)
+        dialog.setWindowModality(Qt.WindowModality.NonModal)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        dialogs = getattr(self.app, "_region_merge_dialogs", [])
+        dialogs.append(dialog)
+        self.app._region_merge_dialogs = dialogs
+        dialog.destroyed.connect(lambda _obj=None, dlg=dialog: dialogs.remove(dlg) if dlg in dialogs else None)
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(6)
@@ -2255,14 +2262,19 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
 
             QTimer.singleShot(1200, reenable_generate_button)
 
-        generate_btn.clicked.connect(generate_merge_change)
-        remove_btn.clicked.connect(lambda: (self._region_studio_remove_contact(index), dialog.reject()))
-        buttons.accepted.connect(dialog.accept)
-        buttons.rejected.connect(dialog.reject)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
+        def accept_merge_settings() -> None:
             self._region_studio_apply_merge_control_to_transition(control, transition)
             self._region_contacts_refresh()
             self.app.schedule_live_preview("Contacts" if self.app.current_mode == "Contacts" else "Region Studio")
+            dialog.accept()
+
+        generate_btn.clicked.connect(generate_merge_change)
+        remove_btn.clicked.connect(lambda: (self._region_studio_remove_contact(index), dialog.reject()))
+        buttons.accepted.connect(accept_merge_settings)
+        buttons.rejected.connect(dialog.reject)
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
 
     def _region_studio_merge_card(self, index: int, transition: TransitionRecipe) -> QFrame:
         card = QFrame()

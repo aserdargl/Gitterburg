@@ -420,6 +420,31 @@ class RenderMixin:
         colors[:, 3] = 255
         return colors
 
+    @staticmethod
+    def _force_direct_scalar_mapping(mesh, *, point_data: bool) -> None:
+        try:
+            actor = mesh.actor
+            mapper = actor.GetMapper()
+            dataset = mapper.GetInput()
+            data = dataset.GetPointData() if point_data else dataset.GetCellData()
+            array_name = "PointsRGBA" if point_data else "CellsRGBA"
+            scalars = data.GetArray(array_name)
+            if scalars is None:
+                scalars = data.GetScalars()
+            if scalars is not None:
+                data.SetActiveScalars(scalars.GetName() or array_name)
+            mapper.ScalarVisibilityOn()
+            mapper.SetColorModeToDirectScalars()
+            if point_data:
+                mapper.SetScalarModeToUsePointData()
+            else:
+                mapper.SetScalarModeToUseCellData()
+            dataset.Modified()
+            mapper.Modified()
+            actor.Modified()
+        except Exception:
+            pass
+
     def _apply_scalar_overlay_colors(self, mesh, display_mesh) -> bool:
         try:
             scalar_values, vmin, vmax = self._cached_gradient_values_for_vertices(display_mesh)
@@ -431,6 +456,7 @@ class RenderMixin:
             ):
                 return self._apply_scalar_cell_colors(mesh, display_mesh, scalar_values, vmin, vmax)
             mesh.pointcolors = self._rgba_from_scalar_values(scalar_values, vmin, vmax, self._active_scalar_cmap())
+            self._force_direct_scalar_mapping(mesh, point_data=True)
             return True
         except Exception:
             return False
@@ -478,6 +504,7 @@ class RenderMixin:
                 self._scalar_cell_color_cache_key = cache_key
                 self._scalar_cell_color_cache_value = colors
             mesh.cellcolors = colors
+            self._force_direct_scalar_mapping(mesh, point_data=False)
             return True
         except Exception:
             return False
