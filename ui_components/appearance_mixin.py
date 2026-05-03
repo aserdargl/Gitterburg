@@ -77,20 +77,39 @@ class AppearanceMixin:
         self.apply_language()
 
     def _set_theme_color(self, key: str) -> None:
-        current = self.theme_colors.get(key, "#FFFFFF")
-        chosen = QColorDialog.getColor(initial=QColor(current), parent=self, title=key.replace("_", " ").title())
-        if not chosen.isValid():
-            return
-        self.theme_colors[key] = chosen.name()
+        previous = self.theme_colors.get(key, "#FFFFFF")
+        dialog = QColorDialog(QColor(previous), self)
+        dialog.setWindowTitle(key.replace("_", " ").title())
+        dialog.currentColorChanged.connect(lambda color, k=key: self._preview_theme_color(k, color))
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            chosen = dialog.selectedColor()
+            if not chosen.isValid():
+                self._preview_theme_color(key, QColor(previous))
+                return
+            self.theme_colors[key] = chosen.name()
+        else:
+            self.theme_colors[key] = previous
         if key == "model_color":
-            self.current_color = chosen.name()
+            self.current_color = self.theme_colors[key]
         self._apply_theme()
+
+    def _preview_theme_color(self, key: str, color: QColor) -> None:
+        if not color.isValid():
+            return
+        self.theme_colors[key] = color.name()
+        if key == "model_color":
+            self.current_color = color.name()
+        self._apply_theme()
+        if key == "model_color" and getattr(self, "current_mesh", None) is not None:
+            self.apply_render_settings(reset_camera=False)
 
     def _reset_theme_color(self, key: str) -> None:
         self.theme_colors[key] = self.default_theme_colors[key]
         if key == "model_color":
             self.current_color = self.theme_colors[key]
         self._apply_theme()
+        if key == "model_color" and getattr(self, "current_mesh", None) is not None:
+            self.apply_render_settings(reset_camera=False)
 
     def _refresh_theme_color_buttons(self) -> None:
         for key, button in self.theme_color_buttons.items():
@@ -107,16 +126,16 @@ class AppearanceMixin:
 
     def _add_theme_color_row(self, layout: QGridLayout, row: int, key: str, label_text: str) -> None:
         label = QLabel(label_text)
+        label.setMinimumWidth(125)
         button = QPushButton()
-        button.setFixedSize(44, 24)
+        button.setFixedSize(40, 25)
         button.setStyleSheet(
             f"background: {self.theme_colors[key]}; border: 1px solid {self.theme_colors.get('border', '#B8C9D6')}; border-radius: 6px;"
         )
         button.clicked.connect(lambda: self._set_theme_color(key))
         reset_btn = QPushButton(UI_LABELS[self.current_language].get("reset_color", "Reset"))
-        reset_btn.setFixedHeight(24)
-        reset_btn.setFixedWidth(60)
-        reset_btn.setStyleSheet("QPushButton { border-radius: 4px; padding: 0px 6px; }")
+        reset_btn.setFixedSize(55, 25)
+        reset_btn.setStyleSheet("QPushButton { border-radius: 4px; padding: 0px; }")
         reset_btn.clicked.connect(lambda: self._reset_theme_color(key))
         self.theme_color_buttons[key] = button
         self.theme_reset_buttons[key] = reset_btn
@@ -128,23 +147,24 @@ class AppearanceMixin:
         self.theme_dialog = QDialog(self)
         self.theme_dialog.setModal(False)
         self.theme_dialog.setWindowTitle("Theme Settings")
-        self.theme_dialog.resize(660, 640)
-        self.theme_dialog.setMinimumSize(620, 600)
+        self.theme_dialog.resize(450, 620)
+        self.theme_dialog.setMinimumSize(420, 540)
+        self.theme_dialog.setMaximumWidth(520)
         self.theme_dialog.finished.connect(lambda _result: self._set_ui_edit_mode(False))
-        dialog_layout = QHBoxLayout(self.theme_dialog)
-        dialog_layout.setContentsMargins(10, 10, 10, 10)
-        dialog_layout.setSpacing(10)
+        dialog_layout = QVBoxLayout(self.theme_dialog)
+        dialog_layout.setContentsMargins(8, 8, 8, 8)
+        dialog_layout.setSpacing(6)
 
         left_column = QVBoxLayout()
-        left_column.setSpacing(8)
-        dialog_layout.addLayout(left_column, 1)
+        left_column.setSpacing(6)
+        dialog_layout.addLayout(left_column)
 
         group = QGroupBox("Theme Colors")
         left_column.addWidget(group)
         grid = QGridLayout(group)
-        grid.setContentsMargins(8, 12, 8, 8)
-        grid.setHorizontalSpacing(4)
-        grid.setVerticalSpacing(4)
+        grid.setContentsMargins(6, 10, 6, 6)
+        grid.setHorizontalSpacing(3)
+        grid.setVerticalSpacing(3)
 
         labels = [
             ("bg_main", "Main Background"),
@@ -168,13 +188,14 @@ class AppearanceMixin:
         ui_group = QGroupBox("Interface")
         left_column.addWidget(ui_group)
         ui_layout = QGridLayout(ui_group)
-        ui_layout.setContentsMargins(8, 12, 8, 8)
-        ui_layout.setHorizontalSpacing(8)
-        ui_layout.setVerticalSpacing(6)
+        ui_layout.setContentsMargins(6, 10, 6, 6)
+        ui_layout.setHorizontalSpacing(5)
+        ui_layout.setVerticalSpacing(4)
 
         main_tab_font_label = QLabel("Main Tab Font")
         main_tab_font_spin = QSpinBox()
         main_tab_font_spin.setRange(12, 18)
+        main_tab_font_spin.setFixedWidth(70)
         main_tab_font_spin.setValue(max(12, int(self.main_tab_font_size)))
         main_tab_font_spin.valueChanged.connect(self._on_main_tab_font_size_changed)
         self.main_tab_font_spin = main_tab_font_spin
@@ -184,6 +205,7 @@ class AppearanceMixin:
         sub_tab_font_label = QLabel("Sub Tab Font")
         sub_tab_font_spin = QSpinBox()
         sub_tab_font_spin.setRange(12, 18)
+        sub_tab_font_spin.setFixedWidth(70)
         sub_tab_font_spin.setValue(max(12, int(self.sub_tab_font_size)))
         sub_tab_font_spin.valueChanged.connect(self._on_sub_tab_font_size_changed)
         self.sub_tab_font_spin = sub_tab_font_spin
@@ -193,6 +215,7 @@ class AppearanceMixin:
         action_font_label = QLabel("Actions Button Font")
         action_font_spin = QSpinBox()
         action_font_spin.setRange(12, 18)
+        action_font_spin.setFixedWidth(70)
         action_font_spin.setValue(max(12, int(self.action_button_font_size)))
         action_font_spin.valueChanged.connect(self._on_action_button_font_size_changed)
         self.action_font_spin = action_font_spin
@@ -202,6 +225,7 @@ class AppearanceMixin:
         input_font_label = QLabel("Input Button Font")
         input_font_spin = QSpinBox()
         input_font_spin.setRange(12, 18)
+        input_font_spin.setFixedWidth(70)
         input_font_spin.setValue(max(12, int(self.input_button_font_size)))
         input_font_spin.valueChanged.connect(self._on_input_button_font_size_changed)
         self.input_font_spin = input_font_spin
@@ -211,6 +235,7 @@ class AppearanceMixin:
         input_text_font_label = QLabel("Input Text Font")
         input_text_font_spin = QSpinBox()
         input_text_font_spin.setRange(12, 18)
+        input_text_font_spin.setFixedWidth(70)
         input_text_font_spin.setValue(max(12, int(self.input_text_font_size)))
         input_text_font_spin.valueChanged.connect(self._on_input_text_font_size_changed)
         self.input_text_font_spin = input_text_font_spin
@@ -220,6 +245,7 @@ class AppearanceMixin:
         merge_font_label = QLabel("Merge Button Font")
         merge_font_spin = QSpinBox()
         merge_font_spin.setRange(12, 16)
+        merge_font_spin.setFixedWidth(70)
         merge_font_spin.setValue(max(12, int(self.merge_button_font_size)))
         merge_font_spin.valueChanged.connect(self._on_merge_button_font_size_changed)
         self.merge_font_spin = merge_font_spin
@@ -229,12 +255,14 @@ class AppearanceMixin:
         panel_width_label = QLabel("Input Panel Width")
         panel_width_slider = QSlider(Qt.Orientation.Horizontal)
         panel_width_slider.setRange(280, 720)
+        panel_width_slider.setFixedWidth(160)
         panel_width_slider.setValue(int(self.input_panel_width_px))
         panel_width_slider.valueChanged.connect(self._on_input_panel_width_slider_changed)
         self.panel_width_slider = panel_width_slider
         panel_width_spin = QSpinBox()
         panel_width_spin.setRange(280, 720)
         panel_width_spin.setSuffix(" px")
+        panel_width_spin.setFixedWidth(80)
         panel_width_spin.setValue(int(self.input_panel_width_px))
         panel_width_spin.valueChanged.connect(self._on_input_panel_width_spin_changed)
         self.panel_width_spin = panel_width_spin
