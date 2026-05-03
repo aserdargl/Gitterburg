@@ -1,15 +1,35 @@
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QProgressBar,
+    QApplication, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QProgressBar,
     QPushButton, QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from constants import C_BTN_BEIGE, C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED
 from localization import PAGE_TITLES, UI_LABELS
 from .custom_widgets import _EditablePercentLabel, _NoScrollSlider
+
+
+class _MatteQuickCloser(QObject):
+    def __init__(self, button: QPushButton, panel: QWidget):
+        super().__init__(panel)
+        self.button = button
+        self.panel = panel
+
+    def eventFilter(self, watched, event):
+        if event.type() != QEvent.Type.MouseButtonPress or not self.panel.isVisible():
+            return False
+        widget = QApplication.widgetAt(event.globalPosition().toPoint())
+        current = widget
+        while current is not None:
+            if current in {self.panel, self.button}:
+                return False
+            current = current.parentWidget()
+        self.panel.hide()
+        self.button.show()
+        return False
 
 
 class _GothicHeaderFrame(QFrame):
@@ -223,6 +243,17 @@ class MainWindowLayoutMixin:
             "QPushButton:checked { background: #6C735B; color: #FFFFFF; border: 1px solid #565D48; }"
             "QPushButton:pressed { background: #5C634D; color: #FFFFFF; border: 1px solid #4D5440; }"
         )
+
+    def _show_matte_quick_slider(self) -> None:
+        if not bool(getattr(self, "matte_enabled", False)):
+            self.matte_enabled = True
+            if getattr(self, "current_mesh", None) is not None:
+                self.apply_render_settings(reset_camera=False)
+        self._refresh_matte_controls()
+        self.matte_quick_button.hide()
+        self.matte_quick_panel.show()
+        self.matte_quick_slider.show()
+        self.matte_quick_slider.setFocus(Qt.FocusReason.MouseFocusReason)
 
     def build_header(self) -> None:
         self.header_frame = _GothicHeaderFrame()
@@ -507,20 +538,37 @@ class MainWindowLayoutMixin:
         self.field_view_button.setStyleSheet(self._modern_view_button_style())
         self.field_view_button.clicked.connect(self.toggle_field_view_overlay)
         self.matte_quick_button = QPushButton("Matte")
-        self.matte_quick_button.setCheckable(True)
         self.matte_quick_button.setFixedSize(84, 25)
-        self.matte_quick_button.clicked.connect(self.on_matte_toggled)
         self.matte_quick_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
         self.matte_quick_slider.setRange(0, 100)
         self.matte_quick_slider.setValue(int(getattr(self, "matte_strength", 35)))
-        self.matte_quick_slider.setFixedSize(84, 15)
+        self.matte_quick_slider.setFixedSize(95, 20)
         self.matte_quick_slider.valueChanged.connect(self.on_matte_strength_changed)
+        self.matte_quick_value = QLabel(str(int(getattr(self, "matte_strength", 35))))
+        self.matte_quick_value.setFixedWidth(25)
+        self.matte_quick_value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.matte_quick_value.setStyleSheet("font-size: 10px; color: #2F3A4A; border: none; background: transparent;")
+        self.matte_quick_panel = QWidget()
+        self.matte_quick_panel.setFixedSize(125, 25)
+        matte_quick_panel_layout = QHBoxLayout(self.matte_quick_panel)
+        matte_quick_panel_layout.setContentsMargins(0, 0, 0, 0)
+        matte_quick_panel_layout.setSpacing(5)
+        matte_quick_panel_layout.addWidget(self.matte_quick_slider)
+        matte_quick_panel_layout.addWidget(self.matte_quick_value)
+        self.matte_quick_panel.hide()
         self.matte_quick_group = QWidget()
+        self.matte_quick_group.setFixedSize(125, 25)
         matte_quick_layout = QVBoxLayout(self.matte_quick_group)
         matte_quick_layout.setContentsMargins(0, 0, 0, 0)
-        matte_quick_layout.setSpacing(3)
-        matte_quick_layout.addWidget(self.matte_quick_button, alignment=Qt.AlignmentFlag.AlignCenter)
-        matte_quick_layout.addWidget(self.matte_quick_slider, alignment=Qt.AlignmentFlag.AlignCenter)
+        matte_quick_layout.setSpacing(0)
+        matte_quick_layout.addWidget(self.matte_quick_button, alignment=Qt.AlignmentFlag.AlignRight)
+        matte_quick_layout.addWidget(self.matte_quick_panel, alignment=Qt.AlignmentFlag.AlignRight)
+        self.matte_quick_button.clicked.connect(self._show_matte_quick_slider)
+        matte_filter = _MatteQuickCloser(self.matte_quick_button, self.matte_quick_panel)
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(matte_filter)
+        self.matte_quick_filter = matte_filter
         sub_tabs_display_layout.addWidget(self.matte_quick_group, 0, Qt.AlignmentFlag.AlignRight)
         sub_tabs_display_layout.addWidget(self.appearance_button, 0, Qt.AlignmentFlag.AlignRight)
         self.section_button = QPushButton("Section")
