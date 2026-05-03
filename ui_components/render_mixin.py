@@ -383,6 +383,17 @@ class RenderMixin:
             for color in ["#1F8A3B", "#7CB342", "#D6C445", "#E9862A", "#C62828"]
         ]
 
+    def _field_view_cmap(self) -> list[str]:
+        return [
+            self._apply_matte_to_hex(color)
+            for color in ["#2446A6", "#1AA3A3", "#4CAF50", "#FDD835", "#EF6C00", "#C62828"]
+        ]
+
+    def _active_scalar_cmap(self) -> list[str]:
+        if bool(getattr(self, "field_view_enabled", False)):
+            return self._field_view_cmap()
+        return self._engineering_gradient_cmap()
+
     def _apply_scalar_overlay_colors(self, mesh, display_mesh) -> bool:
         try:
             scalar_values, vmin, vmax = self._cached_gradient_values_for_vertices(display_mesh)
@@ -397,7 +408,7 @@ class RenderMixin:
                 return self._apply_scalar_cell_colors(mesh, display_mesh, scalar_values, vmin, vmax)
             mesh.pointdata["DensityGradient"] = scalar_values
             mesh.cmap(
-                self._engineering_gradient_cmap(),
+                self._active_scalar_cmap(),
                 input_array="DensityGradient",
                 on="points",
                 vmin=vmin,
@@ -441,7 +452,7 @@ class RenderMixin:
             face_count = int(mesh.ncells)
             if face_count <= 0:
                 return False
-            palette_hex = tuple(self._engineering_gradient_cmap())
+            palette_hex = tuple(self._active_scalar_cmap())
             cache_key = (
                 self._scalar_field_cache_key(display_mesh),
                 face_count,
@@ -469,7 +480,17 @@ class RenderMixin:
                 colors[:, 3] = 255
                 self._scalar_cell_color_cache_key = cache_key
                 self._scalar_cell_color_cache_value = colors
-            mesh.cellcolors = colors
+            try:
+                mesh.celldata["DensityGradient"] = face_values.astype(np.float32, copy=False)
+                mesh.cmap(
+                    list(palette_hex),
+                    input_array="DensityGradient",
+                    on="cells",
+                    vmin=vmin,
+                    vmax=vmax,
+                )
+            except Exception:
+                mesh.cellcolors = colors
             return True
         except Exception:
             return False

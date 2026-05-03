@@ -385,6 +385,13 @@ class _VedoCompareWindow(QWidget):
     def _engineering_gradient_cmap() -> list[str]:
         return ["#1F8A3B", "#7CB342", "#D6C445", "#E9862A", "#C62828"]
 
+    @staticmethod
+    def _field_view_cmap() -> list[str]:
+        return ["#2446A6", "#1AA3A3", "#4CAF50", "#FDD835", "#EF6C00", "#C62828"]
+
+    def _active_scalar_cmap(self) -> list[str]:
+        return self._field_view_cmap() if self._field_enabled else self._engineering_gradient_cmap()
+
     def _scalar_values_for_vertices(self) -> tuple[np.ndarray, float, float] | None:
         if not self._has_scalar_field():
             return None
@@ -580,7 +587,7 @@ class _VedoCompareWindow(QWidget):
         try:
             self._vedo_mesh.pointdata["DensityGradient"] = scalar_values
             self._vedo_mesh.cmap(
-                self._engineering_gradient_cmap(),
+                self._active_scalar_cmap(),
                 input_array="DensityGradient",
                 on="points",
                 vmin=vmin,
