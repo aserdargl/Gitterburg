@@ -246,7 +246,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
         self.model_cache_limit = 64
         self.performance_profile = "Max"
         self.coordinate_systems = {}
-        self.input_panel_width_px = 430
+        self.input_panel_width_px = 500
         self.main_tab_font_size = 12
         self.sub_tab_font_size = 12
         self.action_button_font_size = 12
@@ -678,7 +678,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
             self._auto_region_panel_width = False
             self._programmatic_panel_resize = True
             try:
-                self._set_input_panel_width(getattr(self, "left_panel_default_width", 430), update_controls=True)
+                self._set_input_panel_width(getattr(self, "left_panel_default_width", 500), update_controls=True)
             finally:
                 self._programmatic_panel_resize = False
 

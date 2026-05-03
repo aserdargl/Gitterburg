@@ -324,7 +324,7 @@ class MainWindowLayoutMixin:
         self.content_splitter.addWidget(self.right_panel)
         self.content_splitter.setStretchFactor(0, 0)
         self.content_splitter.setStretchFactor(1, 1)
-        self.input_panel_width_px = 430
+        self.input_panel_width_px = 500
         self.content_splitter.setSizes(
             [self.input_panel_width_px, max(700, 1300 - self.input_panel_width_px)]
         )
@@ -351,7 +351,7 @@ class MainWindowLayoutMixin:
         layout.addWidget(self.stacked_widget, 1)
         self._build_sticky_actions_bar(layout)
 
-        self.left_panel_default_width = 430
+        self.left_panel_default_width = 500
         self.left_panel = panel
 
     def _ensure_mode_page(self, mode: str) -> None:
