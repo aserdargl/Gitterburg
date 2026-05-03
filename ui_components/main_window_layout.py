@@ -99,6 +99,21 @@ class _GothicHeaderFrame(QFrame):
             painter.drawLine(QPointF(x + step, top), QPointF(x, bottom))
             x += step
 
+
+class _CameraViewButton(QPushButton):
+    def __init__(self, owner, view_name: str):
+        super().__init__(view_name)
+        self._owner = owner
+        self._view_name = view_name
+
+    def contextMenuEvent(self, event) -> None:
+        if self._view_name in {"Front", "Side", "Top"}:
+            self._owner.show_camera_default_menu(self._view_name, self, event.pos())
+            event.accept()
+            return
+        super().contextMenuEvent(event)
+
+
 class MainWindowLayoutMixin:
     def _initialize_preview_viewport(self) -> None:
         if getattr(self, "preview_vtk_widget", None) is not None:
@@ -512,16 +527,11 @@ class MainWindowLayoutMixin:
         view_group_layout.addLayout(rotate_row)
         self.view_buttons = {}
         for name in ["Front", "Side", "Top", "Iso"]:
-            btn = QPushButton(name)
+            btn = _CameraViewButton(self, name)
             btn.setCheckable(True)
             btn.setFixedSize(60, 30)
             btn.setStyleSheet(self._modern_view_button_style())
             btn.clicked.connect(lambda _, v=name: self.set_camera_view(v))
-            if name in {"Front", "Side", "Top"}:
-                btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-                btn.customContextMenuRequested.connect(
-                    lambda pos, v=name, b=btn: self.show_camera_default_menu(v, b, pos)
-                )
             self.view_buttons[name] = btn
             view_group_layout.addWidget(btn, alignment=Qt.AlignmentFlag.AlignHCenter)
 

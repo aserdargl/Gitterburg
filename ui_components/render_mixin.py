@@ -141,7 +141,7 @@ class RenderMixin:
         from PySide6.QtWidgets import QMenu
 
         menu = QMenu(button)
-        action = menu.addAction(f"Make current view default {view_name}")
+        action = menu.addAction(f"Default goruntu yap: {view_name}")
         chosen = menu.exec(button.mapToGlobal(pos))
         if chosen is action:
             self._set_custom_camera_default(view_name)
