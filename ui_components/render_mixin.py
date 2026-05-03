@@ -311,10 +311,34 @@ class RenderMixin:
             self._refresh_embedded_preview()
             return
 
-        import vedo
-
         self.current_region_vedo_meshes = []
         self.current_region_mesh_actors = []
+        scalar_overlay_enabled = (
+            getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False)
+        )
+        if scalar_overlay_enabled:
+            if self._add_scalar_actor_direct(display_mesh):
+                self.current_vedo_mesh = None
+                self.current_axes_actor = None
+                self._apply_fast_section_plane(render=False)
+                self._add_merge_region_overlay()
+                if reset_camera:
+                    self.set_camera_view("Iso")
+                else:
+                    self.plotter.render()
+                    self._refresh_embedded_preview()
+                return
+            self.gradient_enabled = False
+            self.field_view_enabled = False
+            for button_name in ("gradient_button", "field_view_button"):
+                button = getattr(self, button_name, None)
+                if button is not None:
+                    button.blockSignals(True)
+                    button.setChecked(False)
+                    button.blockSignals(False)
+
+        import vedo
+
         if self._add_region_actor_meshes(display_mesh):
             self.current_vedo_mesh = self.current_region_vedo_meshes[0] if self.current_region_vedo_meshes else None
             self.current_mesh_actor = None
@@ -329,27 +353,7 @@ class RenderMixin:
             return
 
         self.current_vedo_mesh = vedo.Mesh(display_mesh, c=render_color, alpha=1.0)
-        scalar_overlay_enabled = (
-            getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False)
-        )
-        if scalar_overlay_enabled and self._gradient_data_available():
-            if int(getattr(display_mesh, "n_cells", 0) or 0) > 180_000:
-                try:
-                    from PySide6.QtWidgets import QApplication
-
-                    QApplication.processEvents()
-                except Exception:
-                    pass
-            if not self._apply_scalar_overlay_colors(self.current_vedo_mesh, display_mesh):
-                self.gradient_enabled = False
-                self.field_view_enabled = False
-                for button_name in ("gradient_button", "field_view_button"):
-                    button = getattr(self, button_name, None)
-                    if button is not None:
-                        button.blockSignals(True)
-                        button.setChecked(False)
-                        button.blockSignals(False)
-        elif self._apply_region_cell_colors(self.current_vedo_mesh):
+        if self._apply_region_cell_colors(self.current_vedo_mesh):
             pass
         elif self._apply_sequential_structure_cell_colors(self.current_vedo_mesh, display_mesh):
             pass
@@ -376,6 +380,55 @@ class RenderMixin:
         prop.SetDiffuse(0.58)
         prop.SetSpecular(0.02)
         prop.SetSpecularPower(6)
+
+    def _add_scalar_actor_direct(self, display_mesh) -> bool:
+        if not self._gradient_data_available():
+            self.status.setText("No scalar field is available for this model.")
+            return False
+        try:
+            import vtk
+            from vtk.util.numpy_support import numpy_to_vtk
+
+            scalar_values, vmin, vmax = self._cached_gradient_values_for_vertices(display_mesh)
+            if scalar_values.size == 0 or not np.isfinite(scalar_values).any():
+                self.status.setText("Scalar field is empty.")
+                return False
+            mesh = display_mesh.copy(deep=True)
+            use_cell_data = int(getattr(mesh, "n_points", 0) or 0) > 300_000
+            if use_cell_data:
+                faces = np.asarray(mesh.faces.reshape((-1, 4))[:, 1:4], dtype=np.int64)
+                values = scalar_values[faces].mean(axis=1)
+            else:
+                values = scalar_values
+            colors = self._rgba_from_scalar_values(values, vmin, vmax, self._active_scalar_cmap())
+            rgba = np.ascontiguousarray(colors, dtype=np.uint8)
+            array = numpy_to_vtk(rgba, deep=True, array_type=vtk.VTK_UNSIGNED_CHAR)
+            array.SetName("ALDScalarRGBA")
+            array.SetNumberOfComponents(4)
+            if use_cell_data:
+                mesh.GetCellData().SetScalars(array)
+                mesh.GetCellData().SetActiveScalars("ALDScalarRGBA")
+            else:
+                mesh.GetPointData().SetScalars(array)
+                mesh.GetPointData().SetActiveScalars("ALDScalarRGBA")
+            mapper = vtk.vtkPolyDataMapper()
+            mapper.SetInputData(mesh)
+            mapper.ScalarVisibilityOn()
+            mapper.SetColorModeToDirectScalars()
+            if use_cell_data:
+                mapper.SetScalarModeToUseCellData()
+            else:
+                mapper.SetScalarModeToUsePointData()
+            actor = vtk.vtkActor()
+            actor.SetMapper(mapper)
+            self._style_main_mesh_actor(actor)
+            self.plotter.renderer.AddActor(actor)
+            self.current_mesh_actor = actor
+            self.current_scalar_actor = actor
+            return True
+        except Exception as exc:
+            self.status.setText(f"Scalar render failed: {exc}")
+            return False
 
     def _engineering_gradient_cmap(self) -> list[str]:
         return [
