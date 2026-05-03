@@ -220,7 +220,10 @@ class RenderMixin:
 
         self.plotter.clear()
         self.plotter.renderer.RemoveAllLights()
-        self.plotter.renderer.SetBackground(1.0, 1.0, 1.0)
+        if self.gradient_enabled and self._gradient_data_available():
+            self.plotter.renderer.SetBackground(0.965, 0.972, 0.965)
+        else:
+            self.plotter.renderer.SetBackground(0.985, 0.985, 0.975)
 
         display_mesh = self._mesh_for_display()
         if display_mesh is None or display_mesh.n_points == 0:
@@ -250,7 +253,7 @@ class RenderMixin:
             scalar_values, vmin, vmax = self._gradient_values_for_vertices(np.asarray(display_mesh.points, dtype=np.float32))
             self.current_vedo_mesh.pointdata["DensityGradient"] = scalar_values
             self.current_vedo_mesh.cmap(
-                "viridis",
+                "cividis",
                 input_array="DensityGradient",
                 on="points",
                 vmin=vmin,
@@ -264,7 +267,10 @@ class RenderMixin:
         elif self._apply_region_cell_colors(self.current_vedo_mesh):
             pass
         try:
-            self._style_main_mesh_actor(self.current_vedo_mesh.actor)
+            self._style_main_mesh_actor(
+                self.current_vedo_mesh.actor,
+                soft_gradient=bool(self.gradient_enabled and self._gradient_data_available()),
+            )
         except Exception:
             pass
         self.plotter.add(self.current_vedo_mesh)
@@ -279,13 +285,19 @@ class RenderMixin:
             self.plotter.render()
             self._refresh_embedded_preview()
 
-    def _style_main_mesh_actor(self, actor) -> None:
+    def _style_main_mesh_actor(self, actor, soft_gradient: bool = False) -> None:
         prop = actor.GetProperty()
         prop.SetInterpolationToFlat()
-        prop.SetAmbient(0.72)
-        prop.SetDiffuse(0.68)
-        prop.SetSpecular(0.08)
-        prop.SetSpecularPower(10)
+        if soft_gradient:
+            prop.SetAmbient(0.58)
+            prop.SetDiffuse(0.58)
+            prop.SetSpecular(0.02)
+            prop.SetSpecularPower(6)
+        else:
+            prop.SetAmbient(0.72)
+            prop.SetDiffuse(0.68)
+            prop.SetSpecular(0.08)
+            prop.SetSpecularPower(10)
 
     def _region_invisibility(self, region: dict) -> int:
         if "invisibility" in region:
