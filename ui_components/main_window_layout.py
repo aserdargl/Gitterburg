@@ -497,13 +497,13 @@ class MainWindowLayoutMixin:
         self.gradient_button = QPushButton(UI_LABELS["EN"]["gradient_button"])
         self.gradient_button.setCheckable(True)
         self.gradient_button.setEnabled(False)
-        self.gradient_button.setFixedSize(85, 28)
+        self.gradient_button.setFixedSize(75, 25)
         self.gradient_button.setStyleSheet(self._modern_view_button_style())
         self.gradient_button.clicked.connect(self.toggle_gradient_overlay)
         self.field_view_button = QPushButton("Field")
         self.field_view_button.setCheckable(True)
         self.field_view_button.setEnabled(False)
-        self.field_view_button.setFixedSize(85, 25)
+        self.field_view_button.setFixedSize(75, 25)
         self.field_view_button.setStyleSheet(self._modern_view_button_style())
         self.field_view_button.clicked.connect(self.toggle_field_view_overlay)
         self.matte_quick_button = QPushButton("Matte")
@@ -525,7 +525,7 @@ class MainWindowLayoutMixin:
         sub_tabs_display_layout.addWidget(self.appearance_button, 0, Qt.AlignmentFlag.AlignRight)
         self.section_button = QPushButton("Section")
         self.section_button.setCheckable(True)
-        self.section_button.setFixedSize(84, 28)
+        self.section_button.setFixedSize(75, 25)
         self.section_button.setStyleSheet(self._modern_view_button_style())
         self.section_button.clicked.connect(self._on_section_button_toggled)
         cam_col = QVBoxLayout()
@@ -534,14 +534,14 @@ class MainWindowLayoutMixin:
 
         self.view_group = QGroupBox("View")
         view_group_layout = QVBoxLayout(self.view_group)
-        view_group_layout.setContentsMargins(8, 11, 8, 8)
-        view_group_layout.setSpacing(4)
+        view_group_layout.setContentsMargins(5, 10, 5, 6)
+        view_group_layout.setSpacing(3)
         view_group_layout.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         rotate_wrap = QWidget()
-        rotate_wrap.setFixedWidth(60)
+        rotate_wrap.setFixedWidth(55)
         rotate_row = QHBoxLayout(rotate_wrap)
         rotate_row.setContentsMargins(0, 0, 0, 0)
-        rotate_row.setSpacing(5)
+        rotate_row.setSpacing(2)
         self.view_rotate_minus_btn = QPushButton("←")
         self.view_rotate_plus_btn = QPushButton("→")
         for btn, angle, tooltip in (
@@ -561,7 +561,7 @@ class MainWindowLayoutMixin:
         for name in ["Front", "Side", "Top", "Iso"]:
             btn = _CameraViewButton(self, name)
             btn.setCheckable(True)
-            btn.setFixedSize(60, 30)
+            btn.setFixedSize(55, 30)
             btn.setStyleSheet(self._modern_view_button_style())
             btn.clicked.connect(lambda _, v=name: self.set_camera_view(v))
             self.view_buttons[name] = btn
@@ -592,7 +592,7 @@ class MainWindowLayoutMixin:
 
         _divider = QFrame()
         _divider.setFrameShape(QFrame.Shape.HLine)
-        _divider.setFixedWidth(60)
+        _divider.setFixedWidth(55)
         _divider.setStyleSheet("color: #D8E0EA; margin: 2px 4px;")
         view_group_layout.addWidget(_divider, alignment=Qt.AlignmentFlag.AlignHCenter)
 
@@ -600,7 +600,7 @@ class MainWindowLayoutMixin:
             ("Vedo", self.show_vedo, "#7A4020", "#9A5030"),
         ]:
             btn = QPushButton(label)
-            btn.setFixedSize(60, 26)
+            btn.setFixedSize(55, 25)
             btn.setStyleSheet(
                 "QPushButton { background: #3B5323; color: #EAE0C0; font-weight: 700; "
                 "border-radius: 5px; border: 1px solid #2A3C18; padding: 0px; font-size: 11px; }"
@@ -613,12 +613,12 @@ class MainWindowLayoutMixin:
         self.display_group = QGroupBox("Display")
         self._apply_display_group_style()
         display_layout = QVBoxLayout(self.display_group)
-        display_layout.setContentsMargins(8, 11, 8, 8)
-        display_layout.setSpacing(4)
+        display_layout.setContentsMargins(5, 10, 5, 6)
+        display_layout.setSpacing(3)
         gradient_field_group = QWidget()
         gradient_field_layout = QVBoxLayout(gradient_field_group)
         gradient_field_layout.setContentsMargins(0, 0, 0, 0)
-        gradient_field_layout.setSpacing(5)
+        gradient_field_layout.setSpacing(3)
         gradient_field_layout.addWidget(self.gradient_button, alignment=Qt.AlignmentFlag.AlignCenter)
         gradient_field_layout.addWidget(self.field_view_button, alignment=Qt.AlignmentFlag.AlignCenter)
         display_layout.addWidget(gradient_field_group, alignment=Qt.AlignmentFlag.AlignCenter)
