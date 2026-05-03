@@ -3470,6 +3470,15 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         }
         return mapping.get(parameter_key, fallback)
 
+    def _merge_parameter_tooltip(self, parameter) -> str:
+        pieces = [parameter.label]
+        range_text = RegionDesignerDialog._parameter_range_text(parameter)
+        if range_text:
+            pieces.append(f"Min-max: {range_text}")
+        if parameter.tooltip:
+            pieces.append(parameter.tooltip)
+        return "\n".join(pieces)
+
     def _merge_parameter_slider_spec(self, parameter) -> tuple[float, float, int, bool] | None:
         if parameter.kind == "choice":
             return None
@@ -3512,14 +3521,15 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             choice_layout.setContentsMargins(0, 0, 0, 0)
             choice_layout.setSpacing(6)
             for parameter in choice_defs:
+                tooltip = self._merge_parameter_tooltip(parameter)
                 lbl = QLabel(self._compact_merge_parameter_caption(parameter.key, parameter.label) + ":")
                 lbl.setStyleSheet(label_style)
-                lbl.setToolTip(parameter.label if not parameter.tooltip else f"{parameter.label}\n{parameter.tooltip}")
+                lbl.setToolTip(tooltip)
                 choice_layout.addWidget(lbl)
                 control = _ChoiceButtonGroup(list(parameter.options))
                 control.setCurrentText(str(preserved_values.get(parameter.key, parameter.default)))
                 control.setFixedHeight(control_height)
-                control.setToolTip(parameter.label if not parameter.tooltip else f"{parameter.label}\n{parameter.tooltip}")
+                control.setToolTip(tooltip)
                 control.currentTextChanged.connect(lambda _text, m=mode: self._refresh_sequential_ui(m))
                 merge_widget["param_widgets"][parameter.key] = control
                 choice_layout.addWidget(control)
@@ -3533,6 +3543,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             grid.setHorizontalSpacing(1)
             grid.setVerticalSpacing(3)
             for grid_index, parameter in enumerate(grid_defs):
+                tooltip = self._merge_parameter_tooltip(parameter)
                 col = QWidget()
                 col_layout = QVBoxLayout(col)
                 col_layout.setContentsMargins(0, 0, 0, 0)
@@ -3540,7 +3551,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                 col.setFixedWidth(compact_width)
                 label = QLabel(self._compact_merge_parameter_caption(parameter.key, parameter.label))
                 label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-                label.setToolTip(parameter.label if not parameter.tooltip else f"{parameter.label}\n{parameter.tooltip}")
+                label.setToolTip(tooltip)
                 label.setStyleSheet(label_style)
                 label.setFixedWidth(compact_width)
                 label.setFixedHeight(label_height)
@@ -3564,7 +3575,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                 validator.setLocale(QLocale(QLocale.C))
                 control.setValidator(validator)
                 control.textChanged.connect(lambda _text, m=mode: self._refresh_sequential_ui(m))
-                control.setToolTip(parameter.label if not parameter.tooltip else f"{parameter.label}\n{parameter.tooltip}")
+                control.setToolTip(tooltip)
                 merge_widget["param_widgets"][parameter.key] = control
                 col_layout.addWidget(label)
                 col_layout.addWidget(control)
