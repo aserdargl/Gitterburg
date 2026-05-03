@@ -1,11 +1,11 @@
 import copy
 import traceback
 
-from PySide6.QtCore import QObject, QLocale, QPointF, QRectF, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QLocale, QPointF, QRectF, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QDoubleValidator, QIcon, QPainterPath, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QColorDialog, QComboBox, QGridLayout, QGroupBox, QHBoxLayout,
-    QLabel, QLineEdit, QPushButton, QPlainTextEdit, QSizePolicy,
+    QApplication, QLabel, QLineEdit, QPushButton, QPlainTextEdit, QSizePolicy,
     QVBoxLayout, QWidget, QFrame, QFileDialog, QDoubleSpinBox,
     QScrollArea, QDialog, QDialogButtonBox, QGraphicsEllipseItem,
     QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene,
@@ -93,6 +93,27 @@ class _RegionProjectGenerationWorker(QObject):
             self.finished.emit(generate_region_project(self.project, preview=self.preview), self.preview)
         except Exception as exc:
             self.failed.emit(f"{exc}\n{traceback.format_exc()}")
+
+
+class _RegionOpacityCloser(QObject):
+    def __init__(self, button: QPushButton, panel: QWidget):
+        super().__init__(panel)
+        self.button = button
+        self.panel = panel
+
+    def eventFilter(self, watched, event):
+        if event.type() != QEvent.Type.MouseButtonPress or not self.panel.isVisible():
+            return False
+        widget = QApplication.widgetAt(event.globalPosition().toPoint())
+        current = widget
+        while current is not None:
+            if current in {self.panel, self.button}:
+                return False
+            current = current.parentWidget()
+        self.panel.hide()
+        self.button.show()
+        self.button.setChecked(False)
+        return False
 
 
 class _RegionContactNode(QGraphicsEllipseItem):
@@ -1203,15 +1224,44 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         opacity_slider.setRange(0, 120)
         opacity_slider.setValue(int(self.app.region_card_alpha))
         opacity_slider.setFixedSize(120, 20)
-        opacity_slider.setVisible(False)
-        opacity_value.setVisible(False)
-        opacity_btn.toggled.connect(lambda checked, b=opacity_btn, s=opacity_slider, v=opacity_value: self._region_studio_toggle_opacity_slider(b, s, v, checked))
+        opacity_panel = QWidget()
+        opacity_panel.setFixedSize(150, 25)
+        opacity_panel_layout = QHBoxLayout(opacity_panel)
+        opacity_panel_layout.setContentsMargins(0, 0, 0, 0)
+        opacity_panel_layout.setSpacing(5)
+        opacity_panel_layout.addWidget(opacity_slider)
+        opacity_panel_layout.addWidget(opacity_value)
+        opacity_panel.hide()
+
+        opacity_wrap = QWidget()
+        opacity_wrap.setFixedSize(150, 25)
+        opacity_wrap_layout = QHBoxLayout(opacity_wrap)
+        opacity_wrap_layout.setContentsMargins(0, 0, 0, 0)
+        opacity_wrap_layout.setSpacing(0)
+        opacity_wrap_layout.addWidget(opacity_btn, 0, Qt.AlignmentFlag.AlignRight)
+        opacity_wrap_layout.addWidget(opacity_panel, 0, Qt.AlignmentFlag.AlignRight)
+
+        def show_opacity_slider(checked: bool) -> None:
+            if checked:
+                opacity_btn.hide()
+                opacity_panel.show()
+                opacity_slider.setFocus(Qt.FocusReason.MouseFocusReason)
+                opacity_btn.setStyleSheet(self._region_studio_opacity_button_style(True))
+            else:
+                opacity_panel.hide()
+                opacity_btn.show()
+                opacity_btn.setStyleSheet(self._region_studio_opacity_button_style(False))
+
+        opacity_btn.toggled.connect(show_opacity_slider)
         opacity_slider.valueChanged.connect(lambda value, v=opacity_value: self._region_studio_card_opacity_changed(value, v))
+        opacity_filter = _RegionOpacityCloser(opacity_btn, opacity_panel)
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(opacity_filter)
+        self.app.region_opacity_filter = opacity_filter
         regions_header.addWidget(regions_title)
         regions_header.addStretch(1)
-        regions_header.addWidget(opacity_btn)
-        regions_header.addWidget(opacity_slider)
-        regions_header.addWidget(opacity_value)
+        regions_header.addWidget(opacity_wrap)
         regions_layout.addLayout(regions_header)
         self.app.region_studio_stack_scroll = QScrollArea()
         self.app.region_studio_stack_scroll.setWidgetResizable(True)
