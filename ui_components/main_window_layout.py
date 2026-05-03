@@ -531,7 +531,10 @@ class MainWindowLayoutMixin:
         for btn, angle in ((self.view_rotate_minus_btn, -90), (self.view_rotate_plus_btn, 90)):
             btn.setFixedSize(25, 25)
             btn.setToolTip("Rotate view -90°" if angle < 0 else "Rotate view +90°")
-            btn.setStyleSheet(self._modern_view_button_style())
+            btn.setStyleSheet(
+                self._modern_view_button_style()
+                + "QPushButton { font-size: 15px; font-weight: 900; padding: 0px; }"
+            )
             btn.clicked.connect(lambda _checked=False, a=angle: self.rotate_camera_roll(a))
             rotate_row.addWidget(btn)
         view_group_layout.addWidget(rotate_wrap, alignment=Qt.AlignmentFlag.AlignHCenter)
