@@ -541,9 +541,12 @@ class MainWindowLayoutMixin:
         rotate_row.setSpacing(5)
         self.view_rotate_minus_btn = QPushButton("←")
         self.view_rotate_plus_btn = QPushButton("→")
-        for btn, angle in ((self.view_rotate_minus_btn, -90), (self.view_rotate_plus_btn, 90)):
+        for btn, angle, tooltip in (
+            (self.view_rotate_minus_btn, 90, "Rotate view left"),
+            (self.view_rotate_plus_btn, -90, "Rotate view right"),
+        ):
             btn.setFixedSize(25, 25)
-            btn.setToolTip("Rotate view -90°" if angle < 0 else "Rotate view +90°")
+            btn.setToolTip(tooltip)
             btn.setStyleSheet(
                 self._modern_view_button_style()
                 + "QPushButton { font-size: 15px; font-weight: 900; padding: 0px; }"
