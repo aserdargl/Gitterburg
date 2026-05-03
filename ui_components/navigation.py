@@ -89,6 +89,7 @@ class NavigationBuilder:
         return frame
 
     def refresh_sub_tabs(self):
+        theme = getattr(self.app, "theme_colors", {})
         while self.app.sub_tabs_layout.count():
             item = self.app.sub_tabs_layout.takeAt(0)
             if item.widget():
