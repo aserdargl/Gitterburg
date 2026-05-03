@@ -857,6 +857,10 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
                     "contact_tolerance": float(merge.get("tolerance").value()) if merge.get("tolerance") is not None else 0.0,
                     "interphase_enabled": bool(merge.get("interphase_enabled").isChecked()) if merge.get("interphase_enabled") is not None else False,
                     "interphase_thickness": float(merge.get("interphase_thickness").value()) if merge.get("interphase_thickness") is not None else 0.0,
+                    "interphase_family": str(merge.get("interphase_family").currentText()).strip().lower() if merge.get("interphase_family") is not None else "blend",
+                    "interphase_structure": merge.get("interphase_structure").currentData() or merge.get("interphase_structure").currentText() if merge.get("interphase_structure") is not None else "Blend",
+                    "interphase_cell": float(merge.get("interphase_cell").text() or 1.0) if merge.get("interphase_cell") is not None else 1.0,
+                    "interphase_density": float(merge.get("interphase_density").text() or 30.0) if merge.get("interphase_density") is not None else 30.0,
                     "parameters": parameters,
                 })
             n = len(structures)
@@ -1011,6 +1015,10 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
                     "contact_tolerance": float(merge.get("tolerance").value()) if merge.get("tolerance") is not None else 0.0,
                     "interphase_enabled": bool(merge.get("interphase_enabled").isChecked()) if merge.get("interphase_enabled") is not None else False,
                     "interphase_thickness": float(merge.get("interphase_thickness").value()) if merge.get("interphase_thickness") is not None else 0.0,
+                    "interphase_family": str(merge.get("interphase_family").currentText()).strip().lower() if merge.get("interphase_family") is not None else "blend",
+                    "interphase_structure": merge.get("interphase_structure").currentData() or merge.get("interphase_structure").currentText() if merge.get("interphase_structure") is not None else "Blend",
+                    "interphase_cell": float(merge.get("interphase_cell").text() or 1.0) if merge.get("interphase_cell") is not None else 1.0,
+                    "interphase_density": float(merge.get("interphase_density").text() or 30.0) if merge.get("interphase_density") is not None else 30.0,
                     "parameters": parameters,
                 })
             values.update({
@@ -1658,6 +1666,10 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
                     "contact_tolerance": region["tolerance"].value() if region.get("tolerance") is not None else 0.0,
                     "interphase_enabled": bool(region.get("interphase_enabled").isChecked()) if region.get("interphase_enabled") is not None else False,
                     "interphase_thickness": float(region.get("interphase_thickness").value()) if region.get("interphase_thickness") is not None else 0.0,
+                    "interphase_family": str(region.get("interphase_family").currentText()).strip() if region.get("interphase_family") is not None else "Blend",
+                    "interphase_structure": region.get("interphase_structure").currentData() or region.get("interphase_structure").currentText() if region.get("interphase_structure") is not None else "Blend",
+                    "interphase_cell": region.get("interphase_cell").text() if region.get("interphase_cell") is not None else "1",
+                    "interphase_density": region.get("interphase_density").text() if region.get("interphase_density") is not None else "30",
                     "parameters": {
                         key: (
                             widget.currentText()
@@ -1783,6 +1795,10 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
             self._apply_widget_value(region.get("tolerance"), merge_state.get("contact_tolerance"))
             self._apply_widget_value(region.get("interphase_enabled"), merge_state.get("interphase_enabled"))
             self._apply_widget_value(region.get("interphase_thickness"), merge_state.get("interphase_thickness"))
+            self._apply_widget_value(region.get("interphase_family"), merge_state.get("interphase_family"))
+            self._apply_widget_value(region.get("interphase_structure"), merge_state.get("interphase_structure"))
+            self._apply_widget_value(region.get("interphase_cell"), merge_state.get("interphase_cell"))
+            self._apply_widget_value(region.get("interphase_density"), merge_state.get("interphase_density"))
             for key, value in merge_state.get("parameters", {}).items():
                 widget = region.get("param_widgets", {}).get(key)
                 if widget is not None:
@@ -1821,6 +1837,10 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
                 self._apply_widget_value(region.get("tolerance"), merge_state.get("contact_tolerance"))
                 self._apply_widget_value(region.get("interphase_enabled"), merge_state.get("interphase_enabled"))
                 self._apply_widget_value(region.get("interphase_thickness"), merge_state.get("interphase_thickness"))
+                self._apply_widget_value(region.get("interphase_family"), merge_state.get("interphase_family"))
+                self._apply_widget_value(region.get("interphase_structure"), merge_state.get("interphase_structure"))
+                self._apply_widget_value(region.get("interphase_cell"), merge_state.get("interphase_cell"))
+                self._apply_widget_value(region.get("interphase_density"), merge_state.get("interphase_density"))
                 for key, value in merge_state.get("parameters", {}).items():
                     widget = region.get("param_widgets", {}).get(key)
                     if widget is not None:
@@ -2291,7 +2311,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
             "",
             "7. Hybrid and Fusion",
             "Hybrid/Fusion combine multiple structures along a selected merge axis. Each S region has its own structure type, density, optional custom equation, and color. The colored card background and rendered colored bands help track which scalar field belongs to which structure.",
-            "Hybrid Interphase creates a controlled transition band between adjacent scalar-field structures. The thickness is entered in millimeters and converted to a normalized merge width along the selected merge axis. The selected merge method controls the interphase profile; for example Smoothstep gives a smooth monotonic transition, Gaussian localizes the blend, and R-Function / IQ Smooth Min give implicit-field style unions.",
+            "Hybrid Interphase creates a controlled transition band between adjacent scalar-field structures. The thickness is entered in millimeters and converted to a normalized merge width along the selected merge axis. Blend mode only widens the scalar transition; Solid, TPMS, Lattice, Porous, and Auxetic modes evaluate an intermediate field and merge through it in two stages.",
             "Hybrid does not use contact tolerance as physical penetration. CAD Contacts keep tolerance because they operate on explicit region contact pairs and can apply local penetration.",
             "The Field button in Hybrid/Fusion shows the merge/thickness scalar, while normal color rendering shows assigned structure colors across the merge axis.",
             "",

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from PySide6.QtCore import QEvent, QObject, QLocale, Qt
 from PySide6.QtGui import QColor, QDoubleValidator, QIcon, QPixmap
 from PySide6.QtWidgets import (
@@ -34,6 +36,60 @@ HYBRID_STRUCTURE_COLORS = ["#E53935", "#1E88E5", "#43A047", "#FDD835", "#8E24AA"
 class _NoScrollDoubleSpinBox(QDoubleSpinBox):
     def wheelEvent(self, event):
         event.ignore()
+
+
+class _InterphaseThicknessEdit(QLineEdit):
+    _UNIT_FACTORS = {
+        "mm": 1.0,
+        "millimeter": 1.0,
+        "millimeters": 1.0,
+        "cm": 10.0,
+        "m": 1000.0,
+        "um": 0.001,
+        "micron": 0.001,
+        "microns": 0.001,
+    }
+
+    def __init__(self, value: float, unit_label: QLabel):
+        super().__init__(f"{float(value):g}")
+        self.unit_label = unit_label
+        self.current_unit = "mm"
+        self.setAlignment(Qt.AlignCenter)
+        self.setFixedSize(55, 25)
+        self.setToolTip("Physical thickness. You can type units such as 0.5 mm, 1 cm, or 0.001 m.")
+        self.setStyleSheet(
+            "QLineEdit { background: white; color: #18160F; border: 1px solid #BEB082; "
+            "border-radius: 4px; padding: 0px; }"
+            "QLineEdit:disabled { background: #E8E3D8; color: #8B8172; }"
+        )
+        self.editingFinished.connect(self.normalize_text)
+
+    def value(self) -> float:
+        number, unit = self._parse_text(self.text())
+        return max(float(number) * self._UNIT_FACTORS.get(unit, 1.0), 0.0)
+
+    def setValue(self, value: float) -> None:
+        self.current_unit = "mm"
+        self.unit_label.setText("mm")
+        self.setText(f"{max(float(value), 0.0):g}")
+
+    def normalize_text(self) -> None:
+        number, unit = self._parse_text(self.text())
+        self.current_unit = unit
+        self.unit_label.setText(unit)
+        self.setText(f"{max(float(number), 0.0):g}")
+
+    @classmethod
+    def _parse_text(cls, text: str) -> tuple[float, str]:
+        cleaned = str(text).strip().replace(",", ".")
+        match = re.match(r"^\s*([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*([a-zA-Zµ]*)\s*$", cleaned)
+        if not match:
+            return 0.0, "mm"
+        number = float(match.group(1))
+        unit = match.group(2).strip().lower().replace("µ", "u") or "mm"
+        if unit not in cls._UNIT_FACTORS:
+            unit = "mm"
+        return number, unit
 
 
 class _HybridOpacityCloser(QObject):
@@ -172,6 +228,10 @@ def capture_sequential_state(builder, mode: str) -> tuple[list[dict], list[dict]
             "contact_tolerance": widget["tolerance"].value() if widget.get("tolerance") is not None else 0.0,
             "interphase_enabled": widget["interphase_enabled"].isChecked() if widget.get("interphase_enabled") is not None else False,
             "interphase_thickness": widget["interphase_thickness"].value() if widget.get("interphase_thickness") is not None else 0.0,
+            "interphase_family": widget["interphase_family"].currentText() if widget.get("interphase_family") is not None else "Blend",
+            "interphase_structure": widget["interphase_structure"].currentData() or widget["interphase_structure"].currentText() if widget.get("interphase_structure") is not None else "Blend",
+            "interphase_cell": widget["interphase_cell"].text() if widget.get("interphase_cell") is not None else "1",
+            "interphase_density": widget["interphase_density"].text() if widget.get("interphase_density") is not None else "30",
             "parameters": {
                 key: (
                     control.currentText()
@@ -534,28 +594,17 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
     title_row.addWidget(method_combo)
 
     interphase_btn = None
-    interphase_spin = None
+    interphase_thickness = None
+    interphase_family = None
+    interphase_structure = None
+    interphase_cell = None
+    interphase_density = None
+    interphase_panel = None
     if mode == "Hybrid":
         interphase_btn = QPushButton("Interphase")
         interphase_btn.setCheckable(True)
         interphase_btn.setFixedSize(85, 25)
         interphase_btn.setToolTip("Add a controlled transition band between these two hybrid structures.")
-        interphase_spin = _NoScrollDoubleSpinBox()
-        interphase_spin.setLocale(QLocale(QLocale.C))
-        interphase_spin.setRange(0.0, 5.0)
-        interphase_spin.setDecimals(2)
-        interphase_spin.setSingleStep(0.05)
-        interphase_spin.setValue(float((preserved or {}).get("interphase_thickness", 0.25) or 0.0))
-        interphase_spin.setAlignment(Qt.AlignCenter)
-        interphase_spin.setFixedSize(55, 25)
-        interphase_spin.setSuffix(" mm")
-        interphase_spin.setToolTip("Physical thickness of the interphase band in millimeters.")
-        interphase_spin.setStyleSheet(
-            "QDoubleSpinBox { background: white; color: #18160F; border: 1px solid #BEB082; "
-            "border-radius: 4px; padding: 0px; }"
-            "QDoubleSpinBox:disabled { background: #E8E3D8; color: #8B8172; }"
-            "QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 12px; border: none; }"
-        )
         interphase_enabled = bool((preserved or {}).get("interphase_enabled", False))
         interphase_btn.setChecked(interphase_enabled)
 
@@ -568,17 +617,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
                 "QPushButton:pressed { padding: 0px; }"
             )
 
-        def _sync_interphase_state(checked: bool, refresh: bool = True) -> None:
-            interphase_btn.setStyleSheet(_interphase_style(bool(checked)))
-            interphase_spin.setEnabled(bool(checked))
-            if refresh:
-                builder._refresh_sequential_ui(mode)
-
-        interphase_btn.toggled.connect(_sync_interphase_state)
-        interphase_spin.valueChanged.connect(lambda _value, m=mode: builder._refresh_sequential_ui(m))
-        _sync_interphase_state(interphase_enabled, refresh=False)
         title_row.addWidget(interphase_btn)
-        title_row.addWidget(interphase_spin)
 
     tolerance_spin = None
     if mode != "Hybrid":
@@ -612,6 +651,125 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
     desc.setStyleSheet("font-size: 11px; color: #5A5240; border: none; background: transparent;")
     fl.addWidget(desc)
 
+    if mode == "Hybrid":
+        interphase_panel = QFrame()
+        interphase_panel.setObjectName("HybridInterphasePanel")
+        interphase_panel.setStyleSheet(
+            "QFrame#HybridInterphasePanel { background: rgba(246, 200, 95, 0.26); "
+            "border: 1px solid rgba(166, 119, 24, 0.34); border-radius: 5px; }"
+            "QFrame#HybridInterphasePanel QLabel { background: transparent; color: #2F2817; }"
+        )
+        ip_layout = QGridLayout(interphase_panel)
+        ip_layout.setContentsMargins(5, 4, 5, 4)
+        ip_layout.setHorizontalSpacing(5)
+        ip_layout.setVerticalSpacing(2)
+
+        def _ip_label(text: str) -> QLabel:
+            label = QLabel(text)
+            label.setStyleSheet(f"font-size: {builder._input_text_font_px()}px; font-weight: 700; border: none; background: transparent;")
+            return label
+
+        unit_label = QLabel("mm")
+        unit_label.setFixedWidth(22)
+        unit_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        unit_label.setStyleSheet("font-size: 10px; color: #6B5A32; border: none; background: transparent;")
+        interphase_thickness = _InterphaseThicknessEdit(float((preserved or {}).get("interphase_thickness", 0.25) or 0.0), unit_label)
+
+        interphase_family = builder._make_combo(["Blend", "Solid", "TPMS", "Lattice", "Porous", "Auxetic"])
+        interphase_family.setFixedWidth(90)
+        family_value = str((preserved or {}).get("interphase_family", "blend")).lower()
+        family_index = interphase_family.findText({
+            "blend": "Blend",
+            "solid": "Solid",
+            "tpms": "TPMS",
+            "lattice": "Lattice",
+            "porous": "Porous",
+            "auxetic": "Auxetic",
+        }.get(family_value, "Blend"))
+        interphase_family.setCurrentIndex(family_index if family_index >= 0 else 0)
+
+        interphase_structure = builder._make_combo([])
+        interphase_structure.setFixedWidth(120)
+
+        interphase_cell = QLineEdit(str((preserved or {}).get("interphase_cell", "1")))
+        interphase_cell.setAlignment(Qt.AlignCenter)
+        interphase_cell.setFixedSize(45, 25)
+        interphase_cell.setValidator(QDoubleValidator(0.001, 9999.0, 3))
+        interphase_cell.validator().setLocale(QLocale(QLocale.C))
+        interphase_cell.setStyleSheet(
+            "QLineEdit { background: #FFFFFF; color: #18212F; border: 1px solid #B8C3D1; "
+            "border-radius: 4px; padding: 0px; font-size: 10pt; }"
+        )
+
+        interphase_density = QLineEdit(str((preserved or {}).get("interphase_density", "30")))
+        interphase_density.setAlignment(Qt.AlignCenter)
+        interphase_density.setFixedSize(45, 25)
+        interphase_density.setValidator(QDoubleValidator(0.1, 99.9, 2))
+        interphase_density.validator().setLocale(QLocale(QLocale.C))
+        interphase_density.setStyleSheet(
+            "QLineEdit { background: #FFFFFF; color: #18212F; border: 1px solid #B8C3D1; "
+            "border-radius: 4px; padding: 0px; font-size: 10pt; }"
+        )
+
+        ip_layout.addWidget(_ip_label("Thickness"), 0, 0)
+        ip_layout.addWidget(interphase_thickness, 0, 1)
+        ip_layout.addWidget(unit_label, 0, 2)
+        ip_layout.addWidget(_ip_label("Type"), 0, 3)
+        ip_layout.addWidget(interphase_family, 0, 4)
+        ip_layout.addWidget(_ip_label("Structure"), 1, 0)
+        ip_layout.addWidget(interphase_structure, 1, 1, 1, 2)
+        ip_layout.addWidget(_ip_label("Cell"), 1, 3)
+        ip_layout.addWidget(interphase_cell, 1, 4)
+        ip_layout.addWidget(_ip_label("Density"), 1, 5)
+        ip_layout.addWidget(interphase_density, 1, 6)
+        ip_layout.setColumnStretch(7, 1)
+
+        def _family_key() -> str:
+            text = interphase_family.currentText().strip().lower()
+            if text == "solid":
+                return "solid"
+            if text == "lattice":
+                return "lattice"
+            if text == "porous":
+                return "porous"
+            if text == "auxetic":
+                return "auxetic"
+            if text == "tpms":
+                return "tpms"
+            return "blend"
+
+        def _sync_interphase_controls(refresh: bool = True) -> None:
+            active = bool(interphase_btn.isChecked())
+            key = _family_key()
+            interphase_btn.setStyleSheet(_interphase_style(active))
+            interphase_panel.setVisible(active)
+            items = ["Blend"] if key == "blend" else (["Solid"] if key == "solid" else builder._fusion_items_for_family(key))
+            current = str((preserved or {}).get("interphase_structure", "Gyroid"))
+            existing = interphase_structure.currentData() or interphase_structure.currentText()
+            interphase_structure.blockSignals(True)
+            interphase_structure.clear()
+            for item in items:
+                interphase_structure.addItem(item, item)
+            target = existing if existing in items else current
+            found = interphase_structure.findText(target)
+            interphase_structure.setCurrentIndex(found if found >= 0 else 0)
+            interphase_structure.blockSignals(False)
+            show_structure = key not in {"blend", "solid"}
+            interphase_structure.setEnabled(show_structure)
+            interphase_cell.setEnabled(key not in {"blend", "solid"})
+            interphase_density.setEnabled(key not in {"blend", "solid"})
+            if refresh:
+                builder._refresh_sequential_ui(mode)
+
+        interphase_btn.toggled.connect(lambda _checked: _sync_interphase_controls(True))
+        interphase_family.currentTextChanged.connect(lambda _text: _sync_interphase_controls(True))
+        interphase_structure.currentTextChanged.connect(lambda _text, m=mode: builder._refresh_sequential_ui(m))
+        interphase_thickness.textChanged.connect(lambda _text, m=mode: builder._refresh_sequential_ui(m))
+        interphase_cell.textChanged.connect(lambda _text, m=mode: builder._refresh_sequential_ui(m))
+        interphase_density.textChanged.connect(lambda _text, m=mode: builder._refresh_sequential_ui(m))
+        _sync_interphase_controls(False)
+        fl.addWidget(interphase_panel)
+
     params_container = QWidget()
     params_layout = QVBoxLayout(params_container)
     params_layout.setContentsMargins(0, 0, 0, 0)
@@ -624,7 +782,11 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         "method_buttons": method_buttons,
         "tolerance": tolerance_spin,
         "interphase_enabled": interphase_btn,
-        "interphase_thickness": interphase_spin,
+        "interphase_thickness": interphase_thickness,
+        "interphase_family": interphase_family,
+        "interphase_structure": interphase_structure,
+        "interphase_cell": interphase_cell,
+        "interphase_density": interphase_density,
         "group_buttons": group_buttons,
         "group_rows": group_rows,
         "description": desc,
@@ -719,6 +881,14 @@ def rebuild_sequential_regions(builder, mode: str, count: int):
             builder.app.register_live_preview_widget(merge["interphase_enabled"], mode)
         if merge.get("interphase_thickness") is not None:
             builder.app.register_live_preview_widget(merge["interphase_thickness"], mode)
+        if merge.get("interphase_family") is not None:
+            builder.app.register_live_preview_widget(merge["interphase_family"], mode)
+        if merge.get("interphase_structure") is not None:
+            builder.app.register_live_preview_widget(merge["interphase_structure"], mode)
+        if merge.get("interphase_cell") is not None:
+            builder.app.register_live_preview_widget(merge["interphase_cell"], mode)
+        if merge.get("interphase_density") is not None:
+            builder.app.register_live_preview_widget(merge["interphase_density"], mode)
         for widget in merge.get("param_widgets", {}).values():
             builder.app.register_live_preview_widget(widget, mode)
     builder._refresh_sequential_ui(mode)
@@ -827,9 +997,21 @@ def collect_sequential_merge_parameters(builder, merge_widget: dict) -> dict:
         parameters["contact_tolerance"] = float(tolerance.value())
     interphase_enabled = merge_widget.get("interphase_enabled")
     interphase_thickness = merge_widget.get("interphase_thickness")
-    if isinstance(interphase_enabled, QPushButton) and isinstance(interphase_thickness, QDoubleSpinBox):
+    if isinstance(interphase_enabled, QPushButton) and hasattr(interphase_thickness, "value"):
         parameters["interphase_enabled"] = bool(interphase_enabled.isChecked())
         parameters["interphase_thickness"] = float(interphase_thickness.value())
+        family_widget = merge_widget.get("interphase_family")
+        structure_widget = merge_widget.get("interphase_structure")
+        cell_widget = merge_widget.get("interphase_cell")
+        density_widget = merge_widget.get("interphase_density")
+        if isinstance(family_widget, QComboBox):
+            parameters["interphase_family"] = family_widget.currentText().strip().lower()
+        if isinstance(structure_widget, QComboBox):
+            parameters["interphase_structure"] = structure_widget.currentData() or structure_widget.currentText()
+        if isinstance(cell_widget, QLineEdit):
+            parameters["interphase_cell"] = float(cell_widget.text() or 1.0)
+        if isinstance(density_widget, QLineEdit):
+            parameters["interphase_density"] = float(density_widget.text() or 30.0)
     for definition in method.parameter_definitions():
         control = merge_widget["param_widgets"].get(definition.key)
         if control is None:

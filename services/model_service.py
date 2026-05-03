@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from time import perf_counter
 from typing import Any, Union
 
@@ -190,6 +190,22 @@ def _evaluate_merge_structure(
     )
 
 
+def _solid_merge_structure(
+    template: MergeFieldState,
+    *,
+    name: str = "Solid Interphase",
+) -> MergeFieldState:
+    raw = np.zeros_like(template.raw_field, dtype=np.float32)
+    signed = np.full_like(template.raw_field, -1.0, dtype=np.float32)
+    return MergeFieldState(
+        name=name,
+        family="solid",
+        raw_field=raw,
+        threshold=np.ones_like(raw, dtype=np.float32),
+        signed_field=signed,
+    )
+
+
 def _build_sequential_merge(
     mode: str,
     structures: list[dict[str, Any]],
@@ -253,19 +269,52 @@ def _build_sequential_merge(
         params["interphase_enabled"] = interphase_enabled
         params["interphase_thickness"] = interphase_thickness
         params["interphase_width"] = interphase_width
-        context = MergeContext(
+        boundary_position = float(boundaries[index])
+        base_context = MergeContext(
             axis=str(axis).upper(),
             coord=coord,
             real_x=eval_real_x,
             real_y=eval_real_y,
             real_z=eval_real_z,
             lengths=tuple(float(v) for v in lengths),
-            boundary_position=float(boundaries[index]),
+            boundary_position=boundary_position,
             region_index=index,
             total_regions=len(structure_states) - 1,
             penetration_shift=float(tolerance_width),
         )
-        composite = method.apply(composite, right_state, context, params)
+        interphase_family = str(region_config.get("interphase_family", params.get("interphase_family", "blend")) or "blend").lower()
+        if interphase_enabled and interphase_width > 0.0 and interphase_family not in {"", "blend"}:
+            interphase_structure = str(region_config.get("interphase_structure", params.get("interphase_structure", "Gyroid")) or "Gyroid")
+            if interphase_family == "solid":
+                interphase_state = _solid_merge_structure(composite, name=f"Interphase {index + 1}")
+            else:
+                interphase_state = _evaluate_merge_structure(
+                    {
+                        "name": f"Interphase {index + 1}",
+                        "family": interphase_family,
+                        "tpms": interphase_structure,
+                        "cell": float(region_config.get("interphase_cell", params.get("interphase_cell", structures[index].get("cell", 1.0)))),
+                        "density": float(region_config.get("interphase_density", params.get("interphase_density", structures[index].get("density", 30.0)))),
+                    },
+                    eval_x_grid,
+                    eval_y_grid,
+                    eval_z_grid,
+                    eval_real_x,
+                    eval_real_y,
+                    eval_real_z,
+                    lengths,
+                    mask,
+                )
+            half_params = dict(params)
+            for width_key in ("blend_width", "grading_width", "transition_width"):
+                if width_key in half_params:
+                    half_params[width_key] = max(float(interphase_width) * 0.5, 0.001)
+            left_context = replace(base_context, boundary_position=float(np.clip(boundary_position - interphase_width * 0.25, 0.0, 1.0)))
+            right_context = replace(base_context, boundary_position=float(np.clip(boundary_position + interphase_width * 0.25, 0.0, 1.0)))
+            composite = method.apply(composite, interphase_state, left_context, half_params)
+            composite = method.apply(composite, right_state, right_context, half_params)
+        else:
+            composite = method.apply(composite, right_state, base_context, params)
         equation_blocks.append(
             method.description_block(
                 f"Merge Region {index + 1}",
