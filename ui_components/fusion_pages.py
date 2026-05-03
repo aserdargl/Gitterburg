@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QLocale, Qt
+from PySide6.QtCore import QEvent, QObject, QLocale, Qt
 from PySide6.QtGui import QColor, QDoubleValidator, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QColorDialog,
     QDoubleSpinBox,
+    QApplication,
     QVBoxLayout,
     QWidget,
 )
@@ -28,6 +29,27 @@ from services.advanced_porous_generators import get_advanced_porous_generator
 from ui_components.custom_widgets import _ChoiceButtonGroup, _EditableLabel, _NoScrollComboBox
 
 HYBRID_STRUCTURE_COLORS = ["#E53935", "#1E88E5", "#43A047", "#FDD835", "#8E24AA", "#FB8C00", "#00ACC1", "#3949AB"]
+
+
+class _HybridOpacityCloser(QObject):
+    def __init__(self, button: QPushButton, panel: QWidget):
+        super().__init__(panel)
+        self.button = button
+        self.panel = panel
+
+    def eventFilter(self, watched, event):
+        if event.type() != QEvent.Type.MouseButtonPress or not self.panel.isVisible():
+            return False
+        widget = QApplication.widgetAt(event.globalPosition().toPoint())
+        current = widget
+        while current is not None:
+            if current in {self.panel, self.button}:
+                return False
+            current = current.parentWidget()
+        self.panel.hide()
+        self.button.show()
+        self.button.setChecked(False)
+        return False
 
 
 def _strip_lattice_variant_suffix(name: str) -> str:
@@ -882,25 +904,48 @@ def create_sequential_merge_page(builder, mode: str):
         opacity_slider.setRange(0, 120)
         opacity_slider.setValue(int(builder.app.hybrid_card_alpha))
         opacity_slider.setFixedSize(120, 20)
-        opacity_slider.setVisible(False)
         opacity_value = QLabel(str(int(builder.app.hybrid_card_alpha)))
         opacity_value.setFixedWidth(25)
         opacity_value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         opacity_value.setProperty("role", "subtle")
-        opacity_value.setVisible(False)
-        opacity_btn.toggled.connect(
-            lambda checked, b=opacity_btn, s=opacity_slider, v=opacity_value: (
-                s.setVisible(bool(checked)),
-                v.setVisible(bool(checked)),
-                b.setStyleSheet(builder._region_studio_opacity_button_style(bool(checked))),
-            )
-        )
+        opacity_panel = QWidget()
+        opacity_panel.setFixedSize(150, 25)
+        opacity_panel_layout = QHBoxLayout(opacity_panel)
+        opacity_panel_layout.setContentsMargins(0, 0, 0, 0)
+        opacity_panel_layout.setSpacing(5)
+        opacity_panel_layout.addWidget(opacity_slider)
+        opacity_panel_layout.addWidget(opacity_value)
+        opacity_panel.hide()
+
+        opacity_wrap = QWidget()
+        opacity_wrap.setFixedSize(150, 25)
+        opacity_wrap_layout = QHBoxLayout(opacity_wrap)
+        opacity_wrap_layout.setContentsMargins(0, 0, 0, 0)
+        opacity_wrap_layout.setSpacing(0)
+        opacity_wrap_layout.addWidget(opacity_btn, 0, Qt.AlignRight)
+        opacity_wrap_layout.addWidget(opacity_panel, 0, Qt.AlignRight)
+
+        def show_opacity_slider(checked: bool) -> None:
+            if checked:
+                opacity_btn.hide()
+                opacity_slider.show()
+                opacity_value.show()
+                opacity_panel.show()
+                opacity_slider.setFocus(Qt.FocusReason.MouseFocusReason)
+            else:
+                opacity_panel.hide()
+                opacity_btn.show()
+
+        opacity_btn.toggled.connect(show_opacity_slider)
         opacity_slider.valueChanged.connect(lambda value, v=opacity_value: update_hybrid_card_opacity(builder, value, v))
+        opacity_filter = _HybridOpacityCloser(opacity_btn, opacity_panel)
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(opacity_filter)
+        builder.app.hybrid_opacity_filter = opacity_filter
     count_row.addStretch()
     if mode == "Hybrid":
-        count_row.addWidget(opacity_btn)
-        count_row.addWidget(opacity_slider)
-        count_row.addWidget(opacity_value)
+        count_row.addWidget(opacity_wrap)
     rl.addLayout(count_row)
 
     debug_label = QLabel("")
