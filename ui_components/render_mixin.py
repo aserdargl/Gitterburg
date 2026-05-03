@@ -333,20 +333,15 @@ class RenderMixin:
             getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False)
         )
         if scalar_overlay_enabled and self._gradient_data_available():
-            scalar_values, vmin, vmax = self._cached_gradient_values_for_vertices(display_mesh)
-            self.current_vedo_mesh.pointdata["DensityGradient"] = scalar_values
-            self.current_vedo_mesh.cmap(
-                self._engineering_gradient_cmap(),
-                input_array="DensityGradient",
-                on="points",
-                vmin=vmin,
-                vmax=vmax,
-            )
-            self.current_vedo_mesh.add_scalarbar(
-                title=getattr(self.current_model, "visualization_label", UI_LABELS[self.current_language]["gradient_legend"]),
-                nlabels=6,
-                label_format=":6.4g",
-            )
+            if not self._apply_scalar_overlay_colors(self.current_vedo_mesh, display_mesh):
+                self.gradient_enabled = False
+                self.field_view_enabled = False
+                for button_name in ("gradient_button", "field_view_button"):
+                    button = getattr(self, button_name, None)
+                    if button is not None:
+                        button.blockSignals(True)
+                        button.setChecked(False)
+                        button.blockSignals(False)
         elif self._apply_region_cell_colors(self.current_vedo_mesh):
             pass
         elif self._apply_sequential_structure_cell_colors(self.current_vedo_mesh, display_mesh):
@@ -380,6 +375,59 @@ class RenderMixin:
             self._apply_matte_to_hex(color)
             for color in ["#1F8A3B", "#7CB342", "#D6C445", "#E9862A", "#C62828"]
         ]
+
+    def _apply_scalar_overlay_colors(self, mesh, display_mesh) -> bool:
+        try:
+            scalar_values, vmin, vmax = self._cached_gradient_values_for_vertices(display_mesh)
+            if scalar_values.size == 0 or not np.isfinite(scalar_values).any():
+                return False
+            scalar_values = np.nan_to_num(scalar_values.astype(np.float32, copy=False), nan=vmin, posinf=vmax, neginf=vmin)
+            if int(getattr(display_mesh, "n_points", 0) or 0) > 300_000 or self._region_overlay_for_display() is not None:
+                return self._apply_scalar_cell_colors(mesh, display_mesh, scalar_values, vmin, vmax)
+            mesh.pointdata["DensityGradient"] = scalar_values
+            mesh.cmap(
+                self._engineering_gradient_cmap(),
+                input_array="DensityGradient",
+                on="points",
+                vmin=vmin,
+                vmax=vmax,
+            )
+            if int(getattr(display_mesh, "n_cells", 0) or 0) <= 160_000:
+                mesh.add_scalarbar(
+                    title=getattr(self.current_model, "visualization_label", UI_LABELS[self.current_language]["gradient_legend"]),
+                    nlabels=6,
+                    label_format=":6.4g",
+                )
+            return True
+        except Exception:
+            return False
+
+    def _apply_scalar_cell_colors(self, mesh, display_mesh, scalar_values: np.ndarray, vmin: float, vmax: float) -> bool:
+        try:
+            import pyvista as pv
+
+            face_count = int(mesh.ncells)
+            if face_count <= 0:
+                return False
+            faces = np.asarray(display_mesh.faces.reshape((-1, 4))[:, 1:4], dtype=np.int64)
+            face_values = scalar_values[faces].mean(axis=1)
+            span = max(float(vmax) - float(vmin), 1e-9)
+            normalized = np.clip((face_values - float(vmin)) / span, 0.0, 1.0)
+            palette = np.asarray(
+                [
+                    np.rint(np.asarray(pv.Color(color).float_rgb, dtype=float) * 255.0).astype(np.uint8)
+                    for color in self._engineering_gradient_cmap()
+                ],
+                dtype=np.uint8,
+            )
+            indices = np.clip(np.rint(normalized * (len(palette) - 1)).astype(np.int32), 0, len(palette) - 1)
+            colors = np.zeros((face_count, 4), dtype=np.uint8)
+            colors[:, :3] = palette[indices]
+            colors[:, 3] = 255
+            mesh.cellcolors = colors
+            return True
+        except Exception:
+            return False
 
     def _apply_matte_to_hex(self, color: str) -> str:
         if not bool(getattr(self, "matte_enabled", False)):
@@ -578,7 +626,19 @@ class RenderMixin:
             pass
 
     def _gradient_data_available(self) -> bool:
-        return self.current_model is not None and hasattr(self.current_model, "visualization_field")
+        if self.current_model is None or not hasattr(self.current_model, "visualization_field"):
+            return False
+        field = getattr(self.current_model, "visualization_field", None)
+        if isinstance(field, np.ndarray):
+            if field.size == 0 or not np.isfinite(field).any():
+                return False
+            if field.ndim == 1:
+                return len(field) == len(getattr(self.current_model, "vertices", []))
+            return field.ndim == 3
+        try:
+            return np.isfinite(float(field))
+        except (TypeError, ValueError):
+            return False
 
     def _scalar_field_cache_key(self, display_mesh) -> tuple[int, int, int, int]:
         field = getattr(self.current_model, "visualization_field", None)
@@ -720,15 +780,19 @@ class RenderMixin:
         field = getattr(self.current_model, "visualization_field", None)
         vertices = np.asarray(self.current_model.vertices if vertices is None else vertices, dtype=np.float32)
         if isinstance(field, np.ndarray) and field.ndim == 1 and len(field) == len(vertices):
-            values = field.astype(np.float32, copy=False)
+            values = np.nan_to_num(field.astype(np.float32, copy=False), nan=0.0, posinf=0.0, neginf=0.0)
             vmin = float(np.min(values))
             vmax = float(np.max(values))
         elif isinstance(field, np.ndarray) and field.ndim == 3:
-            values = self._sample_scalar_field_on_vertices(field, vertices).astype(np.float32, copy=False)
-            vmin = float(np.min(field))
-            vmax = float(np.max(field))
+            values = np.nan_to_num(self._sample_scalar_field_on_vertices(field, vertices).astype(np.float32, copy=False), nan=0.0, posinf=0.0, neginf=0.0)
+            finite_field = field[np.isfinite(field)]
+            vmin = float(np.min(finite_field)) if finite_field.size else 0.0
+            vmax = float(np.max(finite_field)) if finite_field.size else 0.0
         else:
-            scalar = float(field if field is not None else 0.0)
+            if isinstance(field, np.ndarray):
+                scalar = 0.0
+            else:
+                scalar = float(field if field is not None else 0.0)
             values = np.full(len(vertices), scalar, dtype=np.float32)
             eps = max(abs(scalar) * 1e-6, 1e-6)
             vmin = scalar - eps
