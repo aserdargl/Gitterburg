@@ -36,42 +36,28 @@ class _NoScrollDoubleSpinBox(QDoubleSpinBox):
         event.ignore()
 
 
-class _InterphaseThicknessEdit(QLineEdit):
+class _InterphaseThicknessEdit(_NoScrollDoubleSpinBox):
     def __init__(self, value: float, unit_label: QLabel):
-        super().__init__(f"{float(value):g}")
+        super().__init__()
         self.unit_label = unit_label
         self.setAlignment(Qt.AlignCenter)
         self.setFixedSize(55, 25)
-        self.setToolTip("Physical thickness in millimeters.")
-        validator = QDoubleValidator(0.0, 9999.0, 3, self)
-        validator.setLocale(QLocale(QLocale.C))
-        self.setValidator(validator)
+        self.setLocale(QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
+        self.setRange(0.0, 9999.0)
+        self.setDecimals(3)
+        self.setSingleStep(0.1)
+        self.setKeyboardTracking(False)
+        self.setToolTip("Physical thickness in millimeters.\nMin-max: 0-9999 mm")
         self.setStyleSheet(
-            "QLineEdit { background: white; color: #18160F; border: 1px solid #BEB082; "
+            "QDoubleSpinBox { background: white; color: #18160F; border: 1px solid #BEB082; "
             "border-radius: 4px; padding: 0px; }"
-            "QLineEdit:disabled { background: #E8E3D8; color: #8B8172; }"
+            "QDoubleSpinBox:disabled { background: #E8E3D8; color: #8B8172; }"
         )
-        self.editingFinished.connect(self.normalize_text)
-
-    def value(self) -> float:
-        return max(self._parse_value(self.text()), 0.0)
+        self.setValue(value)
 
     def setValue(self, value: float) -> None:
         self.unit_label.setText("mm")
-        self.setText(f"{max(float(value), 0.0):g}")
-
-    def normalize_text(self) -> None:
-        number = self._parse_value(self.text())
-        self.unit_label.setText("mm")
-        self.setText(f"{max(float(number), 0.0):g}")
-
-    @staticmethod
-    def _parse_value(text: str) -> float:
-        cleaned = str(text).strip().replace(",", ".")
-        try:
-            return float(cleaned)
-        except ValueError:
-            return 0.0
+        super().setValue(max(float(value), 0.0))
 
 
 class _HybridOpacityCloser(QObject):
