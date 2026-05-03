@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QLocale, Qt
-from PySide6.QtGui import QColor, QDoubleValidator
+from PySide6.QtGui import QColor, QDoubleValidator, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QPlainTextEdit,
     QPushButton,
     QColorDialog,
@@ -49,6 +50,51 @@ def _structure_color(widget: dict, index: int) -> str:
         if isinstance(value, str) and value:
             return value
     return str(widget.get("color") or HYBRID_STRUCTURE_COLORS[index % len(HYBRID_STRUCTURE_COLORS)])
+
+
+def _color_icon(color: str) -> QIcon:
+    pixmap = QPixmap(16, 16)
+    qcolor = QColor(color)
+    pixmap.fill(qcolor if qcolor.isValid() else QColor("#FFFFFF"))
+    return QIcon(pixmap)
+
+
+def _hybrid_card_background(builder, color: str) -> str:
+    qcolor = QColor(color if color else "#FFFFFF")
+    if not qcolor.isValid():
+        qcolor = QColor("#FFFFFF")
+    alpha = int(max(0, min(120, int(getattr(builder.app, "hybrid_card_alpha", 62)))))
+    return f"rgba({qcolor.red()}, {qcolor.green()}, {qcolor.blue()}, {alpha})"
+
+
+def _hybrid_card_border(color: str) -> str:
+    qcolor = QColor(color if color else C_BORDER)
+    if not qcolor.isValid():
+        qcolor = QColor(C_BORDER)
+    return qcolor.darker(150).name()
+
+
+def _hybrid_card_style(builder, color: str) -> str:
+    return (
+        f"QFrame#HybridStructureCard {{ background: {_hybrid_card_background(builder, color)}; "
+        f"border: 1px solid {_hybrid_card_border(color)}; border-radius: 6px; }}"
+        "QFrame#HybridStructureCard QLabel { color: #000000; }"
+        "QFrame#HybridStructureCard QLineEdit { color: #000000; }"
+    )
+
+
+def _apply_hybrid_structure_card_color(builder, widget: dict, color: str) -> None:
+    frame = widget.get("frame")
+    if frame is not None:
+        frame.setStyleSheet(_hybrid_card_style(builder, color))
+    chip = widget.get("color_chip")
+    if chip is not None:
+        qcolor = QColor(color if color else "#FFFFFF")
+        if not qcolor.isValid():
+            qcolor = QColor("#FFFFFF")
+        chip.setProperty("structure_color", qcolor.name())
+        chip.setStyleSheet(widget.get("color_chip_style", lambda c: "")(qcolor.name()))
+    widget["color"] = color
 
 
 def sequential_mode_state(builder, mode: str) -> dict:
@@ -111,9 +157,12 @@ def capture_sequential_state(builder, mode: str) -> tuple[list[dict], list[dict]
 
 def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     frame = QFrame()
-    frame.setStyleSheet(
-        f"QFrame {{ background: {C_BG_SOFT}; border: 1px solid {C_BORDER}; border-radius: 6px; }}"
-    )
+    if mode == "Hybrid":
+        frame.setObjectName("HybridStructureCard")
+    else:
+        frame.setStyleSheet(
+            f"QFrame {{ background: {C_BG_SOFT}; border: 1px solid {C_BORDER}; border-radius: 6px; }}"
+        )
     fl = QVBoxLayout(frame)
     fl.setContentsMargins(8, 6, 8, 6)
     fl.setSpacing(1)
@@ -126,6 +175,8 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     default_name = f"S{index + 1}" if mode == "Hybrid" else f"Structure {index + 1}"
     header = _EditableLabel((preserved or {}).get("name") or default_name)
     structure_color = str((preserved or {}).get("color") or HYBRID_STRUCTURE_COLORS[index % len(HYBRID_STRUCTURE_COLORS)])
+    if mode == "Hybrid":
+        frame.setStyleSheet(_hybrid_card_style(builder, structure_color))
     color_chip = QPushButton("")
     color_chip.setFixedSize(20, 20)
     color_chip.setToolTip("Choose sample color")
@@ -298,12 +349,37 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
 
     def _choose_color():
         nonlocal structure_color
-        selected = QColorDialog.getColor(QColor(structure_color), builder.app, "Choose sample color")
-        if not selected.isValid():
+        menu = QMenu(color_chip)
+        menu.setStyleSheet(
+            "QMenu { background: #FFFFFF; color: #18212F; border: 1px solid #D5DFEA; "
+            "border-radius: 4px; padding: 4px; }"
+            "QMenu::item { background: transparent; color: #18212F; min-height: 20px; "
+            "padding: 3px 24px 3px 6px; }"
+            "QMenu::item:selected { background: #DEE4D6; color: #0F172A; border-radius: 4px; }"
+            "QMenu::separator { height: 1px; background: #D5DFEA; margin: 4px 3px; }"
+        )
+        for color in HYBRID_STRUCTURE_COLORS[:5]:
+            action = menu.addAction(_color_icon(color), color)
+            action.setData(color)
+        menu.addSeparator()
+        custom_action = menu.addAction("Custom...")
+        custom_action.setData("__custom__")
+        chosen = menu.exec(color_chip.mapToGlobal(color_chip.rect().bottomLeft()))
+        if chosen is None:
             return
-        structure_color = selected.name()
+        value = chosen.data()
+        if value == "__custom__":
+            selected = QColorDialog.getColor(QColor(structure_color), builder.app, "Choose sample color")
+            if not selected.isValid():
+                return
+            value = selected.name()
+        if not value:
+            return
+        structure_color = str(value)
         color_chip.setProperty("structure_color", structure_color)
         color_chip.setStyleSheet(_color_chip_style(structure_color))
+        if mode == "Hybrid":
+            frame.setStyleSheet(_hybrid_card_style(builder, structure_color))
         builder._refresh_sequential_ui(mode)
 
     def _apply_hybrid_variant_styles():
@@ -387,8 +463,10 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         "custom": custom_check,
         "eq": eq_editor,
         "layout": fl,
+        "frame": frame,
         "color": structure_color,
         "color_chip": color_chip,
+        "color_chip_style": _color_chip_style,
     }
 
 
@@ -645,6 +723,16 @@ def rebuild_sequential_live_controls(builder, mode: str):
     dynamic_group.setVisible(slider_count > 0)
 
 
+def update_hybrid_card_opacity(builder, value: int, value_label: QLabel | None = None):
+    builder.app.hybrid_card_alpha = int(max(0, min(120, int(value))))
+    if value_label is not None:
+        value_label.setText(str(int(builder.app.hybrid_card_alpha)))
+    state = sequential_mode_state(builder, "Hybrid")
+    for index, widget in enumerate(getattr(builder.app, state["structure_widgets_attr"], [])):
+        color = _structure_color(widget, index)
+        _apply_hybrid_structure_card_color(builder, widget, color)
+
+
 def collect_sequential_merge_parameters(builder, merge_widget: dict) -> dict:
     method = merge_method_by_display_name(builder._selected_merge_display_name(merge_widget["method"]))
     parameters = method.default_parameters()
@@ -757,6 +845,8 @@ def create_sequential_merge_page(builder, mode: str):
 
     regions_group = builder._make_group(PAGE_TITLES["EN"]["regions"])
     rl = regions_group.layout()
+    if mode == "Hybrid" and not hasattr(builder.app, "hybrid_card_alpha"):
+        builder.app.hybrid_card_alpha = 62
     count_row = QHBoxLayout()
     count_row.setSpacing(5)
     count_lbl = QLabel("Number of Structures")
@@ -780,7 +870,37 @@ def create_sequential_merge_page(builder, mode: str):
     count_row.addWidget(count_lbl)
     count_row.addWidget(count_input)
     count_row.addWidget(apply_btn)
+    if mode == "Hybrid":
+        opacity_btn = QPushButton("Opacity")
+        opacity_btn.setCheckable(True)
+        opacity_btn.setFixedSize(65, 25)
+        opacity_btn.setStyleSheet(builder._region_studio_opacity_button_style(False))
+        opacity_slider = builder._make_no_scroll_slider(Qt.Orientation.Horizontal) if hasattr(builder, "_make_no_scroll_slider") else None
+        if opacity_slider is None:
+            from ui_components.custom_widgets import _NoScrollSlider
+            opacity_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
+        opacity_slider.setRange(0, 120)
+        opacity_slider.setValue(int(builder.app.hybrid_card_alpha))
+        opacity_slider.setFixedSize(120, 20)
+        opacity_slider.setVisible(False)
+        opacity_value = QLabel(str(int(builder.app.hybrid_card_alpha)))
+        opacity_value.setFixedWidth(25)
+        opacity_value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        opacity_value.setProperty("role", "subtle")
+        opacity_value.setVisible(False)
+        opacity_btn.toggled.connect(
+            lambda checked, b=opacity_btn, s=opacity_slider, v=opacity_value: (
+                s.setVisible(bool(checked)),
+                v.setVisible(bool(checked)),
+                b.setStyleSheet(builder._region_studio_opacity_button_style(bool(checked))),
+            )
+        )
+        opacity_slider.valueChanged.connect(lambda value, v=opacity_value: update_hybrid_card_opacity(builder, value, v))
     count_row.addStretch()
+    if mode == "Hybrid":
+        count_row.addWidget(opacity_btn)
+        count_row.addWidget(opacity_slider)
+        count_row.addWidget(opacity_value)
     rl.addLayout(count_row)
 
     debug_label = QLabel("")
