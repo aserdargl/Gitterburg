@@ -1407,11 +1407,6 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             return
         self._region_studio_sync_project()
         project = copy.deepcopy(self.app.region_studio_project)
-        thread = QThread(self.app)
-        worker = _RegionProjectGenerationWorker(project, preview)
-        worker.moveToThread(thread)
-        self.app._region_generation_thread = thread
-        self.app._region_generation_worker = worker
         busy_buttons = [
             getattr(self.app, "sticky_generate_btn", None),
             getattr(self.app, "sticky_preview_btn", None),
@@ -1420,34 +1415,21 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             if button is not None:
                 button.setEnabled(False)
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-
-        def finish(model, worker_preview: bool) -> None:
+        self.app.status.setText("Region Studio generation running...")
+        QApplication.processEvents()
+        try:
+            model = generate_region_project(project, preview=preview)
             self.app.current_model = model
-            self.app._render_current_model("Region Studio", preview=worker_preview)
-            self.app.status.setText(f"Region Studio {'preview' if worker_preview else 'generate'} | {len(model.faces)} faces")
-
-        def fail(error: str) -> None:
-            reason = str(error).splitlines()[0] if error else "Unknown error"
+            self.app._render_current_model("Region Studio", preview=preview)
+            self.app.status.setText(f"Region Studio {'preview' if preview else 'generate'} | {len(model.faces)} faces")
+        except Exception as exc:
+            reason = str(exc).splitlines()[0] if str(exc) else "Unknown error"
             self.app.status.setText(f"Region Studio generate failed: {reason}")
-
-        def cleanup() -> None:
-            self.app._region_generation_thread = None
-            self.app._region_generation_worker = None
+        finally:
             for button in busy_buttons:
                 if button is not None:
                     button.setEnabled(True)
             QApplication.restoreOverrideCursor()
-
-        thread.started.connect(worker.run)
-        worker.finished.connect(finish)
-        worker.failed.connect(fail)
-        worker.finished.connect(thread.quit)
-        worker.failed.connect(thread.quit)
-        thread.finished.connect(worker.deleteLater)
-        thread.finished.connect(thread.deleteLater)
-        thread.finished.connect(cleanup)
-        self.app.status.setText("Region Studio generation running...")
-        thread.start()
 
     def _region_studio_register_live_controls(self, controls: list[QWidget], mode: str = "Region Studio") -> None:
         for widget in controls:
