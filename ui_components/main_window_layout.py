@@ -538,17 +538,17 @@ class MainWindowLayoutMixin:
         view_group_layout.setSpacing(3)
         view_group_layout.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         rotate_wrap = QWidget()
-        rotate_wrap.setFixedWidth(55)
+        rotate_wrap.setFixedWidth(65)
         rotate_row = QHBoxLayout(rotate_wrap)
         rotate_row.setContentsMargins(0, 0, 0, 0)
-        rotate_row.setSpacing(2)
+        rotate_row.setSpacing(3)
         self.view_rotate_minus_btn = QPushButton("←")
         self.view_rotate_plus_btn = QPushButton("→")
         for btn, angle, tooltip in (
             (self.view_rotate_minus_btn, 90, "Rotate view left"),
             (self.view_rotate_plus_btn, -90, "Rotate view right"),
         ):
-            btn.setFixedSize(25, 25)
+            btn.setFixedSize(30, 25)
             btn.setToolTip(tooltip)
             btn.setStyleSheet(
                 self._modern_view_button_style()
@@ -561,7 +561,7 @@ class MainWindowLayoutMixin:
         for name in ["Front", "Side", "Top", "Iso"]:
             btn = _CameraViewButton(self, name)
             btn.setCheckable(True)
-            btn.setFixedSize(55, 30)
+            btn.setFixedSize(65, 30)
             btn.setStyleSheet(self._modern_view_button_style())
             btn.clicked.connect(lambda _, v=name: self.set_camera_view(v))
             self.view_buttons[name] = btn
@@ -569,8 +569,8 @@ class MainWindowLayoutMixin:
 
         self.axes_group = QGroupBox("Axes")
         axes_layout = QGridLayout(self.axes_group)
-        axes_layout.setContentsMargins(8, 11, 8, 8)
-        axes_layout.setSpacing(4)
+        axes_layout.setContentsMargins(5, 11, 5, 8)
+        axes_layout.setSpacing(3)
         self.axis_view_buttons = {}
         axis_button_style = (
             "QPushButton { background: #FFFFFF; color: #18212F; font-weight: 700; "
@@ -584,7 +584,7 @@ class MainWindowLayoutMixin:
             for column, axis_name in enumerate([name, opposite_name]):
                 btn = QPushButton(axis_name)
                 btn.setCheckable(True)
-                btn.setFixedSize(25, 25)
+                btn.setFixedSize(30, 25)
                 btn.setStyleSheet(axis_button_style)
                 btn.clicked.connect(lambda _, v=axis_name: self.set_camera_view(v))
                 self.axis_view_buttons[axis_name] = btn
@@ -592,7 +592,7 @@ class MainWindowLayoutMixin:
 
         _divider = QFrame()
         _divider.setFrameShape(QFrame.Shape.HLine)
-        _divider.setFixedWidth(55)
+        _divider.setFixedWidth(65)
         _divider.setStyleSheet("color: #D8E0EA; margin: 2px 4px;")
         view_group_layout.addWidget(_divider, alignment=Qt.AlignmentFlag.AlignHCenter)
 
@@ -600,7 +600,7 @@ class MainWindowLayoutMixin:
             ("Vedo", self.show_vedo, "#7A4020", "#9A5030"),
         ]:
             btn = QPushButton(label)
-            btn.setFixedSize(55, 25)
+            btn.setFixedSize(65, 25)
             btn.setStyleSheet(
                 "QPushButton { background: #3B5323; color: #EAE0C0; font-weight: 700; "
                 "border-radius: 5px; border: 1px solid #2A3C18; padding: 0px; font-size: 11px; }"
