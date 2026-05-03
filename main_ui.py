@@ -1194,7 +1194,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
     def _update_gradient_button_state(self) -> None:
         available = self.current_model is not None and not self.visual_preview_active
         self.gradient_button.blockSignals(True)
-        self.gradient_button.setEnabled(available)
+        self.gradient_button.setEnabled(bool(available))
         if not available:
             self.gradient_enabled = False
             self.gradient_button.setChecked(False)
@@ -1205,7 +1205,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
         self.gradient_button.blockSignals(False)
         field_button = getattr(self, "field_view_button", None)
         if field_button is not None:
-            field_available = available and self._gradient_data_available()
+            field_available = bool(available and self._gradient_data_available())
             field_button.blockSignals(True)
             field_button.setEnabled(field_available)
             if not field_available:
@@ -1226,7 +1226,7 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
                 self.field_view_button.setChecked(False)
                 self.field_view_button.blockSignals(False)
         if hasattr(self, "field_view_button"):
-            self.field_view_button.setEnabled(self._gradient_data_available())
+            self.field_view_button.setEnabled(bool(self._gradient_data_available()))
         if self.current_model is not None:
             self._schedule_scalar_overlay_render()
 

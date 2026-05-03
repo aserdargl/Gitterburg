@@ -682,13 +682,13 @@ class RenderMixin:
             return False
         field = getattr(self.current_model, "visualization_field", None)
         if isinstance(field, np.ndarray):
-            if field.size == 0 or not np.isfinite(field).any():
+            if field.size == 0 or not bool(np.isfinite(field).any()):
                 return False
             if field.ndim == 1:
                 return len(field) == len(getattr(self.current_model, "vertices", []))
             return field.ndim == 3
         try:
-            return np.isfinite(float(field))
+            return bool(np.isfinite(float(field)))
         except (TypeError, ValueError):
             return False
 
