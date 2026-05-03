@@ -458,13 +458,7 @@ def generate_region_project(project: RegionProject, preview: bool = False) -> Ge
     if _should_generate_merged_region_project(project):
         return generate_merged_region_project(project, preview=preview)
 
-    vertices_parts: list[np.ndarray] = []
-    faces_parts: list[np.ndarray] = []
     first_model: GeneratedModel | None = None
-    offset = 0
-    face_offset = 0
-    face_ranges = []
-    descriptions = []
     region_models: dict[str, GeneratedModel] = {}
     for index, recipe in enumerate(project.regions):
         recipe.contact_tolerance = _transition_contact_tolerance(project, index) if index < len(project.transitions) else 0.0
@@ -472,6 +466,17 @@ def generate_region_project(project: RegionProject, preview: bool = False) -> Ge
         region_models[recipe.name] = model
         if first_model is None:
             first_model = model
+
+    _apply_contact_penetrations(project, region_models)
+
+    vertices_parts: list[np.ndarray] = []
+    faces_parts: list[np.ndarray] = []
+    offset = 0
+    face_offset = 0
+    face_ranges = []
+    descriptions = []
+    for recipe in project.regions:
+        model = region_models[recipe.name]
         vertices = np.asarray(model.vertices, dtype=np.float32)
         faces = np.asarray(model.faces, dtype=np.int32)
         vertices_parts.append(vertices)
@@ -490,16 +495,6 @@ def generate_region_project(project: RegionProject, preview: bool = False) -> Ge
         })
         face_offset += len(faces)
         descriptions.append(f"{recipe.name}={recipe.family}:{recipe.structure}")
-
-    bridge_ranges = _append_contact_bridge_meshes(
-        project,
-        region_models,
-        vertices_parts,
-        faces_parts,
-        offset,
-        face_offset,
-    )
-    face_ranges.extend(bridge_ranges)
 
     vertices_all = np.vstack(vertices_parts).astype(np.float32, copy=False)
     faces_all = np.vstack(faces_parts).astype(np.int32, copy=False)
@@ -529,57 +524,32 @@ def generate_region_project(project: RegionProject, preview: bool = False) -> Ge
     )
 
 
-def _append_contact_bridge_meshes(
-    project: RegionProject,
-    region_models: dict[str, GeneratedModel],
-    vertices_parts: list[np.ndarray],
-    faces_parts: list[np.ndarray],
-    vertex_offset: int,
-    face_offset: int,
-) -> list[dict[str, Any]]:
-    """Add non-destructive local bridge meshes for CAD contact transitions.
+def _apply_contact_penetrations(project: RegionProject, region_models: dict[str, GeneratedModel]) -> None:
+    """Extend selected contact-side surfaces into their paired region.
 
-    This keeps CAD contacts academic/safe: transitions add bounded local
-    continuity geometry between explicitly connected pairs and never subtract
-    or clip imported region meshes.
+    Contacts must not create a separate M body. The merge tolerance is interpreted
+    as local penetration depth on the selected region: Auto Small, left, right,
+    or both.
     """
-    bridge_ranges: list[dict[str, Any]] = []
-    offset = int(vertex_offset)
-    face_cursor = int(face_offset)
-    for index, transition in enumerate(project.transitions, start=1):
+    for transition in project.transitions:
+        tolerance = max(float(getattr(transition, "contact_tolerance", 0.0) or 0.0), 0.0)
+        if tolerance <= 0.0:
+            continue
         left_model = region_models.get(transition.left)
         right_model = region_models.get(transition.right)
         if left_model is None or right_model is None:
             continue
-        mesh_data = _contact_bridge_mesh(left_model, right_model, transition)
-        if mesh_data is None:
+        axis = _contact_axis(left_model, right_model)
+        if axis is None:
             continue
-        vertices, faces = mesh_data
-        if len(vertices) == 0 or len(faces) == 0:
-            continue
-        vertices_parts.append(vertices.astype(np.float32, copy=False))
-        faces_parts.append(faces.astype(np.int32, copy=False) + offset)
-        offset += int(len(vertices))
-        bridge_ranges.append({
-            "name": f"M{index}: {transition.left}-{transition.right}",
-            "family": "merge",
-            "structure": _normalize_merge_method_name(transition.method),
-            "color": "#F59E0B",
-            "transparent": False,
-            "hidden": False,
-            "invisibility": 0,
-            "start": face_cursor,
-            "end": face_cursor + int(len(faces)),
-        })
-        face_cursor += int(len(faces))
-    return bridge_ranges
+        selection = _penetrating_region_selection(transition, left_model, right_model)
+        if selection in {"left", "both"}:
+            _penetrate_model_vertices(left_model, axis, tolerance, positive_side=True)
+        if selection in {"right", "both"}:
+            _penetrate_model_vertices(right_model, axis, tolerance, positive_side=False)
 
 
-def _contact_bridge_mesh(
-    left_model: GeneratedModel,
-    right_model: GeneratedModel,
-    transition: TransitionRecipe,
-) -> tuple[np.ndarray, np.ndarray] | None:
+def _contact_axis(left_model: GeneratedModel, right_model: GeneratedModel) -> np.ndarray | None:
     left_vertices = np.asarray(left_model.vertices, dtype=np.float32)
     right_vertices = np.asarray(right_model.vertices, dtype=np.float32)
     if left_vertices.size == 0 or right_vertices.size == 0:
@@ -592,12 +562,6 @@ def _contact_bridge_mesh(
         p_left, p_right = _closest_surface_points(left_vertices, left_faces, right_vertices, right_faces)
     else:
         p_left, p_right = contact_points
-    pair_bounds = np.vstack((left_vertices, right_vertices))
-    pair_span = float(np.linalg.norm(np.max(pair_bounds, axis=0) - np.min(pair_bounds, axis=0)))
-    tolerance = max(float(getattr(transition, "contact_tolerance", 0.0) or 0.0), 0.0)
-    if tolerance <= 0.0:
-        return None
-
     direction = np.asarray(p_right - p_left, dtype=np.float32)
     distance = float(np.linalg.norm(direction))
     if distance <= 1e-6:
@@ -608,18 +572,63 @@ def _contact_bridge_mesh(
     if distance <= 1e-6:
         direction = np.array([1.0, 0.0, 0.0], dtype=np.float32)
         distance = 1.0
-    axis = direction / max(distance, 1e-6)
+    return direction / max(distance, 1e-6)
 
-    method = merge_method_by_display_name(_normalize_merge_method_name(transition.method))
-    params = method.default_parameters()
-    params.update(transition.parameters or {})
-    radius, segment_count = _contact_bridge_profile_settings(method.key, params, tolerance, pair_span)
-    if radius <= 0.0:
-        return None
 
-    start = np.asarray(p_left, dtype=np.float32) - axis * tolerance
-    end = np.asarray(p_right, dtype=np.float32) + axis * tolerance
-    return _tapered_tube_mesh(start, end, radius, method.key, params, segment_count=segment_count)
+def _penetrating_region_selection(
+    transition: TransitionRecipe,
+    left_model: GeneratedModel,
+    right_model: GeneratedModel,
+) -> str:
+    params = getattr(transition, "parameters", {}) or {}
+    selection = str(params.get("penetrating_region", "auto_small")).strip().lower()
+    if selection in {"left", transition.left.lower()}:
+        return "left"
+    if selection in {"right", transition.right.lower()}:
+        return "right"
+    if selection == "both":
+        return "both"
+    left_volume = _model_bbox_volume(left_model)
+    right_volume = _model_bbox_volume(right_model)
+    return "left" if left_volume <= right_volume else "right"
+
+
+def _model_bbox_volume(model: GeneratedModel) -> float:
+    vertices = np.asarray(model.vertices, dtype=np.float32)
+    if vertices.size == 0:
+        return 0.0
+    spans = np.maximum(np.max(vertices, axis=0) - np.min(vertices, axis=0), 1e-6)
+    return float(np.prod(spans))
+
+
+def _penetrate_model_vertices(
+    model: GeneratedModel,
+    axis: np.ndarray,
+    tolerance: float,
+    *,
+    positive_side: bool,
+) -> None:
+    vertices = np.asarray(model.vertices, dtype=np.float32)
+    if vertices.size == 0:
+        return
+    axis = np.asarray(axis, dtype=np.float32)
+    axis = axis / max(float(np.linalg.norm(axis)), 1e-6)
+    projections = vertices @ axis
+    span = float(np.max(projections) - np.min(projections))
+    if span <= 1e-6:
+        return
+    band = max(float(tolerance) * 2.0, span * 0.04)
+    if positive_side:
+        distance_from_contact_side = float(np.max(projections)) - projections
+        direction = axis
+    else:
+        distance_from_contact_side = projections - float(np.min(projections))
+        direction = -axis
+    weights = np.clip(1.0 - (distance_from_contact_side / max(band, 1e-6)), 0.0, 1.0)
+    weights = weights * weights * (3.0 - 2.0 * weights)
+    if not np.any(weights > 0.0):
+        return
+    model.vertices = (vertices + (weights[:, None] * float(tolerance) * direction)).astype(np.float32, copy=False)
 
 
 def _axis_aligned_contact_points(
@@ -715,111 +724,6 @@ def _sample_surface_points(vertices: np.ndarray, faces: np.ndarray, max_samples:
         return sample
     indices = np.linspace(0, len(sample) - 1, max_samples, dtype=np.int64)
     return sample[indices]
-
-
-def _contact_bridge_profile_settings(
-    method_key: str,
-    params: dict[str, Any],
-    tolerance: float,
-    pair_span: float,
-) -> tuple[float, int]:
-    base = max(float(tolerance) * 0.45, float(pair_span) * 0.003)
-    strength = float(params.get("blend_strength", params.get("smoothness", params.get("strength", 1.0))) or 1.0)
-    strength = max(0.05, min(2.0, strength))
-    radius = base * strength
-    if method_key == "iq_smin":
-        radius *= 1.0 + min(float(params.get("smoothing_k", 0.12)), 1.0) * 0.45
-    elif method_key == "gaussian_local":
-        radius *= max(0.25, min(1.8, float(params.get("sigma", 0.18)) * 3.0))
-    elif method_key == "threshold_grading":
-        scale = 0.5 * (float(params.get("start_scale", 1.0)) + float(params.get("end_scale", 1.0)))
-        radius *= max(0.25, min(2.5, scale))
-    elif method_key == "intersection":
-        radius *= 0.65
-    elif method_key == "difference":
-        radius *= 0.35
-    segments = 12 if method_key in {"periodic", "gaussian_local", "threshold_grading"} else 8
-    return float(radius), int(segments)
-
-
-def _tapered_tube_mesh(
-    start: np.ndarray,
-    end: np.ndarray,
-    radius: float,
-    method_key: str,
-    params: dict[str, Any],
-    *,
-    segment_count: int,
-    resolution: int = 24,
-) -> tuple[np.ndarray, np.ndarray] | None:
-    axis = np.asarray(end - start, dtype=np.float32)
-    length = float(np.linalg.norm(axis))
-    if length <= 1e-6:
-        return None
-    axis = axis / length
-    ref = np.array([0.0, 0.0, 1.0], dtype=np.float32)
-    if abs(float(np.dot(axis, ref))) > 0.92:
-        ref = np.array([0.0, 1.0, 0.0], dtype=np.float32)
-    u = np.cross(axis, ref)
-    u = u / max(float(np.linalg.norm(u)), 1e-6)
-    v = np.cross(axis, u)
-    v = v / max(float(np.linalg.norm(v)), 1e-6)
-
-    rings = int(max(4, segment_count)) + 1
-    vertices: list[np.ndarray] = []
-    for ring_index in range(rings):
-        t = ring_index / max(rings - 1, 1)
-        center = start + (end - start) * t
-        local_radius = radius * _bridge_radius_profile(t, method_key, params)
-        for point_index in range(resolution):
-            angle = 2.0 * np.pi * point_index / resolution
-            vertices.append(center + local_radius * (np.cos(angle) * u + np.sin(angle) * v))
-    start_center_index = len(vertices)
-    vertices.append(start)
-    end_center_index = len(vertices)
-    vertices.append(end)
-
-    faces: list[tuple[int, int, int]] = []
-    for ring_index in range(rings - 1):
-        base_a = ring_index * resolution
-        base_b = (ring_index + 1) * resolution
-        for point_index in range(resolution):
-            a0 = base_a + point_index
-            a1 = base_a + ((point_index + 1) % resolution)
-            b0 = base_b + point_index
-            b1 = base_b + ((point_index + 1) % resolution)
-            faces.append((a0, b0, a1))
-            faces.append((a1, b0, b1))
-    last_ring = (rings - 1) * resolution
-    for point_index in range(resolution):
-        next_index = (point_index + 1) % resolution
-        faces.append((start_center_index, next_index, point_index))
-        faces.append((end_center_index, last_ring + point_index, last_ring + next_index))
-
-    return np.asarray(vertices, dtype=np.float32), np.asarray(faces, dtype=np.int32)
-
-
-def _bridge_radius_profile(t: float, method_key: str, params: dict[str, Any]) -> float:
-    t = max(0.0, min(1.0, float(t)))
-    smooth = t * t * (3.0 - 2.0 * t)
-    base = 0.78 + 0.22 * np.sin(np.pi * t)
-    if method_key == "periodic":
-        frequency = max(0.5, min(12.0, float(params.get("frequency", 3.0))))
-        phase = np.radians(float(params.get("phase", 0.0)))
-        amplitude = max(0.0, min(1.0, float(params.get("amplitude", 1.0))))
-        return float(base * (1.0 + 0.18 * amplitude * np.sin(2.0 * np.pi * frequency * t + phase)))
-    if method_key == "gaussian_local":
-        sigma = max(0.05, min(1.0, float(params.get("sigma", 0.18))))
-        local = np.exp(-0.5 * ((t - 0.5) / sigma) ** 2)
-        return float(0.58 + 0.55 * local)
-    if method_key == "threshold_grading":
-        start_scale = max(0.2, min(3.0, float(params.get("start_scale", 1.0))))
-        end_scale = max(0.2, min(3.0, float(params.get("end_scale", 1.0))))
-        return float(base * ((1.0 - smooth) * start_scale + smooth * end_scale))
-    if method_key in {"smoothstep", "lerp"}:
-        power = max(0.5, min(3.0, float(params.get("profile_power", 1.0))))
-        return float(0.72 + 0.32 * np.sin(np.pi * (t ** (1.0 / power))))
-    return float(base)
 
 
 def _should_generate_merged_region_project(project: RegionProject) -> bool:

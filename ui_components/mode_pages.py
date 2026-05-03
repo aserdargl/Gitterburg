@@ -1948,8 +1948,17 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "Penetration tolerance for this contact pair only.",
         )
         tolerance["input"].setSingleStep(0.01)
+        penetrating = self._region_studio_penetration_combo(transition)
+        penetrating_box = self._region_studio_labeled_combo(
+            "Part",
+            "penetrate",
+            penetrating,
+            90,
+            "Which region should extend into the other one.",
+        )
         top_row.addWidget(method_box["box"])
         top_row.addWidget(tolerance["box"])
+        top_row.addWidget(penetrating_box["box"])
         top_row.addStretch(1)
         layout.addLayout(top_row)
 
@@ -1971,6 +1980,7 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "description": description,
             "transition": transition,
             "tolerance": tolerance["input"],
+            "penetrating": penetrating,
         }
         method.currentIndexChanged.connect(lambda _idx, ctl=control: self._region_studio_rebuild_merge_parameters(ctl))
         self._region_studio_rebuild_merge_parameters(control)
@@ -2036,6 +2046,15 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         )
         tolerance["input"].setSingleStep(0.01)
         title_row.addWidget(tolerance["box"])
+        penetrating = self._region_studio_penetration_combo(transition)
+        penetrating_box = self._region_studio_labeled_combo(
+            "Part",
+            "penetrate",
+            penetrating,
+            90,
+            "Which region should extend into the other one.",
+        )
+        title_row.addWidget(penetrating_box["box"])
         remove_btn = self._region_studio_button("Remove", C_BTN_RED, 70)
         remove_btn.clicked.connect(lambda _checked=False, i=index: self._region_studio_remove_contact(i))
         title_row.addWidget(remove_btn)
@@ -2062,12 +2081,13 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
             "description": description,
             "transition": transition,
             "tolerance": tolerance["input"],
+            "penetrating": penetrating,
         }
         method.currentIndexChanged.connect(lambda _idx, ctl=control: self._region_studio_rebuild_merge_parameters(ctl))
         left_combo.currentIndexChanged.connect(lambda _idx: self._region_studio_update_merge_titles())
         right_combo.currentIndexChanged.connect(lambda _idx: self._region_studio_update_merge_titles())
         self._region_studio_register_live_controls(
-            [left_combo, right_combo, method, tolerance["input"]],
+            [left_combo, right_combo, method, tolerance["input"], penetrating],
             "Contacts" if self.app.current_mode == "Contacts" else "Region Studio",
         )
         self.app.region_studio_merge_controls.append(control)
@@ -2184,6 +2204,20 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                 row_layout.addWidget(param_box)
             control["params"][parameter.key] = widget
             self.app.register_live_preview_widget(widget, "Contacts" if self.app.current_mode == "Contacts" else "Region Studio")
+
+    def _region_studio_penetration_combo(self, transition: TransitionRecipe) -> QComboBox:
+        combo = _LightPopupComboBox()
+        combo.addItem("Auto Small", "auto_small")
+        combo.addItem("Left", "left")
+        combo.addItem("Right", "right")
+        combo.addItem("Both", "both")
+        selected = str((getattr(transition, "parameters", {}) or {}).get("penetrating_region", "auto_small"))
+        found = combo.findData(selected)
+        combo.setCurrentIndex(found if found >= 0 else 0)
+        RegionDesignerDialog._apply_ald_combo_style(combo, 90)
+        combo.setFixedSize(90, 22)
+        combo.setToolTip("Auto Small uses the smaller bounding-box region. Left/Right refer to the contact pair order.")
+        return combo
 
     @staticmethod
     def _region_studio_compact_param_label(key: str, label: str) -> str:
@@ -2737,6 +2771,9 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
                 params[key] = widget.currentData() if widget.currentData() is not None else widget.currentText()
             elif hasattr(widget, "value"):
                 params[key] = float(widget.value())
+        penetrating_widget = control.get("penetrating")
+        if isinstance(penetrating_widget, QComboBox):
+            params["penetrating_region"] = penetrating_widget.currentData() or penetrating_widget.currentText()
         transition.parameters = params
         if "blend_width" in params:
             transition.width = float(params["blend_width"])
