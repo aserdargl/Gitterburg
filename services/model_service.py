@@ -241,12 +241,18 @@ def _build_sequential_merge(
         params = method.default_parameters()
         params.update(region_config.get("parameters", {}))
         params.setdefault("blend_width", region_config.get("blend_width", params.get("blend_width", 0.16)))
-        contact_tolerance = max(float(region_config.get("contact_tolerance", 0.0) or 0.0), 0.0)
+        contact_tolerance = 0.0 if mode == "Hybrid" else max(float(region_config.get("contact_tolerance", 0.0) or 0.0), 0.0)
         tolerance_width = min(contact_tolerance / axis_length, 0.45)
+        interphase_enabled = bool(region_config.get("interphase_enabled", params.get("interphase_enabled", False)))
+        interphase_thickness = max(float(region_config.get("interphase_thickness", params.get("interphase_thickness", 0.0)) or 0.0), 0.0)
+        interphase_width = min(interphase_thickness / axis_length, 0.9) if interphase_enabled else 0.0
         for width_key in ("blend_width", "grading_width", "transition_width"):
             if width_key in params:
-                params[width_key] = max(float(params[width_key]), tolerance_width)
+                params[width_key] = max(float(params[width_key]), tolerance_width, interphase_width)
         params["contact_tolerance"] = contact_tolerance
+        params["interphase_enabled"] = interphase_enabled
+        params["interphase_thickness"] = interphase_thickness
+        params["interphase_width"] = interphase_width
         context = MergeContext(
             axis=str(axis).upper(),
             coord=coord,

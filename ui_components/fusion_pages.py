@@ -31,6 +31,11 @@ from ui_components.custom_widgets import _ChoiceButtonGroup, _EditableLabel, _No
 HYBRID_STRUCTURE_COLORS = ["#E53935", "#1E88E5", "#43A047", "#FDD835", "#8E24AA", "#FB8C00", "#00ACC1", "#3949AB"]
 
 
+class _NoScrollDoubleSpinBox(QDoubleSpinBox):
+    def wheelEvent(self, event):
+        event.ignore()
+
+
 class _HybridOpacityCloser(QObject):
     def __init__(self, button: QPushButton, panel: QWidget):
         super().__init__(panel)
@@ -165,6 +170,8 @@ def capture_sequential_state(builder, mode: str) -> tuple[list[dict], list[dict]
         merges.append({
             "method_display": widget["method"].currentData() or widget["method"].currentText(),
             "contact_tolerance": widget["tolerance"].value() if widget.get("tolerance") is not None else 0.0,
+            "interphase_enabled": widget["interphase_enabled"].isChecked() if widget.get("interphase_enabled") is not None else False,
+            "interphase_thickness": widget["interphase_thickness"].value() if widget.get("interphase_thickness") is not None else 0.0,
             "parameters": {
                 key: (
                     control.currentText()
@@ -526,6 +533,53 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
     method_combo.setToolTip("Merge Method")
     title_row.addWidget(method_combo)
 
+    interphase_btn = None
+    interphase_spin = None
+    if mode == "Hybrid":
+        interphase_btn = QPushButton("Interphase")
+        interphase_btn.setCheckable(True)
+        interphase_btn.setFixedSize(85, 25)
+        interphase_btn.setToolTip("Add a controlled transition band between these two hybrid structures.")
+        interphase_spin = _NoScrollDoubleSpinBox()
+        interphase_spin.setLocale(QLocale(QLocale.C))
+        interphase_spin.setRange(0.0, 5.0)
+        interphase_spin.setDecimals(2)
+        interphase_spin.setSingleStep(0.05)
+        interphase_spin.setValue(float((preserved or {}).get("interphase_thickness", 0.25) or 0.0))
+        interphase_spin.setAlignment(Qt.AlignCenter)
+        interphase_spin.setFixedSize(55, 25)
+        interphase_spin.setSuffix(" mm")
+        interphase_spin.setToolTip("Physical thickness of the interphase band in millimeters.")
+        interphase_spin.setStyleSheet(
+            "QDoubleSpinBox { background: white; color: #18160F; border: 1px solid #BEB082; "
+            "border-radius: 4px; padding: 0px; }"
+            "QDoubleSpinBox:disabled { background: #E8E3D8; color: #8B8172; }"
+            "QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 12px; border: none; }"
+        )
+        interphase_enabled = bool((preserved or {}).get("interphase_enabled", False))
+        interphase_btn.setChecked(interphase_enabled)
+
+        def _interphase_style(active: bool) -> str:
+            color = C_BTN_GREEN if active else C_BTN_RED
+            return (
+                f"QPushButton {{ background: {color}; color: white; font-weight: 700; "
+                f"font-size: {builder._input_button_font_px()}px; border-radius: 5px; "
+                "border: 1px solid rgba(0,0,0,0.18); padding: 0px; }}"
+                "QPushButton:pressed { padding: 0px; }"
+            )
+
+        def _sync_interphase_state(checked: bool, refresh: bool = True) -> None:
+            interphase_btn.setStyleSheet(_interphase_style(bool(checked)))
+            interphase_spin.setEnabled(bool(checked))
+            if refresh:
+                builder._refresh_sequential_ui(mode)
+
+        interphase_btn.toggled.connect(_sync_interphase_state)
+        interphase_spin.valueChanged.connect(lambda _value, m=mode: builder._refresh_sequential_ui(m))
+        _sync_interphase_state(interphase_enabled, refresh=False)
+        title_row.addWidget(interphase_btn)
+        title_row.addWidget(interphase_spin)
+
     tolerance_spin = None
     if mode != "Hybrid":
         tol_label = QLabel("Tol.")
@@ -534,7 +588,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
             "color: #5A5240; border: none; background: transparent;"
         )
         tol_label.setToolTip("Contact tolerance for this merge pair.")
-        tolerance_spin = QDoubleSpinBox()
+        tolerance_spin = _NoScrollDoubleSpinBox()
         tolerance_spin.setLocale(QLocale(QLocale.C))
         tolerance_spin.setRange(0.0, 1.0)
         tolerance_spin.setDecimals(2)
@@ -569,6 +623,8 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         "method": method_combo,
         "method_buttons": method_buttons,
         "tolerance": tolerance_spin,
+        "interphase_enabled": interphase_btn,
+        "interphase_thickness": interphase_spin,
         "group_buttons": group_buttons,
         "group_rows": group_rows,
         "description": desc,
@@ -659,6 +715,10 @@ def rebuild_sequential_regions(builder, mode: str, count: int):
         builder.app.register_live_preview_widget(merge["method"], mode)
         if merge.get("tolerance") is not None:
             builder.app.register_live_preview_widget(merge["tolerance"], mode)
+        if merge.get("interphase_enabled") is not None:
+            builder.app.register_live_preview_widget(merge["interphase_enabled"], mode)
+        if merge.get("interphase_thickness") is not None:
+            builder.app.register_live_preview_widget(merge["interphase_thickness"], mode)
         for widget in merge.get("param_widgets", {}).values():
             builder.app.register_live_preview_widget(widget, mode)
     builder._refresh_sequential_ui(mode)
@@ -765,6 +825,11 @@ def collect_sequential_merge_parameters(builder, merge_widget: dict) -> dict:
     tolerance = merge_widget.get("tolerance")
     if isinstance(tolerance, QDoubleSpinBox):
         parameters["contact_tolerance"] = float(tolerance.value())
+    interphase_enabled = merge_widget.get("interphase_enabled")
+    interphase_thickness = merge_widget.get("interphase_thickness")
+    if isinstance(interphase_enabled, QPushButton) and isinstance(interphase_thickness, QDoubleSpinBox):
+        parameters["interphase_enabled"] = bool(interphase_enabled.isChecked())
+        parameters["interphase_thickness"] = float(interphase_thickness.value())
     for definition in method.parameter_definitions():
         control = merge_widget["param_widgets"].get(definition.key)
         if control is None:
