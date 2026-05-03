@@ -129,6 +129,21 @@ class _VedoCompareWindow(QWidget):
         self._sl_opacity = self._make_slider(0, 100, 100, self._on_opacity, color_grid, 1, "Opacity")
         lay.addWidget(color_box)
 
+        # ── View ───────────────────────────────────────────────────────────────
+        view_box = QGroupBox("View")
+        view_box.setStyleSheet(self._group_style())
+        view_grid = QGridLayout(view_box)
+        view_grid.setContentsMargins(8, 10, 8, 8)
+        view_grid.setHorizontalSpacing(5)
+        view_grid.setVerticalSpacing(5)
+        for col, (label, view) in enumerate([("Front", "front"), ("Top", "top"), ("Right", "right"), ("Iso", "iso")]):
+            btn = QPushButton(label)
+            btn.setFixedSize(55, 25)
+            btn.setStyleSheet(self._command_button_style())
+            btn.clicked.connect(lambda _, v=view: self._set_view(v))
+            view_grid.addWidget(btn, 0, col)
+        lay.addWidget(view_box)
+
         # ── Background ─────────────────────────────────────────────────────────
         bg_box = QGroupBox("Background")
         bg_box.setStyleSheet(self._group_style())
@@ -246,21 +261,6 @@ class _VedoCompareWindow(QWidget):
         ]):
             toggle_grid.addWidget(btn, index // 3, index % 3)
         lay.addWidget(toggle_box)
-
-        # ── View ───────────────────────────────────────────────────────────────
-        view_box = QGroupBox("View")
-        view_box.setStyleSheet(self._group_style())
-        view_grid = QGridLayout(view_box)
-        view_grid.setContentsMargins(8, 10, 8, 8)
-        view_grid.setHorizontalSpacing(5)
-        view_grid.setVerticalSpacing(5)
-        for col, (label, view) in enumerate([("Front", "front"), ("Top", "top"), ("Right", "right"), ("Iso", "iso")]):
-            btn = QPushButton(label)
-            btn.setFixedSize(55, 25)
-            btn.setStyleSheet(self._command_button_style())
-            btn.clicked.connect(lambda _, v=view: self._set_view(v))
-            view_grid.addWidget(btn, 0, col)
-        lay.addWidget(view_box)
 
         bottom_grid = QGridLayout()
         bottom_grid.setContentsMargins(0, 0, 0, 0)
