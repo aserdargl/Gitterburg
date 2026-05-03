@@ -402,8 +402,6 @@ class RenderMixin:
             scalar_values = np.nan_to_num(scalar_values.astype(np.float32, copy=False), nan=vmin, posinf=vmax, neginf=vmin)
             if (
                 int(getattr(display_mesh, "n_points", 0) or 0) > 300_000
-                or self._region_overlay_for_display() is not None
-                or self._sequential_overlay_for_display() is not None
             ):
                 return self._apply_scalar_cell_colors(mesh, display_mesh, scalar_values, vmin, vmax)
             mesh.pointdata["DensityGradient"] = scalar_values
@@ -480,17 +478,7 @@ class RenderMixin:
                 colors[:, 3] = 255
                 self._scalar_cell_color_cache_key = cache_key
                 self._scalar_cell_color_cache_value = colors
-            try:
-                mesh.celldata["DensityGradient"] = face_values.astype(np.float32, copy=False)
-                mesh.cmap(
-                    list(palette_hex),
-                    input_array="DensityGradient",
-                    on="cells",
-                    vmin=vmin,
-                    vmax=vmax,
-                )
-            except Exception:
-                mesh.cellcolors = colors
+            mesh.cellcolors = colors
             return True
         except Exception:
             return False

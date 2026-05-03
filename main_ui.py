@@ -1256,6 +1256,9 @@ class ALDAdvancedLatticeDesignerApp(UiEditMixin, AppearanceMixin, MainWindowLayo
         QTimer.singleShot(0, render_later)
 
     def _render_current_model(self, mode: str, preview: bool) -> None:
+        if mode in {"Region Studio", "Contacts"}:
+            self.gradient_enabled = False
+            self.field_view_enabled = False
         self._hide_visual_preview()
         had_existing_mesh = self.current_mesh is not None
         self._build_pyvista_mesh(self.current_model)
