@@ -1108,7 +1108,6 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         live_btn.toggled.connect(lambda checked, b=live_btn: self._region_studio_update_live_button(b, checked))
         self._region_studio_update_live_button(live_btn, False)
         self.app.inputs["Region Studio_live_preview"] = live_btn
-        self.app.inputs["Contacts_live_preview"] = live_btn
         self.app.register_live_preview_widget(live_btn, "Region Studio")
         import_btn = self._region_studio_button("Import", C_BTN_GREEN, 80)
         clear_btn = self._region_studio_button("Clear", C_BTN_RED, 70)
@@ -1151,9 +1150,11 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         return scroll
 
     def _region_studio_update_live_button(self, button: QPushButton, active: bool) -> None:
-        color = C_BTN_GREEN if active else C_BTN_RED
+        color = C_BTN_GREEN if active else "#C7C2B1"
+        text_color = "white" if active else "#5F5A4D"
+        button.setText("3D Live ON" if active else "3D Live OFF")
         button.setStyleSheet(
-            f"QPushButton {{ background: {color}; color: white; border: 1px solid {color}; "
+            f"QPushButton {{ background: {color}; color: {text_color}; border: 1px solid {color}; "
             "border-radius: 7px; padding: 0px; font-weight: 700; font-size: 10px; }}"
             "QPushButton:pressed { padding: 0px; }"
         )
@@ -1168,8 +1169,6 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         if not hasattr(self.app, "region_studio_project"):
             self.app.region_studio_project = RegionProject()
         self.app.region_studio_merge_controls = []
-        if "Contacts_live_preview" not in self.app.inputs and "Region Studio_live_preview" in self.app.inputs:
-            self.app.inputs["Contacts_live_preview"] = self.app.inputs["Region Studio_live_preview"]
 
         title = QLabel("Contacts")
         title.setProperty("role", "heading")
@@ -1187,10 +1186,21 @@ class ModePageBuilder(PorousPageMixin, CustomPageMixin):
         contacts_toolbar = QHBoxLayout()
         contacts_toolbar.setContentsMargins(0, 0, 0, 0)
         contacts_toolbar.setSpacing(5)
+        contacts_live_btn = QPushButton("3D Live OFF")
+        contacts_live_btn.setCheckable(True)
+        contacts_live_btn.setFixedSize(95, 25)
+        contacts_live_btn.setToolTip("Enable lightweight live 3D preview for contact edits.")
+        contacts_live_btn.toggled.connect(
+            lambda checked, b=contacts_live_btn: self._region_studio_update_live_button(b, checked)
+        )
+        self._region_studio_update_live_button(contacts_live_btn, False)
+        self.app.inputs["Contacts_live_preview"] = contacts_live_btn
+        self.app.register_live_preview_widget(contacts_live_btn, "Contacts")
         self.app.region_contact_transparent_btn = self._region_contact_state_button("Transparent")
         self.app.region_contact_hidden_btn = self._region_contact_state_button("Invisible")
         self.app.region_contact_transparent_btn.clicked.connect(lambda: self._region_contact_toggle_selected("transparent"))
         self.app.region_contact_hidden_btn.clicked.connect(lambda: self._region_contact_toggle_selected("hidden"))
+        contacts_toolbar.addWidget(contacts_live_btn)
         contacts_toolbar.addWidget(self.app.region_contact_transparent_btn)
         contacts_toolbar.addWidget(self.app.region_contact_hidden_btn)
         contacts_toolbar.addStretch(1)
