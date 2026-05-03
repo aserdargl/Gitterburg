@@ -653,7 +653,11 @@ class RenderMixin:
     def _gradient_values_for_vertices(self, vertices: np.ndarray | None = None) -> tuple[np.ndarray, float, float]:
         field = getattr(self.current_model, "visualization_field", None)
         vertices = np.asarray(self.current_model.vertices if vertices is None else vertices, dtype=np.float32)
-        if isinstance(field, np.ndarray) and field.ndim == 3:
+        if isinstance(field, np.ndarray) and field.ndim == 1 and len(field) == len(vertices):
+            values = field.astype(np.float32, copy=False)
+            vmin = float(np.min(values))
+            vmax = float(np.max(values))
+        elif isinstance(field, np.ndarray) and field.ndim == 3:
             values = self._sample_scalar_field_on_vertices(field, vertices).astype(np.float32, copy=False)
             vmin = float(np.min(field))
             vmax = float(np.max(field))
@@ -663,6 +667,10 @@ class RenderMixin:
             eps = max(abs(scalar) * 1e-6, 1e-6)
             vmin = scalar - eps
             vmax = scalar + eps
+        if abs(vmax - vmin) <= 1e-9:
+            eps = max(abs(vmax) * 1e-6, 1e-6)
+            vmin -= eps
+            vmax += eps
         return values, vmin, vmax
 
     def _update_gradient_overlay_labels(self) -> None:

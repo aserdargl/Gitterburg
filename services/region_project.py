@@ -498,6 +498,7 @@ def generate_region_project(project: RegionProject, preview: bool = False) -> Ge
 
     vertices_all = np.vstack(vertices_parts).astype(np.float32, copy=False)
     faces_all = np.vstack(faces_parts).astype(np.int32, copy=False)
+    overlap_values = _region_overlap_vertex_field(project, region_models, vertices_parts)
     assert first_model is not None
     bounds_min = np.min(vertices_all, axis=0)
     bounds_max = np.max(vertices_all, axis=0)
@@ -506,8 +507,8 @@ def generate_region_project(project: RegionProject, preview: bool = False) -> Ge
         faces=faces_all,
         stats=first_model.stats if isinstance(first_model.stats, MeshStats) else first_model.stats,
         thickness_field=0.0,
-        visualization_field=None,
-        visualization_label="Regions",
+        visualization_field=overlap_values,
+        visualization_label="Overlap Density",
         title="Region Designer",
         description=" | ".join(descriptions),
         profile={
@@ -550,6 +551,56 @@ def _apply_contact_penetrations(project: RegionProject, region_models: dict[str,
             _penetrate_model_vertices(left_model, axis, tolerance, method.key, params, positive_side=True)
         if selection in {"right", "both"}:
             _penetrate_model_vertices(right_model, axis, tolerance, method.key, params, positive_side=False)
+
+
+def _region_overlap_vertex_field(
+    project: RegionProject,
+    region_models: dict[str, GeneratedModel],
+    vertices_parts: list[np.ndarray],
+) -> np.ndarray:
+    values_parts: list[np.ndarray] = []
+    regions = list(project.regions)
+    for index, recipe in enumerate(regions):
+        vertices = np.asarray(vertices_parts[index], dtype=np.float32)
+        values = np.ones(len(vertices), dtype=np.float32)
+        for other in regions:
+            if other.name == recipe.name:
+                continue
+            other_model = region_models.get(other.name)
+            if other_model is None:
+                continue
+            inside = _points_inside_model(vertices, other_model)
+            if inside is not None:
+                values += inside.astype(np.float32, copy=False)
+        values_parts.append(values)
+    if not values_parts:
+        return np.zeros(0, dtype=np.float32)
+    return np.concatenate(values_parts).astype(np.float32, copy=False)
+
+
+def _points_inside_model(points: np.ndarray, model: GeneratedModel) -> np.ndarray | None:
+    points = np.asarray(points, dtype=np.float32)
+    vertices = np.asarray(model.vertices, dtype=np.float32)
+    faces = np.asarray(model.faces, dtype=np.int32)
+    if len(points) == 0 or len(vertices) == 0 or len(faces) == 0:
+        return None
+    try:
+        padded_faces = np.column_stack((np.full(len(faces), 3, dtype=np.int32), faces)).ravel()
+        surface = pv.PolyData(vertices, padded_faces).triangulate().clean()
+        if surface.n_points <= 0 or surface.n_cells <= 0:
+            return None
+        probe = pv.PolyData(points)
+        if hasattr(probe, "select_interior_points"):
+            enclosed = probe.select_interior_points(surface, check_surface=False)
+            selected = enclosed.point_data.get("selected_points")
+        else:
+            enclosed = probe.select_enclosed_points(surface, tolerance=1e-5, check_surface=False)
+            selected = enclosed.point_data.get("SelectedPoints")
+        if selected is None:
+            return None
+        return np.asarray(selected, dtype=bool)
+    except Exception:
+        return None
 
 
 def _contact_axis(left_model: GeneratedModel, right_model: GeneratedModel) -> np.ndarray | None:
