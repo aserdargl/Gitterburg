@@ -1,0 +1,564 @@
+import re
+
+from PySide6.QtCore import QEvent, QObject, QThread, Qt, QTimer, Signal, Slot
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QColorDialog, QDialog, QGridLayout, QGroupBox,
+    QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
+)
+from services.window_size_state import bind_window_size_state
+
+from constants import (
+    SECTION_AXIS_ITEMS, SECTION_CAP_COLOR_OPTIONS, SECTION_POSITION_MAX, SECTION_POSITION_MIN,
+    SECTION_ADVANCED_CALCULATING_STATUS,
+    SECTION_ADVANCED_DONE_STATUS,
+    SECTION_ADVANCED_READY_STATUS,
+    SECTION_RENDER_DEBOUNCE_MS,
+    WINDOW_GEOMETRY_KEY_APPEARANCE_DIALOG,
+    WINDOW_GEOMETRY_KEY_SECTION_ADVANCED_DIALOG,
+    WINDOW_GEOMETRY_KEY_SECTION_CONTROL_DIALOG,
+    MODEL_COLOR,
+)
+from localization import UI_LABELS
+from .button_styles import ButtonFamily, axis_button_style, set_button_family
+from .custom_widgets import _NoScrollSlider, _azimuth_to_slider, _elevation_to_slider
+from .section_control_dialog import SectionAdvancedDialog, SectionControlDialog
+
+
+class _SectionProfileWorker(QObject):
+    """Background worker that calculates section profile area values."""
+
+    profile_ready = Signal(int, list)
+    progress = Signal(int, int, int)
+    failed = Signal(int, str)
+    finished = Signal(int)
+
+    def __init__(self, app, axis: str, start_percent: int, end_percent: int, steps: int, run_id: int) -> None:
+        super().__init__()
+        self.app = app
+        self.axis = axis if axis in SECTION_AXIS_ITEMS else "Z"
+        self.start_percent = max(0.0, min(100.0, float(start_percent)))
+        self.end_percent = max(0.0, min(100.0, float(end_percent)))
+        self.steps = max(2, int(steps))
+        self.run_id = run_id
+        self._cancel_requested = False
+
+    @Slot()
+    def run(self) -> None:
+        profile: list[tuple[float, float | None]] = []
+        mesh = getattr(self.app, "current_mesh", None)
+        if mesh is None or getattr(self.app, "current_model", None) is None:
+            self.failed.emit(self.run_id, "No mesh loaded for section profile.")
+            self.profile_ready.emit(self.run_id, profile)
+            self.finished.emit(self.run_id)
+            return
+        for index in range(self.steps):
+            if self._cancel_requested:
+                self.finished.emit(self.run_id)
+                return
+            position = self._profile_position(index)
+            ratio = position / 100.0
+            normal, origin = self.app._section_profile_origin(self.axis, ratio)
+            cap_mesh, area_is_exact = self.app._section_cap_mesh_with_quality(normal, origin)
+            area = self._area_value(cap_mesh, area_is_exact)
+            profile.append((position, area))
+            self.progress.emit(self.run_id, index + 1, self.steps)
+        self.profile_ready.emit(self.run_id, profile)
+        self.finished.emit(self.run_id)
+
+    def request_cancel(self) -> None:
+        self._cancel_requested = True
+
+    def _area_value(self, cap_mesh, area_is_exact: bool) -> float | None:
+        if not area_is_exact or cap_mesh is None:
+            return None
+        return self.app._section_cap_area(cap_mesh)
+
+    def _profile_position(self, index: int) -> float:
+        if self.steps <= 1:
+            return self.start_percent
+        ratio = float(index) / float(self.steps - 1)
+        return self.start_percent + (self.end_percent - self.start_percent) * ratio
+
+
+class _SettingsWheelBlocker(QObject):
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.Wheel:
+            return True
+        return super().eventFilter(obj, event)
+
+class AppearanceSectionMixin:
+        def _apply_widget_font_px(self, widget, font_px: int) -> None:
+            style = widget.styleSheet() or ""
+            if "font-size:" in style:
+                style = re.sub(r"font-size:\s*\d+px;", "", style)
+            widget.setStyleSheet(f"{style} font-size: {font_px}px;".strip())
+
+        def _build_appearance_dialog(self) -> None:
+            self.appearance_dialog = QDialog(self)
+            self.appearance_dialog.setModal(False)
+            self.appearance_dialog.setWindowTitle(UI_LABELS["EN"]["display_panel"])
+            self.appearance_dialog.resize(430, 300)
+            bind_window_size_state(self.appearance_dialog, WINDOW_GEOMETRY_KEY_APPEARANCE_DIALOG)
+
+            dialog_layout = QVBoxLayout(self.appearance_dialog)
+            dialog_layout.setContentsMargins(10, 10, 10, 10)
+            dialog_layout.setSpacing(6)
+
+            controls = QGroupBox(UI_LABELS["EN"]["display_panel"])
+            dialog_layout.addWidget(controls)
+            self.appearance_dialog_group = controls
+            appearance_layout = QGridLayout(controls)
+            appearance_layout.setContentsMargins(8, 11, 8, 8)
+            appearance_layout.setHorizontalSpacing(6)
+            appearance_layout.setVerticalSpacing(5)
+
+            self.color_label = QLabel("Color")
+            self.color_preview = QPushButton()
+            self.color_preview.setFixedSize(34, 20)
+            self.color_preview.setStyleSheet(
+                f"background: {MODEL_COLOR}; border: 1px solid #9D9171; border-radius: 6px;"
+            )
+            self.color_preview.clicked.connect(self.select_color)
+
+            self.tone_label = QLabel("Tone")
+            self.tone_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
+            self.tone_slider.setRange(-300, 300)
+            self.tone_slider.setValue(0)
+            self.tone_slider.setFixedHeight(16)
+            self.tone_slider.valueChanged.connect(self.on_tone_changed)
+
+            self.lighting_label = QLabel("Lighting")
+            self.lighting_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
+            self.lighting_slider.setRange(0, 200)
+            self.lighting_slider.setValue(100)
+            self.lighting_slider.setFixedHeight(16)
+            self.lighting_slider.valueChanged.connect(self.on_lighting_changed)
+
+            self.matte_label = QLabel("Matte")
+            self.matte_button = QPushButton("Off")
+            self.matte_button.setCheckable(True)
+            self.matte_button.setChecked(bool(getattr(self, "matte_enabled", False)))
+            self.matte_button.setFixedSize(45, 20)
+            self.matte_button.clicked.connect(self.on_matte_toggled)
+            self.matte_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
+            self.matte_slider.setRange(0, 100)
+            self.matte_slider.setValue(int(getattr(self, "matte_strength", 35)))
+            self.matte_slider.setFixedHeight(16)
+            self.matte_slider.valueChanged.connect(self.on_matte_strength_changed)
+            matte_row = QHBoxLayout()
+            matte_row.setContentsMargins(0, 0, 0, 0)
+            matte_row.setSpacing(5)
+            matte_row.addWidget(self.matte_button)
+            matte_row.addWidget(self.matte_slider, 1)
+            matte_widget = QWidget()
+            matte_widget.setLayout(matte_row)
+            self._refresh_matte_controls()
+
+            self.roughness_label = QLabel("Roughness")
+            self.roughness_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
+            self.roughness_slider.setRange(0, 100)
+            self.roughness_slider.setValue(28)
+            self.roughness_slider.setFixedHeight(16)
+            self.roughness_slider.valueChanged.connect(self._fast_update_color)
+
+            self.metallic_label = QLabel("Metallic")
+            self.metallic_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
+            self.metallic_slider.setRange(0, 100)
+            self.metallic_slider.setValue(18)
+            self.metallic_slider.setFixedHeight(16)
+            self.metallic_slider.valueChanged.connect(self._fast_update_color)
+
+            self.light_az_label = QLabel("Light Az.")
+            self.light_az_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
+            self.light_az_slider.setRange(-100, 100)
+            self.light_az_slider.setValue(_azimuth_to_slider(45))
+            self.light_az_slider.setFixedHeight(16)
+            self.light_az_slider.valueChanged.connect(self._update_key_light)
+
+            self.light_el_label = QLabel("Light El.")
+            self.light_el_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
+            self.light_el_slider.setRange(-100, 100)
+            self.light_el_slider.setValue(_elevation_to_slider(35))
+            self.light_el_slider.setFixedHeight(16)
+            self.light_el_slider.valueChanged.connect(self._update_key_light)
+
+            preset_row = QHBoxLayout()
+            preset_row.setSpacing(3)
+            self.light_preset_buttons = {}
+            for label, az, el in [("Front", 45, 35), ("Top", 10, 80), ("Side", 150, 20), ("Drama", 110, 10)]:
+                btn = QPushButton(label)
+                btn.setFixedHeight(20)
+                btn.setStyleSheet(
+                    "QPushButton { background: #F0ECD8; color: #2A2010; font-size: 10px; "
+                    "border: 1px solid #C8B87A; border-radius: 4px; }"
+                    "QPushButton:hover { background: #DED090; }"
+                    "QPushButton:pressed { background: #C8B464; }"
+                )
+                btn.clicked.connect(lambda _, a=az, e=el: self._set_light_preset(a, e))
+                self.light_preset_buttons[label] = btn
+                preset_row.addWidget(btn)
+
+            appearance_layout.addWidget(self.color_label,      0, 0)
+            appearance_layout.addWidget(self.color_preview,    0, 1)
+            appearance_layout.addWidget(self.tone_label,       1, 0)
+            appearance_layout.addWidget(self.tone_slider,      1, 1)
+            appearance_layout.addWidget(self.lighting_label,   2, 0)
+            appearance_layout.addWidget(self.lighting_slider,  2, 1)
+            appearance_layout.addWidget(self.matte_label,      3, 0)
+            appearance_layout.addWidget(matte_widget,          3, 1)
+            appearance_layout.addWidget(self.roughness_label,  4, 0)
+            appearance_layout.addWidget(self.roughness_slider, 4, 1)
+            appearance_layout.addWidget(self.metallic_label,   5, 0)
+            appearance_layout.addWidget(self.metallic_slider,  5, 1)
+            appearance_layout.addWidget(self.light_az_label,   6, 0)
+            appearance_layout.addWidget(self.light_az_slider,  6, 1)
+            appearance_layout.addWidget(self.light_el_label,   7, 0)
+            appearance_layout.addWidget(self.light_el_slider,  7, 1)
+            preset_widget = QWidget()
+            preset_widget.setLayout(preset_row)
+            self.presets_label = QLabel("Presets")
+            appearance_layout.addWidget(self.presets_label, 8, 0)
+            appearance_layout.addWidget(preset_widget,      8, 1)
+
+            self.section_group = QGroupBox("Section Cut")
+            dialog_layout.addWidget(self.section_group)
+            section_layout = QVBoxLayout(self.section_group)
+            section_layout.setContentsMargins(8, 11, 8, 8)
+            section_layout.setSpacing(5)
+
+            self.section_toggle = QPushButton("Section")
+            self.section_toggle.setCheckable(True)
+            self.section_toggle.setFixedHeight(24)
+            self.section_toggle.setStyleSheet(axis_button_style(False, font_px=10, radius=6))
+            self.section_toggle.toggled.connect(self._on_section_toggle_changed)
+            section_layout.addWidget(self.section_toggle)
+            self.section_cap_toggle = QPushButton("Highlight")
+            self.section_cap_toggle.setCheckable(True)
+            self.section_cap_toggle.setFixedHeight(24)
+            self.section_cap_toggle.setStyleSheet(axis_button_style(False, font_px=10, radius=6))
+            self.section_cap_toggle.toggled.connect(self._on_section_cap_toggle_changed)
+            section_layout.addWidget(self.section_cap_toggle)
+            self.section_cap_color_button = QPushButton("Color")
+            self.section_cap_color_button.setFixedHeight(24)
+            self.section_cap_color_button.clicked.connect(self._choose_section_cap_color)
+            section_layout.addWidget(self.section_cap_color_button)
+
+            self.section_axis_widget = QWidget()
+            section_axis_row = QHBoxLayout(self.section_axis_widget)
+            section_axis_row.setContentsMargins(0, 0, 0, 0)
+            section_axis_row.setSpacing(1)
+            self.section_axis_buttons = {}
+            for axis in SECTION_AXIS_ITEMS:
+                btn = QPushButton(axis)
+                btn.setCheckable(True)
+                btn.setFixedSize(24, 24)
+                set_button_family(btn, ButtonFamily.AXIS)
+                btn.setStyleSheet(axis_button_style(False, font_px=10, radius=5))
+                btn.clicked.connect(lambda _checked=False, a=axis: self._set_section_axis(a))
+                self.section_axis_buttons[axis] = btn
+                section_axis_row.addWidget(btn)
+            section_axis_row.addStretch()
+            section_layout.addWidget(self.section_axis_widget)
+
+            self.section_controls_button = QPushButton("Fine Controls")
+            self.section_controls_button.setFixedHeight(24)
+            self.section_controls_button.clicked.connect(self.open_section_control_dialog)
+            section_layout.addWidget(self.section_controls_button)
+            self._refresh_section_controls()
+
+        def _refresh_section_controls(self) -> None:
+            if hasattr(self, "section_button"):
+                self.section_button.blockSignals(True)
+                self.section_button.setChecked(self.section_enabled)
+                self.section_button.setText("Kesit" if getattr(self, "current_language", "EN") == "TR" else "Section")
+                self.section_button.blockSignals(False)
+            if hasattr(self, "section_toggle"):
+                self.section_toggle.blockSignals(True)
+                self.section_toggle.setChecked(self.section_enabled)
+                self.section_toggle.setEnabled(True)
+                self.section_toggle.setStyleSheet(axis_button_style(self.section_enabled, font_px=10, radius=6))
+                self.section_toggle.blockSignals(False)
+            if hasattr(self, "section_cap_toggle"):
+                self.section_cap_toggle.blockSignals(True)
+                self.section_cap_toggle.setChecked(self.section_cap_enabled)
+                self.section_cap_toggle.setEnabled(bool(self.section_enabled))
+                self.section_cap_toggle.setStyleSheet(axis_button_style(self.section_cap_enabled, font_px=10, radius=6))
+                self.section_cap_toggle.blockSignals(False)
+            if hasattr(self, "section_cap_color_button"):
+                self.section_cap_color_button.setEnabled(self.section_enabled and self.section_cap_enabled)
+                self._style_section_cap_color_button()
+            if hasattr(self, "section_axis_widget"):
+                self.section_axis_widget.setVisible(self.section_enabled)
+            if hasattr(self, "section_controls_button"):
+                self.section_controls_button.setEnabled(self.section_enabled)
+            if hasattr(self, "section_axis_buttons"):
+                for axis, button in self.section_axis_buttons.items():
+                    checked = axis == self.section_axis
+                    button.blockSignals(True)
+                    button.setChecked(checked)
+                    button.blockSignals(False)
+                    button.setStyleSheet(axis_button_style(checked, font_px=10, radius=5))
+            dialog = getattr(self, "section_control_dialog", None)
+            if dialog is not None:
+                dialog.sync_from_app()
+
+        def _on_section_button_toggled(self, checked: bool) -> None:
+            self.section_enabled = checked
+            self._refresh_section_controls()
+            if checked:
+                self.open_section_control_dialog()
+            if self.current_mesh is not None:
+                if not self._apply_fast_section_plane():
+                    self.apply_render_settings(reset_camera=False)
+
+        def _on_section_toggle_changed(self, checked: bool) -> None:
+            self.section_enabled = checked
+            self._refresh_section_controls()
+            if self.current_mesh is not None:
+                if not self._apply_fast_section_plane():
+                    self.apply_render_settings(reset_camera=False)
+
+        def _on_section_cap_toggle_changed(self, checked: bool) -> None:
+            self.section_cap_enabled = bool(checked)
+            self._refresh_section_controls()
+            if self.current_mesh is not None:
+                if not self._apply_fast_section_plane():
+                    self.apply_render_settings(reset_camera=False)
+
+        def _choose_section_cap_color(self) -> None:
+            current = QColor(str(getattr(self, "section_cap_color", SECTION_CAP_COLOR_OPTIONS[0][1])))
+            selected = QColorDialog.getColor(current, self, "Section highlight color")
+            if selected.isValid():
+                self._set_section_cap_color(selected.name())
+
+        def _set_section_cap_color(self, color: str) -> None:
+            self.section_cap_color = str(color)
+            self._refresh_section_controls()
+            if self.section_enabled and self.section_cap_enabled and self.current_mesh is not None:
+                if not self._apply_fast_section_plane():
+                    self.apply_render_settings(reset_camera=False)
+
+        def _style_section_cap_color_button(self) -> None:
+            color = str(getattr(self, "section_cap_color", SECTION_CAP_COLOR_OPTIONS[0][1]))
+            self.section_cap_color_button.setStyleSheet(
+                "QPushButton { "
+                f"background: {color}; color: #111827; border: 1px solid #64748B; "
+                "border-radius: 5px; font-weight: 600; padding: 0px; }"
+            )
+
+        def _set_section_axis(self, axis: str) -> None:
+            if axis not in SECTION_AXIS_ITEMS:
+                return
+            self.section_axis = axis
+            self._refresh_section_controls()
+            if self.section_enabled and self.current_mesh is not None:
+                if not self._apply_fast_section_plane():
+                    self.apply_render_settings(reset_camera=False)
+
+        def _on_section_slider_changed(self, value: int) -> None:
+            self.section_position = int(max(SECTION_POSITION_MIN, min(SECTION_POSITION_MAX, value)))
+            self._refresh_section_controls()
+            self._schedule_section_render()
+
+        def _nudge_section_position(self, delta: int) -> None:
+            next_value = int(self.section_position) + int(delta)
+            self.section_position = int(max(SECTION_POSITION_MIN, min(SECTION_POSITION_MAX, next_value)))
+            self._refresh_section_controls()
+            self._schedule_section_render()
+
+        def _schedule_section_render(self) -> None:
+            if not self.section_enabled or self.current_mesh is None:
+                return
+            timer = getattr(self, "_section_render_timer", None)
+            if timer is None:
+                timer = QTimer(self)
+                timer.setSingleShot(True)
+                timer.timeout.connect(self._apply_fast_section_plane)
+                self._section_render_timer = timer
+            timer.stop()
+            timer.start(SECTION_RENDER_DEBOUNCE_MS)
+
+        def _render_section_from_timer(self) -> None:
+            if self.section_enabled and self.current_mesh is not None:
+                if not self._apply_fast_section_plane():
+                    self.apply_render_settings(reset_camera=False)
+
+        def open_section_control_dialog(self) -> None:
+            """Open the floating fine controls for section cutting."""
+            dialog = getattr(self, "section_control_dialog", None)
+            if dialog is None:
+                dialog = SectionControlDialog(self)
+                bind_window_size_state(dialog, WINDOW_GEOMETRY_KEY_SECTION_CONTROL_DIALOG)
+                self.section_control_dialog = dialog
+            dialog.sync_from_app()
+            dialog.show()
+            dialog.raise_()
+            dialog.activateWindow()
+
+        def _section_profile_origin(self, axis: str, normalized_position: float) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+            mesh = getattr(self, "current_mesh", None)
+            if mesh is None:
+                raise ValueError("No mesh available")
+            bounds = mesh.bounds
+            centers = (
+                (bounds[0] + bounds[1]) * 0.5,
+                (bounds[2] + bounds[3]) * 0.5,
+                (bounds[4] + bounds[5]) * 0.5,
+            )
+            axis = axis if axis in SECTION_AXIS_ITEMS else "Z"
+            axis_map = {
+                "X": ((1.0, 0.0, 0.0), (bounds[0], bounds[1])),
+                "Y": ((0.0, 1.0, 0.0), (bounds[2], bounds[3])),
+                "Z": ((0.0, 0.0, 1.0), (bounds[4], bounds[5])),
+            }
+            normal, (lower, upper) = axis_map[axis]
+            ratio = max(0.0, min(1.0, float(normalized_position)))
+            axis_position = lower + (upper - lower) * ratio
+            origin = (
+                axis_position if normal[0] else centers[0],
+                axis_position if normal[1] else centers[1],
+                axis_position if normal[2] else centers[2],
+            )
+            return normal, origin
+
+        def open_section_advanced_dialog(self) -> None:
+            """Open Section Advanced without starting profile calculation."""
+            if not self._section_profile_mesh_available():
+                return
+            dialog = self._ensure_section_advanced_dialog()
+            dialog.set_status(SECTION_ADVANCED_READY_STATUS, ready=True)
+            self._show_section_advanced_dialog(dialog)
+
+        def calculate_section_profile(self) -> None:
+            """Start section profile calculation using the selected precision."""
+            if not self._section_profile_mesh_available():
+                return
+            dialog = self._ensure_section_advanced_dialog()
+            self._close_section_profile_worker()
+            dialog.set_profile([])
+            dialog.set_progress(0)
+            dialog.set_status(f"{SECTION_ADVANCED_CALCULATING_STATUS}... 0%", calculating=True)
+            self._show_section_advanced_dialog(dialog)
+            self._start_section_profile_worker(dialog)
+
+        def _section_profile_mesh_available(self) -> bool:
+            if getattr(self, "current_mesh", None) is not None:
+                return True
+            if self.status is not None:
+                self.status.setText("No mesh loaded for section profile.")
+            return False
+
+        def _ensure_section_advanced_dialog(self):
+            dialog = getattr(self, "section_advanced_dialog", None)
+            if dialog is not None:
+                return dialog
+            dialog = SectionAdvancedDialog(self, self._section_advanced_dialog_parent())
+            bind_window_size_state(dialog, WINDOW_GEOMETRY_KEY_SECTION_ADVANCED_DIALOG)
+            self.section_advanced_dialog = dialog
+            dialog.finished.connect(self._on_section_advanced_dialog_finished)
+            return dialog
+
+        def _section_advanced_dialog_parent(self):
+            control_dialog = getattr(self, "section_control_dialog", None)
+            if control_dialog is not None and control_dialog.isVisible():
+                return control_dialog
+            return self
+
+        def _show_section_advanced_dialog(self, dialog) -> None:
+            parent = self._section_advanced_dialog_parent()
+            if dialog.parentWidget() is not parent:
+                dialog.setParent(parent, dialog.windowFlags())
+            dialog.show()
+            dialog.raise_()
+            dialog.activateWindow()
+            self._refresh_section_controls()
+
+        def _start_section_profile_worker(self, dialog) -> None:
+            self._section_profile_run_id = int(getattr(self, "_section_profile_run_id", 0)) + 1
+            run_id = self._section_profile_run_id
+            worker = _SectionProfileWorker(
+                self,
+                dialog.analysis_axis(),
+                dialog.profile_start_percent(),
+                dialog.profile_end_percent(),
+                dialog.profile_sample_count(),
+                run_id,
+            )
+            thread = QThread(self)
+            worker.moveToThread(thread)
+            self._connect_section_profile_worker(thread, worker)
+            self._section_profile_thread = thread
+            self._section_profile_worker = worker
+            thread.start()
+
+        def _connect_section_profile_worker(self, thread, worker) -> None:
+            worker.profile_ready.connect(self._on_section_profile_ready)
+            worker.progress.connect(self._on_section_profile_progress)
+            worker.failed.connect(self._on_section_profile_error)
+            worker.finished.connect(self._on_section_profile_finished)
+            thread.started.connect(worker.run)
+            thread.finished.connect(worker.deleteLater)
+            thread.finished.connect(thread.deleteLater)
+
+        def _on_section_profile_ready(self, run_id: int, profile: list[tuple[float, float | None]]) -> None:
+            if run_id != getattr(self, "_section_profile_run_id", 0):
+                return
+            if self.status is not None:
+                self.status.setText(SECTION_ADVANCED_DONE_STATUS if profile else "Section profile unavailable.")
+            dialog = getattr(self, "section_advanced_dialog", None)
+            if dialog is None:
+                return
+            dialog.set_profile(profile)
+
+        def _on_section_profile_progress(self, run_id: int, done: int, total: int) -> None:
+            if run_id != getattr(self, "_section_profile_run_id", 0):
+                return
+            dialog = getattr(self, "section_advanced_dialog", None)
+            if dialog is None:
+                return
+            dialog.set_profile_progress(done, total)
+
+        def _on_section_profile_error(self, run_id: int, message: str) -> None:
+            if run_id != getattr(self, "_section_profile_run_id", 0):
+                return
+            if self.status is not None:
+                self.status.setText(message)
+            dialog = getattr(self, "section_advanced_dialog", None)
+            if dialog is None:
+                return
+            dialog.set_status(message)
+
+        def _on_section_profile_finished(self, run_id: int) -> None:
+            if run_id != getattr(self, "_section_profile_run_id", 0):
+                return
+            thread = getattr(self, "_section_profile_thread", None)
+            if isinstance(thread, QThread):
+                thread.quit()
+                thread.wait(10)
+            self._section_profile_thread = None
+            self._section_profile_worker = None
+
+        def _on_section_advanced_dialog_finished(self, _result: int) -> None:
+            self._close_section_profile_worker()
+            self._refresh_section_controls()
+
+        def _close_section_profile_worker(self) -> None:
+            worker = getattr(self, "_section_profile_worker", None)
+            if worker is not None:
+                worker.request_cancel()
+            thread = getattr(self, "_section_profile_thread", None)
+            if isinstance(thread, QThread):
+                thread.quit()
+                if not thread.wait(750):
+                    thread.terminate()
+                    thread.wait(250)
+            self._section_profile_thread = None
+            self._section_profile_worker = None
+
+        def open_appearance_dialog(self) -> None:
+            if self.appearance_dialog is None:
+                return
+            self.appearance_dialog.show()
+            self.appearance_dialog.raise_()
+            self.appearance_dialog.activateWindow()

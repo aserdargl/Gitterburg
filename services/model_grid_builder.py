@@ -1,0 +1,196 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+from core.grid import build_graded_grid, build_grid
+from services.core_layer_cell_size import core_layer_grid_cell_size
+from services.model_generation_context import ModelGenerationContext
+from services.model_service_constants import CORE_LAYERS_MODE
+
+
+POROUS_GRID_MODES = {"Voronoi Cell", "Advanced Voronoi", "Stochastic Foam"}
+CELL_PITCH_MODE = "cell_pitch"
+GRID_BOUNDARY_CUBOID = "Cuboid"
+GRID_EPSILON = 1e-9
+LOCAL_CELL_SIZE_LABEL = "Local Cell Size"
+
+
+@dataclass(frozen=True)
+class ModelGrid:
+    """Grid arrays and metadata needed by model generation."""
+
+    x_grid: np.ndarray
+    y_grid: np.ndarray
+    z_grid: np.ndarray
+    real_x: np.ndarray
+    real_y: np.ndarray
+    real_z: np.ndarray
+    mask: np.ndarray
+    boundary_field: np.ndarray
+    point_counts: np.ndarray
+    cell_size: Any
+    dims: Any
+    visualization_field: np.ndarray | None = None
+    visualization_label: str | None = None
+
+
+def build_model_grid(
+    mode: str,
+    values: dict[str, Any],
+    context: ModelGenerationContext,
+    mesh_points: int,
+    point_budget: int | None,
+) -> ModelGrid:
+    """Build the model grid for the supplied generation mode."""
+    expanded_boundary_grid = context.sandwich_enabled or any(float(v) > 0.0 for v in context.boundary_layer_pad)
+    boundary_type = GRID_BOUNDARY_CUBOID if expanded_boundary_grid else context.boundary_type
+    if mode == "Anisotropic":
+        return _anisotropic_grid(values, context, mesh_points, point_budget, boundary_type)
+    if mode in POROUS_GRID_MODES:
+        return _porous_grid(values, context, mesh_points, point_budget, boundary_type)
+    if mode == "Graded":
+        return _graded_grid(values, context, mesh_points, point_budget, boundary_type)
+    if mode == "Gradient" and values.get("gradient_mode") == CELL_PITCH_MODE:
+        return _cell_pitch_gradient_grid(values, context, mesh_points, point_budget, boundary_type)
+    if mode == CORE_LAYERS_MODE:
+        return _core_layers_grid(values, context, mesh_points, point_budget, boundary_type)
+    return _uniform_grid(values, context, mesh_points, point_budget, boundary_type)
+
+
+def _anisotropic_grid(
+    values: dict[str, Any],
+    context: ModelGenerationContext,
+    mesh_points: int,
+    point_budget: int | None,
+    boundary_type: str,
+) -> ModelGrid:
+    cell_size = np.asarray([values["cell_x"], values["cell_y"], values["cell_z"]], dtype=float)
+    dims = _dims_for_cell(context.grid_lengths, cell_size)
+    return _build_uniform_model_grid(cell_size, dims, context, mesh_points, point_budget, boundary_type)
+
+
+def _porous_grid(
+    values: dict[str, Any],
+    context: ModelGenerationContext,
+    mesh_points: int,
+    point_budget: int | None,
+    boundary_type: str,
+) -> ModelGrid:
+    cell_size = float(values["cell"])
+    dims = [length / max(cell_size, GRID_EPSILON) for length in context.grid_lengths]
+    return _build_uniform_model_grid(cell_size, dims, context, mesh_points, point_budget, boundary_type)
+
+
+def _core_layers_grid(
+    values: dict[str, Any],
+    context: ModelGenerationContext,
+    mesh_points: int,
+    point_budget: int | None,
+    boundary_type: str,
+) -> ModelGrid:
+    cell_size = core_layer_grid_cell_size(values.get("structures", []))
+    dims = [length / max(cell_size, GRID_EPSILON) for length in context.grid_lengths]
+    return _build_uniform_model_grid(cell_size, dims, context, mesh_points, point_budget, boundary_type)
+
+
+def _graded_grid(
+    values: dict[str, Any],
+    context: ModelGenerationContext,
+    mesh_points: int,
+    point_budget: int | None,
+    boundary_type: str,
+) -> ModelGrid:
+    start_cell, end_cell = _graded_cells(values, context.lengths)
+    return _build_variable_cell_grid(values, context, start_cell, end_cell, mesh_points, point_budget, boundary_type)
+
+
+def _cell_pitch_gradient_grid(
+    values: dict[str, Any],
+    context: ModelGenerationContext,
+    mesh_points: int,
+    point_budget: int | None,
+    boundary_type: str,
+) -> ModelGrid:
+    start_cell, end_cell = _cell_pitch_cells(values, context.lengths)
+    return _build_variable_cell_grid(values, context, start_cell, end_cell, mesh_points, point_budget, boundary_type)
+
+
+def _uniform_grid(
+    values: dict[str, Any],
+    context: ModelGenerationContext,
+    mesh_points: int,
+    point_budget: int | None,
+    boundary_type: str,
+) -> ModelGrid:
+    cell_size = values["cell"]
+    dims = [length / cell_size for length in context.grid_lengths]
+    return _build_uniform_model_grid(cell_size, dims, context, mesh_points, point_budget, boundary_type)
+
+
+def _build_uniform_model_grid(
+    cell_size: Any,
+    dims: Any,
+    context: ModelGenerationContext,
+    mesh_points: int,
+    point_budget: int | None,
+    boundary_type: str,
+) -> ModelGrid:
+    result = build_grid(cell_size, dims, mesh_points, boundary_type, context.radius_value, max_total_points=point_budget)
+    return ModelGrid(*result, cell_size=cell_size, dims=dims)
+
+
+def _build_variable_cell_grid(
+    values: dict[str, Any],
+    context: ModelGenerationContext,
+    start_cell: np.ndarray,
+    end_cell: np.ndarray,
+    mesh_points: int,
+    point_budget: int | None,
+    boundary_type: str,
+) -> ModelGrid:
+    avg_cell = (start_cell + end_cell) / 2.0
+    dims = _dims_for_cell(context.grid_lengths, np.maximum(avg_cell, GRID_EPSILON)).tolist()
+    result = build_graded_grid(start_cell, end_cell, context.grid_lengths, mesh_points, boundary_type, context.radius_value, max_total_points=point_budget)
+    visualization_field = _local_cell_size_field(result[3], result[4], result[5], start_cell, end_cell, context, values)
+    return ModelGrid(*result, cell_size=avg_cell, dims=dims, visualization_field=visualization_field, visualization_label=LOCAL_CELL_SIZE_LABEL)
+
+
+def _dims_for_cell(grid_lengths: list[float], cell_size: Any) -> np.ndarray:
+    return np.array(grid_lengths) / np.asarray(cell_size, dtype=float)
+
+
+def _graded_cells(values: dict[str, Any], lengths: list[float]) -> tuple[np.ndarray, np.ndarray]:
+    if values.get("grade_mode", "mm") == "count":
+        return _count_cells(values, lengths, "gr_xs", "gr_ys", "gr_zs"), _count_cells(values, lengths, "gr_xe", "gr_ye", "gr_ze")
+    return np.array([values["gr_xs"], values["gr_ys"], values["gr_zs"]]), np.array([values["gr_xe"], values["gr_ye"], values["gr_ze"]])
+
+
+def _cell_pitch_cells(values: dict[str, Any], lengths: list[float]) -> tuple[np.ndarray, np.ndarray]:
+    base = values["cell"]
+    starts = [lengths[index] / values[f"{axis}_start"] if values.get(f"grad_{axis}") else base for index, axis in enumerate(["x", "y", "z"])]
+    ends = [lengths[index] / values[f"{axis}_end"] if values.get(f"grad_{axis}") else base for index, axis in enumerate(["x", "y", "z"])]
+    return np.array(starts), np.array(ends)
+
+
+def _count_cells(values: dict[str, Any], lengths: list[float], x_key: str, y_key: str, z_key: str) -> np.ndarray:
+    return np.array([lengths[0] / values[x_key], lengths[1] / values[y_key], lengths[2] / values[z_key]])
+
+
+def _local_cell_size_field(
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    real_z: np.ndarray,
+    start_cell: np.ndarray,
+    end_cell: np.ndarray,
+    context: ModelGenerationContext,
+    values: dict[str, Any],
+) -> np.ndarray:
+    lx, ly, lz = [max(float(length), GRID_EPSILON) for length in context.lengths]
+    object_real_z = real_z - context.sandwich_thickness if context.sandwich_enabled else real_z
+    local_cx = start_cell[0] + (end_cell[0] - start_cell[0]) * (real_x / lx)
+    local_cy = start_cell[1] + (end_cell[1] - start_cell[1]) * (real_y / ly)
+    local_cz = start_cell[2] + (end_cell[2] - start_cell[2]) * (np.clip(object_real_z, 0.0, values["height"]) / lz)
+    return np.cbrt(np.maximum(local_cx * local_cy * local_cz, 1e-12))

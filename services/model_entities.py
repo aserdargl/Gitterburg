@@ -1,0 +1,31 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Union
+
+import numpy as np
+
+from core.analysis import MeshStats
+
+
+@dataclass
+class GeneratedModel:
+    """Domain model for generated lattice / CAD geometry output."""
+
+    vertices: np.ndarray
+    faces: np.ndarray
+    stats: MeshStats
+    thickness_field: Union[np.ndarray, float]
+    visualization_field: Union[np.ndarray, float, None]
+    visualization_label: str
+    title: str
+    description: str
+    profile: dict[str, Any]
+    grid_min: tuple[float, float, float]
+    grid_max: tuple[float, float, float]
+    grid_shape: tuple[int, int, int]
+    debug_label: str = ""
+    overlay_info: dict[str, Any] | None = None
+    field_view_field: Union[np.ndarray, float, None] = None
+    field_view_label: str | None = None
+    wall_layer_parts: dict[str, dict[str, np.ndarray]] | None = None

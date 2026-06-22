@@ -1,0 +1,109 @@
+import json
+import stat
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import build_setup
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class DataWertStyleSetupTests(unittest.TestCase):
+    def setUp(self):
+        self.build_source = (ROOT / "build_setup.py").read_text(encoding="utf-8")
+        self.builder_source = (ROOT / "setup_builder_ui.py").read_text(encoding="utf-8")
+
+    def test_build_uses_datawert_style_python_setup_not_inno(self):
+        self.assertIn('SETUP_NAME_PREFIX = "SetUp_Gitterburg"', self.build_source)
+        self.assertIn('SETUP_PAYLOAD_DIR = "GitterburgSetUpFiles"', self.build_source)
+        self.assertIn("SETUP_WIZARD_SOURCE = r'''", self.build_source)
+        self.assertIn('"--onefile"', self.build_source)
+        self.assertNotIn("GitterburgSetup.iss", self.build_source)
+        self.assertNotIn("ISCC.exe", self.build_source)
+
+    def test_old_inno_setup_sources_are_removed(self):
+        self.assertFalse((ROOT / "build_installer.ps1").exists())
+        self.assertFalse((ROOT / "installer_assets" / "GitterburgSetup.iss").exists())
+
+    def test_setup_wizard_registers_uninstaller_and_solidworks_addin(self):
+        self.assertIn("def register_uninstaller", self.build_source)
+        self.assertIn("def register_solidworks_addin", self.build_source)
+        self.assertIn("SOFTWARE\\\\SolidWorks\\\\AddIns", self.build_source)
+        self.assertIn("QuietUninstallString", self.build_source)
+        self.assertIn("Create a desktop shortcut", self.build_source)
+
+    def test_setup_builder_uses_setupmaker_identity(self):
+        self.assertIn('BUILDER_NAME = "SetUpMaker"', self.builder_source)
+        self.assertIn("Gitterburg SetUpMaker", self.builder_source)
+        self.assertIn('"--publish-github"', self.builder_source)
+        self.assertNotIn("build_installer.ps1", self.builder_source)
+
+    def test_publish_dir_matches_datawert_style_config(self):
+        config = json.loads((ROOT / "update_publish_config.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["publish_dir"], r"C:\Users\Ahmet Serdar\MyDrive\X-MySoftware\Gitterburg")
+
+    def test_remove_path_removes_readonly_build_directory(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            target = Path(temp_dir) / "old_build"
+            child = target / "localpycs"
+            child.mkdir(parents=True)
+            child.chmod(stat.S_IREAD)
+            build_setup.remove_path(target)
+            self.assertFalse(target.exists())
+
+    def test_github_publish_updates_existing_release(self):
+        installer = ROOT / "dist_installer" / "V3.3 SetUp_Gitterburg.exe"
+        with patch.object(build_setup, "find_github_cli", return_value="gh"):
+            with patch.object(build_setup, "ensure_github_cli_ready"):
+                with patch.object(build_setup, "github_release_exists", return_value=True):
+                    with patch.object(build_setup, "run") as run:
+                        build_setup.publish_github_release(installer, "V3.3", False)
+        run.assert_called_once_with([
+            "gh",
+            "release",
+            "upload",
+            "V3.3",
+            str(installer),
+            "--repo",
+            "aserdargl/Gitterburg-Releases",
+            "--clobber",
+        ])
+
+    def test_github_publish_fails_when_cli_is_missing(self):
+        installer = ROOT / "dist_installer" / "V3.3 SetUp_Gitterburg.exe"
+        with patch.object(build_setup, "find_github_cli", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "GitHub CLI was not found"):
+                build_setup.publish_github_release(installer, "V3.3", False)
+
+    def test_github_publish_progress_finishes_at_100(self):
+        progress_values = []
+        with patch.object(build_setup, "clean_outputs"):
+            with patch.object(build_setup, "write_version"):
+                with patch.object(build_setup, "build_app"):
+                    with patch.object(build_setup, "build_solidworks_addin"):
+                        with patch.object(build_setup, "prepare_payload", return_value=ROOT):
+                            with patch.object(build_setup, "write_setup_zip", return_value=ROOT / "setup.zip"):
+                                with patch.object(build_setup, "build_setup_exe", return_value=ROOT / "setup.exe"):
+                                    with patch.object(build_setup, "copy_setup_to_dist", return_value=ROOT / "setup.exe"):
+                                        with patch.object(build_setup, "copy_installer_to_publish_dir", return_value=ROOT / "setup.exe"):
+                                            with patch.object(build_setup, "publish_github_release"):
+                                                with patch.object(build_setup, "progress", side_effect=lambda percent, _message: progress_values.append(percent)):
+                                                    build_setup.run_build_steps("V3.3", True, False)
+
+        self.assertLess(progress_values.index(92), progress_values.index(100))
+        self.assertEqual(progress_values[-1], 100)
+
+    def test_build_lock_blocks_second_builder(self):
+        lock = build_setup.acquire_build_lock()
+        try:
+            with self.assertRaisesRegex(RuntimeError, "already running"):
+                build_setup.acquire_build_lock()
+        finally:
+            build_setup.release_build_lock(lock)
+
+
+if __name__ == "__main__":
+    unittest.main()

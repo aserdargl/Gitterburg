@@ -1,9 +1,69 @@
 from __future__ import annotations
 
-from typing import Union
+from typing import Sequence, Union
 
 import numpy as np
 from scipy.integrate import cumulative_trapezoid
+
+from core.rust_backend import RustGridBackend
+from services.acceleration_settings import current_acceleration_settings
+
+# ── Grid result cache ──────────────────────────────────────────────────────────
+# Grid construction is pure (same inputs → same outputs) and can be expensive
+# for large point counts.  A small dict cache avoids redundant work when the
+# user triggers multiple fast previews without changing grid parameters.
+_GRID_CACHE: dict = {}
+_GRADED_GRID_CACHE: dict = {}
+_GRID_CACHE_MAX = 6  # cap keeps memory bounded; LRU-style (FIFO eviction)
+_RUST_GRID_BACKEND = RustGridBackend()
+
+
+def _evict_if_full(cache: dict) -> None:
+    """Remove the oldest entry when the cache is at capacity."""
+    if len(cache) >= _GRID_CACHE_MAX:
+        try:
+            del cache[next(iter(cache))]
+        except StopIteration:
+            pass
+
+
+def _uniform_key(
+    cell_size: np.ndarray,
+    dims: np.ndarray,
+    mesh_pts: int,
+    boundary_type: str,
+    radius_value: float,
+    max_total_points: int | None,
+) -> tuple:
+    return (
+        tuple(float(v) for v in cell_size),
+        tuple(float(v) for v in dims),
+        int(mesh_pts),
+        str(boundary_type),
+        float(radius_value),
+        max_total_points,
+    )
+
+
+def _graded_key(
+    cell_start: np.ndarray,
+    cell_end: np.ndarray,
+    lengths: np.ndarray,
+    mesh_pts: int,
+    boundary_type: str,
+    radius_value: float,
+    max_total_points: int | None,
+) -> tuple:
+    return (
+        tuple(float(v) for v in cell_start),
+        tuple(float(v) for v in cell_end),
+        tuple(float(v) for v in lengths),
+        int(mesh_pts),
+        str(boundary_type),
+        float(radius_value),
+        max_total_points,
+    )
+
 
 # Return type shared by build_grid and build_graded_grid.
 GridResult = tuple[
@@ -50,6 +110,36 @@ def get_boundary(
     radius_value: float,
 ) -> np.ndarray:
     """Return a signed-distance field: ≤ 0 is inside the boundary shape."""
+    rust_field = _build_rust_boundary_field(real_x, real_y, real_z, lengths, boundary_type, radius_value)
+    if rust_field is not None:
+        return rust_field
+    return _get_boundary_numpy(real_x, real_y, real_z, lengths, boundary_type, radius_value)
+
+
+def _build_rust_boundary_field(
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    real_z: np.ndarray,
+    lengths: np.ndarray,
+    boundary_type: str,
+    radius_value: float,
+) -> np.ndarray | None:
+    if not current_acceleration_settings().rust_enabled:
+        return None
+    builder = getattr(_RUST_GRID_BACKEND, "build_boundary_field", None)
+    if builder is None:
+        return None
+    return builder(real_x, real_y, real_z, lengths, boundary_type, radius_value)
+
+
+def _get_boundary_numpy(
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    real_z: np.ndarray,
+    lengths: np.ndarray,
+    boundary_type: str,
+    radius_value: float,
+) -> np.ndarray:
     cx, cy, cz = lengths / 2.0
 
     if boundary_type == "Cylindrical":
@@ -63,35 +153,78 @@ def get_boundary(
     return -np.ones_like(real_x)
 
 
+def _build_uniform_arrays(
+    cell_size: np.ndarray,
+    dims: np.ndarray,
+    point_counts: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    if not current_acceleration_settings().rust_enabled:
+        return _build_numpy_uniform_arrays(cell_size, dims, point_counts)
+    rust_arrays = _RUST_GRID_BACKEND.build_uniform_grid(cell_size, dims, point_counts)
+    if rust_arrays is not None:
+        return rust_arrays[:6]
+    return _build_numpy_uniform_arrays(cell_size, dims, point_counts)
+
+
+def _build_numpy_uniform_arrays(
+    cell_size: np.ndarray,
+    dims: np.ndarray,
+    point_counts: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    lengths = cell_size * dims
+    x_mm = np.linspace(0, lengths[0], point_counts[0], dtype=np.float32)
+    y_mm = np.linspace(0, lengths[1], point_counts[1], dtype=np.float32)
+    z_mm = np.linspace(0, lengths[2], point_counts[2], dtype=np.float32)
+    return _meshgrid_from_axes(cell_size, x_mm, y_mm, z_mm)
+
+
+def _meshgrid_from_axes(
+    cell_size: np.ndarray,
+    x_mm: np.ndarray,
+    y_mm: np.ndarray,
+    z_mm: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    x_phase = (2 * np.pi * x_mm / cell_size[0]).astype(np.float32)
+    y_phase = (2 * np.pi * y_mm / cell_size[1]).astype(np.float32)
+    z_phase = (2 * np.pi * z_mm / cell_size[2]).astype(np.float32)
+    x_grid, y_grid, z_grid = np.meshgrid(x_phase, y_phase, z_phase, indexing="ij")
+    real_x, real_y, real_z = np.meshgrid(x_mm, y_mm, z_mm, indexing="ij")
+    return x_grid, y_grid, z_grid, real_x, real_y, real_z
+
+
 def build_grid(
     cell_size: Union[float, np.ndarray],
-    dims: Union[list[int], np.ndarray],
+    dims: Union[Sequence[float], np.ndarray],
     mesh_pts: int,
     boundary_type: str = "Cuboid",
     radius_value: float = 1,
     max_total_points: int | None = None,
 ) -> GridResult:
-    """Build a uniform phase-space grid with *mesh_pts* points per cell per axis."""
+    """Build a uniform phase-space grid with *mesh_pts* points per cell per axis.
+
+    Results are cached by input parameters.  Identical calls (e.g. repeated
+    live-preview triggers with unchanged geometry settings) return the cached
+    grid without recomputation.
+    """
     cell_size = _coerce_cell_size(cell_size)
     dims = np.array(dims, dtype=float)
-    lengths = cell_size * dims
+
+    key = _uniform_key(cell_size, dims, mesh_pts, boundary_type, radius_value, max_total_points)
+    if key in _GRID_CACHE:
+        return _GRID_CACHE[key]
+
     point_counts = np.maximum(np.round(mesh_pts * dims), 8).astype(int)
     point_counts = _limit_point_counts(point_counts, max_total_points)
 
-    x_mm = np.linspace(0, lengths[0], point_counts[0], dtype=np.float32)
-    y_mm = np.linspace(0, lengths[1], point_counts[1], dtype=np.float32)
-    z_mm = np.linspace(0, lengths[2], point_counts[2], dtype=np.float32)
-
-    x_phase = (2 * np.pi * x_mm / cell_size[0]).astype(np.float32)
-    y_phase = (2 * np.pi * y_mm / cell_size[1]).astype(np.float32)
-    z_phase = (2 * np.pi * z_mm / cell_size[2]).astype(np.float32)
-
-    x_grid, y_grid, z_grid = np.meshgrid(x_phase, y_phase, z_phase, indexing="ij")
-    real_x, real_y, real_z = np.meshgrid(x_mm, y_mm, z_mm, indexing="ij")
-
+    x_grid, y_grid, z_grid, real_x, real_y, real_z = _build_uniform_arrays(cell_size, dims, point_counts)
+    lengths = cell_size * dims
     boundary_field = get_boundary(real_x, real_y, real_z, lengths, boundary_type, radius_value)
     mask = boundary_field <= 0
-    return x_grid, y_grid, z_grid, real_x, real_y, real_z, mask, boundary_field, point_counts
+    result: GridResult = (x_grid, y_grid, z_grid, real_x, real_y, real_z, mask, boundary_field, point_counts)
+
+    _evict_if_full(_GRID_CACHE)
+    _GRID_CACHE[key] = result
+    return result
 
 
 def build_graded_grid(
@@ -107,10 +240,15 @@ def build_graded_grid(
 
     Phase accumulation is computed via cumulative trapezoidal integration so
     that the spatial frequency matches the local cell size at every point.
+    Results are cached by input parameters.
     """
     lengths = np.array(lengths, dtype=float)
     cell_start = _coerce_cell_size(cell_start)
     cell_end = _coerce_cell_size(cell_end)
+
+    key = _graded_key(cell_start, cell_end, lengths, mesh_pts, boundary_type, radius_value, max_total_points)
+    if key in _GRADED_GRID_CACHE:
+        return _GRADED_GRID_CACHE[key]
     avg_cell = (cell_start + cell_end) / 2.0
     dims = lengths / np.maximum(avg_cell, 1e-9)
     point_counts = np.maximum(np.round(mesh_pts * dims), 8).astype(int)
@@ -131,4 +269,8 @@ def build_graded_grid(
 
     boundary_field = get_boundary(real_x, real_y, real_z, lengths, boundary_type, radius_value)
     mask = boundary_field <= 0
-    return x_grid, y_grid, z_grid, real_x, real_y, real_z, mask, boundary_field, point_counts
+    result: GridResult = (x_grid, y_grid, z_grid, real_x, real_y, real_z, mask, boundary_field, point_counts)
+
+    _evict_if_full(_GRADED_GRID_CACHE)
+    _GRADED_GRID_CACHE[key] = result
+    return result

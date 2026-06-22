@@ -39,12 +39,20 @@ MAIN_TABS = [
     ("porous", "Porous"),
     ("fusion", "Fusion"),
     ("regions", "CAD"),
+    ("texture", "Texture"),
+    ("printing", "3D Printing"),
 ]
 
 SUB_TABS = {
     "regions": [
         "Region Studio",
         "Contacts",
+    ],
+    "texture": [
+        "Texture Studio",
+    ],
+    "printing": [
+        "FDM",
     ],
     "lattice": [
         "Normal",
@@ -54,6 +62,7 @@ SUB_TABS = {
         "Graded",
         "Shift",
         "Hierarchic",
+        "Wall Layers",
     ],
     "tpms": [
         "Normal",
@@ -63,6 +72,8 @@ SUB_TABS = {
         "Graded",
         "Shift",
         "Hierarchic",
+        "Wall Layers",
+        "Core Layers",
         "Custom Field",
     ],
     "porous": [
@@ -92,9 +103,12 @@ SUB_TABS = {
 
 PLACEHOLDER_MODES = {
     *FUSION_PLACEHOLDER_MODES,
+    "FDM",
 }
 
 MODE_TITLES = {
+    "Texture Studio": "Texture Studio",
+    "FDM": "FDM",
     "Region Studio": "Region Studio",
     "Contacts": "Contacts",
     "Normal": "Normal",
@@ -105,6 +119,7 @@ MODE_TITLES = {
     "Shift": "Shift",
     "Auxetic": "Auxetic",
     "Hierarchic": "Hierarchic",
+    "Wall Layers": "Wall Layers",
     "Voronoi Cell": "Voronoi",
     "Advanced Voronoi": "Advanced Voronoi",
     "Stochastic Foam": "Stochastic Foam",
@@ -121,6 +136,7 @@ MODE_TITLES = {
     "IQ Smooth Min": "IQ Smooth Min",
     "Threshold Grading": "Threshold Grading",
     "R-Function": "R-Function",
+    "Core Layers": "Core Layers",
     "Union": "Union",
     "Intersection": "Intersection",
     "Difference": "Difference",

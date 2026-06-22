@@ -11,7 +11,6 @@ from .base_merge_method import (
     MergeMethodParameter,
     clamp01,
     smoothstep,
-    transition_coordinate,
 )
 
 

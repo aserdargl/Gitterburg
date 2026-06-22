@@ -193,13 +193,20 @@ class CustomPageMixin:
         equation_editor.textChanged.connect(rebuild_timer.start)
 
         live_toggle = QCheckBox("Live Preview")
-        self.app.inputs["cf_live_preview"] = live_toggle
+        self.app.inputs[self.app.live_preview_policy.toggle_key(mode)] = live_toggle
         eq_layout.addWidget(live_toggle)
         layout.addWidget(equation_group)
 
         parameters = self._make_group(PAGE_TITLES["EN"]["parameters"])
         parameters_layout = parameters.layout()
-        self.add_input(parameters_layout, "cf_density", "Relative Density", 30, "%")
+        self._add_density_mode_input(
+            parameters_layout,
+            "Custom Field",
+            "cf_density",
+            "Relative Density",
+            density_default=30,
+            thickness_default=1.0,
+        )
         self.add_input(parameters_layout, "cf_cell", "Unit Cell Size", 1, "mm")
         unit_cell_group = self._build_unit_cell_group(mode, ["cf_cell"])
         if unit_cell_group is not None:

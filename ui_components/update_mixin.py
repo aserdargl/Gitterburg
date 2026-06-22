@@ -1,0 +1,238 @@
+from __future__ import annotations
+
+import subprocess
+
+from PySide6.QtCore import QThread, QTimer, Slot
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from constants import C_BTN_BEIGE
+from services.update_service import UpdateInfo
+from ui_components.button_styles import settings_alert_button_style, settings_update_button_style
+from ui_components.message_dialogs import show_info_box, show_question_box, show_warning_box
+
+CHECKING_FOR_UPDATES_MESSAGE = "Checking for updates..."
+NO_UPDATE_FOUND_MESSAGE = "No update found."
+UPDATE_FAILED_TEMPLATE = "{title} failed:\n{message}"
+UPDATE_PROMPT_TEMPLATE = (
+    "Gitterburg V{version} is available.\n\nDownload and run the setup now?"
+)
+UPDATE_STATUS_MESSAGE = "Download {title} setup now..."
+SETUP_DOWNLOADED_MESSAGE = "Update setup downloaded: {path}"
+UP_TO_DATE_TEMPLATE = "Gitterburg V{version} is up to date."
+RUN_SETUP_TITLE = "Run Setup"
+RUN_SETUP_PROMPT = "Setup was downloaded successfully.\n\nRun it now and close Gitterburg?"
+UPDATE_CHECK_TITLE = "Update Check"
+SETUP_DOWNLOAD_TITLE = "Setup Download"
+UPDATE_AVAILABLE_TITLE = "Update Available"
+UNKNOWN_ERROR_MESSAGE = "Unknown error."
+UPDATE_ALERT_FLASH_MS = 650
+
+
+class UpdateMixin:
+    """Encapsulates application update UI workflow and threading orchestration."""
+
+    def _init_update_state(self) -> None:
+        """Initialize update flow state and alert animation timer."""
+        self._update_check_thread = None
+        self._update_check_worker = None
+        self._update_download_thread = None
+        self._update_download_worker = None
+        self._last_update_info = None
+        self._update_check_show_no_update = False
+        self._update_alert_active = False
+        self._settings_header_alert_active = False
+        self._update_alert_flash_on = False
+        self.update_alert_timer = QTimer(self)
+        self.update_alert_timer.setInterval(UPDATE_ALERT_FLASH_MS)
+        self.update_alert_timer.timeout.connect(self._toggle_update_alert_flash)
+
+    @Slot()
+    def check_for_updates_silent(self) -> None:
+        """Trigger update check without user-facing no-update dialog."""
+        self._start_update_check(show_no_update=False)
+
+    @Slot()
+    def check_for_updates_manual(self) -> None:
+        """Trigger update check and show explicit no-update feedback."""
+        self._start_update_check(show_no_update=True)
+
+    def _start_update_check(self, *, show_no_update: bool) -> None:
+        """Start the background update-check worker if not already running."""
+        if self._update_check_thread is not None:
+            if show_no_update:
+                self._update_check_show_no_update = True
+                self.status.setText(CHECKING_FOR_UPDATES_MESSAGE)
+            return
+        self._update_check_show_no_update = show_no_update
+        self._update_check_thread = QThread(self)
+        self._update_check_worker = self.worker_factory.create_update_check_worker(self._app_version)
+        self._update_check_worker.moveToThread(self._update_check_thread)
+        self._update_check_thread.started.connect(self._update_check_worker.run)
+        self._update_check_worker.finished.connect(self._handle_update_check_finished)
+        self._update_check_worker.failed.connect(self._handle_update_check_failed)
+        self._update_check_worker.finished.connect(self._update_check_thread.quit)
+        self._update_check_worker.failed.connect(self._update_check_thread.quit)
+        self._update_check_worker.finished.connect(self._update_check_worker.deleteLater)
+        self._update_check_worker.failed.connect(self._update_check_worker.deleteLater)
+        self._update_check_thread.finished.connect(self._cleanup_update_check_thread)
+        if show_no_update:
+            self.status.setText(CHECKING_FOR_UPDATES_MESSAGE)
+        self._update_check_thread.start()
+
+    @Slot()
+    def _cleanup_update_check_thread(self) -> None:
+        """Release update-check worker and thread objects."""
+        if self._update_check_thread is not None:
+            self._update_check_thread.deleteLater()
+        self._update_check_thread = None
+        self._update_check_worker = None
+
+    @Slot(str)
+    def _handle_update_check_failed(self, reason: str) -> None:
+        """Handle a failed update check operation."""
+        if self._update_check_show_no_update:
+            self._handle_update_error(UPDATE_CHECK_TITLE, reason)
+
+    @Slot(object)
+    def _handle_update_check_finished(self, update: UpdateInfo | None) -> None:
+        """Handle update-check success with latest update payload."""
+        if update is not None and not isinstance(update, UpdateInfo):
+            self._handle_update_error(UPDATE_CHECK_TITLE, "Invalid update payload returned by check service.")
+            return
+        if update is None:
+            self._set_update_alert(None)
+            if self._update_check_show_no_update:
+                show_info_box(self, UPDATE_CHECK_TITLE, UP_TO_DATE_TEMPLATE.format(version=self._app_version))
+                self.status.setText(NO_UPDATE_FOUND_MESSAGE)
+            return
+        self._last_update_info = update
+        self._set_update_alert(update)
+        answer = show_question_box(
+            self,
+            UPDATE_AVAILABLE_TITLE,
+            UPDATE_PROMPT_TEMPLATE.format(version=update.version),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if answer == QMessageBox.StandardButton.Yes and self._last_update_info is not None:
+            self._start_update_download(update)
+
+    def _set_update_alert(self, update: UpdateInfo | None) -> None:
+        """Set alert state and start/stop flash timer."""
+        self._last_update_info = update
+        self._update_alert_active = update is not None
+        theme_dialog_visible = bool(self.theme_dialog is not None and self.theme_dialog.isVisible())
+        self._settings_header_alert_active = update is not None and not theme_dialog_visible
+        self._update_alert_flash_on = False
+        if self._update_alert_active and not self.update_alert_timer.isActive():
+            self.update_alert_timer.start()
+        if not self._update_alert_active:
+            self.update_alert_timer.stop()
+        self._apply_update_alert_styles()
+
+    @Slot()
+    def _toggle_update_alert_flash(self) -> None:
+        """Toggle update alert visual flash state."""
+        if not self._update_alert_active:
+            self.update_alert_timer.stop()
+            self._apply_update_alert_styles()
+            return
+        self._update_alert_flash_on = not self._update_alert_flash_on
+        self._apply_update_alert_styles()
+
+    def _acknowledge_settings_update_alert(self) -> None:
+        """Clear settings header update indicator."""
+        self._settings_header_alert_active = False
+        self._apply_update_alert_styles()
+
+    def _settings_alert_style(self) -> str:
+        """Shared alert style used by settings button."""
+        return settings_alert_button_style()
+
+    def _settings_update_button_style(self, flash: bool = False, update_available: bool = False) -> str:
+        """Shared style used by settings update action button."""
+        return settings_update_button_style(flash, update_available)
+
+    def _apply_update_alert_styles(self) -> None:
+        """Apply update alert style and button label on current UI widgets."""
+        update = getattr(self, "_last_update_info", None)
+        update_available = update is not None
+        flash = bool(self._update_alert_flash_on)
+        if hasattr(self, "btn_settings"):
+            if self._settings_header_alert_active and flash:
+                self.btn_settings.setStyleSheet(self._settings_alert_style())
+            else:
+                self.btn_settings.setStyleSheet(self._header_button_style(C_BTN_BEIGE))
+        settings_update_button = getattr(self, "settings_update_button", None)
+        if settings_update_button is None:
+            return
+        try:
+            settings_update_button.setStyleSheet(
+                self._settings_update_button_style(flash, update_available)
+            )
+            settings_update_button.setText(
+                f"Update V{update.version}" if update is not None else "Check Updates"
+            )
+        except RuntimeError:
+            self.settings_update_button = None
+
+    def _start_update_download(self, update: UpdateInfo) -> None:
+        """Start the installer download in a background worker."""
+        if self._update_download_thread is not None:
+            return
+        self.status.setText(UPDATE_STATUS_MESSAGE.format(title=f"V{update.version}"))
+        self._update_download_thread = QThread(self)
+        self._update_download_worker = self.worker_factory.create_update_download_worker(update)
+        self._update_download_worker.moveToThread(self._update_download_thread)
+        self._update_download_thread.started.connect(self._update_download_worker.run)
+        self._update_download_worker.finished.connect(self._handle_update_download_finished)
+        self._update_download_worker.failed.connect(self._handle_update_download_failed)
+        self._update_download_worker.finished.connect(self._update_download_thread.quit)
+        self._update_download_worker.failed.connect(self._update_download_thread.quit)
+        self._update_download_worker.finished.connect(self._update_download_worker.deleteLater)
+        self._update_download_worker.failed.connect(self._update_download_worker.deleteLater)
+        self._update_download_thread.finished.connect(self._cleanup_update_download_thread)
+        self._update_download_thread.start()
+
+    @Slot()
+    def _cleanup_update_download_thread(self) -> None:
+        """Release installer download worker and thread objects."""
+        if self._update_download_thread is not None:
+            self._update_download_thread.deleteLater()
+        self._update_download_thread = None
+        self._update_download_worker = None
+
+    @Slot(str)
+    def _handle_update_download_failed(self, reason: str) -> None:
+        """Handle failed installer download."""
+        self._handle_update_error(SETUP_DOWNLOAD_TITLE, reason)
+
+    @Slot(str)
+    def _handle_update_download_finished(self, installer_path: str) -> None:
+        """Prompt user to run downloaded installer."""
+        self.status.setText(SETUP_DOWNLOADED_MESSAGE.format(path=installer_path))
+        answer = show_question_box(
+            self,
+            RUN_SETUP_TITLE,
+            RUN_SETUP_PROMPT,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            subprocess.Popen([installer_path], shell=False)
+            app = QApplication.instance()
+            if app is not None:
+                app.quit()
+
+    def _handle_update_error(self, title: str, reason: str) -> None:
+        """Display update-related error state in a warning modal."""
+        friendly = self._normalize_error_message(reason)
+        show_warning_box(self, title, UPDATE_FAILED_TEMPLATE.format(title=title, message=friendly))
+        self.status.setText(f"{title.lower()} failed.")
+
+    def _normalize_error_message(self, reason: object) -> str:
+        """Normalize raw reason values for user messaging."""
+        text = str(reason or "").strip()
+        if not text:
+            return UNKNOWN_ERROR_MESSAGE
+        return "\n".join(line.strip() for line in text.splitlines() if line.strip())[:500]

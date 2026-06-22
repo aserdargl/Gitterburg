@@ -1,0 +1,8 @@
+from __future__ import annotations
+
+GENERATION_BOUNDARY_VALUE_KEY = "boundary"
+GENERATION_GEOMETRY_NAME_ATTRIBUTE = "name"
+GENERATION_IMPORTED_GEOMETRY_VALUE_KEY = "imported_geometry"
+GENERATION_POINT_BUDGET_VALUE_KEY = "_point_budget"
+GENERATION_PREVIEW_VALUE_KEY = "_preview"
+

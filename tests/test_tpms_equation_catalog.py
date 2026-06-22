@@ -1,0 +1,78 @@
+import unittest
+
+import numpy as np
+
+from constants import EXPERIMENTAL_REFERENCE_SUFFIX, TPMS_ITEMS
+from core.libraries import get_lattice_equation, tpms_library
+
+
+LIDINOID_EQUATION = (
+    "sin(X)*sin(2*Y)*cos(Z) + sin(2*X)*cos(Y)*sin(Z) + "
+    "cos(X)*sin(Y)*sin(2*Z) - cos(2*X)*cos(2*Y) - "
+    "cos(2*X)*cos(2*Z) - cos(2*Y)*cos(2*Z) + 0.3"
+)
+
+FISCHER_KOCH_Y_EQUATION = (
+    "sin(X)*sin(Y)*sin(Z) + cos(X)*cos(Y)*cos(Z) + "
+    "sin(2*X)*sin(Y) + cos(X)*sin(2*Y) + sin(X)*sin(2*Z) + "
+    "sin(2*X)*cos(Z) + sin(2*Y)*sin(Z) + cos(Y)*sin(2*Z)"
+)
+
+
+class TpmsEquationCatalogTest(unittest.TestCase):
+    def test_tpms_items_do_not_show_reference_warning(self) -> None:
+        self.assertFalse(any(EXPERIMENTAL_REFERENCE_SUFFIX in item for item in TPMS_ITEMS))
+        self.assertIn("Diamond", TPMS_ITEMS)
+        self.assertIn("Lidinoid", TPMS_ITEMS)
+        self.assertIn("Fischer Koch Y", TPMS_ITEMS)
+        self.assertIn("Schwarz CLP", TPMS_ITEMS)
+
+    def test_legacy_reference_suffix_still_resolves_equation(self) -> None:
+        legacy_name = f"Lidinoid{EXPERIMENTAL_REFERENCE_SUFFIX}"
+        self.assertEqual(get_lattice_equation("Lidinoid"), get_lattice_equation(legacy_name))
+        self.assertNotIn(EXPERIMENTAL_REFERENCE_SUFFIX, get_lattice_equation(legacy_name))
+
+    def test_lidinoid_equation_matches_runtime_field(self) -> None:
+        x, y, z = _sample_grids()
+        expected = _lidinoid_field(x, y, z)
+        np.testing.assert_allclose(tpms_library("Lidinoid", x, y, z), expected)
+        self.assertEqual(LIDINOID_EQUATION, get_lattice_equation("Lidinoid"))
+
+    def test_fischer_koch_y_equation_matches_runtime_field(self) -> None:
+        x, y, z = _sample_grids()
+        expected = _fischer_koch_y_field(x, y, z)
+        np.testing.assert_allclose(tpms_library("Fischer Koch Y", x, y, z), expected)
+        self.assertEqual(FISCHER_KOCH_Y_EQUATION, get_lattice_equation("Fischer Koch Y"))
+
+
+def _sample_grids() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    return (
+        np.array([0.2, 0.7], dtype=np.float64),
+        np.array([0.4, 1.1], dtype=np.float64),
+        np.array([0.6, 1.3], dtype=np.float64),
+    )
+
+
+def _lidinoid_field(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> np.ndarray:
+    return (
+        np.sin(x) * np.sin(2 * y) * np.cos(z)
+        + np.sin(2 * x) * np.cos(y) * np.sin(z)
+        + np.cos(x) * np.sin(y) * np.sin(2 * z)
+        - np.cos(2 * x) * np.cos(2 * y)
+        - np.cos(2 * x) * np.cos(2 * z)
+        - np.cos(2 * y) * np.cos(2 * z)
+        + 0.3
+    )
+
+
+def _fischer_koch_y_field(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> np.ndarray:
+    return (
+        np.sin(x) * np.sin(y) * np.sin(z)
+        + np.cos(x) * np.cos(y) * np.cos(z)
+        + np.sin(2 * x) * np.sin(y)
+        + np.cos(x) * np.sin(2 * y)
+        + np.sin(x) * np.sin(2 * z)
+        + np.sin(2 * x) * np.cos(z)
+        + np.sin(2 * y) * np.sin(z)
+        + np.cos(y) * np.sin(2 * z)
+    )

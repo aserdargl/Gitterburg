@@ -1,0 +1,64 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from PySide6.QtWidgets import QApplication, QWidget
+
+from constants import WINDOW_GEOMETRY_KEY_MAIN_WINDOW
+from services.window_size_state import bind_window_size_state
+
+
+class WindowSizePersistenceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        if QApplication.instance() is None:
+            QApplication([])
+
+    def test_window_size_roundtrip_returns_last_saved_size(self) -> None:
+        """Saving and restoring by explicit key should replay the last explicit size."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state_file = Path(temp_dir) / "window_geometry_state.json"
+            state_file.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "windows": {WINDOW_GEOMETRY_KEY_MAIN_WINDOW: {"width": 1290, "height": 820}},
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            original = QWidget()
+            bind_window_size_state(original, WINDOW_GEOMETRY_KEY_MAIN_WINDOW, state_file)
+            self.assertEqual((original.width(), original.height()), (1290, 820))
+
+            original.resize(1400, 900)
+            QApplication.processEvents()
+            original.close()
+
+            reopened = QWidget()
+            bind_window_size_state(reopened, WINDOW_GEOMETRY_KEY_MAIN_WINDOW, state_file)
+            self.assertEqual((reopened.width(), reopened.height()), (1400, 900))
+
+    def test_legacy_key_does_not_reapply_without_exact_match(self) -> None:
+        """A removed/legacy key should not be used during restore for new key."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state_file = Path(temp_dir) / "window_geometry_state.json"
+            state_file.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "windows": {"legacy_removed_dialog_key": {"width": 777, "height": 666}},
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            legacy_window = QWidget()
+            legacy_window.resize(333, 444)
+            bind_window_size_state(legacy_window, WINDOW_GEOMETRY_KEY_MAIN_WINDOW, state_file)
+            self.assertNotEqual((legacy_window.width(), legacy_window.height()), (777, 666))

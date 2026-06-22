@@ -1,69 +1,92 @@
 from __future__ import annotations
-
-import traceback
-
+from services.result import Result
 from PySide6.QtCore import QObject, Signal
 
-from services.model_service import GenerationCancelledError, generate_model
-from services.performance_runtime import configure_runtime
+from services.generation_request import GenerationRequest
+from services.model_generator_protocol import ModelGeneratorProtocol
+from services.runtime_configurator_protocol import RuntimeConfiguratorProtocol
+from services.worker_messages import DEFAULT_PERFORMANCE_PROFILE, GENERATION_CANCELLED_MESSAGE
 
 
 class ModelGenerationWorker(QObject):
     finished = Signal(int, str, bool, str, object)
     failed = Signal(int, str, bool, str)
 
-    def __init__(self, request: dict):
+    def __init__(
+        self,
+        request: GenerationRequest,
+        model_generator: ModelGeneratorProtocol,
+        runtime_configurator: RuntimeConfiguratorProtocol,
+    ):
         super().__init__()
         self.request = request
+        self.model_generator = model_generator
+        self.runtime_configurator = runtime_configurator
         self.cancel_requested = False
 
     def cancel(self) -> None:
+        """Request cancellation of the active generation."""
         self.cancel_requested = True
 
     def run(self) -> None:
-        try:
-            configure_runtime(self.request.get("performance_profile", "Normal"))
-            if self.cancel_requested:
-                self.failed.emit(
-                    self.request["generation_id"],
-                    self.request["mode"],
-                    self.request["preview"],
-                    "Generation cancelled.",
-                )
-                return
-            model = generate_model(
-                self.request["mode"],
-                self.request["values"],
-                mesh_pts_override=self.request["mesh_override"],
-                point_budget=self.request.get("point_budget"),
-                cancel_check=lambda: self.cancel_requested,
-            )
-            if self.cancel_requested:
-                self.failed.emit(
-                    self.request["generation_id"],
-                    self.request["mode"],
-                    self.request["preview"],
-                    "Generation cancelled.",
-                )
-                return
-            self.finished.emit(
-                self.request["generation_id"],
-                self.request["mode"],
-                self.request["preview"],
-                self.request["cache_key"],
-                model,
-            )
-        except GenerationCancelledError:
-            self.failed.emit(
-                self.request["generation_id"],
-                self.request["mode"],
-                self.request["preview"],
-                "Generation cancelled.",
-            )
-        except Exception as exc:
-            self.failed.emit(
-                self.request["generation_id"],
-                self.request["mode"],
-                self.request["preview"],
-                f"{exc}\n{traceback.format_exc()}",
-            )
+        """Run model generation and emit success or failure."""
+        self._configure_runtime()
+        if self._stop_if_cancelled():
+            return
+        result = self._generate_model()
+        if self._stop_if_cancelled():
+            return
+        if result.is_success:
+            self._emit_finished(result.value)
+            return
+        if str(result.error) == GENERATION_CANCELLED_MESSAGE:
+            self._emit_cancelled()
+            return
+        self._emit_failure(str(result.error))
+
+    def _configure_runtime(self) -> None:
+        profile = self.request.performance_profile or DEFAULT_PERFORMANCE_PROFILE
+        self.runtime_configurator.configure(profile)
+
+    def _stop_if_cancelled(self) -> bool:
+        if not self.cancel_requested:
+            return False
+        self._emit_cancelled()
+        return True
+
+    def _generate_model(self) -> Result[object]:
+        return self.model_generator.generate(
+            self.request.mode,
+            self.request.values,
+            self.request.mesh_override,
+            self.request.point_budget,
+            lambda: self.cancel_requested,
+            bool(self.request.preview),
+        )
+
+    def _emit_finished(self, model: object) -> None:
+        self.finished.emit(
+            self.request.generation_id,
+            self.request.mode,
+            self.request.preview,
+            self.request.cache_key,
+            model,
+        )
+
+    def _emit_cancelled(self) -> None:
+        self.failed.emit(
+            self.request.generation_id,
+            self.request.mode,
+            self.request.preview,
+            GENERATION_CANCELLED_MESSAGE,
+        )
+
+    def _emit_failure(self, error: str | None) -> None:
+        stage = self.model_generator.current_stage()
+        message = f"Stage: {stage}\n{error}" if error else f"Stage: {stage}\nNo explicit error was returned."
+        self.failed.emit(
+            self.request.generation_id,
+            self.request.mode,
+            self.request.preview,
+            message,
+        )

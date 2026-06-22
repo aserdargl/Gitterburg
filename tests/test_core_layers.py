@@ -1,0 +1,347 @@
+from __future__ import annotations
+
+from pathlib import Path
+import unittest
+
+import numpy as np
+
+from mode_catalog import FUSION_METHOD_DEFAULTS, SUB_TABS
+from services.merge_coordinate import build_merge_coordinate
+from services.merge_methods import get_merge_method, merge_method_options
+from services.merge_methods.no_merge_constants import NO_MERGE_DISPLAY_NAME, NO_MERGE_KEY
+from services.core_layer_geometry import apply_core_layer_dimensions
+from services.model_field_evaluator import FieldEvaluationInput, evaluate_model_field
+from services.model_generation_settings import resolve_generation_resolution
+from services.model_service_constants import (
+    CORE_LAYER_BOX_SHELL,
+    CORE_LAYER_ENABLED_KEY,
+    CORE_LAYER_HEIGHT_Z_KEY,
+    CORE_LAYER_PHYSICAL_POINT_BUDGET,
+    CORE_LAYER_RANGE_FROM_KEY,
+    CORE_LAYER_RANGE_TO_KEY,
+    CORE_LAYERS_MODE,
+    FIELD_THICKNESS_KEY,
+    THICKNESS_CONTROL_MODE,
+    THICKNESS_CONTROL_MODE_KEY,
+)
+from services.model_service_fields import _evaluate_merge_structure, _sequential_boundaries
+from services.model_value_validator import validate_model_values
+
+
+CORE_LAYER_BASE_VALUES = {
+    "length": 10,
+    "width": 10,
+    "height": 10,
+    "mesh": 10,
+    "cell": 5,
+    "density": 30,
+    "boundary": "Cuboid",
+    "radius": 0,
+    "sandwich_enabled": False,
+    "wall_layers_enabled": False,
+    "boundary_layers_enabled": False,
+}
+CORE_LAYER_TEST_STRUCTURES = [{"density": 30}, {"density": 35}, {"density": 40}]
+
+
+class CoreLayersTest(unittest.TestCase):
+    """Regression tests for core-to-shell layered fusion."""
+
+    def test_box_shell_coordinate_maps_center_to_zero_and_shell_to_one(self) -> None:
+        """Box shell layers must grow across XY from the center to the outer XY boundary."""
+        coordinate = build_merge_coordinate(
+            CORE_LAYER_BOX_SHELL,
+            np.asarray([5.0, 7.5, 10.0]),
+            np.asarray([5.0, 5.0, 5.0]),
+            np.asarray([5.0, 5.0, 5.0]),
+            [10.0, 10.0, 10.0],
+        )
+        np.testing.assert_allclose(coordinate.values, np.asarray([0.0, 0.5, 1.0]))
+
+    def test_box_shell_coordinate_ignores_z_height_for_nested_core(self) -> None:
+        """Core Layers must not recreate the old 3D center-only box path."""
+        coordinate = build_merge_coordinate(
+            CORE_LAYER_BOX_SHELL,
+            np.asarray([7.5, 7.5, 7.5]),
+            np.asarray([5.0, 5.0, 5.0]),
+            np.asarray([0.0, 5.0, 10.0]),
+            [10.0, 10.0, 10.0],
+        )
+        np.testing.assert_allclose(coordinate.values, np.asarray([0.5, 0.5, 0.5]))
+
+    def test_old_sequential_boundary_fallback_stays_evenly_spaced(self) -> None:
+        """Sequential fusion without explicit boundaries must keep the old fallback."""
+        boundaries = _sequential_boundaries([], 2)
+        np.testing.assert_allclose(boundaries, np.asarray([1.0 / 3.0, 2.0 / 3.0], dtype=np.float32))
+
+    def test_core_layer_boundaries_override_fallback(self) -> None:
+        """Core Layers must use user-entered boundary positions."""
+        regions = [{"boundary_position": 0.25}, {"boundary_position": 0.72}]
+        boundaries = _sequential_boundaries(regions, 2)
+        np.testing.assert_allclose(boundaries, np.asarray([0.25, 0.72], dtype=np.float32))
+
+    def test_core_layer_validator_rejects_unsorted_boundaries(self) -> None:
+        """Core layer boundaries must increase from core to shell."""
+        values = _core_layer_values([0.7, 0.4])
+        with self.assertRaisesRegex(ValueError, "must increase"):
+            validate_model_values(CORE_LAYERS_MODE, values)
+
+    def test_core_layers_evaluate_through_sequential_field_path(self) -> None:
+        """Core Layers must generate a scalar field through the sequential evaluator."""
+        result = evaluate_model_field(_field_input())
+        self.assertEqual((2, 2, 2), result.field_values.shape)
+        self.assertEqual("Fusion Merge", result.visualization_label)
+
+    def test_physical_core_layers_keep_nested_inner_structure(self) -> None:
+        """Physical Core Layers must keep 0-10 mm and 10-20 mm regions separate."""
+        result = evaluate_model_field(_physical_field_input())
+        values = result.field_values.reshape(-1)
+
+        np.testing.assert_allclose(values, np.asarray([1.0, 2.0, 0.0], dtype=np.float32))
+
+    def test_physical_core_layer_dimensions_use_outer_to_and_z_height(self) -> None:
+        """Physical Core Layers must derive product dimensions from entered mm values."""
+        values = apply_core_layer_dimensions({"length": 1, "width": 1, "height": 1, "structures": _physical_structures()})
+
+        self.assertEqual(40.0, values["length"])
+        self.assertEqual(40.0, values["width"])
+        self.assertEqual(15.0, values["height"])
+
+    def test_physical_core_layer_final_generation_uses_point_budget(self) -> None:
+        """Physical Core Layers must not return to the unbounded final grid path."""
+        values = {**CORE_LAYER_BASE_VALUES, "structures": _physical_structures()}
+        settings = resolve_generation_resolution(values, None, None, False)
+
+        self.assertEqual(CORE_LAYER_PHYSICAL_POINT_BUDGET, settings.point_budget)
+
+    def test_legacy_core_layers_keep_final_grid_without_new_budget(self) -> None:
+        """Legacy Core Layer boundaries must keep the old final resolution path."""
+        values = {**CORE_LAYER_BASE_VALUES, "structures": CORE_LAYER_TEST_STRUCTURES}
+        settings = resolve_generation_resolution(values, None, None, False)
+
+        self.assertIsNone(settings.point_budget)
+
+    def test_core_layers_exposes_nothing_merge_method(self) -> None:
+        """Core Layers must expose the no-blend merge method."""
+        self.assertIn(NO_MERGE_DISPLAY_NAME, merge_method_options())
+
+    def test_core_layers_nothing_merge_uses_hard_boundary(self) -> None:
+        """Nothing merge must avoid interpolation across the core boundary."""
+        result = evaluate_model_field(_nothing_field_input())
+        expected = np.asarray([0.0, (2.0 * np.pi) + 10.0], dtype=np.float32).reshape((2, 1, 1))
+        np.testing.assert_allclose(result.field_values, expected, rtol=1e-6)
+
+    def test_unknown_merge_method_keeps_smoothstep_fallback(self) -> None:
+        """Unknown saved methods must keep the old Smoothstep fallback."""
+        self.assertEqual("smoothstep", get_merge_method("old_missing_method").key)
+
+    def test_core_layer_structure_rejects_non_positive_cell(self) -> None:
+        """Core layer structures must validate their own unit cell size."""
+        values = _field_values()
+        values["structures"][0]["cell"] = 0.0
+        with self.assertRaisesRegex(ValueError, "Structure 1 cell"):
+            validate_model_values(CORE_LAYERS_MODE, values)
+
+    def test_core_layer_structure_thickness_mode_sets_threshold(self) -> None:
+        """Structure thickness mode must set a physical threshold per structure."""
+        state = _evaluate_merge_structure(
+            _thickness_structure(),
+            *_regular_field_grids(),
+            [1.0, 1.0, 1.0],
+            np.ones((3, 3, 3), dtype=bool),
+        )
+        np.testing.assert_allclose(state.threshold, np.full((3, 3, 3), np.pi, dtype=np.float32), rtol=1e-5)
+
+    def test_core_layers_lives_under_tpms_not_fusion_methods(self) -> None:
+        """Core Layers must be a TPMS sub-tab, not a Fusion merge method."""
+        self.assertIn(CORE_LAYERS_MODE, SUB_TABS["tpms"])
+        self.assertNotIn(CORE_LAYERS_MODE, SUB_TABS["fusion"])
+        self.assertNotIn(CORE_LAYERS_MODE, FUSION_METHOD_DEFAULTS)
+
+    def test_core_layers_page_does_not_create_top_cell_input(self) -> None:
+        """Core Layers page must not recreate the old top unit-cell input."""
+        source = Path("ui_components/fusion_pages.py").read_text(encoding="utf-8")
+        self.assertIn("if mode != CORE_LAYERS_MODE:", source)
+        self.assertIn('builder.add_input(pl, cell_key, "Unit Cell Size", 1, "mm")', source)
+
+    def test_core_layers_state_does_not_read_old_cell_input(self) -> None:
+        """Core Layers state must derive grid cell size from structures."""
+        source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
+        self.assertIn("core_layer_grid_cell_size(structures)", source)
+
+    def test_core_layers_live_preview_does_not_require_old_cell_input(self) -> None:
+        """Core Layers live preview must not require the removed top unit-cell input."""
+        source = Path("ui_components/fusion_pages.py").read_text(encoding="utf-8")
+        self.assertNotIn("builder.app.inputs[cell_key],", source)
+        self.assertIn("live_widgets.append(builder.app.inputs[cell_key])", source)
+        self.assertIn("live_keys.insert(0, cell_key)", source)
+
+    def test_core_layers_page_uses_global_z_height_input(self) -> None:
+        """Core Layers must expose one global Z input beside Layer Shape."""
+        source = Path("ui_components/fusion_pages.py").read_text(encoding="utf-8")
+        self.assertIn("add_core_layer_global_height_input(builder, mode, axis_key)", source)
+        self.assertIn("core_height_input", source)
+
+    def test_core_layers_state_applies_global_z_height_to_structures(self) -> None:
+        """Core Layers state must write the global Z height to every structure."""
+        source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
+        self.assertIn("CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX", source)
+        self.assertIn("structure[CORE_LAYER_HEIGHT_Z_KEY] = height", source)
+
+    def test_fusion_core_toggle_reuses_core_boundary_validation(self) -> None:
+        """Fusion modes must validate layer boundaries when Core is active."""
+        values = _core_layer_values([0.8, 0.3])
+        values[CORE_LAYER_ENABLED_KEY] = True
+        with self.assertRaisesRegex(ValueError, "must increase"):
+            validate_model_values("Linear", values)
+
+    def test_fusion_without_core_toggle_keeps_old_boundary_validation(self) -> None:
+        """Fusion modes without Core must not inherit layer-only validation."""
+        values = _core_layer_values([0.8, 0.3])
+        validate_model_values("Linear", values)
+
+
+def _core_layer_values(boundaries: list[float]) -> dict[str, object]:
+    return {
+        **CORE_LAYER_BASE_VALUES,
+        "structures": CORE_LAYER_TEST_STRUCTURES,
+        "merge_regions": [{"method": "smoothstep", "boundary_position": value} for value in boundaries],
+    }
+
+
+def _field_input() -> FieldEvaluationInput:
+    grid = _field_grid()
+    return FieldEvaluationInput(**_field_input_kwargs(grid))
+
+
+def _nothing_field_input() -> FieldEvaluationInput:
+    grid = np.asarray([0.0, 1.0], dtype=np.float32).reshape((2, 1, 1))
+    return FieldEvaluationInput(**_nothing_field_input_kwargs(grid))
+
+
+def _nothing_field_input_kwargs(grid: np.ndarray) -> dict[str, object]:
+    kwargs = _field_input_kwargs(grid)
+    kwargs["values"] = _nothing_field_values()
+    return kwargs
+
+
+def _physical_field_input() -> FieldEvaluationInput:
+    real_x = np.asarray([20.0, 35.0, 41.0], dtype=np.float32).reshape((3, 1, 1))
+    real_y = np.full_like(real_x, 20.0)
+    real_z = np.full_like(real_x, 7.5)
+    phase = np.zeros_like(real_x)
+    return FieldEvaluationInput(
+        mode=CORE_LAYERS_MODE,
+        values={**_field_values(), "structures": _physical_structures()},
+        lattice_family="fusion",
+        lattice_eval=lambda name, x, _y, _z: x,
+        eval_x_grid=phase,
+        eval_y_grid=phase,
+        eval_z_grid=phase,
+        eval_real_x=real_x,
+        eval_real_y=real_y,
+        eval_real_z=real_z,
+        real_x=real_x,
+        real_y=real_y,
+        real_z=real_z,
+        lengths=[40.0, 40.0, 15.0],
+        mask=np.ones(real_x.shape, dtype=bool),
+    )
+
+
+def _field_input_kwargs(grid: np.ndarray) -> dict[str, object]:
+    return {
+        "mode": CORE_LAYERS_MODE,
+        "values": _field_values(),
+        "lattice_family": "fusion",
+        "lattice_eval": lambda name, x, _y, _z: x,
+        "lengths": [1.0, 1.0, 1.0],
+        "mask": np.ones(grid.shape, dtype=bool),
+        **_field_grid_kwargs(grid),
+    }
+
+
+def _field_grid_kwargs(grid: np.ndarray) -> dict[str, np.ndarray]:
+    return {
+        key: grid
+        for key in (
+            "eval_x_grid", "eval_y_grid", "eval_z_grid",
+            "eval_real_x", "eval_real_y", "eval_real_z",
+            "real_x", "real_y", "real_z",
+        )
+    }
+
+
+def _field_grid() -> np.ndarray:
+    return np.linspace(0.0, 1.0, 8, dtype=np.float32).reshape((2, 2, 2))
+
+
+def _field_values() -> dict[str, object]:
+    return {
+        **_core_layer_values([0.4]),
+        "tpms": CORE_LAYERS_MODE,
+        "merge_axis": CORE_LAYER_BOX_SHELL,
+        "structures": [
+            {"name": "Core", "family": "tpms", "tpms": "Gyroid", "density": 30, "cell": 1.0},
+            {"name": "Shell", "family": "tpms", "tpms": "Schwarz P", "density": 35, "cell": 1.0},
+        ],
+        "merge_regions": [{"method": "smoothstep", "boundary_position": 0.4}],
+    }
+
+
+def _nothing_field_values() -> dict[str, object]:
+    values = _field_values()
+    values["merge_axis"] = "X"
+    values["structures"] = _nothing_structures()
+    values["merge_regions"] = [{"method": NO_MERGE_KEY, "boundary_position": 0.5}]
+    return values
+
+
+def _nothing_structures() -> list[dict[str, object]]:
+    return [
+        {"name": "Core", "family": "tpms", "density": 30, "cell": 1.0, "custom_enabled": True, "custom_equation": "x"},
+        {"name": "Shell", "family": "tpms", "density": 30, "cell": 1.0, "custom_enabled": True, "custom_equation": "x + 10"},
+    ]
+
+
+def _physical_structures() -> list[dict[str, object]]:
+    return [
+        _physical_structure("Core", "x * 0 + 1", 0.0, 10.0, 15.0),
+        _physical_structure("Shell", "x * 0 + 2", 10.0, 20.0, 15.0),
+    ]
+
+
+def _physical_structure(name: str, equation: str, start: float, end: float, height: float) -> dict[str, object]:
+    return {
+        "name": name,
+        "family": "tpms",
+        "density": 30,
+        "cell": 1.0,
+        "custom_enabled": True,
+        "custom_equation": equation,
+        CORE_LAYER_RANGE_FROM_KEY: start,
+        CORE_LAYER_RANGE_TO_KEY: end,
+        CORE_LAYER_HEIGHT_Z_KEY: height,
+    }
+
+
+def _regular_field_grids() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    axis = np.linspace(0.0, 1.0, 3, dtype=np.float32)
+    real_x, real_y, real_z = np.meshgrid(axis, axis, axis, indexing="ij")
+    return real_x, real_y, real_z, real_x, real_y, real_z
+
+
+def _thickness_structure() -> dict[str, object]:
+    return {
+        "name": "Core",
+        "family": "tpms",
+        "cell": 1.0,
+        THICKNESS_CONTROL_MODE_KEY: THICKNESS_CONTROL_MODE,
+        FIELD_THICKNESS_KEY: 1.0,
+        "custom_enabled": True,
+        "custom_equation": "x",
+    }
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,425 @@
+from pathlib import Path
+
+from PySide6.QtCore import QRect, Qt, QUrl, Slot
+from PySide6.QtGui import QPixmap
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtWidgets import (
+    QDialog,
+    QLabel,
+    QPlainTextEdit,
+    QPushButton,
+    QStyle,
+    QVBoxLayout,
+)
+
+try:
+    import customtkinter as ctk
+except ImportError:
+    ctk = None
+else:
+    ctk.set_appearance_mode("light")
+
+from services.academic_notes import build_academic_notes_text
+from services.window_size_state import bind_window_size_state
+
+from constants import (
+    C_BG_SOFT, C_BTN_BLUE, C_TEXT_BLUE, ABOUT_DIALOG_INITIAL_SIDE,
+    ABOUT_DIALOG_MIN_SIDE,
+    WINDOW_GEOMETRY_KEY_ACADEMICS_DIALOG,
+    WINDOW_GEOMETRY_KEY_ABOUT_DIALOG,
+)
+from localization import (
+    PAGE_TITLES, FIELD_LABELS, UI_LABELS,
+)
+from resources import audio_asset_path, image_asset_path
+from version_display import app_version_title
+from ui_components.app_bootstrap_components import (
+    AboutImageLabel,
+    SquareDialog,
+)
+from ui_components.language_update_helpers import (
+    apply_mode_page_language,
+    apply_sequential_region_language,
+    apply_texture_studio_language,
+)
+
+LEFT_PANEL_STATE_FILE = "left_panel_state.json"
+LEFT_PANEL_STATE_VERSION = 5
+APP_VERSION = "2.0"
+try:
+    from app_version import APP_VERSION
+except ImportError:
+    pass
+
+from services.model_service_constants import (
+    CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX,
+    CORE_LAYER_GLOBAL_HEIGHT_LABEL,
+)
+
+class MainWindowLanguageAudioMixin:
+        def _height_input_key(self, mode: str) -> str:
+            global_key = f"{mode}{CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX}"
+            return global_key if global_key in self.inputs else f"{mode}_lz"
+
+        def _set_height_label(self, height_meta: dict, text: str, height_key: str) -> None:
+            label = height_meta.get("label")
+            if label is not None:
+                label.setText(self._height_label_text(text, height_key))
+
+        def _height_label_text(self, text: str, height_key: str) -> str:
+            if height_key.endswith(CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX):
+                return CORE_LAYER_GLOBAL_HEIGHT_LABEL
+            return text
+
+        def _sync_global_height_row(self, height_meta: dict, height_widget, height_key: str) -> None:
+            if height_key.endswith(CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX):
+                height_widget.setEnabled(True)
+                height_meta["row"].setVisible(True)
+
+        def update_radius_state(self, mode: str) -> None:
+            boundary = self.inputs[f"{mode}_bound"].currentText()
+            height_key = self._height_input_key(mode)
+            radius_widget = self.inputs[f"{mode}_radius"]
+            length_widget = self.inputs[f"{mode}_lx"]
+            width_widget = self.inputs[f"{mode}_ly"]
+            height_widget = self.inputs[height_key]
+            radius_meta = self.input_meta[f"{mode}_radius"]
+            length_meta = self.input_meta[f"{mode}_lx"]
+            width_meta = self.input_meta[f"{mode}_ly"]
+            height_meta = self.input_meta[height_key]
+            is_tr = self.current_language == "TR"
+
+            if boundary == "Cuboid" or (self.imported_geometry is not None and boundary == self.imported_geometry.name):
+                radius_widget.setEnabled(False)
+                length_widget.setEnabled(True)
+                width_widget.setEnabled(True)
+                height_widget.setEnabled(True)
+                radius_meta["row"].setVisible(False)
+                length_meta["row"].setVisible(True)
+                width_meta["row"].setVisible(True)
+                height_meta["row"].setVisible(True)
+                if self.imported_geometry is not None and boundary == self.imported_geometry.name:
+                    length_meta["label"].setText("Geometri Uzunlugu" if is_tr else "Geometry Length")
+                    width_meta["label"].setText("Geometri Genisligi" if is_tr else "Geometry Width")
+                    self._set_height_label(height_meta, "Geometri Yuksekligi" if is_tr else "Geometry Height", height_key)
+                else:
+                    length_meta["label"].setText("Numune Uzunlugu" if is_tr else "Sample Length")
+                    width_meta["label"].setText("Numune Genisligi" if is_tr else "Sample Width")
+                    self._set_height_label(height_meta, "Numune Yuksekligi" if is_tr else "Sample Height", height_key)
+                radius_meta["label"].setText("Yaricap" if is_tr else "Radius")
+            elif boundary == "Cylindrical":
+                radius_widget.setEnabled(True)
+                length_widget.setEnabled(False)
+                width_widget.setEnabled(False)
+                height_widget.setEnabled(True)
+                radius_meta["row"].setVisible(True)
+                length_meta["row"].setVisible(False)
+                width_meta["row"].setVisible(False)
+                height_meta["row"].setVisible(True)
+                radius_meta["label"].setText("Silindir Yaricapi" if is_tr else "Cylinder Radius")
+                self._set_height_label(height_meta, "Silindir Yuksekligi" if is_tr else "Cylinder Height", height_key)
+            else:
+                radius_widget.setEnabled(True)
+                length_widget.setEnabled(False)
+                width_widget.setEnabled(False)
+                height_widget.setEnabled(False)
+                radius_meta["row"].setVisible(True)
+                length_meta["row"].setVisible(False)
+                width_meta["row"].setVisible(False)
+                height_meta["row"].setVisible(False)
+                radius_meta["label"].setText("Kure Yaricapi" if is_tr else "Sphere Radius")
+            self._sync_global_height_row(height_meta, height_widget, height_key)
+
+            selector_groups = getattr(self, "coordinate_selector_buttons", {})
+            if mode in selector_groups:
+                if mode == "Gradient":
+                    active_system = getattr(self, "_gradient_coord_system", "cartesian")
+                else:
+                    active_system = getattr(self, "coordinate_systems", {}).get(mode, "cartesian")
+                for key, button in selector_groups[mode].items():
+                    button.setStyleSheet(self.page_builder._gradient_coord_button_style(key == active_system))
+
+            if hasattr(self.page_builder, "_update_coord_note"):
+                self.page_builder._update_coord_note(mode)
+            if hasattr(self.page_builder, "_update_twist_ui_for_mode"):
+                self.page_builder._update_twist_ui_for_mode(mode)
+
+        def set_language(self, language: str) -> None:
+            self.current_language = language
+            self.apply_language()
+
+        def apply_language(self) -> None:
+            ui = UI_LABELS[self.current_language]
+            section_titles = PAGE_TITLES[self.current_language]
+            field_labels = FIELD_LABELS.get(self.current_language, {})
+            is_tr = self.current_language == "TR"
+            self.setWindowTitle(app_version_title())
+            self.title_label.setText("Gitterburg")
+            self.subtitle_label.setText(ui["app_subtitle"])
+            self.btn_open_project.setText("Ac" if is_tr else "Open")
+            self.btn_save_project.setText("Kaydet" if is_tr else "Save")
+            self.btn_upload_geometry.setText("Yukle" if is_tr else "Upload")
+            self.btn_clear_geometry.setText("Temizle" if is_tr else "Clear")
+            self.btn_settings.setText("")
+            self.btn_settings.setToolTip(ui.get("settings", "Settings"))
+            if hasattr(self, "btn_academics"):
+                self.btn_academics.setText("Science")
+            if self.imported_geometry is None:
+                self.imported_geometry_label.setText("")
+                self.imported_geometry_label.hide()
+            else:
+                self.imported_geometry_label.show()
+            self.btn_about.setText(self.tr("about"))
+            self.status.setText(self.tr("ready"))
+            self.preview_hint.setText(ui["view_empty"])
+            self.color_label.setText(ui["color"])
+            self.tone_label.setText(ui["tone"])
+            self.lighting_label.setText(ui["lighting"])
+            self.view_group.setTitle(field_labels.get("View", "View"))
+            self.display_group.setTitle(ui.get("display_panel", "Display"))
+            self.appearance_button.setText(ui.get("display_panel", "Display"))
+            self.gradient_button.setText(ui["gradient_button"])
+            if hasattr(self, "_update_scalar_palette_button_state"):
+                self._update_scalar_palette_button_state()
+            if hasattr(self, "field_view_button"):
+                self.field_view_button.setText("Field")
+            self.section_button.setText("Kesit" if is_tr else "Section")
+            if hasattr(self, "sticky_actions_title"):
+                self.sticky_actions_title.setText(section_titles.get("actions", "Actions"))
+                self.sticky_mesh_label.setText(field_labels.get("Mesh Density Points", "Mesh Density Points"))
+                self.sticky_generate_btn.setText(ui["generate"])
+                self.sticky_preview_btn.setText(ui["preview"])
+                self.sticky_save_btn.setText(ui["save_stl"])
+                if hasattr(self, "sticky_cad_mesh_btn"):
+                    self._style_sticky_cad_mesh_button(bool(getattr(self, "general_cad_mesh_enabled", False)))
+                self.sticky_stop_btn.setText(ui["reset_view"])
+            if hasattr(self, "_gradient_helical_button"):
+                self._gradient_helical_button.setText(field_labels.get("Helical", "Helical"))
+            if hasattr(self, "_gradient_soft_button"):
+                self._gradient_soft_button.setText(field_labels.get("Soft", "Soft"))
+            self.appearance_dialog.setWindowTitle(ui.get("display_panel", "Display"))
+            self.appearance_dialog_group.setTitle(ui.get("display_panel", "Display"))
+            if self.theme_dialog is not None:
+                self.theme_dialog.setWindowTitle("Tema Ayarlari" if is_tr else "Theme Settings")
+                if hasattr(self, "_apply_update_alert_styles"):
+                    self._apply_update_alert_styles()
+            if hasattr(self, "section_group"):
+                self.section_group.setTitle("Kesit" if is_tr else "Section Cut")
+                self.section_toggle.setText("Kesit" if is_tr else "Section")
+                self.section_cap_toggle.setText("Vurgula" if is_tr else "Highlight")
+                self.section_cap_color_button.setText("Renk" if is_tr else "Color")
+                self.section_controls_button.setText("Hassas ayar" if is_tr else "Fine Controls")
+            dialog = getattr(self, "section_control_dialog", None)
+            if dialog is not None:
+                dialog.setWindowTitle("Kesit Ayarlari" if is_tr else "Section Controls")
+            self.roughness_label.setText(field_labels.get("Roughness", "Roughness"))
+            self.metallic_label.setText(field_labels.get("Metallic", "Metallic"))
+            self.light_az_label.setText(field_labels.get("Light Az.", "Light Az."))
+            self.light_el_label.setText(field_labels.get("Light El.", "Light El."))
+            self.presets_label.setText(field_labels.get("Presets", "Presets"))
+            for name, btn in self.view_buttons.items():
+                btn.setText(field_labels.get(name, name))
+            for name, btn in getattr(self, "viewport_view_buttons", {}).items():
+                btn.setText(field_labels.get(name, name))
+            for name, btn in self.light_preset_buttons.items():
+                btn.setText(field_labels.get(name, name))
+            if hasattr(self, "hybrid_count_label"):
+                self.hybrid_count_label.setText(field_labels.get("Number of Regions", "Number of Regions"))
+            if hasattr(self, "hybrid_apply_btn"):
+                self.hybrid_apply_btn.setText("Uygula" if self.current_language == "TR" else "Apply")
+            for selector_buttons in getattr(self, "coordinate_selector_buttons", {}).values():
+                selector_buttons["cartesian"].setText("Kartezyen" if is_tr else "Cartesian")
+                selector_buttons["cylindrical"].setText("Silindirik" if is_tr else "Cylindrical")
+                selector_buttons["spherical"].setText("Kuresel" if is_tr else "Spherical")
+            if hasattr(self, "graded_mode_buttons"):
+                self.graded_mode_buttons["mm"].setText("Milimetre" if self.current_language == "TR" else "Millimeters")
+                self.graded_mode_buttons["count"].setText("Unit Cell")
+                self.page_builder._refresh_graded_mode_buttons()
+            self._update_gradient_button_state()
+
+            for key, meta in self.input_meta.items():
+                base_text = meta.get("base_text", "")
+                if meta.get("label") is not None:
+                    meta["label"].setText(field_labels.get(base_text, base_text))
+            apply_sequential_region_language(self, ui, field_labels, is_tr)
+
+            apply_texture_studio_language(self, is_tr)
+            apply_mode_page_language(self, ui, section_titles)
+            self._normalize_button_layout()
+
+        def _init_audio_players(self) -> None:
+            self._music_tracks = self._scan_audio_tracks(audio_asset_path("music"))
+            self._about_tracks = self._scan_audio_tracks(audio_asset_path("about"))
+
+            self._music_output = QAudioOutput(self)
+            self._music_output.setVolume(0.35)
+            self._music_player = QMediaPlayer(self)
+            self._music_player.setAudioOutput(self._music_output)
+            self._music_player.mediaStatusChanged.connect(self._handle_music_status)
+
+            self._about_audio_output = QAudioOutput(self)
+            self._about_audio_output.setVolume(0.45)
+            self._about_music_player = QMediaPlayer(self)
+            self._about_music_player.setAudioOutput(self._about_audio_output)
+            self._about_music_player.mediaStatusChanged.connect(self._handle_about_music_status)
+            self._refresh_sound_button()
+
+        @staticmethod
+        def _scan_audio_tracks(folder: Path) -> list[Path]:
+            extensions = {".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac"}
+            if not folder.exists():
+                return []
+            return sorted(path for path in folder.iterdir() if path.is_file() and path.suffix.lower() in extensions)
+
+        def _refresh_audio_tracks(self) -> None:
+            self._music_tracks = self._scan_audio_tracks(audio_asset_path("music"))
+            self._about_tracks = self._scan_audio_tracks(audio_asset_path("about"))
+            if self._music_tracks:
+                self._music_index %= len(self._music_tracks)
+            else:
+                self._music_index = 0
+            if self._about_tracks:
+                self._about_music_index %= len(self._about_tracks)
+            else:
+                self._about_music_index = 0
+
+        def _refresh_sound_button(self) -> None:
+            button = getattr(self, "sound_button", None)
+            if button is None:
+                return
+            button.blockSignals(True)
+            button.setChecked(bool(self.music_enabled))
+            button.blockSignals(False)
+            button.setIcon(
+                self.style().standardIcon(
+                    QStyle.StandardPixmap.SP_MediaVolume if self.music_enabled else QStyle.StandardPixmap.SP_MediaVolumeMuted
+                )
+            )
+            button.setToolTip("Music on" if self.music_enabled else "Music off")
+
+        def toggle_music(self, checked: bool) -> None:
+            self.music_enabled = bool(checked)
+            self._refresh_audio_tracks()
+            self._refresh_sound_button()
+            if self.music_enabled:
+                if self._about_music_active:
+                    self.status.setText("Music will resume after About closes.")
+                    return
+                self._play_next_music_track()
+            else:
+                self._music_player.stop()
+                self.status.setText("Music off.")
+
+        def _play_next_music_track(self) -> None:
+            if not self.music_enabled:
+                return
+            self._refresh_audio_tracks()
+            if not self._music_tracks:
+                self.status.setText("No music files found in assets/audio/music.")
+                return
+            track = self._music_tracks[self._music_index % len(self._music_tracks)]
+            self._music_index = (self._music_index + 1) % len(self._music_tracks)
+            self._music_player.setSource(QUrl.fromLocalFile(str(track)))
+            self._music_player.play()
+            self.status.setText(f"Music: {track.name}")
+
+        @Slot(QMediaPlayer.MediaStatus)
+        def _handle_music_status(self, status: QMediaPlayer.MediaStatus) -> None:
+            if status == QMediaPlayer.MediaStatus.EndOfMedia and self.music_enabled and not self._about_music_active:
+                self._play_next_music_track()
+
+        def _play_about_music(self) -> None:
+            self._refresh_audio_tracks()
+            self._about_music_active = True
+            self._music_player.stop()
+            if not self._about_tracks:
+                return
+            track = self._about_tracks[self._about_music_index % len(self._about_tracks)]
+            self._about_music_index = (self._about_music_index + 1) % len(self._about_tracks)
+            self._about_music_player.setSource(QUrl.fromLocalFile(str(track)))
+            self._about_music_player.play()
+
+        def _stop_about_music(self) -> None:
+            self._about_music_player.stop()
+            self._about_music_active = False
+            if self.music_enabled:
+                self._play_next_music_track()
+
+        @Slot(QMediaPlayer.MediaStatus)
+        def _handle_about_music_status(self, status: QMediaPlayer.MediaStatus) -> None:
+            if status != QMediaPlayer.MediaStatus.EndOfMedia or not self._about_music_active:
+                return
+            if self._about_tracks:
+                self._play_about_music()
+
+        def show_about(self) -> None:
+            about_image = QPixmap(str(image_asset_path("gitterburg_about.png")))
+            if about_image.isNull():
+                return
+            dialog = SquareDialog(
+                ABOUT_DIALOG_INITIAL_SIDE,
+                ABOUT_DIALOG_MIN_SIDE,
+                parent=self,
+            )
+            dialog.setWindowTitle(app_version_title())
+            dialog.setStyleSheet("background-color: #000000;")
+            bind_window_size_state(dialog, WINDOW_GEOMETRY_KEY_ABOUT_DIALOG)
+
+            layout = QVBoxLayout(dialog)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(0)
+
+            image_label = AboutImageLabel(
+                "aserdarguldibi@karabuk.edu.tr",
+                QRect(455, 575, 445, 45),
+            )
+            image_label.set_source_pixmap(about_image)
+            layout.addWidget(image_label)
+
+            self._play_about_music()
+            try:
+                dialog.exec()
+            finally:
+                self._stop_about_music()
+
+        def show_academics(self) -> None:
+            dialog = QDialog(self)
+            dialog.setWindowTitle("Science")
+            dialog.resize(780, 620)
+            dialog.setStyleSheet(f"background-color: {C_BG_SOFT};")
+            bind_window_size_state(dialog, WINDOW_GEOMETRY_KEY_ACADEMICS_DIALOG)
+
+            layout = QVBoxLayout(dialog)
+            layout.setContentsMargins(18, 18, 18, 18)
+            layout.setSpacing(10)
+
+            header = QLabel("Science")
+            header.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            header.setStyleSheet(f"color: {C_TEXT_BLUE}; font-size: 22px; font-weight: 700;")
+            layout.addWidget(header)
+
+            subtitle = QLabel("Calculation notes, visualization meanings, merge methods, and lattice equations.")
+            subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            subtitle.setWordWrap(True)
+            subtitle.setStyleSheet("color: #4A5568; font-size: 12px;")
+            layout.addWidget(subtitle)
+
+            text = QPlainTextEdit()
+            text.setReadOnly(True)
+            text.setPlainText(build_academic_notes_text())
+            text.setStyleSheet(
+                "QPlainTextEdit { background: #FFFFFF; color: #172033; border: 1px solid #C9D3DF; "
+                "border-radius: 6px; padding: 8px; font-family: Consolas, 'Courier New', monospace; font-size: 10pt; }"
+            )
+            layout.addWidget(text, 1)
+
+            close_btn = QPushButton("Close")
+            close_btn.setFixedHeight(35)
+            close_btn.setStyleSheet(
+                f"QPushButton {{ background: {C_BTN_BLUE}; color: white; font-weight: 700; border-radius: 6px; padding: 0px; }}"
+                "QPushButton:pressed { padding: 0px; }"
+            )
+            close_btn.clicked.connect(dialog.accept)
+            layout.addWidget(close_btn)
+
+            dialog.exec()

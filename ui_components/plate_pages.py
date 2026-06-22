@@ -166,7 +166,6 @@ def create_plate_page(builder, mode):
     equation_group, equation_box = builder._create_equation_group()
     equation_box.setPlainText(plate_equation_text(builder, mode))
     layout.addWidget(equation_group)
-
     builder.app.page_meta[mode] = {
         "title": title,
         "subtitle": subtitle,

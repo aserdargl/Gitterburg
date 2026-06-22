@@ -17,7 +17,7 @@ def export_binary_stl(
     filename: str,
     vertices: np.ndarray,
     faces: np.ndarray,
-    solid_name: str = "Lattice Designer",
+    solid_name: str = "Gitterburg",
 ) -> None:
     """Write *vertices* / *faces* to *filename* as a binary STL file."""
     face_count = len(faces)

@@ -1,0 +1,13 @@
+from __future__ import annotations
+
+MODEL_CACHE_DEFAULT_LIMIT = 64
+MODEL_CACHE_ENCODING = "utf-8"
+MODEL_CACHE_IMPORTED_GEOMETRY_KEY = "imported_geometry"
+MODEL_CACHE_IMPORTED_GEOMETRY_PATH_KEY = "imported_geometry_path"
+MODEL_CACHE_MESH_OVERRIDE_KEY = "mesh_override"
+MODEL_CACHE_MODE_KEY = "mode"
+MODEL_CACHE_NAME_KEY = "name"
+MODEL_CACHE_PATH_KEY = "path"
+MODEL_CACHE_POINT_BUDGET_KEY = "point_budget"
+MODEL_CACHE_VALUES_KEY = "values"
+

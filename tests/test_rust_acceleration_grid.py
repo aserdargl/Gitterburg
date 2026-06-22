@@ -1,0 +1,69 @@
+from __future__ import annotations
+
+import unittest
+
+import numpy as np
+
+import core.grid as grid
+from core.rust_backend import RustGridBackend
+from services.acceleration_settings import set_rust_acceleration_enabled
+from services.acceleration_warning_state import pop_rust_acceleration_warning
+
+
+class _FakeRustGridBackend:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def build_uniform_grid(self, cell_size, dims, point_counts):
+        self.calls += 1
+        return grid._build_numpy_uniform_arrays(cell_size, dims, point_counts) + (point_counts,)
+
+
+class RustAccelerationGridTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.original_backend = grid._RUST_GRID_BACKEND
+        grid._GRID_CACHE.clear()
+        set_rust_acceleration_enabled(False)
+
+    def tearDown(self) -> None:
+        grid._RUST_GRID_BACKEND = self.original_backend
+        grid._GRID_CACHE.clear()
+        set_rust_acceleration_enabled(False)
+        pop_rust_acceleration_warning()
+
+    def test_disabled_rust_acceleration_uses_python_grid_path(self) -> None:
+        fake_backend = _FakeRustGridBackend()
+        grid._RUST_GRID_BACKEND = fake_backend
+
+        result = grid.build_grid(2.0, [1.0, 1.0, 1.0], 8)
+
+        self.assertEqual(fake_backend.calls, 0)
+        self.assertEqual(result[-1].tolist(), [8, 8, 8])
+
+    def test_enabled_rust_acceleration_preserves_grid_values(self) -> None:
+        expected = grid.build_grid(2.0, [1.0, 1.0, 1.0], 8)
+        grid._GRID_CACHE.clear()
+        grid._RUST_GRID_BACKEND = _FakeRustGridBackend()
+        set_rust_acceleration_enabled(True)
+
+        actual = grid.build_grid(2.0, [1.0, 1.0, 1.0], 8)
+
+        for left, right in zip(expected[:6], actual[:6]):
+            np.testing.assert_allclose(left, right)
+
+    def test_rust_backend_failure_reports_warning_and_falls_back(self) -> None:
+        class BrokenModule:
+            def build_uniform_grid(self, *_args):
+                raise RuntimeError("native crash")
+
+        set_rust_acceleration_enabled(True)
+        backend = RustGridBackend(BrokenModule())
+
+        result = backend.build_uniform_grid(2.0, [1.0, 1.0, 1.0], np.array([8, 8, 8]))
+
+        self.assertIsNone(result)
+        self.assertIn("native crash", pop_rust_acceleration_warning() or "")
+
+
+if __name__ == "__main__":
+    unittest.main()

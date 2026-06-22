@@ -1,0 +1,125 @@
+[project]
+name = "gitterburg"
+version = "1.0.0"
+requires-python = ">=3.11"
+dependencies = [
+    "colorthief",
+    "customtkinter",
+    "matplotlib",
+    "numba",
+    "numpy",
+    "packaging",
+    "pillow",
+    "pyinstaller",
+    "pyqtgraph",
+    "PySide6",
+    "pyvista",
+    "pywin32",
+    "PyYAML",
+    "requests",
+    "scipy",
+    "shiboken6",
+    "trimesh",
+    "vedo",
+    "vtk",
+]
+
+[tool.ruff]
+target-version = "py311"
+extend-exclude = [
+    ".git",
+    ".idea",
+    ".ruff_cache",
+    ".venv",
+    "__pycache__",
+    "artifacts",
+    "build_release",
+    "build_setup_builder",
+    "dist",
+    "dist_installer",
+    "dist_release",
+    "dist_setup_builder",
+    "vendor",
+]
+
+[tool.ruff.lint]
+select = ["E", "F"]
+ignore = ["E402", "E501", "F403", "F405"]
+
+[tool.ruff.lint.per-file-ignores]
+"services/merge_methods/__init__.py" = ["F401"]
+"services/region_project.py" = ["F401"]
+"services/texture/__init__.py" = ["F401"]
+"ui_components/__init__.py" = ["F401"]
+"ui_components/main_window_form_mixin.py" = ["F401"]
+"ui_components/main_window_generation_mixin.py" = ["F401"]
+"ui_components/main_window_geometry_project_mixin.py" = ["F401"]
+"ui_components/main_window_language_audio_mixin.py" = ["F401"]
+"ui_components/main_window_mode_state_mixin.py" = ["F401"]
+
+[tool.vulture]
+exclude = [
+    ".venv/",
+    "artifacts/",
+    "build_release/",
+    "build_setup_builder/",
+    "dist/",
+    "dist_installer/",
+    "dist_release/",
+    "dist_setup_builder/",
+    "vendor/",
+]
+ignore_decorators = [
+    "@Slot",
+    "@*.Slot",
+]
+paths = [
+    "application_bootstrap.py",
+    "build_setup.py",
+    "core",
+    "main_ui.py",
+    "resources.py",
+    "services",
+    "setup_builder_ui.py",
+    "styles.py",
+    "tests",
+    "tools",
+    "ui_components",
+    "version_display.py",
+]
+
+[tool.deptry]
+extend_exclude = [
+    ".venv",
+    "artifacts",
+    "build_release",
+    "build_setup_builder",
+    "dist",
+    "dist_installer",
+    "dist_release",
+    "dist_setup_builder",
+    "vendor",
+]
+
+[tool.deptry.per_rule_ignores]
+DEP002 = [
+    "colorthief",
+    "matplotlib",
+    "numba",
+    "packaging",
+    "pyinstaller",
+    "pyqtgraph",
+    "pywin32",
+    "PyYAML",
+    "requests",
+]
+DEP001 = [
+    "sip",
+]
+
+[tool.deptry.package_module_name_map]
+pillow = ["PIL"]
+PySide6 = ["PySide6"]
+PyYAML = ["yaml"]
+shiboken6 = ["shiboken6"]
+vtk = ["vtk", "vtkmodules"]

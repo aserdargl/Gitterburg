@@ -1,0 +1,190 @@
+from __future__ import annotations
+
+from pathlib import Path
+import unittest
+
+from ui_components.mode_value_collectors import (
+    STRUCTURE_DENSITY_PROPERTY,
+    collect_cuboid_base_values,
+    collect_core_layer_boundary_base_values,
+    collect_dimension_values,
+    collect_structure_values,
+    family_from_main_tab,
+    normalize_family_text,
+    safe_float_text,
+    structure_density_value,
+)
+from services.model_service_constants import (
+    CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX,
+    CORE_LAYER_HEIGHT_Z_KEY,
+    CORE_LAYER_RANGE_FROM_KEY,
+    CORE_LAYER_RANGE_TO_KEY,
+    FIELD_THICKNESS_KEY,
+    THICKNESS_CONTROL_MODE_KEY,
+)
+
+
+class ModeValueCollectorsTest(unittest.TestCase):
+    """Regression checks for shared mode value collection helpers."""
+
+    def test_main_ui_uses_shared_merge_collection(self) -> None:
+        """Hybrid and fusion merge values must come from one shared helper."""
+        source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
+        self.assertIn("collect_merge_region_values", source)
+        self.assertIn("collect_boundary_base_values", source)
+        self.assertNotIn('"interphase_enabled": bool(merge.get("interphase_enabled").isChecked())', source)
+        self.assertNotIn("for key, control in merge.get(\"param_widgets\", {}).items()", source)
+        self.assertNotIn('"length":         self.get_val(f"{mode}_lx")', source)
+
+    def test_family_normalization_matches_existing_modes(self) -> None:
+        """Displayed family text must normalize to generation keys."""
+        self.assertEqual("porous", normalize_family_text("Porous"))
+        self.assertEqual("auxetic", normalize_family_text("Auxetic"))
+        self.assertEqual("lattice", normalize_family_text("Lattice"))
+        self.assertEqual("tpms", normalize_family_text("TPMS"))
+
+    def test_main_tab_family_resolution_matches_existing_behavior(self) -> None:
+        """Hybrid tab family fallback must preserve existing main-tab behavior."""
+        self.assertEqual("lattice", family_from_main_tab("lattice"))
+        self.assertEqual("auxetic", family_from_main_tab("auxetic"))
+        self.assertEqual("tpms", family_from_main_tab("tpms"))
+
+    def test_safe_float_keeps_sequential_fusion_fallback(self) -> None:
+        """Sequential fusion invalid density text must keep the old 30 fallback."""
+        self.assertEqual(30.0, safe_float_text("not-a-number", 30.0))
+
+    def test_dimension_collection_uses_standard_mode_keys(self) -> None:
+        """Base mode dimensions must use the standard widget key convention."""
+        values = {"Normal_lx": 1, "Normal_ly": 2, "Normal_lz": 3, "Normal_mesh": 4}
+        self.assertEqual(
+            {"length": 1, "width": 2, "height": 3, "mesh": 4},
+            collect_dimension_values("Normal", values.__getitem__),
+        )
+
+    def test_cuboid_base_adds_fixed_boundary_values(self) -> None:
+        """Plate-style collectors must keep the old cuboid boundary defaults."""
+        values = {"Shell_lx": 1, "Shell_ly": 2, "Shell_lz": 3, "Shell_mesh": 4}
+        base = collect_cuboid_base_values("Shell", values.__getitem__)
+        self.assertEqual("Cuboid", base["boundary"])
+        self.assertEqual(0.0, base["radius"])
+
+    def test_core_layer_base_uses_global_z_height_input(self) -> None:
+        """Core Layers dimensions must read height from the global Z input."""
+        mode = "Core Layers"
+        values = {
+            f"{mode}_lx": 1,
+            f"{mode}_ly": 2,
+            f"{mode}{CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX}": 15,
+            f"{mode}_mesh": 4,
+            f"{mode}_radius": 0,
+        }
+        inputs = {f"{mode}_bound": _TextControl("Cuboid")}
+
+        base = collect_core_layer_boundary_base_values(mode, values.__getitem__, inputs)
+
+        self.assertEqual(15, base["height"])
+
+    def test_structure_collection_includes_core_parameters(self) -> None:
+        """Core structure cards must pass cell and thickness controls to generation."""
+        region = _core_structure_region()
+        values = collect_structure_values([region], lambda _region: "tpms", lambda _region, _index: "#fff", structure_density_value)
+        self.assertEqual(2.5, values[0]["cell"])
+        self.assertEqual("thickness", values[0][THICKNESS_CONTROL_MODE_KEY])
+        self.assertEqual(0.8, values[0][FIELD_THICKNESS_KEY])
+        self.assertEqual(42.0, values[0]["density"])
+
+    def test_structure_collection_includes_physical_core_ranges(self) -> None:
+        """Core structure cards must pass From/To/Z millimeter ranges to generation."""
+        region = _core_structure_region()
+        region[CORE_LAYER_RANGE_FROM_KEY] = _ValueControl(0.0)
+        region[CORE_LAYER_RANGE_TO_KEY] = _ValueControl(10.0)
+        region[CORE_LAYER_HEIGHT_Z_KEY] = _ValueControl(15.0)
+
+        values = collect_structure_values([region], lambda _region: "tpms", lambda _region, _index: "#fff", structure_density_value)
+
+        self.assertEqual(0.0, values[0][CORE_LAYER_RANGE_FROM_KEY])
+        self.assertEqual(10.0, values[0][CORE_LAYER_RANGE_TO_KEY])
+        self.assertEqual(15.0, values[0][CORE_LAYER_HEIGHT_Z_KEY])
+
+    def test_structure_collection_does_not_fallback_to_old_z_height(self) -> None:
+        """Core Layers global Z must not be replaced by a missing card-local Z."""
+        region = _core_structure_region()
+        region[CORE_LAYER_RANGE_FROM_KEY] = _ValueControl(0.0)
+        region[CORE_LAYER_RANGE_TO_KEY] = _ValueControl(10.0)
+
+        values = collect_structure_values([region], lambda _region: "tpms", lambda _region, _index: "#fff", structure_density_value)
+
+        self.assertNotIn(CORE_LAYER_HEIGHT_Z_KEY, values[0])
+
+    def test_mode_state_does_not_collect_old_fdm_values(self) -> None:
+        """Mode pages must not keep the old hidden FDM parameter path alive."""
+        source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
+
+        self.assertNotIn("def _fdm_values", source)
+        self.assertNotIn("_fdm_layer_thickness", source)
+        self.assertNotIn("_fdm_nozzle_diameter", source)
+
+class _TextControl:
+    def __init__(self, text: str) -> None:
+        self._text = text
+        self._properties = {}
+
+    def text(self) -> str:
+        return self._text
+
+    def currentText(self) -> str:
+        return self._text
+
+    def setProperty(self, key: str, value: object) -> None:
+        self._properties[key] = value
+
+    def property(self, key: str) -> object:
+        return self._properties.get(key)
+
+
+class _ToggleControl:
+    def __init__(self, checked: bool) -> None:
+        self._checked = checked
+
+    def isChecked(self) -> bool:
+        return self._checked
+
+
+class _ValueControl:
+    def __init__(self, value: float) -> None:
+        self._value = value
+
+    def value(self) -> float:
+        return self._value
+
+
+class _ComboControl:
+    def currentData(self) -> None:
+        return None
+
+    def currentText(self) -> str:
+        return "Gyroid"
+
+
+class _EquationControl:
+    def toPlainText(self) -> str:
+        return ""
+
+
+def _core_structure_region() -> dict:
+    density = _TextControl("0.8")
+    density.setProperty(STRUCTURE_DENSITY_PROPERTY, "42")
+    density.setProperty(FIELD_THICKNESS_KEY, "0.8")
+    return {
+        "name": _TextControl("Core"),
+        "tpms": _ComboControl(),
+        "cell": _TextControl("2.5"),
+        "density_mode": _ToggleControl(False),
+        "density": density,
+        "custom": _ToggleControl(False),
+        "eq": _EquationControl(),
+    }
+
+
+if __name__ == "__main__":
+    unittest.main()

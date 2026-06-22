@@ -1,5 +1,4 @@
 import colorsys
-import numpy as np
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, Signal
 from PySide6.QtWidgets import QApplication, QAbstractSpinBox, QComboBox, QHBoxLayout, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSlider, QWidget
 
@@ -243,14 +242,14 @@ class _ChoiceButtonGroup(QWidget):
         font_px = int(QApplication.instance().property("input_button_font_size") or 8)
         return (
             "QPushButton { background: #2B3A55; color: white; border-radius: 4px; "
-            f"border: 1px solid #1E2E4A; font-size: {font_px}px; font-weight: 700; padding: 0 4px; }}"
+            f"border: 1px solid #1E2E4A; font-size: {font_px}px; font-weight: 700; padding: 0px; }}"
         )
 
     def _inactive_style(self) -> str:
         font_px = int(QApplication.instance().property("input_button_font_size") or 8)
         return (
             "QPushButton { background: #EAE6D4; color: #352E18; border-radius: 4px; "
-            f"border: 1px solid #C8C09A; font-size: {font_px}px; font-weight: 600; padding: 0 4px; }}"
+            f"border: 1px solid #C8C09A; font-size: {font_px}px; font-weight: 600; padding: 0px; }}"
             "QPushButton:hover { background: #D8D2B8; }"
         )
 

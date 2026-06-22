@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Union
+from typing import Sequence, Union
 
 import numpy as np
 import vtk
 from vtkmodules.util.numpy_support import numpy_to_vtk, vtk_to_numpy
+
+from core.rust_backend import RustGridBackend
+
+_RUST_ANALYSIS_BACKEND = RustGridBackend()
 
 
 @dataclass
@@ -24,7 +28,13 @@ def find_density_threshold(
     """Return the exact discrete threshold for *density_pct* % solid voxels."""
     if density_pct <= 0 or density_pct >= 100:
         raise ValueError("Relative density must be between 0 and 100.")
+    rust_threshold = _RUST_ANALYSIS_BACKEND.find_density_threshold(field_values, mask, density_pct)
+    if rust_threshold is not None:
+        return rust_threshold
+    return _find_density_threshold_numpy(field_values, mask, density_pct)
 
+
+def _find_density_threshold_numpy(field_values: np.ndarray, mask: np.ndarray, density_pct: float) -> float:
     valid_values = np.abs(field_values[mask]).astype(np.float32, copy=False)
     if valid_values.size == 0:
         raise ValueError("Boundary mask contains no valid voxels.")
@@ -94,13 +104,65 @@ def calculate_mesh_stats(
     thickness_field: Union[np.ndarray, float],
     mask: np.ndarray,
     cell_size: Union[float, np.ndarray],
-    dims: Union[list[int], np.ndarray],
+    dims: Union[Sequence[float], np.ndarray],
     point_counts: np.ndarray,
     faces: np.ndarray,
     vertices: np.ndarray,
     signed_field_override: np.ndarray | None = None,
 ) -> MeshStats:
     """Compute porosity, relative density, solid volume, and surface area."""
+    rust_stats = _calculate_mesh_stats_rust(
+        field_values,
+        thickness_field,
+        mask,
+        cell_size,
+        dims,
+        point_counts,
+        faces,
+        vertices,
+        signed_field_override,
+    )
+    if rust_stats is not None:
+        return rust_stats
+    return _calculate_mesh_stats_numpy(field_values, thickness_field, mask, cell_size, dims, point_counts, faces, vertices, signed_field_override)
+
+
+def _calculate_mesh_stats_rust(
+    field_values: np.ndarray,
+    thickness_field: Union[np.ndarray, float],
+    mask: np.ndarray,
+    cell_size: Union[float, np.ndarray],
+    dims: Union[Sequence[float], np.ndarray],
+    point_counts: np.ndarray,
+    faces: np.ndarray,
+    vertices: np.ndarray,
+    signed_field_override: np.ndarray | None,
+) -> MeshStats | None:
+    stats = _RUST_ANALYSIS_BACKEND.calculate_mesh_stats(
+        field_values,
+        thickness_field,
+        mask,
+        _coerce_cell_size(cell_size),
+        np.asarray(dims, dtype=float),
+        point_counts,
+        faces,
+        vertices,
+        signed_field_override,
+    )
+    return _mesh_stats_from_tuple(stats) if stats is not None else None
+
+
+def _calculate_mesh_stats_numpy(
+    field_values: np.ndarray,
+    thickness_field: Union[np.ndarray, float],
+    mask: np.ndarray,
+    cell_size: Union[float, np.ndarray],
+    dims: Union[Sequence[float], np.ndarray],
+    point_counts: np.ndarray,
+    faces: np.ndarray,
+    vertices: np.ndarray,
+    signed_field_override: np.ndarray | None = None,
+) -> MeshStats:
     valid_mask = mask.flatten()
     field_flat = field_values.flatten()
     thickness_flat = (
@@ -118,11 +180,7 @@ def calculate_mesh_stats(
     porosity = 1.0 - (solid_count / total_valid) if total_valid else 1.0
     relative_density = 1.0 - porosity
 
-    cs = (
-        np.array([cell_size, cell_size, cell_size], dtype=float)
-        if np.isscalar(cell_size)
-        else np.array(cell_size, dtype=float)
-    )
+    cs = _coerce_cell_size(cell_size)
     voxel_volume = (
         (cs[0] * dims[0] / point_counts[0])
         * (cs[1] * dims[1] / point_counts[1])
@@ -143,4 +201,19 @@ def calculate_mesh_stats(
         porosity=porosity,
         solid_volume=solid_volume,
         surface_area=surface_area,
+    )
+
+
+def _coerce_cell_size(cell_size: Union[float, np.ndarray]) -> np.ndarray:
+    if np.isscalar(cell_size):
+        return np.array([cell_size, cell_size, cell_size], dtype=float)
+    return np.array(cell_size, dtype=float)
+
+
+def _mesh_stats_from_tuple(stats: tuple[float, float, float, float]) -> MeshStats:
+    return MeshStats(
+        relative_density=stats[0],
+        porosity=stats[1],
+        solid_volume=stats[2],
+        surface_area=stats[3],
     )

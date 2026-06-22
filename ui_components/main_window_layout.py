@@ -1,35 +1,62 @@
+import math
+import os
+import traceback
+from importlib import metadata
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QPointF, Qt, QTimer
-from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QPointF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QMouseEvent, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QProgressBar,
-    QPushButton, QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
+    QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QProgressBar, QPushButton,
+    QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QStyle, QVBoxLayout, QWidget,
 )
 
-from constants import C_BTN_BEIGE, C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED
+from constants import (
+    ACTION_BUTTON_HEIGHT,
+    C_BTN_BEIGE,
+    C_BTN_BLUE,
+    C_BTN_GREEN,
+    C_BTN_RED,
+    MESH_INPUT_MIN_POINTS,
+    MESH_INPUT_UI_MAX_POINTS,
+)
+from constants import (
+    INPUT_PANEL_DEFAULT_WIDTH,
+    INPUT_PANEL_MAX_WIDTH,
+    INPUT_PANEL_MIN_WIDTH,
+    INPUT_PANEL_RIGHT_MIN_WIDTH,
+    INPUT_PANEL_SPLITTER_INITIAL_TOTAL_WIDTH,
+    STICKY_ACTION_BUTTON_WIDTH,
+    STICKY_ACTIONS_WIDTH,
+)
 from localization import PAGE_TITLES, UI_LABELS
-from .custom_widgets import _EditablePercentLabel, _NoScrollSlider
+from resources import font_asset_path, image_asset_path
+from .navigation import MAIN_TAB_HEIGHT, SUB_TABS_DISPLAY_CONTAINER_WIDTH
+from .matte_control_dialog import MatteControlDialog
+from .button_styles import (
+    ButtonFamily,
+    axis_button_style,
+    display_toggle_button_style,
+    header_button_style,
+    set_button_family,
+    vedo_button_style,
+    view_tool_button_style,
+)
+from .button_factory import make_display_toggle_button, make_header_button, make_view_tool_button
 
 
-class _MatteQuickCloser(QObject):
-    def __init__(self, button: QPushButton, panel: QWidget):
-        super().__init__(panel)
-        self.button = button
-        self.panel = panel
+class _ClickableGroupBox(QGroupBox):
+    def __init__(self, title: str, title_callback, parent=None):
+        super().__init__(title, parent)
+        self._title_callback = title_callback
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
 
-    def eventFilter(self, watched, event):
-        if event.type() != QEvent.Type.MouseButtonPress or not self.panel.isVisible():
-            return False
-        widget = QApplication.widgetAt(event.globalPosition().toPoint())
-        current = widget
-        while current is not None:
-            if current in {self.panel, self.button}:
-                return False
-            current = current.parentWidget()
-        self.panel.hide()
-        self.button.show()
-        return False
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and event.position().y() <= 20:
+            self._title_callback(self.mapToGlobal(event.position().toPoint()))
+            event.accept()
+            return
+        super().mousePressEvent(event)
 
 
 class _GothicHeaderFrame(QFrame):
@@ -52,7 +79,7 @@ class _GothicHeaderFrame(QFrame):
     @classmethod
     def _load_background_tile(cls) -> QPixmap:
         if cls._background_tile is None:
-            image_path = Path(__file__).resolve().parents[1] / "Background1.jpg"
+            image_path = image_asset_path("Background1.jpg")
             source = QPixmap(str(image_path))
             if source.isNull():
                 cls._background_tile = QPixmap()
@@ -148,15 +175,28 @@ class _CameraViewButton(QPushButton):
 
 
 class MainWindowLayoutMixin:
+    _gitterburg_title_font_family: str | None = None
+
+    @classmethod
+    def _title_font_family(cls) -> str:
+        if cls._gitterburg_title_font_family is not None:
+            return cls._gitterburg_title_font_family
+        font_id = QFontDatabase.addApplicationFont(str(font_asset_path("BLKCHCRY.TTF")))
+        families = QFontDatabase.applicationFontFamilies(font_id) if font_id >= 0 else []
+        cls._gitterburg_title_font_family = families[0] if families else "Segoe UI"
+        return cls._gitterburg_title_font_family
+
     def _initialize_preview_viewport(self) -> None:
         if getattr(self, "preview_vtk_widget", None) is not None:
             return
 
         try:
+            self.preview_loading_label.show()
             import vedo
             import vtk
             from vtkmodules.qt.QVTKRenderWindowInteractor import QVTKRenderWindowInteractor
 
+            self._ensure_vedo_version_string(vedo)
             self.preview_vtk_widget = QVTKRenderWindowInteractor(self.preview_container)
             self.plotter = vedo.Plotter(qt_widget=self.preview_vtk_widget, bg="white", interactive=False)
             self.preview_layout.addWidget(self.preview_vtk_widget, 0, 0)
@@ -199,9 +239,46 @@ class MainWindowLayoutMixin:
             self.preview_image_label.raise_()
             self.preview_loading_label.hide()
         except Exception as exc:
-            self.preview_loading_label.setText("Viewport initialization failed.")
+            self._clear_failed_preview_viewport()
+            self._write_preview_viewport_error(exc)
+            self.preview_loading_label.setText(f"Viewport initialization failed.\n{type(exc).__name__}: {exc}")
+            self.preview_loading_label.show()
             if hasattr(self, "status"):
                 self.status.setText(f"Viewport init failed: {exc}")
+
+    @staticmethod
+    def _ensure_vedo_version_string(vedo_module) -> None:
+        version = getattr(vedo_module, "__version__", None)
+        if isinstance(version, str) and version:
+            return
+        try:
+            version = metadata.version("vedo")
+        except metadata.PackageNotFoundError:
+            version = "0.0.0"
+        vedo_module.__version__ = str(version or "0.0.0")
+
+    def _write_preview_viewport_error(self, exc: Exception) -> None:
+        try:
+            diagnostics_dir = Path(os.environ.get("LOCALAPPDATA", ".")) / "Gitterburg" / "diagnostics"
+            diagnostics_dir.mkdir(parents=True, exist_ok=True)
+            diagnostics_path = diagnostics_dir / "viewport_init_error.log"
+            diagnostics_path.write_text(
+                f"{type(exc).__name__}: {exc}\n\n{traceback.format_exc()}",
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
+
+    def _clear_failed_preview_viewport(self) -> None:
+        widget = getattr(self, "preview_vtk_widget", None)
+        if widget is not None:
+            self.preview_layout.removeWidget(widget)
+            widget.deleteLater()
+        self.preview_vtk_widget = None
+        self.plotter = None
+        self.preview_interactor = None
+        self.orientation_widget = None
+        self._scale_bar = None
 
     def _apply_display_group_style(self) -> None:
         self.display_group.setStyleSheet("")
@@ -211,7 +288,7 @@ class MainWindowLayoutMixin:
         if primary:
             return (
                 "QPushButton { background: #EEECE4; color: #4F5645; font-weight: 400; "
-                "border-radius: 8px; border: 1px solid #D7D3C4; padding: 0px 10px; font-size: 10px; }"
+                "border-radius: 8px; border: 1px solid #D7D3C4; padding: 0px; font-size: 10px; }"
                 "QPushButton:hover { background: #E4E0D2; color: #43493A; border: 1px solid #B9B39F; }"
                 "QPushButton:checked { background: #6C735B; color: #F8FAF6; border: 1px solid #565D48; }"
                 "QPushButton:pressed { background: #5C634D; color: #F8FAF6; border: 1px solid #4D5440; }"
@@ -219,7 +296,7 @@ class MainWindowLayoutMixin:
             )
         return (
             "QPushButton { background: #FFFFFF; color: #18212F; font-weight: 400; "
-            "border-radius: 8px; border: 1px solid #CBD5E1; padding: 0px 10px; font-size: 10px; }"
+            "border-radius: 8px; border: 1px solid #CBD5E1; padding: 0px; font-size: 10px; }"
             "QPushButton:hover { background: #F8FAFC; border: 1px solid #94A3B8; }"
             "QPushButton:checked { background: #6C735B; color: #F8FAF6; border: 1px solid #565D48; }"
             "QPushButton:pressed { background: #EEF2F7; border: 1px solid #64748B; }"
@@ -228,41 +305,40 @@ class MainWindowLayoutMixin:
 
     @staticmethod
     def _modern_view_button_style(accent: bool = False) -> str:
-        if accent:
-            return (
-                "QPushButton { background: #F0EEE7; color: #5A604C; font-weight: 700; "
-                "border-radius: 8px; border: 1px solid #D3CFBE; font-size: 10px; padding: 0px 8px; }"
-                "QPushButton:hover { background: #E4E0D2; border: 1px solid #A7A18B; }"
-                "QPushButton:checked { background: #6C735B; color: #F8FAF6; border: 1px solid #565D48; }"
-                "QPushButton:pressed { background: #5C634D; color: #F8FAF6; border: 1px solid #4D5440; }"
-            )
-        return (
-            "QPushButton { background: #FFFFFF; color: #18212F; font-weight: 700; "
-            "border-radius: 8px; border: 1px solid #CBD5E1; font-size: 10px; padding: 0px 8px; }"
-            "QPushButton:hover { background: #F8FAFC; border: 1px solid #94A3B8; }"
-            "QPushButton:checked { background: #6C735B; color: #FFFFFF; border: 1px solid #565D48; }"
-            "QPushButton:pressed { background: #5C634D; color: #FFFFFF; border: 1px solid #4D5440; }"
-        )
+        return view_tool_button_style(accent)
 
-    def _show_matte_quick_slider(self) -> None:
+    @staticmethod
+    def _sub_tabs_display_button_style(active: bool = False) -> str:
+        return display_toggle_button_style(active)
+
+    def _show_matte_control_dialog(self) -> None:
         if not bool(getattr(self, "matte_enabled", False)):
             self.matte_enabled = True
             if getattr(self, "current_mesh", None) is not None:
                 self.apply_render_settings(reset_camera=False)
         self._refresh_matte_controls()
-        self.matte_quick_button.hide()
-        self.matte_quick_panel.show()
-        self.matte_quick_slider.show()
-        self.matte_quick_slider.setFocus(Qt.FocusReason.MouseFocusReason)
+        dialog = getattr(self, "matte_control_dialog", None)
+        if dialog is None:
+            dialog = MatteControlDialog(self)
+            self.matte_control_dialog = dialog
+        dialog.sync_from_app()
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+    def _mark_sub_tabs_display_button(self, button: QPushButton) -> None:
+        button.setProperty("_gitterburg_sub_tabs_display_button", True)
+        set_button_family(button, ButtonFamily.DISPLAY_TOGGLE)
+        button.setFixedHeight(25)
 
     def build_header(self) -> None:
         self.header_frame = _GothicHeaderFrame()
         self.header_frame.setObjectName("PanelFrame")
         self.header_frame.setStyleSheet(
-            f"QFrame#PanelFrame {{ "
-            f"background: qlineargradient(x1:0, y1:0, x2:1, y2:0, "
-            f"stop:0 #0E2A3B, stop:0.5 #14394C, stop:1 #0E2A3B); "
-            f"border: 2px solid #9B8141; border-radius: 8px; }}"
+            "QFrame#PanelFrame { "
+            "background: qlineargradient(x1:0, y1:0, x2:1, y2:0, "
+            "stop:0 #0E2A3B, stop:0.5 #14394C, stop:1 #0E2A3B); "
+            "border: 2px solid #9B8141; border-radius: 8px; }"
         )
         layout = QHBoxLayout(self.header_frame)
         layout.setContentsMargins(15, 10, 15, 10)
@@ -272,11 +348,12 @@ class MainWindowLayoutMixin:
         title_wrap.setSpacing(1)
         title_row = QHBoxLayout()
         title_row.setSpacing(0)
-        self.title_label = QLabel("Lattice Designer")
+        self.title_label = QLabel("Gitterburg")
         self.title_label.setStyleSheet(
             "color: #F7E9BC; background: rgba(12, 48, 72, 95); border-radius: 5px; "
             "font-size: 20px; font-weight: 700; letter-spacing: 0px;"
         )
+        self.title_label.setFont(QFont(self._title_font_family(), 24))
         title_row.addWidget(self.title_label)
         title_row.addStretch()
         self.subtitle_label = QLabel(UI_LABELS["EN"]["app_subtitle"])
@@ -306,35 +383,49 @@ class MainWindowLayoutMixin:
         self.btn_tr.clicked.connect(lambda: self.set_language("TR"))
         self.btn_region_designer = self._make_header_button("Regions", C_BTN_BLUE, 90)
         self.btn_region_designer.clicked.connect(self.open_region_designer)
-        self.btn_settings = self._make_header_button("Settings", C_BTN_BEIGE, 96)
+        self.btn_settings = self._make_header_button("", C_BTN_BEIGE, MAIN_TAB_HEIGHT)
+        self.btn_settings.setToolTip("Settings")
+        self.btn_settings.setIcon(self._settings_button_icon())
+        self.btn_settings.setIconSize(QSize(22, 22))
         self.btn_settings.clicked.connect(self.open_theme_dialog)
-        self.btn_academics = self._make_header_button("Academics", C_BTN_GREEN, 104)
+        self.btn_academics = self._make_header_button("Science", C_BTN_GREEN, 104)
         self.btn_academics.clicked.connect(self.show_academics)
         self.btn_about = self._make_header_button("About", C_BTN_BLUE, 92)
         self.btn_about.clicked.connect(self.show_about)
 
+        layout.addWidget(self.btn_about)
+        layout.addWidget(self.btn_academics)
         layout.addWidget(self.btn_en)
         layout.addWidget(self.btn_tr)
-        layout.addWidget(self.btn_region_designer)
-        layout.addWidget(self.btn_settings)
-        layout.addWidget(self.btn_academics)
-        layout.addWidget(self.btn_about)
         self.main_layout.addWidget(self.header_frame)
 
     def _make_header_button(self, text: str, color: str, width: int) -> QPushButton:
-        button = QPushButton(text)
-        button.setFixedSize(width, 28)
-        button.setStyleSheet(self._header_button_style(color))
-        return button
+        return make_header_button(text, color, width, height=MAIN_TAB_HEIGHT)
 
     @staticmethod
-    def _header_button_style(color: str, font_size: int = 13, font_weight: int = 700) -> str:
-        return (
-            f"QPushButton {{ background: {color}; color: white; font-weight: {font_weight}; "
-            f"font-size: {font_size}px; border-radius: 6px; border: 1.2px solid rgba(255,255,255,0.24); padding: 0px; }}"
-            f"QPushButton:hover {{ border: 1.6px solid rgba(255,255,255,0.50); }}"
-            f"QPushButton:pressed {{ border: 1px solid rgba(0,0,0,0.25); padding: 0px; }}"
-        )
+    def _settings_button_icon() -> QIcon:
+        size = 24
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        center = QPointF(size / 2, size / 2)
+        pen = QPen(QColor("#FFFFFF"), 2)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        for index in range(8):
+            angle = math.radians(index * 45)
+            inner = QPointF(center.x() + math.cos(angle) * 7, center.y() + math.sin(angle) * 7)
+            outer = QPointF(center.x() + math.cos(angle) * 10, center.y() + math.sin(angle) * 10)
+            painter.drawLine(inner, outer)
+        painter.drawEllipse(center, 7, 7)
+        painter.drawEllipse(center, 2.2, 2.2)
+        painter.end()
+        return QIcon(pixmap)
+
+    @staticmethod
+    def _header_button_style(color: str, font_size: int = 14, font_weight: int = 400) -> str:
+        return header_button_style(color, font_size, font_weight)
 
     def build_tabs(self) -> None:
         self.main_layout.addWidget(self.navigation_builder.build_main_tabs())
@@ -355,9 +446,9 @@ class MainWindowLayoutMixin:
         self.content_splitter.addWidget(self.right_panel)
         self.content_splitter.setStretchFactor(0, 0)
         self.content_splitter.setStretchFactor(1, 1)
-        self.input_panel_width_px = 500
+        self.input_panel_width_px = INPUT_PANEL_DEFAULT_WIDTH
         self.content_splitter.setSizes(
-            [self.input_panel_width_px, max(700, 1300 - self.input_panel_width_px)]
+            [self.input_panel_width_px, max(INPUT_PANEL_RIGHT_MIN_WIDTH, INPUT_PANEL_SPLITTER_INITIAL_TOTAL_WIDTH - self.input_panel_width_px)]
         )
         self.content_splitter.splitterMoved.connect(self._on_content_splitter_moved)
         self.content_layout.addWidget(self.content_splitter)
@@ -366,8 +457,8 @@ class MainWindowLayoutMixin:
     def build_left_panel(self) -> None:
         panel = QFrame()
         panel.setObjectName("PanelFrame")
-        panel.setMaximumWidth(720)
-        panel.setMinimumWidth(280)
+        panel.setMaximumWidth(INPUT_PANEL_MAX_WIDTH)
+        panel.setMinimumWidth(INPUT_PANEL_MIN_WIDTH)
         panel.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -382,7 +473,7 @@ class MainWindowLayoutMixin:
         layout.addWidget(self.stacked_widget, 1)
         self._build_sticky_actions_bar(layout)
 
-        self.left_panel_default_width = 500
+        self.left_panel_default_width = INPUT_PANEL_DEFAULT_WIDTH
         self.left_panel = panel
 
     def _ensure_mode_page(self, mode: str) -> None:
@@ -392,11 +483,18 @@ class MainWindowLayoutMixin:
         if index is None:
             return
         old_widget = self.stacked_widget.widget(index)
+        previous_input_keys = set(self.inputs)
         page = self.page_builder.create_mode_page(mode)
         self.stacked_widget.removeWidget(old_widget)
         old_widget.deleteLater()
         self.stacked_widget.insertWidget(index, page)
         self._created_mode_pages.add(mode)
+        new_input_keys = set(self.inputs) - previous_input_keys
+
+        if hasattr(self, "_apply_pending_left_panel_state_for_mode"):
+            self._apply_pending_left_panel_state_for_mode(mode, new_input_keys)
+        if hasattr(self, "_bind_left_panel_state_save_for_mode"):
+            self._bind_left_panel_state_save_for_mode(mode, new_input_keys)
 
         actions_group = self.page_meta.get(mode, {}).get("section_titles", {}).get("actions")
         if actions_group is not None:
@@ -406,6 +504,7 @@ class MainWindowLayoutMixin:
             mesh_row.hide()
 
     def _build_sticky_actions_bar(self, layout: QVBoxLayout) -> None:
+        sticky_actions_width = STICKY_ACTIONS_WIDTH
         self.sticky_actions_group = QFrame()
         self.sticky_actions_group.setObjectName("StickyActionsBar")
         self.sticky_actions_group.setStyleSheet(
@@ -417,7 +516,10 @@ class MainWindowLayoutMixin:
         outer.setContentsMargins(8, 8, 8, 8)
         outer.setSpacing(6)
 
-        header_row = QHBoxLayout()
+        header_widget = QWidget()
+        header_widget.setMinimumWidth(sticky_actions_width)
+        header_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        header_row = QHBoxLayout(header_widget)
         header_row.setContentsMargins(0, 0, 0, 0)
         header_row.setSpacing(8)
 
@@ -426,12 +528,20 @@ class MainWindowLayoutMixin:
         header_row.addWidget(self.sticky_actions_title)
         header_row.addStretch(1)
 
+        self.sticky_cad_mesh_btn = self.page_builder._make_action_button("Mesh", C_BTN_BLUE)
+        self.sticky_cad_mesh_btn.setCheckable(True)
+        self.sticky_cad_mesh_btn.setFixedSize(116, 24)
+        self.sticky_cad_mesh_btn.setToolTip("Apply Mesh Density Points to every CAD region.")
+        self.sticky_cad_mesh_btn.setVisible(False)
+        self._style_sticky_cad_mesh_button(False)
+        header_row.addWidget(self.sticky_cad_mesh_btn)
+
         self.sticky_mesh_label = QLabel("Mesh Density Points")
         self.sticky_mesh_label.setStyleSheet("font-weight: 600; color: #51472F;")
         header_row.addWidget(self.sticky_mesh_label)
 
         self.sticky_mesh_input = QSpinBox()
-        self.sticky_mesh_input.setRange(1, 5000)
+        self.sticky_mesh_input.setRange(MESH_INPUT_MIN_POINTS, MESH_INPUT_UI_MAX_POINTS)
         self.sticky_mesh_input.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
         self.sticky_mesh_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.sticky_mesh_input.setFixedWidth(76)
@@ -448,27 +558,38 @@ class MainWindowLayoutMixin:
         )
         self.sticky_mesh_input.valueChanged.connect(self._on_sticky_mesh_changed)
         header_row.addWidget(self.sticky_mesh_input, 0, Qt.AlignmentFlag.AlignRight)
-        outer.addLayout(header_row)
+        outer.addWidget(header_widget, 0, Qt.AlignmentFlag.AlignLeft)
 
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(6)
-        grid.setVerticalSpacing(6)
-        outer.addLayout(grid)
+        actions_row = QWidget()
+        actions_row.setMinimumWidth(sticky_actions_width)
+        actions_row.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        actions_layout = QHBoxLayout(actions_row)
+        actions_layout.setContentsMargins(0, 0, 0, 0)
+        actions_layout.setSpacing(5)
+        outer.addWidget(actions_row, 0, Qt.AlignmentFlag.AlignLeft)
 
         self.sticky_generate_btn = self.page_builder._make_action_button(UI_LABELS["EN"]["generate"], C_BTN_GREEN)
         self.sticky_preview_btn = self.page_builder._make_action_button(UI_LABELS["EN"]["preview"], C_BTN_BLUE)
         self.sticky_save_btn = self.page_builder._make_action_button(UI_LABELS["EN"]["save_stl"], C_BTN_BEIGE)
         self.sticky_stop_btn = self.page_builder._make_action_button(UI_LABELS["EN"]["reset_view"], C_BTN_RED)
+        for button in (
+            self.sticky_generate_btn,
+            self.sticky_preview_btn,
+            self.sticky_save_btn,
+            self.sticky_stop_btn,
+        ):
+            button.setFixedSize(STICKY_ACTION_BUTTON_WIDTH, ACTION_BUTTON_HEIGHT)
 
         self.sticky_generate_btn.clicked.connect(lambda: self.run_generator(self.current_mode))
         self.sticky_preview_btn.clicked.connect(lambda: self.run_generator(self.current_mode, preview=True))
         self.sticky_save_btn.clicked.connect(self.save_current_stl)
+        self.sticky_cad_mesh_btn.clicked.connect(self.apply_sticky_mesh_to_cad_regions)
         self.sticky_stop_btn.clicked.connect(self.clear_current_model)
 
-        grid.addWidget(self.sticky_generate_btn, 0, 0)
-        grid.addWidget(self.sticky_preview_btn, 0, 1)
-        grid.addWidget(self.sticky_save_btn, 0, 2)
-        grid.addWidget(self.sticky_stop_btn, 0, 3)
+        actions_layout.addWidget(self.sticky_generate_btn)
+        actions_layout.addWidget(self.sticky_preview_btn)
+        actions_layout.addWidget(self.sticky_save_btn)
+        actions_layout.addWidget(self.sticky_stop_btn)
         layout.addWidget(self.sticky_actions_group, 0)
 
     def build_right_panel(self) -> None:
@@ -493,17 +614,18 @@ class MainWindowLayoutMixin:
         self.orientation_widget = None
         self._scale_bar = None
 
-        self.preview_loading_label = QLabel("Initializing viewport...", self.preview_container)
+        self.preview_loading_label = QLabel("Preparing 3D preview...", self.preview_container)
         self.preview_loading_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_loading_label.setStyleSheet(
             "background: #F7F4EC; border: 1px solid #D6D0C0; border-radius: 8px; "
             "padding: 10px; color: #4A5670; font-weight: 600;"
         )
         self.preview_layout.addWidget(self.preview_loading_label, 0, 0)
+        self.preview_loading_label.hide()
         self.export_btn = QPushButton("Export", self.preview_container)
         self.export_btn.setParent(None)
         self.export_btn.setFixedSize(74, 28)
-        self.export_btn.setStyleSheet(self._header_button_style(C_BTN_BLUE, font_size=10, font_weight=700))
+        self.export_btn.setStyleSheet(self._header_button_style(C_BTN_BLUE, font_size=10, font_weight=400))
         self.export_btn.clicked.connect(self.open_export_dialog)
 
         self.preview_image_label = QLabel(self.preview_container)
@@ -517,64 +639,61 @@ class MainWindowLayoutMixin:
 
         self.viewport_view_buttons = {}
 
-        self.appearance_button = QPushButton(UI_LABELS["EN"]["display_panel"])
-        self.appearance_button.setFixedSize(84, 28)
-        self.appearance_button.setStyleSheet(self._modern_view_button_style())
+        self.appearance_button = make_display_toggle_button(UI_LABELS["EN"]["display_panel"])
+        self._mark_sub_tabs_display_button(self.appearance_button)
         self.appearance_button.clicked.connect(self.open_appearance_dialog)
         self.sub_tabs_display_container = QWidget()
+        self.sub_tabs_display_container.setFixedWidth(SUB_TABS_DISPLAY_CONTAINER_WIDTH)
+        self.sub_tabs_display_container.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         sub_tabs_display_layout = QHBoxLayout(self.sub_tabs_display_container)
         sub_tabs_display_layout.setContentsMargins(0, 0, 0, 0)
         sub_tabs_display_layout.setSpacing(4)
-        self.gradient_button = QPushButton(UI_LABELS["EN"]["gradient_button"])
-        self.gradient_button.setCheckable(True)
+        self.gradient_button = make_view_tool_button(UI_LABELS["EN"]["gradient_button"], width=75)
         self.gradient_button.setEnabled(False)
-        self.gradient_button.setFixedSize(75, 25)
-        self.gradient_button.setStyleSheet(self._modern_view_button_style())
         self.gradient_button.clicked.connect(self.toggle_gradient_overlay)
-        self.field_view_button = QPushButton("Field")
-        self.field_view_button.setCheckable(True)
+        self.gradient_button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.gradient_button.customContextMenuRequested.connect(
+            lambda pos, b=self.gradient_button: self._show_scalar_palette_menu(b.mapToGlobal(pos))
+        )
+        self.field_view_button = make_view_tool_button("Field", width=75)
         self.field_view_button.setEnabled(False)
-        self.field_view_button.setFixedSize(75, 25)
-        self.field_view_button.setStyleSheet(self._modern_view_button_style())
         self.field_view_button.clicked.connect(self.toggle_field_view_overlay)
-        self.matte_quick_button = QPushButton("Matte")
-        self.matte_quick_button.setFixedSize(84, 25)
-        self.matte_quick_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
-        self.matte_quick_slider.setRange(0, 100)
-        self.matte_quick_slider.setValue(int(getattr(self, "matte_strength", 35)))
-        self.matte_quick_slider.setFixedSize(95, 20)
-        self.matte_quick_slider.valueChanged.connect(self.on_matte_strength_changed)
-        self.matte_quick_value = QLabel(str(int(getattr(self, "matte_strength", 35))))
-        self.matte_quick_value.setFixedWidth(25)
-        self.matte_quick_value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.matte_quick_value.setStyleSheet("font-size: 10px; color: #2F3A4A; border: none; background: transparent;")
-        self.matte_quick_panel = QWidget()
-        self.matte_quick_panel.setFixedSize(125, 25)
-        matte_quick_panel_layout = QHBoxLayout(self.matte_quick_panel)
-        matte_quick_panel_layout.setContentsMargins(0, 0, 0, 0)
-        matte_quick_panel_layout.setSpacing(5)
-        matte_quick_panel_layout.addWidget(self.matte_quick_slider)
-        matte_quick_panel_layout.addWidget(self.matte_quick_value)
-        self.matte_quick_panel.hide()
+        self.field_view_button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.field_view_button.customContextMenuRequested.connect(
+            lambda pos, b=self.field_view_button: self._show_scalar_palette_menu(b.mapToGlobal(pos))
+        )
+        # --- SubD button (defined first so it can go into the matte group row) ---
+        self.subd_button = make_display_toggle_button("SubD")
+        self.subd_button.setCheckable(True)
+        self._mark_sub_tabs_display_button(self.subd_button)
+        self.subd_button.toggled.connect(self.on_subd_toggled)
+        self.designer_render_button = make_display_toggle_button("Designer", width=74)
+        self.designer_render_button.setCheckable(True)
+        self._mark_sub_tabs_display_button(self.designer_render_button)
+        self.designer_render_button.toggled.connect(self.on_designer_render_toggled)
+        # --- Matte button + slider ---
+        self.matte_quick_button = make_display_toggle_button("Matte")
+        self._mark_sub_tabs_display_button(self.matte_quick_button)
+        # Top row: [SubD | Designer | Matte] side by side
+        _subd_matte_row = QWidget()
+        _subd_matte_row.setFixedHeight(25)
+        _subd_matte_row_layout = QHBoxLayout(_subd_matte_row)
+        _subd_matte_row_layout.setContentsMargins(0, 0, 0, 0)
+        _subd_matte_row_layout.setSpacing(4)
+        _subd_matte_row_layout.addWidget(self.subd_button)
+        _subd_matte_row_layout.addWidget(self.designer_render_button)
+        _subd_matte_row_layout.addWidget(self.matte_quick_button)
+        # Group widget: top row buttons + expandable slider panel below
         self.matte_quick_group = QWidget()
-        self.matte_quick_group.setFixedSize(125, 25)
+        self.matte_quick_group.setFixedSize(218, 25)   # 68 + 4 + 74 + 4 + 68
         matte_quick_layout = QVBoxLayout(self.matte_quick_group)
         matte_quick_layout.setContentsMargins(0, 0, 0, 0)
         matte_quick_layout.setSpacing(0)
-        matte_quick_layout.addWidget(self.matte_quick_button, alignment=Qt.AlignmentFlag.AlignRight)
-        matte_quick_layout.addWidget(self.matte_quick_panel, alignment=Qt.AlignmentFlag.AlignRight)
-        self.matte_quick_button.clicked.connect(self._show_matte_quick_slider)
-        matte_filter = _MatteQuickCloser(self.matte_quick_button, self.matte_quick_panel)
-        app = QApplication.instance()
-        if app is not None:
-            app.installEventFilter(matte_filter)
-        self.matte_quick_filter = matte_filter
+        matte_quick_layout.addWidget(_subd_matte_row)
+        self.matte_quick_button.clicked.connect(self._show_matte_control_dialog)
         sub_tabs_display_layout.addWidget(self.matte_quick_group, 0, Qt.AlignmentFlag.AlignRight)
         sub_tabs_display_layout.addWidget(self.appearance_button, 0, Qt.AlignmentFlag.AlignRight)
-        self.section_button = QPushButton("Section")
-        self.section_button.setCheckable(True)
-        self.section_button.setFixedSize(75, 25)
-        self.section_button.setStyleSheet(self._modern_view_button_style())
+        self.section_button = make_view_tool_button("Section", width=75)
         self.section_button.clicked.connect(self._on_section_button_toggled)
         cam_col = QVBoxLayout()
         cam_col.setSpacing(5)
@@ -620,20 +739,13 @@ class MainWindowLayoutMixin:
         axes_layout.setContentsMargins(5, 11, 5, 8)
         axes_layout.setSpacing(3)
         self.axis_view_buttons = {}
-        axis_button_style = (
-            "QPushButton { background: #FFFFFF; color: #18212F; font-weight: 700; "
-            "border-radius: 8px; border: 1px solid #CBD5E1; padding: 0px; "
-            "font-size: 10px; text-align: center; }"
-            "QPushButton:hover { background: #F8FAFC; border: 1px solid #94A3B8; }"
-            "QPushButton:checked { background: #6C735B; color: #F8FAF6; border: 1px solid #565D48; }"
-            "QPushButton:pressed { background: #EEF2F7; border: 1px solid #64748B; padding: 0px; }"
-        )
         for row, (name, opposite_name) in enumerate([("X", "X'"), ("Y", "Y'"), ("Z", "Z'")]):
             for column, axis_name in enumerate([name, opposite_name]):
                 btn = QPushButton(axis_name)
                 btn.setCheckable(True)
                 btn.setFixedSize(30, 25)
-                btn.setStyleSheet(axis_button_style)
+                set_button_family(btn, ButtonFamily.AXIS)
+                btn.setStyleSheet(axis_button_style(checked=False, font_px=10, radius=8, font_weight=400))
                 btn.clicked.connect(lambda _, v=axis_name: self.set_camera_view(v))
                 self.axis_view_buttons[axis_name] = btn
                 axes_layout.addWidget(btn, row, column)
@@ -649,16 +761,14 @@ class MainWindowLayoutMixin:
         ]:
             btn = QPushButton(label)
             btn.setFixedSize(65, 25)
-            btn.setStyleSheet(
-                "QPushButton { background: #3B5323; color: #EAE0C0; font-weight: 700; "
-                "border-radius: 5px; border: 1px solid #2A3C18; padding: 0px; font-size: 11px; }"
-                "QPushButton:hover { background: #4A6329; border: 1px solid #36501F; }"
-                "QPushButton:pressed { background: #2A3C18; padding: 0px; }"
-            )
+            btn.setStyleSheet(vedo_button_style())
             btn.clicked.connect(slot)
             view_group_layout.addWidget(btn, alignment=Qt.AlignmentFlag.AlignHCenter)
 
-        self.display_group = QGroupBox("Display")
+        self.display_group = _ClickableGroupBox(
+            "Display",
+            lambda global_pos: self._show_display_scalar_settings_menu(global_pos),
+        )
         self._apply_display_group_style()
         display_layout = QVBoxLayout(self.display_group)
         display_layout.setContentsMargins(5, 10, 5, 6)
@@ -672,61 +782,6 @@ class MainWindowLayoutMixin:
         display_layout.addWidget(gradient_field_group, alignment=Qt.AlignmentFlag.AlignCenter)
         display_layout.addWidget(self.section_button, alignment=Qt.AlignmentFlag.AlignCenter)
         self._refresh_matte_controls()
-        self.section_quick_panel = QWidget()
-        self.section_quick_panel.setFixedWidth(96)
-        self.section_quick_panel.setStyleSheet(
-            "QWidget { background: #FFFFFF; border: 1px solid #D1D5DB; border-radius: 12px; }"
-            "QLabel { color: #111827; font-size: 10pt; font-weight: 600; border: none; background: transparent; }"
-        )
-        quick_layout = QVBoxLayout(self.section_quick_panel)
-        quick_layout.setContentsMargins(4, 3, 4, 4)
-        quick_layout.setSpacing(3)
-        quick_axis_row = QHBoxLayout()
-        quick_axis_row.setContentsMargins(0, 0, 0, 0)
-        quick_axis_row.setSpacing(3)
-        self.section_quick_axis_buttons = {}
-        for axis in ["X", "Y", "Z"]:
-            btn = QPushButton(axis)
-            btn.setCheckable(True)
-            btn.setFixedSize(24, 24)
-            btn.clicked.connect(lambda _checked=False, a=axis: self._set_section_axis(a))
-            self.section_quick_axis_buttons[axis] = btn
-            quick_axis_row.addWidget(btn)
-        quick_layout.addLayout(quick_axis_row)
-        quick_slider_row = QHBoxLayout()
-        quick_slider_row.setContentsMargins(0, 0, 0, 0)
-        quick_slider_row.setSpacing(2)
-        self.section_quick_minus = QPushButton("-")
-        self.section_quick_minus.setFixedSize(15, 15)
-        self.section_quick_minus.clicked.connect(lambda: self._nudge_section_position(-5))
-        self.section_quick_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
-        self.section_quick_slider.setRange(-100, 100)
-        self.section_quick_slider.setValue(self.section_position)
-        self.section_quick_slider.setFixedHeight(12)
-        self.section_quick_slider.setStyleSheet(
-            "QSlider::groove:horizontal { height: 4px; border-radius: 2px; background: #D9E2EC; }"
-            "QSlider::sub-page:horizontal { border-radius: 2px; background: #3B82F6; }"
-            "QSlider::handle:horizontal { width: 12px; height: 12px; margin: -4px 0; "
-            "border-radius: 6px; background: #FFFFFF; border: 1px solid #90A4BE; }"
-            "QSlider::handle:horizontal:hover { background: #FFFFFF; border: 1px solid #64748B; }"
-        )
-        self.section_quick_slider.valueChanged.connect(self._on_section_slider_changed)
-        self.section_quick_plus = QPushButton("+")
-        self.section_quick_plus.setFixedSize(15, 15)
-        self.section_quick_plus.clicked.connect(lambda: self._nudge_section_position(5))
-        quick_slider_row.addWidget(self.section_quick_minus)
-        quick_slider_row.addWidget(self.section_quick_slider, 1)
-        quick_slider_row.addWidget(self.section_quick_plus)
-        quick_layout.addLayout(quick_slider_row)
-        self.section_quick_value_label = _EditablePercentLabel(0)
-        self.section_quick_value_label.setFixedWidth(42)
-        self.section_quick_value_label.valueSubmitted.connect(self._on_section_quick_value_submitted)
-        quick_layout.addWidget(self.section_quick_value_label, 0, Qt.AlignmentFlag.AlignHCenter)
-        # section_quick_panel is a floating overlay, not part of the layout.
-        # Reparent to the main window so it can be positioned freely over the viewport
-        # without shifting any other widget when it is shown or hidden.
-        self.section_quick_panel.hide()
-        display_layout.addWidget(self.section_quick_panel, alignment=Qt.AlignmentFlag.AlignCenter)
         viewer_row.addWidget(self.preview_container, stretch=1)
         cam_col.addWidget(self.export_btn, alignment=Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         cam_col.addWidget(self.view_group, alignment=Qt.AlignmentFlag.AlignTop)
@@ -747,16 +802,9 @@ class MainWindowLayoutMixin:
         self._build_appearance_dialog()
         self._build_theme_dialog()
         self.right_panel = panel
-        QTimer.singleShot(150, self._initialize_preview_viewport)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        if (
-            getattr(self, "section_enabled", False)
-            and getattr(self, "section_quick_panel", None) is not None
-            and self.section_quick_panel.parentWidget() is self
-        ):
-            self._reposition_section_panel()
         self._schedule_layout_repaint()
 
     def _schedule_layout_repaint(self) -> None:
@@ -794,17 +842,22 @@ class MainWindowLayoutMixin:
         frame = QFrame()
         frame.setObjectName("PanelFrame")
         frame.setStyleSheet(
-            f"QFrame#PanelFrame {{ "
-            f"background: qlineargradient(x1:0, y1:0, x2:0, y2:1, "
-            f"stop:0 #E2C86C, stop:1 #CCB050); "
-            f"border: 1px solid #B89A40; border-radius: 8px; }}"
+            "QFrame#PanelFrame { "
+            "background: qlineargradient(x1:0, y1:0, x2:0, y2:1, "
+            "stop:0 #E2C86C, stop:1 #CCB050); "
+            "border: 1px solid #B89A40; border-radius: 8px; }"
         )
         layout = QHBoxLayout(frame)
         layout.setContentsMargins(14, 5, 14, 5)
         self.status = QLabel(self.tr("ready"))
         self.status.setStyleSheet("font-weight: 600; color: #261E08; font-size: 12px;")
-        self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        
+        self.status.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse |
+            Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
+        self.status.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.status.setCursor(Qt.CursorShape.IBeamCursor)
+
         self.spinner = QProgressBar()
         self.spinner.setRange(0, 100)
         self.spinner.setValue(0)
@@ -817,6 +870,19 @@ class MainWindowLayoutMixin:
             "QProgressBar::chunk { background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #93C47D, stop:1 #A9D18E); border-radius: 5px; }"
         )
         self.spinner.hide()
+        self.sound_button = QPushButton("")
+        self.sound_button.setFixedSize(30, 25)
+        self.sound_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaVolumeMuted))
+        self.sound_button.setIconSize(QSize(16, 16))
+        self.sound_button.setToolTip("Music off")
+        self.sound_button.setStyleSheet(
+            "QPushButton { background: #F7F4E8; color: #261E08; border: 1px solid #9D8740; "
+            "border-radius: 6px; padding: 0px; font-size: 15px; font-weight: 800; }"
+            "QPushButton:hover { background: #FFF9DC; border: 1px solid #6F5B1E; }"
+            "QPushButton:checked { background: #3B5323; color: #FFFFFF; border: 1px solid #253715; }"
+        )
+        self.sound_button.setCheckable(True)
+        self.sound_button.clicked.connect(self.toggle_music)
 
         self._progress_timer = QTimer(self)
         self._progress_timer.timeout.connect(self._simulate_progress)
@@ -824,6 +890,7 @@ class MainWindowLayoutMixin:
         layout.addWidget(self.status)
         layout.addStretch()
         layout.addWidget(self.spinner)
+        layout.addWidget(self.sound_button)
         self.main_layout.addWidget(frame)
 
     def _simulate_progress(self):

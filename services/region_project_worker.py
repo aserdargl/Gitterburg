@@ -18,7 +18,8 @@ def main(argv: list[str]) -> int:
     output_path = Path(argv[2])
     payload = json.loads(input_path.read_text(encoding="utf-8"))
     project = region_project_from_dict(dict(payload["project"]))
-    model = generate_region_project(project, preview=bool(payload.get("preview", False)))
+    preview = bool(payload.get("preview", False))
+    model = generate_region_project(project, preview=preview)
     save_generated_model_npz(model, output_path)
     return 0
 

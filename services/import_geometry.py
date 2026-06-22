@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pyvista as pv
@@ -14,11 +15,11 @@ _log = logging.getLogger(__name__)
 class ImportedGeometry:
     path: str
     name: str
-    mesh: pv.PolyData
+    mesh: Any
 
 
 def load_imported_geometry(path: str) -> ImportedGeometry:
-    mesh = pv.read(path)
+    mesh: Any = pv.read(path)
     if not isinstance(mesh, pv.PolyData):
         mesh = mesh.extract_surface()
     mesh = mesh.triangulate().clean()
@@ -31,7 +32,7 @@ def load_imported_geometry(path: str) -> ImportedGeometry:
     )
 
 
-def fit_mesh_to_box(mesh: pv.PolyData, lengths: np.ndarray) -> pv.PolyData:
+def fit_mesh_to_box(mesh: Any, lengths: np.ndarray) -> Any:
     fitted = mesh.copy(deep=True)
     bounds = np.array(fitted.bounds, dtype=float)
     mins = np.array([bounds[0], bounds[2], bounds[4]], dtype=float)
@@ -58,7 +59,7 @@ def build_imported_boundary(
     real_z: np.ndarray,
     lengths: np.ndarray,
     boundary_padding: float = 0.0,
-) -> tuple[np.ndarray, np.ndarray, pv.PolyData]:
+) -> tuple[np.ndarray, np.ndarray, Any]:
     fitted_mesh = fit_mesh_to_box(imported_geometry.mesh, lengths)
     padding = max(float(boundary_padding), 0.0)
     sample_points = np.column_stack([real_x.ravel(), real_y.ravel(), real_z.ravel()])

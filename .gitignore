@@ -5,9 +5,13 @@ __pycache__/
 
 build/
 build_release/
+.build_setup_tmp/
+.build_setup.lock
 dist/
 dist_release/
 dist_installer/
+build_setup_builder/
+dist_setup_builder/
 
 *_ald_regions/
 *.log
@@ -18,11 +22,14 @@ dist_installer/
 .claude/
 vendor/
 
-integrations/solidworks/AdvancedLatticeSolidWorksAddin/.vs/
-integrations/solidworks/AdvancedLatticeSolidWorksAddin/bin/
-integrations/solidworks/AdvancedLatticeSolidWorksAddin/obj/
-integrations/solidworks/AdvancedLatticeSolidWorksAddin/obj_replace/
-integrations/solidworks/AdvancedLatticeSolidWorksAddin/obj_verify/
+integrations/solidworks/GitterburgSolidWorksAddin/.vs/
+integrations/solidworks/GitterburgSolidWorksAddin/bin/
+integrations/solidworks/GitterburgSolidWorksAddin/bin_replace/
+integrations/solidworks/GitterburgSolidWorksAddin/build_verify/
+integrations/solidworks/GitterburgSolidWorksAddin/obj/
+integrations/solidworks/GitterburgSolidWorksAddin/obj_replace/
+integrations/solidworks/GitterburgSolidWorksAddin/obj_verify/
+integrations/solidworks/GitterburgSolidWorksAddin/sw_live_obj/
 installer_assets/solidworks_addin/
 
 *.stl
@@ -33,3 +40,9 @@ installer_assets/solidworks_addin/
 *.STEP
 
 viewport.jpeg
+
+artifacts/
+
+# MemPalace per-project files (issue #185)
+mempalace.yaml
+entities.json

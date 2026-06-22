@@ -1,0 +1,18 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass(frozen=True)
+class GenerationRequest:
+    """Carries all data needed to generate a model."""
+
+    generation_id: int
+    mode: str
+    values: dict[str, Any]
+    preview: bool
+    mesh_override: int | None
+    point_budget: int | None
+    performance_profile: str
+    cache_key: str

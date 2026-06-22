@@ -1,0 +1,281 @@
+from __future__ import annotations
+
+from enum import Enum
+
+from PySide6.QtWidgets import QPushButton
+
+from constants import C_BTN_BEIGE, C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED
+
+
+BUTTON_FAMILY_PROPERTY = "_gitterburg_button_family"
+
+
+class ButtonFamily(str, Enum):
+    """Button families used to keep repeated controls visually consistent."""
+
+    PRIMARY_ACTION = "primary_action"
+    SECONDARY_ACTION = "secondary_action"
+    NEUTRAL_ACTION = "neutral_action"
+    DANGER_ACTION = "danger_action"
+    HEADER_ACTION = "header_action"
+    VIEW_TOOL = "view_tool"
+    DISPLAY_TOGGLE = "display_toggle"
+    MERGE_METHOD = "merge_method"
+    MERGE_GROUP = "merge_group"
+    COORDINATE_OPTION = "coordinate_option"
+    SETTINGS_ALERT = "settings_alert"
+    SETTINGS_UPDATE = "settings_update"
+    COMPACT_TOGGLE = "compact_toggle"
+    LOCAL_ACTION = "local_action"
+    TEXTURE_SELECTION = "texture_selection"
+    AXIS = "axis"
+    EQUATION_TOGGLE = "equation_toggle"
+
+
+ACTION_COLOR_TO_FAMILY = {
+    C_BTN_GREEN: ButtonFamily.PRIMARY_ACTION,
+    C_BTN_BLUE: ButtonFamily.SECONDARY_ACTION,
+    C_BTN_BEIGE: ButtonFamily.NEUTRAL_ACTION,
+    C_BTN_RED: ButtonFamily.DANGER_ACTION,
+}
+
+
+def set_button_family(button: QPushButton, family: ButtonFamily) -> None:
+    """Store the semantic family on a button for later refreshes/tests."""
+    button.setProperty(BUTTON_FAMILY_PROPERTY, family.value)
+
+
+def family_for_action_color(color: str) -> ButtonFamily:
+    """Resolve the semantic action family for a known action color."""
+    return ACTION_COLOR_TO_FAMILY.get(color, ButtonFamily.SECONDARY_ACTION)
+
+
+def action_button_style(color: str, font_px: int) -> str:
+    """Return the shared action button style."""
+    return _filled_button_style(color, "white", font_px, radius=7, padding="0px 8px")
+
+
+def header_button_style(color: str, font_px: int, font_weight: int) -> str:
+    """Return the shared header command button style."""
+    return (
+        f"QPushButton {{ background: {color}; color: white; font-weight: {font_weight}; "
+        f"font-size: {font_px}px; border-radius: 6px; border: 1.2px solid rgba(255,255,255,0.24); "
+        "padding: 0px; text-align: center; }}"
+        "QPushButton:hover { border: 1.6px solid rgba(255,255,255,0.50); }"
+        "QPushButton:pressed { border: 1px solid rgba(0,0,0,0.25); padding: 0px; }"
+    )
+
+
+def merge_method_button_style(active: bool, font_px: int) -> str:
+    """Return the shared merge method choice style."""
+    if active:
+        return _choice_style(C_BTN_BLUE, "white", "#1C3555", font_px, 7)
+    return _choice_style("#FFFFFF", "#4A4030", "#D2C7AE", font_px, 7, "#F6F2E7")
+
+
+def merge_group_button_style(active: bool, font_px: int) -> str:
+    """Return the shared merge group choice style."""
+    if active:
+        return _choice_style("rgba(78,53,106,0.92)", "white", "rgba(58,38,82,0.20)", font_px, 8)
+    return _choice_style("rgba(255,255,255,0.86)", "#5D4A71", "rgba(104,84,128,0.20)", font_px, 8, "#F4EFFA")
+
+
+def unavailable_merge_button_style(font_px: int) -> str:
+    """Return the disabled-looking merge option style."""
+    return _choice_style("#F3F0EA", "#9B9285", "#DDD4C7", font_px, 7)
+
+
+def coordinate_button_style(active: bool, font_px: int) -> str:
+    """Return the shared coordinate selector button style."""
+    if active:
+        return _choice_style(C_BTN_BLUE, "white", "#1C3555", font_px, 6)
+    return _choice_style("#F0ECD8", "#3A3020", "#C0AE7A", font_px, 6, "#E3D7AF")
+
+
+def axis_button_style(
+    active: bool = False,
+    checked: bool | None = None,
+    font_px: int = 10,
+    radius: int = 8,
+    font_weight: int = 400,
+    inactive_bg: str = "#FFFFFF",
+    inactive_text: str = "#18212F",
+    inactive_border: str = "#CBD5E1",
+    active_bg: str = "#6C735B",
+    active_text: str = "#F8FAF6",
+    active_border: str = "#565D48",
+) -> str:
+    """Return shared axis-like toggle styles."""
+    is_active = active if checked is None else checked
+    if is_active:
+        return (
+            f"QPushButton {{ background: {active_bg}; color: {active_text}; font-weight: {font_weight}; "
+            f"border-radius: {radius}px; border: 1px solid {active_border}; padding: 0px; font-size: {font_px}px; }}"
+            "QPushButton:hover { background: #EEF2F7; border: 1px solid #64748B; padding: 0px; }"
+        )
+    return (
+        f"QPushButton {{ background: {inactive_bg}; color: {inactive_text}; font-weight: {font_weight}; "
+        f"border-radius: {radius}px; border: 1px solid {inactive_border}; padding: 0px; font-size: {font_px}px; }}"
+        "QPushButton:hover { background: #F8FAFC; border: 1px solid #94A3B8; padding: 0px; }"
+        "QPushButton:pressed { background: #EEF2F7; border: 1px solid #64748B; padding: 0px; }"
+    )
+
+
+def equation_toggle_button_style(active: bool, font_px: int = 11) -> str:
+    """Return shared style for equation-toggling buttons."""
+    return merge_method_button_style(active, font_px)
+
+
+def lattice_variant_button_style(active: bool, font_px: int = 11) -> str:
+    """Return the shared lattice-form variant button style."""
+    return merge_group_button_style(active, font_px)
+
+
+def density_thickness_mode_button_style(is_density: bool, font_px: int = 11) -> str:
+    """Return the shared density/thickness mode button style."""
+    if is_density:
+        return _choice_style(C_BTN_BLUE, "white", "#1C3555", font_px, 5)
+    return _choice_style(C_BTN_GREEN, "white", "#21491A", font_px, 5)
+
+
+def menu_popup_style(
+    bg: str = "#FFFFFF",
+    text: str = "#18212F",
+    border: str = "#D5DFEA",
+    selected: str = "#DEE4D6",
+    selected_text: str = "#0F172A",
+    hover: str = "#F1F4EE",
+    item_height: int = 20,
+) -> str:
+    """Return shared popup menu style."""
+    return (
+        f"QMenu {{ background: {bg}; color: {text}; border: 1px solid {border}; "
+        "border-radius: 4px; padding: 4px; }"
+        f"QMenu::item {{ background: {bg}; color: {text}; min-height: {item_height}px; "
+        "padding: 3px 24px 3px 6px; border-radius: 4px; }}"
+        f"QMenu::item:selected {{ background: {selected}; color: {selected_text}; }}"
+        f"QMenu::item:checked {{ background: {selected}; color: {selected_text}; }}"
+        f"QMenu::item:disabled {{ background: {bg}; color: #8B98A9; }}"
+        f"QMenu::separator {{ height: 1px; background: {selected}; margin: 4px 3px; }}"
+        f"QMenu::item:hover {{ background: {hover}; }}"
+    )
+
+
+def view_tool_button_style(active: bool = False) -> str:
+    """Return the shared viewport tool button style."""
+    if active:
+        return _toolbar_style("#F0EEE7", "#5A604C", "#D3CFBE")
+    return _toolbar_style("#FFFFFF", "#18212F", "#CBD5E1")
+
+
+def display_toggle_button_style(active: bool = False, font_px: str = "10pt") -> str:
+    """Return the shared display toggle button style."""
+    if active:
+        return _toggle_style("#6C735B", "#FFFFFF", "#565D48", font_px)
+    return _toggle_style("#FFFFFF", "#18212F", "#CBD5E1", font_px)
+
+
+def settings_alert_button_style() -> str:
+    """Return the flashing settings header button style."""
+    return _filled_button_style("#F2C94C", "#231A05", 13, radius=6, border="#8A6A00")
+
+
+def settings_update_button_style(flash: bool, update_available: bool) -> str:
+    """Return the settings dialog update button style."""
+    if update_available:
+        return _filled_button_style(C_BTN_RED if flash else "#8F1F1F", "white", 13, radius=7, border="#5E0F0F")
+    return _filled_button_style(C_BTN_BLUE, "white", 13, radius=7, border="rgba(255,255,255,0.24)")
+
+
+def compact_toggle_button_style(active: bool, font_px: int = 10, danger: bool = False) -> str:
+    """Return a compact on/off button style for dense panels."""
+    if active:
+        color = C_BTN_RED if danger else C_BTN_GREEN
+        border = "#7F241C" if danger else "#2F5E2B"
+        return _compact_panel_button_style(color, "white", border, font_px)
+    return _compact_panel_button_style("#F7F4E8", "#1E2E4A", "#6F7F91", font_px)
+
+
+def local_action_button_style(color: str, text_color: str = "white", font_px: int = 10) -> str:
+    """Return a compact local action button style."""
+    return (
+        f"QPushButton {{ background: {color}; color: {text_color}; border: 1px solid {color}; "
+        f"border-radius: 3px; padding: 0px; font-weight: 700; font-size: {font_px}px; }}"
+        "QPushButton:hover { border: 1px solid rgba(30,46,74,0.45); }"
+        "QPushButton:pressed { padding: 0px; }"
+        "QPushButton:disabled { background: #D8D2C2; color: #8A8272; border: 1px solid #C9C0AD; }"
+    )
+
+
+def texture_selection_button_style(active: bool, font_px: int) -> str:
+    """Return the Texture Studio selection mode style."""
+    if active:
+        return _choice_style(C_BTN_BLUE, "white", "rgba(0,0,0,0.10)", font_px, 6)
+    return _choice_style("#FFFFFF", "#3A3424", "#CDBE90", font_px, 6, "#F8F3E3")
+
+
+def neutral_compact_button_style(font_pt: int = 9, radius: int = 5) -> str:
+    """Return a neutral compact command button style."""
+    return f"QPushButton {{ border-radius: {radius}px; font-size: {font_pt}pt; padding: 0px; }}"
+
+
+def beige_command_button_style(font_px: int = 11) -> str:
+    """Return a beige command button style."""
+    return _filled_button_style(C_BTN_BEIGE, "#352E18", font_px, radius=6, border="rgba(0,0,0,0.1)")
+
+
+def vedo_button_style() -> str:
+    """Return the viewport Vedo launch button style."""
+    return (
+        "QPushButton { background: #3B5323; color: #EAE0C0; font-weight: 400; "
+        "border-radius: 5px; border: 1px solid #2A3C18; padding: 0px; font-size: 11px; }"
+        "QPushButton:hover { background: #4A6329; border: 1px solid #36501F; }"
+        "QPushButton:pressed { background: #2A3C18; padding: 0px; }"
+    )
+
+
+def _filled_button_style(bg: str, fg: str, font_px: int, radius: int, padding: str = "0px", border: str | None = None) -> str:
+    border_color = border or "rgba(255,255,255,0.24)"
+    return (
+        f"QPushButton {{ background: {bg}; color: {fg}; font-weight: 700; font-size: {font_px}px; "
+        f"border-radius: {radius}px; border: 1px solid {border_color}; padding: {padding}; }}"
+        "QPushButton:hover { border: 1.5px solid rgba(255,255,255,0.35); }"
+        f"QPushButton:pressed {{ padding: {padding}; }}"
+    )
+
+
+def _choice_style(bg: str, fg: str, border: str, font_px: int, radius: int, hover_bg: str | None = None) -> str:
+    hover = f"QPushButton:hover {{ background: {hover_bg}; border: 1px solid {border}; }}" if hover_bg else ""
+    return (
+        f"QPushButton {{ background: {bg}; color: {fg}; font-weight: 700; border-radius: {radius}px; "
+        f"border: 1px solid {border}; padding: 1px 3px; font-size: {font_px}px; }}"
+        f"{hover}"
+    )
+
+
+def _compact_panel_button_style(bg: str, fg: str, border: str, font_px: int) -> str:
+    return (
+        f"QPushButton {{ background: {bg}; color: {fg}; border: 1px solid {border}; "
+        f"border-radius: 5px; padding: 0px; font-size: {font_px}px; font-weight: 700; }}"
+        "QPushButton:hover { border: 1px solid #34465A; }"
+        "QPushButton:pressed { padding: 0px; }"
+    )
+
+
+def _toolbar_style(bg: str, fg: str, border: str) -> str:
+    return (
+        f"QPushButton {{ background: {bg}; color: {fg}; font-weight: 400; "
+        f"border-radius: 8px; border: 1px solid {border}; font-size: 10px; padding: 0px; }}"
+        "QPushButton:hover { background: #F8FAFC; border: 1px solid #94A3B8; }"
+        "QPushButton:checked { background: #6C735B; color: #FFFFFF; border: 1px solid #565D48; }"
+        "QPushButton:pressed { background: #5C634D; color: #FFFFFF; border: 1px solid #4D5440; }"
+    )
+
+
+def _toggle_style(bg: str, fg: str, border: str, font_px: str) -> str:
+    return (
+        f"QPushButton {{ background: {bg}; color: {fg}; font-weight: 400; border-radius: 8px; "
+        f"border: 1px solid {border}; font-size: {font_px}; padding: 0px; text-align: center; }}"
+        "QPushButton:hover { background: #F8FAFC; border: 1px solid #94A3B8; }"
+        "QPushButton:pressed { background: #EEF2F7; border: 1px solid #64748B; padding: 0px; }"
+    )

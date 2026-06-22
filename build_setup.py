@@ -1,139 +1,737 @@
 from __future__ import annotations
 
 import argparse
+import json
+import os
+import re
 import shutil
+import stat
 import subprocess
 import sys
+import msvcrt
+import zipfile
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent
-
-GENERATED_DIRS = (
-    "build_release",
-    "dist_release",
+APP_NAME = "Gitterburg"
+SETUP_NAME_PREFIX = "SetUp_Gitterburg"
+SETUP_PAYLOAD_DIR = "GitterburgSetUpFiles"
+SETUP_ZIP_NAME = "Gitterburg_Setup.zip"
+WIZARD_FILE_NAME = "gitterburg_setup_wizard.py"
+PUBLISH_CONFIG_FILE = ROOT / "update_publish_config.json"
+VERSION_FILE = ROOT / "version.txt"
+APP_VERSION_FILE = ROOT / "app_version.py"
+VERSION_PATTERN = re.compile(r"V?(\d+)(?:\.(\d+))?(?:\.(\d+))?", re.IGNORECASE)
+MYDRIVE_DEFAULT_DIR = Path(r"C:\Users\Ahmet Serdar\MyDrive\X-MySoftware\Gitterburg")
+BUILD_DIR = ROOT / "build_release"
+DIST_DIR = ROOT / "dist_release"
+INSTALLER_DIST_DIR = ROOT / "dist_installer"
+SETUP_BUILD_DIR = ROOT / ".build_setup_tmp"
+ADDIN_PROJECT = ROOT / "integrations" / "solidworks" / "GitterburgSolidWorksAddin" / "GitterburgSolidWorksAddin.csproj"
+ADDIN_PACKAGE_DIR = ROOT / "installer_assets" / "solidworks_addin"
+ADDIN_OBJ_DIR = BUILD_DIR / "solidworks_addin_obj"
+BUILD_LOCK_FILE = ROOT / ".build_setup.lock"
+GITHUB_CLI_CANDIDATES = (
+    Path(r"C:\Program Files\GitHub CLI\gh.exe"),
+    Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "GitHub CLI" / "gh.exe",
 )
+GITHUB_AUTH_CHECK_ARGS = ("auth", "status")
 
-PY_CACHE_NAMES = {
-    "__pycache__",
-    ".pytest_cache",
-}
 
-SKIP_CLEAN_DIRS = {
-    ".git",
-    ".idea",
-    ".venv",
-    ".claude",
-    "vendor",
-    "dist_installer",
-}
+SETUP_WIZARD_SOURCE = r'''from __future__ import annotations
 
-REQUIRED_ASSETS = (
-    "ALD.spec",
-    "main_ui.py",
-    "version.txt",
-    "ALD.png",
-    "ALD_icon.png",
-    "Background1.jpg",
-    "installer_assets/ALDSetup.iss",
-    "installer_assets/ALD_icon.ico",
-    "installer_assets/wizard_image.bmp",
-    "installer_assets/wizard_small.bmp",
+import contextlib
+import ctypes
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import tkinter as tk
+import winreg
+import zipfile
+from pathlib import Path
+from tkinter import BooleanVar, StringVar, Tk, filedialog, messagebox, ttk
+
+
+APP_NAME = "Gitterburg"
+APP_VERSION = "__APP_VERSION__"
+SETUP_PAYLOAD_DIR = "GitterburgSetUpFiles"
+SETUP_ZIP_NAME = "Gitterburg_Setup.zip"
+SETUP_MUSIC_FILE = "kadim_bir_nizam.mp3"
+SETUP_MUSIC_ALIAS = "gitterburg_setup_music"
+SETUP_SLIDE_FILES = (
+    "setup_slide_01.bmp",
+    "setup_slide_02.bmp",
+    "setup_slide_03.bmp",
+    "setup_slide_04.bmp",
 )
+UNINSTALL_REGISTRY_KEY = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{APP_NAME}"
+APP_SETTINGS_REGISTRY_KEY = rf"HKCU\Software\{APP_NAME}"
+SOLIDWORKS_ADDIN_GUID = "{8F7EF774-1DC5-4B91-B5F0-D28C2A8465E0}"
+ADDIN_PROG_ID = "GitterburgSolidWorksAddin.SolidWorksAddin"
+ADDIN_ASSEMBLY = "GitterburgSolidWorksAddin, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null"
 
 
-def remove_tree(path: Path, *, required: bool = True) -> None:
-    if not path.exists():
-        return
-    for child in path.rglob("*"):
+def bundled_path(name: str) -> Path:
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return base / name
+
+
+def external_path(*parts: str) -> Path:
+    base = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+    return base.joinpath(*parts)
+
+
+def mci_send(command: str) -> int:
+    with contextlib.suppress(Exception):
+        return int(ctypes.windll.winmm.mciSendStringW(command, None, 0, None))
+    return 1
+
+
+def start_setup_music() -> bool:
+    music_path = bundled_path(SETUP_MUSIC_FILE)
+    if not music_path.exists():
+        return False
+    mci_send(f"close {SETUP_MUSIC_ALIAS}")
+    opened = mci_send(f'open "{music_path}" type mpegvideo alias {SETUP_MUSIC_ALIAS}') == 0
+    return opened and mci_send(f"play {SETUP_MUSIC_ALIAS} repeat") == 0
+
+
+def stop_setup_music() -> None:
+    mci_send(f"stop {SETUP_MUSIC_ALIAS}")
+    mci_send(f"close {SETUP_MUSIC_ALIAS}")
+
+
+def create_shortcut(shortcut_path: Path, target_exe: Path) -> None:
+    shortcut_path.parent.mkdir(parents=True, exist_ok=True)
+    ps_command = f"$s=New-Object -ComObject WScript.Shell;$l=$s.CreateShortcut('{shortcut_path}');$l.TargetPath='{target_exe}';$l.WorkingDirectory='{target_exe.parent}';$l.IconLocation='{target_exe}';$l.Save()"
+    subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_command], check=True)
+
+
+def create_desktop_shortcut(target_exe: Path) -> None:
+    desktop = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop"
+    create_shortcut(desktop / f"{APP_NAME}.lnk", target_exe)
+
+
+def create_start_menu_shortcut(target_exe: Path) -> None:
+    programs = Path(os.environ.get("APPDATA", str(Path.home()))) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+    create_shortcut(programs / APP_NAME / f"{APP_NAME}.lnk", target_exe)
+
+
+def install_size_kb(path: Path) -> int:
+    with contextlib.suppress(Exception):
+        return max(1, sum(item.stat().st_size for item in path.rglob("*") if item.is_file()) // 1024)
+    return 1
+
+
+def set_reg_string(root, path: str, name: str, value: str) -> None:
+    with winreg.CreateKey(root, path) as key:
+        winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
+
+
+def register_solidworks_addin(target_dir: Path) -> None:
+    addin_dll = target_dir / "solidworks_addin" / "GitterburgSolidWorksAddin.dll"
+    base = rf"Software\Classes\CLSID\{SOLIDWORKS_ADDIN_GUID}\InprocServer32"
+    set_reg_string(winreg.HKEY_CURRENT_USER, rf"SOFTWARE\SolidWorks\AddIns\{SOLIDWORKS_ADDIN_GUID}", "Title", APP_NAME)
+    set_reg_string(winreg.HKEY_CURRENT_USER, rf"SOFTWARE\SolidWorks\AddIns\{SOLIDWORKS_ADDIN_GUID}", "Description", "Generate TPMS / lattice structures from SolidWorks parts.")
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"SOFTWARE\SolidWorks\AddIns\{SOLIDWORKS_ADDIN_GUID}") as key:
+        winreg.SetValueEx(key, "", 0, winreg.REG_DWORD, 1)
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"SOFTWARE\SolidWorks\AddInsStartup\{SOLIDWORKS_ADDIN_GUID}") as key:
+        winreg.SetValueEx(key, "", 0, winreg.REG_DWORD, 1)
+    set_reg_string(winreg.HKEY_CURRENT_USER, rf"Software\Classes\{ADDIN_PROG_ID}", "", ADDIN_PROG_ID)
+    set_reg_string(winreg.HKEY_CURRENT_USER, rf"Software\Classes\{ADDIN_PROG_ID}\CLSID", "", SOLIDWORKS_ADDIN_GUID)
+    set_reg_string(winreg.HKEY_CURRENT_USER, rf"Software\Classes\CLSID\{SOLIDWORKS_ADDIN_GUID}", "", ADDIN_PROG_ID)
+    set_reg_string(winreg.HKEY_CURRENT_USER, base, "", "mscoree.dll")
+    set_reg_string(winreg.HKEY_CURRENT_USER, base, "ThreadingModel", "Both")
+    set_reg_string(winreg.HKEY_CURRENT_USER, base, "Class", ADDIN_PROG_ID)
+    set_reg_string(winreg.HKEY_CURRENT_USER, base, "Assembly", ADDIN_ASSEMBLY)
+    set_reg_string(winreg.HKEY_CURRENT_USER, base, "RuntimeVersion", "v4.0.30319")
+    set_reg_string(winreg.HKEY_CURRENT_USER, base, "CodeBase", f"file:///{addin_dll}")
+    set_reg_string(winreg.HKEY_CURRENT_USER, rf"{base}\1.0.0.0", "Class", ADDIN_PROG_ID)
+    set_reg_string(winreg.HKEY_CURRENT_USER, rf"{base}\1.0.0.0", "Assembly", ADDIN_ASSEMBLY)
+    set_reg_string(winreg.HKEY_CURRENT_USER, rf"{base}\1.0.0.0", "RuntimeVersion", "v4.0.30319")
+    set_reg_string(winreg.HKEY_CURRENT_USER, rf"{base}\1.0.0.0", "CodeBase", f"file:///{addin_dll}")
+    set_reg_string(winreg.HKEY_CURRENT_USER, rf"Software\Classes\CLSID\{SOLIDWORKS_ADDIN_GUID}\ProgId", "", ADDIN_PROG_ID)
+
+
+def write_uninstaller(target_dir: Path) -> Path:
+    path = target_dir / f"Uninstall_{APP_NAME}.cmd"
+    desktop = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop" / f"{APP_NAME}.lnk"
+    start_menu = Path(os.environ.get("APPDATA", str(Path.home()))) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / APP_NAME
+    cleanup = f"""@echo off
+setlocal
+set "INSTALL_DIR={target_dir}"
+set "DESKTOP_SHORTCUT={desktop}"
+set "START_MENU_DIR={start_menu}"
+set "CLEANUP=%TEMP%\\Gitterburg_Uninstall_%RANDOM%%RANDOM%.cmd"
+> "%CLEANUP%" echo @echo off
+>> "%CLEANUP%" echo timeout /t 2 /nobreak ^>nul
+>> "%CLEANUP%" echo taskkill /IM Gitterburg.exe /F ^>nul 2^>nul
+>> "%CLEANUP%" echo del /f /q "%DESKTOP_SHORTCUT%" ^>nul 2^>nul
+>> "%CLEANUP%" echo rmdir /s /q "%START_MENU_DIR%" ^>nul 2^>nul
+>> "%CLEANUP%" echo reg delete "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{APP_NAME}" /f ^>nul 2^>nul
+>> "%CLEANUP%" echo reg delete "{APP_SETTINGS_REGISTRY_KEY}" /f ^>nul 2^>nul
+>> "%CLEANUP%" echo reg delete "HKCU\\SOFTWARE\\SolidWorks\\AddIns\\{SOLIDWORKS_ADDIN_GUID}" /f ^>nul 2^>nul
+>> "%CLEANUP%" echo reg delete "HKCU\\SOFTWARE\\SolidWorks\\AddInsStartup\\{SOLIDWORKS_ADDIN_GUID}" /f ^>nul 2^>nul
+>> "%CLEANUP%" echo reg delete "HKCU\\Software\\Classes\\{ADDIN_PROG_ID}" /f ^>nul 2^>nul
+>> "%CLEANUP%" echo reg delete "HKCU\\Software\\Classes\\CLSID\\{SOLIDWORKS_ADDIN_GUID}" /f ^>nul 2^>nul
+>> "%CLEANUP%" echo rmdir /s /q "%INSTALL_DIR%" ^>nul 2^>nul
+start "" /min cmd.exe /c "%CLEANUP%"
+endlocal
+exit /b 0
+"""
+    path.write_text(cleanup, encoding="utf-8")
+    return path
+
+
+def register_uninstaller(target_dir: Path, target_exe: Path, uninstaller_path: Path) -> None:
+    uninstall_command = f'cmd.exe /c ""{uninstaller_path}""'
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, UNINSTALL_REGISTRY_KEY) as key:
+        winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, APP_NAME)
+        winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, APP_VERSION)
+        winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "Ahmet Serdar")
+        winreg.SetValueEx(key, "InstallLocation", 0, winreg.REG_SZ, str(target_dir))
+        winreg.SetValueEx(key, "DisplayIcon", 0, winreg.REG_SZ, str(target_exe))
+        winreg.SetValueEx(key, "UninstallString", 0, winreg.REG_SZ, uninstall_command)
+        winreg.SetValueEx(key, "QuietUninstallString", 0, winreg.REG_SZ, uninstall_command)
+        winreg.SetValueEx(key, "EstimatedSize", 0, winreg.REG_DWORD, install_size_kb(target_dir))
+        winreg.SetValueEx(key, "NoModify", 0, winreg.REG_DWORD, 1)
+        winreg.SetValueEx(key, "NoRepair", 0, winreg.REG_DWORD, 1)
+
+
+class SetupWizard:
+    def __init__(self):
+        self.root = Tk()
+        self.root.title(f"{APP_NAME} Setup")
+        self.root.geometry("680x420")
+        self.root.resizable(False, False)
+        self.root.configure(bg="#C0C0C0")
+        self.root.protocol("WM_DELETE_WINDOW", self.cancel)
+        self.install_dir = StringVar(value=str(Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / APP_NAME))
+        self.desktop_shortcut = BooleanVar(value=True)
+        self.license_accepted = BooleanVar(value=False)
+        self.page_index = 0
+        self.installing = False
+        self.music_playing = start_setup_music()
+        self.slide_index = 0
+        self.slide_images = []
+        self.configure_style()
+        self.build_shell()
+        self.load_slides()
+        self.rotate_slide()
+        self.show_page(0)
+
+    def configure_style(self) -> None:
+        self.classic_bg = "#C0C0C0"
+        self.classic_blue = "#000080"
+        self.classic_text = "#000000"
+        self.root.option_add("*Font", "{MS Sans Serif} 9")
+        style = ttk.Style(self.root)
+        with contextlib.suppress(Exception):
+            style.theme_use("clam")
+        style.configure("Win95.Horizontal.TProgressbar", troughcolor="#FFFFFF", background="#000080")
+
+    def build_shell(self) -> None:
+        outer = tk.Frame(self.root, bg=self.classic_bg, bd=2, relief="raised")
+        outer.pack(fill="both", expand=True, padx=8, pady=8)
+        body = tk.Frame(outer, bg=self.classic_bg)
+        body.pack(fill="both", expand=True, padx=10, pady=(10, 6))
+        self.build_visual_panel(body)
+        self.build_page_container(body)
+        self.build_footer(outer)
+
+    def build_visual_panel(self, parent) -> None:
+        panel = tk.Frame(parent, bg=self.classic_blue, bd=2, relief="sunken", width=250)
+        panel.pack(side="left", fill="y", padx=(0, 12))
+        panel.pack_propagate(False)
+        self.slide_label = tk.Label(panel, bg=self.classic_blue, bd=0)
+        self.slide_label.pack(anchor="n", padx=8, pady=(8, 6))
+        tk.Label(panel, text="Gitterburg Setup", bg=self.classic_blue, fg="#FFFFFF", font=("MS Sans Serif", 12, "bold")).pack(anchor="w", padx=10)
+        tk.Label(panel, text="Classic installer experience", bg=self.classic_blue, fg="#DDEBFF", font=("MS Sans Serif", 8)).pack(anchor="w", padx=10)
+
+    def build_page_container(self, parent) -> None:
+        right = tk.Frame(parent, bg=self.classic_bg)
+        right.pack(side="left", fill="both", expand=True)
+        self.container = tk.Frame(right, bg=self.classic_bg, bd=2, relief="sunken")
+        self.container.pack(fill="both", expand=True)
+
+    def build_footer(self, parent) -> None:
+        footer = tk.Frame(parent, bg=self.classic_bg)
+        footer.pack(fill="x", padx=10, pady=(0, 10))
+        self.cancel_btn = self.classic_button(footer, "Cancel", self.cancel)
+        self.next_btn = self.classic_button(footer, "Next >", self.next)
+        self.back_btn = self.classic_button(footer, "< Back", self.back)
+        self.cancel_btn.pack(side="right")
+        self.next_btn.pack(side="right", padx=(0, 6))
+        self.back_btn.pack(side="right", padx=(0, 6))
+
+    def classic_button(self, parent, text: str, command):
+        return tk.Button(parent, text=text, command=command, width=10, bg=self.classic_bg, fg=self.classic_text, relief="raised", bd=2, font=("MS Sans Serif", 9))
+
+    def load_slides(self) -> None:
+        for name in SETUP_SLIDE_FILES:
+            with contextlib.suppress(Exception):
+                self.slide_images.append(tk.PhotoImage(file=str(bundled_path(name))))
+
+    def rotate_slide(self) -> None:
+        if self.slide_images:
+            self.slide_label.config(image=self.slide_images[self.slide_index % len(self.slide_images)])
+            self.slide_index += 1
+        self.root.after(2400, self.rotate_slide)
+
+    def clear_container(self) -> None:
+        for child in self.container.winfo_children():
+            child.destroy()
+
+    def show_page(self, index: int) -> None:
+        self.page_index = index
+        self.clear_container()
+        self.back_btn.config(state="normal" if index > 0 and not self.installing else "disabled")
+        self.cancel_btn.config(state="normal" if not self.installing else "disabled")
+        [self.render_welcome, self.render_license, self.render_location, self.render_install][min(index, 3)]()
+        self.sync_next_button()
+
+    def sync_next_button(self) -> None:
+        if self.page_index == 1:
+            state = "normal" if self.license_accepted.get() else "disabled"
+            self.next_btn.config(text="Next >", command=self.next, state=state)
+        elif self.page_index == 2:
+            self.next_btn.config(text="Install", command=self.start_install, state="normal")
+        else:
+            self.next_btn.config(text="Next >", command=self.next, state="normal")
+
+    def title(self, text: str) -> None:
+        tk.Label(self.container, text=text, bg=self.classic_bg, fg=self.classic_text, font=("MS Sans Serif", 14, "bold")).pack(anchor="w", padx=14, pady=(14, 12))
+
+    def render_welcome(self) -> None:
+        self.title(f"Welcome to the {APP_NAME} Setup Wizard")
+        tk.Label(self.container, text=f"This wizard will install {APP_NAME} on your computer.\n\nClick Next to choose the installation folder.", bg=self.classic_bg, fg=self.classic_text, justify="left").pack(anchor="w", padx=14)
+
+    def license_text(self) -> str:
+        path = bundled_path("LICENSE.md")
+        with contextlib.suppress(Exception):
+            return path.read_text(encoding="utf-8")
+        return "License text could not be loaded. Do not install Gitterburg unless you accept the license terms."
+
+    def render_license(self) -> None:
+        self.title("License Agreement")
+        box = tk.Text(self.container, wrap="word", height=10, bg="#FFFFFF", fg=self.classic_text, bd=2, relief="sunken", font=("MS Sans Serif", 8))
+        box.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+        box.insert("1.0", self.license_text())
+        box.config(state="disabled")
+        tk.Checkbutton(self.container, text="I accept the license agreement", variable=self.license_accepted, command=self.sync_next_button, bg=self.classic_bg).pack(anchor="w", padx=14)
+
+    def render_location(self) -> None:
+        self.title("Choose Install Location")
+        tk.Label(self.container, text=f"Select the folder where {APP_NAME} will be installed.", bg=self.classic_bg).pack(anchor="w", padx=14, pady=(0, 10))
+        row = tk.Frame(self.container, bg=self.classic_bg)
+        row.pack(fill="x", padx=14, pady=(0, 12))
+        tk.Entry(row, textvariable=self.install_dir, bd=2, relief="sunken").pack(side="left", fill="x", expand=True)
+        self.classic_button(row, "Browse...", self.browse).pack(side="left", padx=(8, 0))
+        tk.Checkbutton(self.container, text="Create a desktop shortcut", variable=self.desktop_shortcut, bg=self.classic_bg).pack(anchor="w", padx=14)
+
+    def render_install(self) -> None:
+        self.title("Installing")
+        self.status = StringVar(value="Ready to install.")
+        tk.Label(self.container, textvariable=self.status, bg=self.classic_bg).pack(anchor="w", padx=14, pady=(0, 14))
+        self.progress = ttk.Progressbar(self.container, mode="indeterminate", style="Win95.Horizontal.TProgressbar")
+        self.progress.pack(fill="x", padx=14)
+
+    def render_finished(self, target_exe: Path) -> None:
+        self.installing = False
+        self.clear_container()
+        self.title("Setup Complete")
+        tk.Label(self.container, text=f"{APP_NAME} has been installed successfully.\n\nInstalled app:\n{target_exe}", bg=self.classic_bg, justify="left").pack(anchor="w", padx=14)
+        self.back_btn.config(state="disabled")
+        self.cancel_btn.config(state="disabled")
+        self.next_btn.config(text="Finish", command=self.finish_close, state="normal")
+
+    def browse(self) -> None:
+        selected = filedialog.askdirectory(initialdir=self.install_dir.get() or str(Path.home()))
+        if selected:
+            self.install_dir.set(selected)
+
+    def next(self) -> None:
+        self.show_page(self.page_index + 1)
+
+    def back(self) -> None:
+        self.show_page(max(0, self.page_index - 1))
+
+    def cancel(self) -> None:
+        if not self.installing:
+            stop_setup_music()
+            self.root.destroy()
+
+    def finish_close(self) -> None:
+        stop_setup_music()
+        self.root.destroy()
+
+    def start_install(self) -> None:
+        target = Path(self.install_dir.get()).expanduser()
+        if not str(target).strip():
+            messagebox.showerror(f"{APP_NAME} Setup", "Please choose an installation folder.")
+            return
+        self.show_page(3)
+        self.installing = True
+        self.back_btn.config(state="disabled")
+        self.next_btn.config(state="disabled")
+        self.cancel_btn.config(state="disabled")
+        self.progress.start(12)
+        self.status.set("Preparing install...")
+        threading.Thread(target=self.install, args=(target,), daemon=True).start()
+
+    def update_install_status(self, message: str) -> None:
+        self.root.after(0, lambda: self.status.set(message))
+
+    def source_dir(self) -> Path:
+        embedded_zip = bundled_path(SETUP_ZIP_NAME)
+        temp_dir = Path(tempfile.mkdtemp(prefix="GitterburgSetupPayload_"))
+        if embedded_zip.exists():
+            with zipfile.ZipFile(embedded_zip) as archive:
+                archive.extractall(temp_dir)
+            return temp_dir / APP_NAME
+        return external_path(SETUP_PAYLOAD_DIR, APP_NAME)
+
+    def install(self, target_dir: Path) -> None:
         try:
-            child.chmod(0o700)
-        except OSError:
-            pass
-    try:
-        shutil.rmtree(path, ignore_errors=False)
-    except OSError as exc:
-        if required:
-            raise
-        print(f"[clean] warning: could not remove {path}: {exc}")
+            self.update_install_status("Locating setup files...")
+            source_dir = self.source_dir()
+            if not source_dir.exists():
+                raise FileNotFoundError(f"Setup payload was not found: {source_dir}")
+            if target_dir.exists():
+                self.update_install_status("Removing old installation...")
+                shutil.rmtree(target_dir)
+            self.update_install_status("Copying files...")
+            shutil.copytree(source_dir, target_dir)
+            target_exe = target_dir / f"{APP_NAME}.exe"
+            uninstaller_path = write_uninstaller(target_dir)
+            self.update_install_status("Registering uninstaller...")
+            register_uninstaller(target_dir, target_exe, uninstaller_path)
+            register_solidworks_addin(target_dir)
+            self.update_install_status("Creating Start Menu shortcut...")
+            create_start_menu_shortcut(target_exe)
+            if self.desktop_shortcut.get():
+                self.update_install_status("Creating desktop shortcut...")
+                create_desktop_shortcut(target_exe)
+            self.root.after(0, lambda: self.finish_success(target_exe))
+        except Exception as exc:
+            message = str(exc)
+            self.root.after(0, lambda message=message: self.finish_error(message))
 
+    def finish_success(self, target_exe: Path) -> None:
+        self.progress.stop()
+        self.render_finished(target_exe)
 
-def clean_generated_files() -> None:
-    for name in GENERATED_DIRS:
-        path = ROOT / name
-        if path.exists():
-            print(f"[clean] removing {path}")
-            remove_tree(path)
+    def finish_error(self, message: str) -> None:
+        self.installing = False
+        self.progress.stop()
+        messagebox.showerror(f"{APP_NAME} Setup", f"Installation failed:\n{message}")
+        self.show_page(2)
 
-    for path in ROOT.rglob("*"):
-        if any(part in SKIP_CLEAN_DIRS for part in path.relative_to(ROOT).parts):
-            continue
-        if path.name in PY_CACHE_NAMES and path.is_dir():
-            print(f"[clean] removing {path}")
-            remove_tree(path, required=False)
-
-
-def validate_assets() -> None:
-    missing = [item for item in REQUIRED_ASSETS if not (ROOT / item).exists()]
-    if missing:
-        joined = "\n  - ".join(missing)
-        raise SystemExit(f"Missing required setup assets:\n  - {joined}")
-    print("[check] setup assets OK")
-
-
-def run_installer_build() -> None:
-    script = ROOT / "build_installer.ps1"
-    if not script.exists():
-        raise SystemExit(f"Missing build script: {script}")
-
-    command = [
-        "powershell.exe",
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        str(script),
-    ]
-    print("[build] running build_installer.ps1")
-    completed = subprocess.run(command, cwd=ROOT)
-    if completed.returncode != 0:
-        raise SystemExit(completed.returncode)
-
-
-def newest_installer() -> Path | None:
-    output_dir = ROOT / "dist_installer"
-    if not output_dir.exists():
-        return None
-    installers = sorted(output_dir.glob("LatticeDesigner Setup *.exe"), key=lambda item: item.stat().st_mtime, reverse=True)
-    return installers[0] if installers else None
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Clean generated files, validate assets, and build the LatticeDesigner setup installer.",
-    )
-    parser.add_argument(
-        "--no-clean",
-        action="store_true",
-        help="Skip cleanup of generated build folders and Python cache folders.",
-    )
-    args = parser.parse_args()
-
-    if not args.no_clean:
-        clean_generated_files()
-    validate_assets()
-    run_installer_build()
-
-    installer = newest_installer()
-    if installer is None:
-        print("[done] PyInstaller build finished, but no setup exe was found. Check Inno Setup installation.")
-        return 0
-
-    size_mb = installer.stat().st_size / (1024 * 1024)
-    print(f"[done] installer: {installer}")
-    print(f"[done] size: {size_mb:.1f} MB")
-    return 0
+    def run(self) -> None:
+        self.root.mainloop()
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    SetupWizard().run()
+'''
+
+
+def progress(percent: int, message: str) -> None:
+    print(f"PROGRESS|{int(percent)}|{message}", flush=True)
+
+
+def acquire_build_lock():
+    handle = BUILD_LOCK_FILE.open("a+", encoding="utf-8")
+    try:
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError as exc:
+        handle.close()
+        raise RuntimeError("Another setup build is already running.") from exc
+    return handle
+
+
+def release_build_lock(handle) -> None:
+    handle.seek(0)
+    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+    handle.close()
+
+
+def run(command: list[str]) -> None:
+    subprocess.run(command, cwd=ROOT, check=True)
+
+
+def retry_remove_readonly(function, path: str, _exc_info) -> None:
+    os.chmod(path, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
+    function(path)
+
+
+def remove_path(path: Path) -> None:
+    if path.is_dir():
+        shutil.rmtree(path, onexc=retry_remove_readonly)
+    elif path.exists():
+        path.chmod(stat.S_IWRITE | stat.S_IREAD)
+        path.unlink()
+
+
+def load_publish_config() -> dict:
+    if not PUBLISH_CONFIG_FILE.exists():
+        return {}
+    return json.loads(PUBLISH_CONFIG_FILE.read_text(encoding="utf-8"))
+
+
+def normalize_version(version: str, default: str = "V1.0") -> str:
+    match = VERSION_PATTERN.search(str(version or ""))
+    if not match:
+        return normalize_version(default, "V1")
+    major = int(match.group(1))
+    minor = int(match.group(2) or 0)
+    patch = int(match.group(3) or 0)
+    major += minor // 10
+    minor = minor % 10
+    return f"V{major}.{minor}.{patch}" if patch else (f"V{major}" if minor == 0 else f"V{major}.{minor}")
+
+
+def version_file_value(version: str) -> str:
+    return normalize_version(version).removeprefix("V")
+
+
+def read_version() -> str:
+    return normalize_version(VERSION_FILE.read_text(encoding="utf-8"))
+
+
+def write_version(version: str) -> None:
+    VERSION_FILE.write_text(version_file_value(version), encoding="utf-8")
+    APP_VERSION_FILE.write_text(f'"""Generated by build_setup.py."""\n\nAPP_VERSION = "{version_file_value(version)}"\n', encoding="utf-8")
+
+
+def bump_patch(version: str) -> str:
+    match = VERSION_PATTERN.search(normalize_version(version))
+    if match is None:
+        raise ValueError(f"Invalid version string: {version}")
+    major = int(match.group(1))
+    minor = int(match.group(2) or 0)
+    patch = int(match.group(3) or 0) + 1
+    return f"V{major}.{minor}.{patch}"
+
+
+def setup_name_for_version(version: str) -> str:
+    return f"{normalize_version(version)} {SETUP_NAME_PREFIX}"
+
+
+def clean_outputs() -> None:
+    for path in (BUILD_DIR, DIST_DIR, SETUP_BUILD_DIR):
+        remove_path(path)
+    INSTALLER_DIST_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def build_app() -> None:
+    run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--distpath", str(DIST_DIR), "--workpath", str(BUILD_DIR), "Gitterburg.spec"])
+
+
+def build_solidworks_addin() -> None:
+    ADDIN_PACKAGE_DIR.mkdir(parents=True, exist_ok=True)
+    output = f"{str(ADDIN_PACKAGE_DIR).replace(chr(92), '/')}/"
+    obj = f"{str(ADDIN_OBJ_DIR).replace(chr(92), '/')}/"
+    run(["dotnet", "build", str(ADDIN_PROJECT), f"-p:OutputPath={output}", f"-p:BaseIntermediateOutputPath={obj}"])
+
+
+def copy_support_files(app_dir: Path) -> None:
+    shutil.copy2(ROOT / "ald_solidworks_bridge.py", app_dir / "ald_solidworks_bridge.py")
+    shutil.copytree(ADDIN_PACKAGE_DIR, app_dir / "solidworks_addin", dirs_exist_ok=True)
+
+
+def prepare_payload() -> Path:
+    payload_root = INSTALLER_DIST_DIR / SETUP_PAYLOAD_DIR
+    remove_path(payload_root)
+    shutil.copytree(DIST_DIR / APP_NAME, payload_root / APP_NAME)
+    copy_support_files(payload_root / APP_NAME)
+    return payload_root / APP_NAME
+
+
+def write_setup_zip(payload_app_dir: Path) -> Path:
+    SETUP_BUILD_DIR.mkdir(parents=True, exist_ok=True)
+    setup_zip = SETUP_BUILD_DIR / SETUP_ZIP_NAME
+    with zipfile.ZipFile(setup_zip, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for path in payload_app_dir.rglob("*"):
+            if path.is_file():
+                archive.write(path, path.relative_to(payload_app_dir.parent))
+    return setup_zip
+
+
+def build_setup_exe(version: str, setup_zip: Path) -> Path:
+    wizard = SETUP_BUILD_DIR / WIZARD_FILE_NAME
+    wizard.write_text(SETUP_WIZARD_SOURCE.replace("__APP_VERSION__", version), encoding="utf-8")
+    setup_name = setup_name_for_version(version)
+    run_setup_pyinstaller(setup_name, setup_zip, wizard)
+    return ROOT / "dist" / f"{setup_name}.exe"
+
+
+def run_setup_pyinstaller(setup_name: str, setup_zip: Path, wizard: Path) -> None:
+    run([
+        sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
+        "--name", setup_name, "--icon", "installer_assets\\gitterburg_icon.ico",
+        "--add-data", "installer_assets\\gitterburg_icon.ico;.",
+        "--add-data", "installer_assets\\setup_media\\kadim_bir_nizam.mp3;.",
+        "--add-data", "installer_assets\\setup_media\\setup_slide_01.bmp;.",
+        "--add-data", "installer_assets\\setup_media\\setup_slide_02.bmp;.",
+        "--add-data", "installer_assets\\setup_media\\setup_slide_03.bmp;.",
+        "--add-data", "installer_assets\\setup_media\\setup_slide_04.bmp;.",
+        "--add-data", "LICENSE.md;.", "--add-data", f"{setup_zip};.", str(wizard),
+    ])
+
+
+def copy_setup_to_dist(setup_exe: Path, version: str) -> Path:
+    target = INSTALLER_DIST_DIR / f"{setup_name_for_version(version)}.exe"
+    remove_path(target)
+    shutil.copy2(setup_exe, target)
+    return target
+
+
+def publish_dir() -> Path:
+    config = load_publish_config()
+    return Path(config.get("publish_dir") or MYDRIVE_DEFAULT_DIR)
+
+
+def copy_installer_to_publish_dir(installer: Path) -> Path:
+    target_dir = publish_dir()
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = target_dir / installer.name
+    shutil.copy2(installer, target)
+    return target
+
+
+def github_repo() -> str:
+    config = load_publish_config()
+    owner = str(config.get("github_owner") or "aserdargl")
+    repo = str(config.get("github_repo") or "Gitterburg-Releases")
+    return f"{owner}/{repo}"
+
+
+def find_github_cli() -> str | None:
+    gh = shutil.which("gh")
+    if gh:
+        return gh
+    for candidate in GITHUB_CLI_CANDIDATES:
+        if candidate.exists():
+            return str(candidate)
+    return None
+
+
+def gh_command_succeeds(gh: str, args: list[str]) -> bool:
+    result = subprocess.run([gh, *args], cwd=ROOT, capture_output=True, text=True)
+    return result.returncode == 0
+
+
+def ensure_github_cli_ready(gh: str) -> None:
+    if not gh_command_succeeds(gh, list(GITHUB_AUTH_CHECK_ARGS)):
+        raise RuntimeError("GitHub CLI is not authenticated. Run: gh auth login")
+
+
+def github_release_exists(gh: str, repo: str, version: str) -> bool:
+    return gh_command_succeeds(gh, ["release", "view", version, "--repo", repo])
+
+
+def publish_github_release(installer: Path, version: str, delete_old: bool) -> None:
+    gh = find_github_cli()
+    if not gh:
+        raise RuntimeError("GitHub CLI was not found. Install gh and run: gh auth login")
+    repo = github_repo()
+    ensure_github_cli_ready(gh)
+    if github_release_exists(gh, repo, version):
+        run([gh, "release", "upload", version, str(installer), "--repo", repo, "--clobber"])
+    else:
+        run([gh, "release", "create", version, str(installer), "--repo", repo, "--title", f"{APP_NAME} {version}", "--notes", f"{APP_NAME} {version}"])
+    if delete_old:
+        cleanup_old_releases(gh, repo, version)
+
+
+def cleanup_old_releases(gh: str, repo: str, current: str) -> None:
+    result = subprocess.run([gh, "release", "list", "--repo", repo, "--limit", "100"], cwd=ROOT, capture_output=True, text=True)
+    if result.returncode != 0:
+        return
+    for line in result.stdout.splitlines()[1:]:
+        tag = line.split()[0] if line.split() else ""
+        if tag and tag != current:
+            run([gh, "release", "delete", tag, "--repo", repo, "--yes", "--cleanup-tag"])
+
+
+def run_build_steps(version: str, publish_github: bool, delete_old_releases: bool) -> None:
+    progress(3, "Cleaning previous build files...")
+    clean_outputs()
+    write_version(version)
+    progress(18, "Building Gitterburg app with PyInstaller...")
+    build_app()
+    progress(62, "Building SolidWorks add-in package...")
+    build_solidworks_addin()
+    progress(70, "Preparing DataWert-style setup payload...")
+    payload_app_dir = prepare_payload()
+    setup_zip = write_setup_zip(payload_app_dir)
+    installer = finish_setup_build(version, setup_zip)
+    maybe_publish_github(installer, version, publish_github, delete_old_releases)
+    progress(100, "Setup build completed.")
+    print(f"Installer ready: {installer}")
+
+
+def finish_setup_build(version: str, setup_zip: Path) -> Path:
+    progress(78, "Building classic setup wizard...")
+    setup_exe = build_setup_exe(version, setup_zip)
+    installer = copy_setup_to_dist(setup_exe, version)
+    progress(86, "Copying setup to publish folder...")
+    published_copy = copy_installer_to_publish_dir(installer)
+    print(f"Published copy: {published_copy}")
+    return installer
+
+
+def maybe_publish_github(
+    installer: Path,
+    version: str,
+    publish_github: bool,
+    delete_old_releases: bool,
+) -> None:
+    if not publish_github:
+        return
+    progress(92, "Uploading GitHub release...")
+    publish_github_release(installer, version, delete_old_releases)
+
+
+def build_without_lock(
+    *,
+    bump_version: bool,
+    publish_github: bool,
+    delete_old_releases: bool,
+) -> None:
+    version = bump_patch(read_version()) if bump_version else read_version()
+    run_build_steps(version, publish_github, delete_old_releases)
+
+
+def build(*, bump_version: bool, publish_github: bool, delete_old_releases: bool) -> None:
+    lock = acquire_build_lock()
+    try:
+        build_without_lock(
+            bump_version=bump_version,
+            publish_github=publish_github,
+            delete_old_releases=delete_old_releases,
+        )
+    finally:
+        release_build_lock(lock)
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Build the Gitterburg DataWert-style setup installer.")
+    parser.add_argument("--no-version-increment", "--no-version-bump", action="store_true")
+    parser.add_argument("--publish-github", "--publish", action="store_true")
+    parser.add_argument("--delete-old-releases", "--delete-old-github-releases", action="store_true")
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    args = parse_args()
+    build(
+        bump_version=not args.no_version_increment,
+        publish_github=args.publish_github,
+        delete_old_releases=args.delete_old_releases,
+    )

@@ -1,0 +1,9 @@
+{
+  "github_owner": "aserdargl",
+  "github_repo": "Gitterburg-Releases",
+  "github_url": "https://github.com/aserdargl/Gitterburg-Releases.git",
+  "publish_dir": "C:\\Users\\Ahmet Serdar\\MyDrive\\X-MySoftware\\Gitterburg",
+  "auto_version_bump": false,
+  "delete_old_github_releases": false,
+  "keep_latest_github_releases": 1
+}

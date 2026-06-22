@@ -1,0 +1,414 @@
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
+
+
+ROOT = Path(__file__).resolve().parents[1]
+LAYOUT_PATH = ROOT / "ui_components" / "main_window_layout.py"
+DIALOG_PATH = ROOT / "ui_components" / "section_control_dialog.py"
+RENDER_PATH = ROOT / "ui_components" / "render_mixin.py"
+RENDER_SECTION_PATH = ROOT / "ui_components" / "render_section_mixin.py"
+APPEARANCE_SECTION_PATH = ROOT / "ui_components" / "appearance_section_mixin.py"
+PROJECT_STATE_PATH = ROOT / "ui_components" / "main_window_geometry_project_mixin.py"
+
+
+class SectionControlsTest(unittest.TestCase):
+    """Regression checks for section controls and cut-face highlighting."""
+
+    def test_embedded_quick_section_slider_is_removed(self) -> None:
+        """The old in-panel section_quick slider path must not return."""
+        layout_source = LAYOUT_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("section_quick", layout_source)
+        self.assertNotIn("_EditablePercentLabel", layout_source)
+
+    def test_floating_dialog_owns_section_slider(self) -> None:
+        """The fine section slider must live in the floating dialog module."""
+        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
+        self.assertIn("class SectionControlDialog", dialog_source)
+        self.assertIn("_NoScrollSlider", dialog_source)
+
+    def test_section_dialog_uses_color_preview_as_picker(self) -> None:
+        """The cut color picker should be opened from the swatch in the dialog."""
+        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
+        self.assertIn("color_preview = QPushButton()", dialog_source)
+        self.assertIn("self.color_preview.clicked.connect(self._on_color_pick)", dialog_source)
+        self.assertNotIn("sectionRainbowButton", dialog_source)
+
+    def test_render_mixin_owns_cut_face_actor(self) -> None:
+        """Cut-face color must be rendered through one central actor path."""
+        render_source = RENDER_SECTION_PATH.read_text(encoding="utf-8")
+        self.assertIn("current_section_cap_actor", render_source)
+        self.assertIn("_sync_section_cap_actor", render_source)
+        self.assertIn("vedo.Mesh", render_source)
+        self.assertIn("self.plotter.add(actor_mesh)", render_source)
+        self.assertNotIn("self.plotter.add_mesh(\n                cap_mesh", render_source)
+
+    def test_cut_face_mesh_is_surface_fill_not_slab(self) -> None:
+        """A valid section should produce a planar surface cap."""
+        try:
+            import pyvista as pv
+        except Exception as exc:
+            self.skipTest(f"pyvista is unavailable: {exc}")
+        from ui_components.render_mixin import RenderMixin
+
+        dummy = cast(Any, type("DummyRender", (RenderMixin,), {})())
+        dummy.current_mesh = pv.Cube().triangulate()
+        cap = dummy._section_cap_mesh((0.0, 0.0, 1.0), (0.0, 0.0, 0.0))
+        self.assertIsNotNone(cap)
+        cap = cast(Any, cap)
+        self.assertGreater(cap.n_cells, 0)
+        self.assertLess(cap.bounds[5] - cap.bounds[4], 1e-5)
+
+    def test_cut_face_mesh_does_not_return_slab_on_happy_path(self) -> None:
+        """Fallback slab path should stay unused when section lines are valid."""
+        try:
+            import pyvista as pv
+        except Exception as exc:
+            self.skipTest(f"pyvista is unavailable: {exc}")
+        from ui_components.render_mixin import RenderMixin
+
+        calls = {"fallback": 0}
+
+        class ProbeRender(RenderMixin):
+            def __init__(self) -> None:
+                self.current_mesh = pv.Cube().triangulate()
+
+            def _section_fill_slab_mesh(self, _mesh, _normal, _origin):
+                calls["fallback"] += 1
+                return None
+
+        probe = ProbeRender()
+        cap = probe._section_cap_mesh((0.0, 0.0, 1.0), (0.0, 0.0, 0.0))
+        self.assertIsNotNone(cap)
+        self.assertEqual(calls["fallback"], 0)
+
+    def test_cut_face_signed_field_path_builds_mask_mesh(self) -> None:
+        """Signed-field cap generation must not depend on the final RenderMixin class name."""
+        try:
+            import numpy as np
+            import pyvista as pv
+        except Exception as exc:
+            self.skipTest(f"pyvista or numpy is unavailable: {exc}")
+        from ui_components.render_mixin import RenderMixin
+
+        dummy = cast(Any, type("DummyRender", (RenderMixin,), {})())
+        dummy.current_mesh = pv.Cube().triangulate()
+        dummy.current_model = SimpleNamespace(
+            field_view_field=np.full((3, 3, 3), -1.0, dtype=np.float32),
+            field_view_label="Signed Field",
+            grid_min=(0.0, 0.0, 0.0),
+            grid_max=(1.0, 1.0, 1.0),
+            grid_shape=(3, 3, 3),
+            vertices=np.zeros((0, 3), dtype=np.float32),
+        )
+        cap = dummy._section_cap_mesh((0.0, 0.0, 1.0), (0.5, 0.5, 0.5))
+        self.assertIsNotNone(cap)
+        cap = cast(Any, cap)
+        self.assertGreater(cap.n_cells, 0)
+        self.assertEqual(cap.n_points, 9)
+        self.assertAlmostEqual(float(cap.area), 1.0, places=6)
+
+    def test_cut_face_signed_field_uses_mask_before_polygon_slice(self) -> None:
+        """Signed-field cut-face highlight must prefer the complete mask surface."""
+        try:
+            import numpy as np
+            import pyvista as pv
+        except Exception as exc:
+            self.skipTest(f"pyvista or numpy is unavailable: {exc}")
+        from ui_components.render_mixin import RenderMixin
+
+        calls = {"field": 0, "polygon": 0}
+
+        class ProbeRender(RenderMixin):
+            def __init__(self) -> None:
+                self.current_mesh = pv.Cube().triangulate()
+                self.current_model = SimpleNamespace(
+                    field_view_field=np.full((3, 3, 3), -1.0, dtype=np.float32),
+                    field_view_label="Signed Field",
+                    grid_min=(0.0, 0.0, 0.0),
+                    grid_max=(1.0, 1.0, 1.0),
+                    grid_shape=(3, 3, 3),
+                    vertices=np.zeros((0, 3), dtype=np.float32),
+                )
+
+            def _section_cap_field_mesh(self, normal, origin):
+                calls["field"] += 1
+                return super()._section_cap_field_mesh(normal, origin)
+
+            def _section_fill_polygon_mesh(self, _section_lines, _normal):
+                calls["polygon"] += 1
+                return None
+
+        cap = ProbeRender()._section_cap_mesh((0.0, 0.0, 1.0), (0.5, 0.5, 0.5))
+        self.assertIsNotNone(cap)
+        self.assertEqual(calls["field"], 1)
+        self.assertEqual(calls["polygon"], 0)
+
+    def test_cut_face_signed_field_skips_vertex_sampling_on_axis_slice(self) -> None:
+        """Default cut-face highlight should use the fast axis-slice field path."""
+        try:
+            import numpy as np
+            import pyvista as pv
+        except Exception as exc:
+            self.skipTest(f"pyvista or numpy is unavailable: {exc}")
+        from ui_components.render_mixin import RenderMixin
+
+        class ProbeRender(RenderMixin):
+            def __init__(self) -> None:
+                self.current_mesh = pv.Cube().triangulate()
+                self.current_model = SimpleNamespace(
+                    field_view_field=np.full((3, 3, 3), -1.0, dtype=np.float32),
+                    field_view_label="Signed Field",
+                    grid_min=(0.0, 0.0, 0.0),
+                    grid_max=(1.0, 1.0, 1.0),
+                    grid_shape=(3, 3, 3),
+                    vertices=np.zeros((0, 3), dtype=np.float32),
+                )
+
+            def _sample_scalar_field_on_vertices(self, _field, _vertices=None):
+                raise AssertionError("slow vertex sampling path was used")
+
+        cap = ProbeRender()._section_cap_mesh((0.0, 0.0, 1.0), (0.5, 0.5, 0.5))
+        self.assertIsNotNone(cap)
+        cap = cast(Any, cap)
+        self.assertGreater(cap.n_cells, 0)
+
+    def test_axis_slice_values_interpolate_fractional_plane(self) -> None:
+        """Axis-slice values should match linear interpolation between grid planes."""
+        try:
+            import numpy as np
+        except Exception as exc:
+            self.skipTest(f"numpy is unavailable: {exc}")
+        from ui_components.render_mixin import RenderMixin
+
+        field = np.zeros((2, 2, 3), dtype=np.float32)
+        field[:, :, 0] = -1.0
+        field[:, :, 1] = 1.0
+        field[:, :, 2] = 3.0
+        values = RenderMixin._section_axis_slice_values(
+            field,
+            2,
+            0.25,
+            np.asarray((0.0, 0.0, 0.0), dtype=np.float32),
+            np.asarray((1.0, 1.0, 1.0), dtype=np.float32),
+        )
+        self.assertTrue(np.allclose(values, 0.0))
+
+    def test_cut_face_without_signed_field_uses_fast_polygon_slice(self) -> None:
+        """Mesh-only cut-face highlight should keep the fast polygon path."""
+        try:
+            import pyvista as pv
+        except Exception as exc:
+            self.skipTest(f"pyvista is unavailable: {exc}")
+        from ui_components.render_mixin import RenderMixin
+
+        calls = {"field": 0}
+
+        class ProbeRender(RenderMixin):
+            def __init__(self) -> None:
+                self.current_mesh = pv.Cube().triangulate()
+                self.current_model = SimpleNamespace(field_view_field=None, field_view_label="")
+
+            def _section_cap_field_mesh(self, _normal, _origin):
+                calls["field"] += 1
+                return None
+
+        cap = ProbeRender()._section_cap_mesh((0.0, 0.0, 1.0), (0.0, 0.0, 0.0))
+        self.assertIsNotNone(cap)
+        self.assertEqual(calls["field"], 1)
+
+    def test_cut_face_highlight_avoids_heavy_fill_holes_path(self) -> None:
+        """Cut-face highlight must not rebuild capped geometry on slider moves."""
+        render_source = RENDER_SECTION_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("fill_holes", render_source)
+        self.assertIn("_section_fill_polygon_mesh", render_source)
+
+    def test_cut_face_color_is_user_selectable_and_persisted(self) -> None:
+        """Section highlight color must be selectable and saved with projects."""
+        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
+        render_source = RENDER_SECTION_PATH.read_text(encoding="utf-8")
+        project_source = PROJECT_STATE_PATH.read_text(encoding="utf-8")
+        self.assertIn("SECTION_CAP_COLOR_OPTIONS", dialog_source)
+        self.assertIn("_set_section_cap_color", dialog_source)
+        self.assertIn("section_cap_color", render_source)
+        self.assertIn('"section_cap_color": self.section_cap_color', project_source)
+
+    def test_section_percent_control_uses_zero_to_hundred(self) -> None:
+        """Section percent controls must not collapse 0-100 into 0-1."""
+        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
+        render_source = RENDER_SECTION_PATH.read_text(encoding="utf-8")
+        self.assertIn("self.spin.setRange(SECTION_POSITION_MIN, SECTION_POSITION_MAX)", dialog_source)
+        self.assertIn("self.spin.setValue(value)", dialog_source)
+        self.assertNotIn("self.spin.setValue(value / SECTION_POSITION_SCALE)", dialog_source)
+        self.assertNotIn("100.0 * float(SECTION_POSITION_SCALE)", render_source)
+        self.assertIn("position = lower + (upper - lower) * ratio", render_source)
+
+    def test_advanced_button_is_active_only_when_dialog_is_visible(self) -> None:
+        """Advanced must not look selected just because a mesh is loaded."""
+        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
+        self.assertIn("_is_advanced_dialog_visible", dialog_source)
+        self.assertIn("self._apply_toggle_style(self.advanced_button, self._is_advanced_dialog_visible())", dialog_source)
+        self.assertNotIn("self._apply_toggle_style(self.advanced_button, bool(mesh_ready))", dialog_source)
+
+    def test_section_profile_keeps_sub_percent_positions(self) -> None:
+        """Precision samples should keep intermediate positions instead of rounding to whole percents."""
+        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
+        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
+        self.assertIn("position = self._profile_position(index)", appearance_source)
+        self.assertIn("profile.append((position, area))", appearance_source)
+        self.assertNotIn("int(round(ratio * 100))", appearance_source)
+        self.assertIn("SECTION_PROFILE_POSITION_DECIMALS", dialog_source)
+
+    def test_section_profile_precision_stepper_uses_constants(self) -> None:
+        """Advanced profile precision must be a user-controlled sample count."""
+        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
+        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
+        self.assertIn("self.precision_spin = QSpinBox()", dialog_source)
+        self.assertIn("SECTION_ANALYSIS_SAMPLE_MIN", dialog_source)
+        self.assertIn('self.precision_spin.setObjectName("sectionAdvancedPrecisionSpin")', dialog_source)
+        self.assertIn("SECTION_ADVANCED_PRECISION_SPINBOX_WIDTH", dialog_source)
+        self.assertIn("dialog.profile_sample_count()", appearance_source)
+
+    def test_section_advanced_axis_and_range_drive_calculation(self) -> None:
+        """Advanced profile calculation must use dialog axis and percent range."""
+        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
+        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
+        constants_source = (ROOT / "constants.py").read_text(encoding="utf-8")
+        self.assertIn("self.axis_button = QToolButton()", dialog_source)
+        self.assertIn("self.axis_menu = self._build_axis_menu()", dialog_source)
+        self.assertIn("action = QWidgetAction(menu)", dialog_source)
+        self.assertIn('button.setObjectName("sectionAdvancedAxisMenuItem")', dialog_source)
+        self.assertIn("button.clicked.connect(lambda _checked=False, value=axis, menu_ref=menu: self._choose_axis(value, menu_ref))", dialog_source)
+        self.assertIn("SECTION_ADVANCED_START_LABEL", dialog_source)
+        self.assertIn("SECTION_ADVANCED_END_LABEL", dialog_source)
+        self.assertIn("SECTION_ADVANCED_AXIS_MENU_BUTTON_WIDTH = 42", constants_source)
+        self.assertIn("self.axis_button.setFixedSize(SECTION_ADVANCED_AXIS_MENU_BUTTON_WIDTH, 26)", dialog_source)
+        self.assertIn("row.addWidget(self._labeled_control(SECTION_ADVANCED_AXIS_LABEL, self.axis_button))", dialog_source)
+        self.assertIn("row.addWidget(self._labeled_control(label, spin))", dialog_source)
+        self.assertIn("def analysis_axis(self) -> str:", dialog_source)
+        self.assertIn("def profile_start_percent(self) -> int:", dialog_source)
+        self.assertIn("dialog.analysis_axis()", appearance_source)
+        self.assertIn("dialog.profile_start_percent()", appearance_source)
+        self.assertIn("dialog.profile_end_percent()", appearance_source)
+
+    def test_section_profile_worker_uses_selected_percent_range(self) -> None:
+        """Worker positions should stay inside the selected percent interval."""
+        from ui_components.appearance_section_mixin import _SectionProfileWorker
+
+        worker = _SectionProfileWorker(None, "Y", 20, 10, 3, 1)
+        self.assertEqual(worker.axis, "Y")
+        self.assertEqual(
+            [worker._profile_position(index) for index in range(3)],
+            [20.0, 15.0, 10.0],
+        )
+
+    def test_section_advanced_calculate_button_starts_profile_worker(self) -> None:
+        """Opening Advanced must leave Calculate active until the user starts analysis."""
+        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
+        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
+        self.assertIn("self.calculate_button.clicked.connect(self.app.calculate_section_profile)", dialog_source)
+        self.assertIn("def calculate_section_profile(self) -> None:", appearance_source)
+        open_block = appearance_source.split("def open_section_advanced_dialog", maxsplit=1)[1]
+        open_block = open_block.split("def calculate_section_profile", maxsplit=1)[0]
+        self.assertNotIn("dialog.set_status(\"Calculating section profile... 0%\", calculating=True)", open_block)
+        self.assertNotIn("_SectionProfileWorker(", open_block)
+
+    def test_section_advanced_dialog_has_owner_window(self) -> None:
+        """Advanced must be parented so it cannot fall behind the main window."""
+        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
+        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
+        self.assertIn("super().__init__(parent or app)", dialog_source)
+        self.assertIn("def _section_advanced_dialog_parent(self):", appearance_source)
+        self.assertIn("control_dialog is not None and control_dialog.isVisible()", appearance_source)
+        self.assertIn("SectionAdvancedDialog(self, self._section_advanced_dialog_parent())", appearance_source)
+        self.assertIn("dialog.setParent(parent, dialog.windowFlags())", appearance_source)
+        self.assertNotIn("SectionAdvancedDialog(self)\n", appearance_source)
+
+    def test_section_advanced_shows_green_progress_bar(self) -> None:
+        """Calculate progress must be visible as a styled green progress bar."""
+        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
+        styles_source = (ROOT / "styles.py").read_text(encoding="utf-8")
+        self.assertIn("QProgressBar", dialog_source)
+        self.assertIn("self.progress_bar.setObjectName(\"sectionAdvancedProgressBar\")", dialog_source)
+        self.assertIn("def set_progress(self, percent: int) -> None:", dialog_source)
+        self.assertIn("self.set_progress(pct)", dialog_source)
+        self.assertIn("QProgressBar#sectionAdvancedProgressBar::chunk", styles_source)
+        self.assertIn("background: {c_btn_green};", styles_source)
+
+    def test_section_advanced_buttons_use_scoped_styles(self) -> None:
+        """Advanced dialog buttons should use stable scoped object names."""
+        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
+        styles_source = (ROOT / "styles.py").read_text(encoding="utf-8")
+        self.assertIn("self.calculate_button = QPushButton(SECTION_ADVANCED_CALCULATE_LABEL)", dialog_source)
+        self.assertIn("self.export_button = QPushButton(SECTION_ADVANCED_EXPORT_LABEL)", dialog_source)
+        self.assertIn('self.calculate_button.setObjectName("sectionAdvancedCalculateButton")', dialog_source)
+        self.assertIn('self.export_button.setObjectName("sectionAdvancedExportButton")', dialog_source)
+        self.assertNotIn("row.addWidget(self._labeled_control(SECTION_ADVANCED_CALCULATE_LABEL", dialog_source)
+        self.assertNotIn("row.addWidget(self._labeled_control(SECTION_ADVANCED_EXPORT_LABEL", dialog_source)
+        self.assertNotIn("sectionAdvancedCloseButton", dialog_source)
+        self.assertNotIn("SECTION_ADVANCED_CLOSE_LABEL", dialog_source)
+        self.assertIn("QPushButton#sectionAdvancedCalculateButton", styles_source)
+        self.assertIn("QLabel#sectionAdvancedControlLabel", styles_source)
+        self.assertIn("QToolButton#sectionAdvancedAxisButton", styles_source)
+        self.assertIn("QMenu#sectionAdvancedAxisMenu", styles_source)
+        self.assertIn("QPushButton#sectionAdvancedAxisMenuItem", styles_source)
+        self.assertIn("text-align: center;", styles_source)
+        self.assertIn("QSpinBox#sectionAdvancedRangeSpin", styles_source)
+        self.assertIn("width: 16px;", styles_source)
+        self.assertNotIn("QPushButton#sectionAdvancedCloseButton", styles_source)
+
+    def test_section_advanced_control_labels_are_normal_twelve_point(self) -> None:
+        """Advanced control labels should be readable without bold styling."""
+        styles_source = (ROOT / "styles.py").read_text(encoding="utf-8")
+        label_start = styles_source.index("QLabel#sectionAdvancedControlLabel")
+        label_end = styles_source.index("QSpinBox#sectionAdvancedPrecisionSpin", label_start)
+        label_block = styles_source[label_start:label_end]
+        self.assertIn("font-size: 12pt;", label_block)
+        self.assertIn("font-weight: 400;", label_block)
+        self.assertNotIn("font-weight: 700;", label_block)
+
+    def test_section_advanced_action_buttons_align_with_input_row(self) -> None:
+        """Advanced action buttons should align with spinbox controls, not labels."""
+        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
+        self.assertIn("row.addWidget(self._aligned_button_control(self.calculate_button))", dialog_source)
+        self.assertIn("row.addWidget(self._aligned_button_control(self.export_button))", dialog_source)
+        self.assertIn("spacer.setFixedHeight(SECTION_ADVANCED_CONTROL_LABEL_HEIGHT)", dialog_source)
+
+    def test_section_advanced_inputs_keep_zero_padding_and_visible_steppers(self) -> None:
+        """Advanced inputs should not hide text behind padding and must show steppers."""
+        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
+        styles_source = (ROOT / "styles.py").read_text(encoding="utf-8")
+        self.assertNotIn("padding: 0px 18px 0px 6px;", styles_source)
+        self.assertNotIn("padding: 0px 12px;", styles_source)
+        self.assertIn("padding: 0px;", styles_source)
+        self.assertIn("QSpinBox#sectionAdvancedPrecisionSpin::up-button", styles_source)
+        self.assertIn("QSpinBox#sectionAdvancedRangeSpin::down-button", styles_source)
+        self.assertIn('spin.setProperty("stepperFamily", "DataWertStepper")', dialog_source)
+        self.assertIn("line_edit.setTextMargins(0, 0, 0, 0)", dialog_source)
+        self.assertIn("spin-up-blue.svg", styles_source)
+        self.assertIn("spin-down-blue.svg", styles_source)
+
+    def test_section_advanced_datawert_stepper_assets_exist(self) -> None:
+        """Section Advanced should reuse DataWert-style blue stepper arrows."""
+        self.assertTrue((ROOT / "assets" / "images" / "spin-up-blue.svg").exists())
+        self.assertTrue((ROOT / "assets" / "images" / "spin-down-blue.svg").exists())
+
+    def test_section_profile_chart_uses_academic_axes_and_grid(self) -> None:
+        """Section profile chart should keep grid, ticks, labels, and markers."""
+        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
+        constants_source = (ROOT / "constants.py").read_text(encoding="utf-8")
+        self.assertIn("SECTION_PROFILE_TITLE", constants_source)
+        self.assertIn("SECTION_PROFILE_X_LABEL", constants_source)
+        self.assertIn("SECTION_PROFILE_Y_LABEL", constants_source)
+        self.assertIn("SECTION_PROFILE_TICK_COUNT", constants_source)
+        self.assertIn("def _draw_grid_and_ticks", dialog_source)
+        self.assertIn("def _draw_axis_labels", dialog_source)
+        self.assertIn("def _draw_markers", dialog_source)
+        self.assertIn("QPainterPath()", dialog_source)
+
+
+if __name__ == "__main__":
+    unittest.main()

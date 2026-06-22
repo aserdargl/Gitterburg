@@ -1,0 +1,648 @@
+
+
+import numpy as np
+
+
+from .custom_widgets import (
+    _slider_to_azimuth,
+    _slider_to_elevation,
+    _azimuth_to_slider,
+    _elevation_to_slider,
+)
+from constants import (
+    SECTION_CAP_COLOR,
+    SECTION_CAP_DUAL_FILL_ALPHA,
+    SECTION_CAP_DUAL_FILL_TOLERANCE,
+    SECTION_CAP_FIELD_UPSCALE,
+    SECTION_CAP_MIN_SLICE_POINTS,
+    SECTION_CAP_NORMAL_SIGN_EPSILON,
+    SECTION_CAP_THICKNESS_RATIO,
+    SECTION_POSITION_SCALE,
+)
+
+REGION_RENDER_COLORS = [
+    "#E53935",
+    "#1E88E5",
+    "#43A047",
+    "#FDD835",
+    "#8E24AA",
+    "#FB8C00",
+    "#00ACC1",
+    "#3949AB",
+]
+
+SCALAR_BAR_FONT_OPTIONS = (
+    ("times", "Times New Roman", ("times.ttf", "timesnewroman.ttf")),
+    ("cambria", "Cambria", ("cambria.ttc", "cambria.ttf")),
+    ("calibri", "Calibri", ("calibri.ttf",)),
+    ("arial", "Arial", ("arial.ttf",)),
+    ("segoe", "Segoe UI", ("segoeui.ttf",)),
+    ("georgia", "Georgia", ("georgia.ttf",)),
+    ("garamond", "Garamond", ("gara.ttf", "garamond.ttf")),
+    ("palatino", "Palatino Linotype", ("pala.ttf", "palatino.ttf")),
+    ("courier", "Courier New", ("cour.ttf", "courier.ttf")),
+    ("consolas", "Consolas", ("consola.ttf",)),
+)
+
+SCALAR_BAR_TEXT_COLORS = (
+    ("charcoal", "Charcoal", "#2A2A2A"),
+    ("black", "Black", "#000000"),
+    ("slate", "Slate", "#334155"),
+    ("navy", "Navy", "#1E3A5F"),
+    ("graphite", "Graphite", "#4B5563"),
+    ("maroon", "Maroon", "#7F1D1D"),
+    ("forest", "Forest", "#14532D"),
+    ("white", "White", "#FFFFFF"),
+)
+
+class RenderSectionMixin:
+        def _cached_gradient_values_for_vertices(self, display_mesh) -> tuple[np.ndarray, float, float]:
+            cache_key = self._make_scalar_field_cache_key(display_mesh)
+            cached_key = getattr(self, "_scalar_field_cached_key", None)
+            cached_value = getattr(self, "_scalar_field_cached_value", None)
+            if cached_key == cache_key and cached_value is not None:
+                return cached_value
+            if getattr(self, "field_view_enabled", False):
+                field, _label = self._active_scalar_field("field")
+                if field is None and self._region_invisibility_field_available():
+                    values = self._region_index_values_for_vertices(display_mesh)
+                else:
+                    values = self._gradient_values_for_vertices(np.asarray(display_mesh.points, dtype=np.float32))
+            else:
+                field, _label = self._active_scalar_field("gradient")
+                if field is None and self._cad_region_scalar_fallback_available("gradient"):
+                    values = self._region_index_values_for_vertices(display_mesh)
+                else:
+                    values = self._gradient_values_for_vertices(np.asarray(display_mesh.points, dtype=np.float32))
+            self._scalar_field_cached_key = cache_key
+            self._scalar_field_cached_value = values
+            return values
+
+        def _region_index_values_for_vertices(self, display_mesh) -> tuple[np.ndarray, float, float]:
+            overlay = self._region_overlay_for_display()
+            points_count = int(getattr(display_mesh, "n_points", 0) or 0)
+            values = np.zeros(points_count, dtype=np.float32)
+            if overlay is None or points_count <= 0:
+                return values, -1e-6, 1e-6
+            try:
+                faces = np.asarray(display_mesh.faces.reshape((-1, 4))[:, 1:4], dtype=np.int64)
+                for index, region in enumerate(overlay.get("regions", [])):
+                    start = max(0, min(int(region.get("start", 0)), len(faces)))
+                    end = max(start, min(int(region.get("end", start)), len(faces)))
+                    if end <= start:
+                        continue
+                    used = np.unique(faces[start:end].reshape(-1))
+                    values[used] = float(index + 1)
+            except Exception:
+                values.fill(1.0)
+            nonzero = values[values > 0.0]
+            if nonzero.size:
+                vmin = float(np.min(nonzero))
+                vmax = float(np.max(nonzero))
+            else:
+                vmin, vmax = 0.0, 1.0
+            if abs(vmax - vmin) <= 1e-9:
+                vmin -= 1e-6
+                vmax += 1e-6
+            return values, vmin, vmax
+
+        def _mesh_for_display(self):
+            """Return the mesh to render, optionally with one Loop-subdivision pass."""
+            if self.current_mesh is None:
+                return None
+            if not getattr(self, "subd_enabled", False):
+                return self.current_mesh
+            # Guard: skip if mesh is already too dense
+            if self.current_mesh.n_cells > self._SUBD_FACE_CAP:
+                return self.current_mesh
+            try:
+                return self.current_mesh.subdivide(1, subfilter="loop")
+            except Exception:
+                return self.current_mesh
+
+        def on_subd_toggled(self, checked: bool) -> None:
+            """Called when the SubD toggle button is pressed."""
+            self.subd_enabled = bool(checked)
+            self.apply_render_settings(reset_camera=False)
+
+        def _section_plane_definition(self):
+            if self.current_mesh is None:
+                return None
+            bounds = self.current_mesh.bounds
+            axis_map = {
+                "X": ((1.0, 0.0, 0.0), bounds[0], bounds[1]),
+                "Y": ((0.0, 1.0, 0.0), bounds[2], bounds[3]),
+                "Z": ((0.0, 0.0, 1.0), bounds[4], bounds[5]),
+            }
+            normal, lower, upper = axis_map.get(getattr(self, "section_axis", "Z"), axis_map["Z"])
+            ratio = float(getattr(self, "section_position", 0)) / float(SECTION_POSITION_SCALE)
+            ratio = max(0.0, min(1.0, ratio))
+            position = lower + (upper - lower) * ratio
+            origin = (
+                position if normal[0] else (bounds[0] + bounds[1]) * 0.5,
+                position if normal[1] else (bounds[2] + bounds[3]) * 0.5,
+                position if normal[2] else (bounds[4] + bounds[5]) * 0.5,
+            )
+            return normal, origin
+
+        def _apply_fast_section_plane(self, render: bool = True) -> bool:
+            actors = list(getattr(self, "current_region_mesh_actors", []) or [])
+            actor = getattr(self, "current_mesh_actor", None)
+            if actor is not None:
+                actors.append(actor)
+            if not actors:
+                return False
+            mappers = []
+            for item in actors:
+                try:
+                    mapper = item.GetMapper()
+                except Exception:
+                    mapper = None
+                if mapper is not None:
+                    try:
+                        mapper.RemoveAllClippingPlanes()
+                    except Exception:
+                        pass
+                    mappers.append(mapper)
+            if not mappers:
+                return False
+            if not getattr(self, "section_enabled", False):
+                self._clear_section_cap_actor()
+                self.section_area = 0.0
+                self.section_area_is_exact = False
+                if render:
+                    try:
+                        self.plotter.render()
+                        self._refresh_embedded_preview()
+                    except Exception:
+                        pass
+                return True
+            plane_data = self._section_plane_definition()
+            if plane_data is None:
+                return False
+            normal, origin = plane_data
+            cap_mesh = None
+            if getattr(self, "section_cap_enabled", False):
+                cap_mesh, area_exact = self._section_cap_mesh_with_quality(normal, origin)
+                self.section_area = self._section_cap_area(cap_mesh) if area_exact else 0.0
+                self.section_area_is_exact = bool(area_exact)
+            else:
+                self.section_area = 0.0
+                self.section_area_is_exact = False
+            try:
+                import vtk
+
+                for mapper in mappers:
+                    plane = vtk.vtkPlane()
+                    plane.SetNormal(*normal)
+                    plane.SetOrigin(*origin)
+                    mapper.AddClippingPlane(plane)
+                if getattr(self, "section_cap_enabled", False):
+                    self._sync_section_cap_actor(normal, origin, cap_mesh)
+                if render:
+                    self.plotter.render()
+                    self._refresh_embedded_preview()
+                return True
+            except Exception:
+                return False
+
+        def _clear_section_cap_actor(self) -> None:
+            actor = getattr(self, "current_section_cap_actor", None)
+            renderer = getattr(getattr(self, "plotter", None), "renderer", None)
+            if actor is not None and renderer is not None:
+                try:
+                    renderer.RemoveActor(actor)
+                except Exception:
+                    pass
+            self.current_section_cap_actor = None
+
+        def _sync_section_cap_actor(self, normal, origin, cap_mesh=None) -> None:
+            self._clear_section_cap_actor()
+            if not getattr(self, "section_cap_enabled", False):
+                return
+            if cap_mesh is None:
+                cap_mesh, _ = self._section_cap_mesh_with_quality(normal, origin)
+            if cap_mesh is None or cap_mesh.n_cells == 0:
+                return
+            try:
+                import vedo
+
+                color = str(getattr(self, "section_cap_color", SECTION_CAP_COLOR) or SECTION_CAP_COLOR)
+                actor_mesh = vedo.Mesh(cap_mesh, c=color, alpha=0.92)
+                actor_mesh.lighting("off")
+                self.plotter.add(actor_mesh)
+                self.current_section_cap_actor = actor_mesh.actor
+            except Exception:
+                self.current_section_cap_actor = None
+
+        def _section_cap_area(self, cap_mesh) -> float:
+            if cap_mesh is None or getattr(cap_mesh, "n_cells", 0) == 0:
+                return 0.0
+            try:
+                return float(cap_mesh.area)
+            except Exception:
+                return 0.0
+
+        def _section_cap_mesh(self, normal, origin):
+            return self._section_cap_mesh_with_quality(normal, origin)[0]
+
+        def _section_cap_mesh_with_quality(self, normal, origin):
+            mesh = getattr(self, "current_mesh", None)
+            if mesh is None or mesh.n_points == 0:
+                return None, False
+            field_mesh = self._section_cap_field_mesh(normal, origin)
+            if field_mesh is not None and field_mesh.n_cells > 0:
+                return field_mesh, True
+            section_lines = self._section_cap_lines(mesh, normal, origin)
+            cap_mesh = self._section_fill_polygon_mesh(section_lines, normal) if section_lines is not None else None
+            if cap_mesh is not None and cap_mesh.n_cells > 0:
+                return cap_mesh, True
+            if cap_mesh is None or cap_mesh.n_cells == 0:
+                if self._section_should_cap_solid():
+                    return self._section_fill_slab_mesh(mesh, normal, origin), False
+                return None, False
+            return cap_mesh, True
+
+        def _section_cap_field_mesh(self, normal, origin):
+            signed_field = self._section_signed_field()
+            if signed_field is None:
+                return None
+            axis_index = int(np.argmax(np.abs(np.asarray(normal, dtype=float))))
+            shape = np.asarray(signed_field.shape, dtype=np.int32)
+            if signed_field.ndim != 3 or shape[axis_index] < 2:
+                return None
+            grid_min = np.asarray(getattr(self.current_model, "grid_min", (0.0, 0.0, 0.0)), dtype=np.float32)
+            grid_max = np.asarray(getattr(self.current_model, "grid_max", (0.0, 0.0, 0.0)), dtype=np.float32)
+            plane_value = float(np.clip(origin[axis_index], grid_min[axis_index], grid_max[axis_index]))
+            slice_values = self._section_axis_slice_values(signed_field, axis_index, plane_value, grid_min, grid_max)
+            return self._section_slice_mask_mesh(axis_index, plane_value, grid_min, grid_max, slice_values)
+
+        @staticmethod
+        def _section_axis_slice_values(field, axis_index, plane_value, grid_min, grid_max):
+            upscale = max(int(SECTION_CAP_FIELD_UPSCALE), 1)
+            if upscale > 1:
+                return RenderSectionMixin._section_sampled_slice_values(field, axis_index, plane_value, grid_min, grid_max)
+            axis_size = int(field.shape[axis_index])
+            span = max(float(grid_max[axis_index] - grid_min[axis_index]), 1e-6)
+            coord = (float(plane_value) - float(grid_min[axis_index])) / span * max(axis_size - 1, 1)
+            lower = int(np.clip(np.floor(coord), 0, axis_size - 1))
+            upper = min(lower + 1, axis_size - 1)
+            weight = np.float32(coord - lower)
+            lower_slice = np.take(field, lower, axis=axis_index)
+            upper_slice = np.take(field, upper, axis=axis_index)
+            return ((1.0 - weight) * lower_slice + weight * upper_slice).astype(np.float32, copy=False)
+
+        @staticmethod
+        def _section_sampled_slice_values(field, axis_index, plane_value, grid_min, grid_max):
+            sample_points, sample_shape = RenderSectionMixin._section_cap_sample_points(
+                axis_index=axis_index,
+                plane_value=plane_value,
+                grid_min=grid_min,
+                grid_max=grid_max,
+                grid_shape=np.asarray(field.shape, dtype=np.int32),
+            )
+            return RenderSectionMixin._sample_field_values(field, sample_points, grid_min, grid_max).reshape(sample_shape)
+
+        @staticmethod
+        def _sample_field_values(field, vertices, grid_min, grid_max):
+            values = np.asarray(field, dtype=np.float32)
+            grid_shape = np.asarray(values.shape, dtype=np.int32)
+            span = np.maximum(grid_max - grid_min, 1e-6)
+            coords = np.clip((vertices - grid_min) / span, 0.0, 1.0) * np.maximum(grid_shape - 1, 1)
+            lower = np.floor(coords).astype(np.int32)
+            upper = np.minimum(lower + 1, np.maximum(grid_shape - 1, 0))
+            return RenderSectionMixin._sample_field_values_at_coords(values, lower, upper, coords - lower)
+
+        @staticmethod
+        def _sample_field_values_at_coords(values, lower, upper, weights):
+            x0, y0, z0 = lower[:, 0], lower[:, 1], lower[:, 2]
+            x1, y1, z1 = upper[:, 0], upper[:, 1], upper[:, 2]
+            wx, wy, wz = weights[:, 0], weights[:, 1], weights[:, 2]
+            c00 = values[x0, y0, z0] * (1.0 - wx) + values[x1, y0, z0] * wx
+            c10 = values[x0, y1, z0] * (1.0 - wx) + values[x1, y1, z0] * wx
+            c01 = values[x0, y0, z1] * (1.0 - wx) + values[x1, y0, z1] * wx
+            c11 = values[x0, y1, z1] * (1.0 - wx) + values[x1, y1, z1] * wx
+            c0 = c00 * (1.0 - wy) + c10 * wy
+            c1 = c01 * (1.0 - wy) + c11 * wy
+            return (c0 * (1.0 - wz) + c1 * wz).astype(np.float32, copy=False)
+
+        def _section_signed_field(self):
+            model = getattr(self, "current_model", None)
+            if model is None:
+                return None
+            field = getattr(model, "field_view_field", None)
+            label = str(getattr(model, "field_view_label", "") or "")
+            if isinstance(field, np.ndarray) and field.ndim == 3 and label == "Signed Field":
+                return np.asarray(field, dtype=np.float32)
+            if isinstance(field, np.ndarray) and field.ndim == 3 and label == "Implicit Field":
+                thickness = np.asarray(getattr(model, "thickness_field", 0.0), dtype=np.float32)
+                return np.abs(field).astype(np.float32, copy=False) - thickness
+            return None
+
+        @staticmethod
+        def _section_slice_mask_mesh(axis_index, plane_value, grid_min, grid_max, slice_values):
+            cell_values = 0.25 * (
+                slice_values[:-1, :-1] + slice_values[1:, :-1] + slice_values[:-1, 1:] + slice_values[1:, 1:]
+            )
+            solid_cells = np.argwhere(cell_values <= 0.0)
+            if solid_cells.size == 0:
+                return None
+            import pyvista as pv
+
+            remaining_axes = [index for index in range(3) if index != axis_index]
+            u_axis, v_axis = remaining_axes[0], remaining_axes[1]
+            u_values = np.linspace(grid_min[u_axis], grid_max[u_axis], slice_values.shape[0], dtype=np.float32)
+            v_values = np.linspace(grid_min[v_axis], grid_max[v_axis], slice_values.shape[1], dtype=np.float32)
+            return RenderSectionMixin._section_cells_to_mesh(
+                axis_index,
+                u_axis,
+                v_axis,
+                plane_value,
+                u_values,
+                v_values,
+                solid_cells,
+                pv,
+            )
+
+        @staticmethod
+        def _section_cap_sample_points(axis_index, plane_value, grid_min, grid_max, grid_shape):
+            upscale = max(int(SECTION_CAP_FIELD_UPSCALE), 1)
+            remaining_axes = [index for index in range(3) if index != axis_index]
+            u_axis, v_axis = remaining_axes[0], remaining_axes[1]
+            u_count = max((int(grid_shape[u_axis]) - 1) * upscale + 1, 2)
+            v_count = max((int(grid_shape[v_axis]) - 1) * upscale + 1, 2)
+            u_values = np.linspace(grid_min[u_axis], grid_max[u_axis], u_count, dtype=np.float32)
+            v_values = np.linspace(grid_min[v_axis], grid_max[v_axis], v_count, dtype=np.float32)
+            uu, vv = np.meshgrid(u_values, v_values, indexing="ij")
+            points = np.zeros((u_count * v_count, 3), dtype=np.float32)
+            points[:, axis_index] = plane_value
+            points[:, u_axis] = uu.reshape(-1)
+            points[:, v_axis] = vv.reshape(-1)
+            return points, (u_count, v_count)
+
+        @staticmethod
+        def _section_cells_to_mesh(axis_index, u_axis, v_axis, plane_value, u_values, v_values, solid_cells, pv):
+            vertices = RenderSectionMixin._section_grid_vertices(
+                axis_index, u_axis, v_axis, plane_value, u_values, v_values
+            )
+            faces = RenderSectionMixin._section_grid_faces(len(v_values), solid_cells)
+            return pv.PolyData(vertices, faces.reshape(-1))
+
+        @staticmethod
+        def _section_grid_vertices(axis_index, u_axis, v_axis, plane_value, u_values, v_values):
+            uu, vv = np.meshgrid(u_values, v_values, indexing="ij")
+            vertices = np.zeros((len(u_values) * len(v_values), 3), dtype=np.float32)
+            vertices[:, axis_index] = plane_value
+            vertices[:, u_axis] = uu.reshape(-1)
+            vertices[:, v_axis] = vv.reshape(-1)
+            return vertices
+
+        @staticmethod
+        def _section_grid_faces(v_count, solid_cells):
+            base = solid_cells[:, 0] * int(v_count) + solid_cells[:, 1]
+            faces = np.zeros((int(len(solid_cells)) * 2, 4), dtype=np.int32)
+            faces[:, 0] = 3
+            faces[0::2, 1:] = np.column_stack((base, base + v_count, base + 1))
+            faces[1::2, 1:] = np.column_stack((base + v_count, base + v_count + 1, base + 1))
+            return faces
+
+        def _section_cap_lines(self, mesh, normal, origin):
+            try:
+                normal_vector = np.asarray(normal, dtype=float)
+                if np.linalg.norm(normal_vector) <= 1e-9:
+                    return None
+                section_lines = mesh.slice(
+                    normal=normal_vector,
+                    origin=tuple(float(value) for value in origin),
+                    contour=False,
+                    generate_triangles=False,
+                )
+                if section_lines.n_points < SECTION_CAP_MIN_SLICE_POINTS or section_lines.n_cells == 0:
+                    return None
+                return section_lines.extract_all_edges().clean()
+            except Exception:
+                return None
+
+        @staticmethod
+        def _section_fill_polygon_mesh(section_lines, normal):
+            try:
+                normal_vector = np.asarray(normal, dtype=float)
+                normal_norm = np.linalg.norm(normal_vector)
+                if normal_norm <= 1e-9:
+                    return None
+                normal_unit = normal_vector / normal_norm
+                import pyvista as pv
+
+                connected = section_lines.connectivity()
+                region_ids = np.unique(np.asarray(connected.point_data["RegionId"], dtype=np.int32))
+                pieces = []
+                orientations = []
+                for region_id in region_ids:
+                    region = connected.threshold(
+                        [float(region_id), float(region_id)],
+                        scalars="RegionId",
+                        preference="point",
+                    )
+                    if region.n_points < SECTION_CAP_MIN_SLICE_POINTS or region.n_cells == 0:
+                        continue
+                    polygon = (
+                        region.delaunay_2d(
+                            tol=SECTION_CAP_DUAL_FILL_TOLERANCE,
+                            alpha=SECTION_CAP_DUAL_FILL_ALPHA,
+                        )
+                        .triangulate()
+                        .clean()
+                    )
+                    if polygon.n_points >= SECTION_CAP_MIN_SLICE_POINTS and polygon.n_cells > 0:
+                        orientation = RenderSectionMixin._section_polygon_orientation(
+                            polygon=polygon,
+                            normal=normal_unit,
+                        )
+                        if abs(orientation) > SECTION_CAP_NORMAL_SIGN_EPSILON:
+                            pieces.append(polygon)
+                            orientations.append(orientation)
+                if not pieces:
+                    return None
+                dominant_sign = float(np.sign(np.sum(orientations)))
+                if dominant_sign == 0:
+                    return pv.merge(pieces, merge_points=True)
+                filtered = [
+                    polygon
+                    for polygon, orientation in zip(pieces, orientations)
+                    if float(np.sign(orientation)) == dominant_sign
+                ]
+                if not filtered:
+                    filtered = pieces
+                if len(filtered) == 1:
+                    return filtered[0]
+                return pv.merge(filtered, merge_points=True)
+            except Exception:
+                return None
+
+        @staticmethod
+        def _section_polygon_orientation(polygon, normal):
+            try:
+                np_normal = np.asarray(normal, dtype=float)
+                if np_normal.shape != (3,) or polygon.n_cells == 0:
+                    return 0.0
+                faces = np.asarray(polygon.faces, dtype=np.int32).reshape(-1, 4)[:, 1:4]
+                points = np.asarray(polygon.points, dtype=np.float32)
+                signed_area = 0.0
+                for triangle in faces:
+                    a = points[triangle[0]]
+                    b = points[triangle[1]]
+                    c = points[triangle[2]]
+                    signed_area += np.dot(np.cross(b - a, c - a), np_normal)
+                return float(signed_area)
+            except Exception:
+                return 0.0
+
+        def _section_fill_slab_mesh(self, mesh, normal, origin):
+            try:
+                import pyvista as pv
+
+                bounds = mesh.bounds
+                thickness = self._section_cap_thickness(mesh)
+                axis_index = int(np.argmax(np.abs(np.asarray(normal, dtype=float))))
+                slab_bounds = [float(value) for value in bounds]
+                lower_index = axis_index * 2
+                position = float(origin[axis_index])
+                slab_bounds[lower_index] = position - thickness * 0.5
+                slab_bounds[lower_index + 1] = position + thickness * 0.5
+                return pv.Cube(bounds=tuple(slab_bounds)).triangulate().clean()
+            except Exception:
+                return None
+
+        @staticmethod
+        def _section_cap_thickness(mesh) -> float:
+            bounds = mesh.bounds
+            spans = np.asarray([bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4]])
+            return max(float(np.linalg.norm(spans)) * SECTION_CAP_THICKNESS_RATIO, 1e-5)
+
+        def _section_should_cap_solid(self) -> bool:
+            profile = getattr(self.current_model, "profile", None)
+            if not isinstance(profile, dict):
+                return False
+            if "section_cap_solid" in profile:
+                return float(profile.get("section_cap_solid", 0.0) or 0.0) > 0.5
+            if "solid" in profile:
+                return float(profile.get("solid", 0.0) or 0.0) > 0.5
+            return float(profile.get("section_cap_solid", 0.0) or 0.0) > 0.5
+
+        def _sample_scalar_field_on_vertices(self, field: np.ndarray, vertices: np.ndarray | None = None) -> np.ndarray:
+            vertices = np.asarray(self.current_model.vertices if vertices is None else vertices, dtype=np.float32)
+            values = np.asarray(field, dtype=np.float32)
+            grid_min = np.asarray(self.current_model.grid_min, dtype=np.float32)
+            grid_max = np.asarray(self.current_model.grid_max, dtype=np.float32)
+            grid_shape = np.asarray(self.current_model.grid_shape, dtype=np.int32)
+
+            span = np.maximum(grid_max - grid_min, 1e-6)
+            coords = np.clip((vertices - grid_min) / span, 0.0, 1.0) * np.maximum(grid_shape - 1, 1)
+            lower = np.floor(coords).astype(np.int32)
+            upper = np.minimum(lower + 1, np.maximum(grid_shape - 1, 0))
+            lower = np.maximum(lower, 0)
+            weights = (coords - lower).astype(np.float32, copy=False)
+            x0, y0, z0 = lower[:, 0], lower[:, 1], lower[:, 2]
+            x1, y1, z1 = upper[:, 0], upper[:, 1], upper[:, 2]
+            wx, wy, wz = weights[:, 0], weights[:, 1], weights[:, 2]
+            c000 = values[x0, y0, z0]
+            c100 = values[x1, y0, z0]
+            c010 = values[x0, y1, z0]
+            c110 = values[x1, y1, z0]
+            c001 = values[x0, y0, z1]
+            c101 = values[x1, y0, z1]
+            c011 = values[x0, y1, z1]
+            c111 = values[x1, y1, z1]
+            c00 = c000 * (1.0 - wx) + c100 * wx
+            c10 = c010 * (1.0 - wx) + c110 * wx
+            c01 = c001 * (1.0 - wx) + c101 * wx
+            c11 = c011 * (1.0 - wx) + c111 * wx
+            c0 = c00 * (1.0 - wy) + c10 * wy
+            c1 = c01 * (1.0 - wy) + c11 * wy
+            return (c0 * (1.0 - wz) + c1 * wz).astype(np.float32, copy=False)
+
+        def _apply_sandwich_panel_scalar_override(self, values: np.ndarray, vertices: np.ndarray) -> np.ndarray:
+            profile = getattr(self.current_model, "profile", None)
+            if not isinstance(profile, dict):
+                return values
+            try:
+                thickness = float(profile.get("sandwich_panel_thickness", 0.0) or 0.0)
+                panel_scalar = float(profile.get("sandwich_panel_visual_scalar"))
+            except (TypeError, ValueError):
+                return values
+            if thickness <= 0.0 or not np.isfinite(panel_scalar):
+                return values
+            grid_min = np.asarray(getattr(self.current_model, "grid_min", (0.0, 0.0, 0.0)), dtype=np.float32)
+            grid_max = np.asarray(getattr(self.current_model, "grid_max", (0.0, 0.0, 0.0)), dtype=np.float32)
+            if grid_min.size < 3 or grid_max.size < 3:
+                return values
+            z_values = np.asarray(vertices, dtype=np.float32)[:, 2]
+            tolerance = max(float(thickness) * 0.03, 1e-5)
+            bottom_limit = float(grid_min[2]) + thickness + tolerance
+            top_limit = float(grid_max[2]) - thickness - tolerance
+            panel_mask = (z_values <= bottom_limit) | (z_values >= top_limit)
+            if not np.any(panel_mask):
+                return values
+            adjusted = np.array(values, dtype=np.float32, copy=True)
+            adjusted[panel_mask] = panel_scalar
+            return adjusted
+
+        def _gradient_values_for_vertices(self, vertices: np.ndarray | None = None) -> tuple[np.ndarray, float, float]:
+            field, _label = self._active_scalar_field()
+            vertices = np.asarray(self.current_model.vertices if vertices is None else vertices, dtype=np.float32)
+            if isinstance(field, np.ndarray) and field.ndim == 1 and len(field) == len(vertices):
+                values = np.nan_to_num(field.astype(np.float32, copy=False), nan=0.0, posinf=0.0, neginf=0.0)
+                vmin = float(np.min(values))
+                vmax = float(np.max(values))
+            elif isinstance(field, np.ndarray) and field.ndim == 3:
+                values = np.nan_to_num(self._sample_scalar_field_on_vertices(field, vertices).astype(np.float32, copy=False), nan=0.0, posinf=0.0, neginf=0.0)
+                finite_field = field[np.isfinite(field)]
+                vmin = float(np.min(finite_field)) if finite_field.size else 0.0
+                vmax = float(np.max(finite_field)) if finite_field.size else 0.0
+            else:
+                if isinstance(field, np.ndarray):
+                    scalar = 0.0
+                else:
+                    scalar = float(field if field is not None else 0.0)
+                values = np.full(len(vertices), scalar, dtype=np.float32)
+                eps = max(abs(scalar) * 1e-6, 1e-6)
+                vmin = scalar - eps
+                vmax = scalar + eps
+            values = self._apply_sandwich_panel_scalar_override(values, vertices)
+            if abs(vmax - vmin) <= 1e-9:
+                eps = max(abs(vmax) * 1e-6, 1e-6)
+                vmin -= eps
+                vmax += eps
+            return values, vmin, vmax
+
+        def _update_gradient_overlay_labels(self) -> None:
+            return
+
+        def _add_plotly_style_axes_box(self) -> None:
+            return
+
+        def _configure_preview_lights(self) -> None:
+            import pyvista as pv
+
+            az_value = self.light_az_slider.value() if hasattr(self, "light_az_slider") else _azimuth_to_slider(45)
+            el_value = self.light_el_slider.value() if hasattr(self, "light_el_slider") else _elevation_to_slider(35)
+            az = np.radians(_slider_to_azimuth(az_value))
+            el = np.radians(_slider_to_elevation(el_value))
+            d = 6.0
+            kx = d * np.cos(el) * np.cos(az)
+            ky = d * np.cos(el) * np.sin(az)
+            kz = d * np.sin(el)
+            self.key_light = pv.Light(
+                position=(kx, ky, kz), focal_point=(0, 0, 0),
+                color="white", intensity=1.35 * (self.current_lighting / 100.0),
+            )
+            self.fill_lights = [
+                pv.Light(position=(-kx * 0.6, -ky * 0.6,  kz * 0.4), focal_point=(0, 0, 0),
+                         color=(1.0, 1.0, 1.0),  intensity=0.62 * (self.current_lighting / 100.0)),
+                pv.Light(position=( ky * 0.4, -kx * 0.4, -kz * 0.3), focal_point=(0, 0, 0),
+                         color=(0.92, 0.96, 1.0), intensity=0.42 * (self.current_lighting / 100.0)),
+                pv.Light(position=( 0.0,       0.0,      -d * 0.5),   focal_point=(0, 0, 0),
+                         color=(1.0, 0.98, 0.95), intensity=0.28 * (self.current_lighting / 100.0)),
+            ]
+            for light in [self.key_light] + self.fill_lights:
+                self.plotter.renderer.AddLight(light)

@@ -1,0 +1,37 @@
+{
+  "include": [
+    "application_bootstrap.py",
+    "build_setup.py",
+    "core",
+    "main_ui.py",
+    "resources.py",
+    "services",
+    "setup_builder_ui.py",
+    "styles.py",
+    "tests",
+    "tools",
+    "ui_components",
+    "version_display.py"
+  ],
+  "exclude": [
+    "**/__pycache__",
+    ".git",
+    ".idea",
+    ".ruff_cache",
+    ".venv",
+    "artifacts",
+    "build_release",
+    "build_setup_builder",
+    "dist",
+    "dist_installer",
+    "dist_release",
+    "dist_setup_builder",
+    "vendor"
+  ],
+  "venvPath": ".",
+  "venv": ".venv",
+  "pythonVersion": "3.11",
+  "typeCheckingMode": "basic",
+  "reportMissingImports": "warning",
+  "reportMissingTypeStubs": false
+}

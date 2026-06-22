@@ -1,0 +1,128 @@
+from __future__ import annotations
+
+"""Centralized button builders for UI construction."""
+
+from PySide6.QtWidgets import QPushButton, QSizePolicy
+
+from constants import ACTION_BUTTON_HEIGHT
+from .button_styles import (
+    ButtonFamily,
+    action_button_style,
+    axis_button_style,
+    coordinate_button_style,
+    display_toggle_button_style,
+    equation_toggle_button_style,
+    family_for_action_color,
+    header_button_style,
+    lattice_variant_button_style,
+    merge_method_button_style,
+    set_button_family,
+    view_tool_button_style,
+)
+
+
+def _set_button_family(button: QPushButton, family: ButtonFamily) -> None:
+    """Set semantic button family marker."""
+    set_button_family(button, family)
+
+
+def _apply_stylesheet(button: QPushButton, style: str) -> None:
+    """Apply stylesheet text to the button."""
+    button.setStyleSheet(style)
+
+
+def make_header_button(text: str, color: str, width: int, *, height: int = 26, font_size: int = 14, font_weight: int = 400) -> QPushButton:
+    """Build a header-level action button with shared sizing and family."""
+    button = QPushButton(text)
+    button.setFixedSize(width, height)
+    button.setProperty("_gitterburg_header_button", True)
+    _set_button_family(button, ButtonFamily.HEADER_ACTION)
+    _apply_stylesheet(button, header_button_style(color, font_size, font_weight))
+    return button
+
+
+def make_action_button(text: str, color: str) -> QPushButton:
+    """Build a shared action button with semantic family and height."""
+    button = QPushButton(text)
+    button.setFixedHeight(ACTION_BUTTON_HEIGHT)
+    button.setMinimumWidth(86)
+    button.setProperty("_gitterburg_keep_fixed_height", True)
+    button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+    button.setProperty("_gitterburg_button_action", True)
+    _set_button_family(button, family_for_action_color(color))
+    _apply_stylesheet(button, action_button_style(color, 11))
+    return button
+
+
+def make_axis_toggle_button(text: str, active: bool, font_px: int = 10, checked: bool | None = None) -> QPushButton:
+    """Build an axis toggle button shared by multiple toolchains."""
+    button = QPushButton(text)
+    button.setCheckable(True)
+    button.setFixedSize(30, 25)
+    _set_button_family(button, ButtonFamily.AXIS)
+    _apply_stylesheet(button, axis_button_style(checked=checked, active=active, font_px=font_px))
+    return button
+
+
+def make_display_toggle_button(text: str, active: bool = False, *, width: int = 68, height: int = 25) -> QPushButton:
+    """Build a shared display toggle button."""
+    button = QPushButton(text)
+    button.setFixedSize(width, height)
+    _set_button_family(button, ButtonFamily.DISPLAY_TOGGLE)
+    _apply_stylesheet(button, display_toggle_button_style(active))
+    return button
+
+
+def make_view_tool_button(text: str, *, active: bool = False, checked: bool = False, width: int = 65, height: int = 25) -> QPushButton:
+    """Build a shared viewport toggle button."""
+    button = QPushButton(text)
+    button.setCheckable(True)
+    button.setChecked(checked)
+    button.setFixedSize(width, height)
+    _set_button_family(button, ButtonFamily.VIEW_TOOL)
+    _apply_stylesheet(button, view_tool_button_style(active))
+    return button
+
+
+def make_coordinate_button(text: str, active: bool, *, family: ButtonFamily = ButtonFamily.COORDINATE_OPTION, font_px: int = 11) -> QPushButton:
+    """Build a shared coordinate selector button."""
+    button = QPushButton(text)
+    button.setMaximumWidth(76)
+    button.setFixedHeight(24)
+    button.setCheckable(True)
+    button.setChecked(active)
+    _set_button_family(button, family)
+    _apply_stylesheet(button, coordinate_button_style(active, font_px))
+    return button
+
+
+def make_merge_method_button(text: str, active: bool, font_px: int = 11) -> QPushButton:
+    """Build a shared merge method toggle button."""
+    button = QPushButton(text)
+    button.setCheckable(True)
+    button.setFixedSize(56, 24)
+    _set_button_family(button, ButtonFamily.MERGE_METHOD)
+    _apply_stylesheet(button, merge_method_button_style(active, font_px))
+    return button
+
+
+def make_equation_toggle_button(text: str, active: bool, font_px: int = 11) -> QPushButton:
+    """Build a shared equation toggle button."""
+    button = QPushButton(text)
+    button.setCheckable(True)
+    button.setFixedSize(74, 28)
+    button.setProperty("_gitterburg_equation_toggle", True)
+    _set_button_family(button, ButtonFamily.EQUATION_TOGGLE)
+    _apply_stylesheet(button, equation_toggle_button_style(active, font_px))
+    return button
+
+
+def make_lattice_variant_button(text: str, active: bool, font_px: int = 11, width: int = 58, height: int = 28, family: ButtonFamily = ButtonFamily.MERGE_GROUP) -> QPushButton:
+    """Build a shared lattice variant selector button."""
+    button = QPushButton(text)
+    button.setCheckable(True)
+    button.setFixedSize(width, height)
+    _set_button_family(button, family)
+    _apply_stylesheet(button, lattice_variant_button_style(active, font_px))
+    return button
+

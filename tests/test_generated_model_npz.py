@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+from pathlib import Path
+import tempfile
+import unittest
+
+import numpy as np
+
+from core.analysis import MeshStats
+from services.generated_model_npz import load_generated_model_npz, save_generated_model_npz
+from services.model_entities import GeneratedModel
+from services.region_project_generation import save_generated_model_npz as legacy_save_generated_model_npz
+
+
+class GeneratedModelNpzTests(unittest.TestCase):
+    """Regression tests for generated model NPZ persistence."""
+
+    def test_roundtrip_preserves_render_metadata(self) -> None:
+        """NPZ persistence must preserve field-view and overlay metadata."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "model.npz"
+            save_generated_model_npz(_model(), path)
+            loaded = load_generated_model_npz(path)
+
+        self.assertEqual("Title", loaded.title)
+        self.assertEqual("Implicit Field", loaded.field_view_label)
+        self.assertEqual({"axis": "Y"}, loaded.overlay_info)
+        field_view = loaded.field_view_field
+        assert isinstance(field_view, np.ndarray)
+        np.testing.assert_allclose(field_view, np.array([1.0, 2.0], dtype=np.float32))
+
+    def test_legacy_region_project_import_stays_compatible(self) -> None:
+        """Old region-project import path must still expose the shared saver."""
+        self.assertIs(save_generated_model_npz, legacy_save_generated_model_npz)
+
+    def test_old_inline_persistence_paths_do_not_return(self) -> None:
+        """Region generation and worker modules must delegate NPZ persistence."""
+        generation_source = Path("services/region_project_generation.py").read_text(encoding="utf-8")
+        worker_source = Path("services/region_project_interphase_worker.py").read_text(encoding="utf-8")
+        self.assertNotIn("def save_generated_model_npz", generation_source)
+        self.assertNotIn("np.savez_compressed", generation_source)
+        self.assertNotIn("np.savez_compressed", worker_source)
+        self.assertNotIn("def _field_payload", worker_source)
+
+
+def _model() -> GeneratedModel:
+    return GeneratedModel(
+        vertices=np.array([[0.0, 0.0, 0.0]], dtype=np.float32),
+        faces=np.array([[0, 0, 0]], dtype=np.int32),
+        stats=MeshStats(0.5, 0.5, 1.0, 2.0),
+        thickness_field=0.25,
+        visualization_field=1.0,
+        visualization_label="Scalar",
+        title="Title",
+        description="Description",
+        profile={"total": 1.0},
+        grid_min=(0.0, 0.0, 0.0),
+        grid_max=(1.0, 1.0, 1.0),
+        grid_shape=(2, 2, 2),
+        debug_label="debug",
+        overlay_info={"axis": "Y"},
+        field_view_field=np.array([1.0, 2.0], dtype=np.float32),
+        field_view_label="Implicit Field",
+    )
+
+
+if __name__ == "__main__":
+    unittest.main()

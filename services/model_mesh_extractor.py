@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+from core.analysis import extract_solid_mesh
+from services.fdm_layer_quantizer import quantize_vertices_to_fdm_layers
+
+
+BoundaryLayersField = Callable[[np.ndarray, np.ndarray, np.ndarray, list[float], str, Any, dict[str, Any]], np.ndarray | None]
+SandwichField = Callable[[np.ndarray, np.ndarray, np.ndarray, list[float], str, Any, float], np.ndarray]
+WallLayerSplitter = Callable[[np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict[str, Any], Any], tuple[np.ndarray, dict | None]]
+VertexTwister = Callable[[np.ndarray, list[float], str, dict], np.ndarray]
+SolidMeshExtractor = Callable[[np.ndarray, np.ndarray, np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]]
+
+
+@dataclass(frozen=True)
+class MeshExtractionInput:
+    """Inputs needed to extract generated mesh geometry."""
+
+    values: dict[str, Any]
+    field_values: np.ndarray
+    thickness_field: np.ndarray | float
+    boundary_field: np.ndarray
+    signed_field_override: np.ndarray | None
+    object_real_x: np.ndarray
+    object_real_y: np.ndarray
+    object_real_z: np.ndarray
+    real_x: np.ndarray
+    real_y: np.ndarray
+    real_z: np.ndarray
+    lengths: list[float]
+    boundary_type: str
+    radius_value: Any
+    imported_geometry: Any
+    sandwich_thickness: float
+    cancel_check: Any
+
+
+@dataclass(frozen=True)
+class MeshExtractionDependencies:
+    """Dependency functions used during mesh extraction."""
+
+    boundary_layers_signed_field: BoundaryLayersField
+    outward_sandwich_signed_field: SandwichField
+    wall_layer_meshes_from_signed_field: WallLayerSplitter
+    apply_twist_to_vertices: VertexTwister
+    extract_solid_mesh: SolidMeshExtractor = extract_solid_mesh
+
+
+@dataclass(frozen=True)
+class MeshExtractionResult:
+    """Generated mesh geometry and intermediate signed field."""
+
+    signed_field: np.ndarray
+    vertices: np.ndarray
+    faces: np.ndarray
+    wall_layer_parts: dict | None
+
+
+def extract_model_mesh(input_data: MeshExtractionInput, dependencies: MeshExtractionDependencies) -> MeshExtractionResult:
+    """Build the signed field and extract vertices/faces."""
+    signed_field = _base_signed_field(input_data)
+    signed_field = _apply_boundary_layers(signed_field, input_data, dependencies)
+    signed_field = _apply_sandwich(signed_field, input_data, dependencies)
+    signed_field, wall_layer_parts = _apply_wall_layers(signed_field, input_data, dependencies)
+    vertices, faces = dependencies.extract_solid_mesh(signed_field, input_data.real_x, input_data.real_y, input_data.real_z)
+    vertices = _apply_generated_twist(vertices, wall_layer_parts, input_data, dependencies)
+    vertices = _apply_fdm_layers(vertices, wall_layer_parts, input_data)
+    return MeshExtractionResult(signed_field, vertices, faces, wall_layer_parts)
+
+
+def _base_signed_field(input_data: MeshExtractionInput) -> np.ndarray:
+    signed = input_data.signed_field_override if input_data.signed_field_override is not None else np.abs(input_data.field_values) - input_data.thickness_field
+    return np.maximum(np.asarray(signed, dtype=np.float32), input_data.boundary_field)
+
+
+def _apply_boundary_layers(
+    signed_field: np.ndarray,
+    input_data: MeshExtractionInput,
+    dependencies: MeshExtractionDependencies,
+) -> np.ndarray:
+    boundary_layer_field = dependencies.boundary_layers_signed_field(input_data.object_real_x, input_data.object_real_y, input_data.object_real_z, input_data.lengths, _effective_boundary_type(input_data), input_data.radius_value, input_data.values)
+    if boundary_layer_field is None:
+        return signed_field
+    return np.minimum(np.asarray(signed_field, dtype=np.float32), boundary_layer_field)
+
+
+def _apply_sandwich(
+    signed_field: np.ndarray,
+    input_data: MeshExtractionInput,
+    dependencies: MeshExtractionDependencies,
+) -> np.ndarray:
+    if not input_data.values.get("sandwich_enabled"):
+        return signed_field
+    sandwich_field = dependencies.outward_sandwich_signed_field(input_data.object_real_x, input_data.object_real_y, input_data.object_real_z + input_data.sandwich_thickness, input_data.lengths, _effective_boundary_type(input_data), input_data.radius_value, input_data.sandwich_thickness)
+    return np.minimum(np.asarray(signed_field, dtype=np.float32), sandwich_field)
+
+
+def _apply_wall_layers(
+    signed_field: np.ndarray,
+    input_data: MeshExtractionInput,
+    dependencies: MeshExtractionDependencies,
+) -> tuple[np.ndarray, dict | None]:
+    if not input_data.values.get("wall_layers_enabled"):
+        return signed_field, None
+    return dependencies.wall_layer_meshes_from_signed_field(signed_field, input_data.real_x, input_data.real_y, input_data.real_z, input_data.values, input_data.cancel_check)
+
+
+def _apply_generated_twist(
+    vertices: np.ndarray,
+    wall_layer_parts: dict | None,
+    input_data: MeshExtractionInput,
+    dependencies: MeshExtractionDependencies,
+) -> np.ndarray:
+    if not input_data.values.get("twist_after_generated"):
+        return vertices
+    vertices = dependencies.apply_twist_to_vertices(vertices, input_data.lengths, input_data.values.get("twist_system", "cartesian"), input_data.values.get("twist_components", {}))
+    if wall_layer_parts:
+        for part in wall_layer_parts.values():
+            part["vertices"] = dependencies.apply_twist_to_vertices(part["vertices"], input_data.lengths, input_data.values.get("twist_system", "cartesian"), input_data.values.get("twist_components", {}))
+    return vertices
+
+
+def _apply_fdm_layers(
+    vertices: np.ndarray,
+    wall_layer_parts: dict | None,
+    input_data: MeshExtractionInput,
+) -> np.ndarray:
+    vertices = quantize_vertices_to_fdm_layers(vertices, input_data.values)
+    if wall_layer_parts:
+        for part in wall_layer_parts.values():
+            part["vertices"] = quantize_vertices_to_fdm_layers(part["vertices"], input_data.values)
+    return vertices
+
+
+def _effective_boundary_type(input_data: MeshExtractionInput) -> str:
+    return input_data.boundary_type if input_data.imported_geometry is None else "Cuboid"

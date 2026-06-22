@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+from services.model_service_constants import (
+    CORE_LAYER_BOX_SHELL,
+    CORE_LAYER_RADIAL_SPHERE,
+    DEFAULT_FUSION_AXIS,
+)
+
+
+MIN_COORDINATE_SPAN = 1e-9
+AXIS_INDEX_BY_LABEL = {"X": 0, "Y": 1, "Z": 2}
+
+
+@dataclass(frozen=True)
+class MergeCoordinate:
+    """Normalized merge coordinate and its physical span."""
+
+    label: str
+    values: np.ndarray
+    physical_span: float
+
+
+def build_merge_coordinate(
+    axis: str,
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    real_z: np.ndarray,
+    lengths: list[float] | tuple[float, float, float],
+) -> MergeCoordinate:
+    """Build the normalized coordinate used to place sequential merge regions."""
+    label = _normalized_label(axis)
+    if label == CORE_LAYER_BOX_SHELL:
+        return _box_shell_coordinate(real_x, real_y, real_z, lengths)
+    if label == CORE_LAYER_RADIAL_SPHERE:
+        return _radial_sphere_coordinate(real_x, real_y, real_z, lengths)
+    return _axis_coordinate(label, real_x, real_y, real_z, lengths)
+
+
+def normalized_merge_axis_label(axis: str) -> str:
+    """Return a display-safe merge coordinate label."""
+    return _normalized_label(axis)
+
+
+def _normalized_label(axis: str) -> str:
+    text = str(axis or DEFAULT_FUSION_AXIS).strip()
+    lookup = text.upper().replace("_", " ")
+    if lookup in {"BOX SHELL", "CORE SHELL"}:
+        return CORE_LAYER_BOX_SHELL
+    if lookup in {"RADIAL SPHERE", "SPHERICAL", "SPHERE"}:
+        return CORE_LAYER_RADIAL_SPHERE
+    return text.upper() if text.upper() in AXIS_INDEX_BY_LABEL else DEFAULT_FUSION_AXIS
+
+
+def _axis_coordinate(
+    label: str,
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    real_z: np.ndarray,
+    lengths: list[float] | tuple[float, float, float],
+) -> MergeCoordinate:
+    index = AXIS_INDEX_BY_LABEL.get(label, AXIS_INDEX_BY_LABEL[DEFAULT_FUSION_AXIS])
+    fields = (real_x, real_y, real_z)
+    span = max(float(_lengths_array(lengths)[index]), MIN_COORDINATE_SPAN)
+    return MergeCoordinate(label, fields[index] / span, span)
+
+
+def _box_shell_coordinate(
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    _real_z: np.ndarray,
+    lengths: list[float] | tuple[float, float, float],
+) -> MergeCoordinate:
+    half = np.maximum(_lengths_array(lengths) * 0.5, MIN_COORDINATE_SPAN)
+    center_x, center_y = half[:2].tolist()
+    coord = np.maximum.reduce([
+        np.abs(real_x - center_x) / half[0],
+        np.abs(real_y - center_y) / half[1],
+    ])
+    return MergeCoordinate(CORE_LAYER_BOX_SHELL, np.clip(coord, 0.0, 1.0), float(np.min(half[:2])))
+
+
+def _radial_sphere_coordinate(
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    real_z: np.ndarray,
+    lengths: list[float] | tuple[float, float, float],
+) -> MergeCoordinate:
+    half = np.maximum(_lengths_array(lengths) * 0.5, MIN_COORDINATE_SPAN)
+    center_x, center_y, center_z = half.tolist()
+    distance = np.sqrt((real_x - center_x) ** 2 + (real_y - center_y) ** 2 + (real_z - center_z) ** 2)
+    span = max(float(np.linalg.norm(half)), MIN_COORDINATE_SPAN)
+    return MergeCoordinate(CORE_LAYER_RADIAL_SPHERE, np.clip(distance / span, 0.0, 1.0), span)
+
+
+def _lengths_array(lengths: Any) -> np.ndarray:
+    values = np.asarray(lengths, dtype=np.float32).reshape(-1)
+    return np.asarray(values[:3], dtype=np.float32)

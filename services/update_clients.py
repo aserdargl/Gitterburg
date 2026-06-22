@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+from json import JSONDecodeError
+import json
+import urllib.error
+import urllib.request
+
+from typing import Protocol
+
+
+class UpdateClientError(RuntimeError):
+    """Raised when update feed operations cannot be completed."""
+
+
+class ReleaseFeedClientProtocol(Protocol):
+    """Protocol for retrieving release metadata and binary payloads."""
+
+    def fetch_latest_release(self, url: str, timeout: float) -> dict:
+        """Fetch the latest release payload as a decoded JSON dictionary."""
+        ...
+
+    def fetch_binary(self, url: str, timeout: float) -> bytes:
+        """Fetch binary content from a URL."""
+        ...
+
+
+class UrllibReleaseFeedClient(ReleaseFeedClientProtocol):
+    """Default urllib-based release feed client."""
+
+    def __init__(
+        self,
+        request_factory=urllib.request.Request,
+        urlopen=urllib.request.urlopen,
+    ) -> None:
+        self._request_factory = request_factory
+        self._urlopen = urlopen
+
+    def _request_headers(self) -> dict[str, str]:
+        return {
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "Gitterburg-Updater",
+        }
+
+    def _read_bytes(self, url: str, timeout: float) -> bytes:
+        request = self._request_factory(url, headers=self._request_headers())
+        with self._urlopen(request, timeout=timeout) as response:
+            return response.read()
+
+    def fetch_latest_release(self, url: str, timeout: float) -> dict:
+        try:
+            payload = self._read_bytes(url, timeout)
+            return json.loads(payload.decode("utf-8"))
+        except JSONDecodeError as exc:
+            raise UpdateClientError(f"Could not decode release metadata JSON: {exc}") from exc
+        except urllib.error.URLError as exc:
+            raise UpdateClientError(f"Failed to fetch release metadata: {exc}") from exc
+        except TimeoutError as exc:
+            raise UpdateClientError(f"Release metadata request timed out: {exc}") from exc
+        except OSError as exc:
+            raise UpdateClientError(f"Release metadata request failed: {exc}") from exc
+
+    def fetch_binary(self, url: str, timeout: float) -> bytes:
+        try:
+            return self._read_bytes(url, timeout)
+        except urllib.error.URLError as exc:
+            raise UpdateClientError(f"Failed to download update binary: {exc}") from exc
+        except TimeoutError as exc:
+            raise UpdateClientError(f"Update binary download timed out: {exc}") from exc
+        except OSError as exc:
+            raise UpdateClientError(f"Update binary download failed: {exc}") from exc

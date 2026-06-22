@@ -1,0 +1,65 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from services.result import Result
+from services.update_clients import UrllibReleaseFeedClient, ReleaseFeedClientProtocol, UpdateClientError
+from services.update_info import UpdateInfo
+from services.update_installer_writer import write_installer
+from services.update_release_parser import parse_latest_update
+from services.update_service_constants import LATEST_RELEASE_API
+from services.update_version import is_newer_version
+
+
+__all__ = [
+    "UpdateInfo",
+    "UpdateService",
+    "download_installer",
+    "get_latest_update",
+    "is_newer_version",
+]
+
+
+class UpdateService:
+    """Queries and downloads application updates through an injected client."""
+
+    def __init__(self, feed_client: ReleaseFeedClientProtocol) -> None:
+        self._feed_client = feed_client
+
+    def get_latest_update(self, current_version: str, timeout: float = 8.0) -> Result[UpdateInfo | None]:
+        """Return latest update metadata or None when no update is available."""
+        try:
+            payload = self._feed_client.fetch_latest_release(LATEST_RELEASE_API, timeout=timeout)
+        except UpdateClientError as exc:
+            return Result.fail(f"Failed to query latest release: {exc}")
+        return parse_latest_update(payload, current_version)
+
+    def download_installer(self, update: UpdateInfo, timeout: float = 30.0) -> Result[Path]:
+        """Download an update installer and return its local path."""
+        try:
+            data = self._feed_client.fetch_binary(update.installer_url, timeout=timeout)
+        except UpdateClientError as exc:
+            return Result.fail(f"Failed to download installer: {exc}")
+        return write_installer(update, data)
+
+
+def get_latest_update(
+    current_version: str,
+    *,
+    timeout: float = 8.0,
+    feed_client: ReleaseFeedClientProtocol | None = None,
+) -> Result[UpdateInfo | None]:
+    """Return latest update metadata or None when no update is available."""
+    client = feed_client or UrllibReleaseFeedClient()
+    return UpdateService(client).get_latest_update(current_version, timeout)
+
+
+def download_installer(
+    update: UpdateInfo,
+    *,
+    timeout: float = 30.0,
+    feed_client: ReleaseFeedClientProtocol | None = None,
+) -> Result[Path]:
+    """Download an update installer and return its local path."""
+    client = feed_client or UrllibReleaseFeedClient()
+    return UpdateService(client).download_installer(update, timeout)

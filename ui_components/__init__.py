@@ -16,3 +16,4 @@ from .render_mixin import RenderMixin
 from .appearance_mixin import AppearanceMixin
 from .main_window_layout import MainWindowLayoutMixin
 from .ui_edit_mixin import UiEditMixin
+from .update_mixin import UpdateMixin

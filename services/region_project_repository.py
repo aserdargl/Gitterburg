@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from services.region_project_domain import (
+    DEFAULT_STRUCTURE_BY_FAMILY,
+    SOLIDWORKS_BOUNDARY_PADDING_MM,
+    RegionProject,
+    RegionRecipe,
+    TransitionRecipe,
+)
+from services.merge_methods.no_merge_constants import NO_MERGE_DISPLAY_NAME, NO_MERGE_KEY
+
+
+def load_region_project(path: str | Path) -> RegionProject:
+    """Load a persisted region project from disk."""
+    raw = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    return region_project_from_dict(raw)
+
+
+def save_region_project(project: RegionProject, path: str | Path) -> None:
+    """Serialize region project to JSON."""
+    Path(path).write_text(json.dumps(region_project_to_dict(project), indent=2), encoding="utf-8")
+
+
+def region_project_from_dict(raw: dict[str, Any]) -> RegionProject:
+    """Convert raw json dictionary to RegionProject."""
+    regions = []
+    for index, item in enumerate(raw.get("regions", []), start=1):
+        family = str(item.get("family", "solid")).lower()
+        structure = str(item.get("structure") or DEFAULT_STRUCTURE_BY_FAMILY.get(family, "Gyroid"))
+        transparent = bool(item.get("transparent", False))
+        hidden = bool(item.get("hidden", False))
+        regions.append(
+            RegionRecipe(
+                name=str(item.get("name") or f"Region {index}"),
+                input=str(item.get("input") or item.get("path") or ""),
+                family=family,
+                structure=structure,
+                cell=float(item.get("cell", 5.0)),
+                density=float(item.get("density", 30.0)),
+                mesh=int(item.get("mesh", raw.get("mesh", 48))),
+                point_budget=int(item.get("point_budget", raw.get("point_budget", 1_200_000))),
+                color=str(item.get("color")) if item.get("color") else None,
+                transparent=transparent,
+                hidden=hidden,
+                invisibility=int(item.get("invisibility", 100 if hidden else (70 if transparent else 0))),
+                contact_tolerance=float(item.get("contact_tolerance", raw.get("contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM))),
+                parameters=dict(item.get("parameters", {})),
+            )
+        )
+
+    transitions = [
+        TransitionRecipe(
+            left=str(item.get("left", "")),
+            right=str(item.get("right", "")),
+            method=normalize_merge_method_name(str(item.get("method", "Hermite Interpolation / Smoothstep"))),
+            contact_tolerance=float(item.get("contact_tolerance", raw.get("contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM))),
+            interphase_enabled=bool(item.get("interphase_enabled", False)),
+            interphase_thickness=float(item.get("interphase_thickness", 0.25)),
+            interphase_family=str(item.get("interphase_family", "solid")).lower(),
+            interphase_structure=str(item.get("interphase_structure", "Solid")),
+            interphase_cell=float(item.get("interphase_cell", 1.0)),
+            interphase_density=float(item.get("interphase_density", 30.0)),
+            interphase_shape=str(item.get("interphase_shape", "box")),
+            interphase_size=float(item.get("interphase_size", 0.0)),
+            interphase_material_name=str(item.get("interphase_material_name", "Interphase")),
+            interphase_elastic_modulus=float(item.get("interphase_elastic_modulus", 0.0)),
+            interphase_poisson_ratio=float(item.get("interphase_poisson_ratio", 0.30)),
+            width=float(item.get("width", 5.0)),
+            strength=float(item.get("strength", 1.0)),
+            center_shift=float(item.get("center_shift", 0.0)),
+            profile_power=float(item.get("profile_power", 1.0)),
+            parameters=dict(item.get("parameters", {})),
+        )
+        for item in raw.get("transitions", [])
+    ]
+    return RegionProject(
+        regions=regions,
+        transitions=transitions,
+        output=raw.get("output"),
+        solidworks=raw.get("solidworks") if isinstance(raw.get("solidworks"), dict) else None,
+        contact_tolerance=float(raw.get("contact_tolerance", raw.get("boundary_padding", SOLIDWORKS_BOUNDARY_PADDING_MM))),
+    )
+
+
+def region_project_to_dict(project: RegionProject) -> dict[str, Any]:
+    """Convert a RegionProject to a serializable dictionary."""
+    return {
+        "regions": [region.__dict__ for region in project.regions],
+        "transitions": [transition.__dict__ for transition in project.transitions],
+        "output": project.output,
+        "solidworks": project.solidworks,
+        "contact_tolerance": float(project.contact_tolerance),
+    }
+
+
+def normalize_merge_method_name(name: str) -> str:
+    aliases = {
+        NO_MERGE_KEY: NO_MERGE_DISPLAY_NAME,
+        NO_MERGE_DISPLAY_NAME.lower(): NO_MERGE_DISPLAY_NAME,
+        "Smoothstep": "Hermite Interpolation / Smoothstep",
+        "Linear": "Linear Interpolation (Lerp)",
+        "Sigmoid": "Hermite Interpolation / Smoothstep",
+        "R-Function": "R-Function Based Merge",
+        "IQ Smooth Min": "Polynomial Smooth Boolean / IQ Smooth Min",
+        "Radial": "Gaussian Local Transition",
+        "Periodic": "Periodic Oscillatory Blend",
+        "Threshold Grading": "Thickness Grading / Threshold Grading",
+    }
+    return aliases.get(name, name)

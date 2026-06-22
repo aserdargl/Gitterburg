@@ -4,6 +4,7 @@ from .base_merge_method import BaseMergeMethod, MergeContext, MergeFieldState, M
 from .gaussian_local_merge import GaussianLocalMergeMethod
 from .iq_smin_merge import IQSmoothMinMergeMethod
 from .lerp_merge import LerpMergeMethod
+from .no_merge_method import NoMergeMethod
 from .periodic_merge import PeriodicMergeMethod
 from .r_function_merge import RFunctionMergeMethod
 from .smoothstep_merge import SmoothstepMergeMethod
@@ -29,6 +30,7 @@ MERGE_METHODS: dict[str, BaseMergeMethod] = {
         IntersectionMergeMethod(),
         DifferenceMergeMethod(),
         MaskingSpatialPartitionMergeMethod(),
+        NoMergeMethod(),
     ]
 }
 

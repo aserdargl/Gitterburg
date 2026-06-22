@@ -1,0 +1,648 @@
+from PySide6.QtCore import QLocale, Qt
+from PySide6.QtGui import QColor, QDoubleValidator, QPalette
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QHBoxLayout, QLabel,
+    QLineEdit, QPushButton, QVBoxLayout, QWidget,
+)
+
+from constants import (
+    C_BTN_BLUE, C_BTN_GREEN, AXES_ITEMS,
+)
+from services.model_service_constants import (
+    WALL_LAYERS_CORE_MATERIAL_MODE,
+    WALL_LAYERS_CORE_MODE_SUFFIX,
+    WALL_LAYERS_CORE_SUFFIX,
+    WALL_LAYERS_DEFAULT_CORE_THICKNESS,
+    WALL_LAYERS_DEFAULT_OUTER_THICKNESS,
+    WALL_LAYERS_HOLLOW_MODE,
+    WALL_LAYERS_MODE,
+    WALL_LAYERS_OUTER_SUFFIX,
+    WALL_LAYERS_TOGGLE_SUFFIX,
+)
+from .custom_widgets import (
+    _NoScrollComboBox,
+)
+from .parameter_menu_group import create_parameter_menu_group
+
+_SLIDER_MIN = -500   # → -5.00
+_SLIDER_MAX = 500    # →  5.00
+_SLIDER_SCALE = 100  # integer / scale = float value
+
+
+
+
+class ModePageFieldsMixin:
+        def _add_mode_specific_fields(self, mode, layout):
+            if mode == "Normal":
+                self._add_density_mode_input(layout, "Normal", "Normal_dens", "Relative Density")
+                self.add_input(layout, "Normal_cell", "Unit Cell Size", 1, "mm")
+
+            elif mode == "Gradient":
+                # ── Mode toggle ───────────────────────────────────────────────
+                self.app._gradient_mode = "density"
+                font_px = self._input_button_font_px()
+
+                _style_active = (
+                    f"QPushButton {{ background:{C_BTN_GREEN}; color:white; font-weight:700; "
+                    f"border-radius:5px; border:1px solid #2A4810; font-size:{font_px}px; padding:0px 6px; }}"
+                )
+                _style_idle = (
+                    f"QPushButton {{ background:#F0ECD8; color:#3A3020; font-weight:600; "
+                    f"border-radius:5px; border:1px solid #C0AE7A; font-size:{font_px}px; padding:0px 6px; }}"
+                    f"QPushButton:hover {{ background:#DED090; }}"
+                )
+
+                btn_dens = QPushButton("Density")
+                btn_dens.setFixedSize(50, 24)
+                btn_cell = QPushButton("Cell Pitch")
+                btn_cell.setFixedSize(58, 24)
+                btn_dens.setStyleSheet(_style_active)
+                btn_cell.setStyleSheet(_style_idle)
+                self.app._gradient_btn_density  = btn_dens
+                self.app._gradient_btn_cell     = btn_cell
+                gradient_host, gradient_layout, gradient_button = create_parameter_menu_group("Gradient")
+                self.app._gradient_parameter_button = gradient_button
+
+                # ── Cell Pitch extra input (Relative Density) — hidden by default ──
+                cp_wrap = QWidget()
+                cp_wrap_lay = QVBoxLayout(cp_wrap)
+                cp_wrap_lay.setContentsMargins(0, 0, 0, 0)
+                cp_wrap_lay.setSpacing(0)
+                self.add_input(cp_wrap_lay, "g_cp_dens", "Relative Density", 30, "%")
+                cp_wrap.hide()
+                self.app._gradient_cp_widget = cp_wrap
+                gradient_layout.addWidget(cp_wrap)
+
+                # ── Unit Cell Size (always visible) ──────────────────────────
+                self.add_input(layout, "g_cell", "Unit Cell Size", 1, "mm")
+                self.app._gradient_parameter_host = gradient_host
+
+                helical_wrap = QWidget()
+                helical_wrap_layout = QVBoxLayout(helical_wrap)
+                helical_wrap_layout.setContentsMargins(0, 3, 0, 8)
+                helical_wrap_layout.setSpacing(4)
+                helical_layout = QHBoxLayout()
+                helical_layout.setContentsMargins(0, 0, 0, 0)
+                helical_layout.setSpacing(4)
+                helical_toggle = QPushButton("Helical")
+                helical_toggle.setCheckable(True)
+                helical_toggle.setFixedSize(56, 24)
+                helical_toggle.setStyleSheet(_style_idle)
+                self.app.inputs["g_helical_en"] = helical_toggle
+                self.app.input_meta["g_helical_en"] = {"label": None, "unit": None, "base_text": "Helical", "row": helical_wrap}
+                helical_layout.addWidget(helical_toggle)
+                turns_label = QLabel("Helical Turns")
+                turns_label.setFixedWidth(72)
+                turns_label.setStyleSheet("font-size: 10px; color: #1E3018;")
+                turns_field = QLineEdit("1.0")
+                turns_field.setAlignment(Qt.AlignCenter)
+                turns_field.setValidator(QDoubleValidator())
+                turns_field.setFixedWidth(48)
+                turns_field.setEnabled(False)
+                self.app.inputs["g_helical_turns"] = turns_field
+                self.app.input_meta["g_helical_turns"] = {"label": turns_label, "unit": None, "base_text": "Helical Turns", "row": helical_wrap}
+                helical_layout.addWidget(turns_label)
+                helical_layout.addWidget(turns_field)
+                helical_layout.addStretch()
+                helical_layout.addWidget(btn_dens)
+                helical_layout.addWidget(btn_cell)
+                helical_layout.addStretch()
+                helical_wrap_layout.addLayout(helical_layout)
+
+                soft_row = QHBoxLayout()
+                soft_row.setContentsMargins(0, 0, 0, 0)
+                soft_row.setSpacing(4)
+                soft_toggle = QPushButton("Soft")
+                soft_toggle.setCheckable(True)
+                soft_toggle.setFixedSize(56, 24)
+                soft_toggle.setEnabled(False)
+                soft_toggle.setStyleSheet(_style_idle)
+                self.app.inputs["g_helical_soft"] = soft_toggle
+                self.app.input_meta["g_helical_soft"] = {"label": None, "unit": None, "base_text": "Soft", "row": helical_wrap}
+                soft_row.addWidget(soft_toggle)
+                softness_label = QLabel("Softness")
+                softness_label.setFixedWidth(72)
+                softness_label.setStyleSheet("font-size: 10px; color: #1E3018;")
+                softness_label.setEnabled(False)
+                soft_row.addWidget(softness_label)
+                softness_field = QLineEdit("1.1")
+                softness_validator = QDoubleValidator(0.1, 10.0, 2)
+                softness_validator.setLocale(QLocale(QLocale.C))
+                softness_field.setValidator(softness_validator)
+                softness_field.setAlignment(Qt.AlignCenter)
+                softness_field.setFixedWidth(48)
+                softness_field.setEnabled(False)
+                self.app.inputs["g_helical_softness"] = softness_field
+                self.app.input_meta["g_helical_softness"] = {"label": softness_label, "unit": None, "base_text": "Softness", "row": helical_wrap}
+                soft_row.addWidget(softness_field)
+                soft_row.addStretch()
+                helical_wrap_layout.addLayout(soft_row)
+                self.app._gradient_helical_button = helical_toggle
+                self.app._gradient_soft_button = soft_toggle
+
+                def _sync_helical_controls(checked: bool) -> None:
+                    helical_toggle.setStyleSheet(_style_active if checked else _style_idle)
+                    turns_label.setEnabled(checked)
+                    turns_field.setEnabled(checked)
+                    soft_toggle.setEnabled(checked)
+                    soft_toggle.setStyleSheet(_style_active if checked and soft_toggle.isChecked() else _style_idle)
+                    soft_enabled = checked and soft_toggle.isChecked()
+                    softness_label.setEnabled(soft_enabled)
+                    softness_field.setEnabled(soft_enabled)
+
+                helical_toggle.toggled.connect(_sync_helical_controls)
+                soft_toggle.toggled.connect(lambda _checked: _sync_helical_controls(helical_toggle.isChecked()))
+                _sync_helical_controls(False)
+                gradient_layout.addWidget(helical_wrap)
+
+                # ── Column headers ────────────────────────────────────────────
+                hdr = QHBoxLayout()
+                hdr.setContentsMargins(0, 0, 0, 0)
+                hdr.setSpacing(4)
+                hdr.addSpacing(86)
+                self.app._gradient_hdr = []
+                for lbl in ["Start (%)", "End (%)"]:
+                    h = QLabel(lbl)
+                    h.setStyleSheet("font-size: 9px; color: #2F2414; font-weight: 600;")
+                    h.setFixedWidth(46)
+                    h.setAlignment(Qt.AlignCenter)
+                    hdr.addWidget(h)
+                    self.app._gradient_hdr.append(h)
+                hdr.addStretch()
+                gradient_layout.addLayout(hdr)
+
+                # ── Axis rows ─────────────────────────────────────────────────
+                self.app._gradient_axis_fields = []
+                self.app._gradient_axis_checks = {}
+                self.app._gradient_axis_labels = {}
+                self.app._gradient_axis_rows = {}
+                for axis_key, axis_lbl, checked in [
+                    ("x", "X Axis", False),
+                    ("y", "Y Axis", False),
+                    ("z", "Z Axis", True),
+                ]:
+                    row_widget = QWidget()
+                    row = QHBoxLayout(row_widget)
+                    row.setContentsMargins(0, 4, 0, 4)
+                    row.setSpacing(4)
+                    check = QCheckBox("")
+                    check.setChecked(checked)
+                    check.setFixedSize(20, 22)
+                    self.app.inputs[f"g_{axis_key}_en"] = check
+                    self.app._gradient_axis_checks[axis_key] = check
+                    row.addWidget(check)
+                    axis_label = QLabel(axis_lbl)
+                    axis_label.setFixedWidth(62)
+                    axis_label.setStyleSheet("font-size: 10px; color: #1E3018;")
+                    self.app._gradient_axis_labels[axis_key] = axis_label
+                    row.addWidget(axis_label)
+                    s_field = QLineEdit("80")
+                    e_field = QLineEdit("15")
+                    for field, key in [(s_field, f"g_{axis_key}_s"), (e_field, f"g_{axis_key}_e")]:
+                        field.setAlignment(Qt.AlignCenter)
+                        v = QDoubleValidator()
+                        v.setLocale(QLocale(QLocale.C))
+                        field.setValidator(v)
+                        field.setFixedSize(46, 22)
+                        self.app.inputs[key] = field
+                        self.app.input_meta[key] = {"label": None, "unit": None, "base_text": key}
+                        row.addWidget(field)
+                    row.addStretch()
+                    self.app._gradient_axis_fields.append((s_field, e_field))
+                    self.app._gradient_axis_rows[axis_key] = row_widget
+                    gradient_layout.addWidget(row_widget)
+
+                # ── Toggle logic ──────────────────────────────────────────────
+                def _set_gradient_mode(new_mode,
+                                       _btn_dens=btn_dens, _btn_cell=btn_cell,
+                                       _cp_wrap=cp_wrap,
+                                       _sa=_style_active, _si=_style_idle):
+                    self.app._gradient_mode = new_mode
+                    if new_mode == "density":
+                        _btn_dens.setStyleSheet(_sa)
+                        _btn_cell.setStyleSheet(_si)
+                        _cp_wrap.hide()
+                        self.app._gradient_hdr[0].setText("Start (%)")
+                        self.app._gradient_hdr[1].setText("End (%)")
+                        defaults = [(80, 15), (80, 15), (80, 15)]
+                    else:
+                        _btn_dens.setStyleSheet(_si)
+                        _btn_cell.setStyleSheet(_sa)
+                        _cp_wrap.show()
+                        self.app._gradient_hdr[0].setText("Start (n)")
+                        self.app._gradient_hdr[1].setText("End (n)")
+                        defaults = [(3, 9), (3, 9), (3, 9)]
+                    for (sf, ef), (ds, de) in zip(self.app._gradient_axis_fields, defaults):
+                        sf.setText(str(ds))
+                        ef.setText(str(de))
+
+                self.app._set_gradient_mode = _set_gradient_mode
+                btn_dens.clicked.connect(lambda: _set_gradient_mode("density"))
+                btn_cell.clicked.connect(lambda: _set_gradient_mode("cell_pitch"))
+                self._set_gradient_coordinate_system("cartesian")
+
+            elif mode == "Anisotropic":
+                self.add_input(layout, "aniso_dens", "Relative Density", 30, "%")
+                self.add_input(layout, "aniso_cx", "Unit Cell Size X", 1.5, "mm")
+                self.add_input(layout, "aniso_cy", "Unit Cell Size Y", 1.0, "mm")
+                self.add_input(layout, "aniso_cz", "Unit Cell Size Z", 0.5, "mm")
+
+            elif mode == "Graded":
+                self._add_graded_mode_selector(layout)
+                hdr = QHBoxLayout()
+                hdr.setContentsMargins(0, 4, 0, 0)
+                hdr.setSpacing(3)
+                hdr.addSpacing(27)
+                for lbl in ["Start", "End"]:
+                    h = QLabel(lbl)
+                    h.setStyleSheet("font-size: 10px; color: #2F2414; font-weight: 600;")
+                    h.setFixedWidth(46)
+                    h.setAlignment(Qt.AlignCenter)
+                    hdr.addWidget(h)
+                hdr.addStretch()
+                layout.addLayout(hdr)
+                self.app._graded_unit_labels = []
+                for axis_lbl, ks_key, ke_key in [
+                    ("X", "gr_xs", "gr_xe"),
+                    ("Y", "gr_ys", "gr_ye"),
+                    ("Z", "gr_zs", "gr_ze"),
+                ]:
+                    row = QHBoxLayout()
+                    row.setContentsMargins(0, 2, 0, 2)
+                    row.setSpacing(3)
+                    al = QLabel(axis_lbl)
+                    al.setFixedWidth(24)
+                    al.setStyleSheet("font-size: 10px; font-weight: 600; color: #1E3018;")
+                    row.addWidget(al)
+                    for key, default in [(ks_key, 0.5), (ke_key, 2.0)]:
+                        field = QLineEdit(str(default))
+                        field.setAlignment(Qt.AlignCenter)
+                        v = QDoubleValidator()
+                        v.setLocale(QLocale(QLocale.C))
+                        field.setValidator(v)
+                        field.setFixedSize(46, 22)
+                        self.app.inputs[key] = field
+                        self.app.input_meta[key] = {"label": None, "unit": None, "base_text": key}
+                        row.addWidget(field)
+                    unit_lbl = QLabel("mm")
+                    unit_lbl.setFixedWidth(26)
+                    unit_lbl.setStyleSheet("font-size: 10px; color: #1E3018;")
+                    self.app._graded_unit_labels.append(unit_lbl)
+                    row.addWidget(unit_lbl)
+                    if axis_lbl == "X":
+                        dens_label = QLabel("Relative Density")
+                        dens_label.setFixedWidth(88)
+                        dens_label.setStyleSheet("font-size: 10px; font-weight: 600; color: #1E3018;")
+                        row.addSpacing(8)
+                        row.addWidget(dens_label)
+                        dens_field = QLineEdit("30")
+                        dens_field.setAlignment(Qt.AlignCenter)
+                        dens_validator = QDoubleValidator()
+                        dens_validator.setLocale(QLocale(QLocale.C))
+                        dens_field.setValidator(dens_validator)
+                        dens_field.setFixedSize(46, 22)
+                        dens_field.setStyleSheet(self.app._global_line_edit_style())
+                        self.app.inputs["gr_dens"] = dens_field
+                        self.app.input_meta["gr_dens"] = {"label": dens_label, "unit": None, "base_text": "Relative Density"}
+                        row.addWidget(dens_field)
+                        dens_unit = QLabel("%")
+                        dens_unit.setFixedWidth(20)
+                        dens_unit.setStyleSheet("font-size: 10px; color: #1E3018;")
+                        self.app.input_meta["gr_dens"]["unit"] = dens_unit
+                        row.addWidget(dens_unit)
+                    row.addStretch()
+                    layout.addLayout(row)
+                self._on_graded_mode_changed(getattr(self.app, "graded_mode_value", "mm"))
+
+            elif mode == "Shift":
+                self._add_density_mode_input(layout, "Shift", "Shift_dens", "Relative Density")
+                self.add_input(layout, "Shift_cell", "Unit Cell Size", 1, "mm")
+                self.add_input(layout, "shift_axis", "Shift Axis", is_dropdown=True, combo_items=AXES_ITEMS, wide=196)
+                self.add_input(layout, "shift_angle", "Shift Angle", 45, "deg")
+
+            elif mode == "Auxetic":
+                self._add_density_mode_input(layout, "Auxetic", "Auxetic_dens", "Relative Density")
+                self.add_input(layout, "Auxetic_cell", "Unit Cell Size", 1, "mm")
+
+            elif mode == WALL_LAYERS_MODE:
+                self._add_wall_layers_fields(layout)
+
+            elif mode == "Hierarchic":
+                self.add_input(layout, "hi_dens", "Relative Density", 30, "%")
+                self.add_input(layout, "hi_c1", "Primary Cell Size", 2.0, "mm")
+                self.add_input(layout, "hi_c2", "Secondary Cell Size", 0.5, "mm")
+                self.add_input(layout, "hi_family2", "Secondary Family", is_dropdown=True, combo_items=["TPMS", "Porous"], wide=196)
+                self._add_hierarchic_secondary_variant_selector(layout)
+                self.add_input(layout, "hi_type2", "Secondary Lattice", is_dropdown=True, combo_items=self._items_for_mode("Hierarchic"), wide=196)
+                self.add_input(layout, "hi_blend", "Blend Strength", 0.35, "0-1")
+                family_combo = self.app.inputs["hi_family2"]
+                lattice_combo = self.app.inputs["hi_type2"]
+                variant_row = self.app.input_meta["hi_variant2"]["row"]
+                family_combo.setCurrentText(self._family_label_from_key(self._family_for_mode("Hierarchic")))
+
+                def _on_secondary_family_change(text):
+                    family_key = self._family_key_from_text(text)
+                    current = lattice_combo.currentText()
+                    variant_row.setVisible(family_key == "lattice")
+                    lattice_combo.blockSignals(True)
+                    lattice_combo.clear()
+                    lattice_combo.addItems(self._hierarchic_secondary_items())
+                    idx = lattice_combo.findText(current)
+                    lattice_combo.setCurrentIndex(idx if idx >= 0 else 0)
+                    lattice_combo.blockSignals(False)
+
+                family_combo.currentTextChanged.connect(_on_secondary_family_change)
+                _on_secondary_family_change(family_combo.currentText())
+
+        def _add_wall_layers_fields(self, layout) -> None:
+            """Add Wall Layers mode parameters and layer controls."""
+            self._add_density_mode_input(layout, WALL_LAYERS_MODE, "Wall Layers_dens", "Relative Density")
+            self.add_input(layout, "Wall Layers_cell", "Unit Cell Size", 1, "mm")
+            layout.addWidget(self._create_wall_layer_row())
+
+        def _create_wall_layer_row(self) -> QWidget:
+            """Create the compact outer/core material control row."""
+            row_widget = QWidget()
+            row = QHBoxLayout(row_widget)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(4)
+            toggle = self._wall_layer_toggle()
+            outer = self._wall_layer_input(WALL_LAYERS_DEFAULT_OUTER_THICKNESS)
+            core = self._wall_layer_input(WALL_LAYERS_DEFAULT_CORE_THICKNESS)
+            core_mode = self._wall_layer_core_mode_combo()
+            self._register_wall_layer_inputs(row_widget, toggle, outer, core, core_mode)
+            self._fill_wall_layer_row(row, toggle, outer, core, core_mode)
+            return row_widget
+
+        def _wall_layer_toggle(self) -> QPushButton:
+            """Create the default-on Wall Layers toggle."""
+            toggle = QPushButton("Wall")
+            toggle.setCheckable(True)
+            toggle.setChecked(True)
+            toggle.setFixedSize(82, 24)
+            toggle.setStyleSheet(self._merge_method_button_style(True))
+            return toggle
+
+        def _wall_layer_input(self, default_value: float) -> QLineEdit:
+            """Create a millimeter thickness field for Wall Layers."""
+            field = QLineEdit(str(default_value))
+            field.setAlignment(Qt.AlignLeft)
+            validator = QDoubleValidator(0.01, 99999.9, 3)
+            validator.setLocale(QLocale(QLocale.C))
+            field.setValidator(validator)
+            field.setMinimumWidth(self._numeric_input_width_px())
+            field.setMaximumWidth(self._numeric_input_width_px())
+            field.setStyleSheet(self.app._global_line_edit_style())
+            return field
+
+        def _wall_layer_core_mode_combo(self) -> QComboBox:
+            """Create the core material mode selector."""
+            return self._make_combo([WALL_LAYERS_CORE_MATERIAL_MODE, WALL_LAYERS_HOLLOW_MODE])
+
+        def _register_wall_layer_inputs(self, row_widget, toggle, outer, core, core_mode) -> None:
+            """Register Wall Layers widgets under the keys read by generation."""
+            self.app.inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_TOGGLE_SUFFIX}"] = toggle
+            self.app.inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_OUTER_SUFFIX}"] = outer
+            self.app.inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_CORE_SUFFIX}"] = core
+            self.app.inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_CORE_MODE_SUFFIX}"] = core_mode
+            self._register_wall_layer_meta(row_widget)
+
+        def _register_wall_layer_meta(self, row_widget) -> None:
+            """Register metadata for left-panel persistence and measurement."""
+            for key, text in self._wall_layer_meta_items():
+                self.app.input_meta[key] = {"label": None, "unit": None, "base_text": text, "row": row_widget}
+
+        def _wall_layer_meta_items(self) -> tuple[tuple[str, str], ...]:
+            """Return Wall Layers metadata keys and display names."""
+            return (
+                (f"{WALL_LAYERS_MODE}{WALL_LAYERS_TOGGLE_SUFFIX}", "Wall Layers"),
+                (f"{WALL_LAYERS_MODE}{WALL_LAYERS_OUTER_SUFFIX}", "Outer"),
+                (f"{WALL_LAYERS_MODE}{WALL_LAYERS_CORE_SUFFIX}", "Core"),
+                (f"{WALL_LAYERS_MODE}{WALL_LAYERS_CORE_MODE_SUFFIX}", "Core Mode"),
+            )
+
+        def _fill_wall_layer_row(self, row, toggle, outer, core, core_mode) -> None:
+            """Place the compact Wall Layers controls on one row."""
+            row.addWidget(toggle)
+            row.addSpacing(8)
+            for label_text, widget in (("Outer", outer), ("Core", core), ("Mode", core_mode)):
+                row.addWidget(QLabel(label_text))
+                row.addWidget(widget)
+            row.addStretch()
+
+        def add_input(self, layout, key, label_text, default_val="", unit_text="", is_dropdown=False, combo_items=None, wide=False):
+            row_widget = QWidget()
+            row = QHBoxLayout(row_widget)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(1)
+            label = QLabel(label_text)
+            label.setMinimumWidth(108)
+
+            if is_dropdown:
+                widget = QComboBox()
+                widget.addItems(combo_items or [])
+                combo_width = self._combo_width_px()
+                widget.setMinimumWidth(combo_width)
+                widget.setMaximumWidth(combo_width)
+                widget.setStyleSheet(self._combo_style())
+                view = widget.view()
+                view.setStyleSheet(
+                    "background-color: #FFFFFF !important; color: #1F1F1F !important; "
+                    f"background: #FFFFFF !important; font-size: {self._input_text_font_px()}px;"
+                )
+                pal = view.palette()
+                pal.setColor(QPalette.Base, QColor("#FFFFFF"))
+                pal.setColor(QPalette.Text, QColor("#1F1F1F"))
+                view.setPalette(pal)
+                if hasattr(view, "viewport") and view.viewport():
+                    view.viewport().setStyleSheet("background: #FFFFFF !important;")
+            else:
+                widget = QLineEdit(str(default_val))
+                widget.setAlignment(Qt.AlignLeft)
+                validator = QDoubleValidator()
+                validator.setLocale(QLocale(QLocale.C))
+                widget.setValidator(validator)
+                widget.setMinimumWidth(self._numeric_input_width_px())
+                widget.setMaximumWidth(self._numeric_input_width_px())
+                widget.setMinimumHeight(20)
+                widget.setMaximumHeight(20)
+                widget.setStyleSheet(self.app._global_line_edit_style())
+
+            self.app.inputs[key] = widget
+            self.app.input_meta[key] = {"label": label, "unit": None, "base_text": label_text, "row": row_widget}
+            unit_label = QLabel(unit_text)
+            unit_label.setMinimumWidth(24)
+            self.app.input_meta[key]["unit"] = unit_label
+
+            row.addWidget(label)
+            row.addWidget(widget)
+            row.addWidget(unit_label)
+            row.addStretch()
+            layout.addWidget(row_widget)
+
+        def _replace_combo_items(self, combo, items):
+            current = combo.currentText()
+            combo.blockSignals(True)
+            combo.clear()
+            combo.addItems(items)
+            idx = combo.findText(current)
+            combo.setCurrentIndex(idx if idx >= 0 else 0)
+            combo.blockSignals(False)
+
+        def refresh_lattice_family_ui(self):
+            for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic", "Auxetic"]:
+                combo = self.app.inputs.get(f"{mode}_type")
+                if combo is not None:
+                    self._replace_combo_items(combo, self._items_for_mode(mode))
+                variant_buttons = getattr(self.app, "lattice_variant_buttons", {}).get(mode)
+                if variant_buttons is not None:
+                    variant_buttons["strut"].blockSignals(True)
+                    variant_buttons["sheet"].blockSignals(True)
+                    variant_buttons["strut"].setChecked(getattr(self.app, "lattice_variant", "Strut") == "Strut")
+                    variant_buttons["sheet"].setChecked(getattr(self.app, "lattice_variant", "Strut") == "Sheet")
+                    variant_buttons["strut"].blockSignals(False)
+                    variant_buttons["sheet"].blockSignals(False)
+                    variant_buttons["apply_styles"]()
+                    button_wrap = self.app.input_meta.get(f"{mode}_lattice_variant", {}).get("row")
+                    if button_wrap is not None:
+                        button_wrap.setVisible(self._family_for_mode(mode) == "lattice")
+            secondary = self.app.inputs.get("hi_type2")
+            if secondary is not None:
+                family_widget = self.app.inputs.get("hi_family2")
+                family_key = self._family_key_from_text(family_widget.currentText()) if family_widget is not None else self._family_for_mode("Hierarchic")
+                self._replace_combo_items(secondary, self._hierarchic_secondary_items())
+            secondary_variant_buttons = getattr(self.app, "hierarchic_secondary_variant_buttons", None)
+            if secondary_variant_buttons is not None:
+                variant_widget = self.app.inputs.get("hi_variant2")
+                current_variant = variant_widget.currentText() if variant_widget is not None else "Strut"
+                secondary_variant_buttons["strut"].blockSignals(True)
+                secondary_variant_buttons["sheet"].blockSignals(True)
+                secondary_variant_buttons["strut"].setChecked(current_variant == "Strut")
+                secondary_variant_buttons["sheet"].setChecked(current_variant == "Sheet")
+                secondary_variant_buttons["strut"].blockSignals(False)
+                secondary_variant_buttons["sheet"].blockSignals(False)
+                secondary_variant_buttons["apply_styles"]()
+                row = self.app.input_meta.get("hi_variant2", {}).get("row")
+                if row is not None:
+                    family_widget = self.app.inputs.get("hi_family2")
+                    family_key = self._family_key_from_text(family_widget.currentText()) if family_widget is not None else self._family_for_mode("Hierarchic")
+                    row.setVisible(family_key == "lattice")
+            fusion_modes = [mode_name for mode_name in self.app.sub_tabs_by_main.get("fusion", []) if self._is_fusion_mode(mode_name)]
+            for mode_name in ["Hybrid", *fusion_modes]:
+                state = self._sequential_mode_state(mode_name)
+                for region in getattr(self.app, state["structure_widgets_attr"], []):
+                    if mode_name == "Hybrid":
+                        family = self._family_for_mode("Hybrid")
+                        region["family"].blockSignals(True)
+                        region["family"].setCurrentText(self._family_label_from_key(family))
+                        region["family"].blockSignals(False)
+                        variant_wrap = region.get("variant_wrap")
+                        if variant_wrap is not None:
+                            variant_wrap.setVisible(family == "lattice")
+                    else:
+                        family = self._family_key_from_text(region["family"].currentText())
+                    self._replace_combo_items(region["tpms"], self._fusion_items_for_family(family))
+            for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic", "Auxetic"]:
+                box = self.app.page_meta.get(mode, {}).get("equation_box")
+                if box is not None:
+                    self._set_equation_text(box, self._mode_equation_text(mode))
+            hybrid_box = self.app.page_meta.get("Hybrid", {}).get("equation_box")
+            if hybrid_box is not None:
+                self._set_equation_text(hybrid_box, self._hybrid_equation_text())
+            for mode_name in fusion_modes:
+                fusion_box = self.app.page_meta.get(mode_name, {}).get("equation_box")
+                if fusion_box is not None:
+                    self._set_equation_text(fusion_box, self._sequential_equation_text(mode_name))
+
+        def _add_graded_mode_selector(self, layout):
+            mm_btn = QPushButton("Millimeters")
+            mm_btn.setCheckable(True)
+            mm_btn.setFixedSize(76, 28)
+            count_btn = QPushButton("Unit Cell")
+            count_btn.setCheckable(True)
+            count_btn.setFixedSize(70, 28)
+
+            self.app.graded_mode_buttons = {
+                "mm": mm_btn,
+                "count": count_btn,
+            }
+            self.app.graded_mode_value = "mm"
+
+            def set_mode(mode_key):
+                if mode_key == "count":
+                    mm_btn.setChecked(False)
+                    count_btn.setChecked(True)
+                    self.app.graded_mode_value = "count"
+                else:
+                    mm_btn.setChecked(True)
+                    count_btn.setChecked(False)
+                    self.app.graded_mode_value = "mm"
+                self._refresh_graded_mode_buttons()
+                self._on_graded_mode_changed(self.app.graded_mode_value)
+
+            mm_btn.clicked.connect(lambda: set_mode("mm"))
+            count_btn.clicked.connect(lambda: set_mode("count"))
+
+            button_wrap = QWidget()
+            button_row = QHBoxLayout(button_wrap)
+            button_row.setContentsMargins(0, 0, 0, 0)
+            button_row.setSpacing(3)
+            button_row.addSpacing(27)
+            button_row.addWidget(mm_btn)
+            button_row.addWidget(count_btn)
+            button_row.addStretch()
+
+            row_widget = QWidget()
+            row = QHBoxLayout(row_widget)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(0)
+            row.addWidget(button_wrap)
+            row.addStretch()
+            layout.addWidget(row_widget)
+            self.app.graded_mode_row = row_widget
+            set_mode("mm")
+
+        def _refresh_graded_mode_buttons(self):
+            buttons = getattr(self.app, "graded_mode_buttons", {})
+            font_px = self._input_button_font_px()
+            for mode_key, button in buttons.items():
+                checked = button.isChecked()
+                if checked:
+                    button.setStyleSheet(
+                        f"QPushButton {{ background: {C_BTN_BLUE}; color: white; font-weight: 700; "
+                        f"border-radius: 6px; border: 1px solid rgba(0,0,0,0.08); font-size: {font_px}px; }}"
+                    )
+                else:
+                    button.setStyleSheet(
+                        "QPushButton { background: white; color: #3A3424; font-weight: 600; "
+                        f"border-radius: 6px; border: 1px solid #CDBE90; font-size: {font_px}px; }}"
+                        "QPushButton:hover { border: 1px solid #9A8754; background: #F8F3E3; }"
+                    )
+
+        def _make_combo(self, items):
+            widget = _NoScrollComboBox()
+            widget.addItems(items)
+            widget.setMinimumWidth(self._combo_width_px())
+            widget.setMaximumWidth(self._combo_width_px())
+            widget.setStyleSheet(self._combo_style())
+            view = widget.view()
+            view.setStyleSheet(
+                "background-color: #FFFFFF !important; color: #1F1F1F !important; "
+                f"font-size: {self._input_text_font_px()}px;"
+            )
+            pal = view.palette()
+            pal.setColor(QPalette.Base, QColor("#FFFFFF"))
+            pal.setColor(QPalette.Text, QColor("#1F1F1F"))
+            view.setPalette(pal)
+            if hasattr(view, "viewport") and view.viewport():
+                view.viewport().setStyleSheet("background: #FFFFFF !important;")
+            return widget
+
+        def _on_graded_mode_changed(self, text):
+            unit = "cells" if text in {"count", "Unit Cell"} else "mm"
+            for lbl in getattr(self.app, "_graded_unit_labels", []):
+                lbl.setText(unit)
+
+        def _default_region_name(self, index):
+            prefix = "Bolge" if self.app.current_language == "TR" else "Region"
+            return f"{prefix} {index}"

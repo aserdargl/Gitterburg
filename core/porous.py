@@ -8,6 +8,7 @@ import numpy as np
 import trimesh
 from trimesh.voxel import ops as voxel_ops
 from scipy.ndimage import gaussian_filter
+from scipy.spatial import cKDTree
 
 _log = logging.getLogger(__name__)
 
@@ -26,31 +27,36 @@ def voronoi_distance_field(
     seed_count: int,
     rng_seed: int,
 ) -> np.ndarray:
+    """Compute a Voronoi distance field (d2 - d1) using cKDTree spatial indexing.
+
+    cKDTree.query with k=2 finds the two nearest seeds for every grid point in
+    O(N log S) time where N = grid voxels and S = seed count.  This is faster
+    than the previous NumPy broadcasting path for large grids (>64 M elements)
+    and uses much less peak memory because no (N×S) intermediate array is built.
+    workers=-1 parallelises the query across all available CPU cores.
+    """
     rng = np.random.default_rng(int(rng_seed))
     lengths_arr = np.asarray(lengths, dtype=np.float32)
     seeds = rng.random((int(seed_count), 3), dtype=np.float32) * lengths_arr
 
-    # Vectorized: compute all seed distances at once via broadcasting.
-    # Memory: grid_size * n_seeds * 4 bytes (float32). For typical grids
-    # (<=100^3) and seed counts (<=64) this stays well under 256 MB.
-    # Fall back to the sequential loop for very large grids to avoid OOM.
-    grid_size = int(np.prod(real_x.shape))
-    if grid_size * len(seeds) <= 64_000_000:
-        dx = real_x[..., np.newaxis] - seeds[:, 0]
-        dy = real_y[..., np.newaxis] - seeds[:, 1]
-        dz = real_z[..., np.newaxis] - seeds[:, 2]
-        distances = np.sqrt(dx * dx + dy * dy + dz * dz, dtype=np.float32)
-        partitioned = np.partition(distances, 1, axis=-1)
-        return (partitioned[..., 1] - partitioned[..., 0]).astype(np.float32, copy=False)
+    original_shape = real_x.shape
+    points = np.column_stack([
+        real_x.ravel(),
+        real_y.ravel(),
+        real_z.ravel(),
+    ]).astype(np.float32, copy=False)
 
-    nearest = np.full(real_x.shape, np.inf, dtype=np.float32)
-    second = np.full(real_x.shape, np.inf, dtype=np.float32)
-    for sx, sy, sz in seeds:
-        d = np.sqrt((real_x - sx) ** 2 + (real_y - sy) ** 2 + (real_z - sz) ** 2).astype(np.float32)
-        better = d < nearest
-        second = np.where(better, nearest, np.minimum(second, d))
-        nearest = np.where(better, d, nearest)
-    return second - nearest
+    tree = cKDTree(seeds)
+    try:
+        distances, _ = tree.query(points, k=2, workers=-1)
+    except TypeError:
+        # scipy < 1.6 does not support the workers keyword
+        distances, _ = tree.query(points, k=2)
+
+    distances = np.asarray(distances, dtype=np.float32)
+    d1 = distances[:, 0].reshape(original_shape).astype(np.float32, copy=False)
+    d2 = distances[:, 1].reshape(original_shape).astype(np.float32, copy=False)
+    return (d2 - d1).astype(np.float32, copy=False)
 
 
 def stochastic_foam_field(
@@ -96,33 +102,55 @@ def advanced_voronoi_field(
     weights = rng.uniform(0.0, max(float(weight_scale), 0.0), size=int(seed_count)).astype(np.float32)
 
     coords = np.column_stack((real_x.ravel(), real_y.ravel(), real_z.ravel())).astype(np.float32, copy=False)
+
+    # ── Centroidal / weighted Lloyd relaxation ────────────────────────────────
     if centroidal:
-        from scipy.spatial.distance import cdist
-        sample_step = max(1, len(coords) // 60000)
+        sample_step = max(1, len(coords) // 60_000)
         sample = coords[::sample_step]
         for _ in range(max(int(centroidal_iterations), 0)):
-            # cdist is faster than the manual per-seed loop for n_seeds << n_points
-            power_dist = cdist(sample, seeds, metric="sqeuclidean").astype(np.float32, copy=False)
+            # Use cKDTree instead of cdist for O(S log S) nearest-seed lookup.
+            tree_c = cKDTree(seeds)
+            try:
+                _, labels = tree_c.query(sample, k=1, workers=-1)
+            except TypeError:
+                _, labels = tree_c.query(sample, k=1)
             if weighted:
+                # Power-diagram correction: subtract per-seed weight offset.
+                # Re-query with adjusted distances via brute-force only on the
+                # small sample for correctness when weights are non-trivial.
+                from scipy.spatial.distance import cdist  # local import
+                power_dist = cdist(sample, seeds, metric="sqeuclidean").astype(np.float32, copy=False)
                 power_dist -= weights[np.newaxis, :]
-            labels = np.argmin(power_dist, axis=1)
+                labels = np.argmin(power_dist, axis=1)
             for idx in range(len(seeds)):
-                region_points = sample[labels == idx]
-                if len(region_points):
-                    seeds[idx] = region_points.mean(axis=0)
+                region_pts = sample[labels == idx]
+                if len(region_pts):
+                    seeds[idx] = region_pts.mean(axis=0)
 
-    nearest = np.full(real_x.shape, np.inf, dtype=np.float32)
-    second = np.full(real_x.shape, np.inf, dtype=np.float32)
-    for idx, (sx, sy, sz) in enumerate(seeds):
-        dist2 = ((real_x - sx) ** 2 + (real_y - sy) ** 2 + (real_z - sz) ** 2).astype(np.float32, copy=False)
-        metric = dist2 - (weights[idx] if weighted else 0.0)
-        better = metric < nearest
-        second = np.where(better, nearest, np.minimum(second, metric))
-        nearest = np.where(better, metric, nearest)
-    # Voronoi walls are defined exactly where the two closest metrics are equal.
-    # Keep that zero-set intact so downstream abs(field) <= threshold logic
-    # extracts the cell boundaries rather than a mean-shifted shell.
-    return (second - nearest).astype(np.float32, copy=False)
+    # ── Final distance field via cKDTree ──────────────────────────────────────
+    original_shape = real_x.shape
+    tree_f = cKDTree(seeds)
+    try:
+        distances, _ = tree_f.query(coords, k=2, workers=-1)
+    except TypeError:
+        distances, _ = tree_f.query(coords, k=2)
+
+    distances = np.asarray(distances, dtype=np.float32)
+    d1 = distances[:, 0].reshape(original_shape).astype(np.float32, copy=False)
+    d2 = distances[:, 1].reshape(original_shape).astype(np.float32, copy=False)
+
+    if weighted:
+        # Apply power-diagram weight correction to final nearest distances.
+        w_arr = weights.astype(np.float32, copy=False)
+        nearest_idx = np.asarray(tree_f.query(coords, k=1)[1], dtype=np.intp)
+        nearest_w = w_arr[nearest_idx].reshape(original_shape)
+        d1 = (d1 ** 2 - nearest_w).astype(np.float32, copy=False)
+        second_idx = np.asarray(tree_f.query(coords, k=2)[1], dtype=np.intp)[:, 1]
+        second_w = w_arr[second_idx].reshape(original_shape)
+        d2 = (d2 ** 2 - second_w).astype(np.float32, copy=False)
+
+    # Voronoi walls sit exactly where the two closest metrics are equal.
+    return (d2 - d1).astype(np.float32, copy=False)
 
 
 def _validate_boolean_porous_inputs(

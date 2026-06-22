@@ -1,0 +1,151 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from ui_components.main_window_generation_constants import (
+    GENERATION_BUDGET_LIMITED_NOTE,
+    GENERATION_EMPTY_STATUS_SUFFIX,
+    GENERATION_PREVIEW_STATUS_TEMPLATE,
+    GENERATION_PROFILE_APPLIED_MESH_KEY,
+    GENERATION_PROFILE_APPLIED_POINTS_KEY,
+    GENERATION_PROFILE_APPLIED_X_KEY,
+    GENERATION_PROFILE_APPLIED_Y_KEY,
+    GENERATION_PROFILE_APPLIED_Z_KEY,
+    GENERATION_PROFILE_BUDGET_LIMITED_KEY,
+    GENERATION_PROFILE_BUDGET_LIMITED_THRESHOLD,
+    GENERATION_PROFILE_FIELD_KEY,
+    GENERATION_PROFILE_GRID_KEY,
+    GENERATION_PROFILE_MESH_EXTRACT_KEY,
+    GENERATION_PROFILE_REQUESTED_MESH_KEY,
+    GENERATION_PROFILE_THICKNESS_KEY,
+    GENERATION_PROFILE_TOTAL_KEY,
+    GENERATION_RESOLUTION_SUMMARY_TEMPLATE,
+    GENERATION_TIMING_SUMMARY_TEMPLATE,
+    GENERATION_VIEWPORT_UNAVAILABLE_NOTE,
+)
+
+
+@dataclass(frozen=True)
+class GenerationStatusInput:
+    """Input needed to format a generation status line."""
+
+    model: Any
+    stats_format: str
+    descriptor: str
+    preview: bool
+    viewport_available: bool
+
+
+class GenerationStatusFormatter:
+    """Formats generation status lines for the main window."""
+
+    def status_text(self, status_input: GenerationStatusInput) -> str:
+        """Return the status text for a completed generation request."""
+        profile = self._profile(status_input.model)
+        resolution = self.resolution_status_summary(profile)
+        viewport_note = self._viewport_note(status_input.viewport_available)
+        if status_input.preview:
+            return self._preview_status(status_input, profile, resolution, viewport_note)
+        return self._final_status(status_input, profile, resolution, viewport_note)
+
+    def resolution_status_summary(self, profile: dict[str, Any]) -> str:
+        """Return a compact resolution summary from a model profile."""
+        if not isinstance(profile, dict) or GENERATION_PROFILE_APPLIED_X_KEY not in profile:
+            return GENERATION_EMPTY_STATUS_SUFFIX
+        applied_points = self._profile_int(profile, GENERATION_PROFILE_APPLIED_POINTS_KEY)
+        if applied_points <= 0:
+            return GENERATION_EMPTY_STATUS_SUFFIX
+        return self._resolution_summary(profile, applied_points)
+
+    def _preview_status(
+        self,
+        status_input: GenerationStatusInput,
+        profile: dict[str, Any],
+        resolution: str,
+        viewport_note: str,
+    ) -> str:
+        stats = status_input.model.stats
+        return GENERATION_PREVIEW_STATUS_TEMPLATE.format(
+            title=status_input.model.title,
+            density=stats.relative_density * 100,
+            porosity=stats.porosity * 100,
+            total=self._profile_float(profile, GENERATION_PROFILE_TOTAL_KEY),
+        ) + resolution + viewport_note
+
+    def _final_status(
+        self,
+        status_input: GenerationStatusInput,
+        profile: dict[str, Any],
+        resolution: str,
+        viewport_note: str,
+    ) -> str:
+        return (
+            self._stats_status(status_input)
+            + self._timing_summary(profile)
+            + resolution
+            + viewport_note
+        )
+
+    def _stats_status(self, status_input: GenerationStatusInput) -> str:
+        stats = status_input.model.stats
+        return status_input.stats_format.format(
+            title=status_input.model.title,
+            description=status_input.descriptor,
+            density=stats.relative_density * 100,
+            porosity=stats.porosity * 100,
+            area=stats.surface_area,
+            volume=stats.solid_volume,
+        )
+
+    def _timing_summary(self, profile: dict[str, Any]) -> str:
+        if not profile:
+            return GENERATION_EMPTY_STATUS_SUFFIX
+        return GENERATION_TIMING_SUMMARY_TEMPLATE.format(
+            total=self._profile_float(profile, GENERATION_PROFILE_TOTAL_KEY),
+            grid=self._profile_float(profile, GENERATION_PROFILE_GRID_KEY),
+            field=self._profile_float(profile, GENERATION_PROFILE_FIELD_KEY),
+            thickness=self._profile_float(profile, GENERATION_PROFILE_THICKNESS_KEY),
+            mesh=self._profile_float(profile, GENERATION_PROFILE_MESH_EXTRACT_KEY),
+        )
+
+    def _resolution_summary(self, profile: dict[str, Any], applied_points: int) -> str:
+        applied = self._applied_resolution(profile)
+        return GENERATION_RESOLUTION_SUMMARY_TEMPLATE.format(
+            x=applied[0],
+            y=applied[1],
+            z=applied[2],
+            requested_mesh=self._profile_int(profile, GENERATION_PROFILE_REQUESTED_MESH_KEY),
+            applied_mesh=self._profile_int(profile, GENERATION_PROFILE_APPLIED_MESH_KEY),
+            applied_points=applied_points,
+            limit_note=self._budget_limit_note(profile),
+        )
+
+    def _applied_resolution(self, profile: dict[str, Any]) -> tuple[int, int, int]:
+        return (
+            self._profile_int(profile, GENERATION_PROFILE_APPLIED_X_KEY),
+            self._profile_int(profile, GENERATION_PROFILE_APPLIED_Y_KEY),
+            self._profile_int(profile, GENERATION_PROFILE_APPLIED_Z_KEY),
+        )
+
+    def _budget_limit_note(self, profile: dict[str, Any]) -> str:
+        budget_limited = self._profile_float(profile, GENERATION_PROFILE_BUDGET_LIMITED_KEY)
+        if budget_limited >= GENERATION_PROFILE_BUDGET_LIMITED_THRESHOLD:
+            return GENERATION_BUDGET_LIMITED_NOTE
+        return GENERATION_EMPTY_STATUS_SUFFIX
+
+    def _profile(self, model: Any) -> dict[str, Any]:
+        profile = getattr(model, "profile", {})
+        return profile if isinstance(profile, dict) else {}
+
+    def _viewport_note(self, viewport_available: bool) -> str:
+        if viewport_available:
+            return GENERATION_EMPTY_STATUS_SUFFIX
+        return GENERATION_VIEWPORT_UNAVAILABLE_NOTE
+
+    def _profile_float(self, profile: dict[str, Any], key: str) -> float:
+        return float(profile.get(key, 0.0))
+
+    def _profile_int(self, profile: dict[str, Any], key: str) -> int:
+        return int(round(self._profile_float(profile, key)))
+

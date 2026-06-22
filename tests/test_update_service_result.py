@@ -1,0 +1,110 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from typing import cast
+
+import services.update_service as update_service
+import services.update_installer_writer as update_installer_writer
+from services.update_service import UpdateInfo, UpdateService
+from services.update_clients import ReleaseFeedClientProtocol
+
+
+class _FakeReleaseClient(ReleaseFeedClientProtocol):
+    def __init__(self, payload: dict | None = None, binary: bytes = b"abc") -> None:
+        self.payload = payload or {}
+        self.binary = binary
+
+    def fetch_latest_release(self, url: str, timeout: float) -> dict:
+        return self.payload
+
+    def fetch_binary(self, url: str, timeout: float) -> bytes:
+        return self.binary
+
+
+def _new_release_payload() -> dict:
+    return {
+        "tag_name": "v2.0",
+        "name": "v2.0",
+        "assets": [{"name": "V2.0 SetUp_Gitterburg.exe", "browser_download_url": "https://example.com/v2"}],
+        "html_url": "https://example.com",
+        "body": "New release.",
+    }
+
+
+class UpdateServiceResultTest(unittest.TestCase):
+    """Result-based update service tests."""
+
+    def test_get_latest_update_no_update_returns_success_none(self) -> None:
+        client = _FakeReleaseClient({
+            "tag_name": "v1.0",
+            "name": "v1.0",
+            "assets": [{"name": "V1.0 SetUp_Gitterburg.exe", "browser_download_url": "https://example.com/v1"}],
+            "html_url": "https://example.com",
+            "body": "No-op release.",
+        })
+        result = update_service.get_latest_update("1.1", feed_client=client)
+        self.assertTrue(result.is_success)
+        self.assertIsNone(result.value)
+
+    def test_get_latest_update_newer_returns_success(self) -> None:
+        client = _FakeReleaseClient(_new_release_payload())
+        result = update_service.get_latest_update("1.0", feed_client=client)
+        self.assertTrue(result.is_success)
+        update = result.value
+        self.assertIsNotNone(update)
+        update = cast(UpdateInfo, update)
+        self.assertEqual("2.0", update.version)
+
+    def test_update_service_uses_injected_client(self) -> None:
+        service = UpdateService(_FakeReleaseClient(_new_release_payload()))
+        result = service.get_latest_update("1.0")
+        self.assertTrue(result.is_success)
+        self.assertIsNotNone(result.value)
+
+    def test_legacy_function_delegates_to_update_service(self) -> None:
+        source = Path("services/update_service.py").read_text(encoding="utf-8")
+        function_body = source.rsplit("def get_latest_update(", maxsplit=1)[1]
+        function_body = function_body.split("def download_installer(", maxsplit=1)[0]
+        self.assertIn("UpdateService(client).get_latest_update", function_body)
+        self.assertNotIn("fetch_latest_release", function_body)
+
+    def test_get_latest_update_missing_setup_returns_failure(self) -> None:
+        client = _FakeReleaseClient({
+            "tag_name": "v2.0",
+            "name": "v2.0",
+            "assets": [{"name": "Gitterburg-2.0.msi", "browser_download_url": "https://example.com/v2"}],
+            "html_url": "https://example.com",
+            "body": "Missing setup exe.",
+        })
+        result = update_service.get_latest_update("1.0", feed_client=client)
+        self.assertFalse(result.is_success)
+        self.assertIsInstance(result.error, str)
+
+    def test_download_installer_returns_result(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_gettempdir = update_installer_writer.tempfile.gettempdir
+            update_installer_writer.tempfile.gettempdir = lambda: temp_dir
+            try:
+                payload = update_service.UpdateInfo(
+                    version="2.0",
+                    tag_name="v2.0",
+                    page_url="https://example.com",
+                    installer_url="https://example.com/V2.0 SetUp_Gitterburg.exe",
+                    installer_name="V2.0 SetUp_Gitterburg.exe",
+                    release_notes="",
+                )
+                result = update_service.download_installer(payload, feed_client=_FakeReleaseClient())
+                self.assertTrue(result.is_success)
+                path = result.value
+                self.assertIsNotNone(path)
+                path = cast(Path, path)
+                self.assertEqual(Path(temp_dir) / "GitterburgUpdates" / payload.installer_name, path)
+                self.assertTrue(path.exists())
+            finally:
+                update_installer_writer.tempfile.gettempdir = original_gettempdir
+
+
+if __name__ == "__main__":
+    unittest.main()

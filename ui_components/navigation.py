@@ -1,25 +1,50 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
-from constants import C_BG_MAIN, C_BG_SOFT, C_BORDER, C_BTN_GREEN
+from constants import C_BORDER
 from mode_catalog import FUSION_GROUPS
 
 DEFAULT_MAIN_TAB_COLORS = {
     "regions": {"base": "#2F6F73", "text": "#F5FCFC", "active_text": "#174448"},
+    "texture": {"base": "#A85A6A", "text": "#FFFDF9", "active_text": "#541C27"},
     "tpms": {"base": "#6E8F5B", "text": "#F9F7EF", "active_text": "#2B4721"},
     "auxetic": {"base": "#B56E4D", "text": "#FFF8F3", "active_text": "#6E351D"},
     "porous": {"base": "#6A8FA6", "text": "#F6FBFD", "active_text": "#264858"},
     "fusion": {"base": "#8A6FA8", "text": "#FAF7FD", "active_text": "#4E356A"},
+    "printing": {"base": "#5F756B", "text": "#F7FBF7", "active_text": "#2F4238"},
 }
 
 DEFAULT_MAIN_BAR_BG = "#E7E3D4"
 DEFAULT_SUB_BAR_BG = "#EEF2E7"
-MAIN_TAB_WIDTH = 108
+MAIN_NAV_MARGIN = 8
+MAIN_NAV_SPACING = 3
+MAIN_TAB_WIDTH = 76
 MAIN_TAB_HEIGHT = 40
-SUB_TAB_HEIGHT = 38
+MAIN_NAV_ACTION_WIDTHS = {
+    "open_project": 74,
+    "save_project": 74,
+    "upload_geometry": 78,
+    "region_designer": 80,
+    "clear_geometry": 74,
+    "settings": MAIN_TAB_HEIGHT,
+}
+SUB_TAB_WIDTH = 80
+SUB_TAB_HEIGHT = 35
+SUB_TAB_COMPACT_WIDTH = 72
+SUB_TAB_COMPACT_THRESHOLD = 9
+SUB_TAB_SPACING = 8
+SUB_TAB_COMPACT_SPACING = 5
 CAD_SUB_TAB_HEIGHT = 30
-FUSION_TAB_WIDTH = 86
+SUB_TABS_DISPLAY_CONTAINER_WIDTH = 290
+FUSION_SUB_TAB_SPACING = 6
+FUSION_BUTTON_SPACING = 4
+FUSION_GROUP_MARGIN = 2
+FUSION_TAB_WIDTH = 78
+FUSION_MATH_TAB_WIDTH = 56
 FUSION_TAB_HEIGHT = 30
+FUSION_GROUP_TAB_WIDTHS = {
+    "Mathematical Blending": FUSION_MATH_TAB_WIDTH,
+}
 
 
 class NavigationBuilder:
@@ -33,7 +58,7 @@ class NavigationBuilder:
             "Radial": "Radial",
             "Periodic": "Periodic",
             "IQ Smooth Min": "IQ Min",
-            "Threshold Grading": "Threshold",
+            "Threshold Grading": "Thresh",
             "R-Function": "R-Func",
             "Union": "Union",
             "Intersection": "Intersect",
@@ -41,6 +66,20 @@ class NavigationBuilder:
             "Masking / Spatial Partitioning": "Masking",
         }
         return compact_titles.get(mode, self.app.mode_titles.get(mode, mode))
+
+    def _sub_tab_nav_title(self, mode: str, compact: bool) -> str:
+        if not compact:
+            return self.app.mode_titles[mode]
+        compact_titles = {
+            "Anisotropic": "Aniso",
+            "Graded": "Graded",
+            "Cell Size Grading": "Graded",
+            "Hierarchic": "Hier.",
+            "Wall Layers": "Walls",
+            "Core Layers": "Core",
+            "Custom Field": "Custom",
+        }
+        return compact_titles.get(mode, self.app.mode_titles[mode])
 
     def build_main_tabs(self):
         theme = getattr(self.app, "theme_colors", {})
@@ -52,8 +91,8 @@ class NavigationBuilder:
             f"border: 1px solid {theme.get('border', C_BORDER)}; border-radius: 8px; }}"
         )
         layout = QHBoxLayout(frame)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(8)
+        layout.setContentsMargins(MAIN_NAV_MARGIN, MAIN_NAV_MARGIN, MAIN_NAV_MARGIN, MAIN_NAV_MARGIN)
+        layout.setSpacing(MAIN_NAV_SPACING)
         self.app.main_tab_buttons = {}
         for main_tab_id, label in self.app.main_tabs:
             button = QPushButton(label)
@@ -62,13 +101,16 @@ class NavigationBuilder:
             self.app.main_tab_buttons[main_tab_id] = button
             layout.addWidget(button)
         layout.addStretch()
-        for button in (
-            self.app.btn_open_project,
-            self.app.btn_save_project,
-            self.app.btn_upload_geometry,
-            self.app.btn_clear_geometry,
+        for button, width in (
+            (self.app.btn_open_project, MAIN_NAV_ACTION_WIDTHS["open_project"]),
+            (self.app.btn_save_project, MAIN_NAV_ACTION_WIDTHS["save_project"]),
+            (self.app.btn_upload_geometry, MAIN_NAV_ACTION_WIDTHS["upload_geometry"]),
+            (self.app.btn_region_designer, MAIN_NAV_ACTION_WIDTHS["region_designer"]),
+            (self.app.btn_clear_geometry, MAIN_NAV_ACTION_WIDTHS["clear_geometry"]),
+            (self.app.btn_settings, MAIN_NAV_ACTION_WIDTHS["settings"]),
         ):
-            button.setFixedSize(88, MAIN_TAB_HEIGHT)
+            button.setFixedSize(width, MAIN_TAB_HEIGHT)
+            button.setProperty("_gitterburg_header_button", True)
             layout.addWidget(button)
         return frame
 
@@ -88,22 +130,32 @@ class NavigationBuilder:
         self.app.sub_tab_buttons = {}
         return frame
 
+    @staticmethod
+    def _remove_sub_tab_widget(widget: QWidget) -> None:
+        if widget is None:
+            return
+        widget.hide()
+        widget.setParent(None)
+        widget.deleteLater()
+
     def refresh_sub_tabs(self):
         theme = getattr(self.app, "theme_colors", {})
         while self.app.sub_tabs_layout.count():
             item = self.app.sub_tabs_layout.takeAt(0)
-            if item.widget():
-                if item.widget() is getattr(self.app, "sub_tabs_display_container", None):
-                    item.widget().setParent(None)
-                else:
-                    item.widget().deleteLater()
+            widget = item.widget()
+            if widget is None:
+                continue
+            if widget is getattr(self.app, "sub_tabs_display_container", None):
+                widget.setParent(None)
+            else:
+                self._remove_sub_tab_widget(widget)
 
         self.app.sub_tab_buttons = {}
         if self.app.current_main_tab == "fusion":
             if getattr(self.app, "sub_tabs_frame", None) is not None:
                 self.app.sub_tabs_frame.setFixedHeight(86)
-            self.app.sub_tabs_layout.setContentsMargins(8, 8, 8, 8)
-            self.app.sub_tabs_layout.setSpacing(8)
+            self.app.sub_tabs_layout.setContentsMargins(MAIN_NAV_MARGIN, MAIN_NAV_MARGIN, MAIN_NAV_MARGIN, MAIN_NAV_MARGIN)
+            self.app.sub_tabs_layout.setSpacing(FUSION_SUB_TAB_SPACING)
             for group_name, modes in FUSION_GROUPS.items():
                 group_widget = self._build_fusion_group(group_name, modes)
                 self.app.sub_tabs_layout.addWidget(group_widget, 1)
@@ -160,14 +212,15 @@ class NavigationBuilder:
             self._apply_tab_styles()
             return
 
+        modes = self.app.sub_tabs_by_main.get(self.app.current_main_tab, [])
+        compact = len(modes) > SUB_TAB_COMPACT_THRESHOLD
         self.app.sub_tabs_layout.setContentsMargins(8, 8, 8, 8)
-        self.app.sub_tabs_layout.setSpacing(8)
+        self.app.sub_tabs_layout.setSpacing(SUB_TAB_COMPACT_SPACING if compact else SUB_TAB_SPACING)
 
-        for mode in self.app.sub_tabs_by_main.get(self.app.current_main_tab, []):
-            title = self.app.mode_titles[mode]
+        for mode in modes:
+            title = self._sub_tab_nav_title(mode, compact)
             button = QPushButton(title)
-            button.setFixedHeight(SUB_TAB_HEIGHT)
-            button.setMinimumWidth(max(82, len(title) * 7 + 28))
+            button.setFixedSize(SUB_TAB_COMPACT_WIDTH if compact else SUB_TAB_WIDTH, SUB_TAB_HEIGHT)
             button.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
             button.clicked.connect(lambda checked=False, mode_id=mode: self.app.switch_sub_tab(mode_id))
             self.app.sub_tab_buttons[mode] = button
@@ -180,7 +233,7 @@ class NavigationBuilder:
     def _build_fusion_group(self, group_name: str, modes: list[str]) -> QWidget:
         widget = QWidget()
         layout = QVBoxLayout(widget)
-        layout.setContentsMargins(2, 0, 2, 0)
+        layout.setContentsMargins(FUSION_GROUP_MARGIN, 0, FUSION_GROUP_MARGIN, 0)
         layout.setSpacing(1)
 
         header_row = QHBoxLayout()
@@ -205,19 +258,23 @@ class NavigationBuilder:
 
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(4)
+        row.setSpacing(FUSION_BUTTON_SPACING)
+        tab_width = FUSION_GROUP_TAB_WIDTHS.get(group_name, FUSION_TAB_WIDTH)
         for mode in modes:
             if mode not in self.app.sub_tabs_by_main.get("fusion", []):
                 continue
-            title = self._fusion_nav_title(mode)
-            button = QPushButton(title)
-            button.setFixedSize(FUSION_TAB_WIDTH, FUSION_TAB_HEIGHT)
-            button.clicked.connect(lambda checked=False, mode_id=mode: self.app.switch_sub_tab(mode_id))
+            button = self._build_fusion_tab_button(mode, tab_width)
             self.app.sub_tab_buttons[mode] = button
             row.addWidget(button)
         row.addStretch()
         layout.addLayout(row)
         return widget
+
+    def _build_fusion_tab_button(self, mode: str, width: int) -> QPushButton:
+        button = QPushButton(self._fusion_nav_title(mode))
+        button.setFixedSize(width, FUSION_TAB_HEIGHT)
+        button.clicked.connect(lambda checked=False, mode_id=mode: self.app.switch_sub_tab(mode_id))
+        return button
 
     def refresh_theme(self):
         theme = getattr(self.app, "theme_colors", {})
@@ -245,13 +302,13 @@ class NavigationBuilder:
             palette = tab_palettes.get(tab_id, {"base": "#7A806A", "text": "#FAF8F2", "active_text": "#32402A"})
             if tab_id == self.app.current_main_tab:
                 button.setStyleSheet(
-                    f"QPushButton {{ background: #FFFDF8; font-weight: 700; color: {palette['active_text']}; font-size: {main_font_px}px; "
-                    f"border: 2px solid {palette['base']}; border-radius: 7px; padding: 0px; }}"
+                    f"QPushButton {{ background: #FFFDF8; font-weight: 400; color: {palette['active_text']}; font-size: {main_font_px}px; "
+                    f"border: 2px solid {palette['base']}; border-radius: 7px; padding: 0px; text-align: center; }}"
                 )
             else:
                 button.setStyleSheet(
-                    f"QPushButton {{ background: {palette['base']}; color: {palette['text']}; font-weight: 700; font-size: {main_font_px}px; "
-                    f"border: 1px solid rgba(0,0,0,0.10); border-radius: 7px; padding: 0px; }}"
+                    f"QPushButton {{ background: {palette['base']}; color: {palette['text']}; font-weight: 400; font-size: {main_font_px}px; "
+                    f"border: 1px solid rgba(0,0,0,0.10); border-radius: 7px; padding: 0px; text-align: center; }}"
                     f"QPushButton:hover {{ background: #FFF7EA; color: {palette['active_text']}; border: 1.5px solid {palette['base']}; }}"
                 )
 
@@ -261,24 +318,24 @@ class NavigationBuilder:
                     button.setStyleSheet(
                         f"QPushButton {{ background: #FFFDF8; font-weight: 700; color: {active_palette['active_text']}; "
                         f"font-size: {max(9, sub_font_px - 1)}px; border: 1.5px solid {active_palette['base']}; "
-                        "border-radius: 5px; padding: 0px 8px; }}"
+                        "border-radius: 5px; padding: 0px; }}"
                     )
                 else:
                     button.setStyleSheet(
                         f"QPushButton {{ background: rgba(47,111,115,0.16); color: {active_palette['active_text']}; "
                         f"font-weight: 700; font-size: {max(9, sub_font_px - 1)}px; "
-                        f"border: 1px solid rgba(47,111,115,0.30); border-radius: 5px; padding: 0px 8px; }}"
+                        f"border: 1px solid rgba(47,111,115,0.30); border-radius: 5px; padding: 0px; }}"
                         f"QPushButton:hover {{ background: #FFF7EA; border: 1px solid {active_palette['base']}; }}"
                     )
                 continue
             if mode == self.app.current_mode:
                 button.setStyleSheet(
                     f"QPushButton {{ background: #FFFDF8; font-weight: 700; color: {active_palette['active_text']}; font-size: {sub_font_px}px; "
-                    f"border: 1.5px solid {active_palette['base']}; border-radius: 7px; padding: 0px 10px; }}"
+                    f"border: 1.5px solid {active_palette['base']}; border-radius: 7px; padding: 0px; }}"
                 )
             else:
                 button.setStyleSheet(
                     f"QPushButton {{ background: {active_palette['base']}; color: {active_palette['text']}; font-weight: 600; font-size: {sub_font_px}px; "
-                    f"border: 1px solid rgba(0,0,0,0.12); border-radius: 7px; padding: 0px 10px; }}"
+                    f"border: 1px solid rgba(0,0,0,0.12); border-radius: 7px; padding: 0px; }}"
                     f"QPushButton:hover {{ background: #FFF7EA; color: {active_palette['active_text']}; border: 1px solid {active_palette['base']}; }}"
                 )
