@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from services.window_size_state import bind_window_size_state
+from services.mesh_spacing import mesh_spacing_unit_items
 
 from services.region_project import (
     RegionProject,
@@ -388,21 +389,30 @@ class RegionDesignerDialog(RegionDesignerTableMixin, RegionDesignerMergeMixin, R
         mesh_value_layout = QHBoxLayout(self.mesh_value_panel)
         mesh_value_layout.setContentsMargins(0, 0, 0, 0)
         mesh_value_layout.setSpacing(2)
-        self.mesh_value_input = QSpinBox()
+        self.mesh_value_input = QDoubleSpinBox()
         self.mesh_value_input.setRange(MESH_INPUT_MIN_POINTS, MESH_INPUT_UI_MAX_POINTS)
         self.mesh_value_input.setValue(MESH_INPUT_DEFAULT_POINTS)
+        self.mesh_value_input.setDecimals(3)
+        self.mesh_value_input.setSingleStep(0.005)
         self.mesh_value_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.mesh_value_input.setStyleSheet(
-            f"QSpinBox {{ background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY}; border: 1px solid {ALD_FIELD_BORDER}; "
+            f"QDoubleSpinBox {{ background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY}; border: 1px solid {ALD_FIELD_BORDER}; "
             "border-radius: 4px; padding: 0px; font-size: 10pt; min-height: 20px; max-height: 20px; }}"
-            f"QSpinBox:focus {{ background: #FCFDFF; border: 1px solid {ALD_FIELD_FOCUS}; }}"
-            "QSpinBox::up-button, QSpinBox::down-button { width: 0px; border: none; }"
+            f"QDoubleSpinBox:focus {{ background: #FCFDFF; border: 1px solid {ALD_FIELD_FOCUS}; }}"
+            "QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 0px; border: none; }"
         )
-        self.mesh_value_input.setFixedSize(55, 20)
+        self.mesh_value_input.setFixedSize(72, 20)
         self.mesh_value_input.valueChanged.connect(self._on_global_mesh_value_changed)
-        self.mesh_value_input.setToolTip("Ortak mesh aktifken tum region mesh degerlerini belirler.")
+        self.mesh_value_input.setToolTip("Ortak mesh aktifken tum region mesh araligini belirler.")
         mesh_value_layout.addWidget(self.mesh_value_input)
-        self.mesh_value_range = QLabel(f"{MESH_INPUT_MIN_POINTS}-{MESH_INPUT_UI_MAX_POINTS}")
+        self.mesh_value_unit_combo = QComboBox()
+        self.mesh_value_unit_combo.addItems(list(mesh_spacing_unit_items()))
+        self.mesh_value_unit_combo.setCurrentText("mm")
+        self.mesh_value_unit_combo.setProperty("previous_unit", "mm")
+        self.mesh_value_unit_combo.setFixedSize(54, 20)
+        self.mesh_value_unit_combo.currentTextChanged.connect(self._on_global_mesh_unit_changed)
+        mesh_value_layout.addWidget(self.mesh_value_unit_combo)
+        self.mesh_value_range = QLabel(f"{MESH_INPUT_MIN_POINTS:g}-{MESH_INPUT_UI_MAX_POINTS:g} mm")
         self.mesh_value_range.setProperty("role", "subtle")
         self.mesh_value_range.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
         self.mesh_value_range.setFixedHeight(20)
@@ -421,7 +431,7 @@ class RegionDesignerDialog(RegionDesignerTableMixin, RegionDesignerMergeMixin, R
             f"QPushButton:disabled {{ background: {ALD_FIELD_DISABLED_BG}; color: {ALD_FIELD_DISABLED_TEXT}; "
             "border: 1px solid #D5DFEA; }"
         )
-        self.mesh_btn.setToolTip("Acilinca ayni mesh degerini tum region'lara uygular.")
+        self.mesh_btn.setToolTip("Acilinca ayni mesh araligini tum region'lara uygular.")
         self.mesh_btn.toggled.connect(self._toggle_global_mesh)
         tolerance_row.addWidget(self.mesh_btn)
         editor_layout.addWidget(tolerance_bar)

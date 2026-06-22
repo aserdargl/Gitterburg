@@ -28,7 +28,7 @@ class RegionRecipe:
     structure: str = "Gyroid"
     cell: float = 1.0
     density: float = 30.0
-    mesh: int = 48
+    mesh: float = 0.05
     point_budget: int = 1_200_000
     color: str | None = None
     transparent: bool = False

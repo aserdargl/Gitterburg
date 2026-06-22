@@ -214,20 +214,11 @@ def _append_description_details(input_data: ThicknessInput, description: str, de
     description = _append_if(input_data.values.get("sandwich_enabled"), description, f"Sandwich={float(input_data.values.get('sandwich_thickness', 0.0)):.3g} mm")
     description = _append_if(input_data.values.get("twist_enabled"), description, "Twist")
     description = _append_if(input_data.values.get("twist_after_generated"), description, "Generated Twist")
-    description = _append_wall_layers(input_data, description)
     return _append_boundary_layers(input_data, description, dependencies)
 
 
 def _append_if(condition: Any, description: str, text: str) -> str:
     return f"{description} | {text}" if condition else description
-
-
-def _append_wall_layers(input_data: ThicknessInput, description: str) -> str:
-    if not input_data.values.get("wall_layers_enabled"):
-        return description
-    core_mode = str(input_data.values.get("wall_core_mode", "Material B") or "Material B")
-    core_desc = "hollow" if core_mode == "Hollow" else f"core={float(input_data.values.get('wall_core_thickness', 0.0) or 0.0):.3g} mm"
-    return f"{description} | Wall Layers outer={float(input_data.values.get('wall_outer_thickness', 0.0) or 0.0):.3g} mm {core_desc}"
 
 
 def _append_boundary_layers(input_data: ThicknessInput, description: str, dependencies: ThicknessDependencies) -> str:

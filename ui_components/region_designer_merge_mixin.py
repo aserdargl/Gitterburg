@@ -264,7 +264,7 @@ class RegionDesignerMergeMixin:
             basic_row.setSpacing(2)
             cell = self._region_spin("Cell", 0.01, 500.0, recipe.cell, decimals=2, width=55, tooltip="Unit cell size for this region.")
             density = self._region_spin("Density", 0.0, 100.0, recipe.density, decimals=1, width=55, tooltip="Target relative density percentage.")
-            mesh = self._region_spin("Mesh", 1, 5000, recipe.mesh, decimals=0, width=50, tooltip="Sampling mesh density for this region.")
+            mesh = self._region_spin("Mesh", 0.001, 10.0, recipe.mesh, decimals=3, width=68, tooltip="Target mesh spacing in millimeters for this region.")
             for widget in (cell["box"], density["box"], mesh["box"]):
                 basic_row.addWidget(widget)
             basic_row.addStretch(1)

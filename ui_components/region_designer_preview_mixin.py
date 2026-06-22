@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QMenu,
 )
 from services.file_dialog_history import get_save_file_name
+from services.mesh_spacing import normalized_mesh_spacing
 from ui_components.export_notification import show_export_notification
 from ui_components.message_dialogs import show_error_box
 
@@ -196,7 +197,7 @@ class RegionDesignerPreviewMixin:
                 self.project.contact_tolerance = float(self.contact_tolerance_input.value())
             if self.global_mesh_enabled:
                 self._apply_global_mesh_state()
-            shared_mesh = int(self.mesh_value_input.value()) if self.global_mesh_enabled and hasattr(self, "mesh_value_input") else None
+            shared_mesh = self._global_mesh_value_mm() if self.global_mesh_enabled and hasattr(self, "mesh_value_input") else None
             if getattr(self, "region_controls", None):
                 for row, recipe in enumerate(self.project.regions):
                     if row >= len(self.region_controls):
@@ -209,7 +210,7 @@ class RegionDesignerPreviewMixin:
                         recipe.structure = "Solid"
                     recipe.cell = float(control["cell"].value())
                     recipe.density = float(control["density"].value())
-                    recipe.mesh = int(shared_mesh if shared_mesh is not None else control["mesh"].value())
+                    recipe.mesh = normalized_mesh_spacing(shared_mesh if shared_mesh is not None else control["mesh"].value())
                     parameters = {}
                     for key, widget in control.get("params", {}).items():
                         if isinstance(widget, QComboBox):
@@ -219,7 +220,7 @@ class RegionDesignerPreviewMixin:
                             parameters[key] = int(round(value)) if widget.decimals() == 0 else float(value)
                     recipe.parameters = parameters
             else:
-                shared_mesh = int(self._float_item(0, 5, 48)) if self.global_mesh_enabled and self.project.regions else None
+                shared_mesh = normalized_mesh_spacing(self._float_item(0, 5, 0.05)) if self.global_mesh_enabled and self.project.regions else None
                 for row, recipe in enumerate(self.project.regions):
                     recipe.name = self._item_text(row, 0, recipe.name)
                     recipe.family = self._combo_text(row, 1, recipe.family)
@@ -228,9 +229,13 @@ class RegionDesignerPreviewMixin:
                         recipe.structure = "Solid"
                     recipe.cell = self._float_item(row, 3, recipe.cell)
                     recipe.density = self._float_item(row, 4, recipe.density)
-                    recipe.mesh = shared_mesh if shared_mesh is not None else int(self._float_item(row, 5, recipe.mesh))
+                    recipe.mesh = shared_mesh if shared_mesh is not None else normalized_mesh_spacing(self._float_item(row, 5, recipe.mesh))
 
             self._update_merge_titles()
+
+        def _global_mesh_value_mm(self) -> float:
+            unit = self._global_mesh_unit() if hasattr(self, "_global_mesh_unit") else "mm"
+            return normalized_mesh_spacing(self.mesh_value_input.value(), unit)
             for index, transition in enumerate(self.project.transitions):
                 control = self.merge_controls[index] if index < len(self.merge_controls) else {}
                 method_widget = control.get("method")

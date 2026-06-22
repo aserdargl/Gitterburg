@@ -2,11 +2,12 @@ from PySide6.QtCore import QLocale, Qt
 from PySide6.QtGui import QDoubleValidator
 from PySide6.QtWidgets import (
     QCheckBox, QGroupBox, QHBoxLayout, QLabel,
-    QLineEdit, QPushButton, QVBoxLayout, QWidget,
+    QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from constants import (
     AUXETIC_ITEMS,
+    LIVE_SLIDER_COLLAPSED_HEIGHT,
     LATTICE_SHEET_ITEMS, LATTICE_STRUT_ITEMS, TPMS_ITEMS,
 )
 from localization import PAGE_TITLES, UI_LABELS
@@ -304,7 +305,7 @@ class ModePageCoreMixin:
             base_text = str(meta.get("base_text", key)).lower()
             unit = ""
             unit_widget = meta.get("unit")
-            if unit_widget is not None:
+            if unit_widget is not None and hasattr(unit_widget, "text"):
                 unit = unit_widget.text().strip().lower()
 
             integer = any(token in key.lower() for token in ["seed", "count", "grid_size", "tile_size", "mesh", "iterations", "num_pores"])
@@ -352,12 +353,14 @@ class ModePageCoreMixin:
 
         def _add_live_slider_panel(self, layout, mode: str, slider_keys: list[str], live_widgets: list[QWidget]):
             live_group = self._make_group("3D Live")
+            live_group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
             live_layout = live_group.layout()
             live_toggle = QCheckBox("3D Live")
             self.app.inputs[f"{mode}_live_preview"] = live_toggle
             live_layout.addWidget(live_toggle)
 
             controls_container = QWidget()
+            controls_container.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
             controls_layout = QVBoxLayout(controls_container)
             controls_layout.setContentsMargins(0, 4, 0, 0)
             controls_layout.setSpacing(6)
@@ -403,12 +406,22 @@ class ModePageCoreMixin:
             dimensions_group.setVisible(dimension_slider_count > 0)
             controls_container.setVisible(False)
 
+            def _sync_live_group_height() -> None:
+                if controls_container.isVisible():
+                    live_group.setMinimumHeight(0)
+                    live_group.setMaximumHeight(live_group.sizeHint().height())
+                else:
+                    live_group.setFixedHeight(LIVE_SLIDER_COLLAPSED_HEIGHT)
+                live_group.updateGeometry()
+
             def _toggle_live_controls(checked: bool):
                 controls_container.setVisible(
                     checked and (parameter_slider_count > 0 or dimension_slider_count > 0)
                 )
+                _sync_live_group_height()
 
             live_toggle.toggled.connect(_toggle_live_controls)
+            _sync_live_group_height()
 
             for widget in [live_toggle, *live_widgets]:
                 if widget is not None:
@@ -480,6 +493,7 @@ class ModePageCoreMixin:
         def _make_scroll_page(self):
             scroll = _DragScrollArea()
             scroll.setObjectName("ModePageScroll")
+            scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             scroll.setWidgetResizable(True)
             scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)

@@ -128,7 +128,9 @@ class RenderSectionMixin:
         def _section_plane_definition(self):
             if self.current_mesh is None:
                 return None
-            bounds = self.current_mesh.bounds
+            bounds = self._section_bounds()
+            if bounds is None:
+                return None
             axis_map = {
                 "X": ((1.0, 0.0, 0.0), bounds[0], bounds[1]),
                 "Y": ((0.0, 1.0, 0.0), bounds[2], bounds[3]),
@@ -144,6 +146,33 @@ class RenderSectionMixin:
                 position if normal[2] else (bounds[4] + bounds[5]) * 0.5,
             )
             return normal, origin
+
+        def _section_bounds(self):
+            mesh = getattr(self, "current_mesh", None)
+            if mesh is None:
+                return None
+            fallback = tuple(float(value) for value in mesh.bounds)
+            model = getattr(self, "current_model", None)
+            grid_min = getattr(model, "grid_min", None)
+            grid_max = getattr(model, "grid_max", None)
+            if grid_min is None or grid_max is None:
+                return fallback
+            return self._section_grid_bounds_or_fallback(grid_min, grid_max, fallback)
+
+        @staticmethod
+        def _section_grid_bounds_or_fallback(grid_min, grid_max, fallback):
+            try:
+                lower = np.asarray(grid_min, dtype=np.float32).reshape(-1)
+                upper = np.asarray(grid_max, dtype=np.float32).reshape(-1)
+            except (TypeError, ValueError):
+                return fallback
+            if lower.size < 3 or upper.size < 3:
+                return fallback
+            if not (np.all(np.isfinite(lower[:3])) and np.all(np.isfinite(upper[:3]))):
+                return fallback
+            if not np.all(upper[:3] > lower[:3]):
+                return fallback
+            return (float(lower[0]), float(upper[0]), float(lower[1]), float(upper[1]), float(lower[2]), float(upper[2]))
 
         def _apply_fast_section_plane(self, render: bool = True) -> bool:
             actors = list(getattr(self, "current_region_mesh_actors", []) or [])

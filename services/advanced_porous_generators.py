@@ -56,6 +56,7 @@ from services.advanced_porous_wang_tile import (
     WangTileDependencies,
     generate_wang_tile_field,
 )
+from services.mesh_spacing import normalized_mesh_spacing
 
 
 @dataclass(frozen=True)
@@ -223,8 +224,9 @@ class AdvancedPorousGenerator(ABC):
     def _base_resolution(self, values: dict[str, Any], default_value: int) -> int:
         if "grid_size" in values:
             return max(int(round(values["grid_size"])), 8)
-        mesh_value = int(round(values.get("mesh", default_value)))
-        return max(default_value, mesh_value)
+        spacing = normalized_mesh_spacing(values.get("mesh", 1.0 / default_value))
+        length = max(float(values.get("length", 1.0)), float(values.get("width", 1.0)), float(values.get("height", 1.0)))
+        return max(default_value, int(round(length / max(spacing, 1e-9))))
 
 
 class GaussianRandomFieldGenerator(AdvancedPorousGenerator):

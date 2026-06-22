@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
 import core.grid as grid
 from core.rust_backend import RustGridBackend
-from services.acceleration_settings import set_rust_acceleration_enabled
+from services.acceleration_settings import current_acceleration_settings, set_rust_acceleration_enabled
 from services.acceleration_warning_state import pop_rust_acceleration_warning
 
 
@@ -40,11 +41,26 @@ class RustAccelerationGridTests(unittest.TestCase):
         self.assertEqual(fake_backend.calls, 0)
         self.assertEqual(result[-1].tolist(), [8, 8, 8])
 
+    def test_disabled_rust_backend_does_not_warn_for_missing_module(self) -> None:
+        backend = RustGridBackend()
+
+        result = backend.build_uniform_grid(2.0, [1.0, 1.0, 1.0], np.array([8, 8, 8]))
+
+        self.assertIsNone(result)
+        self.assertIsNone(pop_rust_acceleration_warning())
+
+    def test_missing_rust_module_keeps_setting_disabled(self) -> None:
+        with patch("services.acceleration_settings.importlib.util.find_spec", return_value=None):
+            set_rust_acceleration_enabled(True)
+
+        self.assertFalse(current_acceleration_settings().rust_enabled)
+
     def test_enabled_rust_acceleration_preserves_grid_values(self) -> None:
         expected = grid.build_grid(2.0, [1.0, 1.0, 1.0], 8)
         grid._GRID_CACHE.clear()
         grid._RUST_GRID_BACKEND = _FakeRustGridBackend()
-        set_rust_acceleration_enabled(True)
+        with patch("services.acceleration_settings.importlib.util.find_spec", return_value=object()):
+            set_rust_acceleration_enabled(True)
 
         actual = grid.build_grid(2.0, [1.0, 1.0, 1.0], 8)
 
@@ -56,7 +72,8 @@ class RustAccelerationGridTests(unittest.TestCase):
             def build_uniform_grid(self, *_args):
                 raise RuntimeError("native crash")
 
-        set_rust_acceleration_enabled(True)
+        with patch("services.acceleration_settings.importlib.util.find_spec", return_value=object()):
+            set_rust_acceleration_enabled(True)
         backend = RustGridBackend(BrokenModule())
 
         result = backend.build_uniform_grid(2.0, [1.0, 1.0, 1.0], np.array([8, 8, 8]))

@@ -1,7 +1,6 @@
 from PySide6.QtWidgets import QCheckBox, QGridLayout, QLabel
 
-from constants import C_BTN_BEIGE, C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED
-from localization import PAGE_TITLES, UI_LABELS
+from localization import PAGE_TITLES
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
 
 
@@ -114,7 +113,7 @@ class PorousPageMixin:
         self.add_input(sample_layout, f"{mode}_lx", "Sample Length (X)", 10, "mm")
         self.add_input(sample_layout, f"{mode}_ly", "Sample Width (Y)", 10, "mm")
         self.add_input(sample_layout, f"{mode}_lz", "Sample Height (Z)", 10, "mm")
-        self.add_input(sample_layout, f"{mode}_mesh", "Mesh Density Points", 24, "")
+        self.add_input(sample_layout, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
         sample_layout.addWidget(self._create_sandwich_row(mode, default_thickness=1.0))
         self.app.inputs[f"{mode}_bound"].currentTextChanged.connect(lambda _, m=mode: self.app.update_radius_state(m))
         layout.addWidget(sample)
@@ -151,25 +150,6 @@ class PorousPageMixin:
         layout.addWidget(preview_group)
         layout.addWidget(live_panel)
 
-        actions = self._make_group(PAGE_TITLES["EN"]["actions"])
-        actions_grid = QGridLayout()
-        actions_grid.setHorizontalSpacing(6)
-        actions_grid.setVerticalSpacing(6)
-        actions.layout().addLayout(actions_grid)
-        generate_btn = self._make_action_button(UI_LABELS["EN"]["generate"], C_BTN_GREEN)
-        preview_btn = self._make_action_button(UI_LABELS["EN"]["preview"], C_BTN_BLUE)
-        export_btn = self._make_action_button("Export", C_BTN_BEIGE)
-        clear_btn = self._make_action_button(UI_LABELS["EN"]["reset_view"], C_BTN_RED)
-        generate_btn.clicked.connect(lambda _, m=mode: self.app.run_generator(m))
-        preview_btn.clicked.connect(lambda _, m=mode: self.app.run_generator(m, preview=True))
-        export_btn.clicked.connect(self.app.save_current_stl)
-        clear_btn.clicked.connect(self.app.clear_current_model)
-        actions_grid.addWidget(generate_btn, 0, 0)
-        actions_grid.addWidget(preview_btn, 0, 1)
-        actions_grid.addWidget(export_btn, 0, 2)
-        actions_grid.addWidget(clear_btn, 0, 3)
-        layout.addWidget(actions)
-
         equation_group, equation_box = self._create_equation_group()
         equation_box.setPlainText(self._advanced_porous_equation_text(mode))
         layout.addWidget(equation_group)
@@ -181,10 +161,9 @@ class PorousPageMixin:
                 "sample": sample,
                 "preview": preview_group,
                 "live": live_panel,
-                "actions": actions,
                 "equation": equation_group,
             },
-            "groups": [parameters, sample, preview_group, live_panel, actions, equation_group],
+            "groups": [parameters, sample, preview_group, live_panel, equation_group],
             "equation_group": equation_group,
             "equation_box": equation_box,
             "preview_label": preview_label,
@@ -236,7 +215,7 @@ class PorousPageMixin:
         self.add_input(sl, f"{mode}_lx", "Sample Length (X)", 5, "mm")
         self.add_input(sl, f"{mode}_ly", "Sample Width (Y)", 5, "mm")
         self.add_input(sl, f"{mode}_lz", "Sample Height (Z)", 5, "mm")
-        self.add_input(sl, f"{mode}_mesh", "Mesh Density Points", 30, "")
+        self.add_input(sl, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
         sl.addWidget(self._create_sandwich_row(mode, default_thickness=1.0))
         self.app.inputs[f"{mode}_bound"].currentTextChanged.connect(lambda _, m=mode: self.app.update_radius_state(m))
         layout.addWidget(sample)
@@ -288,28 +267,6 @@ class PorousPageMixin:
             live_keys.extend(["Stochastic_sigma", "Stochastic_random_seed"])
             live_widgets.extend([self.app.inputs["Stochastic_sigma"], self.app.inputs["Stochastic_random_seed"]])
 
-        live_group, live_toggle, _live_controls_layout = self._add_live_slider_panel(layout, mode, live_keys, live_widgets)
-        layout.addWidget(live_group)
-
-        actions = self._make_group(PAGE_TITLES["EN"]["actions"])
-        actions_grid = QGridLayout()
-        actions_grid.setHorizontalSpacing(6)
-        actions_grid.setVerticalSpacing(6)
-        actions.layout().addLayout(actions_grid)
-        generate_btn = self._make_action_button(UI_LABELS["EN"]["generate"], C_BTN_GREEN)
-        preview_btn = self._make_action_button(UI_LABELS["EN"]["preview"], C_BTN_BLUE)
-        save_btn = self._make_action_button(UI_LABELS["EN"]["save_stl"], C_BTN_BEIGE)
-        stop_btn = self._make_action_button(UI_LABELS["EN"]["reset_view"], C_BTN_RED)
-        generate_btn.clicked.connect(lambda _, m=mode: self.app.run_generator(m))
-        preview_btn.clicked.connect(lambda _, m=mode: self.app.run_generator(m, preview=True))
-        save_btn.clicked.connect(self.app.save_current_stl)
-        stop_btn.clicked.connect(self.app.clear_current_model)
-        actions_grid.addWidget(generate_btn, 0, 0)
-        actions_grid.addWidget(preview_btn, 0, 1)
-        actions_grid.addWidget(save_btn, 0, 2)
-        actions_grid.addWidget(stop_btn, 0, 3)
-        layout.addWidget(actions)
-
         equation_group, equation_box = self._create_equation_group()
         if mode == "Voronoi Cell":
             equation_box.setPlainText("phi(X,Y,Z) = d2(X,Y,Z) - d1(X,Y,Z)\n\nHere d1 and d2 are the nearest and second-nearest seed distances.")
@@ -318,6 +275,9 @@ class PorousPageMixin:
         else:
             equation_box.setPlainText("phi(X,Y,Z) = GaussianFilter(white_noise, sigma)\n\nA smoothed stochastic field is thresholded to reach the target porosity.")
         layout.addWidget(equation_group)
+
+        live_group, live_toggle, _live_controls_layout = self._add_live_slider_panel(layout, mode, live_keys, live_widgets)
+        layout.addWidget(live_group)
         self.app.page_meta[mode] = {
             "title": title,
             "subtitle": subtitle,
@@ -325,10 +285,9 @@ class PorousPageMixin:
                 "parameters": parameters,
                 "sample": sample,
                 "live": live_group,
-                "actions": actions,
                 "equation": equation_group,
             },
-            "groups": [parameters, sample, live_group, actions, equation_group],
+            "groups": [parameters, sample, equation_group, live_group],
             "equation_group": equation_group,
             "equation_box": equation_box,
             "live_toggle": live_toggle,

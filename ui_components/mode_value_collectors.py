@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from services.mesh_spacing import normalized_mesh_spacing
 from services.merge_methods import merge_method_key_from_display
 from services.model_service_constants import (
     CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX,
@@ -68,7 +69,7 @@ def _collect_core_layer_dimensions(mode: str, value_reader: Callable[[str], Any]
         "length": value_reader(f"{mode}_lx"),
         "width": value_reader(f"{mode}_ly"),
         "height": value_reader(f"{mode}{CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX}"),
-        "mesh": value_reader(f"{mode}_mesh"),
+        "mesh": normalized_mesh_spacing(value_reader(f"{mode}_mesh")),
     }
 
 
@@ -89,7 +90,7 @@ def collect_dimension_values(mode: str, value_reader: Callable[[str], Any]) -> d
         "length": value_reader(f"{mode}_lx"),
         "width": value_reader(f"{mode}_ly"),
         "height": value_reader(f"{mode}_lz"),
-        "mesh": value_reader(f"{mode}_mesh"),
+        "mesh": normalized_mesh_spacing(value_reader(f"{mode}_mesh")),
     }
 
 

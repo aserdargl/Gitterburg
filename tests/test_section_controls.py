@@ -108,7 +108,7 @@ class SectionControlsTest(unittest.TestCase):
         self.assertIsNotNone(cap)
         cap = cast(Any, cap)
         self.assertGreater(cap.n_cells, 0)
-        self.assertEqual(cap.n_points, 9)
+        self.assertEqual(cap.n_points, 25)
         self.assertAlmostEqual(float(cap.area), 1.0, places=6)
 
     def test_cut_face_signed_field_uses_mask_before_polygon_slice(self) -> None:
@@ -196,6 +196,27 @@ class SectionControlsTest(unittest.TestCase):
             np.asarray((1.0, 1.0, 1.0), dtype=np.float32),
         )
         self.assertTrue(np.allclose(values, 0.0))
+
+    def test_section_cap_field_uses_subcell_sampling(self) -> None:
+        """Field caps should sample inside grid cells for smoother area estimates."""
+        constants_source = (ROOT / "constants.py").read_text(encoding="utf-8")
+        render_source = RENDER_SECTION_PATH.read_text(encoding="utf-8")
+        self.assertIn("SECTION_CAP_FIELD_UPSCALE = 2", constants_source)
+        self.assertIn("_section_sampled_slice_values", render_source)
+
+    def test_section_bounds_prefer_model_grid_over_mesh_bounds(self) -> None:
+        """Generated models should map section percentages to model grid bounds."""
+        try:
+            import pyvista as pv
+        except Exception as exc:
+            self.skipTest(f"pyvista is unavailable: {exc}")
+        from ui_components.render_mixin import RenderMixin
+
+        dummy = cast(Any, type("DummyRender", (RenderMixin,), {})())
+        dummy.current_mesh = pv.Cube(bounds=(-0.1, 1.1, -0.1, 1.1, -0.1, 1.1)).triangulate()
+        dummy.current_model = SimpleNamespace(grid_min=(0.0, 0.0, 0.0), grid_max=(1.0, 1.0, 1.0))
+
+        self.assertEqual((0.0, 1.0, 0.0, 1.0, 0.0, 1.0), dummy._section_bounds())
 
     def test_cut_face_without_signed_field_uses_fast_polygon_slice(self) -> None:
         """Mesh-only cut-face highlight should keep the fast polygon path."""

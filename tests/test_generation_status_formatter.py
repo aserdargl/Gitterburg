@@ -18,6 +18,8 @@ MODEL_PROFILE = {
     "resolution_applied_z": 12,
     "resolution_requested_mesh": 20,
     "resolution_applied_mesh": 18,
+    "resolution_requested_spacing_mm": 0.05,
+    "resolution_applied_spacing_mm": 0.06,
     "resolution_applied_points": 1320,
     "resolution_budget_limited": 1.0,
 }

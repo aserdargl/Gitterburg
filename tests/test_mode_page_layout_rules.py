@@ -27,6 +27,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
 
         self.assertIn("ScrollBarAlwaysOff", source)
         self.assertIn('setObjectName("ModePageScroll")', source)
+        self.assertIn("scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)", source)
         self.assertNotIn("setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)", source)
 
     def test_mode_page_scrollbar_uses_dedicated_style(self) -> None:
@@ -43,8 +44,12 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertIn("elif mode == WALL_LAYERS_MODE", source)
         self.assertIn('"Wall Layers_dens"', source)
         self.assertIn('"Wall Layers_cell"', source)
+        self.assertIn("WALL_LAYERS_TOTAL_SUFFIX", source)
         self.assertIn("WALL_LAYERS_OUTER_SUFFIX", source)
-        self.assertIn("WALL_LAYERS_CORE_SUFFIX", source)
+        self.assertIn("WALL_LAYERS_INNER_SUFFIX", source)
+        self.assertIn("WALL_LAYERS_FILL_VOID_SUFFIX", source)
+        self.assertNotIn("WALL_LAYERS_CORE_MODE_SUFFIX", source)
+        self.assertNotIn("WALL_LAYERS_CORE_SUFFIX", source)
 
     def test_old_send_3d_panel_is_removed_from_mode_pages(self) -> None:
         """Mode pages must not keep the old Send 3D activation panel."""
@@ -76,6 +81,49 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         for file_name in files:
             source = Path(file_name).read_text(encoding="utf-8")
             self.assertNotIn("fdm_group =", source)
+
+    def test_old_page_local_actions_are_not_built_under_sticky_bar(self) -> None:
+        """Mode pages must not keep hidden local action groups above equations."""
+        files = [
+            "ui_components/mode_pages.py",
+            "ui_components/custom_pages.py",
+            "ui_components/porous_pages.py",
+            "ui_components/fusion_pages.py",
+            "ui_components/plate_pages.py",
+        ]
+        page_source = "\n".join(Path(file_name).read_text(encoding="utf-8") for file_name in files)
+        layout_source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
+
+        self.assertNotIn("layout.addWidget(actions)", page_source)
+        self.assertNotIn('"actions": actions', page_source)
+        self.assertNotIn('get("actions")', layout_source)
+
+    def test_lazy_mode_pages_refresh_stacked_geometry(self) -> None:
+        """Lazy-created scroll pages must fill the available stacked panel."""
+        source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
+        mode_state_source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
+
+        self.assertIn("self.stacked_widget.setCurrentIndex(index)", source)
+        self.assertIn("page.setGeometry(self.stacked_widget.contentsRect())", source)
+        self.assertIn("self.stacked_widget.updateGeometry()", source)
+        self.assertIn("LEFT_PANEL_STACK_ACTION_GAP", source)
+        self.assertIn("self._sync_left_panel_stack_height()", mode_state_source)
+
+    def test_left_panel_extra_space_stays_below_sticky_actions(self) -> None:
+        """Unused left-panel height must not appear between content and actions."""
+        source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
+        block = source.split("def build_left_panel", 1)[1].split("def _ensure_mode_page", 1)[0]
+
+        self.assertIn("layout.addWidget(self.stacked_widget, 0)", block)
+        self.assertIn("self._build_sticky_actions_bar(layout)", block)
+        self.assertIn("layout.addStretch(1)", block)
+
+    def test_porous_equations_precede_live_panel(self) -> None:
+        """Porous definitions must stay above the compact live panel."""
+        source = Path("ui_components/porous_pages.py").read_text(encoding="utf-8")
+        block = source.split("def _create_porous_page", 1)[1].split("def _porous_equation_text", 1)[0]
+
+        self.assertLess(block.index("layout.addWidget(equation_group)"), block.index("layout.addWidget(live_group)"))
 
     def test_fdm_main_toggle_file_is_removed(self) -> None:
         """Removed Send 3D button must not survive as a stale helper file."""
@@ -116,6 +164,30 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertNotIn("layout.addWidget(gradient_host)", gradient_lines)
         self.assertNotIn("layout.addWidget(helical_wrap)", gradient_lines)
         self.assertNotIn("layout.addLayout(hdr)", gradient_lines)
+
+    def test_equation_blocks_do_not_keep_fixed_blank_space(self) -> None:
+        """Short equation text must not recreate the old large blank block."""
+        equation_source = Path("ui_components/mode_page_equation_mixin.py").read_text(encoding="utf-8")
+        constants_source = Path("constants.py").read_text(encoding="utf-8")
+
+        self.assertIn("EQUATION_TEXT_MIN_HEIGHT", constants_source)
+        self.assertIn("EQUATION_TEXT_MAX_HEIGHT", constants_source)
+        self.assertIn("def _sync_equation_box_height", equation_source)
+        self.assertIn("box.textChanged.connect", equation_source)
+        self.assertNotIn("box.setMaximumHeight(120)", equation_source)
+
+    def test_closed_live_slider_panel_stays_compact(self) -> None:
+        """Closed 3D Live groups must not expand into a blank lower panel."""
+        source = Path("ui_components/mode_page_core_mixin.py").read_text(encoding="utf-8")
+
+        self.assertIn('live_group = self._make_group("3D Live")', source)
+        self.assertIn("live_group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)", source)
+        self.assertIn("controls_container.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)", source)
+        self.assertIn("def _sync_live_group_height", source)
+        self.assertIn("LIVE_SLIDER_COLLAPSED_HEIGHT", constants_source := Path("constants.py").read_text(encoding="utf-8"))
+        self.assertIn("live_group.setFixedHeight(LIVE_SLIDER_COLLAPSED_HEIGHT)", source)
+        self.assertIn("live_group.setMaximumHeight(live_group.sizeHint().height())", source)
+        self.assertIn("live_group.updateGeometry()", source)
 
 
 if __name__ == "__main__":

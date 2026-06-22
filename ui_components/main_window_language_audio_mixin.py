@@ -186,7 +186,7 @@ class MainWindowLanguageAudioMixin:
             self.section_button.setText("Kesit" if is_tr else "Section")
             if hasattr(self, "sticky_actions_title"):
                 self.sticky_actions_title.setText(section_titles.get("actions", "Actions"))
-                self.sticky_mesh_label.setText(field_labels.get("Mesh Density Points", "Mesh Density Points"))
+                self.sticky_mesh_label.setText(field_labels.get("Mesh Spacing", "Mesh Spacing"))
                 self.sticky_generate_btn.setText(ui["generate"])
                 self.sticky_preview_btn.setText(ui["preview"])
                 self.sticky_save_btn.setText(ui["save_stl"])

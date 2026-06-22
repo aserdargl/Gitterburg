@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -49,7 +50,8 @@ class RustAccelerationAnalysisTests(unittest.TestCase):
     def setUp(self) -> None:
         self.original_analysis_backend = analysis._RUST_ANALYSIS_BACKEND
         self.original_grid_backend = grid._RUST_GRID_BACKEND
-        set_rust_acceleration_enabled(True)
+        with patch("services.acceleration_settings.importlib.util.find_spec", return_value=object()):
+            set_rust_acceleration_enabled(True)
 
     def tearDown(self) -> None:
         analysis._RUST_ANALYSIS_BACKEND = self.original_analysis_backend

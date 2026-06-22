@@ -5,9 +5,9 @@ from pathlib import Path
 from services.result import Result
 from services.update_clients import UrllibReleaseFeedClient, ReleaseFeedClientProtocol, UpdateClientError
 from services.update_info import UpdateInfo
-from services.update_installer_writer import write_installer
+from services.update_installer_writer import installer_target_path
 from services.update_release_parser import parse_latest_update
-from services.update_service_constants import LATEST_RELEASE_API
+from services.update_service_constants import INSTALLER_DOWNLOAD_TIMEOUT_SECONDS, LATEST_RELEASE_API
 from services.update_version import is_newer_version
 
 
@@ -34,13 +34,18 @@ class UpdateService:
             return Result.fail(f"Failed to query latest release: {exc}")
         return parse_latest_update(payload, current_version)
 
-    def download_installer(self, update: UpdateInfo, timeout: float = 30.0) -> Result[Path]:
+    def download_installer(
+        self,
+        update: UpdateInfo,
+        timeout: float = INSTALLER_DOWNLOAD_TIMEOUT_SECONDS,
+    ) -> Result[Path]:
         """Download an update installer and return its local path."""
+        target_path = installer_target_path(update)
         try:
-            data = self._feed_client.fetch_binary(update.installer_url, timeout=timeout)
+            path = self._feed_client.download_binary_to_path(update.installer_url, target_path, timeout=timeout)
         except UpdateClientError as exc:
             return Result.fail(f"Failed to download installer: {exc}")
-        return write_installer(update, data)
+        return Result.ok(path)
 
 
 def get_latest_update(
@@ -57,7 +62,7 @@ def get_latest_update(
 def download_installer(
     update: UpdateInfo,
     *,
-    timeout: float = 30.0,
+    timeout: float = INSTALLER_DOWNLOAD_TIMEOUT_SECONDS,
     feed_client: ReleaseFeedClientProtocol | None = None,
 ) -> Result[Path]:
     """Download an update installer and return its local path."""

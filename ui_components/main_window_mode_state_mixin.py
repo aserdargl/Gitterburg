@@ -19,6 +19,12 @@ from services.fdm_surface_effect import apply_fdm_surface_effect
 from services.file_dialog_history import get_open_file_name
 from services.gcode_fdm_importer import import_gcode_as_fdm_model
 from services.gcode_layer_solidifier import solidify_gcode_layers
+from services.mesh_spacing import (
+    mesh_spacing_from_mm,
+    mesh_spacing_text,
+    mesh_spacing_unit_range,
+    normalized_mesh_spacing,
+)
 from services.model_service_constants import (
     CORE_LAYER_ENABLED_KEY,
     CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX,
@@ -28,9 +34,8 @@ from services.model_service_constants import (
     FIELD_THICKNESS_KEY,
     THICKNESS_CONTROL_MODE,
     THICKNESS_CONTROL_MODE_KEY,
-    WALL_LAYERS_CORE_MATERIAL_MODE,
-    WALL_LAYERS_CORE_MODE_SUFFIX,
-    WALL_LAYERS_CORE_SUFFIX,
+    WALL_LAYERS_FILL_VOID_SUFFIX,
+    WALL_LAYERS_INNER_SUFFIX,
     WALL_LAYERS_OUTER_SUFFIX,
     WALL_LAYERS_TOGGLE_SUFFIX,
 )
@@ -101,7 +106,47 @@ class MainWindowModeStateMixin:
         def get_val(self, key: str) -> float:
             widget = self.inputs[key]
             text = widget.text()
+            if self._is_mesh_input_key(key):
+                return normalized_mesh_spacing(text, self._mesh_unit_for_key(key))
             return float(text) if text else 0.0
+
+        def _mesh_unit_for_key(self, key: str) -> str:
+            unit_widget = self.input_meta.get(key, {}).get("unit")
+            if unit_widget is not None and hasattr(unit_widget, "currentText"):
+                return str(unit_widget.currentText())
+            return "mm"
+
+        def _on_mesh_unit_changed(self, key: str, unit_widget) -> None:
+            widget = self.inputs.get(key)
+            if widget is None or not hasattr(widget, "text"):
+                return
+            old_unit = str(unit_widget.property("previous_unit") or "mm")
+            spacing_mm = normalized_mesh_spacing(widget.text(), old_unit)
+            unit_widget.setProperty("previous_unit", unit_widget.currentText())
+            widget.setText(mesh_spacing_text(spacing_mm, unit_widget.currentText()))
+            if key == f"{self.current_mode}_mesh":
+                self._sync_sticky_mesh_control()
+
+        def _sticky_mesh_unit(self) -> str:
+            combo = getattr(self, "sticky_mesh_unit_combo", None)
+            if combo is not None and hasattr(combo, "currentText"):
+                return str(combo.currentText())
+            return "mm"
+
+        def _set_sticky_mesh_value_mm(self, spacing_mm: float) -> None:
+            unit = self._sticky_mesh_unit()
+            minimum, maximum = mesh_spacing_unit_range(unit)
+            self.sticky_mesh_input.blockSignals(True)
+            self.sticky_mesh_input.setRange(minimum, maximum)
+            self.sticky_mesh_input.setValue(mesh_spacing_from_mm(spacing_mm, unit))
+            self.sticky_mesh_input.blockSignals(False)
+
+        def _on_sticky_mesh_unit_changed(self, unit: str) -> None:
+            old_unit = str(getattr(self, "_sticky_mesh_previous_unit", "mm"))
+            spacing_mm = normalized_mesh_spacing(self.sticky_mesh_input.value(), old_unit)
+            self._sticky_mesh_previous_unit = unit
+            self._set_sticky_mesh_value_mm(spacing_mm)
+            self._on_sticky_mesh_changed(self.sticky_mesh_input.value())
 
         def _sandwich_values(self, mode: str) -> dict:
             toggle = self.inputs.get(f"{mode}_sandwich_en")
@@ -149,18 +194,21 @@ class MainWindowModeStateMixin:
                 and hasattr(toggle, "isChecked")
                 and toggle.isChecked()
             )
-            core_mode_widget = self.inputs.get(f"{mode}{WALL_LAYERS_CORE_MODE_SUFFIX}")
-            core_mode = core_mode_widget.currentText() if isinstance(core_mode_widget, QComboBox) else WALL_LAYERS_CORE_MATERIAL_MODE
             return {
                 "wall_layers_enabled": enabled,
                 "wall_outer_thickness": self._wall_layer_input_value(mode, WALL_LAYERS_OUTER_SUFFIX),
-                "wall_core_thickness": self._wall_layer_input_value(mode, WALL_LAYERS_CORE_SUFFIX),
-                "wall_core_mode": core_mode,
+                "wall_inner_thickness": self._wall_layer_input_value(mode, WALL_LAYERS_INNER_SUFFIX),
+                "wall_fill_void_material": self._wall_layer_toggle_value(mode, WALL_LAYERS_FILL_VOID_SUFFIX),
             }
 
         def _wall_layer_input_value(self, mode: str, suffix: str) -> float:
             key = f"{mode}{suffix}"
             return self.get_val(key) if key in self.inputs else 0.0
+
+        def _wall_layer_toggle_value(self, mode: str, suffix: str) -> bool:
+            key = f"{mode}{suffix}"
+            widget = self.inputs.get(key)
+            return bool(widget is not None and hasattr(widget, "isChecked") and widget.isChecked())
 
         def _with_wall_layers(self, mode: str, values: dict) -> dict:
             values.update(self._wall_layer_values(mode))
@@ -276,6 +324,8 @@ class MainWindowModeStateMixin:
             self.live_preview_mode = mode
             self._ensure_mode_page(mode)
             self.stacked_widget.setCurrentIndex(self.page_index_by_mode[mode])
+            if hasattr(self, "_sync_left_panel_stack_height"):
+                self._sync_left_panel_stack_height()
             if mode == "Region Studio":
                 self.page_builder._region_studio_refresh_table()
             elif mode == "Contacts":
@@ -371,20 +421,16 @@ class MainWindowModeStateMixin:
                 project = getattr(self, "region_studio_project", None)
                 regions = list(getattr(project, "regions", []) or [])
                 if regions and hasattr(self, "sticky_mesh_input"):
-                    self.sticky_mesh_input.blockSignals(True)
-                    self.sticky_mesh_input.setValue(int(getattr(regions[0], "mesh", self.sticky_mesh_input.value())))
-                    self.sticky_mesh_input.blockSignals(False)
+                    self._set_sticky_mesh_value_mm(normalized_mesh_spacing(getattr(regions[0], "mesh", self.sticky_mesh_input.value())))
                 return
             widget = self.inputs.get(f"{self.current_mode}_mesh")
             if widget is None or not hasattr(self, "sticky_mesh_input"):
                 return
             try:
-                value = int(float(widget.text()))
+                value = normalized_mesh_spacing(widget.text(), self._mesh_unit_for_key(f"{self.current_mode}_mesh"))
             except Exception:
-                value = int(self.sticky_mesh_input.value())
-            self.sticky_mesh_input.blockSignals(True)
-            self.sticky_mesh_input.setValue(value)
-            self.sticky_mesh_input.blockSignals(False)
+                value = normalized_mesh_spacing(self.sticky_mesh_input.value())
+            self._set_sticky_mesh_value_mm(value)
 
         def _refresh_fdm_target_summary(self) -> None:
             label = getattr(self, "printing_target_summary_label", None)
@@ -639,7 +685,8 @@ class MainWindowModeStateMixin:
                     return text
             return None
 
-        def _on_sticky_mesh_changed(self, value: int) -> None:
+        def _on_sticky_mesh_changed(self, value: float) -> None:
+            spacing_mm = normalized_mesh_spacing(value, self._sticky_mesh_unit())
             if self.current_mode in {"Region Studio", "Contacts"}:
                 if bool(getattr(self, "general_cad_mesh_enabled", False)):
                     self.apply_sticky_mesh_to_cad_regions()
@@ -647,7 +694,7 @@ class MainWindowModeStateMixin:
             widget = self.inputs.get(f"{self.current_mode}_mesh")
             if widget is None:
                 return
-            widget.setText(str(int(value)))
+            widget.setText(mesh_spacing_text(spacing_mm, self._mesh_unit_for_key(f"{self.current_mode}_mesh")))
 
         def _style_sticky_cad_mesh_button(self, active: bool) -> None:
             button = getattr(self, "sticky_cad_mesh_btn", None)
@@ -684,7 +731,7 @@ class MainWindowModeStateMixin:
             if not regions:
                 self.status.setText("Import geometry first.")
                 return
-            mesh_value = int(self.sticky_mesh_input.value())
+            mesh_value = normalized_mesh_spacing(self.sticky_mesh_input.value(), self._sticky_mesh_unit())
             for control in getattr(self, "region_studio_controls", []) or []:
                 mesh_input = control.get("mesh") if isinstance(control, dict) else None
                 if mesh_input is None:
@@ -696,7 +743,7 @@ class MainWindowModeStateMixin:
                 recipe.mesh = mesh_value
             if hasattr(self.page_builder, "_region_studio_sync_project"):
                 self.page_builder._region_studio_sync_project()
-            self.status.setText(f"CAD Mesh: {mesh_value} applied to {len(regions)} region(s).")
+            self.status.setText(f"CAD mesh spacing: {mesh_value:.4g} mm applied to {len(regions)} region(s).")
 
         def _collect_mode_values(self, mode: str) -> dict:
             if mode == "Waffle Slabs":

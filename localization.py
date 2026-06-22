@@ -128,7 +128,7 @@ FIELD_LABELS = {
         "Sample Length (X)": "Numune Uzunlugu (X)",
         "Sample Width (Y)": "Numune Genisligi (Y)",
         "Sample Height (Z)": "Numune Yuksekligi (Z)",
-        "Mesh Density Points": "Mesh Yogunluk Noktasi",
+        "Mesh Spacing": "Mesh Araligi",
         "Boundary Shape": "Sinir Sekli",
         "Radius": "Yaricap",
         "Relative Density": "Bagil Yogunluk",

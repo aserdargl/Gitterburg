@@ -43,21 +43,22 @@ def build_model_grid(
     context: ModelGenerationContext,
     mesh_points: int,
     point_budget: int | None,
+    mesh_spacing_mm: float | None = None,
 ) -> ModelGrid:
     """Build the model grid for the supplied generation mode."""
     expanded_boundary_grid = context.sandwich_enabled or any(float(v) > 0.0 for v in context.boundary_layer_pad)
     boundary_type = GRID_BOUNDARY_CUBOID if expanded_boundary_grid else context.boundary_type
     if mode == "Anisotropic":
-        return _anisotropic_grid(values, context, mesh_points, point_budget, boundary_type)
+        return _anisotropic_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
     if mode in POROUS_GRID_MODES:
-        return _porous_grid(values, context, mesh_points, point_budget, boundary_type)
+        return _porous_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
     if mode == "Graded":
-        return _graded_grid(values, context, mesh_points, point_budget, boundary_type)
+        return _graded_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
     if mode == "Gradient" and values.get("gradient_mode") == CELL_PITCH_MODE:
-        return _cell_pitch_gradient_grid(values, context, mesh_points, point_budget, boundary_type)
+        return _cell_pitch_gradient_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
     if mode == CORE_LAYERS_MODE:
-        return _core_layers_grid(values, context, mesh_points, point_budget, boundary_type)
-    return _uniform_grid(values, context, mesh_points, point_budget, boundary_type)
+        return _core_layers_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
+    return _uniform_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
 
 
 def _anisotropic_grid(
@@ -66,10 +67,11 @@ def _anisotropic_grid(
     mesh_points: int,
     point_budget: int | None,
     boundary_type: str,
+    mesh_spacing_mm: float | None,
 ) -> ModelGrid:
     cell_size = np.asarray([values["cell_x"], values["cell_y"], values["cell_z"]], dtype=float)
     dims = _dims_for_cell(context.grid_lengths, cell_size)
-    return _build_uniform_model_grid(cell_size, dims, context, mesh_points, point_budget, boundary_type)
+    return _build_uniform_model_grid(cell_size, dims, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
 
 
 def _porous_grid(
@@ -78,10 +80,11 @@ def _porous_grid(
     mesh_points: int,
     point_budget: int | None,
     boundary_type: str,
+    mesh_spacing_mm: float | None,
 ) -> ModelGrid:
     cell_size = float(values["cell"])
     dims = [length / max(cell_size, GRID_EPSILON) for length in context.grid_lengths]
-    return _build_uniform_model_grid(cell_size, dims, context, mesh_points, point_budget, boundary_type)
+    return _build_uniform_model_grid(cell_size, dims, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
 
 
 def _core_layers_grid(
@@ -90,10 +93,11 @@ def _core_layers_grid(
     mesh_points: int,
     point_budget: int | None,
     boundary_type: str,
+    mesh_spacing_mm: float | None,
 ) -> ModelGrid:
     cell_size = core_layer_grid_cell_size(values.get("structures", []))
     dims = [length / max(cell_size, GRID_EPSILON) for length in context.grid_lengths]
-    return _build_uniform_model_grid(cell_size, dims, context, mesh_points, point_budget, boundary_type)
+    return _build_uniform_model_grid(cell_size, dims, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
 
 
 def _graded_grid(
@@ -102,9 +106,10 @@ def _graded_grid(
     mesh_points: int,
     point_budget: int | None,
     boundary_type: str,
+    mesh_spacing_mm: float | None,
 ) -> ModelGrid:
     start_cell, end_cell = _graded_cells(values, context.lengths)
-    return _build_variable_cell_grid(values, context, start_cell, end_cell, mesh_points, point_budget, boundary_type)
+    return _build_variable_cell_grid(values, context, start_cell, end_cell, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
 
 
 def _cell_pitch_gradient_grid(
@@ -113,9 +118,10 @@ def _cell_pitch_gradient_grid(
     mesh_points: int,
     point_budget: int | None,
     boundary_type: str,
+    mesh_spacing_mm: float | None,
 ) -> ModelGrid:
     start_cell, end_cell = _cell_pitch_cells(values, context.lengths)
-    return _build_variable_cell_grid(values, context, start_cell, end_cell, mesh_points, point_budget, boundary_type)
+    return _build_variable_cell_grid(values, context, start_cell, end_cell, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
 
 
 def _uniform_grid(
@@ -124,10 +130,11 @@ def _uniform_grid(
     mesh_points: int,
     point_budget: int | None,
     boundary_type: str,
+    mesh_spacing_mm: float | None,
 ) -> ModelGrid:
     cell_size = values["cell"]
     dims = [length / cell_size for length in context.grid_lengths]
-    return _build_uniform_model_grid(cell_size, dims, context, mesh_points, point_budget, boundary_type)
+    return _build_uniform_model_grid(cell_size, dims, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
 
 
 def _build_uniform_model_grid(
@@ -137,8 +144,9 @@ def _build_uniform_model_grid(
     mesh_points: int,
     point_budget: int | None,
     boundary_type: str,
+    mesh_spacing_mm: float | None,
 ) -> ModelGrid:
-    result = build_grid(cell_size, dims, mesh_points, boundary_type, context.radius_value, max_total_points=point_budget)
+    result = build_grid(cell_size, dims, mesh_points, boundary_type, context.radius_value, max_total_points=point_budget, target_spacing_mm=mesh_spacing_mm)
     return ModelGrid(*result, cell_size=cell_size, dims=dims)
 
 
@@ -150,10 +158,11 @@ def _build_variable_cell_grid(
     mesh_points: int,
     point_budget: int | None,
     boundary_type: str,
+    mesh_spacing_mm: float | None,
 ) -> ModelGrid:
     avg_cell = (start_cell + end_cell) / 2.0
     dims = _dims_for_cell(context.grid_lengths, np.maximum(avg_cell, GRID_EPSILON)).tolist()
-    result = build_graded_grid(start_cell, end_cell, context.grid_lengths, mesh_points, boundary_type, context.radius_value, max_total_points=point_budget)
+    result = build_graded_grid(start_cell, end_cell, context.grid_lengths, mesh_points, boundary_type, context.radius_value, max_total_points=point_budget, target_spacing_mm=mesh_spacing_mm)
     visualization_field = _local_cell_size_field(result[3], result[4], result[5], start_cell, end_cell, context, values)
     return ModelGrid(*result, cell_size=avg_cell, dims=dims, visualization_field=visualization_field, visualization_label=LOCAL_CELL_SIZE_LABEL)
 

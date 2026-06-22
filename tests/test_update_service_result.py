@@ -9,18 +9,43 @@ import services.update_service as update_service
 import services.update_installer_writer as update_installer_writer
 from services.update_service import UpdateInfo, UpdateService
 from services.update_clients import ReleaseFeedClientProtocol
+from services.update_clients import UrllibReleaseFeedClient
+from services.update_service_constants import INSTALLER_DOWNLOAD_CHUNK_SIZE
 
 
 class _FakeReleaseClient(ReleaseFeedClientProtocol):
     def __init__(self, payload: dict | None = None, binary: bytes = b"abc") -> None:
         self.payload = payload or {}
         self.binary = binary
+        self.download_binary_to_path_called = False
 
     def fetch_latest_release(self, url: str, timeout: float) -> dict:
         return self.payload
 
-    def fetch_binary(self, url: str, timeout: float) -> bytes:
-        return self.binary
+    def download_binary_to_path(self, url: str, target_path: Path, timeout: float) -> Path:
+        self.download_binary_to_path_called = True
+        target_path.write_bytes(self.binary)
+        return target_path
+
+
+class _StreamingResponse:
+    def __init__(self, payload: bytes) -> None:
+        self.payload = payload
+        self.read_sizes: list[int] = []
+
+    def __enter__(self) -> "_StreamingResponse":
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        return None
+
+    def read(self, size: int = -1) -> bytes:
+        self.read_sizes.append(size)
+        if not self.payload:
+            return b""
+        chunk = self.payload[:size]
+        self.payload = self.payload[size:]
+        return chunk
 
 
 def _new_release_payload() -> dict:
@@ -95,15 +120,31 @@ class UpdateServiceResultTest(unittest.TestCase):
                     installer_name="V2.0 SetUp_Gitterburg.exe",
                     release_notes="",
                 )
-                result = update_service.download_installer(payload, feed_client=_FakeReleaseClient())
+                client = _FakeReleaseClient()
+                result = update_service.download_installer(payload, feed_client=client)
                 self.assertTrue(result.is_success)
                 path = result.value
                 self.assertIsNotNone(path)
                 path = cast(Path, path)
                 self.assertEqual(Path(temp_dir) / "GitterburgUpdates" / payload.installer_name, path)
                 self.assertTrue(path.exists())
+                self.assertTrue(client.download_binary_to_path_called)
             finally:
                 update_installer_writer.tempfile.gettempdir = original_gettempdir
+
+    def test_old_full_binary_download_path_is_removed(self) -> None:
+        self.assertNotIn("fetch_binary", Path("services/update_service.py").read_text(encoding="utf-8"))
+        self.assertNotIn("fetch_binary", Path("services/update_clients.py").read_text(encoding="utf-8"))
+
+    def test_urllib_downloader_streams_installer_in_chunks(self) -> None:
+        response = _StreamingResponse(b"abcdef")
+        client = UrllibReleaseFeedClient(request_factory=lambda url, headers: url, urlopen=lambda *_a, **_k: response)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            target = Path(temp_dir) / "setup.exe"
+            result = client.download_binary_to_path("https://example.com/setup.exe", target, timeout=1.0)
+        self.assertEqual(target, result)
+        self.assertIn(INSTALLER_DOWNLOAD_CHUNK_SIZE, response.read_sizes)
+        self.assertNotIn(-1, response.read_sizes)
 
 
 if __name__ == "__main__":

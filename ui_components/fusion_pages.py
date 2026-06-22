@@ -17,9 +17,9 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
-from constants import AXES_ITEMS, C_BORDER, C_BTN_BEIGE, C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED
+from constants import AXES_ITEMS, C_BORDER, C_BTN_BLUE
 from core.libraries import get_lattice_equation
-from localization import PAGE_TITLES, UI_LABELS
+from localization import PAGE_TITLES
 from services.merge_coordinate import normalized_merge_axis_label
 from services.merge_methods import merge_method_by_display_name
 from services.model_service_constants import (
@@ -789,7 +789,7 @@ def create_sequential_merge_page(builder, mode: str):
     builder.add_input(sl, f"{mode}_ly", "Sample Width (Y)", 5, "mm")
     if mode != CORE_LAYERS_MODE:
         builder.add_input(sl, f"{mode}_lz", "Sample Height (Z)", 5, "mm")
-    builder.add_input(sl, f"{mode}_mesh", "Mesh Density Points", 30, "")
+    builder.add_input(sl, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
     sl.addWidget(builder._create_sandwich_row(mode, default_thickness=1.0))
     builder.app.inputs[f"{mode}_bound"].currentTextChanged.connect(lambda _, m=mode: builder.app.update_radius_state(m))
     if mode != CORE_LAYERS_MODE:
@@ -922,28 +922,6 @@ def create_sequential_merge_page(builder, mode: str):
             lambda _, m=mode: builder._update_coord_note(m)
         )
 
-    actions = builder._make_group(PAGE_TITLES["EN"]["actions"])
-    actions_grid = QGridLayout()
-    actions.layout().addLayout(actions_grid)
-    generate_btn = builder._make_action_button(UI_LABELS["EN"]["generate"], C_BTN_GREEN)
-    preview_btn = builder._make_action_button(UI_LABELS["EN"]["preview"], C_BTN_BLUE)
-    save_btn = builder._make_action_button(UI_LABELS["EN"]["save_stl"], C_BTN_BEIGE)
-    stop_btn = builder._make_action_button(UI_LABELS["EN"]["reset_view"], C_BTN_RED)
-    field_btn = builder._make_action_button("Field", C_BTN_BLUE)
-    field_btn.setCheckable(True)
-    field_btn.setToolTip("Show scalar field coloring for this hybrid/fusion model.")
-    generate_btn.clicked.connect(lambda: builder.app.run_generator(mode))
-    preview_btn.clicked.connect(lambda: builder.app.run_generator(mode, preview=True))
-    save_btn.clicked.connect(builder.app.save_current_stl)
-    stop_btn.clicked.connect(builder.app.clear_current_model)
-    field_btn.toggled.connect(lambda checked: builder._toggle_hybrid_field_view(field_btn, checked))
-    actions_grid.addWidget(generate_btn, 0, 0)
-    actions_grid.addWidget(preview_btn, 0, 1)
-    actions_grid.addWidget(save_btn, 0, 2)
-    actions_grid.addWidget(stop_btn, 0, 3)
-    actions_grid.addWidget(field_btn, 1, 0)
-    layout.addWidget(actions)
-
     live_widgets = [
         count_input,
         builder.app.inputs[axis_key],
@@ -1006,18 +984,16 @@ def create_sequential_merge_page(builder, mode: str):
             "regions": regions_group,
             "twist": twist_group,
             "sample": sample,
-            "actions": actions,
             "live": live_group,
             "equation": equation_group,
         },
-        "groups": [g for g in [unit_cell_group, params, regions_group, twist_group, sample, actions, live_group, equation_group] if g is not None],
+        "groups": [g for g in [unit_cell_group, params, regions_group, twist_group, sample, live_group, equation_group] if g is not None],
         "equation_group": equation_group,
         "equation_box": equation_box,
         "live_toggle": live_toggle,
         "live_dynamic_group": live_dynamic_group,
         "live_dynamic_layout": live_dynamic_layout,
         "debug_label": debug_label,
-        "field_button": field_btn,
     }
     rebuild_sequential_live_controls(builder, mode)
     refresh_sequential_ui(builder, mode)

@@ -4,17 +4,21 @@ from typing import Any
 
 import numpy as np
 
+from services.mesh_spacing import normalized_mesh_spacing
+
 from services.advanced_porous_resolution_profile_constants import (
     GRID_SIZE_KEY,
     MESH_KEY,
     PROFILE_RESOLUTION_APPLIED_MESH,
     PROFILE_RESOLUTION_APPLIED_POINTS,
+    PROFILE_RESOLUTION_APPLIED_SPACING_MM,
     PROFILE_RESOLUTION_APPLIED_X,
     PROFILE_RESOLUTION_APPLIED_Y,
     PROFILE_RESOLUTION_APPLIED_Z,
     PROFILE_RESOLUTION_BUDGET_LIMITED,
     PROFILE_RESOLUTION_POINT_BUDGET,
     PROFILE_RESOLUTION_REQUESTED_MESH,
+    PROFILE_RESOLUTION_REQUESTED_SPACING_MM,
     PROFILE_RESOLUTION_REQUESTED_POINTS,
     PROFILE_RESOLUTION_REQUESTED_X,
     PROFILE_RESOLUTION_REQUESTED_Y,
@@ -33,6 +37,8 @@ def build_advanced_porous_resolution_profile(
     return {
         PROFILE_RESOLUTION_REQUESTED_MESH: _requested_mesh(values, shape, base_resolution),
         PROFILE_RESOLUTION_APPLIED_MESH: float(min(int(value) for value in shape)),
+        PROFILE_RESOLUTION_REQUESTED_SPACING_MM: _requested_spacing(values, shape),
+        PROFILE_RESOLUTION_APPLIED_SPACING_MM: _applied_spacing(values, shape),
         **_axis_profile(shape),
         **_point_profile(total),
     }
@@ -40,7 +46,28 @@ def build_advanced_porous_resolution_profile(
 
 def _requested_mesh(values: dict[str, Any], shape: tuple[int, int, int], base_resolution: int | None) -> float:
     fallback = base_resolution or max(shape)
-    return float(values.get(GRID_SIZE_KEY, values.get(MESH_KEY, fallback)))
+    if GRID_SIZE_KEY in values:
+        return float(values[GRID_SIZE_KEY])
+    if MESH_KEY in values:
+        return float(_resolution_from_spacing(values, shape))
+    return float(fallback)
+
+
+def _requested_spacing(values: dict[str, Any], shape: tuple[int, int, int]) -> float:
+    if MESH_KEY in values:
+        return normalized_mesh_spacing(values[MESH_KEY])
+    return _applied_spacing(values, shape)
+
+
+def _applied_spacing(values: dict[str, Any], shape: tuple[int, int, int]) -> float:
+    lengths = np.asarray([values.get("length", 1.0), values.get("width", 1.0), values.get("height", 1.0)], dtype=float)
+    return float(np.max(lengths / np.maximum(np.asarray(shape, dtype=float), 1.0)))
+
+
+def _resolution_from_spacing(values: dict[str, Any], shape: tuple[int, int, int]) -> int:
+    spacing = normalized_mesh_spacing(values.get(MESH_KEY, 1.0))
+    lengths = [float(values.get("length", 1.0)), float(values.get("width", 1.0)), float(values.get("height", 1.0))]
+    return max(max(shape), int(round(max(lengths) / spacing)))
 
 
 def _axis_profile(shape: tuple[int, int, int]) -> dict[str, float]:

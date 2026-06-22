@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from constants import (
+    DEFAULT_RUST_ACCELERATION_ENABLED,
     INPUT_PANEL_DEFAULT_WIDTH,
     MESH_AXIS_MIN_POINTS,
     MESH_QUALITY_MAX_POINTS,
@@ -31,7 +32,6 @@ from ui_components.main_window_state_constants import (
     DEFAULT_MUSIC_INDEX,
     DEFAULT_PERFORMANCE_PROFILE,
     DEFAULT_PREVIEW_MESH_POINTS,
-    DEFAULT_RUST_ACCELERATION_ENABLED,
     DEFAULT_SECTION_AXIS,
     DEFAULT_SECTION_CAP_COLOR,
     DEFAULT_SUB_TAB_FONT_SIZE,

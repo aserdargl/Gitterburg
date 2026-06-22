@@ -297,8 +297,8 @@ def _structured_interphase_spec(
     preview: bool,
 ) -> _StructuredSpec:
     point_budget = STRUCTURED_INTERPHASE_PREVIEW_BUDGET if preview else STRUCTURED_INTERPHASE_FINAL_BUDGET
-    mesh = max(MIN_STRUCTURED_MESH, int(min(context.left_recipe.mesh, context.right_recipe.mesh)))
     cell = _interphase_cell(context.transition, context.left_recipe, context.right_recipe)
+    mesh = _structured_mesh_from_spacing(context, cell)
     metrics = _structured_metrics(frame.extents, cell, mesh, point_budget)
     mesh, point_budget, lighten_info = _lightened_settings(context.family, frame.extents, cell, mesh, point_budget, metrics, preview)
     values = _structured_values(context, frame, mesh, cell)
@@ -310,6 +310,11 @@ def _structured_interphase_spec(
 def _interphase_cell(transition: TransitionRecipe, left_recipe: RegionRecipe, right_recipe: RegionRecipe) -> float:
     fallback = (left_recipe.cell + right_recipe.cell) * 0.5
     return max(float(getattr(transition, "interphase_cell", 1.0) or fallback), MIN_AXIS_EXTENT)
+
+
+def _structured_mesh_from_spacing(context: _InterphaseContext, cell: float) -> int:
+    spacing = min(float(context.left_recipe.mesh), float(context.right_recipe.mesh))
+    return max(MIN_STRUCTURED_MESH, int(round(float(cell) / max(spacing, MIN_AXIS_EXTENT))))
 
 
 def _structured_metrics(extents: np.ndarray, cell: float, mesh: int, point_budget: int) -> _StructuredMetrics:

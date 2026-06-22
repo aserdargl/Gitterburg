@@ -29,7 +29,7 @@ class ModelGridBuilderTest(unittest.TestCase):
     def test_model_service_delegates_non_plate_grid_building(self) -> None:
         """Model service must not own the non-plate mode grid branch."""
         source = Path("services/model_service.py").read_text(encoding="utf-8")
-        self.assertIn("build_model_grid(mode, values, context, mesh_pts, point_budget)", source)
+        self.assertIn("build_model_grid(mode, values, context, mesh_pts, point_budget, mesh_spacing_mm)", source)
         self.assertNotIn('elif mode == "Graded":', source)
 
     def test_core_layers_grid_uses_structure_cell_size(self) -> None:
@@ -44,6 +44,19 @@ class ModelGridBuilderTest(unittest.TestCase):
 
         self.assertEqual(2.0, grid.cell_size)
         self.assertEqual([5.0, 6.0, 7.0], grid.dims)
+
+    def test_spacing_drives_point_counts_by_physical_size(self) -> None:
+        """Mesh spacing must resolve grid points from millimeter extents."""
+        grid = build_model_grid(
+            "Normal",
+            {"cell": 10.0},
+            _context(),
+            mesh_points=10,
+            point_budget=None,
+            mesh_spacing_mm=0.5,
+        )
+
+        self.assertEqual([20, 24, 28], grid.point_counts.tolist())
 
 
 def _context() -> ModelGenerationContext:

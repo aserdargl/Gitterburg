@@ -2,10 +2,14 @@ from __future__ import annotations
 
 from json import JSONDecodeError
 import json
+from pathlib import Path
 import urllib.error
 import urllib.request
 
 from typing import Protocol
+
+from services.update_service_constants import INSTALLER_DOWNLOAD_CHUNK_SIZE
+from services.update_service_constants import PARTIAL_DOWNLOAD_SUFFIX
 
 
 class UpdateClientError(RuntimeError):
@@ -19,8 +23,8 @@ class ReleaseFeedClientProtocol(Protocol):
         """Fetch the latest release payload as a decoded JSON dictionary."""
         ...
 
-    def fetch_binary(self, url: str, timeout: float) -> bytes:
-        """Fetch binary content from a URL."""
+    def download_binary_to_path(self, url: str, target_path: Path, timeout: float) -> Path:
+        """Download binary content directly to a local file."""
         ...
 
 
@@ -46,6 +50,16 @@ class UrllibReleaseFeedClient(ReleaseFeedClientProtocol):
         with self._urlopen(request, timeout=timeout) as response:
             return response.read()
 
+    def _stream_to_path(self, url: str, target_path: Path, timeout: float) -> Path:
+        partial_path = target_path.with_name(f"{target_path.name}{PARTIAL_DOWNLOAD_SUFFIX}")
+        request = self._request_factory(url, headers=self._request_headers())
+        with self._urlopen(request, timeout=timeout) as response:
+            with partial_path.open("wb") as output:
+                while chunk := response.read(INSTALLER_DOWNLOAD_CHUNK_SIZE):
+                    output.write(chunk)
+        partial_path.replace(target_path)
+        return target_path
+
     def fetch_latest_release(self, url: str, timeout: float) -> dict:
         try:
             payload = self._read_bytes(url, timeout)
@@ -59,9 +73,10 @@ class UrllibReleaseFeedClient(ReleaseFeedClientProtocol):
         except OSError as exc:
             raise UpdateClientError(f"Release metadata request failed: {exc}") from exc
 
-    def fetch_binary(self, url: str, timeout: float) -> bytes:
+    def download_binary_to_path(self, url: str, target_path: Path, timeout: float) -> Path:
+        """Download binary content directly to a local file."""
         try:
-            return self._read_bytes(url, timeout)
+            return self._stream_to_path(url, target_path, timeout)
         except urllib.error.URLError as exc:
             raise UpdateClientError(f"Failed to download update binary: {exc}") from exc
         except TimeoutError as exc:

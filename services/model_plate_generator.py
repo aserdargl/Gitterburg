@@ -48,11 +48,12 @@ def generate_plate_model(
     cancel_check: Any,
     stage_setter: Callable[[str], None],
     total_started_at: float,
+    mesh_spacing_mm: float | None = None,
 ) -> GeneratedModel:
     """Generate a plate-style model."""
     stage_setter("grid creation")
     grid_started_at = perf_counter()
-    grid = _build_plate_grid(context, mesh_points, point_budget)
+    grid = _build_plate_grid(context, mesh_points, point_budget, mesh_spacing_mm)
     timings = {"grid": perf_counter() - grid_started_at}
     _raise_if_cancelled(cancel_check)
     field = _build_plate_field(mode, values, context, grid, stage_setter)
@@ -68,6 +69,8 @@ def generate_plate_model(
     add_fdm_profile(timings, values)
     timings.update(_resolution_profile(
         requested_mesh=int(mesh_points),
+        requested_spacing_mm=mesh_spacing_mm,
+        grid_lengths=_grid_lengths_from_plate_grid(grid),
         dims=np.asarray(grid.dims, dtype=float),
         point_counts=grid.point_counts,
         point_budget=point_budget,
@@ -96,11 +99,20 @@ class ProfiledPlateField(PlateField):
     profile_seconds: float
 
 
-def _build_plate_grid(context: ModelGenerationContext, mesh_points: int, point_budget: int | None) -> PlateGrid:
+def _build_plate_grid(
+    context: ModelGenerationContext,
+    mesh_points: int,
+    point_budget: int | None,
+    mesh_spacing_mm: float | None,
+) -> PlateGrid:
     dims = np.asarray([1.0, 1.0, 1.0], dtype=float)
     cell_size = np.array(context.grid_lengths, dtype=float)
-    result = build_grid(cell_size, dims, mesh_points, PLATE_BOUNDARY_TYPE, PLATE_RADIUS_VALUE, max_total_points=point_budget)
+    result = build_grid(cell_size, dims, mesh_points, PLATE_BOUNDARY_TYPE, PLATE_RADIUS_VALUE, max_total_points=point_budget, target_spacing_mm=mesh_spacing_mm)
     return PlateGrid(result[3], result[4], result[5], result[6], result[8], cell_size, dims)
+
+
+def _grid_lengths_from_plate_grid(grid: PlateGrid) -> np.ndarray:
+    return np.asarray(grid.cell_size, dtype=float) * np.asarray(grid.dims, dtype=float)
 
 
 def _build_plate_field(

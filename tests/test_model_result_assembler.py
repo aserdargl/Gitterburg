@@ -19,7 +19,12 @@ class ModelResultAssemblerTest(unittest.TestCase):
         self.assertEqual(result.overlay_info["axis"], "Y")
         self.assertEqual(result.overlay_info["boundaries"], [0.5])
         self.assertIn("S1=Gyroid", result.debug_label)
+        self.assertEqual(result.profile["wall_total_thickness_mm"], 1.5)
         self.assertEqual(result.profile["wall_outer_thickness"], 0.2)
+        self.assertEqual(result.profile["wall_inner_thickness"], 0.4)
+        self.assertTrue(result.profile["wall_fill_void_material"])
+        self.assertNotIn("wall_core_thickness", result.profile)
+        self.assertIn("Wall Layers total~1.5 mm outer=0.2 mm inner=0.4 mm", result.description)
         self.assertEqual(result.profile["resolution_requested_mesh"], 10.0)
 
     def test_model_service_delegates_result_assembly(self) -> None:
@@ -49,6 +54,7 @@ def _input() -> ModelAssemblyInput:
         sandwich_panel_visual_scalar=1.2,
         wall_layer_parts={"outer": {}},
         mesh_points=10,
+        mesh_spacing_mm=None,
         dims=np.array([1.0, 1.0, 1.0], dtype=float),
         point_counts=np.array([10, 10, 10], dtype=int),
         point_budget=None,
@@ -62,8 +68,11 @@ def _input() -> ModelAssemblyInput:
 def _values() -> dict:
     return {
         "fusion_axis": "Y",
+        "wall_layers_enabled": True,
+        "wall_total_thickness_mm": 1.5,
         "wall_outer_thickness": 0.2,
-        "wall_core_thickness": 0.1,
+        "wall_inner_thickness": 0.4,
+        "wall_fill_void_material": True,
         "boundary_layers_enabled": True,
         "boundary_layer_thickness": 0.05,
         "structures": [

@@ -5,6 +5,7 @@ from typing import Any, Sequence, Union
 
 import numpy as np
 
+from constants import RUST_ACCELERATION_MODULE_NAME
 from services.acceleration_settings import current_acceleration_settings
 from services.acceleration_warning_state import set_rust_acceleration_warning
 
@@ -98,7 +99,7 @@ class RustGridBackend:
         if self._module is not None:
             return self._module
         try:
-            gitterburg_accel = importlib.import_module("gitterburg_accel")
+            gitterburg_accel = importlib.import_module(RUST_ACCELERATION_MODULE_NAME)
         except ImportError as exc:
             set_rust_acceleration_warning(f"Rust acceleration module is unavailable: {exc}")
             return None

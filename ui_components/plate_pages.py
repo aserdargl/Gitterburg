@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-from PySide6.QtWidgets import QGridLayout, QLabel, QSizePolicy
+from PySide6.QtWidgets import QLabel, QSizePolicy
 
-from constants import C_BTN_BEIGE, C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED
-from localization import PAGE_TITLES, UI_LABELS
+from localization import PAGE_TITLES
 
 
 def plate_equation_text(builder, mode: str) -> str:
@@ -64,7 +63,7 @@ def create_plate_page(builder, mode):
     builder.add_input(sample_layout, f"{mode}_lx", "Sample Length (X)", 600, "mm")
     builder.add_input(sample_layout, f"{mode}_ly", "Sample Width (Y)", 600, "mm")
     builder.add_input(sample_layout, f"{mode}_lz", "Sample Height (Z)", 120, "mm")
-    builder.add_input(sample_layout, f"{mode}_mesh", "Mesh Density Points", 24, "")
+    builder.add_input(sample_layout, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
     sample_layout.addWidget(builder._create_sandwich_row(mode, default_thickness=8.0))
     layout.addWidget(sample)
 
@@ -144,25 +143,6 @@ def create_plate_page(builder, mode):
     live_group, live_toggle, _live_controls_layout = builder._add_live_slider_panel(layout, mode, live_keys, live_widgets)
     layout.addWidget(live_group)
 
-    actions = builder._make_group(PAGE_TITLES["EN"]["actions"])
-    actions_grid = QGridLayout()
-    actions_grid.setHorizontalSpacing(6)
-    actions_grid.setVerticalSpacing(6)
-    actions.layout().addLayout(actions_grid)
-    generate_btn = builder._make_action_button(UI_LABELS["EN"]["generate"], C_BTN_GREEN)
-    preview_btn = builder._make_action_button(UI_LABELS["EN"]["preview"], C_BTN_BLUE)
-    save_btn = builder._make_action_button(UI_LABELS["EN"]["save_stl"], C_BTN_BEIGE)
-    stop_btn = builder._make_action_button(UI_LABELS["EN"]["reset_view"], C_BTN_RED)
-    generate_btn.clicked.connect(lambda _, m=mode: builder.app.run_generator(m))
-    preview_btn.clicked.connect(lambda _, m=mode: builder.app.run_generator(m, preview=True))
-    save_btn.clicked.connect(builder.app.save_current_stl)
-    stop_btn.clicked.connect(builder.app.clear_current_model)
-    actions_grid.addWidget(generate_btn, 0, 0)
-    actions_grid.addWidget(preview_btn, 0, 1)
-    actions_grid.addWidget(save_btn, 0, 2)
-    actions_grid.addWidget(stop_btn, 0, 3)
-    layout.addWidget(actions)
-
     equation_group, equation_box = builder._create_equation_group()
     equation_box.setPlainText(plate_equation_text(builder, mode))
     layout.addWidget(equation_group)
@@ -175,10 +155,9 @@ def create_plate_page(builder, mode):
             "sample": sample,
             "preview": preview_group,
             "live": live_group,
-            "actions": actions,
             "equation": equation_group,
         },
-        "groups": [parameters, sample, pattern, preview_group, live_group, actions, equation_group],
+        "groups": [parameters, sample, pattern, preview_group, live_group, equation_group],
         "equation_group": equation_group,
         "equation_box": equation_box,
         "live_toggle": live_toggle,

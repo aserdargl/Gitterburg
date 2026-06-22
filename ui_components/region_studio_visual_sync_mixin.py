@@ -18,6 +18,7 @@ from services.region_project import (
 )
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from services.file_dialog_history import get_save_file_name
+from services.mesh_spacing import normalized_mesh_spacing
 from .custom_widgets import _NoScrollSlider
 from .button_styles import compact_toggle_button_style, menu_popup_style
 from .region_designer_dialog import (
@@ -261,7 +262,7 @@ class RegionStudioVisualSyncMixin:
                     recipe.structure = "Solid" if recipe.family == "solid" else control["structure"].currentText()
                     recipe.cell = float(control["cell"].value())
                     recipe.density = float(control["density"].value())
-                    recipe.mesh = int(control["mesh"].value())
+                    recipe.mesh = normalized_mesh_spacing(control["mesh"].value())
                     recipe.color = str(control.get("color") or getattr(recipe, "color", "") or REGION_COLORS[index % len(REGION_COLORS)])
                     recipe.transparent = bool(control.get("transparent").isChecked()) if control.get("transparent") is not None else bool(getattr(recipe, "transparent", False))
                     recipe.hidden = bool(control.get("hidden").isChecked()) if control.get("hidden") is not None else bool(getattr(recipe, "hidden", False))

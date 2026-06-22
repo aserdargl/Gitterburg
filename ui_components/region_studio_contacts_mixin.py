@@ -203,7 +203,7 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
             basic_row.setSpacing(2)
             cell = self._region_studio_labeled_spin("Cell", 0.01, 500.0, recipe.cell, 2, 55, "Unit cell size for this region.")
             density = self._region_studio_labeled_spin("Density", 0.0, 100.0, recipe.density, 1, 55, "Target relative density percentage.")
-            mesh = self._region_studio_labeled_spin("Mesh", 1.0, 5000.0, recipe.mesh, 0, 50, "Sampling mesh density for this region.")
+            mesh = self._region_studio_labeled_spin("Mesh", 0.001, 10.0, recipe.mesh, 3, 68, "Target mesh spacing in millimeters for this region.")
             for widget in (cell["box"], density["box"], mesh["box"]):
                 basic_row.addWidget(widget)
             basic_row.addStretch(1)

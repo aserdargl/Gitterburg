@@ -21,6 +21,7 @@ class DataWertStyleSetupTests(unittest.TestCase):
         self.assertIn('SETUP_PAYLOAD_DIR = "GitterburgSetUpFiles"', self.build_source)
         self.assertIn("SETUP_WIZARD_SOURCE = r'''", self.build_source)
         self.assertIn('"--onefile"', self.build_source)
+        self.assertIn('"--uac-admin"', self.build_source)
         self.assertNotIn("GitterburgSetup.iss", self.build_source)
         self.assertNotIn("ISCC.exe", self.build_source)
 
@@ -35,10 +36,27 @@ class DataWertStyleSetupTests(unittest.TestCase):
         self.assertIn("QuietUninstallString", self.build_source)
         self.assertIn("Create a desktop shortcut", self.build_source)
 
+    def test_setup_wizard_removes_legacy_program_files_install(self):
+        self.assertIn("UNINSTALL_REGISTRY_ROOTS", build_setup.SETUP_WIZARD_SOURCE)
+        self.assertIn("Software\\WOW6432Node\\Microsoft", build_setup.SETUP_WIZARD_SOURCE)
+        self.assertIn("remove_existing_gitterburg_installations(target_dir)", self.build_source)
+        self.assertIn("uses_inno_uninstaller", self.build_source)
+        self.assertIn("/VERYSILENT", self.build_source)
+
+    def test_setup_wizard_defaults_to_program_files(self):
+        self.assertIn("DEFAULT_INSTALL_DIR", build_setup.SETUP_WIZARD_SOURCE)
+        self.assertIn("ProgramFiles", build_setup.SETUP_WIZARD_SOURCE)
+        self.assertIn("winreg.HKEY_LOCAL_MACHINE", build_setup.SETUP_WIZARD_SOURCE)
+        self.assertIn('HKLM\\\\Software\\\\Microsoft', build_setup.SETUP_WIZARD_SOURCE)
+
+    def test_generated_setup_wizard_source_compiles(self):
+        compile(build_setup.SETUP_WIZARD_SOURCE, "gitterburg_setup_wizard.py", "exec")
+
     def test_setup_builder_uses_setupmaker_identity(self):
         self.assertIn('BUILDER_NAME = "SetUpMaker"', self.builder_source)
         self.assertIn("Gitterburg SetUpMaker", self.builder_source)
         self.assertIn('"--publish-github"', self.builder_source)
+        self.assertIn("uzun surebilir", self.builder_source)
         self.assertNotIn("build_installer.ps1", self.builder_source)
 
     def test_publish_dir_matches_datawert_style_config(self):
@@ -94,6 +112,7 @@ class DataWertStyleSetupTests(unittest.TestCase):
                                                     build_setup.run_build_steps("V3.3", True, False)
 
         self.assertLess(progress_values.index(92), progress_values.index(100))
+        self.assertLess(progress_values.index(96), progress_values.index(100))
         self.assertEqual(progress_values[-1], 100)
 
     def test_build_lock_blocks_second_builder(self):

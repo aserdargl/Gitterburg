@@ -70,9 +70,19 @@ SETUP_SLIDE_FILES = (
 )
 UNINSTALL_REGISTRY_KEY = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{APP_NAME}"
 APP_SETTINGS_REGISTRY_KEY = rf"HKCU\Software\{APP_NAME}"
+DEFAULT_INSTALL_DIR = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / APP_NAME
 SOLIDWORKS_ADDIN_GUID = "{8F7EF774-1DC5-4B91-B5F0-D28C2A8465E0}"
 ADDIN_PROG_ID = "GitterburgSolidWorksAddin.SolidWorksAddin"
 ADDIN_ASSEMBLY = "GitterburgSolidWorksAddin, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null"
+UNINSTALL_REGISTRY_ROOTS = (
+    (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+    (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+    (winreg.HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+)
+LEGACY_INSTALL_DIRS = (
+    Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / APP_NAME,
+    Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / APP_NAME,
+)
 
 
 def bundled_path(name: str) -> Path:
@@ -127,6 +137,94 @@ def install_size_kb(path: Path) -> int:
     return 1
 
 
+def is_running_as_admin() -> bool:
+    with contextlib.suppress(Exception):
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    return False
+
+
+def quoted_windows_args(args: list[str]) -> str:
+    return " ".join(f'"{arg}"' if " " in arg else arg for arg in args)
+
+
+def run_elevated_and_wait(exe: Path, args: list[str]) -> int:
+    command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"]
+    script = f"$p=Start-Process -FilePath '{exe}' -ArgumentList '{quoted_windows_args(args)}' -Verb RunAs -Wait -PassThru; exit $p.ExitCode"
+    return subprocess.run([*command, script], check=False).returncode
+
+
+def read_uninstall_entries() -> list[dict[str, str]]:
+    entries: list[dict[str, str]] = []
+    for root, subkey in UNINSTALL_REGISTRY_ROOTS:
+        entries.extend(read_uninstall_entries_from_root(root, subkey))
+    return entries
+
+
+def read_uninstall_entries_from_root(root, subkey: str) -> list[dict[str, str]]:
+    with contextlib.suppress(OSError), winreg.OpenKey(root, subkey) as key:
+        return [read_uninstall_entry(key, index) for index in range(winreg.QueryInfoKey(key)[0])]
+    return []
+
+
+def read_uninstall_entry(parent_key, index: int) -> dict[str, str]:
+    name = winreg.EnumKey(parent_key, index)
+    with contextlib.suppress(OSError), winreg.OpenKey(parent_key, name) as key:
+        return {
+            "display_name": str(read_registry_value(key, "DisplayName")),
+            "uninstall_string": str(read_registry_value(key, "UninstallString")),
+            "install_location": str(read_registry_value(key, "InstallLocation")),
+        }
+    return {}
+
+
+def read_registry_value(key, name: str) -> str:
+    with contextlib.suppress(OSError):
+        return winreg.QueryValueEx(key, name)[0] or ""
+    return ""
+
+
+def parse_uninstall_exe(command: str) -> Path | None:
+    cleaned = command.strip()
+    if not cleaned:
+        return None
+    if cleaned.startswith('"'):
+        return Path(cleaned.split('"', 2)[1])
+    return Path(cleaned.split(" ", 1)[0])
+
+
+def is_legacy_gitterburg_entry(entry: dict[str, str], target_dir: Path) -> bool:
+    name = entry.get("display_name", "")
+    install_location = Path(entry.get("install_location", "") or ".")
+    uninstall_exe = parse_uninstall_exe(entry.get("uninstall_string", ""))
+    uses_inno_uninstaller = bool(uninstall_exe and uninstall_exe.name.lower().startswith("unins"))
+    return name.startswith(APP_NAME) and (uses_inno_uninstaller or install_location.resolve() != target_dir.resolve())
+
+
+def uninstall_legacy_entry(entry: dict[str, str]) -> None:
+    uninstall_exe = parse_uninstall_exe(entry.get("uninstall_string", ""))
+    if not uninstall_exe or not uninstall_exe.exists():
+        return
+    if uninstall_exe.name.lower().startswith("unins"):
+        code = run_elevated_and_wait(uninstall_exe, ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"])
+    else:
+        code = subprocess.run([str(uninstall_exe)], check=False).returncode
+    if code not in (0, 3010):
+        raise RuntimeError(f"Old {APP_NAME} could not be removed: {uninstall_exe}")
+
+
+def remove_legacy_install_dirs(target_dir: Path) -> None:
+    for path in LEGACY_INSTALL_DIRS:
+        if path.exists() and path.resolve() != target_dir.resolve():
+            shutil.rmtree(path)
+
+
+def remove_existing_gitterburg_installations(target_dir: Path) -> None:
+    for entry in read_uninstall_entries():
+        if is_legacy_gitterburg_entry(entry, target_dir):
+            uninstall_legacy_entry(entry)
+    remove_legacy_install_dirs(target_dir)
+
+
 def set_reg_string(root, path: str, name: str, value: str) -> None:
     with winreg.CreateKey(root, path) as key:
         winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
@@ -173,6 +271,7 @@ set "CLEANUP=%TEMP%\\Gitterburg_Uninstall_%RANDOM%%RANDOM%.cmd"
 >> "%CLEANUP%" echo del /f /q "%DESKTOP_SHORTCUT%" ^>nul 2^>nul
 >> "%CLEANUP%" echo rmdir /s /q "%START_MENU_DIR%" ^>nul 2^>nul
 >> "%CLEANUP%" echo reg delete "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{APP_NAME}" /f ^>nul 2^>nul
+>> "%CLEANUP%" echo reg delete "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{APP_NAME}" /f ^>nul 2^>nul
 >> "%CLEANUP%" echo reg delete "{APP_SETTINGS_REGISTRY_KEY}" /f ^>nul 2^>nul
 >> "%CLEANUP%" echo reg delete "HKCU\\SOFTWARE\\SolidWorks\\AddIns\\{SOLIDWORKS_ADDIN_GUID}" /f ^>nul 2^>nul
 >> "%CLEANUP%" echo reg delete "HKCU\\SOFTWARE\\SolidWorks\\AddInsStartup\\{SOLIDWORKS_ADDIN_GUID}" /f ^>nul 2^>nul
@@ -189,7 +288,8 @@ exit /b 0
 
 def register_uninstaller(target_dir: Path, target_exe: Path, uninstaller_path: Path) -> None:
     uninstall_command = f'cmd.exe /c ""{uninstaller_path}""'
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, UNINSTALL_REGISTRY_KEY) as key:
+    registry_root = winreg.HKEY_LOCAL_MACHINE if is_running_as_admin() else winreg.HKEY_CURRENT_USER
+    with winreg.CreateKey(registry_root, UNINSTALL_REGISTRY_KEY) as key:
         winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, APP_NAME)
         winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, APP_VERSION)
         winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "Ahmet Serdar")
@@ -210,7 +310,7 @@ class SetupWizard:
         self.root.resizable(False, False)
         self.root.configure(bg="#C0C0C0")
         self.root.protocol("WM_DELETE_WINDOW", self.cancel)
-        self.install_dir = StringVar(value=str(Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / APP_NAME))
+        self.install_dir = StringVar(value=str(DEFAULT_INSTALL_DIR))
         self.desktop_shortcut = BooleanVar(value=True)
         self.license_accepted = BooleanVar(value=False)
         self.page_index = 0
@@ -401,6 +501,8 @@ class SetupWizard:
             source_dir = self.source_dir()
             if not source_dir.exists():
                 raise FileNotFoundError(f"Setup payload was not found: {source_dir}")
+            self.update_install_status("Removing previous Gitterburg installs...")
+            remove_existing_gitterburg_installations(target_dir)
             if target_dir.exists():
                 self.update_install_status("Removing old installation...")
                 shutil.rmtree(target_dir)
@@ -573,6 +675,7 @@ def build_setup_exe(version: str, setup_zip: Path) -> Path:
 def run_setup_pyinstaller(setup_name: str, setup_zip: Path, wizard: Path) -> None:
     run([
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
+        "--uac-admin",
         "--name", setup_name, "--icon", "installer_assets\\gitterburg_icon.ico",
         "--add-data", "installer_assets\\gitterburg_icon.ico;.",
         "--add-data", "installer_assets\\setup_media\\kadim_bir_nizam.mp3;.",
@@ -694,8 +797,16 @@ def maybe_publish_github(
 ) -> None:
     if not publish_github:
         return
-    progress(92, "Uploading GitHub release...")
+    progress(92, f"Uploading GitHub release ({installer_size_label(installer)}, this can take several minutes)...")
     publish_github_release(installer, version, delete_old_releases)
+    progress(96, "GitHub release uploaded.")
+
+
+def installer_size_label(installer: Path) -> str:
+    try:
+        return f"{installer.stat().st_size // 1_000_000} MB"
+    except OSError:
+        return "large file"
 
 
 def build_without_lock(

@@ -1,12 +1,11 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QGridLayout, QHBoxLayout, QLabel,
+    QHBoxLayout, QLabel,
     QPushButton, QPlainTextEdit, QVBoxLayout, QWidget,
 )
 
 from constants import (
-    C_BTN_BEIGE, C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED, AUXETIC_ITEMS,
-    POROUS_ITEMS,
+    AUXETIC_ITEMS, POROUS_ITEMS,
     TPMS_ITEMS,
 )
 from localization import PAGE_TITLES, UI_LABELS
@@ -144,7 +143,7 @@ class ModePageBuilder(ModePageVariantMixin, ModePageFieldsMixin, ModePageCoreMix
         self.add_input(sample_layout, f"{mode}_lx", "Sample Length (X)", 5, "mm")
         self.add_input(sample_layout, f"{mode}_ly", "Sample Width (Y)", 5, "mm")
         self.add_input(sample_layout, f"{mode}_lz", "Sample Height (Z)", 5, "mm")
-        self.add_input(sample_layout, f"{mode}_mesh", "Mesh Density Points", 30, "")
+        self.add_input(sample_layout, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
         sample_layout.addWidget(self._create_sandwich_row(mode, default_thickness=1.0))
         boundary_widget = self.app.inputs[f"{mode}_bound"]
         boundary_widget.currentTextChanged.connect(lambda _, m=mode: self.app.update_radius_state(m))
@@ -247,25 +246,6 @@ class ModePageBuilder(ModePageVariantMixin, ModePageFieldsMixin, ModePageCoreMix
             live_group, live_toggle, _live_controls_layout = self._add_live_slider_panel(layout, mode, live_keys, live_widgets)
             layout.addWidget(live_group)
 
-        actions = self._make_group(PAGE_TITLES["EN"]["actions"])
-        actions_grid = QGridLayout()
-        actions_grid.setHorizontalSpacing(6)
-        actions_grid.setVerticalSpacing(6)
-        actions.layout().addLayout(actions_grid)
-        generate_btn = self._make_action_button(UI_LABELS["EN"]["generate"], C_BTN_GREEN)
-        preview_btn = self._make_action_button(UI_LABELS["EN"]["preview"], C_BTN_BLUE)
-        save_btn = self._make_action_button(UI_LABELS["EN"]["save_stl"], C_BTN_BEIGE)
-        stop_btn = self._make_action_button(UI_LABELS["EN"]["reset_view"], C_BTN_RED)
-        generate_btn.clicked.connect(lambda _, m=mode: self.app.run_generator(m))
-        preview_btn.clicked.connect(lambda _, m=mode: self.app.run_generator(m, preview=True))
-        save_btn.clicked.connect(self.app.save_current_stl)
-        stop_btn.clicked.connect(self.app.clear_current_model)
-        actions_grid.addWidget(generate_btn, 0, 0)
-        actions_grid.addWidget(preview_btn, 0, 1)
-        actions_grid.addWidget(save_btn, 0, 2)
-        actions_grid.addWidget(stop_btn, 0, 3)
-        layout.addWidget(actions)
-
         equation_group, equation_box = self._create_equation_group()
         layout.addWidget(equation_group)
         self._bind_mode_equation(mode, equation_box)
@@ -280,15 +260,14 @@ class ModePageBuilder(ModePageVariantMixin, ModePageFieldsMixin, ModePageCoreMix
                 "parameters": parameters,
                 "sample": sample,
                 "twist": twist_group,
-                "actions": actions,
                 "live": live_group,
                 "equation": equation_group,
             },
             "groups": [
                 g for g in (
-                    [unit_cell_group, sample, parameters, custom_group, twist_group, actions, live_group, equation_group]
+                    [unit_cell_group, sample, parameters, custom_group, twist_group, live_group, equation_group]
                     if mode == "Gradient"
-                    else [unit_cell_group, parameters, sample, custom_group, twist_group, actions, live_group, equation_group]
+                    else [unit_cell_group, parameters, sample, custom_group, twist_group, live_group, equation_group]
                 ) if g is not None
             ],
             "equation_group": equation_group,

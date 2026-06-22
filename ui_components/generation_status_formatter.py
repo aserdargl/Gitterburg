@@ -9,6 +9,7 @@ from ui_components.main_window_generation_constants import (
     GENERATION_PREVIEW_STATUS_TEMPLATE,
     GENERATION_PROFILE_APPLIED_MESH_KEY,
     GENERATION_PROFILE_APPLIED_POINTS_KEY,
+    GENERATION_PROFILE_APPLIED_SPACING_KEY,
     GENERATION_PROFILE_APPLIED_X_KEY,
     GENERATION_PROFILE_APPLIED_Y_KEY,
     GENERATION_PROFILE_APPLIED_Z_KEY,
@@ -18,6 +19,7 @@ from ui_components.main_window_generation_constants import (
     GENERATION_PROFILE_GRID_KEY,
     GENERATION_PROFILE_MESH_EXTRACT_KEY,
     GENERATION_PROFILE_REQUESTED_MESH_KEY,
+    GENERATION_PROFILE_REQUESTED_SPACING_KEY,
     GENERATION_PROFILE_THICKNESS_KEY,
     GENERATION_PROFILE_TOTAL_KEY,
     GENERATION_RESOLUTION_SUMMARY_TEMPLATE,
@@ -115,11 +117,19 @@ class GenerationStatusFormatter:
             x=applied[0],
             y=applied[1],
             z=applied[2],
-            requested_mesh=self._profile_int(profile, GENERATION_PROFILE_REQUESTED_MESH_KEY),
-            applied_mesh=self._profile_int(profile, GENERATION_PROFILE_APPLIED_MESH_KEY),
+            requested_spacing=self._requested_spacing(profile),
+            applied_spacing=self._applied_spacing(profile),
             applied_points=applied_points,
             limit_note=self._budget_limit_note(profile),
         )
+
+    def _requested_spacing(self, profile: dict[str, Any]) -> float:
+        spacing = self._profile_float(profile, GENERATION_PROFILE_REQUESTED_SPACING_KEY)
+        return spacing if spacing > 0 else float(self._profile_int(profile, GENERATION_PROFILE_REQUESTED_MESH_KEY))
+
+    def _applied_spacing(self, profile: dict[str, Any]) -> float:
+        spacing = self._profile_float(profile, GENERATION_PROFILE_APPLIED_SPACING_KEY)
+        return spacing if spacing > 0 else float(self._profile_int(profile, GENERATION_PROFILE_APPLIED_MESH_KEY))
 
     def _applied_resolution(self, profile: dict[str, Any]) -> tuple[int, int, int]:
         return (

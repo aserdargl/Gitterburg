@@ -139,8 +139,6 @@ class MainWindowGenerationMixin:
             return default_colors[index % len(default_colors)]
 
         def _mesh_points_for_run(self, values: dict, preview: bool, mode: str | None = None) -> int | None:
-            if preview:
-                return int(max(values.get("mesh", self.preview_mesh_points), 8))
             return None
 
         def _point_budget_for_run(self, preview: bool, mode: str | None = None) -> int | None:

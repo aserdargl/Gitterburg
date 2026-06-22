@@ -48,6 +48,7 @@ class ModelAssemblyInput:
     sandwich_panel_visual_scalar: float | None
     wall_layer_parts: dict[str, dict[str, np.ndarray]] | None
     mesh_points: int
+    mesh_spacing_mm: float | None
     dims: np.ndarray
     point_counts: np.ndarray
     point_budget: int | None
@@ -79,8 +80,33 @@ def _base_model_kwargs(input_data: ModelAssemblyInput) -> dict[str, Any]:
         "thickness_field": input_data.thickness_field,
         "visualization_field": input_data.visualization_field,
         "visualization_label": input_data.visualization_label,
-        "description": append_fdm_description(input_data.description, input_data.values),
+        "description": _base_description(input_data),
     }
+
+
+def _base_description(input_data: ModelAssemblyInput) -> str:
+    description = _append_wall_description(input_data.description, input_data.values)
+    return append_fdm_description(description, input_data.values)
+
+
+def _append_wall_description(description: str, values: dict[str, Any]) -> str:
+    if not values.get("wall_layers_enabled"):
+        return description
+    return f"{description} | Wall Layers {_wall_description(values)}"
+
+
+def _wall_description(values: dict[str, Any]) -> str:
+    total = float(values.get("wall_total_thickness_mm", 0.0) or 0.0)
+    outer = float(values.get("wall_outer_thickness", 0.0) or 0.0)
+    fill = _wall_fill_description(values)
+    return f"total~{total:.3g} mm outer={outer:.3g} mm {fill}"
+
+
+def _wall_fill_description(values: dict[str, Any]) -> str:
+    if not values.get("wall_fill_void_material"):
+        return "hollow"
+    inner = float(values.get("wall_inner_thickness", 0.0) or 0.0)
+    return f"inner={inner:.3g} mm"
 
 
 def _metadata_model_kwargs(input_data: ModelAssemblyInput) -> dict[str, Any]:
@@ -102,7 +128,7 @@ def _field_view_model_kwargs(input_data: ModelAssemblyInput) -> dict[str, Any]:
     }
 
 
-def _build_profile(input_data: ModelAssemblyInput) -> dict[str, float]:
+def _build_profile(input_data: ModelAssemblyInput) -> dict[str, Any]:
     profile = dict(input_data.timings)
     add_fdm_profile(profile, input_data.values)
     _add_sandwich_profile(profile, input_data)
@@ -112,21 +138,23 @@ def _build_profile(input_data: ModelAssemblyInput) -> dict[str, float]:
     return profile
 
 
-def _add_sandwich_profile(profile: dict[str, float], input_data: ModelAssemblyInput) -> None:
+def _add_sandwich_profile(profile: dict[str, Any], input_data: ModelAssemblyInput) -> None:
     if not input_data.sandwich_enabled or input_data.sandwich_panel_visual_scalar is None:
         return
     profile["sandwich_panel_thickness"] = float(input_data.sandwich_thickness)
     profile["sandwich_panel_visual_scalar"] = float(input_data.sandwich_panel_visual_scalar)
 
 
-def _add_wall_profile(profile: dict[str, float], input_data: ModelAssemblyInput) -> None:
+def _add_wall_profile(profile: dict[str, Any], input_data: ModelAssemblyInput) -> None:
     if not input_data.wall_layer_parts:
         return
+    profile["wall_total_thickness_mm"] = float(input_data.values.get("wall_total_thickness_mm", 0.0) or 0.0)
     profile["wall_outer_thickness"] = float(input_data.values.get("wall_outer_thickness", 0.0) or 0.0)
-    profile["wall_core_thickness"] = float(input_data.values.get("wall_core_thickness", 0.0) or 0.0)
+    profile["wall_inner_thickness"] = float(input_data.values.get("wall_inner_thickness", 0.0) or 0.0)
+    profile["wall_fill_void_material"] = bool(input_data.values.get("wall_fill_void_material"))
 
 
-def _add_boundary_profile(profile: dict[str, float], values: dict[str, Any]) -> None:
+def _add_boundary_profile(profile: dict[str, Any], values: dict[str, Any]) -> None:
     if values.get("boundary_layers_enabled"):
         profile["boundary_layer_thickness"] = float(values.get("boundary_layer_thickness", 0.0) or 0.0)
 
@@ -134,10 +162,25 @@ def _add_boundary_profile(profile: dict[str, float], values: dict[str, Any]) -> 
 def _resolution_data(input_data: ModelAssemblyInput) -> dict[str, float]:
     return _resolution_profile(
         requested_mesh=int(input_data.mesh_points),
+        requested_spacing_mm=input_data.mesh_spacing_mm,
+        grid_lengths=_grid_lengths(input_data),
         dims=np.asarray(input_data.dims, dtype=float),
         point_counts=input_data.point_counts,
         point_budget=input_data.point_budget,
     )
+
+
+def _grid_lengths(input_data: ModelAssemblyInput) -> np.ndarray:
+    return np.asarray([
+        _axis_length(input_data.real_x),
+        _axis_length(input_data.real_y),
+        _axis_length(input_data.real_z),
+    ], dtype=float)
+
+
+def _axis_length(grid: np.ndarray) -> float:
+    values = np.asarray(grid, dtype=float)
+    return float(np.max(values) - np.min(values)) if values.size else 0.0
 
 
 def _build_overlay_info(mode: str, values: dict[str, Any]) -> dict[str, Any] | None:

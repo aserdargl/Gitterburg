@@ -34,6 +34,7 @@ def _uniform_key(
     boundary_type: str,
     radius_value: float,
     max_total_points: int | None,
+    target_spacing_mm: float | None,
 ) -> tuple:
     return (
         tuple(float(v) for v in cell_size),
@@ -42,6 +43,7 @@ def _uniform_key(
         str(boundary_type),
         float(radius_value),
         max_total_points,
+        None if target_spacing_mm is None else float(target_spacing_mm),
     )
 
 
@@ -53,6 +55,7 @@ def _graded_key(
     boundary_type: str,
     radius_value: float,
     max_total_points: int | None,
+    target_spacing_mm: float | None,
 ) -> tuple:
     return (
         tuple(float(v) for v in cell_start),
@@ -62,6 +65,7 @@ def _graded_key(
         str(boundary_type),
         float(radius_value),
         max_total_points,
+        None if target_spacing_mm is None else float(target_spacing_mm),
     )
 
 
@@ -99,6 +103,31 @@ def _limit_point_counts(point_counts: np.ndarray, max_total_points: int | None) 
             break
         limited[axis] -= 1
     return limited
+
+
+def _uniform_point_counts(
+    cell_size: np.ndarray,
+    dims: np.ndarray,
+    mesh_pts: int,
+    target_spacing_mm: float | None,
+) -> np.ndarray:
+    if target_spacing_mm is None:
+        return np.maximum(np.round(mesh_pts * dims), 8).astype(int)
+    lengths = np.maximum(cell_size * dims, 0.0)
+    spacing = max(float(target_spacing_mm), 1e-9)
+    return np.maximum(np.round(lengths / spacing), 8).astype(int)
+
+
+def _graded_point_counts(
+    lengths: np.ndarray,
+    dims: np.ndarray,
+    mesh_pts: int,
+    target_spacing_mm: float | None,
+) -> np.ndarray:
+    if target_spacing_mm is None:
+        return np.maximum(np.round(mesh_pts * dims), 8).astype(int)
+    spacing = max(float(target_spacing_mm), 1e-9)
+    return np.maximum(np.round(np.maximum(lengths, 0.0) / spacing), 8).astype(int)
 
 
 def get_boundary(
@@ -199,6 +228,7 @@ def build_grid(
     boundary_type: str = "Cuboid",
     radius_value: float = 1,
     max_total_points: int | None = None,
+    target_spacing_mm: float | None = None,
 ) -> GridResult:
     """Build a uniform phase-space grid with *mesh_pts* points per cell per axis.
 
@@ -209,11 +239,11 @@ def build_grid(
     cell_size = _coerce_cell_size(cell_size)
     dims = np.array(dims, dtype=float)
 
-    key = _uniform_key(cell_size, dims, mesh_pts, boundary_type, radius_value, max_total_points)
+    key = _uniform_key(cell_size, dims, mesh_pts, boundary_type, radius_value, max_total_points, target_spacing_mm)
     if key in _GRID_CACHE:
         return _GRID_CACHE[key]
 
-    point_counts = np.maximum(np.round(mesh_pts * dims), 8).astype(int)
+    point_counts = _uniform_point_counts(cell_size, dims, mesh_pts, target_spacing_mm)
     point_counts = _limit_point_counts(point_counts, max_total_points)
 
     x_grid, y_grid, z_grid, real_x, real_y, real_z = _build_uniform_arrays(cell_size, dims, point_counts)
@@ -235,6 +265,7 @@ def build_graded_grid(
     boundary_type: str = "Cuboid",
     radius_value: float = 1,
     max_total_points: int | None = None,
+    target_spacing_mm: float | None = None,
 ) -> GridResult:
     """Build a graded-cell grid where cell size varies linearly from *cell_start* to *cell_end*.
 
@@ -246,12 +277,12 @@ def build_graded_grid(
     cell_start = _coerce_cell_size(cell_start)
     cell_end = _coerce_cell_size(cell_end)
 
-    key = _graded_key(cell_start, cell_end, lengths, mesh_pts, boundary_type, radius_value, max_total_points)
+    key = _graded_key(cell_start, cell_end, lengths, mesh_pts, boundary_type, radius_value, max_total_points, target_spacing_mm)
     if key in _GRADED_GRID_CACHE:
         return _GRADED_GRID_CACHE[key]
     avg_cell = (cell_start + cell_end) / 2.0
     dims = lengths / np.maximum(avg_cell, 1e-9)
-    point_counts = np.maximum(np.round(mesh_pts * dims), 8).astype(int)
+    point_counts = _graded_point_counts(lengths, dims, mesh_pts, target_spacing_mm)
     point_counts = _limit_point_counts(point_counts, max_total_points)
 
     def _calc_phase(start: float, end: float, length: float, points: int) -> tuple[np.ndarray, np.ndarray]:

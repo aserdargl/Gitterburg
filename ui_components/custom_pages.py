@@ -1,7 +1,6 @@
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
-    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -11,7 +10,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from constants import C_BTN_BEIGE, C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED
 from core.libraries import extract_equation_parameters, parse_custom_parameters
 from localization import PAGE_TITLES, UI_LABELS
 from .custom_widgets import _NoScrollSlider
@@ -220,7 +218,7 @@ class CustomPageMixin:
         self.add_input(sample_layout, "Custom Field_lx", "Sample Length (X)", 5, "mm")
         self.add_input(sample_layout, "Custom Field_ly", "Sample Width (Y)", 5, "mm")
         self.add_input(sample_layout, "Custom Field_lz", "Sample Height (Z)", 5, "mm")
-        self.add_input(sample_layout, "Custom Field_mesh", "Mesh Density Points", 30, "")
+        self.add_input(sample_layout, "Custom Field_mesh", "Mesh Spacing", 0.05, "mm")
         sample_layout.addWidget(self._create_sandwich_row(mode, default_thickness=1.0))
         self.app.inputs["Custom Field_bound"].currentTextChanged.connect(
             lambda _, m=mode: self.app.update_radius_state(m)
@@ -228,25 +226,6 @@ class CustomPageMixin:
         layout.addWidget(sample)
         twist_group = self._add_twist_fields(mode)
         layout.addWidget(twist_group)
-
-        actions = self._make_group(PAGE_TITLES["EN"]["actions"])
-        actions_grid = QGridLayout()
-        actions_grid.setHorizontalSpacing(6)
-        actions_grid.setVerticalSpacing(6)
-        actions.layout().addLayout(actions_grid)
-        generate_btn = self._make_action_button(UI_LABELS["EN"]["generate"], C_BTN_GREEN)
-        preview_btn = self._make_action_button(UI_LABELS["EN"]["preview"], C_BTN_BLUE)
-        save_btn = self._make_action_button(UI_LABELS["EN"]["save_stl"], C_BTN_BEIGE)
-        stop_btn = self._make_action_button(UI_LABELS["EN"]["reset_view"], C_BTN_RED)
-        generate_btn.clicked.connect(lambda: self.app.run_generator(mode))
-        preview_btn.clicked.connect(lambda: self.app.run_generator(mode, preview=True))
-        save_btn.clicked.connect(self.app.save_current_stl)
-        stop_btn.clicked.connect(self.app.clear_current_model)
-        actions_grid.addWidget(generate_btn, 0, 0)
-        actions_grid.addWidget(preview_btn, 0, 1)
-        actions_grid.addWidget(save_btn, 0, 2)
-        actions_grid.addWidget(stop_btn, 0, 3)
-        layout.addWidget(actions)
 
         for widget in [
             name_input,
@@ -275,9 +254,8 @@ class CustomPageMixin:
                 "parameters": parameters,
                 "twist": twist_group,
                 "sample": sample,
-                "actions": actions,
             },
-            "groups": [g for g in [equation_group, unit_cell_group, parameters, twist_group, sample, actions] if g is not None],
+            "groups": [g for g in [equation_group, unit_cell_group, parameters, twist_group, sample] if g is not None],
         }
         self.app.update_radius_state(mode)
         layout.addStretch()

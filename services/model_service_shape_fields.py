@@ -13,6 +13,10 @@ from core.analysis import extract_solid_mesh
 from services.model_value_validator import (
     normalized_boundary_layer_sides as _normalized_boundary_layer_sides,
 )
+from services.model_service_constants import (
+    WALL_LAYERS_EFFECTIVE_THICKNESS_PERCENTILE,
+    WALL_LAYERS_MIN_GRID_STEP_SCALE,
+)
 from typing import Any
 
 
@@ -312,8 +316,8 @@ def _wall_layer_meshes_from_signed_field(
         return signed_field, None
 
     outer_thickness = max(float(values.get("wall_outer_thickness", 0.0) or 0.0), 0.0)
-    core_thickness = max(float(values.get("wall_core_thickness", 0.0) or 0.0), 0.0)
-    core_mode = str(values.get("wall_core_mode", "Material B") or "Material B")
+    inner_thickness = max(float(values.get("wall_inner_thickness", 0.0) or 0.0), 0.0)
+    fill_void = bool(values.get("wall_fill_void_material"))
     if outer_thickness <= 0.0:
         return signed_field, None
 
@@ -323,19 +327,19 @@ def _wall_layer_meshes_from_signed_field(
 
     sampling = _grid_sampling(real_x, real_y, real_z)
     min_step = max(min(sampling), 1e-9)
-    effective_outer = max(outer_thickness, min_step * 0.6)
-    effective_core = max(core_thickness, min_step * 0.6) if core_thickness > 0.0 else 0.0
+    effective_outer = max(outer_thickness, min_step * WALL_LAYERS_MIN_GRID_STEP_SCALE)
     inside_distance = distance_transform_edt(solid_mask, sampling=sampling)
+    values["wall_total_thickness_mm"] = _mask_effective_thickness(inside_distance, solid_mask)
+    effective_inner = _wall_inner_thickness(inner_thickness, values, effective_outer)
 
     outer_mask = solid_mask & (inside_distance <= effective_outer)
-    if core_mode == "Hollow" or effective_core <= 0.0:
-        core_mask = np.zeros_like(solid_mask, dtype=bool)
-    else:
-        core_mask = (
-            solid_mask
-            & (inside_distance > effective_outer)
-            & (inside_distance <= effective_outer + effective_core)
-        )
+    core_mask = (
+        solid_mask
+        & (inside_distance > effective_outer)
+        & (inside_distance <= effective_outer + effective_inner)
+        if fill_void and effective_inner > 0.0
+        else np.zeros_like(solid_mask, dtype=bool)
+    )
     combined_mask = outer_mask | core_mask
     if not np.any(combined_mask):
         return signed_field, None
@@ -360,6 +364,19 @@ def _wall_layer_meshes_from_signed_field(
         return signed_field, None
 
     return _mask_signed_distance(combined_mask, sampling), parts
+
+def _mask_effective_thickness(inside_distance: np.ndarray, solid_mask: np.ndarray) -> float:
+    distances = np.asarray(inside_distance[solid_mask], dtype=np.float64)
+    if distances.size == 0:
+        return 0.0
+    half_thickness = float(np.percentile(distances, WALL_LAYERS_EFFECTIVE_THICKNESS_PERCENTILE))
+    return max(half_thickness * 2.0, 0.0)
+
+def _wall_inner_thickness(inner: float, values: dict[str, Any], outer: float) -> float:
+    total = float(values.get("wall_total_thickness_mm", 0.0) or 0.0)
+    if total <= 0.0:
+        return inner
+    return min(inner, max(total - outer, 0.0))
 
 def _apply_sandwich_panels(
     signed_field: np.ndarray,

@@ -14,6 +14,7 @@ from constants import (
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from services.model_entities import GeneratedModel
 from services.model_generation_result import generate_model_result
+from services.mesh_spacing import normalized_mesh_spacing
 from services.result import Result
 from services.region_project_domain import (
     DEFAULT_STRUCTURE_BY_FAMILY,
@@ -280,13 +281,12 @@ def generate_region_model(recipe: RegionRecipe, preview: bool = False) -> Genera
     if family == "solid":
         return _solid_region_model(recipe, imported_geometry, mins, maxs)
     mode = POROUS_MODE_BY_STRUCTURE.get(structure, "Normal") if family == "porous" else "Normal"
-    mesh = max(12, int(recipe.mesh))
     point_budget = min(int(recipe.point_budget), REGION_PREVIEW_POINT_BUDGET) if preview else int(recipe.point_budget)
     values: dict[str, Any] = {
         "length": float(extents[0]),
         "width": float(extents[1]),
         "height": float(extents[2]),
-        "mesh": mesh,
+        "mesh": normalized_mesh_spacing(recipe.mesh),
         "cell": float(recipe.cell),
         "density": float(recipe.density),
         "tpms": structure,
@@ -309,7 +309,7 @@ def generate_region_model(recipe: RegionRecipe, preview: bool = False) -> Genera
         })
         values.update(recipe.parameters or {})
 
-    model = _generate_model(mode, values, mesh_pts_override=mesh, point_budget=point_budget)
+    model = _generate_model(mode, values, mesh_pts_override=None, point_budget=point_budget)
     model.vertices = np.asarray(model.vertices, dtype=np.float32) + mins
     model.title = recipe.name
     model.description = f"{recipe.family}:{structure} | cell {recipe.cell:g} | density {recipe.density:g}%"

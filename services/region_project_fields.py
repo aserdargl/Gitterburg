@@ -14,6 +14,7 @@ from services.merge_methods.no_merge_constants import NO_MERGE_KEY
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from services.model_entities import GeneratedModel
 from services.import_geometry import ImportedGeometry
+from services.mesh_spacing import normalized_mesh_spacing
 from services.region_project_domain import (
     DEFAULT_STRUCTURE_BY_FAMILY,
     RegionProject,
@@ -534,8 +535,7 @@ def generate_merged_region_project(project: RegionProject, preview: bool = False
     axis = _merge_axis_from_regions(project)
     axis_index = {"X": 0, "Y": 1, "Z": 2}[axis]
     merge_boundaries = _merge_boundaries_from_regions(project, axis, origin, extents)
-    requested_mesh = max(int(region.mesh) for region in project.regions)
-    mesh = max(12, requested_mesh)
+    mesh = min(normalized_mesh_spacing(region.mesh) for region in project.regions)
     point_budget = REGION_PREVIEW_POINT_BUDGET if preview else max(region.point_budget for region in project.regions)
     values: dict[str, Any] = {
         "length": float(extents[0]),
@@ -562,7 +562,7 @@ def generate_merged_region_project(project: RegionProject, preview: bool = False
         "merge_axis": axis,
     }
 
-    model = _generate_model("Hybrid", values, mesh_pts_override=mesh, point_budget=point_budget)
+    model = _generate_model("Hybrid", values, mesh_pts_override=None, point_budget=point_budget)
     model.vertices = np.asarray(model.vertices, dtype=np.float32) + origin
     model.title = "Region Designer Merge"
     model.description = " | ".join(

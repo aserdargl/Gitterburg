@@ -469,14 +469,16 @@ def _resolution_profile(
     dims: np.ndarray | list[float],
     point_counts: np.ndarray,
     point_budget: int | None,
+    requested_spacing_mm: float | None = None,
+    grid_lengths: np.ndarray | list[float] | None = None,
 ) -> dict[str, float]:
     dims_array = np.maximum(np.asarray(dims, dtype=float), 1e-9)
-    requested_counts = np.maximum(np.round(float(requested_mesh) * dims_array), 8).astype(int)
+    requested_counts = _requested_resolution_counts(requested_mesh, dims_array, requested_spacing_mm, grid_lengths)
     applied_counts = np.maximum(np.asarray(point_counts, dtype=int), 1)
     requested_total = int(np.prod(requested_counts, dtype=np.int64))
     applied_total = int(np.prod(applied_counts, dtype=np.int64))
     applied_mesh_values = applied_counts.astype(float) / dims_array
-    return {
+    profile = {
         "resolution_requested_mesh": float(requested_mesh),
         "resolution_applied_mesh": float(np.min(applied_mesh_values)),
         "resolution_requested_x": float(requested_counts[0]),
@@ -489,6 +491,36 @@ def _resolution_profile(
         "resolution_applied_points": float(applied_total),
         "resolution_point_budget": float(point_budget or 0),
         "resolution_budget_limited": 1.0 if applied_total < requested_total else 0.0,
+    }
+    profile.update(_spacing_resolution_profile(requested_spacing_mm, grid_lengths, applied_counts))
+    return profile
+
+
+def _requested_resolution_counts(
+    requested_mesh: int,
+    dims_array: np.ndarray,
+    requested_spacing_mm: float | None,
+    grid_lengths: np.ndarray | list[float] | None,
+) -> np.ndarray:
+    if requested_spacing_mm is None or grid_lengths is None:
+        return np.maximum(np.round(float(requested_mesh) * dims_array), 8).astype(int)
+    spacing = max(float(requested_spacing_mm), 1e-9)
+    lengths = np.maximum(np.asarray(grid_lengths, dtype=float), 0.0)
+    return np.maximum(np.round(lengths / spacing), 8).astype(int)
+
+
+def _spacing_resolution_profile(
+    requested_spacing_mm: float | None,
+    grid_lengths: np.ndarray | list[float] | None,
+    applied_counts: np.ndarray,
+) -> dict[str, float]:
+    if requested_spacing_mm is None or grid_lengths is None:
+        return {}
+    lengths = np.maximum(np.asarray(grid_lengths, dtype=float), 0.0)
+    spacing = lengths / np.maximum(applied_counts.astype(float), 1.0)
+    return {
+        "resolution_requested_spacing_mm": float(requested_spacing_mm),
+        "resolution_applied_spacing_mm": float(np.max(spacing)),
     }
 
 def _periodic_centered_distance(coord: np.ndarray, spacing: float) -> np.ndarray:

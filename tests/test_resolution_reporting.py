@@ -25,7 +25,20 @@ class ResolutionReportingTests(unittest.TestCase):
         source = Path("services/region_project_mesh.py").read_text(encoding="utf-8")
 
         self.assertNotIn("34 if preview else 96", source)
-        self.assertIn("mesh = max(12, int(recipe.mesh))", source)
+        self.assertIn('"mesh": normalized_mesh_spacing(recipe.mesh)', source)
+
+    def test_resolution_profile_reports_spacing_mm(self):
+        profile = _resolution_profile(
+            requested_mesh=20,
+            requested_spacing_mm=0.05,
+            grid_lengths=np.asarray([1.0, 1.0, 1.0]),
+            dims=np.asarray([1.0, 1.0, 1.0]),
+            point_counts=np.asarray([20, 20, 20]),
+            point_budget=None,
+        )
+
+        self.assertEqual(profile["resolution_requested_spacing_mm"], 0.05)
+        self.assertEqual(profile["resolution_applied_spacing_mm"], 0.05)
 
 
 if __name__ == "__main__":

@@ -102,7 +102,7 @@ def _base_positive_fields(values: dict[str, Any]) -> dict[str, float]:
         "Sample Length": values["length"],
         "Sample Width": values["width"],
         "Sample Height": values["height"],
-        "Mesh Density Points": values["mesh"],
+        "Mesh Spacing": values["mesh"],
     }
 
 
@@ -188,11 +188,24 @@ def _validate_wall_layer_values(values: dict[str, Any]) -> None:
     if not values.get("wall_layers_enabled"):
         return
     outer = float(values.get("wall_outer_thickness", 0.0) or 0.0)
-    core = float(values.get("wall_core_thickness", 0.0) or 0.0)
     if outer <= 0.0:
         raise ValueError("Outer layer thickness must be greater than 0.")
-    if str(values.get("wall_core_mode", "Material B")) != "Hollow" and core <= 0.0:
-        raise ValueError("Core layer thickness must be greater than 0 unless Core Mode is Hollow.")
+    if values.get("wall_fill_void_material"):
+        _validate_wall_fill_values(values, outer)
+
+
+def _validate_wall_fill_values(values: dict[str, Any], outer: float) -> None:
+    inner = float(values.get("wall_inner_thickness", 0.0) or 0.0)
+    if inner <= 0.0:
+        raise ValueError("Inner layer thickness must be greater than 0 when Fill Void is enabled.")
+    if str(values.get(THICKNESS_CONTROL_MODE_KEY, "density")) == THICKNESS_CONTROL_MODE:
+        _validate_wall_total_split(values, outer, inner)
+
+
+def _validate_wall_total_split(values: dict[str, Any], outer: float, inner: float) -> None:
+    total = float(values.get(FIELD_THICKNESS_KEY, 0.0) or 0.0)
+    if outer + inner > total:
+        raise ValueError("Outer + Inner wall thickness must not exceed total thickness.")
 
 
 def _validate_boundary_layer_values(values: dict[str, Any]) -> None:

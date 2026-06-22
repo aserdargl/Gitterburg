@@ -17,6 +17,7 @@ from ui_components.message_dialogs import show_warning_box
 
 from constants import (
     C_BTN_GREEN,
+    MESH_SPACING_DEFAULT_MM,
 )
 from services.region_project import (
     RegionProject,
@@ -89,7 +90,7 @@ class RegionStudioGenerationMixin:
             if not self._cad_live_preview_lightweight_active():
                 return recipe
             adjusted = copy.deepcopy(recipe)
-            adjusted.mesh = min(int(adjusted.mesh), int(getattr(self.app, "cad_live_preview_mesh_points", 12)))
+            adjusted.mesh = max(float(adjusted.mesh), MESH_SPACING_DEFAULT_MM)
             adjusted.point_budget = min(
                 int(adjusted.point_budget),
                 int(getattr(self.app, "cad_live_preview_point_budget", 250_000)),

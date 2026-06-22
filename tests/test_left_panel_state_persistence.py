@@ -123,15 +123,15 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         self.assertEqual(state["input_panel_widths_by_mode"], {"Normal": 410})
         self.assertTrue(state[RUST_ACCELERATION_STATE_KEY])
 
-    def test_missing_rust_acceleration_state_restores_enabled(self) -> None:
+    def test_missing_rust_acceleration_state_restores_default_disabled(self) -> None:
         app, _ = self._stub_app()
-        app.rust_acceleration_enabled = False
+        app.rust_acceleration_enabled = True
         state = {"version": 5, "main_tab_id": "lattice", "sub_tab_id": "Normal", "inputs": {}}
 
         app._apply_left_panel_state(state)
 
-        self.assertTrue(app.rust_acceleration_enabled)
-        self.assertTrue(current_acceleration_settings().rust_enabled)
+        self.assertFalse(app.rust_acceleration_enabled)
+        self.assertFalse(current_acceleration_settings().rust_enabled)
 
     def test_saved_rust_acceleration_disabled_state_is_restored(self) -> None:
         app, _ = self._stub_app()

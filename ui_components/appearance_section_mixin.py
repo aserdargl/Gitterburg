@@ -400,7 +400,10 @@ class AppearanceSectionMixin:
             mesh = getattr(self, "current_mesh", None)
             if mesh is None:
                 raise ValueError("No mesh available")
-            bounds = mesh.bounds
+            bounds_provider = getattr(self, "_section_bounds", None)
+            bounds = bounds_provider() if callable(bounds_provider) else mesh.bounds
+            if bounds is None:
+                raise ValueError("No section bounds available")
             centers = (
                 (bounds[0] + bounds[1]) * 0.5,
                 (bounds[2] + bounds[3]) * 0.5,

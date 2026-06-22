@@ -9,15 +9,15 @@ from constants import (
     C_BTN_BLUE, C_BTN_GREEN, AXES_ITEMS,
 )
 from services.model_service_constants import (
-    WALL_LAYERS_CORE_MATERIAL_MODE,
-    WALL_LAYERS_CORE_MODE_SUFFIX,
-    WALL_LAYERS_CORE_SUFFIX,
-    WALL_LAYERS_DEFAULT_CORE_THICKNESS,
     WALL_LAYERS_DEFAULT_OUTER_THICKNESS,
-    WALL_LAYERS_HOLLOW_MODE,
+    WALL_LAYERS_DEFAULT_INNER_THICKNESS,
+    WALL_LAYERS_FILL_VOID_LABEL,
+    WALL_LAYERS_FILL_VOID_SUFFIX,
+    WALL_LAYERS_INNER_SUFFIX,
     WALL_LAYERS_MODE,
     WALL_LAYERS_OUTER_SUFFIX,
     WALL_LAYERS_TOGGLE_SUFFIX,
+    WALL_LAYERS_TOTAL_SUFFIX,
 )
 from .custom_widgets import (
     _NoScrollComboBox,
@@ -361,17 +361,19 @@ class ModePageFieldsMixin:
             layout.addWidget(self._create_wall_layer_row())
 
         def _create_wall_layer_row(self) -> QWidget:
-            """Create the compact outer/core material control row."""
+            """Create the compact wall-layer material control row."""
             row_widget = QWidget()
             row = QHBoxLayout(row_widget)
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(4)
             toggle = self._wall_layer_toggle()
+            total = self._wall_layer_total_display()
             outer = self._wall_layer_input(WALL_LAYERS_DEFAULT_OUTER_THICKNESS)
-            core = self._wall_layer_input(WALL_LAYERS_DEFAULT_CORE_THICKNESS)
-            core_mode = self._wall_layer_core_mode_combo()
-            self._register_wall_layer_inputs(row_widget, toggle, outer, core, core_mode)
-            self._fill_wall_layer_row(row, toggle, outer, core, core_mode)
+            inner = self._wall_layer_input(WALL_LAYERS_DEFAULT_INNER_THICKNESS)
+            fill_void = self._wall_layer_fill_void_toggle()
+            self._register_wall_layer_inputs(row_widget, toggle, total, outer, inner, fill_void)
+            self._fill_wall_layer_row(row, toggle, total, outer, inner, fill_void)
+            self._connect_wall_layer_row_state(total, inner, fill_void)
             return row_widget
 
         def _wall_layer_toggle(self) -> QPushButton:
@@ -382,6 +384,23 @@ class ModePageFieldsMixin:
             toggle.setFixedSize(82, 24)
             toggle.setStyleSheet(self._merge_method_button_style(True))
             return toggle
+
+        def _wall_layer_fill_void_toggle(self) -> QPushButton:
+            """Create the default-off void fill material toggle."""
+            toggle = QPushButton(WALL_LAYERS_FILL_VOID_LABEL)
+            toggle.setCheckable(True)
+            toggle.setChecked(False)
+            toggle.setFixedSize(92, 24)
+            toggle.setStyleSheet(self._merge_method_button_style(False))
+            return toggle
+
+        def _wall_layer_total_display(self) -> QLineEdit:
+            """Create the read-only total wall thickness display."""
+            field = self._wall_layer_input(0.0)
+            field.setReadOnly(True)
+            field.setText("Auto")
+            field.setToolTip("Density mode is measured after generation; thickness mode mirrors the entered value.")
+            return field
 
         def _wall_layer_input(self, default_value: float) -> QLineEdit:
             """Create a millimeter thickness field for Wall Layers."""
@@ -395,16 +414,13 @@ class ModePageFieldsMixin:
             field.setStyleSheet(self.app._global_line_edit_style())
             return field
 
-        def _wall_layer_core_mode_combo(self) -> QComboBox:
-            """Create the core material mode selector."""
-            return self._make_combo([WALL_LAYERS_CORE_MATERIAL_MODE, WALL_LAYERS_HOLLOW_MODE])
-
-        def _register_wall_layer_inputs(self, row_widget, toggle, outer, core, core_mode) -> None:
+        def _register_wall_layer_inputs(self, row_widget, toggle, total, outer, inner, fill_void) -> None:
             """Register Wall Layers widgets under the keys read by generation."""
             self.app.inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_TOGGLE_SUFFIX}"] = toggle
+            self.app.inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_TOTAL_SUFFIX}"] = total
             self.app.inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_OUTER_SUFFIX}"] = outer
-            self.app.inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_CORE_SUFFIX}"] = core
-            self.app.inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_CORE_MODE_SUFFIX}"] = core_mode
+            self.app.inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_INNER_SUFFIX}"] = inner
+            self.app.inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_FILL_VOID_SUFFIX}"] = fill_void
             self._register_wall_layer_meta(row_widget)
 
         def _register_wall_layer_meta(self, row_widget) -> None:
@@ -416,19 +432,42 @@ class ModePageFieldsMixin:
             """Return Wall Layers metadata keys and display names."""
             return (
                 (f"{WALL_LAYERS_MODE}{WALL_LAYERS_TOGGLE_SUFFIX}", "Wall Layers"),
+                (f"{WALL_LAYERS_MODE}{WALL_LAYERS_TOTAL_SUFFIX}", "Total"),
                 (f"{WALL_LAYERS_MODE}{WALL_LAYERS_OUTER_SUFFIX}", "Outer"),
-                (f"{WALL_LAYERS_MODE}{WALL_LAYERS_CORE_SUFFIX}", "Core"),
-                (f"{WALL_LAYERS_MODE}{WALL_LAYERS_CORE_MODE_SUFFIX}", "Core Mode"),
+                (f"{WALL_LAYERS_MODE}{WALL_LAYERS_INNER_SUFFIX}", "Inner"),
+                (f"{WALL_LAYERS_MODE}{WALL_LAYERS_FILL_VOID_SUFFIX}", WALL_LAYERS_FILL_VOID_LABEL),
             )
 
-        def _fill_wall_layer_row(self, row, toggle, outer, core, core_mode) -> None:
+        def _fill_wall_layer_row(self, row, toggle, total, outer, inner, fill_void) -> None:
             """Place the compact Wall Layers controls on one row."""
             row.addWidget(toggle)
-            row.addSpacing(8)
-            for label_text, widget in (("Outer", outer), ("Core", core), ("Mode", core_mode)):
+            for label_text, widget in (("Total", total), ("Outer", outer), ("Inner", inner)):
                 row.addWidget(QLabel(label_text))
                 row.addWidget(widget)
+            row.addWidget(fill_void)
             row.addStretch()
+
+        def _connect_wall_layer_row_state(self, total, inner, fill_void) -> None:
+            """Keep Wall Layers derived controls synchronized."""
+            mode_button = self.app.inputs.get(f"{WALL_LAYERS_MODE}_thickness_control_mode")
+            density_input = self.app.inputs.get("Wall Layers_dens")
+            fill_void.toggled.connect(lambda checked: self._sync_wall_inner_state(inner, fill_void, checked))
+            if density_input is not None:
+                density_input.textChanged.connect(lambda _text: self._sync_wall_total_display(total, mode_button, density_input))
+            if mode_button is not None:
+                mode_button.toggled.connect(lambda _checked: self._sync_wall_total_display(total, mode_button, density_input))
+            self._sync_wall_inner_state(inner, fill_void, fill_void.isChecked())
+            self._sync_wall_total_display(total, mode_button, density_input)
+
+        def _sync_wall_inner_state(self, inner, fill_void, checked: bool) -> None:
+            """Enable inner thickness only when Fill Void is active."""
+            inner.setEnabled(bool(checked))
+            fill_void.setStyleSheet(self._merge_method_button_style(bool(checked)))
+
+        def _sync_wall_total_display(self, total, mode_button, density_input) -> None:
+            """Show entered thickness or the density-mode auto state."""
+            is_density = bool(mode_button is None or mode_button.isChecked())
+            total.setText("Auto" if is_density else (density_input.text() if density_input is not None else ""))
 
         def add_input(self, layout, key, label_text, default_val="", unit_text="", is_dropdown=False, combo_items=None, wide=False):
             row_widget = QWidget()
@@ -470,7 +509,7 @@ class ModePageFieldsMixin:
 
             self.app.inputs[key] = widget
             self.app.input_meta[key] = {"label": label, "unit": None, "base_text": label_text, "row": row_widget}
-            unit_label = QLabel(unit_text)
+            unit_label = self._mesh_unit_combo(key, unit_text) or QLabel(unit_text)
             unit_label.setMinimumWidth(24)
             self.app.input_meta[key]["unit"] = unit_label
 
@@ -479,6 +518,20 @@ class ModePageFieldsMixin:
             row.addWidget(unit_label)
             row.addStretch()
             layout.addWidget(row_widget)
+
+        def _mesh_unit_combo(self, key: str, unit_text: str):
+            if not str(key).endswith("_mesh") or unit_text != "mm":
+                return None
+            from services.mesh_spacing import mesh_spacing_unit_items
+
+            combo = QComboBox()
+            combo.addItems(list(mesh_spacing_unit_items()))
+            combo.setCurrentText("mm")
+            combo.setProperty("previous_unit", "mm")
+            combo.currentTextChanged.connect(lambda _text, k=key, c=combo: self.app._on_mesh_unit_changed(k, c))
+            combo.setFixedWidth(54)
+            combo.setStyleSheet(self._combo_style())
+            return combo
 
         def _replace_combo_items(self, combo, items):
             current = combo.currentText()

@@ -35,6 +35,33 @@ class DensityThicknessControlTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             _validate_values("Normal", values)
 
+    def test_wall_fill_rejects_inner_split_larger_than_total_thickness(self):
+        values = self._base_values()
+        values.update({
+            "density": 0.0,
+            "thickness_control_mode": "thickness",
+            "field_thickness": 1.0,
+            "wall_layers_enabled": True,
+            "wall_outer_thickness": 0.7,
+            "wall_inner_thickness": 0.4,
+            "wall_fill_void_material": True,
+        })
+        with self.assertRaises(ValueError):
+            _validate_values("Wall Layers", values)
+
+    def test_wall_fill_allows_inner_split_inside_total_thickness(self):
+        values = self._base_values()
+        values.update({
+            "density": 0.0,
+            "thickness_control_mode": "thickness",
+            "field_thickness": 1.2,
+            "wall_layers_enabled": True,
+            "wall_outer_thickness": 0.7,
+            "wall_inner_thickness": 0.4,
+            "wall_fill_void_material": True,
+        })
+        _validate_values("Wall Layers", values)
+
 
 if __name__ == "__main__":
     unittest.main()

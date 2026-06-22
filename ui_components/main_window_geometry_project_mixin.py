@@ -24,6 +24,7 @@ else:
 from services.export_stl import export_binary_stl
 from services.acceleration_settings import set_rust_acceleration_enabled
 from services.file_dialog_history import get_open_file_name, get_save_file_name
+from services.mesh_spacing import mesh_spacing_text, normalized_mesh_spacing
 from services.model_service_constants import (
     CORE_LAYER_TOGGLE_SUFFIX,
     CORE_LAYERS_MODE,
@@ -33,7 +34,10 @@ from services.model_service_constants import (
 )
 
 from constants import (
-    RUST_ACCELERATION_STATE_KEY, SECTION_POSITION_MAX, SECTION_POSITION_MIN,
+    DEFAULT_RUST_ACCELERATION_ENABLED,
+    RUST_ACCELERATION_STATE_KEY,
+    SECTION_POSITION_MAX,
+    SECTION_POSITION_MIN,
 )
 from localization import (
     UI_LABELS,
@@ -473,7 +477,16 @@ class MainWindowGeometryProjectMixin:
                 "gradient_mode": str(getattr(self, "_gradient_mode", "density")),
                 "graded_mode": str(getattr(self, "graded_mode_value", "mm")),
                 "lattice_variant": str(getattr(self, "lattice_variant", "Strut")),
+                "mesh_units": self._collect_mesh_unit_state(),
             }
+
+        def _collect_mesh_unit_state(self) -> dict[str, str]:
+            units: dict[str, str] = {}
+            for key, meta in self.input_meta.items():
+                unit_widget = meta.get("unit") if isinstance(meta, dict) else None
+                if self._is_mesh_input_key(str(key)) and unit_widget is not None and hasattr(unit_widget, "currentText"):
+                    units[str(key)] = str(unit_widget.currentText())
+            return units
 
         def _collect_left_panel_sequential_states(self) -> dict[str, dict]:
             states = self._saved_left_panel_sequential_states()
@@ -616,13 +629,24 @@ class MainWindowGeometryProjectMixin:
             widget = self.inputs.get(key)
             if widget is None:
                 return
-            self._apply_widget_value(widget, self._migrated_left_panel_input_value(key, value, version))
+            migrated = self._migrated_left_panel_input_value(key, value, version)
+            if self._is_mesh_input_key(key):
+                migrated = mesh_spacing_text(migrated, self._mesh_unit_for_project_key(key))
+            self._apply_widget_value(widget, migrated)
+
+        def _mesh_unit_for_project_key(self, key: str) -> str:
+            unit_widget = self.input_meta.get(key, {}).get("unit")
+            if unit_widget is not None and hasattr(unit_widget, "currentText"):
+                return str(unit_widget.currentText())
+            return "mm"
 
         def _migrated_left_panel_input_value(self, key: str, value: object, version: int) -> object:
             if version == 2 and self._is_mesh_input_key(key):
                 return self._migrate_mesh_percent_value(value, self._mesh_percent_to_points_v2)
             if version == 3 and self._is_mesh_input_key(key):
                 return self._migrate_mesh_percent_value(value, self.mesh_percent_to_points)
+            if self._is_mesh_input_key(key):
+                return normalized_mesh_spacing(value)
             return value
 
         def _migrate_mesh_percent_value(self, value: object, converter) -> object:
@@ -652,6 +676,17 @@ class MainWindowGeometryProjectMixin:
             self._gradient_coord_system = gradient_system if gradient_system in {"cartesian", "cylindrical", "spherical"} else "cartesian"
             if mode == "Gradient" and hasattr(getattr(self, "page_builder", None), "_set_gradient_coordinate_system"):
                 self.page_builder._set_gradient_coordinate_system(self._gradient_coord_system)
+            self._apply_mesh_unit_state(options.get("mesh_units", {}), mode)
+
+        def _apply_mesh_unit_state(self, units: object, mode: str | None = None) -> None:
+            if not isinstance(units, dict):
+                return
+            for key, unit in units.items():
+                if mode is not None and not str(key).startswith(f"{mode}_"):
+                    continue
+                unit_widget = self.input_meta.get(str(key), {}).get("unit")
+                if unit_widget is not None and hasattr(unit_widget, "setCurrentText"):
+                    unit_widget.setCurrentText(str(unit))
 
         def _apply_left_panel_lattice_variant(self, options: dict) -> None:
             variant = str(options.get("lattice_variant", getattr(self, "lattice_variant", "Strut")))
@@ -822,7 +857,7 @@ class MainWindowGeometryProjectMixin:
                 widget.currentTextChanged.connect(lambda _text: self._schedule_left_panel_state_save())
 
         def _apply_rust_acceleration_state(self, state: dict) -> None:
-            enabled = bool(state.get(RUST_ACCELERATION_STATE_KEY, True))
+            enabled = bool(state.get(RUST_ACCELERATION_STATE_KEY, DEFAULT_RUST_ACCELERATION_ENABLED))
             self.rust_acceleration_enabled = enabled
             set_rust_acceleration_enabled(enabled)
             checkbox = getattr(self, "rust_acceleration_checkbox", None)
@@ -957,6 +992,7 @@ class MainWindowGeometryProjectMixin:
                 "main_tab_id": self.current_main_tab,
                 "sub_tab_id": self.current_mode,
                 "inputs": inputs,
+                "mesh_units": self._collect_mesh_unit_state(),
                 "coordinate_systems": {
                     str(mode): str(system)
                     for mode, system in getattr(self, "coordinate_systems", {}).items()
@@ -1010,6 +1046,7 @@ class MainWindowGeometryProjectMixin:
                 self.hybrid_count_input.setText(str(hybrid_count))
 
             input_values = state.get("inputs", {})
+            self._apply_mesh_unit_state(state.get("mesh_units", {}))
             for key, value in input_values.items():
                 if str(key).endswith(CORE_LAYER_TOGGLE_SUFFIX):
                     self._apply_widget_value(self.inputs.get(key), value)
@@ -1028,6 +1065,10 @@ class MainWindowGeometryProjectMixin:
                             value = self.mesh_percent_to_points(float(value))
                         except (TypeError, ValueError):
                             pass
+                    elif self._is_mesh_input_key(key):
+                        value = normalized_mesh_spacing(value)
+                    if self._is_mesh_input_key(key):
+                        value = mesh_spacing_text(value, self._mesh_unit_for_project_key(key))
                     self._apply_widget_value(widget, value)
             self.coordinate_systems = {
                 str(mode): str(system)

@@ -9,6 +9,7 @@ from constants import (
     MODEL_PREVIEW_POINT_BUDGET,
 )
 from services.core_layer_geometry import core_layer_structures_have_physical_ranges
+from services.mesh_spacing import normalized_mesh_spacing
 from services.model_service_constants import CORE_LAYER_PHYSICAL_POINT_BUDGET
 
 
@@ -20,6 +21,7 @@ class GenerationResolutionSettings:
     """Resolved mesh and point-budget settings for a generation request."""
 
     mesh_points: int
+    mesh_spacing_mm: float | None
     point_budget: int | None
 
 
@@ -30,8 +32,8 @@ def resolve_generation_resolution(
     is_preview: bool,
 ) -> GenerationResolutionSettings:
     """Resolve mesh density and point budget for a generation request."""
-    mesh_points, resolved_budget = _resolve_mesh_points(values, mesh_pts_override, point_budget, is_preview)
-    return GenerationResolutionSettings(mesh_points, point_budget_for_memory_sensitive_features(values, resolved_budget))
+    mesh_points, mesh_spacing_mm, resolved_budget = _resolve_mesh_points(values, mesh_pts_override, point_budget, is_preview)
+    return GenerationResolutionSettings(mesh_points, mesh_spacing_mm, point_budget_for_memory_sensitive_features(values, resolved_budget))
 
 
 def point_budget_for_memory_sensitive_features(values: dict[str, Any], point_budget: int | None) -> int | None:
@@ -49,18 +51,25 @@ def _resolve_mesh_points(
     mesh_pts_override: int | None,
     point_budget: int | None,
     is_preview: bool,
-) -> tuple[int, int | None]:
+) -> tuple[int, float | None, int | None]:
     if mesh_pts_override is not None:
-        return mesh_pts_override, point_budget
+        return mesh_pts_override, None, point_budget
     if is_preview:
-        return _preview_mesh_points(values), point_budget or MODEL_PREVIEW_POINT_BUDGET
-    return values["mesh"], point_budget
+        return _legacy_mesh_points(values), _preview_mesh_spacing(values), point_budget or MODEL_PREVIEW_POINT_BUDGET
+    return _legacy_mesh_points(values), _mesh_spacing(values), point_budget
 
 
-def _preview_mesh_points(values: dict[str, Any]) -> int:
-    base_points = int(values["mesh"])
-    preview_points = int(round(base_points * MODEL_PREVIEW_MESH_MULTIPLIER))
-    return max(preview_points, MESH_AXIS_MIN_POINTS)
+def _legacy_mesh_points(values: dict[str, Any]) -> int:
+    spacing = _mesh_spacing(values)
+    return max(int(round(1.0 / spacing)), MESH_AXIS_MIN_POINTS)
+
+
+def _mesh_spacing(values: dict[str, Any]) -> float:
+    return normalized_mesh_spacing(values["mesh"])
+
+
+def _preview_mesh_spacing(values: dict[str, Any]) -> float:
+    return _mesh_spacing(values) / max(float(MODEL_PREVIEW_MESH_MULTIPLIER), 1e-9)
 
 
 def _has_physical_core_layers(values: dict[str, Any]) -> bool:

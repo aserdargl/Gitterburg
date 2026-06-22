@@ -1,5 +1,7 @@
-use ndarray::Array3;
-use numpy::{IntoPyArray, PyArray1, PyArray3, PyReadonlyArray1, PyReadonlyArrayDyn};
+use ndarray::{Array3, Ix3};
+use numpy::{
+    IntoPyArray, PyArray1, PyArray3, PyReadonlyArray1, PyReadonlyArrayDyn, PyUntypedArrayMethods,
+};
 use pyo3::prelude::*;
 
 const AXIS_COUNT: usize = 3;
@@ -49,7 +51,20 @@ fn build_boundary_field<'py>(
 ) -> PyResult<&'py PyArray3<f32>> {
     let shape = read_shape3(real_x.shape())?;
     let lens = read_axis3(lengths.as_slice()?)?;
-    let arrays = (real_x.as_array(), real_y.as_array(), real_z.as_array());
+    let arrays = (
+        real_x
+            .as_array()
+            .into_dimensionality::<Ix3>()
+            .map_err(|_| value_error("Expected a 3D X array."))?,
+        real_y
+            .as_array()
+            .into_dimensionality::<Ix3>()
+            .map_err(|_| value_error("Expected a 3D Y array."))?,
+        real_z
+            .as_array()
+            .into_dimensionality::<Ix3>()
+            .map_err(|_| value_error("Expected a 3D Z array."))?,
+    );
     Ok(Array3::from_shape_fn(shape, |index| {
         boundary_value(
             arrays.0[index],
@@ -83,6 +98,18 @@ fn find_density_threshold(
 }
 
 #[pyfunction]
+#[pyo3(signature = (
+    field_values,
+    thickness_array,
+    thickness_scalar,
+    mask,
+    cell_size,
+    dims,
+    point_counts,
+    faces,
+    vertices,
+    signed_field_override
+))]
 fn calculate_mesh_stats(
     field_values: PyReadonlyArrayDyn<'_, f32>,
     thickness_array: Option<PyReadonlyArrayDyn<'_, f32>>,

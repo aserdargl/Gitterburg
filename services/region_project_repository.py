@@ -12,6 +12,7 @@ from services.region_project_domain import (
     TransitionRecipe,
 )
 from services.merge_methods.no_merge_constants import NO_MERGE_DISPLAY_NAME, NO_MERGE_KEY
+from services.mesh_spacing import normalized_mesh_spacing
 
 
 def load_region_project(path: str | Path) -> RegionProject:
@@ -41,7 +42,7 @@ def region_project_from_dict(raw: dict[str, Any]) -> RegionProject:
                 structure=structure,
                 cell=float(item.get("cell", 5.0)),
                 density=float(item.get("density", 30.0)),
-                mesh=int(item.get("mesh", raw.get("mesh", 48))),
+                mesh=normalized_mesh_spacing(item.get("mesh", raw.get("mesh", 0.05))),
                 point_budget=int(item.get("point_budget", raw.get("point_budget", 1_200_000))),
                 color=str(item.get("color")) if item.get("color") else None,
                 transparent=transparent,

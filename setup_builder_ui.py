@@ -73,7 +73,7 @@ class SetupBuilderWindow:
         ttk.Label(container, textvariable=self.version, font=("Segoe UI", 10)).pack(anchor="w", pady=(8, 0))
         ttk.Label(container, textvariable=self.output, font=("Segoe UI", 9), wraplength=515).pack(anchor="w", pady=(8, 16))
         ttk.Checkbutton(container, text="Versiyonu arttir", variable=self.bump_version).pack(anchor="w", pady=(0, 4))
-        ttk.Checkbutton(container, text="GitHub'a aktar", variable=self.publish_github).pack(anchor="w", pady=(0, 4))
+        ttk.Checkbutton(container, text="GitHub'a aktar (buyuk dosya, uzun surebilir)", variable=self.publish_github).pack(anchor="w", pady=(0, 4))
         ttk.Checkbutton(container, text="GitHub'daki gecmis surumleri sil", variable=self.delete_old_releases).pack(anchor="w", pady=(0, 10))
         ttk.Label(container, textvariable=self.status, font=("Segoe UI", 10)).pack(anchor="w", pady=(0, 6))
         ttk.Label(container, textvariable=self.percent, font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(0, 6))

@@ -1,7 +1,12 @@
 from PySide6.QtWidgets import (
-    QGroupBox, QVBoxLayout,
+    QGroupBox, QSizePolicy, QVBoxLayout,
 )
 
+from constants import (
+    EQUATION_TEXT_MAX_HEIGHT,
+    EQUATION_TEXT_MIN_HEIGHT,
+    EQUATION_TEXT_VERTICAL_PADDING,
+)
 from core.libraries import get_lattice_equation
 from localization import MODE_SUBTITLES
 from services.model_service_constants import CORE_LAYERS_MODE
@@ -50,13 +55,25 @@ class ModePageEquationMixin:
 
         def _create_equation_group(self):
             group = self._make_group("Definitions and Equations")
+            group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
             box = _DragScrollPlainTextEdit()
             box.setReadOnly(True)
-            box.setMaximumHeight(120)
+            box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+            box.setMinimumHeight(EQUATION_TEXT_MIN_HEIGHT)
+            box.setMaximumHeight(EQUATION_TEXT_MAX_HEIGHT)
             box.setStyleSheet("background: #FCFBF5; color: #1E2E4A;")
             box.setPlaceholderText("Select text with left click. Use middle-button drag to scroll long content.")
+            box.textChanged.connect(lambda current_box=box: self._sync_equation_box_height(current_box))
+            self._sync_equation_box_height(box)
             group.layout().addWidget(box)
             return group, box
+
+        def _sync_equation_box_height(self, box) -> None:
+            line_count = max(1, box.document().blockCount())
+            line_height = box.fontMetrics().lineSpacing()
+            content_height = line_count * line_height + EQUATION_TEXT_VERTICAL_PADDING
+            height = max(EQUATION_TEXT_MIN_HEIGHT, min(EQUATION_TEXT_MAX_HEIGHT, content_height))
+            box.setFixedHeight(height)
 
         def _set_equation_text(self, box, text):
             box.setPlainText(text)

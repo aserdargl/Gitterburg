@@ -100,10 +100,11 @@ def generate_model(
     # and the caller has not already supplied an explicit mesh_pts_override.
     resolution = resolve_generation_resolution(values, mesh_pts_override, point_budget, is_preview)
     mesh_pts = resolution.mesh_points
+    mesh_spacing_mm = resolution.mesh_spacing_mm
     point_budget = resolution.point_budget
 
     if mode in PLATE_MODES:
-        return generate_plate_model(mode, values, context, mesh_pts, point_budget, cancel_check, set_generation_stage, t_total)
+        return generate_plate_model(mode, values, context, mesh_pts, point_budget, cancel_check, set_generation_stage, t_total, mesh_spacing_mm)
 
     imported_geometry = values.get("imported_geometry")
     lattice_family = values.get("lattice_family", "tpms")
@@ -116,7 +117,7 @@ def generate_model(
     # ── Build grid ──────────────────────────────────────────────────────────
     set_generation_stage("grid creation")
     t0 = perf_counter()
-    model_grid = build_model_grid(mode, values, context, mesh_pts, point_budget)
+    model_grid = build_model_grid(mode, values, context, mesh_pts, point_budget, mesh_spacing_mm)
     x_grid, y_grid, z_grid = model_grid.x_grid, model_grid.y_grid, model_grid.z_grid
     real_x, real_y, real_z = model_grid.real_x, model_grid.real_y, model_grid.real_z
     mask, boundary_field, point_counts = model_grid.mask, model_grid.boundary_field, model_grid.point_counts
@@ -315,6 +316,7 @@ def generate_model(
         sandwich_panel_visual_scalar=sandwich_panel_visual_scalar,
         wall_layer_parts=wall_layer_parts,
         mesh_points=mesh_pts,
+        mesh_spacing_mm=mesh_spacing_mm,
         dims=dims,
         point_counts=point_counts,
         point_budget=point_budget,

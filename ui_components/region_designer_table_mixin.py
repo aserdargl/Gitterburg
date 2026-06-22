@@ -15,6 +15,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from services.file_dialog_history import get_open_file_name, get_open_file_names, get_save_file_name
+from services.mesh_spacing import (
+    mesh_spacing_from_mm,
+    mesh_spacing_text,
+    mesh_spacing_unit_range,
+    normalized_mesh_spacing,
+)
 
 from services.region_project import (
     DEFAULT_STRUCTURE_BY_FAMILY,
@@ -32,8 +38,6 @@ from constants import (
     C_BTN_RED,
     EXPERIMENTAL_REFERENCE_SUFFIX,
     MESH_INPUT_DEFAULT_POINTS,
-    MESH_INPUT_MIN_POINTS,
-    MESH_INPUT_UI_MAX_POINTS,
     LATTICE_ITEMS,
     POROUS_ITEMS,
     TPMS_ITEMS,
@@ -400,13 +404,13 @@ class RegionDesignerTableMixin:
             if color.isValid():
                 self._set_region_color(row, color.name(), menu)
 
-        def _first_region_mesh_value(self) -> int:
+        def _first_region_mesh_value(self) -> float:
             for control in getattr(self, "region_controls", []):
                 mesh_widget = control.get("mesh")
                 if isinstance(mesh_widget, QDoubleSpinBox):
-                    return max(MESH_INPUT_MIN_POINTS, min(MESH_INPUT_UI_MAX_POINTS, int(mesh_widget.value())))
+                    return normalized_mesh_spacing(mesh_widget.value())
             if self.table.rowCount():
-                return max(MESH_INPUT_MIN_POINTS, min(MESH_INPUT_UI_MAX_POINTS, int(self._float_item(0, 5, MESH_INPUT_DEFAULT_POINTS))))
+                return normalized_mesh_spacing(self._float_item(0, 5, MESH_INPUT_DEFAULT_POINTS))
             return MESH_INPUT_DEFAULT_POINTS
 
         def _toggle_global_mesh(self, checked: bool) -> None:
@@ -415,21 +419,39 @@ class RegionDesignerTableMixin:
                 self.mesh_value_input.setEnabled(self.global_mesh_enabled)
             if self.global_mesh_enabled and self.table.rowCount() and hasattr(self, "mesh_value_input"):
                 value = self._first_region_mesh_value()
-                self.mesh_value_input.blockSignals(True)
-                self.mesh_value_input.setValue(max(MESH_INPUT_MIN_POINTS, min(MESH_INPUT_UI_MAX_POINTS, value)))
-                self.mesh_value_input.blockSignals(False)
+                self._set_global_mesh_value_mm(value)
             self._apply_global_mesh_state()
 
-        def _on_global_mesh_value_changed(self, value: int) -> None:
+        def _on_global_mesh_value_changed(self, value: float) -> None:
             if not self.global_mesh_enabled:
                 return
-            self._apply_global_mesh_state(str(int(value)))
+            self._apply_global_mesh_state(mesh_spacing_text(normalized_mesh_spacing(value, self._global_mesh_unit())))
+
+        def _on_global_mesh_unit_changed(self, unit: str) -> None:
+            previous = str(self.mesh_value_unit_combo.property("previous_unit") or "mm")
+            spacing_mm = normalized_mesh_spacing(self.mesh_value_input.value(), previous)
+            self.mesh_value_unit_combo.setProperty("previous_unit", unit)
+            self._set_global_mesh_value_mm(spacing_mm)
+            if self.global_mesh_enabled:
+                self._apply_global_mesh_state()
+
+        def _set_global_mesh_value_mm(self, spacing_mm: float) -> None:
+            unit = self._global_mesh_unit()
+            minimum, maximum = mesh_spacing_unit_range(unit)
+            self.mesh_value_input.blockSignals(True)
+            self.mesh_value_input.setRange(minimum, maximum)
+            self.mesh_value_input.setValue(mesh_spacing_from_mm(spacing_mm, unit))
+            self.mesh_value_input.blockSignals(False)
+
+        def _global_mesh_unit(self) -> str:
+            combo = getattr(self, "mesh_value_unit_combo", None)
+            return str(combo.currentText()) if combo is not None else "mm"
 
         def _apply_global_mesh_state(self, shared_mesh: str | None = None) -> None:
             if not hasattr(self, "table"):
                 return
             if shared_mesh is None:
-                shared_mesh = str(int(self.mesh_value_input.value())) if hasattr(self, "mesh_value_input") else "48"
+                shared_mesh = mesh_spacing_text(normalized_mesh_spacing(self.mesh_value_input.value(), self._global_mesh_unit())) if hasattr(self, "mesh_value_input") else "0.05"
             for row in range(self.table.rowCount()):
                 item = self.table.item(row, 5)
                 if item is None:
