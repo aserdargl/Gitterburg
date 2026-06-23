@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QLocale, Qt
+from PySide6.QtCore import QLocale
 from PySide6.QtGui import QDoubleValidator
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QWidget
 
-from constants import C_BTN_BEIGE, C_BTN_GREEN
+from constants import ACTION_BUTTON_HEIGHT, C_BTN_BEIGE, C_BTN_GREEN, C_BTN_RED, STICKY_ACTION_BUTTON_WIDTH
 
 
 FDM_MODE = "FDM"
@@ -14,7 +14,13 @@ FDM_FIELD_WIDTH = 64
 FDM_UNIT_WIDTH = 38
 FDM_ROW_SPACING = 5
 FDM_DOUBLE_DECIMALS = 3
-FDM_ACTIONS_TOP_STRETCH = 1
+FDM_MESH_SIZE_INPUT_NAME = "mesh_size"
+FDM_AUTO_MESH_BUTTON_TEXT = "Auto Mesh"
+FDM_AUTO_MESH_BUTTON_WIDTH = 82
+FDM_AUTO_MESH_BUTTON_HEIGHT = 22
+FDM_ACTIONS_SPACING = 5
+FDM_ACTION_BUTTON_WIDTH = STICKY_ACTION_BUTTON_WIDTH
+FDM_ACTION_BUTTON_HEIGHT = ACTION_BUTTON_HEIGHT
 
 
 class FdmPrintingPageMixin:
@@ -22,11 +28,10 @@ class FdmPrintingPageMixin:
 
     def _create_fdm_printing_page(self):
         scroll, _container, layout = self._make_scroll_page()
-        scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._add_fdm_header(layout)
         layout.addWidget(self._create_fdm_target_group())
         layout.addWidget(self._create_fdm_parameters_group())
-        layout.addStretch(FDM_ACTIONS_TOP_STRETCH)
         layout.addWidget(self._create_fdm_actions_group())
         return scroll
 
@@ -58,33 +63,39 @@ class FdmPrintingPageMixin:
         group = self._make_group("Printing Parameters")
         self._add_fdm_layer_thickness(group.layout())
         self._add_fdm_number(group.layout(), "nozzle_diameter", "Nozzle Diameter", 0.4, "mm", 0.1, 2.0)
-        self._add_fdm_number(group.layout(), "mesh_size", "Mesh Size", 0.5, "mm", 0.05, 5.0)
+        self._add_fdm_number(group.layout(), FDM_MESH_SIZE_INPUT_NAME, "Mesh Size", 0.5, "mm", 0.05, 5.0)
         return self._register_fdm_group(group)
 
     def _create_fdm_actions_group(self):
-        group = self._make_group("Actions")
-        layout = group.layout()
-        import_button = self._make_action_button("Import G-Code", C_BTN_GREEN)
-        import_button.setFixedSize(112, 24)
+        group = QWidget()
+        layout = QHBoxLayout(group)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(FDM_ACTIONS_SPACING)
+        import_button = self._make_fdm_action_button("Import", C_BTN_GREEN)
+        import_button.setToolTip("Import G-Code")
         import_button.clicked.connect(self.app.import_gcode_for_fdm)
-        solid_button = self._make_action_button("Solidify Layers", C_BTN_GREEN)
-        solid_button.setFixedSize(112, 24)
-        solid_button.clicked.connect(self.app.solidify_gcode_layers_for_fdm)
-        apply_button = self._make_action_button("Apply", C_BTN_GREEN)
-        apply_button.setFixedSize(112, 24)
-        apply_button.clicked.connect(self.app.apply_fdm_printing_settings)
-        export_button = self._make_action_button("Export STL", C_BTN_BEIGE)
-        export_button.setFixedSize(112, 24)
+        generate_button = self._make_fdm_action_button("Generate", C_BTN_GREEN)
+        generate_button.clicked.connect(self.app.apply_fdm_printing_settings)
+        export_button = self._make_fdm_action_button("Export", C_BTN_BEIGE)
+        export_button.setToolTip("Export mesh as STL")
         export_button.clicked.connect(self.app.save_current_stl)
-        layout.addWidget(import_button, 0, Qt.AlignLeft)
-        layout.addWidget(solid_button, 0, Qt.AlignLeft)
-        layout.addWidget(apply_button, 0, Qt.AlignLeft)
-        layout.addWidget(export_button, 0, Qt.AlignLeft)
+        stop_button = self._make_fdm_action_button("Stop", C_BTN_RED)
+        stop_button.clicked.connect(self.app.stop_fdm_printing_operation)
+        layout.addWidget(import_button)
+        layout.addWidget(generate_button)
+        layout.addWidget(export_button)
+        layout.addWidget(stop_button)
+        layout.addStretch()
         self.app.printing_import_gcode_button = import_button
-        self.app.printing_solidify_gcode_button = solid_button
-        self.app.printing_apply_button = apply_button
+        self.app.printing_generate_button = generate_button
         self.app.printing_export_stl_button = export_button
+        self.app.printing_stop_button = stop_button
         return self._register_fdm_group(group)
+
+    def _make_fdm_action_button(self, text: str, color: str):
+        button = self._make_action_button(text, color)
+        button.setFixedSize(FDM_ACTION_BUTTON_WIDTH, FDM_ACTION_BUTTON_HEIGHT)
+        return button
 
     def _add_fdm_layer_thickness(self, layout) -> None:
         self._add_fdm_number(layout, "layer_thickness", "Layer Thickness", 0.2, "mm", 0.02, 1.0)
@@ -94,12 +105,16 @@ class FdmPrintingPageMixin:
         row_widget, row = self._make_fdm_row()
         label_widget = self._make_fdm_label(label)
         unit_widget = self._make_fdm_unit(unit)
+        auto_button = self._make_fdm_auto_mesh_button(name)
         row.addWidget(label_widget)
+        if auto_button is not None:
+            row.addWidget(auto_button)
         row.addWidget(field)
         row.addWidget(unit_widget)
         row.addStretch()
         layout.addWidget(row_widget)
-        self._store_fdm_input(name, field, label_widget, row_widget, unit_widget)
+        self._store_fdm_input(name, field, label_widget, row_widget, unit_widget, auto_button)
+        self._sync_initial_fdm_auto_mesh(name)
 
     def _make_fdm_row(self) -> tuple[QWidget, QHBoxLayout]:
         row_widget = QWidget()
@@ -127,10 +142,29 @@ class FdmPrintingPageMixin:
         unit.setFixedWidth(FDM_UNIT_WIDTH)
         return unit
 
-    def _store_fdm_input(self, name: str, widget, label, row_widget: QWidget, unit) -> None:
+    def _make_fdm_auto_mesh_button(self, name: str):
+        if name != FDM_MESH_SIZE_INPUT_NAME:
+            return None
+        button = QPushButton(FDM_AUTO_MESH_BUTTON_TEXT)
+        button.setCheckable(True)
+        button.setFixedSize(FDM_AUTO_MESH_BUTTON_WIDTH, FDM_AUTO_MESH_BUTTON_HEIGHT)
+        button.setToolTip("Use the target model size to choose FDM mesh spacing.")
+        button.toggled.connect(self.app._on_fdm_mesh_auto_toggled)
+        return button
+
+    def _store_fdm_input(self, name: str, widget, label, row_widget: QWidget, unit, auto_button=None) -> None:
         key = self._fdm_key(name)
         self.app.inputs[key] = widget
         self.app.input_meta[key] = {"label": label, "unit": unit, "base_text": label.text(), "row": row_widget}
+        if auto_button is not None:
+            self.app.input_meta[key]["auto"] = auto_button
+
+    def _sync_initial_fdm_auto_mesh(self, name: str) -> None:
+        if name != FDM_MESH_SIZE_INPUT_NAME or not hasattr(self.app, "_on_fdm_mesh_auto_toggled"):
+            return
+        button = self.app.input_meta[self._fdm_key(name)].get("auto")
+        if button is not None:
+            button.setChecked(True)
 
     def _register_fdm_group(self, group):
         self.app.page_meta[FDM_MODE]["groups"].append(group)

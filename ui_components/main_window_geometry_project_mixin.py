@@ -26,7 +26,20 @@ from services.acceleration_settings import set_rust_acceleration_enabled
 from services.file_dialog_history import get_open_file_name, get_save_file_name
 from services.mesh_spacing import mesh_spacing_text, normalized_mesh_spacing
 from services.model_service_constants import (
+    CORE_LAYER_CENTER_X_KEY,
+    CORE_LAYER_CENTER_Y_KEY,
+    CORE_LAYER_CENTER_Z_KEY,
+    CORE_LAYER_HEIGHT_KEY,
+    CORE_LAYER_LENGTH_X_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_X_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_Y_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_Z_KEY,
+    CORE_LAYER_SUBTRACT_ENABLED_KEY,
+    CORE_LAYER_SUBTRACT_HEIGHT_KEY,
+    CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
+    CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
     CORE_LAYER_TOGGLE_SUFFIX,
+    CORE_LAYER_WIDTH_Y_KEY,
     CORE_LAYERS_MODE,
     FIELD_THICKNESS_KEY,
     THICKNESS_CONTROL_MODE,
@@ -65,6 +78,22 @@ LEFT_PANEL_RESTORED_INPUTS_ATTR = "_left_panel_restored_inputs"
 LEFT_PANEL_RESTORED_MODE_OPTIONS_ATTR = "_left_panel_restored_mode_options"
 LEFT_PANEL_RESTORED_SEQUENTIAL_ATTR = "_left_panel_restored_sequential_states"
 LEFT_PANEL_RESTORING_ATTR = "_left_panel_restoring"
+LEFT_PANEL_STATE_SAVE_DELAY_MS = 250
+CORE_LAYER_VOLUME_STATE_KEYS = (
+    CORE_LAYER_CENTER_X_KEY,
+    CORE_LAYER_CENTER_Y_KEY,
+    CORE_LAYER_CENTER_Z_KEY,
+    CORE_LAYER_LENGTH_X_KEY,
+    CORE_LAYER_WIDTH_Y_KEY,
+    CORE_LAYER_HEIGHT_KEY,
+    CORE_LAYER_SUBTRACT_ENABLED_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_X_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_Y_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_Z_KEY,
+    CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
+    CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
+    CORE_LAYER_SUBTRACT_HEIGHT_KEY,
+)
 APP_VERSION = "2.0"
 try:
     from app_version import APP_VERSION
@@ -771,7 +800,13 @@ class MainWindowGeometryProjectMixin:
             region["eq"].setPlainText(str(state.get("custom_equation", "")))
             region["density"].setText(str(state.get("density", "30")))
             self._apply_structure_parameter_state(region, state)
+            self._apply_left_panel_core_volume_state(region, state)
             self._apply_left_panel_structure_color(region, state)
+
+        def _apply_left_panel_core_volume_state(self, region: dict, state: dict) -> None:
+            for key in CORE_LAYER_VOLUME_STATE_KEYS:
+                if key in state:
+                    self._apply_widget_value(region.get(key), state.get(key))
 
         def _left_panel_family_display(self, value: object) -> str:
             family = str(value or "").strip().lower()
@@ -825,7 +860,11 @@ class MainWindowGeometryProjectMixin:
 
         @staticmethod
         def _left_panel_structure_widgets(region: dict) -> list:
-            return [region.get(key) for key in ("name", "family", "tpms", "cell", "density_mode", "density", "custom", "eq")]
+            keys = (
+                "name", "family", "tpms", "cell", "density_mode", "density", "custom", "eq",
+                *CORE_LAYER_VOLUME_STATE_KEYS,
+            )
+            return [region.get(key) for key in keys]
 
         @staticmethod
         def _left_panel_merge_widgets(merge: dict) -> list:
@@ -851,9 +890,43 @@ class MainWindowGeometryProjectMixin:
             setattr(self, LEFT_PANEL_BOUND_WIDGETS_ATTR, bound)
 
         def _connect_left_panel_state_save_widget(self, widget) -> None:
-            if hasattr(self, "live_preview_signal_binder"):
-                self.live_preview_signal_binder.connect(widget, self._schedule_left_panel_state_save)
-            if not isinstance(widget, QComboBox) and hasattr(widget, "currentTextChanged"):
+            if self._connect_left_panel_text_save_widget(widget):
+                return
+            if self._connect_left_panel_toggle_save_widget(widget):
+                return
+            if self._connect_left_panel_numeric_save_widget(widget):
+                return
+            self._connect_left_panel_combo_save_widget(widget)
+
+        def _connect_left_panel_text_save_widget(self, widget) -> bool:
+            if isinstance(widget, QLineEdit):
+                widget.textChanged.connect(lambda _text: self._schedule_left_panel_state_save())
+                return True
+            if isinstance(widget, QPlainTextEdit):
+                widget.textChanged.connect(self._schedule_left_panel_state_save)
+                return True
+            return False
+
+        def _connect_left_panel_toggle_save_widget(self, widget) -> bool:
+            if isinstance(widget, QCheckBox):
+                widget.toggled.connect(lambda _checked: self._schedule_left_panel_state_save())
+                return True
+            if isinstance(widget, QPushButton) and widget.isCheckable():
+                widget.toggled.connect(lambda _checked: self._schedule_left_panel_state_save())
+                return True
+            return False
+
+        def _connect_left_panel_numeric_save_widget(self, widget) -> bool:
+            if isinstance(widget, QSlider):
+                widget.valueChanged.connect(lambda _value: self._schedule_left_panel_state_save())
+                return True
+            if isinstance(widget, (QDoubleSpinBox, QSpinBox)):
+                widget.valueChanged.connect(lambda _value: self._schedule_left_panel_state_save())
+                return True
+            return False
+
+        def _connect_left_panel_combo_save_widget(self, widget) -> None:
+            if hasattr(widget, "currentTextChanged"):
                 widget.currentTextChanged.connect(lambda _text: self._schedule_left_panel_state_save())
 
         def _apply_rust_acceleration_state(self, state: dict) -> None:
@@ -873,7 +946,7 @@ class MainWindowGeometryProjectMixin:
                 timer.setSingleShot(True)
                 timer.timeout.connect(self._save_left_panel_state)
                 self._left_panel_state_save_timer = timer
-            timer.start(250)
+            timer.start(LEFT_PANEL_STATE_SAVE_DELAY_MS)
 
         def _restore_left_panel_state(self) -> None:
             try:

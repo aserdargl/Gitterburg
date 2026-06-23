@@ -56,8 +56,10 @@ class UiEditInspectorMixin:
             dialog.setStyleSheet(
                 "QDialog { background: #F7F8FA; }"
                 "QLabel { color: #1F2933; font-size: 10pt; }"
-                "QLineEdit, QSpinBox, QComboBox { background: white; border: 1px solid #C8D0D8; "
+                "QLineEdit, QSpinBox { background: white; border: 1px solid #C8D0D8; "
                 "border-radius: 3px; padding: 2px 5px; min-height: 22px; }"
+                "QComboBox { background: white; border: 1px solid #C8D0D8; "
+                "border-radius: 3px; padding: 2px 0px 2px 5px; min-height: 22px; }"
                 "QPushButton { background: #FFFFFF; color: #1F2933; border: 1px solid #C8D0D8; "
                 "border-radius: 3px; padding: 0px; font-weight: 600; }"
                 "QPushButton:hover { background: #EEF2F6; }"

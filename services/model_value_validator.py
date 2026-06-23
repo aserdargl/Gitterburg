@@ -6,10 +6,15 @@ from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from services.model_service_constants import (
     CORE_LAYER_BOUNDARY_MAX,
     CORE_LAYER_BOUNDARY_MIN,
+    CORE_LAYER_CENTER_X_KEY,
     CORE_LAYER_ENABLED_KEY,
+    CORE_LAYER_HEIGHT_KEY,
     CORE_LAYER_HEIGHT_Z_KEY,
+    CORE_LAYER_LENGTH_X_KEY,
     CORE_LAYER_RANGE_FROM_KEY,
     CORE_LAYER_RANGE_TO_KEY,
+    CORE_LAYER_SUBTRACT_ENABLED_KEY,
+    CORE_LAYER_WIDTH_Y_KEY,
     CORE_LAYERS_MODE,
     FIELD_THICKNESS_KEY,
     FDM_ENABLED_KEY,
@@ -451,6 +456,9 @@ def _validate_structure_thickness(index: int, structure: dict[str, Any]) -> None
 
 
 def _validate_core_layer_values(structures: list[dict[str, Any]], merge_regions: list[dict[str, Any]]) -> None:
+    if all(CORE_LAYER_CENTER_X_KEY in structure for structure in structures):
+        _validate_physical_core_layer_volumes(structures)
+        return
     if all(CORE_LAYER_RANGE_FROM_KEY in structure for structure in structures):
         _validate_physical_core_layer_ranges(structures)
         return
@@ -487,6 +495,26 @@ def _validate_core_layer_range(index: int, from_value: float, to_value: float, h
         raise ValueError(f"Structure {index} Z height must be greater than 0.")
     if previous_to is not None and abs(from_value - previous_to) > 1e-6:
         raise ValueError("Core layer From values must match the previous To value.")
+
+
+def _validate_physical_core_layer_volumes(structures: list[dict[str, Any]]) -> None:
+    for index, structure in enumerate(structures, start=1):
+        _validate_core_layer_box_size(index, structure, "")
+        if bool(structure.get(CORE_LAYER_SUBTRACT_ENABLED_KEY, False)):
+            _validate_core_layer_box_size(index, structure, "subtract_")
+
+
+def _validate_core_layer_box_size(index: int, structure: dict[str, Any], prefix: str) -> None:
+    length = _core_layer_box_value(structure, f"{prefix}{CORE_LAYER_LENGTH_X_KEY}")
+    width = _core_layer_box_value(structure, f"{prefix}{CORE_LAYER_WIDTH_Y_KEY}")
+    height = _core_layer_box_value(structure, f"{prefix}{CORE_LAYER_HEIGHT_KEY}")
+    if min(length, width, height) <= 0.0:
+        label = "subtraction " if prefix else ""
+        raise ValueError(f"Structure {index} {label}box dimensions must be greater than 0.")
+
+
+def _core_layer_box_value(structure: dict[str, Any], key: str) -> float:
+    return float(structure.get(key, 0.0) or 0.0)
 
 
 def _validate_region_counts(

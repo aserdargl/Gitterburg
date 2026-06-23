@@ -23,8 +23,9 @@ from typing import Any
 def _raise_if_cancelled(cancel_check: Any | None) -> None:
     if cancel_check is not None and bool(cancel_check()):
         from services.model_service_fields import GenerationCancelledError
+        from services.worker_messages import GENERATION_CANCELLED_MESSAGE
 
-        raise GenerationCancelledError("Generation cancelled.")
+        raise GenerationCancelledError(GENERATION_CANCELLED_MESSAGE)
 
 def _boundary_layer_padding(
     values: dict[str, Any],

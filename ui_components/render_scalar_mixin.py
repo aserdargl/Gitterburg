@@ -7,13 +7,21 @@ import numpy as np
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QMenu
 
+from services.core_layer_geometry import core_layer_volume_priority_items
 from services.merge_coordinate import build_merge_coordinate, normalized_merge_axis_label
 from services.model_service_constants import (
     CORE_LAYER_BOX_SHELL,
+    CORE_LAYER_CENTER_X_KEY,
+    CORE_LAYER_CENTER_Y_KEY,
+    CORE_LAYER_CENTER_Z_KEY,
+    CORE_LAYER_HEIGHT_KEY,
     CORE_LAYER_HEIGHT_Z_KEY,
+    CORE_LAYER_LENGTH_X_KEY,
     CORE_LAYER_RANGE_FROM_KEY,
     CORE_LAYER_RANGE_TO_KEY,
     CORE_LAYER_RADIAL_SPHERE,
+    CORE_LAYER_SUBTRACT_ENABLED_KEY,
+    CORE_LAYER_WIDTH_Y_KEY,
     FUSION_RESULT_MODES,
 )
 
@@ -30,6 +38,8 @@ REGION_RENDER_COLORS = [
     "#3949AB",
 ]
 OPAQUE_ALPHA = 255
+CORE_LAYER_RENDER_BOX_TOLERANCE_RATIO = 1.0e-4
+CORE_LAYER_RENDER_BOX_TOLERANCE_MIN = 1.0e-5
 
 SCALAR_BAR_FONT_OPTIONS = (
     ("times", "Times New Roman", ("times.ttf", "timesnewroman.ttf")),
@@ -70,21 +80,43 @@ def _physical_xy_box_bounds(center: tuple[float, float, float], half_size: float
     return (cx - sx, cx + sx, cy - sy, cy + sy, cz - sz, cz + sz)
 
 
+def _physical_box_bounds(structure: dict) -> tuple[float, ...]:
+    cx, cy, cz = _physical_box_center(structure, "")
+    sx, sy, sz = _physical_box_size(structure, "")
+    return (cx - sx * 0.5, cx + sx * 0.5, cy - sy * 0.5, cy + sy * 0.5, cz - sz * 0.5, cz + sz * 0.5)
+
+
 def _is_physical_core_overlay(overlay: dict) -> bool:
     structures = overlay.get("structures", [])
     axis = normalized_merge_axis_label(str(overlay.get("axis", "Z")))
-    return axis == CORE_LAYER_BOX_SHELL and any(CORE_LAYER_RANGE_TO_KEY in structure for structure in structures)
+    return axis == CORE_LAYER_BOX_SHELL and any(_is_physical_core_structure(structure) for structure in structures)
+
+
+def _is_physical_core_structure(structure: dict) -> bool:
+    return CORE_LAYER_RANGE_TO_KEY in structure or CORE_LAYER_CENTER_X_KEY in structure
 
 
 def _physical_core_overlay_colors(pv, structures: list, centers: np.ndarray, bounds: tuple, face_count: int) -> np.ndarray:
     colors = np.zeros((face_count, 4), dtype=np.uint8)
     colors[:, :] = _physical_core_fallback_rgba(pv, structures)
+    if any(CORE_LAYER_CENTER_X_KEY in structure for structure in structures):
+        _paint_physical_core_box_colors(pv, colors, centers, structures)
+        return colors
     coord = _physical_core_xy_coordinate(centers, bounds)
     z_coord = np.abs(centers[:, 2] - ((bounds[4] + bounds[5]) * 0.5))
     _paint_physical_core_coating_colors(pv, colors, coord, structures)
     for index, structure in enumerate(structures):
         _paint_physical_core_color(pv, colors, coord, z_coord, structure, index)
     return colors
+
+
+def _mesh_cell_centers(display_mesh) -> np.ndarray | None:
+    try:
+        faces = np.asarray(display_mesh.faces.reshape((-1, 4))[:, 1:4], dtype=np.int64)
+        points = np.asarray(display_mesh.points, dtype=np.float32)
+        return points[faces].mean(axis=1)
+    except Exception:
+        return None
 
 
 def _physical_core_fallback_rgba(pv, structures: list) -> np.ndarray:
@@ -121,6 +153,44 @@ def _paint_physical_core_color(pv, colors: np.ndarray, coord: np.ndarray, z_coor
     mask = (coord >= start) & (coord <= end) & (z_coord <= height * 0.5)
     if np.any(mask):
         colors[mask, :3] = _structure_render_rgb(pv, structure, index)
+
+
+def _paint_physical_core_box_colors(pv, colors: np.ndarray, centers: np.ndarray, structures: list) -> None:
+    indices = list(range(len(structures)))
+    for index, structure in core_layer_volume_priority_items(indices, structures):
+        mask = _physical_core_box_mask(centers, structure, "")
+        if bool(structure.get(CORE_LAYER_SUBTRACT_ENABLED_KEY, False)):
+            mask &= ~_physical_core_box_mask(centers, structure, "subtract_")
+        if np.any(mask):
+            colors[mask, :3] = _structure_render_rgb(pv, structure, index)
+
+
+def _physical_core_box_mask(points: np.ndarray, structure: dict, prefix: str) -> np.ndarray:
+    center = np.asarray(_physical_box_center(structure, prefix), dtype=np.float32)
+    size = np.asarray(_physical_box_size(structure, prefix), dtype=np.float32)
+    tolerance = _physical_box_render_tolerance(size)
+    return np.all(np.abs(points - center) <= ((size * 0.5) + tolerance), axis=1)
+
+
+def _physical_box_render_tolerance(size: np.ndarray) -> float:
+    span = float(np.max(np.maximum(size, 0.0))) if size.size else 0.0
+    return max(span * CORE_LAYER_RENDER_BOX_TOLERANCE_RATIO, CORE_LAYER_RENDER_BOX_TOLERANCE_MIN)
+
+
+def _physical_box_center(structure: dict, prefix: str) -> tuple[float, float, float]:
+    return tuple(float(structure.get(f"{prefix}{key}", 0.0) or 0.0) for key in _center_keys())
+
+
+def _physical_box_size(structure: dict, prefix: str) -> tuple[float, float, float]:
+    return tuple(float(structure.get(f"{prefix}{key}", 0.0) or 0.0) for key in _size_keys())
+
+
+def _center_keys() -> tuple[str, str, str]:
+    return (CORE_LAYER_CENTER_X_KEY, CORE_LAYER_CENTER_Y_KEY, CORE_LAYER_CENTER_Z_KEY)
+
+
+def _size_keys() -> tuple[str, str, str]:
+    return (CORE_LAYER_LENGTH_X_KEY, CORE_LAYER_WIDTH_Y_KEY, CORE_LAYER_HEIGHT_KEY)
 
 
 class RenderScalarMixin:
@@ -432,6 +502,14 @@ class RenderScalarMixin:
             mapper.Modified()
             actor.Modified()
 
+        def _set_direct_cell_rgba_colors(self, mesh, colors: np.ndarray) -> None:
+            self._set_direct_rgba_colors(mesh, colors, point_data=False)
+            try:
+                prop = mesh.actor.GetProperty()
+                prop.SetOpacity(1.0)
+            except Exception:
+                pass
+
         def _apply_scalar_overlay_colors(self, mesh, display_mesh) -> bool:
             try:
                 scalar_values, vmin, vmax = self._cached_gradient_values_for_vertices(display_mesh)
@@ -513,6 +591,24 @@ class RenderScalarMixin:
                 return None
             return overlay
 
+        def _physical_core_material_overlay_active(self) -> bool:
+            overlay = self._sequential_overlay_for_display()
+            return bool(overlay is not None and _is_physical_core_overlay(overlay))
+
+        def _apply_physical_core_material_colors(self, mesh, display_mesh) -> bool:
+            overlay = self._sequential_overlay_for_display()
+            if overlay is None or not _is_physical_core_overlay(overlay):
+                return False
+            centers = _mesh_cell_centers(display_mesh)
+            if centers is None:
+                return False
+            import pyvista as pv
+
+            face_count = int(mesh.ncells)
+            colors = _physical_core_overlay_colors(pv, overlay.get("structures", []), centers, display_mesh.bounds, face_count)
+            self._set_direct_cell_rgba_colors(mesh, colors)
+            return True
+
         def _add_region_actor_meshes(self, display_mesh) -> bool:
             self.current_region_vedo_meshes = []
             self.current_region_mesh_actors = []
@@ -583,12 +679,7 @@ class RenderScalarMixin:
                     colors[start:end, :3] = rgb
                     invisibility = self._region_invisibility(region)
                     colors[start:end, 3] = int(round(255.0 * (100 - invisibility) / 100.0))
-                mesh.cellcolors = colors
-                try:
-                    prop = mesh.actor.GetProperty()
-                    prop.SetOpacity(1.0)
-                except Exception:
-                    pass
+                self._set_direct_cell_rgba_colors(mesh, colors)
                 return True
             except Exception:
                 return False
@@ -602,14 +693,12 @@ class RenderScalarMixin:
                 import pyvista as pv
 
                 face_count = int(mesh.ncells)
-                faces = np.asarray(display_mesh.faces.reshape((-1, 4))[:, 1:4], dtype=np.int64)
-                points = np.asarray(display_mesh.points, dtype=np.float32)
-                centers = points[faces].mean(axis=1)
                 bounds = display_mesh.bounds
                 if _is_physical_core_overlay(overlay):
-                    colors = _physical_core_overlay_colors(pv, structures, centers, bounds, face_count)
-                    mesh.cellcolors = colors
-                    return True
+                    return self._apply_physical_core_material_colors(mesh, display_mesh)
+                centers = _mesh_cell_centers(display_mesh)
+                if centers is None:
+                    return False
                 lengths = [bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4]]
                 coordinate = build_merge_coordinate(
                     str(overlay.get("axis", "Z")),
@@ -630,7 +719,7 @@ class RenderScalarMixin:
                     color = str(structure.get("color") or REGION_RENDER_COLORS[index % len(REGION_RENDER_COLORS)])
                     rgb = np.rint(np.asarray(pv.Color(color).float_rgb, dtype=float) * 255.0).astype(np.uint8)
                     colors[mask, :3] = rgb
-                mesh.cellcolors = colors
+                self._set_direct_cell_rgba_colors(mesh, colors)
                 return True
             except Exception:
                 return False
@@ -689,12 +778,17 @@ class RenderScalarMixin:
         def _add_physical_core_layer_guides(self, pv, bounds, structures: list, palette: list[str]) -> None:
             center = ((bounds[0] + bounds[1]) * 0.5, (bounds[2] + bounds[3]) * 0.5, (bounds[4] + bounds[5]) * 0.5)
             for index, structure in enumerate(structures):
-                guide = pv.Box(bounds=_physical_xy_box_bounds(center, structure.get(CORE_LAYER_RANGE_TO_KEY, 0.0), structure.get(CORE_LAYER_HEIGHT_Z_KEY, bounds[5] - bounds[4])))
+                guide = self._physical_core_layer_guide(pv, center, bounds, structure)
                 color = palette[index % len(palette)]
                 try:
                     self.plotter.add_mesh(guide, color=color, opacity=0.12, lighting=False, pickable=False, style="wireframe", line_width=1.5)
                 except Exception:
                     pass
+
+        def _physical_core_layer_guide(self, pv, center, bounds, structure: dict):
+            if CORE_LAYER_CENTER_X_KEY in structure:
+                return pv.Box(bounds=_physical_box_bounds(structure))
+            return pv.Box(bounds=_physical_xy_box_bounds(center, structure.get(CORE_LAYER_RANGE_TO_KEY, 0.0), structure.get(CORE_LAYER_HEIGHT_Z_KEY, bounds[5] - bounds[4])))
 
         def _clear_gradient_overlays(self) -> None:
             return

@@ -391,10 +391,18 @@ class AppearanceSectionMixin:
                 dialog = SectionControlDialog(self)
                 bind_window_size_state(dialog, WINDOW_GEOMETRY_KEY_SECTION_CONTROL_DIALOG)
                 self.section_control_dialog = dialog
+                dialog.finished.connect(self._on_section_control_dialog_finished)
             dialog.sync_from_app()
             dialog.show()
             dialog.raise_()
             dialog.activateWindow()
+
+        def _on_section_control_dialog_finished(self, _result: int) -> None:
+            self.section_enabled = False
+            self._refresh_section_controls()
+            if self.current_mesh is not None:
+                if not self._apply_fast_section_plane():
+                    self.apply_render_settings(reset_camera=False)
 
         def _section_profile_origin(self, axis: str, normalized_position: float) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
             mesh = getattr(self, "current_mesh", None)

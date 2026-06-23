@@ -10,9 +10,7 @@ from PySide6.QtWidgets import (
 from constants import (
     C_BTN_GREEN, C_BTN_RED,
 )
-from services.region_project import (
-    RegionProject,
-)
+from services.region_project_domain import RegionProject
 from .custom_widgets import _NoScrollSlider
 from .region_designer_dialog import (
     REGION_INNER_GAP,

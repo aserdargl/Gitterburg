@@ -232,6 +232,8 @@ class ModePageSequentialMixin:
         def _twist_note_text(self, mode: str) -> str:
             twist_toggle = self.app.inputs.get(f"{mode}_twist_enabled")
             generated_toggle = self.app.inputs.get(f"{mode}_twist_after_generated")
+            if hasattr(self.app, "_is_twist_parameter_menu_active") and not self.app._is_twist_parameter_menu_active(mode):
+                return ""
             twist_enabled = _checked_existing_widget(twist_toggle)
             generated_enabled = _checked_existing_widget(generated_toggle)
             if not twist_enabled and not generated_enabled:

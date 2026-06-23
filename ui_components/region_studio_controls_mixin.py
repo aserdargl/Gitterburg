@@ -11,10 +11,7 @@ from PySide6.QtWidgets import (
 from constants import (
     C_BTN_GREEN, C_BTN_RED, C_BORDER,
 )
-from services.region_project import (
-    DEFAULT_STRUCTURE_BY_FAMILY,
-    TransitionRecipe,
-)
+from services.region_project_domain import DEFAULT_STRUCTURE_BY_FAMILY, TransitionRecipe
 from services.merge_methods import (
     merge_method_by_display_name,
 )

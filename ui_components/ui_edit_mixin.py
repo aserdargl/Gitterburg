@@ -290,14 +290,14 @@ class UiEditMixin(UiEditInspectorMixin):
     def _ui_edit_dropdown_presets(self) -> dict[str, str]:
         return {
             "Keep Current": "",
-            "Sharp Tight Arrow Box": "QComboBox { background: #FFFFFF; color: #1F2933; border: 1px solid #7D8790; border-radius: 0px; padding: 1px 22px 1px 4px; } QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 18px; border-left: 1px solid #9AA4AE; background: #E7EBEF; } QComboBox:hover { background: #F4F7FA; }",
-            "Dark Split Arrow": "QComboBox { background: #2F3640; color: #F4F0E8; border: 1px solid #151A20; border-radius: 2px; padding: 2px 24px 2px 6px; font-weight: 700; } QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 22px; border-left: 1px solid #111820; background: #1E2630; }",
-            "Beige Compact": "QComboBox { background: #F7F0D8; color: #352A16; border: 1px solid #C8B87A; border-radius: 2px; padding: 2px 20px 2px 5px; } QComboBox::drop-down { width: 18px; border-left: 1px solid #C8B87A; background: #E9DCA9; }",
-            "Blue Outline Dense": "QComboBox { background: #FFFFFF; color: #27577E; border: 1px solid #477CA8; border-radius: 1px; padding: 2px 22px 2px 5px; font-weight: 700; } QComboBox::drop-down { width: 20px; border-left: 1px solid #477CA8; background: #E8F1FA; }",
-            "Green Filled Split": "QComboBox { background: #5E9B50; color: white; border: 1px solid #3D7034; border-radius: 3px; padding: 3px 24px 3px 7px; font-weight: 800; } QComboBox::drop-down { width: 22px; border-left: 1px solid #3D7034; background: #477D3D; }",
-            "Underline Select": "QComboBox { background: transparent; color: #22384F; border: none; border-bottom: 2px solid #67839E; border-radius: 0px; padding: 1px 22px 1px 3px; } QComboBox::drop-down { width: 18px; border: none; }",
-            "Pill Select": "QComboBox { background: #FFFFFF; color: #334155; border: 1px solid #CBD5E1; border-radius: 14px; padding: 3px 24px 3px 10px; } QComboBox::drop-down { width: 22px; border: none; background: transparent; }",
-            "Square Utility": "QComboBox { background: #FAFAFA; color: #1B2633; border: 1px solid #9FAAB7; border-radius: 0px; padding: 2px 20px 2px 5px; } QComboBox::drop-down { width: 18px; border-left: 1px solid #C8D0D8; background: #EEF1F4; }",
+            "Sharp Tight Arrow Box": "QComboBox { background: #FFFFFF; color: #1F2933; border: 1px solid #7D8790; border-radius: 0px; padding: 1px 0px 1px 4px; } QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 18px; border-left: 1px solid #9AA4AE; background: #E7EBEF; } QComboBox:hover { background: #F4F7FA; }",
+            "Dark Split Arrow": "QComboBox { background: #2F3640; color: #F4F0E8; border: 1px solid #151A20; border-radius: 2px; padding: 2px 0px 2px 6px; font-weight: 700; } QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 22px; border-left: 1px solid #111820; background: #1E2630; }",
+            "Beige Compact": "QComboBox { background: #F7F0D8; color: #352A16; border: 1px solid #C8B87A; border-radius: 2px; padding: 2px 0px 2px 5px; } QComboBox::drop-down { width: 18px; border-left: 1px solid #C8B87A; background: #E9DCA9; }",
+            "Blue Outline Dense": "QComboBox { background: #FFFFFF; color: #27577E; border: 1px solid #477CA8; border-radius: 1px; padding: 2px 0px 2px 5px; font-weight: 700; } QComboBox::drop-down { width: 20px; border-left: 1px solid #477CA8; background: #E8F1FA; }",
+            "Green Filled Split": "QComboBox { background: #5E9B50; color: white; border: 1px solid #3D7034; border-radius: 3px; padding: 3px 0px 3px 7px; font-weight: 800; } QComboBox::drop-down { width: 22px; border-left: 1px solid #3D7034; background: #477D3D; }",
+            "Underline Select": "QComboBox { background: transparent; color: #22384F; border: none; border-bottom: 2px solid #67839E; border-radius: 0px; padding: 1px 0px 1px 3px; } QComboBox::drop-down { width: 18px; border: none; }",
+            "Pill Select": "QComboBox { background: #FFFFFF; color: #334155; border: 1px solid #CBD5E1; border-radius: 14px; padding: 3px 0px 3px 10px; } QComboBox::drop-down { width: 22px; border: none; background: transparent; }",
+            "Square Utility": "QComboBox { background: #FAFAFA; color: #1B2633; border: 1px solid #9FAAB7; border-radius: 0px; padding: 2px 0px 2px 5px; } QComboBox::drop-down { width: 18px; border-left: 1px solid #C8D0D8; background: #EEF1F4; }",
         }
 
     def _snapshot_widget_geometry(self, widget: QWidget) -> dict:
@@ -525,7 +525,7 @@ class UiEditMixin(UiEditInspectorMixin):
         selector = self._ui_edit_qss_selector(widget)
         parts = [
             f"padding-left: {overrides['padding_x']}px;",
-            f"padding-right: {overrides['padding_x']}px;",
+            "padding-right: 0px;" if isinstance(widget, QComboBox) else f"padding-right: {overrides['padding_x']}px;",
             f"padding-top: {overrides['padding_y']}px;",
             f"padding-bottom: {overrides['padding_y']}px;",
         ]

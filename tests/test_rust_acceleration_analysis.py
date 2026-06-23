@@ -94,6 +94,28 @@ class RustAccelerationAnalysisTests(unittest.TestCase):
 
         self.assertEqual(actual, expected)
 
+    def test_preview_stats_can_skip_surface_area(self) -> None:
+        """Preview stats must avoid the expensive triangle area pass."""
+        field = np.array([[[0.1, 0.4], [0.2, 0.6]]], dtype=np.float32)
+        mask = np.ones_like(field, dtype=bool)
+        faces = np.array([[0, 1, 2]], dtype=np.int32)
+        vertices = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], dtype=np.float32)
+
+        actual = analysis.calculate_mesh_stats(
+            field,
+            0.3,
+            mask,
+            1.0,
+            [1.0, 1.0, 1.0],
+            np.array([1, 2, 2]),
+            faces,
+            vertices,
+            include_surface_area=False,
+        )
+
+        self.assertEqual(0.5, actual.relative_density)
+        self.assertEqual(0.0, actual.surface_area)
+
 
 if __name__ == "__main__":
     unittest.main()

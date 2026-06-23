@@ -14,6 +14,7 @@ from services.generation_request import GenerationRequest
 from services.generation_request_builder import GenerationRequestBuildInput
 from services.generation_dispatcher import GenerationDispatchAction
 from services.acceleration_warning_state import pop_rust_acceleration_warning
+from services.performance_runtime import settings_for_profile
 from services.render_result import RenderResult
 from services.worker_messages import GENERATION_CANCELLED_MESSAGE
 from ui_components.generation_status_formatter import GenerationStatusInput
@@ -142,13 +143,7 @@ class MainWindowGenerationMixin:
             return None
 
         def _point_budget_for_run(self, preview: bool, mode: str | None = None) -> int | None:
-            if not preview:
-                return None
-            if bool(getattr(self, "_live_preview_lightweight_active", False)):
-                if mode in REGION_GENERATION_MODES:
-                    return self.cad_live_preview_point_budget
-                return self.live_preview_point_budget
-            return self.preview_point_budget
+            return None
 
         def _hide_visual_preview(self) -> None:
             self.visual_preview_active = False
@@ -391,6 +386,7 @@ class MainWindowGenerationMixin:
         def _generation_request_build_input(
             self, mode: str, preview: bool, values: dict
         ) -> GenerationRequestBuildInput:
+            self._sync_model_cache_limit()
             return GenerationRequestBuildInput(
                 generation_id=self._next_generation_id(),
                 mode=mode,
@@ -401,6 +397,12 @@ class MainWindowGenerationMixin:
                 performance_profile=self.performance_profile,
                 imported_geometry=self.imported_geometry,
             )
+
+        def _sync_model_cache_limit(self) -> None:
+            cache = getattr(self, "model_cache", None)
+            if cache is None or not hasattr(cache, "set_limit"):
+                return
+            cache.set_limit(settings_for_profile(self.performance_profile).cache_limit)
 
         def _queue_generation_request(self, request: GenerationRequest) -> None:
             self.generation_lifecycle.queue(request)

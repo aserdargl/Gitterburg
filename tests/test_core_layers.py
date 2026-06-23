@@ -14,11 +14,24 @@ from services.model_field_evaluator import FieldEvaluationInput, evaluate_model_
 from services.model_generation_settings import resolve_generation_resolution
 from services.model_service_constants import (
     CORE_LAYER_BOX_SHELL,
+    CORE_LAYER_CENTER_X_KEY,
+    CORE_LAYER_CENTER_Y_KEY,
+    CORE_LAYER_CENTER_Z_KEY,
     CORE_LAYER_ENABLED_KEY,
+    CORE_LAYER_HEIGHT_KEY,
     CORE_LAYER_HEIGHT_Z_KEY,
+    CORE_LAYER_LENGTH_X_KEY,
     CORE_LAYER_PHYSICAL_POINT_BUDGET,
     CORE_LAYER_RANGE_FROM_KEY,
     CORE_LAYER_RANGE_TO_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_X_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_Y_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_Z_KEY,
+    CORE_LAYER_SUBTRACT_ENABLED_KEY,
+    CORE_LAYER_SUBTRACT_HEIGHT_KEY,
+    CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
+    CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
+    CORE_LAYER_WIDTH_Y_KEY,
     CORE_LAYERS_MODE,
     FIELD_THICKNESS_KEY,
     THICKNESS_CONTROL_MODE,
@@ -92,20 +105,27 @@ class CoreLayersTest(unittest.TestCase):
         self.assertEqual((2, 2, 2), result.field_values.shape)
         self.assertEqual("Fusion Merge", result.visualization_label)
 
-    def test_physical_core_layers_keep_nested_inner_structure(self) -> None:
-        """Physical Core Layers must keep 0-10 mm and 10-20 mm regions separate."""
+    def test_physical_core_layers_keep_manual_volume_structure(self) -> None:
+        """Physical Core Layers must use explicit box volumes per structure."""
         result = evaluate_model_field(_physical_field_input())
         values = result.field_values.reshape(-1)
 
-        np.testing.assert_allclose(values, np.asarray([1.0, 2.0, 0.0], dtype=np.float32))
+        np.testing.assert_allclose(values, np.asarray([1.0, 2.0, 0.0, 0.0], dtype=np.float32))
 
-    def test_physical_core_layer_dimensions_use_outer_to_and_z_height(self) -> None:
-        """Physical Core Layers must derive product dimensions from entered mm values."""
+    def test_physical_core_layers_inner_volume_overrides_outer_volume(self) -> None:
+        """Inner Core Layer volumes must not be overwritten by later outer boxes."""
+        result = evaluate_model_field(_overlap_field_input())
+        values = result.field_values.reshape(-1)
+
+        np.testing.assert_allclose(values, np.asarray([1.0, 2.0], dtype=np.float32))
+
+    def test_physical_core_layer_dimensions_use_volume_bounds(self) -> None:
+        """Physical Core Layers must not derive dimensions with the old To times two path."""
         values = apply_core_layer_dimensions({"length": 1, "width": 1, "height": 1, "structures": _physical_structures()})
 
-        self.assertEqual(40.0, values["length"])
-        self.assertEqual(40.0, values["width"])
-        self.assertEqual(15.0, values["height"])
+        self.assertEqual(30.0, values["length"])
+        self.assertEqual(10.0, values["width"])
+        self.assertEqual(10.0, values["height"])
 
     def test_physical_core_layer_final_generation_uses_point_budget(self) -> None:
         """Physical Core Layers must not return to the unbounded final grid path."""
@@ -176,17 +196,48 @@ class CoreLayersTest(unittest.TestCase):
         self.assertIn("live_widgets.append(builder.app.inputs[cell_key])", source)
         self.assertIn("live_keys.insert(0, cell_key)", source)
 
-    def test_core_layers_page_uses_global_z_height_input(self) -> None:
-        """Core Layers must expose one global Z input beside Layer Shape."""
+    def test_core_layers_page_uses_volume_controls_not_global_z(self) -> None:
+        """Core Layers must expose material volume controls instead of global Z."""
         source = Path("ui_components/fusion_pages.py").read_text(encoding="utf-8")
-        self.assertIn("add_core_layer_global_height_input(builder, mode, axis_key)", source)
-        self.assertIn("core_height_input", source)
+        self.assertIn("attach_core_structure_volume_controls(structure_widgets)", source)
+        self.assertNotIn("core_height_input", source)
 
-    def test_core_layers_state_applies_global_z_height_to_structures(self) -> None:
-        """Core Layers state must write the global Z height to every structure."""
+    def test_core_layers_volume_controls_label_axes_and_size_fields(self) -> None:
+        """Core Layers volume rows must label physical dimensions before each input."""
+        source = Path("ui_components/core_layer_volume_controls.py").read_text(encoding="utf-8")
+
+        self.assertIn('("X", f"{prefix}{CORE_LAYER_CENTER_X_KEY}")', source)
+        self.assertIn('("Y", f"{prefix}{CORE_LAYER_CENTER_Y_KEY}")', source)
+        self.assertIn('("Z", f"{prefix}{CORE_LAYER_CENTER_Z_KEY}")', source)
+        self.assertIn('("Length", f"{prefix}{CORE_LAYER_LENGTH_X_KEY}")', source)
+        self.assertIn('("Width", f"{prefix}{CORE_LAYER_WIDTH_Y_KEY}")', source)
+        self.assertIn('("Height", f"{prefix}{CORE_LAYER_HEIGHT_KEY}")', source)
+
+    def test_core_layers_subtract_controls_are_collapsible(self) -> None:
+        """Subtract settings must stay behind a toggle button, not six always-visible inputs."""
+        source = Path("ui_components/core_layer_volume_controls.py").read_text(encoding="utf-8")
+
+        self.assertIn('toggle = QPushButton("Subtract")', source)
+        self.assertIn("toggle.setCheckable(True)", source)
+        self.assertIn("_sync_subtract_controls(toggle, labels, fields, toggle.isChecked())", source)
+        self.assertNotIn("QCheckBox(\"Subtract\")", source)
+
+    def test_tooltip_style_uses_readable_light_background(self) -> None:
+        """Application tooltips must not fall back to dark unreadable popups."""
+        form_source = Path("ui_components/main_window_form_mixin.py").read_text(encoding="utf-8")
+        styles_source = Path("styles.py").read_text(encoding="utf-8")
+
+        self.assertIn('tooltip_bg = "#FFF7D6"', form_source)
+        self.assertIn('tooltip_text = "#111827"', form_source)
+        self.assertIn("re.sub(r\"QToolTip", form_source)
+        self.assertIn("background: #FFF7D6;", styles_source)
+        self.assertIn("color: #111827;", styles_source)
+
+    def test_core_layers_state_does_not_apply_global_z_height(self) -> None:
+        """Core Layers state must not write the removed global Z height."""
         source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
-        self.assertIn("CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX", source)
-        self.assertIn("structure[CORE_LAYER_HEIGHT_Z_KEY] = height", source)
+        self.assertNotIn("CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX", source)
+        self.assertNotIn("structure[CORE_LAYER_HEIGHT_Z_KEY] = height", source)
 
     def test_fusion_core_toggle_reuses_core_boundary_validation(self) -> None:
         """Fusion modes must validate layer boundaries when Core is active."""
@@ -226,9 +277,9 @@ def _nothing_field_input_kwargs(grid: np.ndarray) -> dict[str, object]:
 
 
 def _physical_field_input() -> FieldEvaluationInput:
-    real_x = np.asarray([20.0, 35.0, 41.0], dtype=np.float32).reshape((3, 1, 1))
-    real_y = np.full_like(real_x, 20.0)
-    real_z = np.full_like(real_x, 7.5)
+    real_x = np.asarray([2.0, 25.0, 5.0, 35.0], dtype=np.float32).reshape((4, 1, 1))
+    real_y = np.full_like(real_x, 5.0)
+    real_z = np.full_like(real_x, 5.0)
     phase = np.zeros_like(real_x)
     return FieldEvaluationInput(
         mode=CORE_LAYERS_MODE,
@@ -244,7 +295,31 @@ def _physical_field_input() -> FieldEvaluationInput:
         real_x=real_x,
         real_y=real_y,
         real_z=real_z,
-        lengths=[40.0, 40.0, 15.0],
+        lengths=[40.0, 20.0, 10.0],
+        mask=np.ones(real_x.shape, dtype=bool),
+    )
+
+
+def _overlap_field_input() -> FieldEvaluationInput:
+    real_x = np.asarray([0.0, 4.5], dtype=np.float32).reshape((2, 1, 1))
+    real_y = np.zeros_like(real_x)
+    real_z = np.zeros_like(real_x)
+    phase = np.zeros_like(real_x)
+    return FieldEvaluationInput(
+        mode=CORE_LAYERS_MODE,
+        values={**_field_values(), "structures": _overlap_structures()},
+        lattice_family="fusion",
+        lattice_eval=lambda name, x, _y, _z: x,
+        eval_x_grid=phase,
+        eval_y_grid=phase,
+        eval_z_grid=phase,
+        eval_real_x=real_x,
+        eval_real_y=real_y,
+        eval_real_z=real_z,
+        real_x=real_x,
+        real_y=real_y,
+        real_z=real_z,
+        lengths=[10.0, 10.0, 10.0],
         mask=np.ones(real_x.shape, dtype=bool),
     )
 
@@ -306,12 +381,19 @@ def _nothing_structures() -> list[dict[str, object]]:
 
 def _physical_structures() -> list[dict[str, object]]:
     return [
-        _physical_structure("Core", "x * 0 + 1", 0.0, 10.0, 15.0),
-        _physical_structure("Shell", "x * 0 + 2", 10.0, 20.0, 15.0),
+        _physical_structure("Core", "x * 0 + 1", 5.0, 5.0, 5.0, 10.0, 10.0, 10.0),
+        _physical_structure("Shell", "x * 0 + 2", 20.0, 5.0, 5.0, 20.0, 10.0, 10.0),
     ]
 
 
-def _physical_structure(name: str, equation: str, start: float, end: float, height: float) -> dict[str, object]:
+def _overlap_structures() -> list[dict[str, object]]:
+    return [
+        _physical_structure("Inner", "x * 0 + 1", 0.0, 0.0, 0.0, 5.0, 5.0, 10.0),
+        _physical_structure("Outer", "x * 0 + 2", 0.0, 0.0, 0.0, 10.0, 10.0, 10.0),
+    ]
+
+
+def _physical_structure(name: str, equation: str, cx: float, cy: float, cz: float, lx: float, ly: float, lz: float) -> dict[str, object]:
     return {
         "name": name,
         "family": "tpms",
@@ -319,9 +401,19 @@ def _physical_structure(name: str, equation: str, start: float, end: float, heig
         "cell": 1.0,
         "custom_enabled": True,
         "custom_equation": equation,
-        CORE_LAYER_RANGE_FROM_KEY: start,
-        CORE_LAYER_RANGE_TO_KEY: end,
-        CORE_LAYER_HEIGHT_Z_KEY: height,
+        CORE_LAYER_CENTER_X_KEY: cx,
+        CORE_LAYER_CENTER_Y_KEY: cy,
+        CORE_LAYER_CENTER_Z_KEY: cz,
+        CORE_LAYER_LENGTH_X_KEY: lx,
+        CORE_LAYER_WIDTH_Y_KEY: ly,
+        CORE_LAYER_HEIGHT_KEY: lz,
+        CORE_LAYER_SUBTRACT_ENABLED_KEY: name == "Core",
+        CORE_LAYER_SUBTRACT_CENTER_X_KEY: 5.0,
+        CORE_LAYER_SUBTRACT_CENTER_Y_KEY: 5.0,
+        CORE_LAYER_SUBTRACT_CENTER_Z_KEY: 5.0,
+        CORE_LAYER_SUBTRACT_LENGTH_X_KEY: 2.0,
+        CORE_LAYER_SUBTRACT_WIDTH_Y_KEY: 2.0,
+        CORE_LAYER_SUBTRACT_HEIGHT_KEY: 2.0,
     }
 
 

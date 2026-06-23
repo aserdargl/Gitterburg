@@ -19,6 +19,7 @@ from constants import (
     SECTION_CAP_THICKNESS_RATIO,
     SECTION_POSITION_SCALE,
 )
+from .render_scalar_mixin import _is_physical_core_overlay, _physical_core_overlay_colors
 
 REGION_RENDER_COLORS = [
     "#E53935",
@@ -256,13 +257,55 @@ class RenderSectionMixin:
             try:
                 import vedo
 
-                color = str(getattr(self, "section_cap_color", SECTION_CAP_COLOR) or SECTION_CAP_COLOR)
-                actor_mesh = vedo.Mesh(cap_mesh, c=color, alpha=0.92)
+                actor_mesh = self._section_cap_actor_mesh(vedo, cap_mesh)
                 actor_mesh.lighting("off")
                 self.plotter.add(actor_mesh)
                 self.current_section_cap_actor = actor_mesh.actor
             except Exception:
                 self.current_section_cap_actor = None
+
+        def _section_cap_actor_mesh(self, vedo, cap_mesh):
+            color = str(getattr(self, "section_cap_color", SECTION_CAP_COLOR) or SECTION_CAP_COLOR)
+            actor_mesh = vedo.Mesh(cap_mesh, c=color, alpha=0.92)
+            self._apply_physical_core_section_cap_colors(actor_mesh, cap_mesh)
+            return actor_mesh
+
+        def _apply_physical_core_section_cap_colors(self, actor_mesh, cap_mesh) -> bool:
+            overlay = self._section_cap_physical_core_overlay()
+            if overlay is None:
+                return False
+            centers = self._section_cap_cell_centers(cap_mesh)
+            if centers is None:
+                return False
+            import pyvista as pv
+
+            colors = _physical_core_overlay_colors(
+                pv,
+                overlay.get("structures", []),
+                centers,
+                cap_mesh.bounds,
+                int(cap_mesh.n_cells),
+            )
+            self._set_direct_cell_rgba_colors(actor_mesh, colors)
+            return True
+
+        def _section_cap_physical_core_overlay(self):
+            overlay_provider = getattr(self, "_sequential_overlay_for_display", None)
+            if overlay_provider is None:
+                return None
+            overlay = overlay_provider()
+            if not overlay or not _is_physical_core_overlay(overlay):
+                return None
+            return overlay
+
+        @staticmethod
+        def _section_cap_cell_centers(cap_mesh):
+            try:
+                faces = np.asarray(cap_mesh.faces, dtype=np.int64).reshape((-1, 4))[:, 1:4]
+                points = np.asarray(cap_mesh.points, dtype=np.float32)
+                return points[faces].mean(axis=1)
+            except Exception:
+                return None
 
         def _section_cap_area(self, cap_mesh) -> float:
             if cap_mesh is None or getattr(cap_mesh, "n_cells", 0) == 0:

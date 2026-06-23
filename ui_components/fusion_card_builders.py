@@ -23,14 +23,27 @@ from constants import C_BG_SOFT, C_BORDER, C_BTN_GREEN, C_BTN_RED
 from services.merge_methods import merge_method_by_display_name, merge_method_options
 from services.model_service_constants import (
     CORE_LAYER_BOUNDARY_TOOLTIP,
+    CORE_LAYER_CENTER_X_KEY,
+    CORE_LAYER_CENTER_Y_KEY,
+    CORE_LAYER_CENTER_Z_KEY,
     CORE_LAYER_DEFAULT_SPAN_MM,
     CORE_LAYER_DISTANCE_MAX_MM,
     CORE_LAYER_DISTANCE_MIN_MM,
     CORE_LAYER_ENABLED_KEY,
+    CORE_LAYER_HEIGHT_KEY,
     CORE_LAYER_HEIGHT_Z_KEY,
+    CORE_LAYER_LENGTH_X_KEY,
     CORE_LAYERS_MODE,
     CORE_LAYER_RANGE_FROM_KEY,
     CORE_LAYER_RANGE_TO_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_X_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_Y_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_Z_KEY,
+    CORE_LAYER_SUBTRACT_ENABLED_KEY,
+    CORE_LAYER_SUBTRACT_HEIGHT_KEY,
+    CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
+    CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
+    CORE_LAYER_WIDTH_Y_KEY,
     FIELD_THICKNESS_KEY,
     THICKNESS_CONTROL_MODE_KEY,
 )
@@ -577,10 +590,23 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         "color": structure_color,
         "color_chip": color_chip,
         "color_chip_style": _color_chip_style,
+        **_preserved_core_volume_state(preserved),
         CORE_LAYER_RANGE_FROM_KEY: (preserved or {}).get(CORE_LAYER_RANGE_FROM_KEY),
         CORE_LAYER_RANGE_TO_KEY: (preserved or {}).get(CORE_LAYER_RANGE_TO_KEY),
         CORE_LAYER_HEIGHT_Z_KEY: (preserved or {}).get(CORE_LAYER_HEIGHT_Z_KEY),
     }
+
+
+def _preserved_core_volume_state(preserved: dict | None) -> dict[str, object]:
+    keys = (
+        CORE_LAYER_CENTER_X_KEY, CORE_LAYER_CENTER_Y_KEY, CORE_LAYER_CENTER_Z_KEY,
+        CORE_LAYER_LENGTH_X_KEY, CORE_LAYER_WIDTH_Y_KEY, CORE_LAYER_HEIGHT_KEY,
+        CORE_LAYER_SUBTRACT_ENABLED_KEY, CORE_LAYER_SUBTRACT_CENTER_X_KEY,
+        CORE_LAYER_SUBTRACT_CENTER_Y_KEY, CORE_LAYER_SUBTRACT_CENTER_Z_KEY,
+        CORE_LAYER_SUBTRACT_LENGTH_X_KEY, CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
+        CORE_LAYER_SUBTRACT_HEIGHT_KEY,
+    )
+    return {key: (preserved or {}).get(key) for key in keys}
 
 def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
     frame = QFrame()
@@ -624,7 +650,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
     interphase_density = None
     interphase_panel = None
     boundary_position = None
-    core_layer_enabled = mode == CORE_LAYERS_MODE or bool((preserved or {}).get(CORE_LAYER_ENABLED_KEY, False))
+    core_layer_enabled = mode != CORE_LAYERS_MODE and bool((preserved or {}).get(CORE_LAYER_ENABLED_KEY, False))
     if mode == "Hybrid":
         interphase_btn = QPushButton("Interphase")
         interphase_btn.setCheckable(True)

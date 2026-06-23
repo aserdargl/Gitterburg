@@ -8,7 +8,7 @@ from PySide6.QtCore import QPointF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QMouseEvent, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QProgressBar, QPushButton,
-    QSizePolicy, QComboBox, QDoubleSpinBox, QSplitter, QStackedWidget, QStyle, QVBoxLayout, QWidget,
+    QSizePolicy, QComboBox, QDoubleSpinBox, QSpacerItem, QSplitter, QStackedWidget, QStyle, QVBoxLayout, QWidget,
 )
 
 from constants import (
@@ -27,11 +27,18 @@ from constants import (
     INPUT_PANEL_RIGHT_MIN_WIDTH,
     INPUT_PANEL_SPLITTER_INITIAL_TOTAL_WIDTH,
     LEFT_PANEL_STACK_ACTION_GAP,
+    MESH_UNIT_COMBO_WIDTH,
+    MESH_UNIT_COMBO_COMPACT_PROPERTY,
     STICKY_ACTION_BUTTON_WIDTH,
+    STICKY_ACTIONS_BOTTOM_GAP,
+    STICKY_ACTIONS_SIDE_GAP,
     STICKY_ACTIONS_WIDTH,
+    STICKY_AUTO_MESH_BUTTON_TEXT,
+    STICKY_AUTO_MESH_BUTTON_WIDTH,
+    STICKY_CAD_MESH_BUTTON_WIDTH,
 )
 from services.mesh_spacing import mesh_spacing_unit_items
-from localization import PAGE_TITLES, UI_LABELS
+from localization import UI_LABELS
 from resources import font_asset_path, image_asset_path
 from .navigation import MAIN_TAB_HEIGHT, SUB_TABS_DISPLAY_CONTAINER_WIDTH
 from .matte_control_dialog import MatteControlDialog
@@ -473,8 +480,9 @@ class MainWindowLayoutMixin:
             self.page_index_by_mode[mode] = self.stacked_widget.count()
             self.stacked_widget.addWidget(QWidget())
         layout.addWidget(self.stacked_widget, 0)
+        self.left_panel_content_spacer = QSpacerItem(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
+        layout.addItem(self.left_panel_content_spacer)
         self._build_sticky_actions_bar(layout)
-        layout.addStretch(1)
 
         self.left_panel_default_width = INPUT_PANEL_DEFAULT_WIDTH
         self.left_panel = panel
@@ -515,7 +523,7 @@ class MainWindowLayoutMixin:
         content_height = self._mode_page_content_height(page)
         available_height = max(
             0,
-            self.left_panel.height() - self.sticky_actions_group.sizeHint().height() - LEFT_PANEL_STACK_ACTION_GAP,
+            self.left_panel.height() - self._visible_sticky_actions_height() - LEFT_PANEL_STACK_ACTION_GAP,
         )
         target_height = min(content_height, available_height) if available_height else content_height
         self.stacked_widget.setMinimumHeight(target_height)
@@ -523,6 +531,19 @@ class MainWindowLayoutMixin:
         page.setMinimumHeight(target_height)
         page.setMaximumHeight(target_height)
         page.setGeometry(self.stacked_widget.contentsRect())
+
+    def _visible_sticky_actions_height(self) -> int:
+        if not self.sticky_actions_group.isVisible():
+            return 0
+        return self.sticky_actions_group.sizeHint().height()
+
+    def _sync_left_panel_content_spacer(self) -> None:
+        spacer = getattr(self, "left_panel_content_spacer", None)
+        if spacer is None:
+            return
+        policy = QSizePolicy.Policy.Fixed if getattr(self, "current_mode", "") == "FDM" else QSizePolicy.Policy.Expanding
+        spacer.changeSize(0, 0, QSizePolicy.Policy.Minimum, policy)
+        self.left_panel.layout().invalidate()
 
     @staticmethod
     def _mode_page_content_height(page: QWidget) -> int:
@@ -536,16 +557,18 @@ class MainWindowLayoutMixin:
 
     def _build_sticky_actions_bar(self, layout: QVBoxLayout) -> None:
         sticky_actions_width = STICKY_ACTIONS_WIDTH
-        self.sticky_actions_group = QFrame()
-        self.sticky_actions_group.setObjectName("StickyActionsBar")
-        self.sticky_actions_group.setStyleSheet(
-            "QFrame#StickyActionsBar { "
-            "background: rgba(247, 244, 236, 0.98); "
-            "border: 1px solid #D6D0C0; border-radius: 8px; }"
-        )
+        self.sticky_actions_group = QWidget()
         outer = QVBoxLayout(self.sticky_actions_group)
-        outer.setContentsMargins(8, 8, 8, 8)
-        outer.setSpacing(6)
+        outer.setContentsMargins(STICKY_ACTIONS_SIDE_GAP, 0, 0, STICKY_ACTIONS_BOTTOM_GAP)
+        outer.setSpacing(0)
+
+        divider = QFrame()
+        divider.setObjectName("StickyActionsDivider")
+        divider.setFixedHeight(1)
+        divider.setStyleSheet("QFrame#StickyActionsDivider { background: #C0AE7A; border: none; }")
+        divider.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        outer.addWidget(divider)
+        outer.addSpacing(8)
 
         header_widget = QWidget()
         header_widget.setMinimumWidth(sticky_actions_width)
@@ -554,20 +577,22 @@ class MainWindowLayoutMixin:
         header_row.setContentsMargins(0, 0, 0, 0)
         header_row.setSpacing(8)
 
-        self.sticky_actions_title = QLabel(PAGE_TITLES["EN"]["actions"])
-        self.sticky_actions_title.setStyleSheet("font-weight: 700; color: #352E18;")
-        header_row.addWidget(self.sticky_actions_title)
-        header_row.addStretch(1)
+        self.sticky_mesh_auto_btn = self.page_builder._make_action_button(STICKY_AUTO_MESH_BUTTON_TEXT, C_BTN_GREEN)
+        self.sticky_mesh_auto_btn.setCheckable(True)
+        self.sticky_mesh_auto_btn.setFixedSize(STICKY_AUTO_MESH_BUTTON_WIDTH, 24)
+        self.sticky_mesh_auto_btn.setToolTip("Use size-aware mesh spacing for the active mode.")
+        self.sticky_mesh_auto_btn.toggled.connect(self._on_sticky_mesh_auto_toggled)
+        header_row.addWidget(self.sticky_mesh_auto_btn)
 
         self.sticky_cad_mesh_btn = self.page_builder._make_action_button("Mesh", C_BTN_BLUE)
         self.sticky_cad_mesh_btn.setCheckable(True)
-        self.sticky_cad_mesh_btn.setFixedSize(116, 24)
+        self.sticky_cad_mesh_btn.setFixedSize(STICKY_CAD_MESH_BUTTON_WIDTH, 24)
         self.sticky_cad_mesh_btn.setToolTip("Apply mesh spacing to every CAD region.")
         self.sticky_cad_mesh_btn.setVisible(False)
         self._style_sticky_cad_mesh_button(False)
         header_row.addWidget(self.sticky_cad_mesh_btn)
 
-        self.sticky_mesh_label = QLabel("Mesh Spacing")
+        self.sticky_mesh_label = QLabel("Mesh")
         self.sticky_mesh_label.setStyleSheet("font-weight: 600; color: #51472F;")
         header_row.addWidget(self.sticky_mesh_label)
 
@@ -583,25 +608,31 @@ class MainWindowLayoutMixin:
             "QDoubleSpinBox { background: #FFFFFF; color: #18212F; border: 1px solid #D1D9E6; "
             "border-radius: 10px; padding: 0px 8px; font-size: 10pt; }"
             "QDoubleSpinBox:focus { background: #FCFDFF; border: 1px solid #3B82F6; }"
+            "QDoubleSpinBox:disabled { background: #E8E3D8; color: #8B8172; border: 1px solid #C8BEAA; }"
             "QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 0px; border: none; }"
         )
         self.sticky_mesh_input.lineEdit().setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.sticky_mesh_input.lineEdit().setStyleSheet(
             "QLineEdit { background: transparent; color: #18212F; border: none; padding: 0px; font-size: 10pt; }"
+            "QLineEdit:disabled { color: #8B8172; }"
         )
         self.sticky_mesh_input.valueChanged.connect(self._on_sticky_mesh_changed)
         header_row.addWidget(self.sticky_mesh_input, 0, Qt.AlignmentFlag.AlignRight)
         self.sticky_mesh_unit_combo = QComboBox()
+        self.sticky_mesh_unit_combo.setProperty(MESH_UNIT_COMBO_COMPACT_PROPERTY, True)
         self.sticky_mesh_unit_combo.addItems(list(mesh_spacing_unit_items()))
         self.sticky_mesh_unit_combo.setCurrentText("mm")
-        self.sticky_mesh_unit_combo.setFixedSize(54, 24)
+        self.sticky_mesh_unit_combo.setFixedSize(MESH_UNIT_COMBO_WIDTH, 24)
         self.sticky_mesh_unit_combo.setStyleSheet(
             "QComboBox { background: #FFFFFF; color: #18212F; border: 1px solid #D1D9E6; "
-            "border-radius: 8px; padding: 0px 6px; font-size: 9pt; }"
+            "border-radius: 8px; padding: 0px 0px 0px 2px; font-size: 9pt; }"
+            "QComboBox::drop-down { width: 0px; border: none; background: transparent; }"
         )
         self.sticky_mesh_unit_combo.currentTextChanged.connect(self._on_sticky_mesh_unit_changed)
         header_row.addWidget(self.sticky_mesh_unit_combo, 0, Qt.AlignmentFlag.AlignRight)
+        header_row.addStretch(1)
         outer.addWidget(header_widget, 0, Qt.AlignmentFlag.AlignLeft)
+        outer.addSpacing(6)
 
         actions_row = QWidget()
         actions_row.setMinimumWidth(sticky_actions_width)
@@ -861,6 +892,11 @@ class MainWindowLayoutMixin:
         timer.start()
 
     def _force_layout_repaint(self) -> None:
+        if hasattr(self, "_sync_left_panel_stack_height"):
+            self._sync_left_panel_stack_height()
+        layout = getattr(getattr(self, "left_panel", None), "layout", lambda: None)()
+        if layout is not None:
+            layout.activate()
         for widget in (
             self.centralWidget(),
             getattr(self, "header_frame", None),

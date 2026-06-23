@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from services.gcode_fdm_importer import parse_gcode_extrusions
+from services.gcode_layer_solidifier_constants import GCODE_SOLIDIFY_MAX_LOOP_SAMPLE_POINTS
 from services.gcode_layer_solidifier import solidify_gcode_layers, solidify_segments
 
 
@@ -76,6 +77,15 @@ class GCodeLayerSolidifierTest(unittest.TestCase):
         self.assertIn(0.6, z_values)
         self.assertNotIn(0.4, z_values)
 
+    def test_tiny_mesh_size_is_capped_for_large_gcode_loop(self) -> None:
+        """Tiny mesh size must not explode contour sampling for large prints."""
+        segments = parse_gcode_extrusions(_large_square_gcode())
+
+        vertices, _faces, metrics = solidify_segments(segments, 0.2, mesh_size=0.001)
+
+        self.assertEqual(1, metrics["loop_count"])
+        self.assertLessEqual(len(vertices), GCODE_SOLIDIFY_MAX_LOOP_SAMPLE_POINTS * 2)
+
 def _closed_square_gcode() -> str:
     return "\n".join(
         [
@@ -137,6 +147,21 @@ def _two_layer_square_gcode() -> str:
             "G1 X10 Y10 E1.2",
             "G1 X0 Y10 E1.4",
             "G1 X0 Y0 E1.6",
+        ]
+    )
+
+
+def _large_square_gcode() -> str:
+    return "\n".join(
+        [
+            "G90",
+            "M82",
+            "G92 E0",
+            "G1 X0 Y0 Z0.2",
+            "G1 X1000 Y0 E1.0",
+            "G1 X1000 Y1000 E2.0",
+            "G1 X0 Y1000 E3.0",
+            "G1 X0 Y0 E4.0",
         ]
     )
 

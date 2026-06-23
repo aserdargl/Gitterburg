@@ -1,26 +1,61 @@
 from __future__ import annotations
 
+import importlib
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
 from services.model_service_constants import (
-    CORE_LAYER_HEIGHT_Z_KEY,
-    CORE_LAYER_RANGE_FROM_KEY,
-    CORE_LAYER_RANGE_TO_KEY,
+    CORE_LAYER_CENTER_X_KEY,
+    CORE_LAYER_CENTER_Y_KEY,
+    CORE_LAYER_CENTER_Z_KEY,
+    CORE_LAYER_BOX_SHELL,
+    CORE_LAYER_HEIGHT_KEY,
+    CORE_LAYER_LENGTH_X_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_X_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_Y_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_Z_KEY,
+    CORE_LAYER_SUBTRACT_ENABLED_KEY,
+    CORE_LAYER_SUBTRACT_HEIGHT_KEY,
+    CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
+    CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
+    CORE_LAYER_WIDTH_Y_KEY,
 )
-from ui_components.render_scalar_mixin import _physical_core_overlay_colors
+from ui_components.render_scalar_mixin import RenderScalarMixin, _physical_core_overlay_colors
 
 
 class CoreLayerRenderFallbackTest(unittest.TestCase):
     """Regression checks for Core Layers render fallback coloring."""
+
+    def test_physical_core_material_overlay_blocks_scalar_actor_bypass(self) -> None:
+        """Physical Core Layers must render material colors before scalar overlays."""
+        source = Path("ui_components/render_camera_scene_mixin.py").read_text(encoding="utf-8")
+
+        self.assertIn("and not self._physical_core_material_overlay_active()", source)
+        self.assertIn("if self._physical_core_material_overlay_active():\n                return False", source)
+        self.assertIn("_apply_physical_core_material_colors(layer_mesh, mesh_data)", source)
+
+    def test_wall_layer_mesh_uses_physical_core_material_colors(self) -> None:
+        """Wall-layer coating actors must not keep the hard-coded outer color."""
+        vedo = importlib.import_module("vedo")
+        mesh_data = _two_face_mesh_data()
+        mesh = vedo.Mesh(mesh_data, c="#3A6DB5", alpha=1.0)
+        renderer = _ScalarRenderer([_outer_structure(), _inner_structure()])
+
+        self.assertTrue(renderer._apply_physical_core_material_colors(mesh, mesh_data))
+
+        colors = _cell_rgba(mesh)
+        np.testing.assert_array_equal(colors[0, :3], np.asarray([255, 128, 0], dtype=np.uint8))
+        np.testing.assert_array_equal(colors[1, :3], np.asarray([0, 0, 255], dtype=np.uint8))
 
     def test_coating_faces_use_structure_material_color(self) -> None:
         """Physical Core Layer coating faces must use their structure material color."""
         colors = _physical_core_overlay_colors(
             _FakePv(),
             _structures(),
-            np.asarray([[10.0, 10.0, 10.0], [16.0, 10.0, 10.0], [19.0, 10.0, 10.0]], dtype=np.float32),
+            np.asarray([[2.0, 5.0, 5.0], [25.0, 5.0, 5.0], [5.0, 5.0, 5.0]], dtype=np.float32),
             (0.0, 20.0, 0.0, 20.0, 0.0, 10.0),
             3,
         )
@@ -29,20 +64,76 @@ class CoreLayerRenderFallbackTest(unittest.TestCase):
         np.testing.assert_array_equal(colors[1, :3], np.asarray([0, 0, 255], dtype=np.uint8))
         np.testing.assert_array_equal(colors[2, :3], np.asarray([0, 0, 255], dtype=np.uint8))
 
+    def test_inner_box_color_overrides_outer_box_on_cut_faces(self) -> None:
+        """Overlapping Core Layer boxes must show the inner material color."""
+        colors = _physical_core_overlay_colors(
+            _FakePv(),
+            [_outer_structure(), _inner_structure()],
+            np.asarray([[0.0, 0.0, 4.5], [4.5, 4.5, 4.5]], dtype=np.float32),
+            (-5.0, 5.0, -5.0, 5.0, -5.0, 5.0),
+            2,
+        )
+
+        np.testing.assert_array_equal(colors[0, :3], np.asarray([255, 128, 0], dtype=np.uint8))
+        np.testing.assert_array_equal(colors[1, :3], np.asarray([0, 0, 255], dtype=np.uint8))
+
+    def test_inner_box_color_survives_top_boundary_render_tolerance(self) -> None:
+        """Top cut faces must not fall back to the outer color at box boundaries."""
+        colors = _physical_core_overlay_colors(
+            _FakePv(),
+            [_outer_structure(), _inner_structure()],
+            np.asarray([[0.0, 0.0, 5.0005]], dtype=np.float32),
+            (-5.0, 5.0, -5.0, 5.0, -5.0, 5.0),
+            1,
+        )
+
+        np.testing.assert_array_equal(colors[0, :3], np.asarray([255, 128, 0], dtype=np.uint8))
+
 
 def _structures() -> list[dict[str, object]]:
     return [
-        _structure("#FF0000", 0.0, 5.0),
-        _structure("#0000FF", 5.0, 8.0),
+        _structure("#FF0000", 5.0, 5.0, 5.0, 10.0, True),
+        _structure("#0000FF", 20.0, 5.0, 5.0, 20.0, False),
     ]
 
 
-def _structure(color: str, start: float, end: float) -> dict[str, object]:
+def _structure(color: str, cx: float, cy: float, cz: float, lx: float, subtract: bool) -> dict[str, object]:
     return {
         "color": color,
-        CORE_LAYER_RANGE_FROM_KEY: start,
-        CORE_LAYER_RANGE_TO_KEY: end,
-        CORE_LAYER_HEIGHT_Z_KEY: 10.0,
+        CORE_LAYER_CENTER_X_KEY: cx,
+        CORE_LAYER_CENTER_Y_KEY: cy,
+        CORE_LAYER_CENTER_Z_KEY: cz,
+        CORE_LAYER_LENGTH_X_KEY: lx,
+        CORE_LAYER_WIDTH_Y_KEY: 10.0,
+        CORE_LAYER_HEIGHT_KEY: 10.0,
+        CORE_LAYER_SUBTRACT_ENABLED_KEY: subtract,
+        CORE_LAYER_SUBTRACT_CENTER_X_KEY: 5.0,
+        CORE_LAYER_SUBTRACT_CENTER_Y_KEY: 5.0,
+        CORE_LAYER_SUBTRACT_CENTER_Z_KEY: 5.0,
+        CORE_LAYER_SUBTRACT_LENGTH_X_KEY: 2.0,
+        CORE_LAYER_SUBTRACT_WIDTH_Y_KEY: 2.0,
+        CORE_LAYER_SUBTRACT_HEIGHT_KEY: 2.0,
+    }
+
+
+def _outer_structure() -> dict[str, object]:
+    return _volume_structure("#0000FF", 0.0, 10.0)
+
+
+def _inner_structure() -> dict[str, object]:
+    return _volume_structure("#FF8000", 0.0, 5.0, 10.0)
+
+
+def _volume_structure(color: str, center: float, size: float, height: float | None = None) -> dict[str, object]:
+    height = size if height is None else height
+    return {
+        "color": color,
+        CORE_LAYER_CENTER_X_KEY: center,
+        CORE_LAYER_CENTER_Y_KEY: center,
+        CORE_LAYER_CENTER_Z_KEY: center,
+        CORE_LAYER_LENGTH_X_KEY: size,
+        CORE_LAYER_WIDTH_Y_KEY: size,
+        CORE_LAYER_HEIGHT_KEY: height,
     }
 
 
@@ -54,6 +145,31 @@ class _FakeColor:
     def __init__(self, value: str) -> None:
         raw = value.strip().lstrip("#")
         self.float_rgb = tuple(int(raw[index:index + 2], 16) / 255.0 for index in range(0, 6, 2))
+
+
+class _ScalarRenderer(RenderScalarMixin):
+    def __init__(self, structures: list[dict[str, object]]) -> None:
+        self.current_model = SimpleNamespace(
+            overlay_info={"mode": "Core Layers", "axis": CORE_LAYER_BOX_SHELL, "structures": structures}
+        )
+
+
+def _two_face_mesh_data():
+    import pyvista as pv
+
+    points = np.asarray(
+        [[0, 0, 0], [0, 1, 0], [1, -1, 0], [4, 4, 0], [4, 5, 0], [5, 4, 0]],
+        dtype=float,
+    )
+    faces = np.asarray([[3, 0, 1, 2], [3, 3, 4, 5]], dtype=np.int64)
+    return pv.PolyData(points, faces.flatten())
+
+
+def _cell_rgba(mesh) -> np.ndarray:
+    from vtk.util.numpy_support import vtk_to_numpy
+
+    data = mesh.actor.GetMapper().GetInput()
+    return vtk_to_numpy(data.GetCellData().GetScalars())
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ import unittest
 
 from services.generation_lifecycle import GenerationLifecycle
 from services.generation_request import GenerationRequest
+from services.worker_messages import GENERATION_CANCELLED_MESSAGE
 
 
 class FakeThread:
@@ -71,6 +72,10 @@ class GenerationLifecycleTest(unittest.TestCase):
         self.assertEqual(2, completion.next_request.generation_id)
         self.assertFalse(lifecycle.has_active_thread())
         self.assertFalse(lifecycle.has_pending_request())
+
+    def test_cancel_message_is_user_stopped(self) -> None:
+        """Stop must report the operation as stopped by the user."""
+        self.assertEqual("Generation stopped by user.", GENERATION_CANCELLED_MESSAGE)
 
     def test_main_window_no_longer_owns_generation_state_fields(self) -> None:
         """The old UI-owned lifecycle fields must not return."""

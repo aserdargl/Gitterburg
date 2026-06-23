@@ -15,10 +15,16 @@ from ui_components.mode_value_collectors import (
     structure_density_value,
 )
 from services.model_service_constants import (
-    CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX,
-    CORE_LAYER_HEIGHT_Z_KEY,
-    CORE_LAYER_RANGE_FROM_KEY,
-    CORE_LAYER_RANGE_TO_KEY,
+    CORE_LAYER_CENTER_X_KEY,
+    CORE_LAYER_CENTER_Y_KEY,
+    CORE_LAYER_CENTER_Z_KEY,
+    CORE_LAYER_HEIGHT_KEY,
+    CORE_LAYER_LENGTH_X_KEY,
+    CORE_LAYER_SUBTRACT_ENABLED_KEY,
+    CORE_LAYER_SUBTRACT_HEIGHT_KEY,
+    CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
+    CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
+    CORE_LAYER_WIDTH_Y_KEY,
     FIELD_THICKNESS_KEY,
     THICKNESS_CONTROL_MODE_KEY,
 )
@@ -68,13 +74,12 @@ class ModeValueCollectorsTest(unittest.TestCase):
         self.assertEqual("Cuboid", base["boundary"])
         self.assertEqual(0.0, base["radius"])
 
-    def test_core_layer_base_uses_global_z_height_input(self) -> None:
-        """Core Layers dimensions must read height from the global Z input."""
+    def test_core_layer_base_does_not_require_global_z_height_input(self) -> None:
+        """Core Layers base dimensions must not revive the old global Z input."""
         mode = "Core Layers"
         values = {
             f"{mode}_lx": 1,
             f"{mode}_ly": 2,
-            f"{mode}{CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX}": 15,
             f"{mode}_mesh": 4,
             f"{mode}_radius": 0,
         }
@@ -82,7 +87,7 @@ class ModeValueCollectorsTest(unittest.TestCase):
 
         base = collect_core_layer_boundary_base_values(mode, values.__getitem__, inputs)
 
-        self.assertEqual(15, base["height"])
+        self.assertEqual(1.0, base["height"])
 
     def test_structure_collection_includes_core_parameters(self) -> None:
         """Core structure cards must pass cell and thickness controls to generation."""
@@ -93,28 +98,27 @@ class ModeValueCollectorsTest(unittest.TestCase):
         self.assertEqual(0.8, values[0][FIELD_THICKNESS_KEY])
         self.assertEqual(42.0, values[0]["density"])
 
-    def test_structure_collection_includes_physical_core_ranges(self) -> None:
-        """Core structure cards must pass From/To/Z millimeter ranges to generation."""
+    def test_structure_collection_includes_physical_core_volume(self) -> None:
+        """Core structure cards must pass explicit volume values to generation."""
         region = _core_structure_region()
-        region[CORE_LAYER_RANGE_FROM_KEY] = _ValueControl(0.0)
-        region[CORE_LAYER_RANGE_TO_KEY] = _ValueControl(10.0)
-        region[CORE_LAYER_HEIGHT_Z_KEY] = _ValueControl(15.0)
+        _add_volume_controls(region)
 
         values = collect_structure_values([region], lambda _region: "tpms", lambda _region, _index: "#fff", structure_density_value)
 
-        self.assertEqual(0.0, values[0][CORE_LAYER_RANGE_FROM_KEY])
-        self.assertEqual(10.0, values[0][CORE_LAYER_RANGE_TO_KEY])
-        self.assertEqual(15.0, values[0][CORE_LAYER_HEIGHT_Z_KEY])
+        self.assertEqual(10.0, values[0][CORE_LAYER_CENTER_X_KEY])
+        self.assertEqual(20.0, values[0][CORE_LAYER_WIDTH_Y_KEY])
+        self.assertTrue(values[0][CORE_LAYER_SUBTRACT_ENABLED_KEY])
+        self.assertEqual(4.0, values[0][CORE_LAYER_SUBTRACT_LENGTH_X_KEY])
 
-    def test_structure_collection_does_not_fallback_to_old_z_height(self) -> None:
-        """Core Layers global Z must not be replaced by a missing card-local Z."""
+    def test_structure_collection_does_not_fallback_to_old_ranges(self) -> None:
+        """Core Layers volume collection must not require old From/To fields."""
         region = _core_structure_region()
-        region[CORE_LAYER_RANGE_FROM_KEY] = _ValueControl(0.0)
-        region[CORE_LAYER_RANGE_TO_KEY] = _ValueControl(10.0)
+        _add_volume_controls(region)
 
         values = collect_structure_values([region], lambda _region: "tpms", lambda _region, _index: "#fff", structure_density_value)
 
-        self.assertNotIn(CORE_LAYER_HEIGHT_Z_KEY, values[0])
+        self.assertNotIn("range_from", values[0])
+        self.assertNotIn("range_to", values[0])
 
     def test_mode_state_does_not_collect_old_fdm_values(self) -> None:
         """Mode pages must not keep the old hidden FDM parameter path alive."""
@@ -183,6 +187,26 @@ def _core_structure_region() -> dict:
         "density": density,
         "custom": _ToggleControl(False),
         "eq": _EquationControl(),
+    }
+
+
+def _add_volume_controls(region: dict) -> None:
+    for key, value in _volume_values().items():
+        region[key] = _ToggleControl(value) if isinstance(value, bool) else _ValueControl(value)
+
+
+def _volume_values() -> dict[str, float | bool]:
+    return {
+        CORE_LAYER_CENTER_X_KEY: 10.0,
+        CORE_LAYER_CENTER_Y_KEY: 10.0,
+        CORE_LAYER_CENTER_Z_KEY: 5.0,
+        CORE_LAYER_LENGTH_X_KEY: 20.0,
+        CORE_LAYER_WIDTH_Y_KEY: 20.0,
+        CORE_LAYER_HEIGHT_KEY: 10.0,
+        CORE_LAYER_SUBTRACT_ENABLED_KEY: True,
+        CORE_LAYER_SUBTRACT_LENGTH_X_KEY: 4.0,
+        CORE_LAYER_SUBTRACT_WIDTH_Y_KEY: 4.0,
+        CORE_LAYER_SUBTRACT_HEIGHT_KEY: 4.0,
     }
 
 

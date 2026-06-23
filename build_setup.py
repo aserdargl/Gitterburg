@@ -37,6 +37,8 @@ GITHUB_CLI_CANDIDATES = (
     Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "GitHub CLI" / "gh.exe",
 )
 GITHUB_AUTH_CHECK_ARGS = ("auth", "status")
+GITHUB_RELEASE_LIST_LIMIT = "100"
+GITHUB_RELEASE_NOT_FOUND_TEXT = "release not found"
 
 
 SETUP_WIZARD_SOURCE = r'''from __future__ import annotations
@@ -753,13 +755,34 @@ def publish_github_release(installer: Path, version: str, delete_old: bool) -> N
 
 
 def cleanup_old_releases(gh: str, repo: str, current: str) -> None:
-    result = subprocess.run([gh, "release", "list", "--repo", repo, "--limit", "100"], cwd=ROOT, capture_output=True, text=True)
+    for tag in github_release_tags(gh, repo):
+        if tag != current:
+            delete_github_release(gh, repo, tag)
+
+
+def github_release_tags(gh: str, repo: str) -> list[str]:
+    result = subprocess.run(
+        [gh, "release", "list", "--repo", repo, "--limit", GITHUB_RELEASE_LIST_LIMIT, "--json", "tagName"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
     if result.returncode != 0:
-        return
-    for line in result.stdout.splitlines()[1:]:
-        tag = line.split()[0] if line.split() else ""
-        if tag and tag != current:
-            run([gh, "release", "delete", tag, "--repo", repo, "--yes", "--cleanup-tag"])
+        return []
+    releases = json.loads(result.stdout or "[]")
+    return [str(release.get("tagName") or "") for release in releases if release.get("tagName")]
+
+
+def delete_github_release(gh: str, repo: str, tag: str) -> None:
+    result = subprocess.run(
+        [gh, "release", "delete", tag, "--repo", repo, "--yes", "--cleanup-tag"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    output = f"{result.stdout}\n{result.stderr}".lower()
+    if result.returncode != 0 and GITHUB_RELEASE_NOT_FOUND_TEXT not in output:
+        result.check_returncode()
 
 
 def run_build_steps(version: str, publish_github: bool, delete_old_releases: bool) -> None:

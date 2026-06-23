@@ -30,10 +30,7 @@ from PySide6.QtWidgets import (
 from services.window_size_state import bind_window_size_state
 from services.mesh_spacing import mesh_spacing_unit_items
 
-from services.region_project import (
-    RegionProject,
-    SOLIDWORKS_BOUNDARY_PADDING_MM,
-)
+from services.region_project_domain import RegionProject, SOLIDWORKS_BOUNDARY_PADDING_MM
 from ui_components.custom_widgets import _fit_combo_popup_width
 from resources import image_asset_path
 from constants import (

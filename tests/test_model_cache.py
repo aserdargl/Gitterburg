@@ -42,6 +42,19 @@ class ModelCacheTest(unittest.TestCase):
         self.assertIsNone(cache.get("first"))
         self.assertIs(cache.get("second"), expected)
 
+    def test_cache_limit_update_trims_old_models(self) -> None:
+        """Runtime performance profiles must be able to shrink model cache usage."""
+        cache = ModelCache(limit=3)
+        cache.store("first", object())
+        cache.store("second", object())
+        cache.store("third", object())
+
+        cache.set_limit(1)
+
+        self.assertIsNone(cache.get("first"))
+        self.assertIsNone(cache.get("second"))
+        self.assertIsNotNone(cache.get("third"))
+
     def test_main_window_does_not_own_cache_key_construction(self) -> None:
         """The old inline cache builder must not return to the UI mixin."""
         mixin_source = Path("ui_components/main_window_generation_mixin.py").read_text(encoding="utf-8")
@@ -52,6 +65,13 @@ class ModelCacheTest(unittest.TestCase):
         self.assertNotIn("hashlib.sha1", mixin_source)
         self.assertNotIn("self.model_cache.build_key", mixin_source)
         self.assertIn("GenerationRequestBuilder(model_cache.build_key)", composition_source)
+
+    def test_generation_request_syncs_cache_limit_from_performance_profile(self) -> None:
+        """Request preparation must keep cache capacity tied to the performance profile."""
+        mixin_source = Path("ui_components/main_window_generation_mixin.py").read_text(encoding="utf-8")
+
+        self.assertIn("settings_for_profile(self.performance_profile).cache_limit", mixin_source)
+        self.assertIn("cache.set_limit(", mixin_source)
 
 
 if __name__ == "__main__":

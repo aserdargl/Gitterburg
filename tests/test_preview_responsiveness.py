@@ -12,6 +12,7 @@ def _source(relative_path: str) -> str:
 class PreviewResponsivenessTests(unittest.TestCase):
     def test_live_preview_uses_lightweight_budgets(self) -> None:
         source = _source("ui_components/main_window_state.py")
+        generation_source = _source("ui_components/main_window_generation_mixin.py")
         constants = _source("constants.py")
 
         self.assertIn("preview_point_budget: int = MODEL_PREVIEW_POINT_BUDGET", source)
@@ -21,6 +22,10 @@ class PreviewResponsivenessTests(unittest.TestCase):
         self.assertIn("MODEL_PREVIEW_POINT_BUDGET = 350_000", constants)
         self.assertIn("MODEL_LIVE_PREVIEW_POINT_BUDGET = 180_000", constants)
         self.assertIn("MODEL_CAD_PREVIEW_POINT_BUDGET = 220_000", constants)
+        self.assertIn(
+            "def _point_budget_for_run(self, preview: bool, mode: str | None = None) -> int | None:\n            return None",
+            generation_source,
+        )
         self.assertNotIn("self.preview_point_budget = 900_000", source)
         self.assertNotIn("self.live_preview_point_budget = 450_000", source)
 

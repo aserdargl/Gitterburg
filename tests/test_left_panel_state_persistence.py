@@ -6,12 +6,26 @@ import unittest
 from pathlib import Path
 from typing import Any, cast
 
+from PySide6.QtWidgets import QApplication, QLineEdit
+
 from main_ui import GitterburgApp, LEFT_PANEL_STATE_FILE
 from constants import RUST_ACCELERATION_STATE_KEY
 from services.acceleration_settings import current_acceleration_settings
+from services.model_service_constants import (
+    CORE_LAYER_CENTER_X_KEY,
+    CORE_LAYER_LENGTH_X_KEY,
+    CORE_LAYER_SUBTRACT_ENABLED_KEY,
+)
 
 
 class LeftPanelStatePersistenceTests(unittest.TestCase):
+    @staticmethod
+    def _qapp() -> QApplication:
+        app = QApplication.instance()
+        if app is None:
+            app = QApplication([])
+        return app
+
     @staticmethod
     def _stub_app() -> tuple[GitterburgApp, dict[str, Any]]:
         app = cast(Any, GitterburgApp.__new__(GitterburgApp))
@@ -19,6 +33,7 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
             "Normal_lx": {"value": "0"},
             "Normal_dens": {"value": "30"},
         }
+        app.input_meta = {}
         app.current_language = "EN"
         app.current_main_tab = "lattice"
         app.current_mode = "Normal"
@@ -185,6 +200,56 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
             app._restore_left_panel_state()
 
             self.assertEqual(app.inputs["Normal_lx"]["value"], "0")
+
+    def test_input_change_save_binding_does_not_require_live_preview(self) -> None:
+        self._qapp()
+        app, _ = self._stub_app()
+        input_widget = QLineEdit("11")
+        app.inputs = {"Normal_lx": input_widget}
+        app._serialize_widget_value = lambda widget: GitterburgApp._serialize_widget_value(app, widget)
+        app._schedule_events = []
+        app._schedule_left_panel_state_save = lambda: app._schedule_events.append("save")
+
+        app._bind_left_panel_state_save_for_inputs({"Normal_lx"})
+        input_widget.setText("42")
+        state = app._collect_left_panel_state()
+
+        self.assertEqual(app._schedule_events, ["save"])
+        self.assertEqual(state["inputs"]["Normal_lx"], "42")
+
+    def test_core_layer_volume_state_is_restored(self) -> None:
+        app, _ = self._stub_app()
+        region = {
+            CORE_LAYER_CENTER_X_KEY: {"value": "5"},
+            CORE_LAYER_LENGTH_X_KEY: {"value": "10"},
+            CORE_LAYER_SUBTRACT_ENABLED_KEY: {"value": False},
+        }
+        state = {
+            CORE_LAYER_CENTER_X_KEY: 12.5,
+            CORE_LAYER_LENGTH_X_KEY: 18.0,
+            CORE_LAYER_SUBTRACT_ENABLED_KEY: True,
+        }
+
+        app._apply_left_panel_core_volume_state(region, state)
+
+        self.assertEqual(region[CORE_LAYER_CENTER_X_KEY]["value"], "12.5")
+        self.assertEqual(region[CORE_LAYER_LENGTH_X_KEY]["value"], "18.0")
+        self.assertEqual(region[CORE_LAYER_SUBTRACT_ENABLED_KEY]["value"], "True")
+
+    def test_core_layer_volume_widgets_are_bound_for_state_save(self) -> None:
+        marker = object()
+        region = {
+            "name": object(),
+            CORE_LAYER_CENTER_X_KEY: marker,
+            CORE_LAYER_LENGTH_X_KEY: object(),
+            CORE_LAYER_SUBTRACT_ENABLED_KEY: object(),
+        }
+
+        widgets = GitterburgApp._left_panel_structure_widgets(region)
+
+        self.assertIn(marker, widgets)
+        self.assertIn(region[CORE_LAYER_LENGTH_X_KEY], widgets)
+        self.assertIn(region[CORE_LAYER_SUBTRACT_ENABLED_KEY], widgets)
 
 
 if __name__ == "__main__":

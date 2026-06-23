@@ -11,11 +11,7 @@ from constants import (
     AUXETIC_ITEMS, POROUS_ITEMS, LATTICE_ITEMS,
 )
 from services.export_stl import export_binary_stl
-from services.region_project import (
-    TransitionRecipe,
-    generate_region_project,
-    SOLIDWORKS_BOUNDARY_PADDING_MM,
-)
+from services.region_project_domain import SOLIDWORKS_BOUNDARY_PADDING_MM, TransitionRecipe
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from services.file_dialog_history import get_save_file_name
 from services.mesh_spacing import normalized_mesh_spacing
@@ -371,6 +367,8 @@ class RegionStudioVisualSyncMixin:
                     return
                 if not path.lower().endswith(".stl"):
                     path += ".stl"
+                from services.region_project_generation import generate_region_project
+
                 model = generate_region_project(self.app.region_studio_project, preview=False)
                 export_binary_stl(path, model.vertices, model.faces, solid_name="Region Studio")
                 self.app.status.setText(f"Region mesh exported: {path}")

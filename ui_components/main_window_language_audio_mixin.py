@@ -42,6 +42,7 @@ from ui_components.language_update_helpers import (
     apply_sequential_region_language,
     apply_texture_studio_language,
 )
+from services.model_service_constants import CORE_LAYERS_MODE, CORE_LAYER_HEIGHT_Z_KEY
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
@@ -51,15 +52,18 @@ try:
 except ImportError:
     pass
 
-from services.model_service_constants import (
-    CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX,
-    CORE_LAYER_GLOBAL_HEIGHT_LABEL,
-)
-
 class MainWindowLanguageAudioMixin:
         def _height_input_key(self, mode: str) -> str:
-            global_key = f"{mode}{CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX}"
-            return global_key if global_key in self.inputs else f"{mode}_lz"
+            for key in self._height_input_key_candidates(mode):
+                if key in self.inputs:
+                    return key
+            return f"{mode}_lz"
+
+        def _height_input_key_candidates(self, mode: str) -> tuple[str, ...]:
+            standard_key = f"{mode}_lz"
+            if mode == CORE_LAYERS_MODE:
+                return (f"{mode}_{CORE_LAYER_HEIGHT_Z_KEY}", standard_key)
+            return (standard_key,)
 
         def _set_height_label(self, height_meta: dict, text: str, height_key: str) -> None:
             label = height_meta.get("label")
@@ -67,14 +71,10 @@ class MainWindowLanguageAudioMixin:
                 label.setText(self._height_label_text(text, height_key))
 
         def _height_label_text(self, text: str, height_key: str) -> str:
-            if height_key.endswith(CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX):
-                return CORE_LAYER_GLOBAL_HEIGHT_LABEL
             return text
 
         def _sync_global_height_row(self, height_meta: dict, height_widget, height_key: str) -> None:
-            if height_key.endswith(CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX):
-                height_widget.setEnabled(True)
-                height_meta["row"].setVisible(True)
+            return
 
         def update_radius_state(self, mode: str) -> None:
             boundary = self.inputs[f"{mode}_bound"].currentText()
@@ -82,53 +82,54 @@ class MainWindowLanguageAudioMixin:
             radius_widget = self.inputs[f"{mode}_radius"]
             length_widget = self.inputs[f"{mode}_lx"]
             width_widget = self.inputs[f"{mode}_ly"]
-            height_widget = self.inputs[height_key]
+            height_widget = self.inputs.get(height_key)
             radius_meta = self.input_meta[f"{mode}_radius"]
             length_meta = self.input_meta[f"{mode}_lx"]
             width_meta = self.input_meta[f"{mode}_ly"]
-            height_meta = self.input_meta[height_key]
+            height_meta = self.input_meta.get(height_key)
             is_tr = self.current_language == "TR"
 
             if boundary == "Cuboid" or (self.imported_geometry is not None and boundary == self.imported_geometry.name):
                 radius_widget.setEnabled(False)
                 length_widget.setEnabled(True)
                 width_widget.setEnabled(True)
-                height_widget.setEnabled(True)
+                self._set_optional_height_enabled(height_widget, True)
                 radius_meta["row"].setVisible(False)
                 length_meta["row"].setVisible(True)
                 width_meta["row"].setVisible(True)
-                height_meta["row"].setVisible(True)
+                self._set_optional_height_visible(height_meta, True)
                 if self.imported_geometry is not None and boundary == self.imported_geometry.name:
                     length_meta["label"].setText("Geometri Uzunlugu" if is_tr else "Geometry Length")
                     width_meta["label"].setText("Geometri Genisligi" if is_tr else "Geometry Width")
-                    self._set_height_label(height_meta, "Geometri Yuksekligi" if is_tr else "Geometry Height", height_key)
+                    self._set_optional_height_label(height_meta, "Geometri Yuksekligi" if is_tr else "Geometry Height", height_key)
                 else:
                     length_meta["label"].setText("Numune Uzunlugu" if is_tr else "Sample Length")
                     width_meta["label"].setText("Numune Genisligi" if is_tr else "Sample Width")
-                    self._set_height_label(height_meta, "Numune Yuksekligi" if is_tr else "Sample Height", height_key)
+                    self._set_optional_height_label(height_meta, "Numune Yuksekligi" if is_tr else "Sample Height", height_key)
                 radius_meta["label"].setText("Yaricap" if is_tr else "Radius")
             elif boundary == "Cylindrical":
                 radius_widget.setEnabled(True)
                 length_widget.setEnabled(False)
                 width_widget.setEnabled(False)
-                height_widget.setEnabled(True)
+                self._set_optional_height_enabled(height_widget, True)
                 radius_meta["row"].setVisible(True)
                 length_meta["row"].setVisible(False)
                 width_meta["row"].setVisible(False)
-                height_meta["row"].setVisible(True)
+                self._set_optional_height_visible(height_meta, True)
                 radius_meta["label"].setText("Silindir Yaricapi" if is_tr else "Cylinder Radius")
-                self._set_height_label(height_meta, "Silindir Yuksekligi" if is_tr else "Cylinder Height", height_key)
+                self._set_optional_height_label(height_meta, "Silindir Yuksekligi" if is_tr else "Cylinder Height", height_key)
             else:
                 radius_widget.setEnabled(True)
                 length_widget.setEnabled(False)
                 width_widget.setEnabled(False)
-                height_widget.setEnabled(False)
+                self._set_optional_height_enabled(height_widget, False)
                 radius_meta["row"].setVisible(True)
                 length_meta["row"].setVisible(False)
                 width_meta["row"].setVisible(False)
-                height_meta["row"].setVisible(False)
+                self._set_optional_height_visible(height_meta, False)
                 radius_meta["label"].setText("Kure Yaricapi" if is_tr else "Sphere Radius")
-            self._sync_global_height_row(height_meta, height_widget, height_key)
+            if height_meta is not None and height_widget is not None:
+                self._sync_global_height_row(height_meta, height_widget, height_key)
 
             selector_groups = getattr(self, "coordinate_selector_buttons", {})
             if mode in selector_groups:
@@ -139,10 +140,23 @@ class MainWindowLanguageAudioMixin:
                 for key, button in selector_groups[mode].items():
                     button.setStyleSheet(self.page_builder._gradient_coord_button_style(key == active_system))
 
-            if hasattr(self.page_builder, "_update_coord_note"):
-                self.page_builder._update_coord_note(mode)
-            if hasattr(self.page_builder, "_update_twist_ui_for_mode"):
-                self.page_builder._update_twist_ui_for_mode(mode)
+            page_builder = getattr(self, "page_builder", None)
+            if hasattr(page_builder, "_update_coord_note"):
+                page_builder._update_coord_note(mode)
+            if hasattr(page_builder, "_update_twist_ui_for_mode"):
+                page_builder._update_twist_ui_for_mode(mode)
+
+        def _set_optional_height_enabled(self, height_widget, enabled: bool) -> None:
+            if height_widget is not None:
+                height_widget.setEnabled(enabled)
+
+        def _set_optional_height_visible(self, height_meta: dict | None, visible: bool) -> None:
+            if height_meta is not None:
+                height_meta["row"].setVisible(visible)
+
+        def _set_optional_height_label(self, height_meta: dict | None, text: str, height_key: str) -> None:
+            if height_meta is not None:
+                self._set_height_label(height_meta, text, height_key)
 
         def set_language(self, language: str) -> None:
             self.current_language = language
@@ -184,9 +198,8 @@ class MainWindowLanguageAudioMixin:
             if hasattr(self, "field_view_button"):
                 self.field_view_button.setText("Field")
             self.section_button.setText("Kesit" if is_tr else "Section")
-            if hasattr(self, "sticky_actions_title"):
-                self.sticky_actions_title.setText(section_titles.get("actions", "Actions"))
-                self.sticky_mesh_label.setText(field_labels.get("Mesh Spacing", "Mesh Spacing"))
+            if hasattr(self, "sticky_mesh_label"):
+                self.sticky_mesh_label.setText("Mesh")
                 self.sticky_generate_btn.setText(ui["generate"])
                 self.sticky_preview_btn.setText(ui["preview"])
                 self.sticky_save_btn.setText(ui["save_stl"])

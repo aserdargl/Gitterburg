@@ -17,9 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from services.region_project import (
-    SOLIDWORKS_BOUNDARY_PADDING_MM,
-)
+from services.region_project_domain import SOLIDWORKS_BOUNDARY_PADDING_MM
 from services.merge_methods import merge_method_options
 from services.merge_methods import merge_method_by_display_name
 from constants import (

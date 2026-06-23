@@ -19,6 +19,9 @@ from core.porous import (
 from services.core_layer_geometry import (
     core_layer_region_mask,
     core_layer_structures_have_physical_ranges,
+    core_layer_structures_have_volumes,
+    core_layer_volume_priority_items,
+    core_layer_volume_mask,
 )
 from services.merge_methods import MergeContext, MergeFieldState, get_merge_method
 from services.merge_coordinate import build_merge_coordinate
@@ -54,7 +57,9 @@ def current_generation_stage() -> str:
 
 def _raise_if_cancelled(cancel_check: Any | None) -> None:
     if cancel_check is not None and bool(cancel_check()):
-        raise GenerationCancelledError("Generation cancelled.")
+        from services.worker_messages import GENERATION_CANCELLED_MESSAGE
+
+        raise GenerationCancelledError(GENERATION_CANCELLED_MESSAGE)
 
 def _evaluate_family_field(
     family: str,
@@ -275,6 +280,8 @@ def _build_sequential_merge(
         )
         for structure in structures
     ]
+    if mode == CORE_LAYERS_MODE and core_layer_structures_have_volumes(structures):
+        return _build_physical_core_layer_volumes(structure_states, structures, eval_real_x, eval_real_y, eval_real_z)
     if mode == CORE_LAYERS_MODE and core_layer_structures_have_physical_ranges(structures):
         return _build_physical_core_layers(structure_states, structures, eval_real_x, eval_real_y, eval_real_z, lengths)
     merge_coordinate = build_merge_coordinate(axis, eval_real_x, eval_real_y, eval_real_z, lengths)
@@ -381,6 +388,20 @@ def _build_physical_core_layers(
     raw, threshold, signed = _empty_core_layer_fields(states[0])
     for state, structure in zip(states, structures):
         mask = core_layer_region_mask(real_x, real_y, real_z, lengths, structure)
+        raw, threshold, signed = _apply_core_layer_state(raw, threshold, signed, state, mask)
+    return raw, threshold, signed, _core_layer_description(structures), ""
+
+
+def _build_physical_core_layer_volumes(
+    states: list[MergeFieldState],
+    structures: list[dict[str, Any]],
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    real_z: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, str, str]:
+    raw, threshold, signed = _empty_core_layer_fields(states[0])
+    for state, structure in core_layer_volume_priority_items(states, structures):
+        mask = core_layer_volume_mask(real_x, real_y, real_z, structure)
         raw, threshold, signed = _apply_core_layer_state(raw, threshold, signed, state, mask)
     return raw, threshold, signed, _core_layer_description(structures), ""
 

@@ -237,5 +237,6 @@ def _grid_max(grid: PlateGrid) -> tuple[float, float, float]:
 def _raise_if_cancelled(cancel_check: Any | None) -> None:
     if cancel_check is not None and cancel_check():
         from services.model_service_fields import GenerationCancelledError
+        from services.worker_messages import GENERATION_CANCELLED_MESSAGE
 
-        raise GenerationCancelledError("Generation cancelled.")
+        raise GenerationCancelledError(GENERATION_CANCELLED_MESSAGE)

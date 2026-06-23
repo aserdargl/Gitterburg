@@ -13,14 +13,7 @@ from PySide6.QtWidgets import (
 from constants import (
     C_BTN_GREEN, C_BTN_RED, C_BTN_BLUE, ACTION_BUTTON_HEIGHT, WINDOW_GEOMETRY_KEY_REGION_MERGE_DIALOG,
 )
-from services.region_project import (
-    RegionProject,
-    TransitionRecipe,
-    create_project_from_stl_paths,
-    mesh_region_diagnostics,
-    split_region_recipe,
-    SOLIDWORKS_BOUNDARY_PADDING_MM,
-)
+from services.region_project_domain import RegionProject, SOLIDWORKS_BOUNDARY_PADDING_MM, TransitionRecipe
 from services.merge_methods import (
     merge_method_options,
 )
@@ -72,6 +65,8 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
             )
             if not paths:
                 return
+            from services.region_project_mesh import create_project_from_stl_paths
+
             added = create_project_from_stl_paths(paths, start_index=len(self.app.region_studio_project.regions) + 1)
             self.app.region_studio_project.regions.extend(added.regions)
             self._region_studio_refresh_table()
@@ -300,6 +295,8 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
             if cached is not None:
                 return dict(cached)
             try:
+                from services.region_project_mesh import mesh_region_diagnostics
+
                 data = mesh_region_diagnostics(path)
             except Exception as exc:
                 return {
@@ -335,6 +332,8 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
                 return
             original = project.regions[index]
             next_index = len(project.regions) + 1
+            from services.region_project_mesh import split_region_recipe
+
             parts = split_region_recipe(original, start_index=next_index)
             if len(parts) <= 1:
                 self.app.status.setText(f"{original.name} cannot be split further.")

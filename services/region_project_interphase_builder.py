@@ -6,7 +6,6 @@ from typing import Any
 
 import numpy as np
 
-from constants import STRUCTURED_INTERPHASE_FINAL_BUDGET, STRUCTURED_INTERPHASE_PREVIEW_BUDGET
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from services.model_entities import GeneratedModel
 from services.region_project_domain import (
@@ -15,9 +14,7 @@ from services.region_project_domain import (
     RegionRecipe,
     TransitionRecipe,
     STRUCTURED_INTERPHASE_FAMILIES,
-    STRUCTURED_INTERPHASE_HEAVY_POINTS,
     STRUCTURED_INTERPHASE_MIN_EXTENT_MM,
-    STRUCTURED_INTERPHASE_THIN_ASPECT,
 )
 from services.region_project_interphase_bounds import (
     DEFAULT_AXES_MAP,
@@ -35,17 +32,11 @@ from services.region_project_interphase_material import (
 from services.region_project_interphase_solid import generate_solid_interphase_model
 
 
-AUTO_LIGHTEN_FINAL_BUDGET = 80_000
-AUTO_LIGHTEN_FINAL_MESH = 12
 AUTO_LIGHTEN_MIN_MESH = 8
-AUTO_LIGHTEN_PREVIEW_BUDGET = 45_000
-AUTO_LIGHTEN_PREVIEW_MESH = 10
 INTERPHASE_COLOR = "#F6C85F"
 MIN_STRUCTURED_MESH = 10
 POROUS_CENTROIDAL_ITERATIONS = 1
-POROUS_FINAL_GRID_SIZE = 14
 POROUS_FOAM_SIGMA = 1.6
-POROUS_PREVIEW_GRID_SIZE = 12
 POROUS_RANDOM_SEED = 42
 POROUS_SEED_COUNT = 12
 POROUS_WEIGHT_SCALE = 0.35
@@ -296,10 +287,10 @@ def _structured_interphase_spec(
     frame: _StructuredFrame,
     preview: bool,
 ) -> _StructuredSpec:
-    point_budget = STRUCTURED_INTERPHASE_PREVIEW_BUDGET if preview else STRUCTURED_INTERPHASE_FINAL_BUDGET
     cell = _interphase_cell(context.transition, context.left_recipe, context.right_recipe)
     mesh = _structured_mesh_from_spacing(context, cell)
-    metrics = _structured_metrics(frame.extents, cell, mesh, point_budget)
+    metrics = _structured_metrics(frame.extents, cell, mesh)
+    point_budget = max(int(metrics.estimated_points), 1)
     mesh, point_budget, lighten_info = _lightened_settings(context.family, frame.extents, cell, mesh, point_budget, metrics, preview)
     values = _structured_values(context, frame, mesh, cell)
     if context.family == "porous":
@@ -317,10 +308,10 @@ def _structured_mesh_from_spacing(context: _InterphaseContext, cell: float) -> i
     return max(MIN_STRUCTURED_MESH, int(round(float(cell) / max(spacing, MIN_AXIS_EXTENT))))
 
 
-def _structured_metrics(extents: np.ndarray, cell: float, mesh: int, point_budget: int) -> _StructuredMetrics:
+def _structured_metrics(extents: np.ndarray, cell: float, mesh: int) -> _StructuredMetrics:
     estimated_points = _structured_interphase_estimated_points(extents, cell, mesh)
     aspect = float(np.max(extents) / max(float(np.min(extents)), MIN_AXIS_EXTENT))
-    return _StructuredMetrics(estimated_points, aspect, mesh, point_budget)
+    return _StructuredMetrics(estimated_points, aspect, mesh, estimated_points)
 
 
 def _lightened_settings(
@@ -332,11 +323,7 @@ def _lightened_settings(
     metrics: _StructuredMetrics,
     preview: bool,
 ) -> tuple[int, int, dict[str, Any] | None]:
-    if metrics.aspect < STRUCTURED_INTERPHASE_THIN_ASPECT and metrics.estimated_points <= STRUCTURED_INTERPHASE_HEAVY_POINTS:
-        return mesh, point_budget, None
-    mesh = max(AUTO_LIGHTEN_MIN_MESH, min(mesh, AUTO_LIGHTEN_PREVIEW_MESH if preview else AUTO_LIGHTEN_FINAL_MESH))
-    point_budget = min(point_budget, AUTO_LIGHTEN_PREVIEW_BUDGET if preview else AUTO_LIGHTEN_FINAL_BUDGET)
-    return mesh, point_budget, _lighten_info("Thin/high-aspect or heavy interphase band", family, extents, cell, mesh, point_budget, metrics)
+    return mesh, point_budget, None
 
 
 def _structured_values(
@@ -394,7 +381,7 @@ def _porous_structured_values(
 def _porous_generation_values(mesh: int, preview: bool) -> dict[str, Any]:
     return {
         "_preview": True,
-        "grid_size": min(mesh, POROUS_PREVIEW_GRID_SIZE if preview else POROUS_FINAL_GRID_SIZE),
+        "grid_size": mesh,
         "seed_count": POROUS_SEED_COUNT,
         "random_seed": POROUS_RANDOM_SEED,
         "foam_sigma": POROUS_FOAM_SIGMA,

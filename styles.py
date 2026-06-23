@@ -63,7 +63,7 @@ def get_global_stylesheet(theme: dict | None = None) -> str:
             font-size: 12px;
         }}
 
-        QLineEdit, QComboBox, QPlainTextEdit {{
+        QLineEdit, QPlainTextEdit {{
             background-color: {field_bg} !important;
             background: {field_bg} !important;
             color: {text_primary} !important;
@@ -107,7 +107,7 @@ def get_global_stylesheet(theme: dict | None = None) -> str:
             background: #FFFFFF !important;
         }}
         QComboBox {{
-            padding: 2px 20px 2px 6px;
+            padding: 2px 0px 2px 6px;
             background: #FFFFFF !important;
             background-color: #FFFFFF !important;
             color: {text_primary} !important;
@@ -303,9 +303,9 @@ def get_global_stylesheet(theme: dict | None = None) -> str:
         }}
 
         QToolTip {{
-            background: #FFFFFF;
-            color: {text_primary};
-            border: 1px solid {c_border};
+            background: #FFF7D6;
+            color: #111827;
+            border: 1px solid #D6B85A;
             padding: 5px 8px;
             border-radius: 10px;
         }}
@@ -373,7 +373,7 @@ def get_section_control_stylesheet(theme: dict | None = None) -> str:
             border: 1px solid {field_border};
             border-radius: 8px;
             background: {field_bg};
-            padding: 4px 10px;
+            padding: 4px 0px 4px 10px;
             min-height: 24px;
             max-height: 24px;
             font-size: 10px;

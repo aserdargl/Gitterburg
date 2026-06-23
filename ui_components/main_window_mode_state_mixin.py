@@ -1,4 +1,6 @@
 
+import numpy as np
+
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 from PySide6.QtWidgets import (
@@ -19,6 +21,7 @@ from services.fdm_surface_effect import apply_fdm_surface_effect
 from services.file_dialog_history import get_open_file_name
 from services.gcode_fdm_importer import import_gcode_as_fdm_model
 from services.gcode_layer_solidifier import solidify_gcode_layers
+from services.mesh_auto_spacing import auto_mesh_spacing
 from services.mesh_spacing import (
     mesh_spacing_from_mm,
     mesh_spacing_text,
@@ -27,8 +30,6 @@ from services.mesh_spacing import (
 )
 from services.model_service_constants import (
     CORE_LAYER_ENABLED_KEY,
-    CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX,
-    CORE_LAYER_HEIGHT_Z_KEY,
     CORE_LAYER_TOGGLE_SUFFIX,
     CORE_LAYERS_MODE,
     FIELD_THICKNESS_KEY,
@@ -41,10 +42,11 @@ from services.model_service_constants import (
 )
 
 from constants import (
-    C_BTN_BLUE, INPUT_PANEL_DEFAULT_WIDTH,
+    C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED, INPUT_PANEL_DEFAULT_WIDTH,
     INPUT_PANEL_HINT_PADDING,
     INPUT_PANEL_MAX_WIDTH,
     INPUT_PANEL_MIN_WIDTH,
+    STICKY_AUTO_MESH_BUTTON_TEXT,
 )
 from mode_catalog import FUSION_METHOD_DEFAULTS
 from ui_components import (
@@ -107,8 +109,31 @@ class MainWindowModeStateMixin:
             widget = self.inputs[key]
             text = widget.text()
             if self._is_mesh_input_key(key):
+                if self._is_auto_mesh_enabled(key):
+                    return self._auto_mesh_spacing_for_key(key)
                 return normalized_mesh_spacing(text, self._mesh_unit_for_key(key))
             return float(text) if text else 0.0
+
+        def _is_auto_mesh_enabled(self, key: str) -> bool:
+            button = self.input_meta.get(key, {}).get("auto")
+            return bool(button is not None and hasattr(button, "isChecked") and button.isChecked())
+
+        def _auto_mesh_spacing_for_key(self, key: str) -> float:
+            values = [self._input_text(dimension_key) for dimension_key in self._auto_mesh_dimension_keys(key)]
+            return auto_mesh_spacing(*values)
+
+        def _auto_mesh_dimension_keys(self, key: str) -> tuple[str, str, str]:
+            mode = key[:-5]
+            return f"{mode}_lx", f"{mode}_ly", self._auto_mesh_height_key(mode)
+
+        def _auto_mesh_height_key(self, mode: str) -> str:
+            if mode == CORE_LAYERS_MODE:
+                return f"{mode}_ly"
+            return f"{mode}_lz"
+
+        def _input_text(self, key: str) -> str:
+            widget = self.inputs.get(key)
+            return widget.text() if widget is not None and hasattr(widget, "text") else ""
 
         def _mesh_unit_for_key(self, key: str) -> str:
             unit_widget = self.input_meta.get(key, {}).get("unit")
@@ -148,6 +173,40 @@ class MainWindowModeStateMixin:
             self._set_sticky_mesh_value_mm(spacing_mm)
             self._on_sticky_mesh_changed(self.sticky_mesh_input.value())
 
+        def _on_sticky_mesh_auto_toggled(self, checked: bool) -> None:
+            button = self._current_mesh_auto_button()
+            if button is None:
+                self._sync_sticky_mesh_control()
+                return
+            button.setChecked(bool(checked))
+
+        def _current_mesh_auto_button(self):
+            key = f"{self.current_mode}_mesh"
+            return self.input_meta.get(key, {}).get("auto")
+
+        def _set_sticky_mesh_auto_state(self, checked: bool, visible: bool) -> None:
+            button = getattr(self, "sticky_mesh_auto_btn", None)
+            if button is None:
+                return
+            button.blockSignals(True)
+            button.setVisible(bool(visible))
+            button.setChecked(bool(checked))
+            button.blockSignals(False)
+            self._style_sticky_mesh_auto_button(bool(checked))
+
+        def _style_sticky_mesh_auto_button(self, active: bool) -> None:
+            button = getattr(self, "sticky_mesh_auto_btn", None)
+            if button is None:
+                return
+            button.setText(STICKY_AUTO_MESH_BUTTON_TEXT)
+            color = C_BTN_RED if active else C_BTN_GREEN
+            button.setStyleSheet(
+                f"QPushButton {{ background: {color}; color: white; font-weight: 700; "
+                "border-radius: 6px; border: 1px solid #17385C; padding: 0px; font-size: 10px; }}"
+                "QPushButton:hover { border: 1px solid #0F2745; }"
+                "QPushButton:pressed { padding: 0px; }"
+            )
+
         def _sandwich_values(self, mode: str) -> dict:
             toggle = self.inputs.get(f"{mode}_sandwich_en")
             thickness_key = f"{mode}_sandwich_thk"
@@ -165,6 +224,18 @@ class MainWindowModeStateMixin:
         def _checked_input(self, key: str) -> bool:
             widget = self.inputs.get(key)
             return bool(widget is not None and hasattr(widget, "isChecked") and widget.isChecked())
+
+        def _is_parameter_menu_active(self, button) -> bool:
+            return bool(button is not None and hasattr(button, "isChecked") and button.isChecked())
+
+        def _is_twist_parameter_menu_active(self, mode: str) -> bool:
+            controls = getattr(self, "twist_controls", {}).get(mode)
+            if not isinstance(controls, dict):
+                return False
+            return self._is_parameter_menu_active(controls.get("button"))
+
+        def _is_gradient_parameter_menu_active(self) -> bool:
+            return self._is_parameter_menu_active(getattr(self, "_gradient_parameter_button", None))
 
         def _boundary_layer_values(self, mode: str) -> dict:
             toggle = self.inputs.get(f"{mode}_boundary_layers_en")
@@ -237,11 +308,6 @@ class MainWindowModeStateMixin:
                 values["width"] = diameter
                 values["height"] = diameter
             return values
-
-        def _apply_core_layer_global_height(self, structures: list[dict], mode: str) -> None:
-            height = self.get_val(f"{mode}{CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX}")
-            for structure in structures:
-                structure[CORE_LAYER_HEIGHT_Z_KEY] = height
 
         def _boundary_combo_widgets(self) -> list[QComboBox]:
             widgets = []
@@ -324,6 +390,7 @@ class MainWindowModeStateMixin:
             self.live_preview_mode = mode
             self._ensure_mode_page(mode)
             self.stacked_widget.setCurrentIndex(self.page_index_by_mode[mode])
+            self._sync_sticky_mesh_control()
             if hasattr(self, "_sync_left_panel_stack_height"):
                 self._sync_left_panel_stack_height()
             if mode == "Region Studio":
@@ -342,7 +409,6 @@ class MainWindowModeStateMixin:
                 if self.current_mesh is not None:
                     self.selection_controller.set_mesh(self.current_mesh)
 
-            self._sync_sticky_mesh_control()
             self.navigation_builder._apply_tab_styles()
             self._apply_mode_panel_width(mode)
             self._normalize_button_layout()
@@ -408,9 +474,8 @@ class MainWindowModeStateMixin:
                 hidden = self.current_mode == "FDM"
                 self.sticky_actions_group.setMaximumHeight(0 if hidden else 16777215)
                 self.sticky_actions_group.setVisible(not hidden)
-                page = self.stacked_widget.currentWidget() if hasattr(self, "stacked_widget") else None
-                if page is not None:
-                    page.setMinimumHeight(self.stacked_widget.height() if hidden else 0)
+                if hasattr(self, "_sync_left_panel_content_spacer"):
+                    self._sync_left_panel_content_spacer()
                 self.left_panel.layout().activate()
             if self.current_mode == "FDM":
                 return
@@ -418,6 +483,9 @@ class MainWindowModeStateMixin:
                 self.sticky_cad_mesh_btn.setVisible(self.current_mode in {"Region Studio", "Contacts"})
                 self._style_sticky_cad_mesh_button(bool(getattr(self, "general_cad_mesh_enabled", False)))
             if self.current_mode in {"Region Studio", "Contacts"}:
+                self._set_sticky_mesh_auto_state(False, False)
+                if hasattr(self, "sticky_mesh_input"):
+                    self.sticky_mesh_input.setEnabled(True)
                 project = getattr(self, "region_studio_project", None)
                 regions = list(getattr(project, "regions", []) or [])
                 if regions and hasattr(self, "sticky_mesh_input"):
@@ -425,12 +493,17 @@ class MainWindowModeStateMixin:
                 return
             widget = self.inputs.get(f"{self.current_mode}_mesh")
             if widget is None or not hasattr(self, "sticky_mesh_input"):
+                self._set_sticky_mesh_auto_state(False, False)
+                if hasattr(self, "sticky_mesh_input"):
+                    self.sticky_mesh_input.setEnabled(True)
                 return
+            self._set_sticky_mesh_auto_state(self._is_auto_mesh_enabled(f"{self.current_mode}_mesh"), True)
             try:
-                value = normalized_mesh_spacing(widget.text(), self._mesh_unit_for_key(f"{self.current_mode}_mesh"))
+                value = self.get_val(f"{self.current_mode}_mesh")
             except Exception:
                 value = normalized_mesh_spacing(self.sticky_mesh_input.value())
             self._set_sticky_mesh_value_mm(value)
+            self.sticky_mesh_input.setEnabled(not self._is_auto_mesh_enabled(f"{self.current_mode}_mesh"))
 
         def _refresh_fdm_target_summary(self) -> None:
             label = getattr(self, "printing_target_summary_label", None)
@@ -459,12 +532,15 @@ class MainWindowModeStateMixin:
             return f" | FDM: layer {layer:.3g} mm, {status}"
 
         def apply_fdm_printing_settings(self) -> bool:
+            if getattr(self, "printing_gcode_source_path", None):
+                return self._solidify_gcode_layers_for_fdm()
             target_model = self._active_fdm_target_model()
             if target_model is None:
                 self.status.setText("Generate or import a model before applying FDM settings.")
                 return False
             self._begin_fdm_apply_feedback()
             self.printing_target_model = target_model
+            self._refresh_fdm_auto_mesh_value()
             profile = self._collect_fdm_printing_profile()
             self._set_fdm_apply_progress(35)
             effect_result = apply_fdm_surface_effect(target_model, profile)
@@ -505,13 +581,15 @@ class MainWindowModeStateMixin:
                 return False
             self._set_fdm_apply_progress(70)
             self._apply_gcode_metadata_to_fdm_inputs(result.metrics)
+            self.printing_target_model = result.model
+            self._refresh_fdm_auto_mesh_value()
             profile = self._collect_fdm_printing_profile()
             self.printing_target_source_mode = "G-Code"
             self.printing_gcode_source_path = filename
             self.printing_gcode_metrics = result.metrics
             self.printing_target_fdm_profile = profile
             self._refresh_fdm_target_summary()
-            return self.solidify_gcode_layers_for_fdm()
+            return self._solidify_gcode_layers_for_fdm()
 
         def _apply_gcode_metadata_to_fdm_inputs(self, metrics: dict) -> None:
             self._set_fdm_input_value("layer_thickness", metrics.get("layer_thickness"))
@@ -524,7 +602,7 @@ class MainWindowModeStateMixin:
             if widget is not None and hasattr(widget, "setText"):
                 widget.setText(f"{float(value):.4g}")
 
-        def solidify_gcode_layers_for_fdm(self) -> bool:
+        def _solidify_gcode_layers_for_fdm(self) -> bool:
             filename = getattr(self, "printing_gcode_source_path", None)
             if not filename:
                 self.status.setText("Import G-Code before solidifying layers.")
@@ -540,6 +618,7 @@ class MainWindowModeStateMixin:
                 return self._show_gcode_toolpath_fallback(filename, profile)
             self._set_fdm_apply_progress(70)
             self.current_model = result.model
+            self._store_fdm_layer_metrics(self.current_model, profile, result.metrics)
             self.printing_target_model = result.model
             self.printing_target_source_mode = "G-Code Solid"
             self.printing_target_fdm_profile = profile
@@ -564,11 +643,13 @@ class MainWindowModeStateMixin:
                 profile,
                 "G-Code Toolpath",
                 self._gcode_toolpath_fallback_status(result.metrics),
+                result.metrics,
             )
 
-        def _show_gcode_result_model(self, model, profile: dict, source_mode: str, status_text: str) -> bool:
+        def _show_gcode_result_model(self, model, profile: dict, source_mode: str, status_text: str, metrics: dict) -> bool:
             self._set_fdm_apply_progress(70)
             self.current_model = model
+            self._store_fdm_layer_metrics(self.current_model, profile, metrics)
             self.printing_target_model = model
             self.printing_target_source_mode = source_mode
             self.printing_target_fdm_profile = profile
@@ -632,7 +713,7 @@ class MainWindowModeStateMixin:
         def _gcode_loaded_status(metrics: dict) -> str:
             layers = int(metrics.get("layer_count", 0) or 0)
             paths = int(metrics.get("path_count", 0) or 0)
-            return f"G-code loaded: {paths} extrusion path(s), {layers} layer(s). Choose Solidify Layers."
+            return f"G-code loaded: {paths} extrusion path(s), {layers} layer(s). Solid mesh is generated automatically."
 
         @staticmethod
         def _gcode_file_name(filename: str) -> str:
@@ -655,6 +736,12 @@ class MainWindowModeStateMixin:
             nozzle = float(metrics.get("nozzle_diameter", 0.0) or 0.0)
             return f"No closed contours found; showing nozzle toolpath mesh: {paths} path(s), {layers} layer(s), nozzle {nozzle:.3g} mm."
 
+        def stop_fdm_printing_operation(self) -> None:
+            if self.cancel_active_generation():
+                return
+            self.clear_current_model()
+            self.status.setText("FDM operation stopped.")
+
         @staticmethod
         def _store_fdm_layer_metrics(model, profile: dict, layer_metrics: dict) -> None:
             payload = dict(getattr(model, "profile", {}) or {})
@@ -668,8 +755,64 @@ class MainWindowModeStateMixin:
             for key, widget in self.inputs.items():
                 if not key.startswith(prefix):
                     continue
-                profile[key.removeprefix(prefix)] = self._fdm_widget_value(widget)
+                name = key.removeprefix(prefix)
+                profile[name] = self._fdm_profile_value(name, widget)
             return profile
+
+        def _fdm_profile_value(self, name: str, widget):
+            if name == "mesh_size" and self._is_fdm_auto_mesh_enabled():
+                return self._fdm_auto_mesh_spacing()
+            return self._fdm_widget_value(widget)
+
+        def _on_fdm_mesh_auto_toggled(self, checked: bool) -> None:
+            button = self._fdm_mesh_auto_button()
+            widget = self.inputs.get("printing_fdm_mesh_size")
+            if widget is not None:
+                widget.setEnabled(not checked)
+            if button is not None:
+                button.setStyleSheet(self._fdm_auto_mesh_style(checked))
+            self._refresh_fdm_auto_mesh_value()
+
+        def _refresh_fdm_auto_mesh_value(self) -> None:
+            if not self._is_fdm_auto_mesh_enabled():
+                return
+            widget = self.inputs.get("printing_fdm_mesh_size")
+            if widget is not None and hasattr(widget, "setText"):
+                widget.setText(f"{self._fdm_auto_mesh_spacing():.4g}")
+
+        def _is_fdm_auto_mesh_enabled(self) -> bool:
+            button = self._fdm_mesh_auto_button()
+            return bool(button is not None and button.isChecked())
+
+        def _fdm_mesh_auto_button(self):
+            return self.input_meta.get("printing_fdm_mesh_size", {}).get("auto")
+
+        @staticmethod
+        def _fdm_auto_mesh_style(checked: bool) -> str:
+            color = C_BTN_RED if checked else C_BTN_GREEN
+            return f"QPushButton {{ background: {color}; color: white; border: none; border-radius: 4px; font-weight: 700; padding: 0px; }}"
+
+        def _fdm_auto_mesh_spacing(self) -> float:
+            length, width, height = self._fdm_target_dimensions()
+            return auto_mesh_spacing(length, width, height)
+
+        def _fdm_target_dimensions(self) -> tuple[float, float, float]:
+            model = self._active_fdm_target_model()
+            if model is None:
+                return 1.0, 1.0, 1.0
+            bounds = self._fdm_model_bounds(model)
+            return tuple(float(max(value, 0.001)) for value in bounds)
+
+        @staticmethod
+        def _fdm_model_bounds(model) -> tuple[float, float, float]:
+            mins = np.asarray(getattr(model, "grid_min", (0.0, 0.0, 0.0)), dtype=np.float32)
+            maxs = np.asarray(getattr(model, "grid_max", (0.0, 0.0, 0.0)), dtype=np.float32)
+            if np.any(maxs > mins):
+                return tuple((maxs - mins).tolist())
+            vertices = np.asarray(getattr(model, "vertices", []), dtype=np.float32)
+            if vertices.size == 0:
+                return 1.0, 1.0, 1.0
+            return tuple((np.max(vertices, axis=0) - np.min(vertices, axis=0)).tolist())
 
         @staticmethod
         def _fdm_widget_value(widget):
@@ -694,13 +837,16 @@ class MainWindowModeStateMixin:
             widget = self.inputs.get(f"{self.current_mode}_mesh")
             if widget is None:
                 return
+            if self._is_auto_mesh_enabled(f"{self.current_mode}_mesh"):
+                return
             widget.setText(mesh_spacing_text(spacing_mm, self._mesh_unit_for_key(f"{self.current_mode}_mesh")))
 
         def _style_sticky_cad_mesh_button(self, active: bool) -> None:
             button = getattr(self, "sticky_cad_mesh_btn", None)
             if button is None:
                 return
-            button.setText("General Mesh ON" if active else "General Mesh OFF")
+            button.setText("Mesh")
+            button.setToolTip("General CAD mesh is ON." if active else "General CAD mesh is OFF.")
             if active:
                 button.setStyleSheet(
                     f"QPushButton {{ background: {C_BTN_BLUE}; color: white; font-weight: 700; "
@@ -849,8 +995,6 @@ class MainWindowModeStateMixin:
                     structure_density_value,
                 )
                 merge_regions = collect_merge_region_values(merge_widgets, self._collect_merge_parameter_value)
-                if mode == CORE_LAYERS_MODE:
-                    self._apply_core_layer_global_height(structures, mode)
                 n = len(structures)
                 avg_density = sum(r["density"] for r in structures) / max(n, 1)
                 core_toggle = self.inputs.get(f"{mode}{CORE_LAYER_TOGGLE_SUFFIX}")
@@ -906,8 +1050,9 @@ class MainWindowModeStateMixin:
 
             twist_enabled_widget = self.inputs.get(f"{mode}_twist_enabled")
             after_twist_widget = self.inputs.get(f"{mode}_twist_after_generated")
-            twist_enabled = bool(twist_enabled_widget is not None and twist_enabled_widget.isChecked())
-            after_twist_enabled = bool(after_twist_widget is not None and after_twist_widget.isChecked())
+            twist_menu_active = self._is_twist_parameter_menu_active(mode)
+            twist_enabled = bool(twist_menu_active and twist_enabled_widget is not None and twist_enabled_widget.isChecked())
+            after_twist_enabled = bool(twist_menu_active and after_twist_widget is not None and after_twist_widget.isChecked())
             if twist_enabled or after_twist_enabled:
                 twist_system = self.page_builder._coordinate_system_for_mode(mode)
                 twist_axes = self.page_builder._twist_axes_for_system(twist_system)
@@ -928,22 +1073,25 @@ class MainWindowModeStateMixin:
                 })
             elif mode == "Gradient":
                 gmode = getattr(self, "_gradient_mode", "density")  # set by mode_pages toggle
+                gradient_menu_active = self._is_gradient_parameter_menu_active()
+                if not gradient_menu_active:
+                    gmode = "density"
                 values.update({
                     "cell":          self.get_val("g_cell"),
                     "gradient_mode": gmode,
                     "gradient_coord_system": getattr(self, "_gradient_coord_system", "cartesian"),
-                    "gradient_helical_enabled": self.inputs["g_helical_en"].isChecked(),
+                    "gradient_helical_enabled": gradient_menu_active and self.inputs["g_helical_en"].isChecked(),
                     "gradient_helical_turns": self.get_val("g_helical_turns"),
-                    "gradient_helical_soft": self.inputs["g_helical_soft"].isChecked(),
+                    "gradient_helical_soft": gradient_menu_active and self.inputs["g_helical_soft"].isChecked(),
                     "gradient_helical_softness": self.get_val("g_helical_softness"),
                     "cp_density":    self.get_val("g_cp_dens") if gmode == "cell_pitch" else 30.0,
-                    "grad_x":  self.inputs["g_x_en"].isChecked(),
+                    "grad_x":  gradient_menu_active and self.inputs["g_x_en"].isChecked(),
                     "x_start": self.get_val("g_x_s"),
                     "x_end":   self.get_val("g_x_e"),
-                    "grad_y":  self.inputs["g_y_en"].isChecked(),
+                    "grad_y":  gradient_menu_active and self.inputs["g_y_en"].isChecked(),
                     "y_start": self.get_val("g_y_s"),
                     "y_end":   self.get_val("g_y_e"),
-                    "grad_z":  self.inputs["g_z_en"].isChecked(),
+                    "grad_z":  gradient_menu_active and self.inputs["g_z_en"].isChecked(),
                     "z_start": self.get_val("g_z_s"),
                     "z_end":   self.get_val("g_z_e"),
                 })

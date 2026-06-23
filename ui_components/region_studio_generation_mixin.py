@@ -17,15 +17,10 @@ from ui_components.message_dialogs import show_warning_box
 
 from constants import (
     C_BTN_GREEN,
-    MESH_SPACING_DEFAULT_MM,
 )
-from services.region_project import (
-    RegionProject,
-    RegionRecipe,
-    generate_region_project_from_region_models,
-    load_generated_model_npz,
-    region_project_to_dict,
-)
+from services.generated_model_npz import load_generated_model_npz
+from services.region_project_domain import RegionProject, RegionRecipe
+from services.region_project_repository import region_project_to_dict
 from services.region_single_model_builder import RegionSingleModelBuildInput
 from .custom_widgets import _NoScrollSlider
 from .button_styles import local_action_button_style
@@ -87,26 +82,14 @@ class RegionStudioGenerationMixin:
             return bool(getattr(self.app, "_live_preview_lightweight_active", False))
 
         def _lightweight_cad_recipe(self, recipe: RegionRecipe) -> RegionRecipe:
-            if not self._cad_live_preview_lightweight_active():
-                return recipe
-            adjusted = copy.deepcopy(recipe)
-            adjusted.mesh = max(float(adjusted.mesh), MESH_SPACING_DEFAULT_MM)
-            adjusted.point_budget = min(
-                int(adjusted.point_budget),
-                int(getattr(self.app, "cad_live_preview_point_budget", 250_000)),
-            )
-            return adjusted
+            return recipe
 
         def _lightweight_cad_project(self, project: RegionProject) -> RegionProject:
-            if not self._cad_live_preview_lightweight_active():
-                return project
-            adjusted = copy.deepcopy(project)
-            adjusted.regions = [self._lightweight_cad_recipe(recipe) for recipe in adjusted.regions]
-            return adjusted
+            return project
 
         def _cad_live_preview_status(self) -> None:
             if self._cad_live_preview_lightweight_active():
-                self._region_studio_set_status("CAD live preview is using reduced mesh and point budget.")
+                self._region_studio_set_status("CAD live preview is using the user mesh value.")
 
         def _region_studio_control_index(self, control: dict) -> int:
             try:
@@ -201,7 +184,7 @@ class RegionStudioGenerationMixin:
             if not preview:
                 self._region_studio_clear_view_before_generate()
             if preview and self._cad_live_preview_lightweight_active():
-                self.app.status.setText("CAD live preview is using reduced mesh and point budget.")
+                self.app.status.setText("CAD live preview is using the user mesh value.")
             else:
                 self.app.status.setText("Region Studio generation running...")
             QApplication.processEvents()
@@ -420,6 +403,8 @@ class RegionStudioGenerationMixin:
                 self._region_studio_clear_view_before_generate()
                 self._region_studio_set_status("Merge update running...")
                 QApplication.processEvents()
+                from services.region_project_generation import generate_region_project_from_region_models
+
                 model = generate_region_project_from_region_models(project, cache, preview=preview)
                 self.app.current_model = model
                 gradient_available = self.app._gradient_data_available("gradient")

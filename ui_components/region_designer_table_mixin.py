@@ -22,13 +22,8 @@ from services.mesh_spacing import (
     normalized_mesh_spacing,
 )
 
-from services.region_project import (
-    DEFAULT_STRUCTURE_BY_FAMILY,
-    create_project_from_stl_paths,
-    load_region_project,
-    save_region_project,
-    SOLIDWORKS_BOUNDARY_PADDING_MM,
-)
+from services.region_project_domain import DEFAULT_STRUCTURE_BY_FAMILY, SOLIDWORKS_BOUNDARY_PADDING_MM
+from services.region_project_repository import load_region_project, save_region_project
 from ui_components.custom_widgets import _fit_combo_popup_width
 from constants import (
     AUXETIC_ITEMS,
@@ -241,6 +236,8 @@ class RegionDesignerTableMixin:
             )
             if not paths:
                 return
+            from services.region_project_mesh import create_project_from_stl_paths
+
             added = create_project_from_stl_paths(paths, start_index=len(self.project.regions) + 1)
             self.project.regions.extend(added.regions)
             self.project.transitions.extend(added.transitions)

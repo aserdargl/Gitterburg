@@ -17,6 +17,17 @@ class ApplicationBootstrapTest(unittest.TestCase):
         self.assertNotIn("QSplashScreen", main_source)
         self.assertNotIn('"--region-project"', main_source)
 
+    def test_main_ui_import_does_not_load_region_generation_stack(self) -> None:
+        """Startup import must not pull heavy Region Studio generation modules."""
+        main_source = Path("main_ui.py").read_text(encoding="utf-8")
+        ui_sources = "\n".join(
+            Path(path).read_text(encoding="utf-8")
+            for path in Path("ui_components").glob("region_*.py")
+        )
+
+        self.assertNotIn("from services.region_project import", main_source)
+        self.assertNotIn("from services.region_project import", ui_sources)
+
     def test_worker_arguments_are_collected_from_single_source(self) -> None:
         """Worker flags must be parsed by the shared bootstrap module."""
         arguments = ["main_ui.py", "--region-project-worker", "in.json", "out.json"]

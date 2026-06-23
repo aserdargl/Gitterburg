@@ -23,11 +23,6 @@ from services.generation_lifecycle import GenerationLifecycle
 from services.generation_request_builder import GenerationRequestBuilder
 from services.model_cache import ModelCache
 from services.region_model_cache_loader import RegionModelCacheLoader
-from services.region_project import (
-    generate_region_model,
-    generate_region_project,
-    replace_region_in_project_model,
-)
 from services.region_single_model_builder import RegionSingleModelBuilder
 
 from constants import (
@@ -277,13 +272,28 @@ if __name__ == "__main__":
             region_live_preview_scheduler=RegionLivePreviewScheduler(),
             region_model_cache_loader=RegionModelCacheLoader(),
             region_single_model_builder=RegionSingleModelBuilder(
-                generate_region_model,
-                generate_region_project,
-                replace_region_in_project_model,
+                _generate_region_model,
+                _generate_region_project,
+                _replace_region_in_project_model,
             ),
             region_studio_status_formatter=RegionStudioStatusFormatter(),
             scalar_overlay_policy=ScalarOverlayPolicy(),
         )
+
+    def _generate_region_model(*args, **kwargs):
+        from services.region_project_mesh import generate_region_model
+
+        return generate_region_model(*args, **kwargs)
+
+    def _generate_region_project(*args, **kwargs):
+        from services.region_project_generation import generate_region_project
+
+        return generate_region_project(*args, **kwargs)
+
+    def _replace_region_in_project_model(*args, **kwargs):
+        from services.region_project_model_assembler import replace_region_in_project_model
+
+        return replace_region_in_project_model(*args, **kwargs)
 
     exit_with_application(
         sys.argv,

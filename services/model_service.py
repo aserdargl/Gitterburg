@@ -71,8 +71,7 @@ def generate_model(
     is_preview:
         When True and *mesh_pts_override* is not set, the mesh density is
         automatically reduced to ``_PREVIEW_MESH_MULTIPLIER × mesh_pts`` for
-        fast visual feedback.  The point budget is also capped at
-        ``_PREVIEW_POINT_BUDGET``.
+        fast visual feedback.
     """
     if mode == CORE_LAYERS_MODE:
         values = apply_core_layer_dimensions(values)
@@ -295,6 +294,7 @@ def generate_model(
         faces,
         vertices,
         signed_field_override=signed_field if signed_field_override is not None or wall_layer_parts else None,
+        include_surface_area=not is_preview,
     )
     timings["stats"] = perf_counter() - t0
     timings["total"] = perf_counter() - t_total

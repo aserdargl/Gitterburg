@@ -12,6 +12,7 @@ from services.gcode_fdm_importer import GCodeExtrusionSegment, parse_gcode_extru
 from services.gcode_layer_solidifier_constants import (
     GCODE_SOLIDIFY_DEFAULT_LAYER_THICKNESS,
     GCODE_SOLIDIFY_DEFAULT_MESH_SIZE,
+    GCODE_SOLIDIFY_MAX_LOOP_SAMPLE_POINTS,
     GCODE_SOLIDIFY_MIN_LOOP_POINTS,
     GCODE_SOLIDIFY_TOLERANCE,
 )
@@ -144,6 +145,7 @@ def _resampled_loops(loops: list[np.ndarray], mesh_size: float) -> list[np.ndarr
 
 
 def _resampled_loop(loop: np.ndarray, max_edge: float) -> np.ndarray:
+    max_edge = _bounded_loop_mesh_size(loop, max_edge)
     points = []
     for index, start in enumerate(loop):
         end = loop[(index + 1) % len(loop)]
@@ -153,6 +155,17 @@ def _resampled_loop(loop: np.ndarray, max_edge: float) -> np.ndarray:
             factor = step / steps
             points.append((start + (end - start) * factor).tolist())
     return np.asarray(points, dtype=np.float32)
+
+
+def _bounded_loop_mesh_size(loop: np.ndarray, requested: float) -> float:
+    perimeter = _loop_perimeter(loop)
+    minimum = perimeter / float(GCODE_SOLIDIFY_MAX_LOOP_SAMPLE_POINTS)
+    return max(float(requested), minimum, GCODE_SOLIDIFY_TOLERANCE)
+
+
+def _loop_perimeter(loop: np.ndarray) -> float:
+    shifted = np.roll(loop, -1, axis=0)
+    return float(np.sum(np.linalg.norm(shifted - loop, axis=1)))
 
 
 def _triangulate_loops(loops: list[np.ndarray], z_center: float) -> tuple[np.ndarray, np.ndarray]:

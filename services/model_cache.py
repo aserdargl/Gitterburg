@@ -36,6 +36,11 @@ class ModelCache:
         self._models[cache_key] = model
         self._trim_to_limit()
 
+    def set_limit(self, limit: int) -> None:
+        """Update the cache size limit and discard excess old entries."""
+        self.limit = max(0, int(limit))
+        self._trim_to_limit()
+
     def clear(self) -> None:
         """Remove every cached model."""
         self._models.clear()

@@ -6,9 +6,6 @@ from typing import Any
 import numpy as np
 
 from core.analysis import MeshStats
-from constants import (
-    REGION_PREVIEW_POINT_BUDGET,
-)
 from services.merge_methods import merge_method_by_display_name
 from services.merge_methods.no_merge_constants import NO_MERGE_KEY
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
@@ -536,7 +533,6 @@ def generate_merged_region_project(project: RegionProject, preview: bool = False
     axis_index = {"X": 0, "Y": 1, "Z": 2}[axis]
     merge_boundaries = _merge_boundaries_from_regions(project, axis, origin, extents)
     mesh = min(normalized_mesh_spacing(region.mesh) for region in project.regions)
-    point_budget = REGION_PREVIEW_POINT_BUDGET if preview else max(region.point_budget for region in project.regions)
     values: dict[str, Any] = {
         "length": float(extents[0]),
         "width": float(extents[1]),
@@ -562,7 +558,7 @@ def generate_merged_region_project(project: RegionProject, preview: bool = False
         "merge_axis": axis,
     }
 
-    model = _generate_model("Hybrid", values, mesh_pts_override=None, point_budget=point_budget)
+    model = _generate_model("Hybrid", values, mesh_pts_override=None, point_budget=None)
     model.vertices = np.asarray(model.vertices, dtype=np.float32) + origin
     model.title = "Region Designer Merge"
     model.description = " | ".join(

@@ -8,10 +8,7 @@ from PySide6.QtWidgets import (
 from constants import (
     C_BTN_RED, C_BORDER,
 )
-from services.region_project import (
-    TransitionRecipe,
-    SOLIDWORKS_BOUNDARY_PADDING_MM,
-)
+from services.region_project_domain import SOLIDWORKS_BOUNDARY_PADDING_MM, TransitionRecipe
 from services.merge_methods import (
     merge_method_options,
 )

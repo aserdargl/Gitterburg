@@ -6,10 +6,22 @@ from typing import Any
 from services.mesh_spacing import normalized_mesh_spacing
 from services.merge_methods import merge_method_key_from_display
 from services.model_service_constants import (
-    CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX,
+    CORE_LAYER_CENTER_X_KEY,
+    CORE_LAYER_CENTER_Y_KEY,
+    CORE_LAYER_CENTER_Z_KEY,
+    CORE_LAYER_HEIGHT_KEY,
     CORE_LAYER_HEIGHT_Z_KEY,
+    CORE_LAYER_LENGTH_X_KEY,
     CORE_LAYER_RANGE_FROM_KEY,
     CORE_LAYER_RANGE_TO_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_X_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_Y_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_Z_KEY,
+    CORE_LAYER_SUBTRACT_ENABLED_KEY,
+    CORE_LAYER_SUBTRACT_HEIGHT_KEY,
+    CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
+    CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
+    CORE_LAYER_WIDTH_Y_KEY,
     DENSITY_CONTROL_MODE,
     FIELD_THICKNESS_KEY,
     THICKNESS_CONTROL_MODE,
@@ -68,7 +80,7 @@ def _collect_core_layer_dimensions(mode: str, value_reader: Callable[[str], Any]
     return {
         "length": value_reader(f"{mode}_lx"),
         "width": value_reader(f"{mode}_ly"),
-        "height": value_reader(f"{mode}{CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX}"),
+        "height": 1.0,
         "mesh": normalized_mesh_spacing(value_reader(f"{mode}_mesh")),
     }
 
@@ -195,6 +207,7 @@ def _structure_value(
         "color": color_resolver(region, index),
     }
     _add_optional_structure_parameters(value, region)
+    _add_optional_core_layer_volume(value, region)
     _add_optional_core_layer_range(value, region)
     return value
 
@@ -214,6 +227,25 @@ def _add_optional_core_layer_range(value: dict[str, Any], region: dict[str, Any]
     value[CORE_LAYER_RANGE_TO_KEY] = _optional_control_value(region, CORE_LAYER_RANGE_TO_KEY)
     if region.get(CORE_LAYER_HEIGHT_Z_KEY) is not None:
         value[CORE_LAYER_HEIGHT_Z_KEY] = _optional_control_value(region, CORE_LAYER_HEIGHT_Z_KEY)
+
+
+def _add_optional_core_layer_volume(value: dict[str, Any], region: dict[str, Any]) -> None:
+    if region.get(CORE_LAYER_CENTER_X_KEY) is None:
+        return
+    for key in _core_layer_volume_keys():
+        value[key] = _optional_control_value(region, key)
+    control = region.get(CORE_LAYER_SUBTRACT_ENABLED_KEY)
+    value[CORE_LAYER_SUBTRACT_ENABLED_KEY] = bool(control.isChecked()) if control is not None else False
+
+
+def _core_layer_volume_keys() -> tuple[str, ...]:
+    return (
+        CORE_LAYER_CENTER_X_KEY, CORE_LAYER_CENTER_Y_KEY, CORE_LAYER_CENTER_Z_KEY,
+        CORE_LAYER_LENGTH_X_KEY, CORE_LAYER_WIDTH_Y_KEY, CORE_LAYER_HEIGHT_KEY,
+        CORE_LAYER_SUBTRACT_CENTER_X_KEY, CORE_LAYER_SUBTRACT_CENTER_Y_KEY,
+        CORE_LAYER_SUBTRACT_CENTER_Z_KEY, CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
+        CORE_LAYER_SUBTRACT_WIDTH_Y_KEY, CORE_LAYER_SUBTRACT_HEIGHT_KEY,
+    )
 
 
 def _optional_control_value(region: dict[str, Any], key: str) -> float:

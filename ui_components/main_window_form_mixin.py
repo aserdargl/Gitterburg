@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QToolTip,
 )
+from constants import MESH_UNIT_COMBO_COMPACT_PROPERTY
 
 try:
     import customtkinter as ctk
@@ -40,9 +41,9 @@ class MainWindowFormMixin:
             app = QApplication.instance()
             if app is None:
                 return
-            tooltip_bg = self.theme_colors.get("bg_panel", "#FFFDF7")
-            tooltip_border = self.theme_colors.get("border", "#D5DFEA")
-            tooltip_text = "#1F2937"
+            tooltip_bg = "#FFF7D6"
+            tooltip_border = "#D6B85A"
+            tooltip_text = "#111827"
             tooltip_rule = (
                 "QToolTip {"
                 f"background-color: {tooltip_bg}; "
@@ -55,8 +56,11 @@ class MainWindowFormMixin:
                 "}"
             )
             app_style = app.styleSheet() or ""
-            if "QToolTip" not in app_style:
-                app.setStyleSheet((app_style + "\n" + tooltip_rule).strip())
+            if "QToolTip" in app_style:
+                app_style = re.sub(r"QToolTip\s*\{[^}]*\}", tooltip_rule, app_style)
+            else:
+                app_style = (app_style + "\n" + tooltip_rule).strip()
+            app.setStyleSheet(app_style)
             tooltip_palette = app.palette()
             for group in (
                 QPalette.ColorGroup.Active,
@@ -111,7 +115,7 @@ class MainWindowFormMixin:
             return (
                 "QComboBox { background: #FFFFFF; color: #18212F; "
                 "border: 1px solid #B8C3D1; border-radius: 4px; "
-                "padding: 2px 20px 2px 6px; font-size: 10pt; "
+                "padding: 2px 0px 2px 6px; font-size: 10pt; "
                 "min-height: 22px; max-height: 22px; }"
                 "QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; "
                 "width: 18px; border: none; background: transparent; }"
@@ -151,6 +155,8 @@ class MainWindowFormMixin:
         def _apply_global_form_control_style(self) -> None:
             dropdown_style = self._global_dropdown_style()
             for combo in self.findChildren(QComboBox):
+                if combo.property(MESH_UNIT_COMBO_COMPACT_PROPERTY) is True:
+                    continue
                 combo.setStyleSheet(dropdown_style)
                 combo.setMinimumSize(108, 28)
                 combo.setMaximumSize(108, 28)

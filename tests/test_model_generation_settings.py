@@ -8,12 +8,12 @@ from services.model_generation_settings import resolve_generation_resolution
 class ModelGenerationSettingsTest(unittest.TestCase):
     """Regression tests for generation mesh and budget resolution."""
 
-    def test_preview_uses_coarser_spacing_and_default_budget(self) -> None:
-        """Preview requests must use coarser spacing when no override is provided."""
+    def test_preview_uses_preview_spacing_without_default_budget(self) -> None:
+        """Preview requests must not add a hidden point-budget cap."""
         settings = resolve_generation_resolution({"mesh": 0.05}, None, None, True)
         self.assertEqual(20, settings.mesh_points)
         self.assertAlmostEqual(0.05 / 0.55, settings.mesh_spacing_mm)
-        self.assertEqual(350_000, settings.point_budget)
+        self.assertIsNone(settings.point_budget)
 
     def test_override_keeps_explicit_mesh_value(self) -> None:
         """Explicit mesh override must not be reduced again for preview."""
@@ -26,6 +26,13 @@ class ModelGenerationSettingsTest(unittest.TestCase):
         """Wall layers must cap high point budgets to the memory guard."""
         settings = resolve_generation_resolution({"mesh": 0.05, "wall_layers_enabled": True}, None, 2_000_000, False)
         self.assertEqual(900_000, settings.point_budget)
+
+    def test_no_default_budget_cap_when_user_sets_mesh(self) -> None:
+        """User mesh spacing must not be silently reduced by a default budget."""
+        settings = resolve_generation_resolution({"mesh": 0.001, "wall_layers_enabled": True}, None, None, False)
+        self.assertEqual(1000, settings.mesh_points)
+        self.assertEqual(0.001, settings.mesh_spacing_mm)
+        self.assertIsNone(settings.point_budget)
 
 
 if __name__ == "__main__":

@@ -10,9 +10,22 @@ from services.fdm_printing_metadata import add_fdm_profile, append_fdm_descripti
 from services.merge_coordinate import normalized_merge_axis_label
 from services.model_entities import GeneratedModel
 from services.model_service_constants import (
+    CORE_LAYER_CENTER_X_KEY,
+    CORE_LAYER_CENTER_Y_KEY,
+    CORE_LAYER_CENTER_Z_KEY,
+    CORE_LAYER_HEIGHT_KEY,
     CORE_LAYER_HEIGHT_Z_KEY,
+    CORE_LAYER_LENGTH_X_KEY,
     CORE_LAYER_RANGE_FROM_KEY,
     CORE_LAYER_RANGE_TO_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_X_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_Y_KEY,
+    CORE_LAYER_SUBTRACT_CENTER_Z_KEY,
+    CORE_LAYER_SUBTRACT_ENABLED_KEY,
+    CORE_LAYER_SUBTRACT_HEIGHT_KEY,
+    CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
+    CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
+    CORE_LAYER_WIDTH_Y_KEY,
     CORE_LAYER_DEBUG_PREFIX,
     CORE_LAYER_ENABLED_KEY,
     CORE_LAYERS_MODE,
@@ -220,9 +233,19 @@ def _overlay_structure(index: int, structure: dict[str, Any]) -> dict[str, Any]:
 
 
 def _add_core_layer_range_overlay(payload: dict[str, Any], structure: dict[str, Any]) -> None:
-    for key in (CORE_LAYER_RANGE_FROM_KEY, CORE_LAYER_RANGE_TO_KEY, CORE_LAYER_HEIGHT_Z_KEY):
+    keys = (
+        CORE_LAYER_RANGE_FROM_KEY, CORE_LAYER_RANGE_TO_KEY, CORE_LAYER_HEIGHT_Z_KEY,
+        CORE_LAYER_CENTER_X_KEY, CORE_LAYER_CENTER_Y_KEY, CORE_LAYER_CENTER_Z_KEY,
+        CORE_LAYER_LENGTH_X_KEY, CORE_LAYER_WIDTH_Y_KEY, CORE_LAYER_HEIGHT_KEY,
+        CORE_LAYER_SUBTRACT_CENTER_X_KEY, CORE_LAYER_SUBTRACT_CENTER_Y_KEY,
+        CORE_LAYER_SUBTRACT_CENTER_Z_KEY, CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
+        CORE_LAYER_SUBTRACT_WIDTH_Y_KEY, CORE_LAYER_SUBTRACT_HEIGHT_KEY,
+    )
+    for key in keys:
         if key in structure:
             payload[key] = float(structure.get(key, 0.0) or 0.0)
+    if CORE_LAYER_SUBTRACT_ENABLED_KEY in structure:
+        payload[CORE_LAYER_SUBTRACT_ENABLED_KEY] = bool(structure.get(CORE_LAYER_SUBTRACT_ENABLED_KEY))
 
 
 def _debug_structure(index: int, structure: dict[str, Any]) -> str:

@@ -7,6 +7,7 @@ import numpy as np
 
 from core.grid import build_graded_grid, build_grid
 from services.core_layer_cell_size import core_layer_grid_cell_size
+from services.core_layer_geometry import core_layer_structures_have_volumes, core_layer_volume_bounds
 from services.model_generation_context import ModelGenerationContext
 from services.model_service_constants import CORE_LAYERS_MODE
 
@@ -95,9 +96,13 @@ def _core_layers_grid(
     boundary_type: str,
     mesh_spacing_mm: float | None,
 ) -> ModelGrid:
+    structures = values.get("structures", [])
     cell_size = core_layer_grid_cell_size(values.get("structures", []))
     dims = [length / max(cell_size, GRID_EPSILON) for length in context.grid_lengths]
-    return _build_uniform_model_grid(cell_size, dims, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
+    grid = _build_uniform_model_grid(cell_size, dims, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
+    if isinstance(structures, list) and core_layer_structures_have_volumes(structures):
+        return _shift_core_layer_volume_grid(grid, structures)
+    return grid
 
 
 def _graded_grid(
@@ -148,6 +153,21 @@ def _build_uniform_model_grid(
 ) -> ModelGrid:
     result = build_grid(cell_size, dims, mesh_points, boundary_type, context.radius_value, max_total_points=point_budget, target_spacing_mm=mesh_spacing_mm)
     return ModelGrid(*result, cell_size=cell_size, dims=dims)
+
+
+def _shift_core_layer_volume_grid(grid: ModelGrid, structures: list[dict[str, Any]]) -> ModelGrid:
+    bounds_min, _ = core_layer_volume_bounds(structures)
+    return ModelGrid(
+        grid.x_grid, grid.y_grid, grid.z_grid,
+        grid.real_x + float(bounds_min[0]),
+        grid.real_y + float(bounds_min[1]),
+        grid.real_z + float(bounds_min[2]),
+        grid.mask, grid.boundary_field, grid.point_counts,
+        cell_size=grid.cell_size,
+        dims=grid.dims,
+        visualization_field=grid.visualization_field,
+        visualization_label=grid.visualization_label,
+    )
 
 
 def _build_variable_cell_grid(

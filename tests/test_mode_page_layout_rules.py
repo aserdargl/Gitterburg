@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 import unittest
 
+from ui_components.main_window_language_audio_mixin import MainWindowLanguageAudioMixin
+
 
 class ModePageLayoutRulesTest(unittest.TestCase):
     """Regression checks for shared mode-page layout placement."""
@@ -50,6 +52,17 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertIn("WALL_LAYERS_FILL_VOID_SUFFIX", source)
         self.assertNotIn("WALL_LAYERS_CORE_MODE_SUFFIX", source)
         self.assertNotIn("WALL_LAYERS_CORE_SUFFIX", source)
+
+    def test_mesh_spacing_rows_have_auto_toggle(self) -> None:
+        """Shared mesh rows must expose Auto without local per-page patches."""
+        source = Path("ui_components/mode_page_fields_mixin.py").read_text(encoding="utf-8")
+        state_source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
+
+        self.assertIn('QPushButton("Auto")', source)
+        self.assertIn("C_BTN_RED if checked else C_BTN_GREEN", source)
+        self.assertIn("widget.setEnabled(not checked)", source)
+        self.assertIn("return self._auto_mesh_spacing_for_key(key)", state_source)
+        self.assertIn("auto_mesh_spacing(*values)", state_source)
 
     def test_old_send_3d_panel_is_removed_from_mode_pages(self) -> None:
         """Mode pages must not keep the old Send 3D activation panel."""
@@ -108,15 +121,45 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertIn("self.stacked_widget.updateGeometry()", source)
         self.assertIn("LEFT_PANEL_STACK_ACTION_GAP", source)
         self.assertIn("self._sync_left_panel_stack_height()", mode_state_source)
+        repaint_block = source.split("def _force_layout_repaint", 1)[1].split("def build_status_bar", 1)[0]
+        self.assertIn("self._sync_left_panel_stack_height()", repaint_block)
+        self.assertIn("layout.activate()", repaint_block)
+        self.assertLess(
+            mode_state_source.index("self._sync_sticky_mesh_control()"),
+            mode_state_source.index("self._sync_left_panel_stack_height()"),
+        )
+        self.assertIn("self._visible_sticky_actions_height()", source)
 
-    def test_left_panel_extra_space_stays_below_sticky_actions(self) -> None:
-        """Unused left-panel height must not appear between content and actions."""
+    def test_sticky_actions_bar_is_not_framed_as_inner_group(self) -> None:
+        """Actions already lives in its own lower area and must not look double-boxed."""
+        source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
+        block = source.split("def _build_sticky_actions_bar", 1)[1].split("def build_right_panel", 1)[0]
+
+        self.assertIn("self.sticky_actions_group = QWidget()", block)
+        self.assertNotIn('setObjectName("StickyActionsBar")', block)
+        self.assertNotIn("QFrame#StickyActionsBar", block)
+
+    def test_left_panel_extra_space_pushes_sticky_actions_to_bottom(self) -> None:
+        """Unused left-panel height must keep actions anchored near the lower edge."""
         source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
         block = source.split("def build_left_panel", 1)[1].split("def _ensure_mode_page", 1)[0]
+        sticky_block = source.split("def _build_sticky_actions_bar", 1)[1].split("def build_right_panel", 1)[0]
 
-        self.assertIn("layout.addWidget(self.stacked_widget, 0)", block)
-        self.assertIn("self._build_sticky_actions_bar(layout)", block)
-        self.assertIn("layout.addStretch(1)", block)
+        self.assertLess(block.index("left_panel_content_spacer"), block.index("self._build_sticky_actions_bar(layout)"))
+        self.assertIn("QSizePolicy.Policy.Expanding", block)
+        self.assertIn("STICKY_ACTIONS_BOTTOM_GAP", sticky_block)
+
+    def test_fdm_mode_disables_left_panel_spacer(self) -> None:
+        """FDM must not keep the removed FDM/FFF toggle blank space alive."""
+        layout_source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
+        state_source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
+        spacer_block = layout_source.split("def _sync_left_panel_content_spacer", 1)[1].split("def _visible_sticky_actions_height", 1)[0]
+        sticky_block = state_source.split("def _sync_sticky_mesh_control", 1)[1].split("def _refresh_fdm_target_summary", 1)[0]
+
+        self.assertIn('getattr(self, "current_mode", "") == "FDM"', spacer_block)
+        self.assertIn("QSizePolicy.Policy.Fixed", spacer_block)
+        self.assertIn("QSizePolicy.Policy.Expanding", spacer_block)
+        self.assertIn("self._sync_left_panel_content_spacer()", sticky_block)
 
     def test_porous_equations_precede_live_panel(self) -> None:
         """Porous definitions must stay above the compact live panel."""
@@ -188,6 +231,71 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertIn("live_group.setFixedHeight(LIVE_SLIDER_COLLAPSED_HEIGHT)", source)
         self.assertIn("live_group.setMaximumHeight(live_group.sizeHint().height())", source)
         self.assertIn("live_group.updateGeometry()", source)
+
+    def test_core_layers_radius_state_does_not_require_old_lz_input(self) -> None:
+        """Core Layers page creation must not revive the removed local Z input."""
+        app = _RadiusStateProbe("Core Layers")
+
+        app.update_radius_state("Core Layers")
+
+        self.assertFalse(app.inputs["Core Layers_radius"].enabled)
+        self.assertTrue(app.inputs["Core Layers_lx"].enabled)
+        self.assertTrue(app.inputs["Core Layers_ly"].enabled)
+        self.assertNotIn("Core Layers_lz", app.inputs)
+
+
+class _RadiusStateProbe(MainWindowLanguageAudioMixin):
+    def __init__(self, mode: str) -> None:
+        self.current_language = "EN"
+        self.imported_geometry = None
+        self.coordinate_selector_buttons = {}
+        self.inputs = {
+            f"{mode}_bound": _TextControl("Cuboid"),
+            f"{mode}_radius": _StateControl(),
+            f"{mode}_lx": _StateControl(),
+            f"{mode}_ly": _StateControl(),
+        }
+        self.input_meta = {
+            f"{mode}_radius": _meta(),
+            f"{mode}_lx": _meta(),
+            f"{mode}_ly": _meta(),
+        }
+
+
+class _TextControl:
+    def __init__(self, text: str) -> None:
+        self._text = text
+
+    def currentText(self) -> str:
+        return self._text
+
+
+class _StateControl:
+    def __init__(self) -> None:
+        self.enabled = True
+
+    def setEnabled(self, enabled: bool) -> None:
+        self.enabled = bool(enabled)
+
+
+class _RowProbe:
+    def __init__(self) -> None:
+        self.visible = True
+
+    def setVisible(self, visible: bool) -> None:
+        self.visible = bool(visible)
+
+
+class _LabelProbe:
+    def __init__(self) -> None:
+        self.text = ""
+
+    def setText(self, text: str) -> None:
+        self.text = str(text)
+
+
+def _meta() -> dict:
+    return {"row": _RowProbe(), "label": _LabelProbe()}
 
 
 if __name__ == "__main__":

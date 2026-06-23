@@ -45,6 +45,34 @@ class ModelGridBuilderTest(unittest.TestCase):
         self.assertEqual(2.0, grid.cell_size)
         self.assertEqual([5.0, 6.0, 7.0], grid.dims)
 
+    def test_core_layers_volume_grid_centers_size_on_entered_center(self) -> None:
+        """Core Layers explicit volumes must not return to origin-corner sizing."""
+        grid = build_model_grid(
+            "Core Layers",
+            {"cell": 9.0, "structures": [_centered_core_structure(0.0)]},
+            _context(lengths=[10.0, 10.0, 10.0]),
+            mesh_points=4,
+            point_budget=None,
+        )
+
+        self.assertEqual(-5.0, float(np.min(grid.real_x)))
+        self.assertEqual(5.0, float(np.max(grid.real_x)))
+        self.assertEqual(-5.0, float(np.min(grid.real_y)))
+        self.assertEqual(5.0, float(np.max(grid.real_y)))
+
+    def test_core_layers_volume_grid_allows_negative_center_coordinates(self) -> None:
+        """Core Layers explicit center values must be real coordinates."""
+        grid = build_model_grid(
+            "Core Layers",
+            {"cell": 9.0, "structures": [_centered_core_structure(-10.0)]},
+            _context(lengths=[10.0, 10.0, 10.0]),
+            mesh_points=4,
+            point_budget=None,
+        )
+
+        self.assertEqual(-15.0, float(np.min(grid.real_x)))
+        self.assertEqual(-5.0, float(np.max(grid.real_x)))
+
     def test_spacing_drives_point_counts_by_physical_size(self) -> None:
         """Mesh spacing must resolve grid points from millimeter extents."""
         grid = build_model_grid(
@@ -59,17 +87,30 @@ class ModelGridBuilderTest(unittest.TestCase):
         self.assertEqual([20, 24, 28], grid.point_counts.tolist())
 
 
-def _context() -> ModelGenerationContext:
+def _context(lengths: list[float] | None = None) -> ModelGenerationContext:
+    lengths = lengths or [10.0, 12.0, 14.0]
     return ModelGenerationContext(
-        lengths=[10.0, 12.0, 14.0],
+        lengths=lengths,
         sandwich_enabled=False,
         sandwich_thickness=0.0,
         boundary_type="Cuboid",
         radius_value=0.0,
         boundary_layer_pad=(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-        grid_lengths=[10.0, 12.0, 14.0],
+        grid_lengths=lengths,
         object_offset=(0.0, 0.0, 0.0),
     )
+
+
+def _centered_core_structure(center: float) -> dict[str, float]:
+    return {
+        "cell": 2.0,
+        "center_x": center,
+        "center_y": center,
+        "center_z": center,
+        "length_x": 10.0,
+        "width_y": 10.0,
+        "height": 10.0,
+    }
 
 
 def _cell_pitch_values() -> dict:

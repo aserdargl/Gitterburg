@@ -109,9 +109,11 @@ def calculate_mesh_stats(
     faces: np.ndarray,
     vertices: np.ndarray,
     signed_field_override: np.ndarray | None = None,
+    include_surface_area: bool = True,
 ) -> MeshStats:
     """Compute porosity, relative density, solid volume, and surface area."""
-    rust_stats = _calculate_mesh_stats_rust(
+    rust_stats = _calculate_mesh_stats_rust_when_enabled(
+        include_surface_area,
         field_values,
         thickness_field,
         mask,
@@ -124,7 +126,35 @@ def calculate_mesh_stats(
     )
     if rust_stats is not None:
         return rust_stats
-    return _calculate_mesh_stats_numpy(field_values, thickness_field, mask, cell_size, dims, point_counts, faces, vertices, signed_field_override)
+    return _calculate_mesh_stats_numpy(
+        field_values,
+        thickness_field,
+        mask,
+        cell_size,
+        dims,
+        point_counts,
+        faces,
+        vertices,
+        signed_field_override,
+        include_surface_area,
+    )
+
+
+def _calculate_mesh_stats_rust_when_enabled(
+    include_surface_area: bool,
+    field_values: np.ndarray,
+    thickness_field: Union[np.ndarray, float],
+    mask: np.ndarray,
+    cell_size: Union[float, np.ndarray],
+    dims: Union[Sequence[float], np.ndarray],
+    point_counts: np.ndarray,
+    faces: np.ndarray,
+    vertices: np.ndarray,
+    signed_field_override: np.ndarray | None,
+) -> MeshStats | None:
+    if not include_surface_area:
+        return None
+    return _calculate_mesh_stats_rust(field_values, thickness_field, mask, cell_size, dims, point_counts, faces, vertices, signed_field_override)
 
 
 def _calculate_mesh_stats_rust(
@@ -162,6 +192,7 @@ def _calculate_mesh_stats_numpy(
     faces: np.ndarray,
     vertices: np.ndarray,
     signed_field_override: np.ndarray | None = None,
+    include_surface_area: bool = True,
 ) -> MeshStats:
     valid_mask = mask.flatten()
     field_flat = field_values.flatten()
@@ -188,7 +219,7 @@ def _calculate_mesh_stats_numpy(
     )
     solid_volume = solid_count * voxel_volume
 
-    if len(faces) == 0 or len(vertices) == 0:
+    if not include_surface_area or len(faces) == 0 or len(vertices) == 0:
         surface_area = 0.0
     else:
         edge_a = vertices[faces[:, 1]] - vertices[faces[:, 0]]

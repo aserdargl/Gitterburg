@@ -15,10 +15,7 @@ from ui_components.export_notification import show_export_notification
 from ui_components.message_dialogs import show_error_box
 
 from services.export_stl import export_binary_stl
-from services.region_project import (
-    generate_region_project,
-    SOLIDWORKS_BOUNDARY_PADDING_MM,
-)
+from services.region_project_domain import SOLIDWORKS_BOUNDARY_PADDING_MM
 from constants import (
     AUXETIC_ITEMS,
     C_BG_SOFT,
@@ -299,6 +296,8 @@ class RegionDesignerPreviewMixin:
                 self.final_btn.setEnabled(False)
                 self.preview_hint.setText("Generating...")
                 self._sync_project_from_table()
+                from services.region_project_generation import generate_region_project
+
                 model = generate_region_project(self.project, preview=preview)
                 self.current_model = model
                 self._render_model(model)
@@ -684,6 +683,8 @@ class RegionDesignerPreviewMixin:
                     return
                 if not path.lower().endswith(".stl"):
                     path += ".stl"
+                from services.region_project_generation import generate_region_project
+
                 model = generate_region_project(self.project, preview=False)
                 export_binary_stl(path, model.vertices, model.faces, solid_name="Gitterburg Region Designer")
                 self.project.output = str(Path(path))

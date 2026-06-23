@@ -6,12 +6,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
-from services.model_service_constants import CORE_LAYER_HEIGHT_Z_KEY
+from services.model_service_constants import CORE_LAYER_DISTANCE_MAX_MM, CORE_LAYER_HEIGHT_Z_KEY
 from ui_components.core_layer_range_controls import (
     CoreBoundaryInput,
     attach_core_structure_range_controls,
     core_structure_range_bounds,
 )
+from ui_components.core_layer_volume_controls import CoreVolumeInput
 
 
 def _ensure_app() -> QApplication:
@@ -29,14 +30,22 @@ class CoreLayerRangeControlsTest(unittest.TestCase):
 
         self.assertEqual([(0.0, 10.0), (10.0, 20.0), (20.0, 30.0)], ranges)
 
-    def test_core_range_controls_use_existing_boundary_source(self) -> None:
-        """Core ranges must be attached to structures without duplicating merge state."""
+    def test_fusion_core_range_controls_use_existing_boundary_source(self) -> None:
+        """Fusion Core ranges must keep using the existing boundary source."""
         fusion_source = Path("ui_components/fusion_pages.py").read_text(encoding="utf-8")
         card_source = Path("ui_components/fusion_card_builders.py").read_text(encoding="utf-8")
 
+        self.assertIn("elif fusion_core_layers_enabled(builder, mode):", fusion_source)
         self.assertIn("attach_core_structure_range_controls(structure_widgets, merge_widgets, mode != CORE_LAYERS_MODE)", fusion_source)
         self.assertIn('"boundary_position": boundary_position', card_source)
         self.assertNotIn("boundary_row.addWidget(boundary_position)", card_source)
+
+    def test_core_layers_use_volume_controls_not_range_controls(self) -> None:
+        """Core Layers page must not reattach the old From/To range controls."""
+        fusion_source = Path("ui_components/fusion_pages.py").read_text(encoding="utf-8")
+
+        self.assertIn("attach_core_structure_volume_controls(structure_widgets)", fusion_source)
+        self.assertIn("elif fusion_core_layers_enabled(builder, mode):", fusion_source)
 
     def test_boundary_input_displays_and_returns_millimeters(self) -> None:
         """Boundary input must keep physical millimeter values."""
@@ -57,6 +66,15 @@ class CoreLayerRangeControlsTest(unittest.TestCase):
 
         self.assertTrue(field.hasAcceptableInput())
         self.assertAlmostEqual(field.value(), 20.0)
+
+    def test_core_volume_center_input_accepts_negative_coordinates(self) -> None:
+        """Core volume center fields must support real coordinate positions."""
+        _ensure_app()
+        field = CoreVolumeInput(0.0, -CORE_LAYER_DISTANCE_MAX_MM)
+        field.setText("-5")
+
+        self.assertTrue(field.hasAcceptableInput())
+        self.assertAlmostEqual(field.value(), -5.0)
 
     def test_core_boundary_source_is_plain_input_not_stepper(self) -> None:
         """Core boundary source must be the shared line-edit input."""

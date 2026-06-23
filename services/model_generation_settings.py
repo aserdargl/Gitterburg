@@ -3,12 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from constants import (
-    MESH_AXIS_MIN_POINTS,
-    MODEL_PREVIEW_MESH_MULTIPLIER,
-    MODEL_PREVIEW_POINT_BUDGET,
+from constants import MESH_AXIS_MIN_POINTS, MODEL_PREVIEW_MESH_MULTIPLIER
+from services.core_layer_geometry import (
+    core_layer_structures_have_physical_ranges,
+    core_layer_structures_have_volumes,
 )
-from services.core_layer_geometry import core_layer_structures_have_physical_ranges
 from services.mesh_spacing import normalized_mesh_spacing
 from services.model_service_constants import CORE_LAYER_PHYSICAL_POINT_BUDGET
 
@@ -55,7 +54,7 @@ def _resolve_mesh_points(
     if mesh_pts_override is not None:
         return mesh_pts_override, None, point_budget
     if is_preview:
-        return _legacy_mesh_points(values), _preview_mesh_spacing(values), point_budget or MODEL_PREVIEW_POINT_BUDGET
+        return _legacy_mesh_points(values), _preview_mesh_spacing(values), point_budget
     return _legacy_mesh_points(values), _mesh_spacing(values), point_budget
 
 
@@ -74,7 +73,9 @@ def _preview_mesh_spacing(values: dict[str, Any]) -> float:
 
 def _has_physical_core_layers(values: dict[str, Any]) -> bool:
     structures = values.get("structures", [])
-    return isinstance(structures, list) and core_layer_structures_have_physical_ranges(structures)
+    if not isinstance(structures, list):
+        return False
+    return core_layer_structures_have_volumes(structures) or core_layer_structures_have_physical_ranges(structures)
 
 
 def _capped_point_budget(point_budget: int | None, cap: int) -> int:

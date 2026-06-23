@@ -28,15 +28,8 @@ from services.model_service_constants import (
     CORE_LAYER_COORDINATES,
     CORE_LAYER_DEBUG_PREFIX,
     CORE_LAYER_DEFAULT_SPAN_MM,
-    CORE_LAYER_DISTANCE_MAX_MM,
-    CORE_LAYER_DISTANCE_MIN_MM,
     CORE_LAYER_ENABLED_KEY,
-    CORE_LAYER_GLOBAL_HEIGHT_BASE_TEXT,
-    CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX,
-    CORE_LAYER_GLOBAL_HEIGHT_LABEL,
-    CORE_LAYER_GLOBAL_HEIGHT_UNIT,
     CORE_LAYER_HEIGHT_Z_KEY,
-    CORE_LAYER_HEIGHT_TOOLTIP,
     CORE_LAYER_RANGE_FROM_KEY,
     CORE_LAYER_RANGE_TO_KEY,
     CORE_LAYER_SHAPE_LABEL,
@@ -49,6 +42,10 @@ from services.model_service_constants import (
 )
 from ui_components.custom_widgets import _ChoiceButtonGroup, _NoScrollComboBox
 from ui_components.core_layer_range_controls import attach_core_structure_range_controls
+from ui_components.core_layer_volume_controls import (
+    attach_core_structure_volume_controls,
+    core_volume_widget_keys,
+)
 from ui_components.mode_value_collectors import (
     STRUCTURE_THICKNESS_MODE,
     structure_cell_value,
@@ -60,9 +57,6 @@ from ui_components.mode_value_collectors import (
 HYBRID_STRUCTURE_COLORS = ["#E53935", "#1E88E5", "#43A047", "#FDD835", "#8E24AA", "#FB8C00", "#00ACC1", "#3949AB"]
 CORE_TOGGLE_WIDTH = 58
 CORE_TOGGLE_HEIGHT = 25
-CORE_GLOBAL_HEIGHT_WIDTH = 58
-CORE_GLOBAL_HEIGHT_HEIGHT = 25
-CORE_GLOBAL_HEIGHT_DECIMALS = 3
 
 
 from .fusion_card_builders import make_structure_card, make_merge_card
@@ -282,54 +276,6 @@ def add_fusion_core_toggle(builder, mode: str, axis_key: str) -> QPushButton:
     return toggle
 
 
-def core_layer_global_height_key(mode: str) -> str:
-    """Return the global Z height input key for Core Layers."""
-    return f"{mode}{CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX}"
-
-
-def add_core_layer_global_height_input(builder, mode: str, axis_key: str) -> QLineEdit:
-    """Add one global Core Layers Z height input beside Layer Shape."""
-    height_input = QLineEdit(str(int(CORE_LAYER_DEFAULT_SPAN_MM)))
-    height_input.setValidator(_positive_distance_validator())
-    height_input.setAlignment(Qt.AlignCenter)
-    height_input.setFixedSize(CORE_GLOBAL_HEIGHT_WIDTH, CORE_GLOBAL_HEIGHT_HEIGHT)
-    height_input.setToolTip(CORE_LAYER_HEIGHT_TOOLTIP)
-    height_input.setStyleSheet(builder.app._global_line_edit_style())
-    height_key = core_layer_global_height_key(mode)
-    height_label, height_unit = _insert_global_height_widgets(
-        builder.app.input_meta[axis_key]["row"].layout(),
-        height_input,
-    )
-    builder.app.inputs[height_key] = height_input
-    builder.app.input_meta[height_key] = {
-        "label": height_label,
-        "unit": height_unit,
-        "base_text": CORE_LAYER_GLOBAL_HEIGHT_BASE_TEXT,
-        "row": builder.app.input_meta[axis_key]["row"],
-    }
-    return height_input
-
-
-def _positive_distance_validator() -> QDoubleValidator:
-    validator = QDoubleValidator(
-        CORE_LAYER_DISTANCE_MIN_MM,
-        CORE_LAYER_DISTANCE_MAX_MM,
-        CORE_GLOBAL_HEIGHT_DECIMALS,
-    )
-    validator.setLocale(QLocale(QLocale.C))
-    return validator
-
-
-def _insert_global_height_widgets(axis_layout: QHBoxLayout, height_input: QLineEdit) -> tuple[QLabel, QLabel]:
-    insert_index = max(axis_layout.count() - 1, 0)
-    label = QLabel(CORE_LAYER_GLOBAL_HEIGHT_LABEL)
-    unit = QLabel(CORE_LAYER_GLOBAL_HEIGHT_UNIT)
-    axis_layout.insertWidget(insert_index, label)
-    axis_layout.insertWidget(insert_index + 1, height_input)
-    axis_layout.insertWidget(insert_index + 2, unit)
-    return label, unit
-
-
 def sequential_structure_defaults(builder, mode: str, index: int) -> tuple[str, str]:
     if builder._is_fusion_mode(mode):
         family_defaults = ["tpms", "lattice", "porous", "auxetic"]
@@ -361,6 +307,8 @@ def capture_sequential_state(builder, mode: str) -> tuple[list[dict], list[dict]
         })
         if widget.get("cell") is not None:
             structures[-1].update(_structure_parameter_state(widget))
+        if mode == CORE_LAYERS_MODE:
+            structures[-1].update(_structure_volume_state(widget))
         if widget.get(CORE_LAYER_RANGE_FROM_KEY) is not None:
             structures[-1].update(_structure_range_state(widget))
     for widget in getattr(builder.app, state["merge_widgets_attr"], []):
@@ -404,6 +352,17 @@ def _structure_range_state(widget: dict) -> dict[str, object]:
     height_control = widget.get(CORE_LAYER_HEIGHT_Z_KEY)
     if height_control is not None:
         state[CORE_LAYER_HEIGHT_Z_KEY] = height_control.value()
+    return state
+
+
+def _structure_volume_state(widget: dict) -> dict[str, object]:
+    state = {}
+    for key in core_volume_widget_keys():
+        control = widget.get(key)
+        if control is not None and hasattr(control, "value"):
+            state[key] = control.value()
+        elif control is not None and hasattr(control, "isChecked"):
+            state[key] = control.isChecked()
     return state
 
 
@@ -488,7 +447,9 @@ def rebuild_sequential_regions(builder, mode: str, count: int):
     layout.addStretch()
     setattr(builder.app, state["structure_widgets_attr"], structure_widgets)
     setattr(builder.app, state["merge_widgets_attr"], merge_widgets)
-    if fusion_core_layers_enabled(builder, mode):
+    if mode == CORE_LAYERS_MODE:
+        attach_core_structure_volume_controls(structure_widgets)
+    elif fusion_core_layers_enabled(builder, mode):
         attach_core_structure_range_controls(structure_widgets, merge_widgets, mode != CORE_LAYERS_MODE)
     for region in structure_widgets:
         for widget in _structure_live_widgets(region):
@@ -528,6 +489,7 @@ def _structure_live_widgets(region: dict) -> list[QWidget]:
             region["density"],
             region["custom"],
             region["eq"],
+            *[region.get(key) for key in core_volume_widget_keys()],
         ] if widget is not None
     ]
 
@@ -744,13 +706,11 @@ def create_sequential_merge_page(builder, mode: str):
     if mode == CORE_LAYERS_MODE:
         builder.add_input(pl, axis_key, CORE_LAYER_SHAPE_LABEL, is_dropdown=True, combo_items=list(CORE_LAYER_COORDINATES), wide=196)
         builder.app.inputs[axis_key].setCurrentText(CORE_LAYER_BOX_SHELL)
-        core_height_input = add_core_layer_global_height_input(builder, mode, axis_key)
     else:
         builder.add_input(pl, axis_key, CORE_LAYER_AXIS_LABEL, is_dropdown=True, combo_items=AXES_ITEMS, wide=196)
         builder.app.inputs[axis_key].setCurrentText("Z")
         if builder._is_fusion_mode(mode):
             add_fusion_core_toggle(builder, mode, axis_key)
-        core_height_input = None
     unit_cell_group = None
     if mode == "Hybrid":
         cell_row = builder.app.input_meta[cell_key]["row"]
@@ -933,8 +893,6 @@ def create_sequential_merge_page(builder, mode: str):
         builder.app.inputs[f"{mode}_bound"],
         builder.app.inputs[f"{mode}_radius"],
     ]
-    if core_height_input is not None:
-        live_widgets.append(core_height_input)
     if mode != CORE_LAYERS_MODE:
         live_widgets.append(builder.app.inputs[f"{mode}_lz"])
     if mode != CORE_LAYERS_MODE:
@@ -952,15 +910,13 @@ def create_sequential_merge_page(builder, mode: str):
         if merge.get("boundary_position") is not None:
             live_widgets.append(merge["boundary_position"])
         live_widgets.extend(merge.get("param_widgets", {}).values())
-    live_keys = [
+    live_keys = [f"{mode}_mesh"] if mode == CORE_LAYERS_MODE else [
         f"{mode}_radius",
         f"{mode}_mesh",
         f"{mode}_lx",
         f"{mode}_ly",
     ]
-    if mode == CORE_LAYERS_MODE:
-        live_keys.append(core_layer_global_height_key(mode))
-    else:
+    if mode != CORE_LAYERS_MODE:
         live_keys.append(f"{mode}_lz")
     if mode != CORE_LAYERS_MODE:
         live_keys.insert(0, cell_key)

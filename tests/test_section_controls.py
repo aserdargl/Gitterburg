@@ -112,6 +112,53 @@ class SectionControlsTest(unittest.TestCase):
         self.assertEqual(cap.n_points, 25)
         self.assertAlmostEqual(float(cap.area), 1.0, places=6)
 
+    def test_core_layers_section_cap_uses_material_cell_colors(self) -> None:
+        """Core Layers cut caps must not use one outer/highlight color."""
+        try:
+            import numpy as np
+            import pyvista as pv
+            import vedo
+        except Exception as exc:
+            self.skipTest(f"render dependencies are unavailable: {exc}")
+        from services.model_service_constants import (
+            CORE_LAYER_BOX_SHELL,
+            CORE_LAYER_CENTER_X_KEY,
+            CORE_LAYER_CENTER_Y_KEY,
+            CORE_LAYER_CENTER_Z_KEY,
+            CORE_LAYER_HEIGHT_KEY,
+            CORE_LAYER_LENGTH_X_KEY,
+            CORE_LAYER_WIDTH_Y_KEY,
+        )
+        from ui_components.render_mixin import RenderMixin
+
+        class ProbeRender(RenderMixin):
+            def _sequential_overlay_for_display(self):
+                return {
+                    "axis": CORE_LAYER_BOX_SHELL,
+                    "structures": [_box("#0000FF", 10.0), _box("#FF8000", 5.0)],
+                }
+
+        def _box(color: str, size: float) -> dict[str, object]:
+            return {
+                "color": color,
+                CORE_LAYER_CENTER_X_KEY: 0.0,
+                CORE_LAYER_CENTER_Y_KEY: 0.0,
+                CORE_LAYER_CENTER_Z_KEY: 0.0,
+                CORE_LAYER_LENGTH_X_KEY: size,
+                CORE_LAYER_WIDTH_Y_KEY: size,
+                CORE_LAYER_HEIGHT_KEY: 10.0,
+            }
+
+        cap = pv.Plane(center=(0, 0, 4.5), direction=(0, 0, 1), i_size=10, j_size=10).triangulate()
+        actor_mesh = ProbeRender()._section_cap_actor_mesh(vedo, cap)
+        colors = np.asarray(actor_mesh.cellcolors, dtype=np.uint8)
+        mapper = actor_mesh.actor.GetMapper()
+        scalars = mapper.GetInput().GetCellData().GetScalars()
+
+        self.assertTrue(np.any(np.all(colors[:, :3] == np.asarray([255, 128, 0], dtype=np.uint8), axis=1)))
+        self.assertTrue(np.any(np.all(colors[:, :3] == np.asarray([0, 0, 255], dtype=np.uint8), axis=1)))
+        self.assertEqual(4, scalars.GetNumberOfComponents())
+
     def test_cut_face_signed_field_uses_mask_before_polygon_slice(self) -> None:
         """Signed-field cut-face highlight must prefer the complete mask surface."""
         try:
@@ -274,6 +321,17 @@ class SectionControlsTest(unittest.TestCase):
         self.assertIn("_is_advanced_dialog_visible", dialog_source)
         self.assertIn("self._apply_toggle_style(self.advanced_button, self._is_advanced_dialog_visible())", dialog_source)
         self.assertNotIn("self._apply_toggle_style(self.advanced_button, bool(mesh_ready))", dialog_source)
+
+    def test_section_dialog_close_disables_section_button(self) -> None:
+        """Closing Section Controls must clear the main Section button state."""
+        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
+        self.assertIn("dialog.finished.connect(self._on_section_control_dialog_finished)", appearance_source)
+        self.assertIn("def _on_section_control_dialog_finished(self, _result: int) -> None:", appearance_source)
+        close_block = appearance_source.split("def _on_section_control_dialog_finished", maxsplit=1)[1]
+        close_block = close_block.split("def _section_profile_origin", maxsplit=1)[0]
+        self.assertIn("self.section_enabled = False", close_block)
+        self.assertIn("self._refresh_section_controls()", close_block)
+        self.assertIn("self._apply_fast_section_plane()", close_block)
 
     def test_section_profile_keeps_sub_percent_positions(self) -> None:
         """Precision samples should keep intermediate positions instead of rounding to whole percents."""

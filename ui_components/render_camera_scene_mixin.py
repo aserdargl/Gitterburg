@@ -414,7 +414,7 @@ class RenderCameraSceneMixin:
             self.current_region_mesh_actors = []
             scalar_overlay_enabled = (
                 getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False)
-            )
+            ) and not self._physical_core_material_overlay_active()
             if scalar_overlay_enabled:
                 if self._add_scalar_actor_direct(display_mesh):
                     self.current_vedo_mesh = None
@@ -511,6 +511,8 @@ class RenderCameraSceneMixin:
             parts = getattr(model, "wall_layer_parts", None)
             if not isinstance(parts, dict) or not parts:
                 return False
+            if self._physical_core_material_overlay_active():
+                return False
             if getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False):
                 return False
             try:
@@ -530,6 +532,7 @@ class RenderCameraSceneMixin:
                     padding = np.full((len(faces), 1), 3)
                     mesh_data = pv.PolyData(vertices, np.hstack([padding, faces]).flatten())
                     layer_mesh = vedo.Mesh(mesh_data, c=colors.get(key, "#6E8F5B"), alpha=1.0)
+                    self._apply_physical_core_material_colors(layer_mesh, mesh_data)
                     self._style_main_mesh_actor(layer_mesh.actor)
                     self.plotter.add(layer_mesh)
                     self.current_region_vedo_meshes.append(layer_mesh)

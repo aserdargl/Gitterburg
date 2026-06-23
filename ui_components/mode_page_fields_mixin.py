@@ -6,8 +6,12 @@ from PySide6.QtWidgets import (
 )
 
 from constants import (
-    C_BTN_BLUE, C_BTN_GREEN, AXES_ITEMS,
+    C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED, AXES_ITEMS, MESH_SPACING_INPUT_DECIMALS,
+    MESH_UNIT_COMBO_COMPACT_PROPERTY,
+    MESH_UNIT_COMBO_WIDTH,
 )
+from services.mesh_auto_spacing import auto_mesh_spacing
+from services.mesh_spacing import mesh_spacing_unit_range
 from services.model_service_constants import (
     WALL_LAYERS_DEFAULT_OUTER_THICKNESS,
     WALL_LAYERS_DEFAULT_INNER_THICKNESS,
@@ -18,6 +22,7 @@ from services.model_service_constants import (
     WALL_LAYERS_OUTER_SUFFIX,
     WALL_LAYERS_TOGGLE_SUFFIX,
     WALL_LAYERS_TOTAL_SUFFIX,
+    CORE_LAYERS_MODE,
 )
 from .custom_widgets import (
     _NoScrollComboBox,
@@ -498,9 +503,7 @@ class ModePageFieldsMixin:
             else:
                 widget = QLineEdit(str(default_val))
                 widget.setAlignment(Qt.AlignLeft)
-                validator = QDoubleValidator()
-                validator.setLocale(QLocale(QLocale.C))
-                widget.setValidator(validator)
+                widget.setValidator(self._numeric_input_validator(key, unit_text))
                 widget.setMinimumWidth(self._numeric_input_width_px())
                 widget.setMaximumWidth(self._numeric_input_width_px())
                 widget.setMinimumHeight(20)
@@ -512,26 +515,136 @@ class ModePageFieldsMixin:
             unit_label = self._mesh_unit_combo(key, unit_text) or QLabel(unit_text)
             unit_label.setMinimumWidth(24)
             self.app.input_meta[key]["unit"] = unit_label
+            auto_button = self._mesh_auto_button(key, unit_text)
 
             row.addWidget(label)
+            if auto_button is not None:
+                row.addWidget(auto_button)
             row.addWidget(widget)
             row.addWidget(unit_label)
             row.addStretch()
             layout.addWidget(row_widget)
+            if auto_button is not None:
+                self._connect_auto_mesh_dimensions(key)
+                self._refresh_auto_mesh_value(key)
+
+        def _numeric_input_validator(self, key: str, unit_text: str) -> QDoubleValidator:
+            if self._is_mesh_spacing_input(key, unit_text):
+                return self._mesh_spacing_validator("mm")
+            validator = QDoubleValidator()
+            validator.setLocale(QLocale(QLocale.C))
+            return validator
+
+        def _mesh_spacing_validator(self, unit: str) -> QDoubleValidator:
+            minimum, maximum = mesh_spacing_unit_range(unit)
+            validator = QDoubleValidator(minimum, maximum, MESH_SPACING_INPUT_DECIMALS)
+            validator.setLocale(QLocale(QLocale.C))
+            return validator
+
+        @staticmethod
+        def _is_mesh_spacing_input(key: str, unit_text: str) -> bool:
+            return str(key).endswith("_mesh") and unit_text == "mm"
 
         def _mesh_unit_combo(self, key: str, unit_text: str):
-            if not str(key).endswith("_mesh") or unit_text != "mm":
+            if not self._is_mesh_spacing_input(key, unit_text):
                 return None
             from services.mesh_spacing import mesh_spacing_unit_items
 
             combo = QComboBox()
+            combo.setProperty(MESH_UNIT_COMBO_COMPACT_PROPERTY, True)
             combo.addItems(list(mesh_spacing_unit_items()))
             combo.setCurrentText("mm")
             combo.setProperty("previous_unit", "mm")
-            combo.currentTextChanged.connect(lambda _text, k=key, c=combo: self.app._on_mesh_unit_changed(k, c))
-            combo.setFixedWidth(54)
-            combo.setStyleSheet(self._combo_style())
+            combo.currentTextChanged.connect(lambda _text, k=key, c=combo: self._on_mesh_unit_changed(k, c))
+            combo.setFixedWidth(MESH_UNIT_COMBO_WIDTH)
+            combo.setStyleSheet(
+                "QComboBox { background: #FFFFFF; color: #18212F; border: 1px solid #D1D9E6; "
+                "border-radius: 4px; padding: 0px 0px 0px 2px; }"
+                "QComboBox::drop-down { width: 0px; border: none; background: transparent; }"
+            )
             return combo
+
+        def _mesh_auto_button(self, key: str, unit_text: str):
+            if not self._is_mesh_spacing_input(key, unit_text):
+                return None
+            button = QPushButton("Auto")
+            button.setCheckable(True)
+            button.setChecked(True)
+            button.setFixedSize(44, 20)
+            button.toggled.connect(lambda checked, k=key: self._on_mesh_auto_toggled(k, checked))
+            self.app.input_meta[key]["auto"] = button
+            self._apply_mesh_auto_state(key, True)
+            return button
+
+        def _on_mesh_auto_toggled(self, key: str, checked: bool) -> None:
+            self._apply_mesh_auto_state(key, checked)
+            self._refresh_auto_mesh_value(key)
+            self._sync_sticky_mesh_if_current(key)
+
+        def _apply_mesh_auto_state(self, key: str, checked: bool) -> None:
+            widget = self.app.inputs.get(key)
+            button = self.app.input_meta.get(key, {}).get("auto")
+            if widget is not None:
+                widget.setEnabled(not checked)
+            if button is not None:
+                button.setStyleSheet(self._mesh_auto_style(checked))
+
+        def _mesh_auto_style(self, checked: bool) -> str:
+            color = C_BTN_RED if checked else C_BTN_GREEN
+            return (
+                f"QPushButton {{ background: {color}; color: white; border: none; "
+                "border-radius: 4px; font-weight: 700; padding: 0px; }}"
+            )
+
+        def _connect_auto_mesh_dimensions(self, key: str) -> None:
+            for dimension_key in self._auto_mesh_dimension_keys(key):
+                widget = self.app.inputs.get(dimension_key)
+                if widget is not None and hasattr(widget, "textChanged"):
+                    widget.textChanged.connect(lambda _text, k=key: self._refresh_auto_mesh_value(k))
+
+        def _refresh_auto_mesh_value(self, key: str) -> None:
+            if not self._is_auto_mesh_enabled(key):
+                return
+            widget = self.app.inputs.get(key)
+            if widget is None:
+                return
+            widget.setText(self._auto_mesh_text(key))
+            self._sync_sticky_mesh_if_current(key)
+
+        def _sync_sticky_mesh_if_current(self, key: str) -> None:
+            if key == f"{getattr(self.app, 'current_mode', '')}_mesh" and hasattr(self.app, "_sync_sticky_mesh_control"):
+                self.app._sync_sticky_mesh_control()
+
+        def _auto_mesh_text(self, key: str) -> str:
+            values = [self._input_text(dimension_key) for dimension_key in self._auto_mesh_dimension_keys(key)]
+            return f"{auto_mesh_spacing(*values):.4g}"
+
+        def _auto_mesh_dimension_keys(self, key: str) -> tuple[str, str, str]:
+            mode = key[:-5]
+            return f"{mode}_lx", f"{mode}_ly", self._auto_mesh_height_key(mode)
+
+        def _auto_mesh_height_key(self, mode: str) -> str:
+            if mode == CORE_LAYERS_MODE:
+                return f"{mode}_ly"
+            return f"{mode}_lz"
+
+        def _input_text(self, key: str) -> str:
+            widget = self.app.inputs.get(key)
+            return widget.text() if widget is not None and hasattr(widget, "text") else ""
+
+        def _is_auto_mesh_enabled(self, key: str) -> bool:
+            button = self.app.input_meta.get(key, {}).get("auto")
+            return bool(button is not None and button.isChecked())
+
+        def _on_mesh_unit_changed(self, key: str, combo: QComboBox) -> None:
+            self._apply_mesh_validator(key, combo.currentText())
+            self.app._on_mesh_unit_changed(key, combo)
+
+        def _apply_mesh_validator(self, key: str, unit: str) -> None:
+            widget = self.app.inputs.get(key)
+            if widget is None or not hasattr(widget, "setValidator"):
+                return
+            widget.setValidator(self._mesh_spacing_validator(unit))
 
         def _replace_combo_items(self, combo, items):
             current = combo.currentText()

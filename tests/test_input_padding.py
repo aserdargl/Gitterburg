@@ -22,6 +22,37 @@ class InputPaddingTest(unittest.TestCase):
 
         self.assertIn("padding: 0px;", line_edit_block)
 
+    def test_dropdown_right_padding_is_zero_in_shared_styles(self) -> None:
+        """Shared QComboBox styles must keep left padding and zero right padding."""
+        styles_source = Path("styles.py").read_text(encoding="utf-8")
+        form_source = Path("ui_components/main_window_form_mixin.py").read_text(encoding="utf-8")
+        fields_source = Path("ui_components/mode_page_fields_mixin.py").read_text(encoding="utf-8")
+        layout_source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
+        ui_edit_source = Path("ui_components/ui_edit_mixin.py").read_text(encoding="utf-8")
+        inspector_source = Path("ui_components/ui_edit_inspector_mixin.py").read_text(encoding="utf-8")
+        global_combo_block = styles_source[styles_source.index("QComboBox {{"):styles_source.index("QComboBox::item {{")]
+        section_combo_block = styles_source[
+            styles_source.rindex("QComboBox {{", 0, styles_source.index("QDoubleSpinBox {{")):
+            styles_source.index("QDoubleSpinBox {{")
+        ]
+        form_combo_block = form_source[
+            form_source.index("def _global_dropdown_style"):
+            form_source.index("def _global_line_edit_style")
+        ]
+
+        self.assertIn("padding: 2px 0px 2px 6px;", global_combo_block)
+        self.assertIn("padding: 4px 0px 4px 10px;", section_combo_block)
+        self.assertIn("padding: 2px 0px 2px 6px;", form_combo_block)
+        self.assertIn("padding: 0px 0px 0px 2px;", fields_source)
+        self.assertIn("padding: 0px 0px 0px 2px;", layout_source)
+        self.assertIn("padding-right: 0px;", ui_edit_source)
+        self.assertIn("padding: 2px 0px 2px 5px;", inspector_source)
+        self.assertNotIn("QLineEdit, QComboBox, QPlainTextEdit", styles_source)
+        self.assertNotIn("padding: 2px 20px 2px 6px;", styles_source + form_source)
+        self.assertNotIn("padding: 0px 2px;", fields_source + layout_source)
+        self.assertNotIn("padding: 2px 24px 2px 6px;", ui_edit_source)
+        self.assertNotIn("QLineEdit, QSpinBox, QComboBox", inspector_source)
+
 
 if __name__ == "__main__":
     unittest.main()

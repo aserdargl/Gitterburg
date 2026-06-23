@@ -8,14 +8,12 @@ from typing import Any
 import numpy as np
 
 from core.analysis import MeshStats
-from constants import (
-    REGION_PREVIEW_POINT_BUDGET,
-)
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from services.model_entities import GeneratedModel
 from services.model_generation_result import generate_model_result
 from services.mesh_spacing import normalized_mesh_spacing
 from services.result import Result
+from services.region_surface_cache import cached_region_surface
 from services.region_project_domain import (
     DEFAULT_STRUCTURE_BY_FAMILY,
     RegionProject,
@@ -41,18 +39,19 @@ def _float3(values: Any) -> tuple[float, float, float]:
     return (float(array[0]), float(array[1]), float(array[2]))
 
 def _surface_arrays(mesh: Any) -> tuple[np.ndarray, np.ndarray]:
-    surface: Any = mesh.extract_surface(algorithm="dataset_surface").triangulate().clean()
+    surface: Any = cached_region_surface(mesh)
     vertices = np.asarray(surface.points, dtype=np.float32)
     faces = np.asarray(surface.faces, dtype=np.int32).reshape(-1, 4)[:, 1:4]
     return vertices, faces
 
 def _surface_stats(mesh: Any) -> MeshStats:
-    surface_area = float(getattr(mesh, "area", 0.0) or 0.0)
-    solid_volume = abs(float(getattr(mesh, "volume", 0.0) or 0.0))
+    surface = cached_region_surface(mesh)
+    surface_area = float(getattr(surface, "area", 0.0) or 0.0)
+    solid_volume = abs(float(getattr(surface, "volume", 0.0) or 0.0))
     return MeshStats(1.0, 0.0, solid_volume, surface_area)
 
 def _solid_region_model(recipe: RegionRecipe, imported_geometry: Any, mins: np.ndarray, maxs: np.ndarray) -> GeneratedModel:
-    mesh: Any = imported_geometry.mesh.extract_surface(algorithm="dataset_surface").triangulate().clean()
+    mesh: Any = imported_geometry.mesh
     vertices, faces = _surface_arrays(mesh)
     return GeneratedModel(
         vertices=vertices,
@@ -82,7 +81,7 @@ def _generate_model(*args: Any, **kwargs: Any) -> Any:
 
 def mesh_region_diagnostics(path: str) -> dict[str, Any]:
     mesh = _load_imported_geometry(path).mesh
-    surface: Any = mesh.extract_surface(algorithm="dataset_surface").triangulate().clean()
+    surface: Any = cached_region_surface(mesh)
     face_count = int(surface.n_cells)
     point_count = int(surface.n_points)
     open_edges = int(getattr(surface, "n_open_edges", 0))
@@ -162,7 +161,7 @@ def _split_connected_components(mesh: Any) -> list[Any]:
     return components or [mesh]
 
 def _split_nonmanifold_face_components(mesh: Any) -> list[Any]:
-    surface = mesh.extract_surface(algorithm="dataset_surface").triangulate().clean()
+    surface = cached_region_surface(mesh)
     faces_raw = np.asarray(surface.faces, dtype=np.int64)
     if faces_raw.size == 0 or faces_raw.size % 4 != 0:
         return [surface]
@@ -206,13 +205,13 @@ def _split_nonmanifold_face_components(mesh: Any) -> list[Any]:
 
     parts: list[Any] = []
     for group in groups:
-        part = surface.extract_cells(np.asarray(group, dtype=np.int64)).extract_surface(algorithm="dataset_surface").triangulate().clean()
+        part = cached_region_surface(surface.extract_cells(np.asarray(group, dtype=np.int64)))
         if part.n_points > 0 and part.n_cells > 0:
             parts.append(part)
     return parts or [surface]
 
 def _nonmanifold_edge_count(mesh: Any) -> int:
-    surface = mesh.extract_surface(algorithm="dataset_surface").triangulate().clean()
+    surface = cached_region_surface(mesh)
     faces_raw = np.asarray(surface.faces, dtype=np.int64)
     if faces_raw.size == 0 or faces_raw.size % 4 != 0:
         return 0
@@ -281,7 +280,6 @@ def generate_region_model(recipe: RegionRecipe, preview: bool = False) -> Genera
     if family == "solid":
         return _solid_region_model(recipe, imported_geometry, mins, maxs)
     mode = POROUS_MODE_BY_STRUCTURE.get(structure, "Normal") if family == "porous" else "Normal"
-    point_budget = min(int(recipe.point_budget), REGION_PREVIEW_POINT_BUDGET) if preview else int(recipe.point_budget)
     values: dict[str, Any] = {
         "length": float(extents[0]),
         "width": float(extents[1]),
@@ -309,7 +307,7 @@ def generate_region_model(recipe: RegionRecipe, preview: bool = False) -> Genera
         })
         values.update(recipe.parameters or {})
 
-    model = _generate_model(mode, values, mesh_pts_override=None, point_budget=point_budget)
+    model = _generate_model(mode, values, mesh_pts_override=None, point_budget=None)
     model.vertices = np.asarray(model.vertices, dtype=np.float32) + mins
     model.title = recipe.name
     model.description = f"{recipe.family}:{structure} | cell {recipe.cell:g} | density {recipe.density:g}%"

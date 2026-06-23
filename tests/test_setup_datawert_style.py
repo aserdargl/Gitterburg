@@ -1,5 +1,6 @@
 import json
 import stat
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -95,6 +96,28 @@ class DataWertStyleSetupTests(unittest.TestCase):
         with patch.object(build_setup, "find_github_cli", return_value=None):
             with self.assertRaisesRegex(RuntimeError, "GitHub CLI was not found"):
                 build_setup.publish_github_release(installer, "V3.3", False)
+
+    def test_cleanup_old_releases_uses_tag_name_not_release_title(self):
+        delete_commands = []
+
+        def fake_run(command, **_kwargs):
+            if command[1:3] == ["release", "list"]:
+                stdout = json.dumps([{"name": "Gitterburg V3.2", "tagName": "V3.2"}, {"tagName": "V3.3"}])
+                return subprocess.CompletedProcess(command, 0, stdout=stdout, stderr="")
+            delete_commands.append(command)
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+        with patch.object(build_setup.subprocess, "run", side_effect=fake_run):
+            build_setup.cleanup_old_releases("gh", "aserdargl/Gitterburg-Releases", "V3.3")
+
+        self.assertEqual(delete_commands[0][3], "V3.2")
+        self.assertNotIn("Gitterburg", delete_commands[0])
+
+    def test_delete_github_release_ignores_missing_old_release(self):
+        result = subprocess.CompletedProcess(["gh"], 1, stdout="", stderr="release not found")
+
+        with patch.object(build_setup.subprocess, "run", return_value=result):
+            build_setup.delete_github_release("gh", "aserdargl/Gitterburg-Releases", "V3.2")
 
     def test_github_publish_progress_finishes_at_100(self):
         progress_values = []
