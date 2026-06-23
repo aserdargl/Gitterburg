@@ -13,6 +13,7 @@ RENDER_PATH = ROOT / "ui_components" / "render_mixin.py"
 RENDER_SECTION_PATH = ROOT / "ui_components" / "render_section_mixin.py"
 APPEARANCE_SECTION_PATH = ROOT / "ui_components" / "appearance_section_mixin.py"
 PROJECT_STATE_PATH = ROOT / "ui_components" / "main_window_geometry_project_mixin.py"
+COPYABLE_TABLE_PATH = ROOT / "ui_components" / "copyable_table_widget.py"
 
 
 class SectionControlsTest(unittest.TestCase):
@@ -416,6 +417,16 @@ class SectionControlsTest(unittest.TestCase):
         """Section Advanced should reuse DataWert-style blue stepper arrows."""
         self.assertTrue((ROOT / "assets" / "images" / "spin-up-blue.svg").exists())
         self.assertTrue((ROOT / "assets" / "images" / "spin-down-blue.svg").exists())
+
+    def test_section_advanced_table_is_range_selectable_and_copyable(self) -> None:
+        """Advanced table must keep range selection and spreadsheet copy support."""
+        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
+        table_source = COPYABLE_TABLE_PATH.read_text(encoding="utf-8")
+        self.assertIn("self.table = CopyableTableWidget(0, 2)", dialog_source)
+        self.assertIn("SelectionMode.ExtendedSelection", table_source)
+        self.assertIn("SelectionBehavior.SelectItems", table_source)
+        self.assertIn("QKeySequence.StandardKey.Copy", table_source)
+        self.assertIn("selected_cells_text", table_source)
 
     def test_section_profile_chart_uses_academic_axes_and_grid(self) -> None:
         """Section profile chart should keep grid, ticks, labels, and markers."""

@@ -247,6 +247,8 @@ POROUS_ITEMS = [
     "Advanced Voronoi",
     "Stochastic Foam",
 ]
+TABLE_COPY_COLUMN_SEPARATOR = "\t"
+TABLE_COPY_ROW_SEPARATOR = "\n"
 
 TAB_WIDTHS = {
     "Normal": 84,

@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (
     QMenu,
     QProgressBar,
     QSpinBox,
-    QTableWidget,
     QTableWidgetItem,
     QToolButton,
     QPushButton,
@@ -75,6 +74,7 @@ from constants import (
     SECTION_PROFILE_CHART_LINE_WIDTH,
 )
 from .button_styles import action_button_style, family_for_action_color, set_button_family
+from .copyable_table_widget import CopyableTableWidget
 from .custom_widgets import _NoScrollSlider
 from styles import get_section_advanced_stylesheet, get_section_control_stylesheet
 
@@ -462,7 +462,7 @@ class SectionAdvancedDialog(QDialog):
         settings_row = self._build_settings_row()
         status_row = self._build_status_row()
         self.chart = SectionProfileChart()
-        self.table = QTableWidget(0, 2)
+        self.table = CopyableTableWidget(0, 2)
         self.table.setHorizontalHeaderLabels(["Position (%)", f"Area ({SECTION_AREA_UNIT})"])
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setMinimumHeight(190)
