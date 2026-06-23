@@ -28,10 +28,11 @@ class FdmPrintingPageMixin:
 
     def _create_fdm_printing_page(self):
         scroll, _container, layout = self._make_scroll_page()
-        scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._add_fdm_header(layout)
         layout.addWidget(self._create_fdm_target_group())
         layout.addWidget(self._create_fdm_parameters_group())
+        layout.addStretch()
         layout.addWidget(self._create_fdm_actions_group())
         return scroll
 

@@ -525,12 +525,17 @@ class MainWindowLayoutMixin:
             0,
             self.left_panel.height() - self._visible_sticky_actions_height() - LEFT_PANEL_STACK_ACTION_GAP,
         )
-        target_height = min(content_height, available_height) if available_height else content_height
+        target_height = self._target_stack_height(content_height, available_height)
         self.stacked_widget.setMinimumHeight(target_height)
         self.stacked_widget.setMaximumHeight(target_height)
         page.setMinimumHeight(target_height)
         page.setMaximumHeight(target_height)
         page.setGeometry(self.stacked_widget.contentsRect())
+
+    def _target_stack_height(self, content_height: int, available_height: int) -> int:
+        if getattr(self, "current_mode", "") == "FDM" and available_height:
+            return available_height
+        return min(content_height, available_height) if available_height else content_height
 
     def _visible_sticky_actions_height(self) -> int:
         if not self.sticky_actions_group.isVisible():

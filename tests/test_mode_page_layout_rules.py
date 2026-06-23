@@ -129,6 +129,15 @@ class ModePageLayoutRulesTest(unittest.TestCase):
             mode_state_source.index("self._sync_left_panel_stack_height()"),
         )
         self.assertIn("self._visible_sticky_actions_height()", source)
+        self.assertIn("def _target_stack_height", source)
+
+    def test_fdm_stack_uses_available_height_for_bottom_actions(self) -> None:
+        """FDM page must fill the stack so its action row can sit at the bottom."""
+        source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
+        block = source.split("def _target_stack_height", 1)[1].split("def _visible_sticky_actions_height", 1)[0]
+
+        self.assertIn('getattr(self, "current_mode", "") == "FDM"', block)
+        self.assertIn("return available_height", block)
 
     def test_sticky_actions_bar_is_not_framed_as_inner_group(self) -> None:
         """Actions already lives in its own lower area and must not look double-boxed."""

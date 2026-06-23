@@ -62,7 +62,7 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         self.assertIn("self.sticky_actions_group.setVisible(not hidden)", source)
 
     def test_fdm_page_keeps_upper_content_compact_above_actions(self) -> None:
-        """FDM page must not keep spacer paths that recreate the old whitespace."""
+        """FDM content must stay at the top while actions sit at the bottom."""
         source = FDM_PAGE_PATH.read_text(encoding="utf-8")
 
         self.assertNotIn("FDM_ACTIONS_TOP_STRETCH", source)
@@ -71,9 +71,13 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         self.assertIn("def _keep_fdm_widget_compact", source)
         self.assertIn("self._keep_fdm_widget_compact(title)", source)
         self.assertIn("self._keep_fdm_widget_compact(subtitle)", source)
-        self.assertIn("scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)", source)
+        self.assertIn("scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)", source)
         self.assertLess(
             source.index("layout.addWidget(self._create_fdm_parameters_group())"),
+            source.index("layout.addStretch()"),
+        )
+        self.assertLess(
+            source.index("layout.addStretch()"),
             source.index("layout.addWidget(self._create_fdm_actions_group())"),
         )
 
