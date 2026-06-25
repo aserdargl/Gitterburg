@@ -1,6 +1,9 @@
 import colorsys
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QAbstractSpinBox, QComboBox, QHBoxLayout, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSlider, QWidget
+
+from constants import EQUATION_TEXT_MIN_HEIGHT, EQUATION_TEXT_RESIZE_GRIP_SIZE, EQUATION_TEXT_USER_MAX_HEIGHT
 
 
 class _EditableLabel(QLineEdit):
@@ -462,6 +465,152 @@ class _DragScrollPlainTextEdit(QPlainTextEdit):
             self._dragging = False
             self.viewport().setCursor(Qt.CursorShape.IBeamCursor)
         super().leaveEvent(event)
+
+
+class _EquationResizeGrip(QWidget):
+    def __init__(self, editor):
+        super().__init__(editor)
+        self.editor = editor
+        self.setFixedSize(EQUATION_TEXT_RESIZE_GRIP_SIZE, EQUATION_TEXT_RESIZE_GRIP_SIZE)
+        self.setCursor(Qt.CursorShape.SizeVerCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.fillRect(self.rect(), QColor("#FCFBF5"))
+        self._draw_grip_lines(painter)
+        painter.end()
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.editor._begin_resize_from_global(event.globalPosition().toPoint(), event)
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if self.editor._resizing:
+            self.editor._resize_to_global(event.globalPosition().toPoint(), event)
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if self.editor._is_resize_release(event):
+            self.editor._finish_resize(event)
+            return
+        super().mouseReleaseEvent(event)
+
+    def _draw_grip_lines(self, painter: QPainter) -> None:
+        pen = QPen(QColor("#8A7A4F"))
+        pen.setWidth(1)
+        painter.setPen(pen)
+        edge = self.width() - 1
+        for offset in (3, 7, 11):
+            painter.drawLine(edge - offset, edge, edge, edge - offset)
+
+
+class _ResizableDragScrollPlainTextEdit(_DragScrollPlainTextEdit):
+    userHeightChanged = Signal(int)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._resizing = False
+        self._resize_anchor_y = 0
+        self._resize_start_height = 0
+        self._user_sized = False
+        self._resize_grip = _EquationResizeGrip(self)
+        self.setMouseTracking(True)
+        self.viewport().setMouseTracking(True)
+
+    def has_user_height(self) -> bool:
+        """Return whether the user manually sized this equation box."""
+        return self._user_sized
+
+    def set_user_height(self, height: int) -> None:
+        """Apply a persisted or dragged equation box height."""
+        self._user_sized = True
+        self.setFixedHeight(self._clamped_height(height))
+        self._refresh_parent_geometry()
+
+    def mousePressEvent(self, event):
+        if self._is_resize_press(event):
+            self._begin_resize(event)
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._resizing:
+            self._resize_to(event)
+            return
+        self._sync_resize_cursor(event)
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if self._is_resize_release(event):
+            self._finish_resize(event)
+            return
+        super().mouseReleaseEvent(event)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._position_resize_grip()
+
+    def _is_resize_press(self, event) -> bool:
+        return event.button() == Qt.MouseButton.LeftButton and self._in_resize_zone(event)
+
+    def _is_resize_release(self, event) -> bool:
+        return self._resizing and event.button() == Qt.MouseButton.LeftButton
+
+    def _in_resize_zone(self, event) -> bool:
+        point = event.position().toPoint()
+        return (
+            point.x() >= self.viewport().width() - EQUATION_TEXT_RESIZE_GRIP_SIZE
+            and point.y() >= self.viewport().height() - EQUATION_TEXT_RESIZE_GRIP_SIZE
+        )
+
+    def _begin_resize(self, event) -> None:
+        self._begin_resize_from_global(event.globalPosition().toPoint(), event)
+
+    def _begin_resize_from_global(self, global_pos: QPoint, event) -> None:
+        self._resizing = True
+        self._resize_anchor_y = int(global_pos.y())
+        self._resize_start_height = int(self.height())
+        self.viewport().setCursor(Qt.CursorShape.SizeVerCursor)
+        event.accept()
+
+    def _resize_to(self, event) -> None:
+        self._resize_to_global(event.globalPosition().toPoint(), event)
+
+    def _resize_to_global(self, global_pos: QPoint, event) -> None:
+        delta = int(global_pos.y()) - self._resize_anchor_y
+        self.set_user_height(self._resize_start_height + delta)
+        event.accept()
+
+    def _finish_resize(self, event) -> None:
+        self._resizing = False
+        self.viewport().setCursor(Qt.CursorShape.IBeamCursor)
+        self.userHeightChanged.emit(int(self.height()))
+        event.accept()
+
+    def _sync_resize_cursor(self, event) -> None:
+        cursor = Qt.CursorShape.SizeVerCursor if self._in_resize_zone(event) else Qt.CursorShape.IBeamCursor
+        self.viewport().setCursor(cursor)
+
+    @staticmethod
+    def _clamped_height(height: int) -> int:
+        return max(EQUATION_TEXT_MIN_HEIGHT, min(EQUATION_TEXT_USER_MAX_HEIGHT, int(height)))
+
+    def _refresh_parent_geometry(self) -> None:
+        parent = self.parentWidget()
+        if parent is not None:
+            parent.updateGeometry()
+        self.updateGeometry()
+        self._position_resize_grip()
+
+    def _position_resize_grip(self) -> None:
+        size = EQUATION_TEXT_RESIZE_GRIP_SIZE
+        self._resize_grip.move(max(0, self.width() - size), max(0, self.height() - size))
+        self._resize_grip.raise_()
 
 
 class _ComboScrollFilter(QObject):

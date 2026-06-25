@@ -6,7 +6,7 @@ from typing import Callable
 
 import numpy as np
 
-from constants import EXPERIMENTAL_REFERENCE_SUFFIX
+from constants import EXPERIMENTAL_REFERENCE_SUFFIX, TPMS_LEGACY_ALIASES
 # NOTE: Numba @vectorize was benchmarked against NumPy's SVML-backed trig ufuncs
 # and found to be consistently 30-70 % slower across all practical grid sizes
 # (30^3 – 160^3 elements).  The JIT path is therefore disabled; jit_kernels.py
@@ -122,9 +122,6 @@ TPMS_FUNCTIONS: dict[str, Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndar
             + np.cos(2 * z) * np.cos(2 * x)
         )
     ),
-    "BCC": lambda x, y, z: (
-        np.cos(x) + np.cos(y) + np.cos(z) + 2 * np.cos(x) * np.cos(y) * np.cos(z)
-    ),
     "Lonsdaleite": lambda x, y, z: (
         np.cos(x) * np.cos(y)
         + np.cos(y) * np.cos(z)
@@ -145,8 +142,6 @@ TPMS_FUNCTIONS: dict[str, Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndar
     ),
 }
 
-TPMS_FUNCTIONS["Schoen IWP"] = TPMS_FUNCTIONS["IWP"]
-
 TPMS_EQUATIONS: dict[str, str] = {
     "Gyroid": "sin(X)*cos(Y) + sin(Y)*cos(Z) + sin(Z)*cos(X)",
     "Schwarz P": "cos(X) + cos(Y) + cos(Z)",
@@ -163,8 +158,6 @@ TPMS_EQUATIONS: dict[str, str] = {
     "Tubular P": "cos(X) + cos(Y) + cos(Z) - 0.5*(cos(X)*cos(Y) + cos(Y)*cos(Z) + cos(Z)*cos(X))",
     "Tubular G": "sin(X)*cos(Y) + sin(Y)*cos(Z) + sin(Z)*cos(X) - 0.2*(cos(2*X) + cos(2*Y) + cos(2*Z))",
     "Schwarz CLP": "sin(X)*cos(Y) + sin(Y)*cos(Z) + sin(Z)*cos(X) + 0.3*(cos(2*X)*cos(2*Y) + cos(2*Y)*cos(2*Z) + cos(2*Z)*cos(2*X))",
-    "Schoen IWP": "2*(cos(X)*cos(Y) + cos(Y)*cos(Z) + cos(Z)*cos(X)) - (cos(2*X) + cos(2*Y) + cos(2*Z))",
-    "BCC": "cos(X) + cos(Y) + cos(Z) + 2*cos(X)*cos(Y)*cos(Z)",
     "Lonsdaleite": "cos(X)*cos(Y) + cos(Y)*cos(Z) + cos(Z)*cos(X) + 0.5*(cos(X) + cos(Y) + cos(Z))",
     "Octo": "4*(cos(X)*cos(Y) + cos(Y)*cos(Z) + cos(Z)*cos(X)) - 3*cos(X)*cos(Y)*cos(Z)",
     "Schwarz H": "cos(X) + cos(Y) + cos(Z) + cos(X)*cos(Y) + cos(Y)*cos(Z) + cos(Z)*cos(X)",
@@ -475,7 +468,7 @@ def tpms_library(
     expressions that are engineering approximations should be checked against a
     primary source before publication-grade claims are made.
     """
-    lookup_name = _canonical_surface_name(name).replace("_", " ")
+    lookup_name = _tpms_lookup_name(name)
     func = TPMS_FUNCTIONS.get(lookup_name, TPMS_FUNCTIONS["Gyroid"])
     return func(x_grid, y_grid, z_grid)
 
@@ -526,8 +519,13 @@ def get_lattice_equation(name: str, family: str = "tpms") -> str:
         return LATTICE_EQUATIONS.get(canonical_name, LATTICE_EQUATIONS["BCC (Sheet)"])
     if family == "porous":
         return POROUS_EQUATIONS.get(canonical_name, POROUS_EQUATIONS["Voronoi Cell"])
-    lookup_name = canonical_name.replace("_", " ")
+    lookup_name = _tpms_lookup_name(canonical_name)
     return TPMS_EQUATIONS.get(lookup_name, TPMS_EQUATIONS["Gyroid"])
+
+
+def _tpms_lookup_name(name: str) -> str:
+    lookup_name = _canonical_surface_name(name).replace("_", " ")
+    return TPMS_LEGACY_ALIASES.get(lookup_name, lookup_name)
 
 
 def _canonical_surface_name(name: str) -> str:

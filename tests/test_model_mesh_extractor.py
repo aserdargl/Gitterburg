@@ -16,6 +16,17 @@ class ModelMeshExtractorTest(unittest.TestCase):
         result = extract_model_mesh(_input(), _dependencies())
         np.testing.assert_allclose(result.signed_field, np.array([0.2, 1.0], dtype=np.float32))
 
+    def test_preserved_cad_wall_unions_solid_shell_with_structure(self) -> None:
+        """CAD Wall must keep a solid boundary band instead of hollowing the whole part."""
+        values = {"cad_preserve_shell_thickness": 0.4}
+        result = extract_model_mesh(
+            _input(values, boundary_field=np.array([-0.1, -0.8], dtype=np.float32)),
+            _dependencies(),
+        )
+
+        self.assertLess(float(result.signed_field[0]), 0.0)
+        self.assertGreater(float(result.signed_field[1]), 0.0)
+
     def test_generated_twist_uses_injected_dependency(self) -> None:
         """Generated twist must remain dependency-driven."""
         values = {"twist_after_generated": True, "twist_components": {}}
@@ -40,13 +51,13 @@ class ModelMeshExtractorTest(unittest.TestCase):
         self.assertNotIn("extract_solid_mesh(", source)
 
 
-def _input(values: dict | None = None) -> MeshExtractionInput:
+def _input(values: dict | None = None, boundary_field: np.ndarray | None = None) -> MeshExtractionInput:
     array = np.array([1.0, 2.0], dtype=np.float32)
     return MeshExtractionInput(
         values=values or {},
         field_values=array,
         thickness_field=1.0,
-        boundary_field=np.array([0.2, -1.0], dtype=np.float32),
+        boundary_field=boundary_field if boundary_field is not None else np.array([0.2, -1.0], dtype=np.float32),
         signed_field_override=None,
         object_real_x=array,
         object_real_y=array,

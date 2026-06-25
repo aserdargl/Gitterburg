@@ -16,6 +16,13 @@ from services.merge_methods import (
     merge_method_by_display_name,
 )
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
+from services.model_service_constants import (
+    DEFAULT_FIELD_THICKNESS_MM,
+    DENSITY_CONTROL_MODE,
+    FIELD_THICKNESS_KEY,
+    THICKNESS_CONTROL_MODE,
+    THICKNESS_CONTROL_MODE_KEY,
+)
 from .region_designer_dialog import (
     MERGE_CHOICE_WIDTH,
     MERGE_INPUT_WIDTH,
@@ -23,6 +30,7 @@ from .region_designer_dialog import (
     RegionDesignerDialog,
     _LightPopupComboBox,
 )
+from .button_styles import density_thickness_mode_button_style
 
 
 from .region_studio_visual_sync_mixin import RegionStudioVisualSyncMixin
@@ -79,8 +87,6 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
                 range_label.setProperty("role", "subtle")
                 range_label.setFixedHeight(12)
                 range_label.setToolTip(parameter.label)
-                param_layout.addWidget(range_label)
-
                 value = saved.get(parameter.key, parameter.default)
                 if parameter.kind == "choice":
                     widget = _LightPopupComboBox()
@@ -102,6 +108,7 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
                     widget.setMinimumHeight(22)
                     widget.setMaximumHeight(22)
                 param_layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignHCenter)
+                param_layout.addWidget(range_label)
                 if row_layout is not None:
                     row_layout.addWidget(param_box)
                 control["params"][parameter.key] = widget
@@ -390,9 +397,71 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
             spin.setFixedSize(width, 22)
             spin.setToolTip(tooltip)
             box_layout.addWidget(name)
-            box_layout.addWidget(range_label)
             box_layout.addWidget(spin)
-            return {"box": box, "input": spin}
+            box_layout.addWidget(range_label)
+            return {"box": box, "input": spin, "label": name, "range_label": range_label}
+
+        def _region_studio_density_thickness_control(self, recipe) -> dict:
+            """Build the CAD region density/thickness control."""
+            mode = str(getattr(recipe, THICKNESS_CONTROL_MODE_KEY, DENSITY_CONTROL_MODE))
+            is_density = mode != THICKNESS_CONTROL_MODE
+            control = self._region_studio_labeled_spin(
+                "Density" if is_density else "Thickness",
+                0.1 if is_density else 0.01,
+                99.9 if is_density else 500.0,
+                float(
+                    getattr(recipe, "density", 30.0)
+                    if is_density
+                    else getattr(recipe, FIELD_THICKNESS_KEY, DEFAULT_FIELD_THICKNESS_MM)
+                ),
+                1 if is_density else 2,
+                82,
+                "Target relative density percentage or physical wall thickness.",
+            )
+            mode_button = self._region_studio_density_thickness_button(is_density)
+            control["box"].layout().removeWidget(control["label"])
+            control["label"].setParent(None)
+            control["box"].layout().insertWidget(0, mode_button)
+            control["box"].setFixedWidth(82)
+            control["mode"] = mode_button
+            control["label"] = mode_button
+            control["density_value"] = float(getattr(recipe, "density", 30.0))
+            control[FIELD_THICKNESS_KEY] = float(getattr(recipe, FIELD_THICKNESS_KEY, DEFAULT_FIELD_THICKNESS_MM))
+            self._region_studio_set_density_thickness_state(control, is_density)
+            return control
+
+        def _region_studio_density_thickness_button(self, is_density: bool) -> QPushButton:
+            """Create the CAD density/thickness mode button."""
+            button = QPushButton("Density" if is_density else "Thickness")
+            button.setCheckable(True)
+            button.setChecked(is_density)
+            button.setFixedSize(82, 16)
+            button.setToolTip("Toggle density percentage or physical thickness in millimeters.")
+            button.setProperty(THICKNESS_CONTROL_MODE_KEY, DENSITY_CONTROL_MODE if is_density else THICKNESS_CONTROL_MODE)
+            button.setStyleSheet(density_thickness_mode_button_style(is_density, 9))
+            return button
+
+        def _region_studio_set_density_thickness_state(self, control: dict, is_density: bool) -> None:
+            """Apply CAD density/thickness limits and labels."""
+            spin = control["input"]
+            spin.setRange(0.1 if is_density else 0.01, 99.9 if is_density else 500.0)
+            spin.setDecimals(1 if is_density else 2)
+            spin.setSuffix("%" if is_density else " mm")
+            control["label"].setText("Density" if is_density else "Thickness")
+            control["range_label"].setText("0.1-99.9" if is_density else "0.01-500")
+            control["mode"].setText("Density" if is_density else "Thickness")
+            control["mode"].setStyleSheet(density_thickness_mode_button_style(is_density, 9))
+
+        def _region_studio_toggle_density_thickness(self, control: dict, is_density: bool) -> None:
+            """Switch CAD region density/thickness mode without losing either value."""
+            old_is_density = control.get("mode").property(THICKNESS_CONTROL_MODE_KEY) != THICKNESS_CONTROL_MODE
+            if old_is_density:
+                control["density_value"] = float(control["input"].value())
+            else:
+                control[FIELD_THICKNESS_KEY] = float(control["input"].value())
+            self._region_studio_set_density_thickness_state(control, is_density)
+            control["input"].setValue(control["density_value"] if is_density else control[FIELD_THICKNESS_KEY])
+            control["mode"].setProperty(THICKNESS_CONTROL_MODE_KEY, DENSITY_CONTROL_MODE if is_density else THICKNESS_CONTROL_MODE)
 
         def _region_studio_labeled_combo(
             self,
@@ -419,9 +488,9 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
             combo.setFixedSize(width, 22)
             combo.setToolTip(tooltip)
             box_layout.addWidget(name)
-            box_layout.addWidget(range_label)
             box_layout.addWidget(combo)
-            return {"box": box, "input": combo}
+            box_layout.addWidget(range_label)
+            return {"box": box, "input": combo, "label": name, "range_label": range_label}
 
         def _region_studio_spin(self, minimum: float, maximum: float, value: float, decimals: int) -> QDoubleSpinBox:
             spin = QDoubleSpinBox()
@@ -598,8 +667,8 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
             combo.setFixedSize(65, 22)
             combo.setToolTip(definition.get("tooltip", ""))
             box_layout.addWidget(label)
-            box_layout.addWidget(range_label)
             box_layout.addWidget(combo)
+            box_layout.addWidget(range_label)
             return {"box": box, "input": combo}
 
         def _region_studio_collect_region_parameters(self, control: dict) -> dict:

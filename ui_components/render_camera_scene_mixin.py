@@ -14,6 +14,12 @@ from constants import (
     RENDER_AXIS_LABEL_SIZE,
     RENDER_AXIS_TICK_LENGTH,
     RENDER_AXIS_TITLE_SIZE,
+    RENDER_CAMERA_CENTER_EPSILON,
+)
+from ui_components.render_camera_constants import (
+    CAD_RENDER_MODES,
+    ISO_CAMERA_VIEW,
+    ORTHOGRAPHIC_CAMERA_VIEWS,
 )
 from ui_components.scalar_overlay_policy_constants import SCALAR_OVERLAY_NO_FIELD_TOOLTIP
 
@@ -54,10 +60,17 @@ SCALAR_BAR_TEXT_COLORS = (
 
 class RenderCameraSceneMixin:
         @staticmethod
+        def _bounds_center(bounds: tuple[float, ...]) -> np.ndarray:
+            return np.asarray(
+                ((bounds[0] + bounds[1]) / 2.0, (bounds[2] + bounds[3]) / 2.0, (bounds[4] + bounds[5]) / 2.0),
+                dtype=float,
+            )
+
+        @staticmethod
         def _unit_vector(values) -> np.ndarray:
             vector = np.asarray(values, dtype=float)
             norm = float(np.linalg.norm(vector))
-            if norm <= 1e-9:
+            if norm <= RENDER_CAMERA_CENTER_EPSILON:
                 return vector
             return vector / norm
 
@@ -121,14 +134,11 @@ class RenderCameraSceneMixin:
                 return None
             cam = self.plotter.renderer.GetActiveCamera()
             b = self._camera_bounds()
-            center = np.asarray(
-                ((b[0] + b[1]) / 2.0, (b[2] + b[3]) / 2.0, (b[4] + b[5]) / 2.0),
-                dtype=float,
-            )
+            center = self._bounds_center(b)
             position = np.asarray(cam.GetPosition(), dtype=float)
             normal = self._unit_vector(position - center)
             up = self._unit_vector(cam.GetViewUp())
-            if np.linalg.norm(normal) <= 1e-9 or np.linalg.norm(up) <= 1e-9:
+            if np.linalg.norm(normal) <= RENDER_CAMERA_CENTER_EPSILON or np.linalg.norm(up) <= RENDER_CAMERA_CENTER_EPSILON:
                 return None
             return normal, up
 
@@ -149,7 +159,7 @@ class RenderCameraSceneMixin:
                 front_up = top_n
             else:
                 return
-            if np.linalg.norm(front_n) <= 1e-9 or np.linalg.norm(front_up) <= 1e-9:
+            if np.linalg.norm(front_n) <= RENDER_CAMERA_CENTER_EPSILON or np.linalg.norm(front_up) <= RENDER_CAMERA_CENTER_EPSILON:
                 return
             side_n = self._unit_vector(np.cross(front_up, front_n))
             top_n = self._unit_vector(front_up)
@@ -179,6 +189,31 @@ class RenderCameraSceneMixin:
                 self.plotter.renderer.ResetCameraClippingRange()
             except Exception:
                 pass
+            self.plotter.render()
+            self._refresh_embedded_preview()
+
+        def _sync_camera_pivot_to_bounds(self, bounds: tuple[float, ...]) -> None:
+            cam = self.plotter.renderer.GetActiveCamera()
+            center = self._bounds_center(bounds)
+            previous = np.asarray(cam.GetFocalPoint(), dtype=float)
+            delta = center - previous
+            if float(np.linalg.norm(delta)) <= RENDER_CAMERA_CENTER_EPSILON:
+                return
+            position = np.asarray(cam.GetPosition(), dtype=float) + delta
+            cam.SetFocalPoint(*center)
+            cam.SetPosition(float(position[0]), float(position[1]), float(position[2]))
+            cam.SetWindowCenter(0.0, 0.0)
+            try:
+                self.plotter.renderer.ResetCameraClippingRange(*bounds)
+            except Exception:
+                self.plotter.renderer.ResetCameraClippingRange()
+
+        def _finish_render_view(self, reset_camera: bool, bounds: tuple[float, ...]) -> None:
+            if reset_camera:
+                self.set_camera_view(ISO_CAMERA_VIEW)
+                return
+            self._sync_camera_pivot_to_bounds(bounds)
+            self._apply_camera_projection_policy(ISO_CAMERA_VIEW, bounds)
             self.plotter.render()
             self._refresh_embedded_preview()
 
@@ -236,6 +271,24 @@ class RenderCameraSceneMixin:
                 use_global=False,
             )
 
+        def _cad_render_mode_active(self) -> bool:
+            return getattr(self, "current_mode", None) in CAD_RENDER_MODES
+
+        def _camera_view_uses_parallel_projection(self, view_name: str) -> bool:
+            return view_name in ORTHOGRAPHIC_CAMERA_VIEWS or (
+                view_name == ISO_CAMERA_VIEW and self._cad_render_mode_active()
+            )
+
+        def _apply_camera_projection_policy(self, view_name: str, bounds: tuple[float, ...]) -> bool:
+            cam = self.plotter.renderer.GetActiveCamera()
+            use_parallel = self._camera_view_uses_parallel_projection(view_name)
+            if use_parallel:
+                cam.ParallelProjectionOn()
+                cam.SetParallelScale(self._camera_parallel_scale(bounds, view_name))
+            else:
+                cam.ParallelProjectionOff()
+            return use_parallel
+
         def set_camera_view(self, view_name: str) -> None:
             self._sync_view_button_states(view_name)
             if self.plotter is None or self.current_mesh is None:
@@ -273,24 +326,7 @@ class RenderCameraSceneMixin:
             else:
                 cam.SetPosition(center[0] + dist, center[1] + dist, center[2] + dist)
                 cam.SetViewUp(0, 0, 1)
-            is_orthographic_view = view_name in {
-                "Front",
-                "Right",
-                "Side",
-                "Top",
-                "Bottom",
-                "X",
-                "X'",
-                "Y",
-                "Y'",
-                "Z",
-                "Z'",
-            }
-            if is_orthographic_view:
-                cam.ParallelProjectionOn()
-                cam.SetParallelScale(self._camera_parallel_scale(b, view_name))
-            else:
-                cam.ParallelProjectionOff()
+            is_orthographic_view = self._apply_camera_projection_policy(view_name, b)
             try:
                 self.plotter.renderer.ResetCamera(*b)
             except Exception:
@@ -299,8 +335,7 @@ class RenderCameraSceneMixin:
                 except Exception:
                     pass
             if is_orthographic_view:
-                cam.ParallelProjectionOn()
-                cam.SetParallelScale(self._camera_parallel_scale(b, view_name))
+                self._apply_camera_projection_policy(view_name, b)
             try:
                 if not is_orthographic_view:
                     cam.Zoom(0.88)
@@ -420,11 +455,7 @@ class RenderCameraSceneMixin:
                     self.current_vedo_mesh = None
                     self.current_axes_actor = None
                     self._apply_fast_section_plane(render=False)
-                    if reset_camera:
-                        self.set_camera_view("Iso")
-                    else:
-                        self.plotter.render()
-                        self._refresh_embedded_preview()
+                    self._finish_render_view(reset_camera, tuple(float(v) for v in display_mesh.bounds))
                     return
                 self.gradient_enabled = False
                 self.field_view_enabled = False
@@ -444,11 +475,7 @@ class RenderCameraSceneMixin:
                 self._add_designer_axes_if_enabled()
                 self._apply_fast_section_plane(render=False)
                 self._add_merge_region_overlay()
-                if reset_camera:
-                    self.set_camera_view("Iso")
-                else:
-                    self.plotter.render()
-                    self._refresh_embedded_preview()
+                self._finish_render_view(reset_camera, tuple(float(v) for v in display_mesh.bounds))
                 return
 
             if self._add_wall_layer_actor_meshes():
@@ -457,11 +484,7 @@ class RenderCameraSceneMixin:
                 self.current_axes_actor = None
                 self._add_designer_axes_if_enabled()
                 self._apply_fast_section_plane(render=False)
-                if reset_camera:
-                    self.set_camera_view("Iso")
-                else:
-                    self.plotter.render()
-                    self._refresh_embedded_preview()
+                self._finish_render_view(reset_camera, tuple(float(v) for v in display_mesh.bounds))
                 return
 
             self.current_vedo_mesh = vedo.Mesh(display_mesh, c=render_color, alpha=1.0)
@@ -481,11 +504,7 @@ class RenderCameraSceneMixin:
             self._apply_fast_section_plane(render=False)
             self._add_merge_region_overlay()
 
-            if reset_camera:
-                self.set_camera_view("Iso")
-            else:
-                self.plotter.render()
-                self._refresh_embedded_preview()
+            self._finish_render_view(reset_camera, tuple(float(v) for v in display_mesh.bounds))
 
             if getattr(self, "current_mode", None) == "Texture Studio" and getattr(self, "selection_controller", None) is not None:
                 self.selection_controller.set_mesh(self.current_mesh)

@@ -1,15 +1,21 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QMessageBox, QWidget
+from PySide6.QtWidgets import QLabel, QMessageBox, QTextEdit, QWidget
 
 
-def _apply_text_selection(message_box: QMessageBox) -> None:
-    selectable_flags = (
+SELECTABLE_DIALOG_TEXT_FLAGS = (
         Qt.TextInteractionFlag.TextSelectableByMouse
         | Qt.TextInteractionFlag.TextSelectableByKeyboard
     )
-    message_box.setTextInteractionFlags(selectable_flags)
+
+
+def _apply_text_selection(message_box: QMessageBox) -> None:
+    message_box.setTextInteractionFlags(SELECTABLE_DIALOG_TEXT_FLAGS)
+    for label in message_box.findChildren(QLabel):
+        label.setTextInteractionFlags(SELECTABLE_DIALOG_TEXT_FLAGS)
+    for text_edit in message_box.findChildren(QTextEdit):
+        text_edit.setTextInteractionFlags(SELECTABLE_DIALOG_TEXT_FLAGS)
 
 
 def show_message_box(

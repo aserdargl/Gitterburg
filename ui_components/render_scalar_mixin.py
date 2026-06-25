@@ -10,7 +10,8 @@ from PySide6.QtWidgets import QMenu
 from services.core_layer_geometry import core_layer_volume_priority_items
 from services.merge_coordinate import build_merge_coordinate, normalized_merge_axis_label
 from services.model_service_constants import (
-    CORE_LAYER_BOX_SHELL,
+    CORE_LAYER_CARTESIAN,
+    CORE_LAYER_CYLINDRICAL,
     CORE_LAYER_CENTER_X_KEY,
     CORE_LAYER_CENTER_Y_KEY,
     CORE_LAYER_CENTER_Z_KEY,
@@ -19,8 +20,13 @@ from services.model_service_constants import (
     CORE_LAYER_LENGTH_X_KEY,
     CORE_LAYER_RANGE_FROM_KEY,
     CORE_LAYER_RANGE_TO_KEY,
-    CORE_LAYER_RADIAL_SPHERE,
+    CORE_LAYER_SPHERICAL,
     CORE_LAYER_SUBTRACT_ENABLED_KEY,
+    CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY,
+    CORE_LAYER_VOLUME_BOX,
+    CORE_LAYER_VOLUME_CYLINDER,
+    CORE_LAYER_VOLUME_SHAPE_KEY,
+    CORE_LAYER_VOLUME_SPHERE,
     CORE_LAYER_WIDTH_Y_KEY,
     FUSION_RESULT_MODES,
 )
@@ -89,7 +95,7 @@ def _physical_box_bounds(structure: dict) -> tuple[float, ...]:
 def _is_physical_core_overlay(overlay: dict) -> bool:
     structures = overlay.get("structures", [])
     axis = normalized_merge_axis_label(str(overlay.get("axis", "Z")))
-    return axis == CORE_LAYER_BOX_SHELL and any(_is_physical_core_structure(structure) for structure in structures)
+    return axis == CORE_LAYER_CARTESIAN and any(_is_physical_core_structure(structure) for structure in structures)
 
 
 def _is_physical_core_structure(structure: dict) -> bool:
@@ -158,11 +164,20 @@ def _paint_physical_core_color(pv, colors: np.ndarray, coord: np.ndarray, z_coor
 def _paint_physical_core_box_colors(pv, colors: np.ndarray, centers: np.ndarray, structures: list) -> None:
     indices = list(range(len(structures)))
     for index, structure in core_layer_volume_priority_items(indices, structures):
-        mask = _physical_core_box_mask(centers, structure, "")
+        mask = _physical_core_volume_mask(centers, structure, "")
         if bool(structure.get(CORE_LAYER_SUBTRACT_ENABLED_KEY, False)):
-            mask &= ~_physical_core_box_mask(centers, structure, "subtract_")
+            mask &= ~_physical_core_volume_mask(centers, structure, "subtract_")
         if np.any(mask):
             colors[mask, :3] = _structure_render_rgb(pv, structure, index)
+
+
+def _physical_core_volume_mask(points: np.ndarray, structure: dict, prefix: str) -> np.ndarray:
+    shape = _physical_core_volume_shape(structure, prefix)
+    if shape == CORE_LAYER_VOLUME_CYLINDER:
+        return _physical_core_cylinder_mask(points, structure, prefix)
+    if shape == CORE_LAYER_VOLUME_SPHERE:
+        return _physical_core_sphere_mask(points, structure, prefix)
+    return _physical_core_box_mask(points, structure, prefix)
 
 
 def _physical_core_box_mask(points: np.ndarray, structure: dict, prefix: str) -> np.ndarray:
@@ -170,6 +185,33 @@ def _physical_core_box_mask(points: np.ndarray, structure: dict, prefix: str) ->
     size = np.asarray(_physical_box_size(structure, prefix), dtype=np.float32)
     tolerance = _physical_box_render_tolerance(size)
     return np.all(np.abs(points - center) <= ((size * 0.5) + tolerance), axis=1)
+
+
+def _physical_core_cylinder_mask(points: np.ndarray, structure: dict, prefix: str) -> np.ndarray:
+    center = np.asarray(_physical_box_center(structure, prefix), dtype=np.float32)
+    radius = _physical_radius(structure, prefix)
+    height = float(structure.get(f"{prefix}{CORE_LAYER_HEIGHT_KEY}", 0.0) or 0.0)
+    radial = np.sqrt((points[:, 0] - center[0]) ** 2 + (points[:, 1] - center[1]) ** 2)
+    tolerance = _physical_box_render_tolerance(np.asarray([radius * 2.0, height]))
+    return (radial <= radius + tolerance) & (np.abs(points[:, 2] - center[2]) <= (height * 0.5) + tolerance)
+
+
+def _physical_core_sphere_mask(points: np.ndarray, structure: dict, prefix: str) -> np.ndarray:
+    center = np.asarray(_physical_box_center(structure, prefix), dtype=np.float32)
+    radius = _physical_radius(structure, prefix)
+    tolerance = _physical_box_render_tolerance(np.asarray([radius * 2.0]))
+    return np.linalg.norm(points - center, axis=1) <= radius + tolerance
+
+
+def _physical_core_volume_shape(structure: dict, prefix: str) -> str:
+    key = CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY if prefix else CORE_LAYER_VOLUME_SHAPE_KEY
+    value = str(structure.get(key, CORE_LAYER_VOLUME_BOX) or CORE_LAYER_VOLUME_BOX)
+    shapes = {CORE_LAYER_VOLUME_BOX, CORE_LAYER_VOLUME_CYLINDER, CORE_LAYER_VOLUME_SPHERE}
+    return value if value in shapes else CORE_LAYER_VOLUME_BOX
+
+
+def _physical_radius(structure: dict, prefix: str) -> float:
+    return float(structure.get(f"{prefix}{CORE_LAYER_LENGTH_X_KEY}", 0.0) or 0.0) * 0.5
 
 
 def _physical_box_render_tolerance(size: np.ndarray) -> float:
@@ -737,7 +779,7 @@ class RenderScalarMixin:
             if _is_physical_core_overlay(overlay):
                 self._add_physical_core_layer_guides(pv, bounds, overlay.get("structures", []), palette)
                 return
-            if axis in {CORE_LAYER_BOX_SHELL, CORE_LAYER_RADIAL_SPHERE}:
+            if axis in {CORE_LAYER_CARTESIAN, CORE_LAYER_CYLINDRICAL, CORE_LAYER_SPHERICAL}:
                 self._add_core_layer_boundary_guides(pv, bounds, axis, boundaries, palette)
                 return
             for index, boundary in enumerate(boundaries):
@@ -770,8 +812,11 @@ class RenderScalarMixin:
         def _core_layer_boundary_guide(self, pv, bounds, axis: str, boundary: float):
             center = ((bounds[0] + bounds[1]) * 0.5, (bounds[2] + bounds[3]) * 0.5, (bounds[4] + bounds[5]) * 0.5)
             half = ((bounds[1] - bounds[0]) * 0.5, (bounds[3] - bounds[2]) * 0.5, (bounds[5] - bounds[4]) * 0.5)
-            if axis == CORE_LAYER_BOX_SHELL:
+            if axis == CORE_LAYER_CARTESIAN:
                 return pv.Box(bounds=_scaled_xy_box_bounds(center, half, boundary))
+            if axis == CORE_LAYER_CYLINDRICAL:
+                radius = max(float(np.linalg.norm(np.asarray(half[:2], dtype=np.float32))) * boundary, 1e-6)
+                return pv.Cylinder(center=center, direction=(0, 0, 1), radius=radius, height=max(half[2] * 2.0, 1e-6), resolution=48)
             radius = max(float(np.linalg.norm(np.asarray(half, dtype=np.float32))) * boundary, 1e-6)
             return pv.Sphere(radius=radius, center=center, theta_resolution=32, phi_resolution=16)
 

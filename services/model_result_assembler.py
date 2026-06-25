@@ -24,6 +24,8 @@ from services.model_service_constants import (
     CORE_LAYER_SUBTRACT_ENABLED_KEY,
     CORE_LAYER_SUBTRACT_HEIGHT_KEY,
     CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
+    CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY,
+    CORE_LAYER_VOLUME_SHAPE_KEY,
     CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
     CORE_LAYER_WIDTH_Y_KEY,
     CORE_LAYER_DEBUG_PREFIX,
@@ -246,6 +248,9 @@ def _add_core_layer_range_overlay(payload: dict[str, Any], structure: dict[str, 
             payload[key] = float(structure.get(key, 0.0) or 0.0)
     if CORE_LAYER_SUBTRACT_ENABLED_KEY in structure:
         payload[CORE_LAYER_SUBTRACT_ENABLED_KEY] = bool(structure.get(CORE_LAYER_SUBTRACT_ENABLED_KEY))
+    for key in (CORE_LAYER_VOLUME_SHAPE_KEY, CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY):
+        if key in structure:
+            payload[key] = str(structure.get(key, ""))
 
 
 def _debug_structure(index: int, structure: dict[str, Any]) -> str:

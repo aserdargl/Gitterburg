@@ -19,12 +19,13 @@ from shiboken6 import isValid
 
 from constants import AXES_ITEMS, C_BORDER, C_BTN_BLUE
 from core.libraries import get_lattice_equation
+from services.custom_equation_catalog import get_custom_equation
 from localization import PAGE_TITLES
 from services.merge_coordinate import normalized_merge_axis_label
 from services.merge_methods import merge_method_by_display_name
 from services.model_service_constants import (
     CORE_LAYER_AXIS_LABEL,
-    CORE_LAYER_BOX_SHELL,
+    CORE_LAYER_CARTESIAN,
     CORE_LAYER_COORDINATES,
     CORE_LAYER_DEBUG_PREFIX,
     CORE_LAYER_DEFAULT_SPAN_MM,
@@ -245,7 +246,7 @@ def sync_fusion_core_controls(builder, mode: str, rebuild: bool = True) -> None:
     axis = builder.app.inputs.get(axis_key)
     if axis is not None:
         items = list(CORE_LAYER_COORDINATES) if core_enabled else list(AXES_ITEMS)
-        _replace_axis_items(axis, items, CORE_LAYER_BOX_SHELL if core_enabled else "Z")
+        _replace_axis_items(axis, items, CORE_LAYER_CARTESIAN if core_enabled else "Z")
         _sync_axis_label(builder, axis_key, CORE_LAYER_SHAPE_LABEL if core_enabled else CORE_LAYER_AXIS_LABEL)
     toggle = builder.app.inputs.get(fusion_core_toggle_key(mode))
     if toggle is not None:
@@ -363,6 +364,8 @@ def _structure_volume_state(widget: dict) -> dict[str, object]:
             state[key] = control.value()
         elif control is not None and hasattr(control, "isChecked"):
             state[key] = control.isChecked()
+        elif control is not None and hasattr(control, "currentText"):
+            state[key] = control.currentText()
     return state
 
 
@@ -645,7 +648,8 @@ def sequential_equation_text(builder, mode: str):
         if structure["custom"].isChecked():
             formula = structure["eq"].toPlainText().strip() or "Custom equation not provided."
         else:
-            formula = get_lattice_equation(structure_name, family)
+            custom = get_custom_equation(family, structure_name)
+            formula = custom.equation if custom is not None else get_lattice_equation(structure_name, family)
         blocks.append(
             f"Structure {index}: {name}\n"
             f"Selected Generator: {structure_name}\n"
@@ -705,7 +709,7 @@ def create_sequential_merge_page(builder, mode: str):
         builder.add_input(pl, cell_key, "Unit Cell Size", 1, "mm")
     if mode == CORE_LAYERS_MODE:
         builder.add_input(pl, axis_key, CORE_LAYER_SHAPE_LABEL, is_dropdown=True, combo_items=list(CORE_LAYER_COORDINATES), wide=196)
-        builder.app.inputs[axis_key].setCurrentText(CORE_LAYER_BOX_SHELL)
+        builder.app.inputs[axis_key].setCurrentText(CORE_LAYER_CARTESIAN)
     else:
         builder.add_input(pl, axis_key, CORE_LAYER_AXIS_LABEL, is_dropdown=True, combo_items=AXES_ITEMS, wide=196)
         builder.app.inputs[axis_key].setCurrentText("Z")

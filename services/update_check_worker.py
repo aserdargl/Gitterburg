@@ -11,15 +11,21 @@ class UpdateCheckWorker(QObject):
     finished = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, current_version: str, update_checker: UpdateCheckerProtocol):
+    def __init__(
+        self,
+        current_version: str,
+        current_sequence: int,
+        update_checker: UpdateCheckerProtocol,
+    ):
         super().__init__()
         self.current_version = current_version
+        self.current_sequence = current_sequence
         self.update_checker = update_checker
 
     @Slot()
     def run(self) -> None:
         """Run the update check and emit the result."""
-        result = self.update_checker.get_latest_update(self.current_version)
+        result = self.update_checker.get_latest_update(self.current_version, self.current_sequence)
         if result.is_success:
             self.finished.emit(result.value)
             return

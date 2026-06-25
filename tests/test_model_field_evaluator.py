@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import patch
+import tempfile
 import unittest
 
 import numpy as np
 
+from services.custom_equation_catalog import save_custom_equation
 from services.model_field_evaluator import FieldEvaluationInput, evaluate_model_field
 
 
@@ -30,6 +33,16 @@ class ModelFieldEvaluatorTest(unittest.TestCase):
         self.assertIn("evaluate_model_field(", source)
         self.assertNotIn('if mode == "Custom Field":', source)
         self.assertNotIn("_build_sequential_merge", source)
+
+    def test_saved_custom_equation_does_not_fallback_to_builtin_field(self) -> None:
+        """Selecting a saved custom name must evaluate the stored equation."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state_file = Path(temp_dir) / "catalog.json"
+            save_custom_equation("Saved Field", "tpms", "X + Z", "", state_file)
+            input_data = _input("Normal", {"tpms": "Saved Field"})
+            with patch("services.custom_equation_catalog._state_file_path", return_value=state_file):
+                result = evaluate_model_field(input_data)
+            np.testing.assert_allclose(result.field_values, np.array([4.0, 4.0]))
 
 
 def _input(mode: str, values: dict) -> FieldEvaluationInput:

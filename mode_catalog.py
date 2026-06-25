@@ -1,3 +1,6 @@
+from services.cad_structure_modes import CAD_STRUCTURE_MODES
+
+
 FUSION_GROUPS = {
     "Mathematical Blending": [
         "Linear",
@@ -38,14 +41,19 @@ MAIN_TABS = [
     ("auxetic", "Auxetic"),
     ("porous", "Porous"),
     ("fusion", "Fusion"),
+    ("advanced", "Advanced"),
     ("regions", "CAD"),
     ("texture", "Texture"),
     ("printing", "3D Printing"),
 ]
 
 SUB_TABS = {
+    "advanced": [
+        "Equation",
+    ],
     "regions": [
         "Region Studio",
+        *CAD_STRUCTURE_MODES,
         "Contacts",
     ],
     "texture": [
@@ -106,11 +114,20 @@ PLACEHOLDER_MODES = {
     "FDM",
 }
 
+NON_GENERATIVE_MODES = {
+    "FDM",
+}
+
 MODE_TITLES = {
     "Texture Studio": "Texture Studio",
     "FDM": "FDM",
     "Region Studio": "Region Studio",
     "Contacts": "Contacts",
+    "CAD TPMS": "TPMS",
+    "CAD Lattice": "Lattice",
+    "CAD Porous": "Porous",
+    "CAD Auxetic": "Auxetic",
+    "Equation": "Equation",
     "Normal": "Normal",
     "Gradient": "Gradient",
     "Hybrid": "Hybrid",

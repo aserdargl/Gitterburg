@@ -9,6 +9,7 @@ from services.model_service_constants import (
     CORE_LAYER_CENTER_X_KEY,
     CORE_LAYER_CENTER_Y_KEY,
     CORE_LAYER_CENTER_Z_KEY,
+    DEFAULT_FIELD_THICKNESS_MM,
     CORE_LAYER_HEIGHT_KEY,
     CORE_LAYER_HEIGHT_Z_KEY,
     CORE_LAYER_LENGTH_X_KEY,
@@ -20,7 +21,9 @@ from services.model_service_constants import (
     CORE_LAYER_SUBTRACT_ENABLED_KEY,
     CORE_LAYER_SUBTRACT_HEIGHT_KEY,
     CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
+    CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY,
     CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
+    CORE_LAYER_VOLUME_SHAPE_KEY,
     CORE_LAYER_WIDTH_Y_KEY,
     DENSITY_CONTROL_MODE,
     FIELD_THICKNESS_KEY,
@@ -31,7 +34,7 @@ from services.model_service_constants import (
 
 DEFAULT_STRUCTURE_DENSITY = 30.0
 DEFAULT_STRUCTURE_CELL = 1.0
-DEFAULT_STRUCTURE_THICKNESS = 1.0
+DEFAULT_STRUCTURE_THICKNESS = DEFAULT_FIELD_THICKNESS_MM
 DEFAULT_INTERPHASE_CELL = 1.0
 DEFAULT_INTERPHASE_DENSITY = 30.0
 DEFAULT_INTERPHASE_FAMILY = "solid"
@@ -232,6 +235,8 @@ def _add_optional_core_layer_range(value: dict[str, Any], region: dict[str, Any]
 def _add_optional_core_layer_volume(value: dict[str, Any], region: dict[str, Any]) -> None:
     if region.get(CORE_LAYER_CENTER_X_KEY) is None:
         return
+    value[CORE_LAYER_VOLUME_SHAPE_KEY] = _optional_control_text(region, CORE_LAYER_VOLUME_SHAPE_KEY)
+    value[CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY] = _optional_control_text(region, CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY)
     for key in _core_layer_volume_keys():
         value[key] = _optional_control_value(region, key)
     control = region.get(CORE_LAYER_SUBTRACT_ENABLED_KEY)
@@ -251,6 +256,11 @@ def _core_layer_volume_keys() -> tuple[str, ...]:
 def _optional_control_value(region: dict[str, Any], key: str) -> float:
     control = region.get(key)
     return float(control.value()) if control is not None and hasattr(control, "value") else 0.0
+
+
+def _optional_control_text(region: dict[str, Any], key: str) -> str:
+    control = region.get(key)
+    return str(control.currentText()) if control is not None and hasattr(control, "currentText") else ""
 
 
 def _control_float(control: Any, default: float) -> float:

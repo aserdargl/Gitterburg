@@ -20,6 +20,7 @@ from ui_components.main_window_generation_constants import (
     GENERATION_PROFILE_MESH_EXTRACT_KEY,
     GENERATION_PROFILE_REQUESTED_MESH_KEY,
     GENERATION_PROFILE_REQUESTED_SPACING_KEY,
+    GENERATION_PROFILE_STATS_KEY,
     GENERATION_PROFILE_THICKNESS_KEY,
     GENERATION_PROFILE_TOTAL_KEY,
     GENERATION_RESOLUTION_SUMMARY_TEMPLATE,
@@ -109,6 +110,7 @@ class GenerationStatusFormatter:
             field=self._profile_float(profile, GENERATION_PROFILE_FIELD_KEY),
             thickness=self._profile_float(profile, GENERATION_PROFILE_THICKNESS_KEY),
             mesh=self._profile_float(profile, GENERATION_PROFILE_MESH_EXTRACT_KEY),
+            stats=self._profile_float(profile, GENERATION_PROFILE_STATS_KEY),
         )
 
     def _resolution_summary(self, profile: dict[str, Any], applied_points: int) -> str:

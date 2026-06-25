@@ -13,4 +13,5 @@ class UpdateInfo:
     installer_url: str
     installer_name: str
     release_notes: str = ""
+    update_sequence: int = 0
 

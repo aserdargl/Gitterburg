@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from services.model_service_constants import DEFAULT_FIELD_THICKNESS_MM, DENSITY_CONTROL_MODE
+
 
 DEFAULT_STRUCTURE_BY_FAMILY = {
     "solid": "Solid",
@@ -12,12 +14,14 @@ DEFAULT_STRUCTURE_BY_FAMILY = {
     "porous": "Voronoi Cell",
 }
 
-SOLIDWORKS_BOUNDARY_PADDING_MM = 0.03
+CAD_BOUNDARY_PADDING_MM = 0.03
 STRUCTURED_INTERPHASE_FAMILIES = {"tpms", "lattice", "porous", "auxetic"}
 STRUCTURED_INTERPHASE_MIN_EXTENT_MM = 0.04
 STRUCTURED_INTERPHASE_WORKER_TIMEOUT_SEC = 18
 STRUCTURED_INTERPHASE_THIN_ASPECT = 8.0
 STRUCTURED_INTERPHASE_HEAVY_POINTS = 160_000
+CAD_REGION_DEFAULT_PRESERVED_SHELL_THICKNESS = 0.0
+CAD_FULL_GENERATE_MAX_POINTS = 6_000_000
 
 
 @dataclass
@@ -28,13 +32,17 @@ class RegionRecipe:
     structure: str = "Gyroid"
     cell: float = 1.0
     density: float = 30.0
+    thickness_control_mode: str = DENSITY_CONTROL_MODE
+    field_thickness: float = DEFAULT_FIELD_THICKNESS_MM
     mesh: float = 0.05
     point_budget: int = 1_200_000
+    input_unit_scale: float = 1.0
     color: str | None = None
     transparent: bool = False
     hidden: bool = False
     invisibility: int = 0
-    contact_tolerance: float = SOLIDWORKS_BOUNDARY_PADDING_MM
+    preserve_shell_thickness: float = CAD_REGION_DEFAULT_PRESERVED_SHELL_THICKNESS
+    contact_tolerance: float = CAD_BOUNDARY_PADDING_MM
     parameters: dict[str, Any] = field(default_factory=dict)
 
 
@@ -43,7 +51,7 @@ class TransitionRecipe:
     left: str
     right: str
     method: str = "Hermite Interpolation / Smoothstep"
-    contact_tolerance: float = SOLIDWORKS_BOUNDARY_PADDING_MM
+    contact_tolerance: float = CAD_BOUNDARY_PADDING_MM
     interphase_enabled: bool = False
     interphase_thickness: float = 0.25
     interphase_family: str = "solid"
@@ -67,5 +75,4 @@ class RegionProject:
     regions: list[RegionRecipe] = field(default_factory=list)
     transitions: list[TransitionRecipe] = field(default_factory=list)
     output: str | None = None
-    solidworks: dict[str, Any] | None = None
-    contact_tolerance: float = SOLIDWORKS_BOUNDARY_PADDING_MM
+    contact_tolerance: float = CAD_BOUNDARY_PADDING_MM

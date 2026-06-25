@@ -742,7 +742,7 @@ class MainWindowLayoutMixin:
             lambda pos, b=self.field_view_button: self._show_scalar_palette_menu(b.mapToGlobal(pos))
         )
         # --- SubD button (defined first so it can go into the matte group row) ---
-        self.subd_button = make_display_toggle_button("SubD")
+        self.subd_button = make_display_toggle_button("SubD", checked_color=C_BTN_GREEN)
         self.subd_button.setCheckable(True)
         self._mark_sub_tabs_display_button(self.subd_button)
         self.subd_button.toggled.connect(self.on_subd_toggled)

@@ -309,10 +309,6 @@ digraph {
 		abc_abstractmethod [label="abc.abstractmethod" color="#6D6D6D" fillcolor="#EEEEEE" fontcolor="#333333" fontsize=9 style="filled,rounded" tooltip="abc.abstractmethod"]
 		abc [label=abc color="#6D6D6D" fillcolor="#EEEEEE" fontcolor="#333333" fontsize=9 style="filled,rounded" tooltip=abc]
 	}
-	subgraph cluster_ald_solidworks_bridge {
-		color="#D0D0D0" fontname=Helvetica fontsize=12 label=ald_solidworks_bridge style=rounded
-		ald_solidworks_bridge [label=ald_solidworks_bridge color="#1E88E5" fillcolor="#BBDEFB" fontcolor="#000000" fontsize=10 style="filled,rounded" tooltip=ald_solidworks_bridge]
-	}
 	subgraph cluster_annotated_doc {
 		color="#D0D0D0" fontname=Helvetica fontsize=12 label=annotated_doc style=rounded
 		annotated_doc_Doc [label="annotated_doc.Doc" color="#FB8C00" fillcolor="#FFE0B2" fontcolor="#000000" fontsize=10 style="filled,rounded" tooltip="annotated_doc.Doc"]
@@ -3649,7 +3645,6 @@ digraph {
 		services_result [label="services.result" color="#1E88E5" fillcolor="#BBDEFB" fontcolor="#000000" fontsize=10 style="filled,rounded" tooltip="services.result"]
 		services_runtime_configurator_protocol [label="services.runtime_configurator_protocol" color="#1E88E5" fillcolor="#BBDEFB" fontcolor="#000000" fontsize=10 style="filled,rounded" tooltip="services.runtime_configurator_protocol"]
 		services_runtime_configurator_service [label="services.runtime_configurator_service" color="#1E88E5" fillcolor="#BBDEFB" fontcolor="#000000" fontsize=10 style="filled,rounded" tooltip="services.runtime_configurator_service"]
-		services_solidworks_live [label="services.solidworks_live" color="#1E88E5" fillcolor="#BBDEFB" fontcolor="#000000" fontsize=10 style="filled,rounded" tooltip="services.solidworks_live"]
 		services_update_checker_protocol [label="services.update_checker_protocol" color="#1E88E5" fillcolor="#BBDEFB" fontcolor="#000000" fontsize=10 style="filled,rounded" tooltip="services.update_checker_protocol"]
 		services_update_check_worker [label="services.update_check_worker" color="#1E88E5" fillcolor="#BBDEFB" fontcolor="#000000" fontsize=10 style="filled,rounded" tooltip="services.update_check_worker"]
 		services_update_clients [label="services.update_clients" color="#1E88E5" fillcolor="#BBDEFB" fontcolor="#000000" fontsize=10 style="filled,rounded" tooltip="services.update_clients"]
@@ -7279,7 +7274,6 @@ digraph {
 		color="#D0D0D0" fontname=Helvetica fontsize=12 label=zopfli style=rounded
 		zopfli_zlib_compress [label="zopfli.zlib.compress" color="#FB8C00" fillcolor="#FFE0B2" fontcolor="#000000" fontsize=10 style="filled,rounded" tooltip="zopfli.zlib.compress"]
 	}
-	ald_solidworks_bridge -> sys [color="#708090" penwidth=1.5]
 	application_bootstrap -> resources [color="#708090" penwidth=1.5]
 	application_bootstrap -> services_region_project_interphase_worker [color="#D32F2F" penwidth=3.0]
 	application_bootstrap -> collections_abc_Sequence [color="#708090" penwidth=1.5]

@@ -14,9 +14,12 @@ from services.model_field_evaluator import FieldEvaluationInput, evaluate_model_
 from services.model_generation_settings import resolve_generation_resolution
 from services.model_service_constants import (
     CORE_LAYER_BOX_SHELL,
+    CORE_LAYER_CARTESIAN,
     CORE_LAYER_CENTER_X_KEY,
     CORE_LAYER_CENTER_Y_KEY,
     CORE_LAYER_CENTER_Z_KEY,
+    CORE_LAYER_COORDINATES,
+    CORE_LAYER_CYLINDRICAL,
     CORE_LAYER_ENABLED_KEY,
     CORE_LAYER_HEIGHT_KEY,
     CORE_LAYER_HEIGHT_Z_KEY,
@@ -24,13 +27,18 @@ from services.model_service_constants import (
     CORE_LAYER_PHYSICAL_POINT_BUDGET,
     CORE_LAYER_RANGE_FROM_KEY,
     CORE_LAYER_RANGE_TO_KEY,
+    CORE_LAYER_SPHERICAL,
     CORE_LAYER_SUBTRACT_CENTER_X_KEY,
     CORE_LAYER_SUBTRACT_CENTER_Y_KEY,
     CORE_LAYER_SUBTRACT_CENTER_Z_KEY,
     CORE_LAYER_SUBTRACT_ENABLED_KEY,
     CORE_LAYER_SUBTRACT_HEIGHT_KEY,
     CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
+    CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY,
     CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
+    CORE_LAYER_VOLUME_CYLINDER,
+    CORE_LAYER_VOLUME_SHAPE_KEY,
+    CORE_LAYER_VOLUME_SPHERE,
     CORE_LAYER_WIDTH_Y_KEY,
     CORE_LAYERS_MODE,
     FIELD_THICKNESS_KEY,
@@ -63,24 +71,46 @@ class CoreLayersTest(unittest.TestCase):
     def test_box_shell_coordinate_maps_center_to_zero_and_shell_to_one(self) -> None:
         """Box shell layers must grow across XY from the center to the outer XY boundary."""
         coordinate = build_merge_coordinate(
-            CORE_LAYER_BOX_SHELL,
+            CORE_LAYER_CARTESIAN,
             np.asarray([5.0, 7.5, 10.0]),
             np.asarray([5.0, 5.0, 5.0]),
             np.asarray([5.0, 5.0, 5.0]),
             [10.0, 10.0, 10.0],
         )
         np.testing.assert_allclose(coordinate.values, np.asarray([0.0, 0.5, 1.0]))
+        self.assertEqual(CORE_LAYER_CARTESIAN, coordinate.label)
 
     def test_box_shell_coordinate_ignores_z_height_for_nested_core(self) -> None:
         """Core Layers must not recreate the old 3D center-only box path."""
         coordinate = build_merge_coordinate(
-            CORE_LAYER_BOX_SHELL,
+            CORE_LAYER_CARTESIAN,
             np.asarray([7.5, 7.5, 7.5]),
             np.asarray([5.0, 5.0, 5.0]),
             np.asarray([0.0, 5.0, 10.0]),
             [10.0, 10.0, 10.0],
         )
         np.testing.assert_allclose(coordinate.values, np.asarray([0.5, 0.5, 0.5]))
+
+    def test_core_layer_coordinate_options_are_modern_names_only(self) -> None:
+        """Core Layer shape choices must not restore old Box Shell or Radial Sphere labels."""
+        self.assertEqual((CORE_LAYER_CARTESIAN, CORE_LAYER_CYLINDRICAL, CORE_LAYER_SPHERICAL), CORE_LAYER_COORDINATES)
+        self.assertNotIn(CORE_LAYER_BOX_SHELL, CORE_LAYER_COORDINATES)
+
+    def test_core_layer_coordinate_aliases_keep_saved_old_projects(self) -> None:
+        """Old saved Core Layer shape labels must normalize to the new display labels."""
+        self.assertEqual(CORE_LAYER_CARTESIAN, build_merge_coordinate(CORE_LAYER_BOX_SHELL, *_alias_grids()).label)
+        self.assertEqual(CORE_LAYER_SPHERICAL, build_merge_coordinate("Radial Sphere", *_alias_grids()).label)
+
+    def test_cylindrical_coordinate_uses_xy_radius_without_z(self) -> None:
+        """Cylindrical Core Layers must keep the same radius across different Z heights."""
+        coordinate = build_merge_coordinate(
+            CORE_LAYER_CYLINDRICAL,
+            np.asarray([5.0, 10.0, 10.0]),
+            np.asarray([5.0, 5.0, 5.0]),
+            np.asarray([0.0, 5.0, 10.0]),
+            [10.0, 10.0, 10.0],
+        )
+        np.testing.assert_allclose(coordinate.values[1:], np.asarray([1.0, 1.0]) / np.sqrt(2.0))
 
     def test_old_sequential_boundary_fallback_stays_evenly_spaced(self) -> None:
         """Sequential fusion without explicit boundaries must keep the old fallback."""
@@ -118,6 +148,13 @@ class CoreLayersTest(unittest.TestCase):
         values = result.field_values.reshape(-1)
 
         np.testing.assert_allclose(values, np.asarray([1.0, 2.0], dtype=np.float32))
+
+    def test_physical_core_layers_generate_nested_cylinder_and_sphere(self) -> None:
+        """Core Layers must support cylindrical and spherical physical volumes."""
+        result = evaluate_model_field(_round_volume_field_input())
+        values = result.field_values.reshape(-1)
+
+        np.testing.assert_allclose(values, np.asarray([1.0, 2.0, 0.0], dtype=np.float32))
 
     def test_physical_core_layer_dimensions_use_volume_bounds(self) -> None:
         """Physical Core Layers must not derive dimensions with the old To times two path."""
@@ -219,7 +256,7 @@ class CoreLayersTest(unittest.TestCase):
 
         self.assertIn('toggle = QPushButton("Subtract")', source)
         self.assertIn("toggle.setCheckable(True)", source)
-        self.assertIn("_sync_subtract_controls(toggle, labels, fields, toggle.isChecked())", source)
+        self.assertIn("_sync_subtract_controls(toggle, labels, [shape, *fields], toggle.isChecked())", source)
         self.assertNotIn("QCheckBox(\"Subtract\")", source)
 
     def test_tooltip_style_uses_readable_light_background(self) -> None:
@@ -324,6 +361,30 @@ def _overlap_field_input() -> FieldEvaluationInput:
     )
 
 
+def _round_volume_field_input() -> FieldEvaluationInput:
+    real_x = np.asarray([0.0, 3.0, 6.0], dtype=np.float32).reshape((3, 1, 1))
+    real_y = np.zeros_like(real_x)
+    real_z = np.zeros_like(real_x)
+    phase = np.zeros_like(real_x)
+    return FieldEvaluationInput(
+        mode=CORE_LAYERS_MODE,
+        values={**_field_values(), "structures": _round_volume_structures()},
+        lattice_family="fusion",
+        lattice_eval=lambda name, x, _y, _z: x,
+        eval_x_grid=phase,
+        eval_y_grid=phase,
+        eval_z_grid=phase,
+        eval_real_x=real_x,
+        eval_real_y=real_y,
+        eval_real_z=real_z,
+        real_x=real_x,
+        real_y=real_y,
+        real_z=real_z,
+        lengths=[12.0, 12.0, 12.0],
+        mask=np.ones(real_x.shape, dtype=bool),
+    )
+
+
 def _field_input_kwargs(grid: np.ndarray) -> dict[str, object]:
     return {
         "mode": CORE_LAYERS_MODE,
@@ -349,6 +410,11 @@ def _field_grid_kwargs(grid: np.ndarray) -> dict[str, np.ndarray]:
 
 def _field_grid() -> np.ndarray:
     return np.linspace(0.0, 1.0, 8, dtype=np.float32).reshape((2, 2, 2))
+
+
+def _alias_grids() -> tuple[np.ndarray, np.ndarray, np.ndarray, list[float]]:
+    grid = np.asarray([5.0], dtype=np.float32)
+    return grid, grid, grid, [10.0, 10.0, 10.0]
 
 
 def _field_values() -> dict[str, object]:
@@ -393,6 +459,15 @@ def _overlap_structures() -> list[dict[str, object]]:
     ]
 
 
+def _round_volume_structures() -> list[dict[str, object]]:
+    outer = _physical_structure("Cylinder", "x * 0 + 2", 0.0, 0.0, 0.0, 10.0, 10.0, 8.0)
+    inner = _physical_structure("Sphere", "x * 0 + 1", 0.0, 0.0, 0.0, 4.0, 4.0, 4.0)
+    outer[CORE_LAYER_VOLUME_SHAPE_KEY] = CORE_LAYER_VOLUME_CYLINDER
+    inner[CORE_LAYER_VOLUME_SHAPE_KEY] = CORE_LAYER_VOLUME_SPHERE
+    inner[CORE_LAYER_SUBTRACT_ENABLED_KEY] = False
+    return [inner, outer]
+
+
 def _physical_structure(name: str, equation: str, cx: float, cy: float, cz: float, lx: float, ly: float, lz: float) -> dict[str, object]:
     return {
         "name": name,
@@ -407,7 +482,9 @@ def _physical_structure(name: str, equation: str, cx: float, cy: float, cz: floa
         CORE_LAYER_LENGTH_X_KEY: lx,
         CORE_LAYER_WIDTH_Y_KEY: ly,
         CORE_LAYER_HEIGHT_KEY: lz,
+        CORE_LAYER_VOLUME_SHAPE_KEY: "Box",
         CORE_LAYER_SUBTRACT_ENABLED_KEY: name == "Core",
+        CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY: "Box",
         CORE_LAYER_SUBTRACT_CENTER_X_KEY: 5.0,
         CORE_LAYER_SUBTRACT_CENTER_Y_KEY: 5.0,
         CORE_LAYER_SUBTRACT_CENTER_Z_KEY: 5.0,

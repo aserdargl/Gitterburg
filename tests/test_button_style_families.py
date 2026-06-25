@@ -4,6 +4,9 @@ import ast
 import unittest
 from pathlib import Path
 
+from constants import C_BTN_GREEN
+from ui_components.button_styles import display_toggle_button_style
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -44,6 +47,21 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         self.assertIn("ButtonFamily.HEADER_ACTION", _function_source(path, "make_header_button"))
         self.assertIn("ButtonFamily.DISPLAY_TOGGLE", _function_source(path, "make_display_toggle_button"))
         self.assertIn("ButtonFamily.VIEW_TOOL", _function_source(path, "make_view_tool_button"))
+
+    def test_subd_button_uses_green_checked_display_style(self) -> None:
+        """SubD active color must come from the shared display-toggle path."""
+        source = (ROOT / "ui_components" / "main_window_layout.py").read_text(encoding="utf-8")
+        style_source = (ROOT / "ui_components" / "button_styles.py").read_text(encoding="utf-8")
+        self.assertIn('make_display_toggle_button("SubD", checked_color=C_BTN_GREEN)', source)
+        self.assertIn("checked_color: str | None = None", style_source)
+        self.assertIn("QPushButton:checked", style_source)
+
+    def test_display_toggle_checked_color_override_keeps_default_path(self) -> None:
+        """Display toggles should support SubD green without changing the default checked color."""
+        default_style = display_toggle_button_style()
+        subd_style = display_toggle_button_style(checked_color=C_BTN_GREEN)
+        self.assertIn("QPushButton:checked { background: #6C735B", default_style)
+        self.assertIn(f"QPushButton:checked {{ background: {C_BTN_GREEN}", subd_style)
 
     def test_region_designer_preview_controls_use_axis_family(self) -> None:
         """Region designer preview camera and section controls must use axis family styles."""

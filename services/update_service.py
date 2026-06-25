@@ -5,6 +5,7 @@ from pathlib import Path
 from services.result import Result
 from services.update_clients import UrllibReleaseFeedClient, ReleaseFeedClientProtocol, UpdateClientError
 from services.update_info import UpdateInfo
+from services.update_installer_cleanup import cleanup_previous_installers
 from services.update_installer_writer import installer_target_path
 from services.update_release_parser import parse_latest_update
 from services.update_service_constants import INSTALLER_DOWNLOAD_TIMEOUT_SECONDS, LATEST_RELEASE_API
@@ -26,13 +27,18 @@ class UpdateService:
     def __init__(self, feed_client: ReleaseFeedClientProtocol) -> None:
         self._feed_client = feed_client
 
-    def get_latest_update(self, current_version: str, timeout: float = 8.0) -> Result[UpdateInfo | None]:
+    def get_latest_update(
+        self,
+        current_version: str,
+        current_sequence: int = 0,
+        timeout: float = 8.0,
+    ) -> Result[UpdateInfo | None]:
         """Return latest update metadata or None when no update is available."""
         try:
             payload = self._feed_client.fetch_latest_release(LATEST_RELEASE_API, timeout=timeout)
         except UpdateClientError as exc:
             return Result.fail(f"Failed to query latest release: {exc}")
-        return parse_latest_update(payload, current_version)
+        return parse_latest_update(payload, current_version, current_sequence)
 
     def download_installer(
         self,
@@ -45,18 +51,20 @@ class UpdateService:
             path = self._feed_client.download_binary_to_path(update.installer_url, target_path, timeout=timeout)
         except UpdateClientError as exc:
             return Result.fail(f"Failed to download installer: {exc}")
+        cleanup_previous_installers(path)
         return Result.ok(path)
 
 
 def get_latest_update(
     current_version: str,
+    current_sequence: int = 0,
     *,
     timeout: float = 8.0,
     feed_client: ReleaseFeedClientProtocol | None = None,
 ) -> Result[UpdateInfo | None]:
     """Return latest update metadata or None when no update is available."""
     client = feed_client or UrllibReleaseFeedClient()
-    return UpdateService(client).get_latest_update(current_version, timeout)
+    return UpdateService(client).get_latest_update(current_version, current_sequence, timeout)
 
 
 def download_installer(

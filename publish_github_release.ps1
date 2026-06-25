@@ -3,6 +3,7 @@ param(
     [string]$Repo = "Gitterburg-Releases",
     [string]$Version = "",
     [string]$InstallerPath = "",
+    [int]$UpdateSequence = -1,
     [switch]$Draft,
     [switch]$DeleteOldReleases
 )
@@ -34,6 +35,28 @@ function Run-Gh {
     }
 }
 
+function Normalize-Version {
+    param([string]$Value)
+    return ($Value.Trim() -replace "^[vV]", "")
+}
+
+function Read-BuildSequence {
+    $sequencePath = Join-Path $root "build_sequence.txt"
+    if (-not (Test-Path -LiteralPath $sequencePath)) {
+        return 0
+    }
+    $text = Get-Content -LiteralPath $sequencePath -Raw
+    if ($text -match "\d+") {
+        return [int]$Matches[0]
+    }
+    return 0
+}
+
+function Release-Notes {
+    param([string]$VersionValue, [int]$SequenceValue)
+    return "Gitterburg V$VersionValue setup release.`n`nupdateSequence: $SequenceValue"
+}
+
 function Test-GhSuccess {
     param([string[]]$GhArgs)
     try {
@@ -54,6 +77,10 @@ if (-not $Version) {
 if (-not $Version) {
     throw "Version is empty."
 }
+$Version = Normalize-Version $Version
+if ($UpdateSequence -lt 0) {
+    $UpdateSequence = Read-BuildSequence
+}
 
 $installer = if ($InstallerPath) {
     Get-Item -LiteralPath $InstallerPath
@@ -69,7 +96,8 @@ if (-not $installer) {
 
 $gh = Find-GitHubCli
 $repoFullName = "$Owner/$Repo"
-$tag = "v$Version"
+$tag = "V$Version"
+$notes = Release-Notes $Version $UpdateSequence
 
 if (-not (Test-GhSuccess @("auth", "status"))) {
     throw "GitHub CLI is not authenticated. Run: gh auth login"
@@ -117,13 +145,14 @@ if ($DeleteOldReleases) {
 if (Test-GhSuccess @("release", "view", $tag, "--repo", $repoFullName)) {
     Write-Host "Updating release $tag..."
     Run-Gh @("release", "upload", $tag, $installer.FullName, "--repo", $repoFullName, "--clobber")
+    Run-Gh @("release", "edit", $tag, "--repo", $repoFullName, "--notes", $notes)
 } else {
     Write-Host "Creating release $tag..."
     $args = @(
         "release", "create", $tag, $installer.FullName,
         "--repo", $repoFullName,
         "--title", "Gitterburg $Version",
-        "--notes", "Gitterburg $Version setup release."
+        "--notes", $notes
     )
     if ($Draft) {
         $args += "--draft"

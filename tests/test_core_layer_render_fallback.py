@@ -20,6 +20,9 @@ from services.model_service_constants import (
     CORE_LAYER_SUBTRACT_ENABLED_KEY,
     CORE_LAYER_SUBTRACT_HEIGHT_KEY,
     CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
+    CORE_LAYER_VOLUME_CYLINDER,
+    CORE_LAYER_VOLUME_SHAPE_KEY,
+    CORE_LAYER_VOLUME_SPHERE,
     CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
     CORE_LAYER_WIDTH_Y_KEY,
 )
@@ -89,6 +92,20 @@ class CoreLayerRenderFallbackTest(unittest.TestCase):
 
         np.testing.assert_array_equal(colors[0, :3], np.asarray([255, 128, 0], dtype=np.uint8))
 
+    def test_round_core_shapes_color_with_their_own_masks(self) -> None:
+        """Cylinder and sphere overlays must not use the old box-only mask."""
+        colors = _physical_core_overlay_colors(
+            _FakePv(),
+            [_round_structure("#0000FF", CORE_LAYER_VOLUME_CYLINDER, 10.0), _round_structure("#FF8000", CORE_LAYER_VOLUME_SPHERE, 4.0)],
+            np.asarray([[0.0, 0.0, 0.0], [3.0, 0.0, 0.0], [0.0, 0.0, 5.0]], dtype=np.float32),
+            (-6.0, 6.0, -6.0, 6.0, -6.0, 6.0),
+            3,
+        )
+
+        np.testing.assert_array_equal(colors[0, :3], np.asarray([255, 128, 0], dtype=np.uint8))
+        np.testing.assert_array_equal(colors[1, :3], np.asarray([0, 0, 255], dtype=np.uint8))
+        np.testing.assert_array_equal(colors[2, :3], np.asarray([255, 128, 0], dtype=np.uint8))
+
 
 def _structures() -> list[dict[str, object]]:
     return [
@@ -135,6 +152,12 @@ def _volume_structure(color: str, center: float, size: float, height: float | No
         CORE_LAYER_WIDTH_Y_KEY: size,
         CORE_LAYER_HEIGHT_KEY: height,
     }
+
+
+def _round_structure(color: str, shape: str, diameter: float) -> dict[str, object]:
+    structure = _volume_structure(color, 0.0, diameter, 8.0)
+    structure[CORE_LAYER_VOLUME_SHAPE_KEY] = shape
+    return structure
 
 
 class _FakePv:

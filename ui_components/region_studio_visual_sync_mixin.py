@@ -6,17 +6,22 @@ from PySide6.QtWidgets import (
     QColorDialog, QComboBox, QLabel, QLineEdit, QMenu, QPushButton,
 )
 
-from constants import (
-    C_BORDER, TPMS_ITEMS,
-    AUXETIC_ITEMS, POROUS_ITEMS, LATTICE_ITEMS,
-)
-from services.export_stl import export_binary_stl
-from services.region_project_domain import SOLIDWORKS_BOUNDARY_PADDING_MM, TransitionRecipe
-from services.advanced_porous_generators import ADVANCED_POROUS_MODES
-from services.file_dialog_history import get_save_file_name
+from constants import C_BORDER
+from services.mesh_exporter import export_mesh
+from services.region_project_domain import CAD_BOUNDARY_PADDING_MM, TransitionRecipe
 from services.mesh_spacing import normalized_mesh_spacing
+from services.model_service_constants import (
+    DEFAULT_FIELD_THICKNESS_MM,
+    DENSITY_CONTROL_MODE,
+    FIELD_THICKNESS_KEY,
+    THICKNESS_CONTROL_MODE,
+    THICKNESS_CONTROL_MODE_KEY,
+)
+from services.cad_region_mapping import normalized_preserved_shell_thickness
+from services.structure_item_catalog import structure_items_for_family
 from .custom_widgets import _NoScrollSlider
 from .button_styles import compact_toggle_button_style, menu_popup_style
+from .mesh_export_dialog import select_mesh_export_path
 from .region_designer_dialog import (
     C_BG_PANEL,
     REGION_COLORS,
@@ -220,15 +225,7 @@ class RegionStudioVisualSyncMixin:
                     self.app.apply_render_settings(reset_camera=False)
 
             def _region_studio_structures(self, family: str) -> list[str]:
-                if family == "solid":
-                    return ["Solid"]
-                if family == "lattice":
-                    return list(LATTICE_ITEMS)
-                if family == "porous":
-                    return list(POROUS_ITEMS) + list(ADVANCED_POROUS_MODES)
-                if family == "auxetic":
-                    return list(AUXETIC_ITEMS)
-                return list(TPMS_ITEMS)
+                return structure_items_for_family(family)
 
             def _region_studio_sync_region_cards_only(self) -> None:
                 for index, recipe in enumerate(self.app.region_studio_project.regions):
@@ -257,13 +254,41 @@ class RegionStudioVisualSyncMixin:
                     recipe.family = control["family"].currentData() or "solid"
                     recipe.structure = "Solid" if recipe.family == "solid" else control["structure"].currentText()
                     recipe.cell = float(control["cell"].value())
-                    recipe.density = float(control["density"].value())
+                    recipe.thickness_control_mode = self._region_studio_control_thickness_mode(control)
+                    recipe.density = self._region_studio_control_density(control)
+                    recipe.field_thickness = self._region_studio_control_field_thickness(control)
                     recipe.mesh = normalized_mesh_spacing(control["mesh"].value())
+                    recipe.preserve_shell_thickness = self._region_studio_control_preserved_shell_thickness(control)
                     recipe.color = str(control.get("color") or getattr(recipe, "color", "") or REGION_COLORS[index % len(REGION_COLORS)])
                     recipe.transparent = bool(control.get("transparent").isChecked()) if control.get("transparent") is not None else bool(getattr(recipe, "transparent", False))
                     recipe.hidden = bool(control.get("hidden").isChecked()) if control.get("hidden") is not None else bool(getattr(recipe, "hidden", False))
                     recipe.invisibility = int(control.get("invisibility").value()) if control.get("invisibility") is not None else self._region_studio_recipe_invisibility(recipe)
                     recipe.parameters = self._region_studio_collect_region_parameters(control)
+
+            @staticmethod
+            def _region_studio_control_preserved_shell_thickness(control: dict) -> float:
+                widget = control.get("preserve_shell_thickness")
+                if hasattr(widget, "value"):
+                    return normalized_preserved_shell_thickness(widget.value())
+                return 0.0
+
+            @staticmethod
+            def _region_studio_control_thickness_mode(control: dict) -> str:
+                widget = control.get("density_mode")
+                mode = widget.property(THICKNESS_CONTROL_MODE_KEY) if widget is not None else DENSITY_CONTROL_MODE
+                return THICKNESS_CONTROL_MODE if str(mode) == THICKNESS_CONTROL_MODE else DENSITY_CONTROL_MODE
+
+            @staticmethod
+            def _region_studio_control_density(control: dict) -> float:
+                if RegionStudioVisualSyncMixin._region_studio_control_thickness_mode(control) == DENSITY_CONTROL_MODE:
+                    return float(control["density"].value())
+                return float(control.get("density_control", {}).get("density_value", 30.0))
+
+            @staticmethod
+            def _region_studio_control_field_thickness(control: dict) -> float:
+                if RegionStudioVisualSyncMixin._region_studio_control_thickness_mode(control) == THICKNESS_CONTROL_MODE:
+                    return float(control["density"].value())
+                return float(control.get("density_control", {}).get(FIELD_THICKNESS_KEY, DEFAULT_FIELD_THICKNESS_MM))
 
             def _region_studio_apply_merge_control_to_transition(self, control: dict, transition: TransitionRecipe) -> None:
                 left_widget = control.get("left")
@@ -295,7 +320,7 @@ class RegionStudioVisualSyncMixin:
                 transition.contact_tolerance = (
                     float(tolerance_widget.value())
                     if hasattr(tolerance_widget, "value")
-                    else float(getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM))
+                    else float(getattr(transition, "contact_tolerance", CAD_BOUNDARY_PADDING_MM))
                 )
                 interphase_enabled = control.get("interphase_enabled")
                 if isinstance(interphase_enabled, QPushButton):
@@ -341,8 +366,8 @@ class RegionStudioVisualSyncMixin:
                         continue
                     self._region_studio_apply_merge_control_to_transition(merge_controls[index], transition)
                 self._region_studio_sanitize_transitions()
-                tolerances = [float(getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM)) for transition in self.app.region_studio_project.transitions]
-                self.app.region_studio_project.contact_tolerance = max(tolerances) if tolerances else SOLIDWORKS_BOUNDARY_PADDING_MM
+                tolerances = [float(getattr(transition, "contact_tolerance", CAD_BOUNDARY_PADDING_MM)) for transition in self.app.region_studio_project.transitions]
+                self.app.region_studio_project.contact_tolerance = max(tolerances) if tolerances else CAD_BOUNDARY_PADDING_MM
                 for index, recipe in enumerate(self.app.region_studio_project.regions):
                     recipe.contact_tolerance = (
                         max(
@@ -362,15 +387,14 @@ class RegionStudioVisualSyncMixin:
                     self.app.status.setText("Import geometry first.")
                     return
                 self._region_studio_sync_project()
-                path = get_save_file_name(self.app, "Export Region Mesh", "region_studio_output.stl", "STL files (*.stl)")
-                if not path:
+                mesh_format, path = select_mesh_export_path(self.app, "region_studio_output.stl")
+                if not mesh_format or not path:
                     return
-                if not path.lower().endswith(".stl"):
-                    path += ".stl"
                 from services.region_project_generation import generate_region_project
 
                 model = generate_region_project(self.app.region_studio_project, preview=False)
-                export_binary_stl(path, model.vertices, model.faces, solid_name="Region Studio")
+                export_mesh(path, model.vertices, model.faces, mesh_format)
                 self.app.status.setText(f"Region mesh exported: {path}")
                 if hasattr(self.app, "_show_export_notification"):
                     self.app._show_export_notification(path)
+

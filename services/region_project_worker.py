@@ -12,6 +12,14 @@ from services.region_project import (
 
 
 def main(argv: list[str]) -> int:
+    try:
+        return _run(argv)
+    except Exception as exc:
+        print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+
+
+def _run(argv: list[str]) -> int:
     if len(argv) != 3:
         return 2
     input_path = Path(argv[1])
@@ -19,7 +27,8 @@ def main(argv: list[str]) -> int:
     payload = json.loads(input_path.read_text(encoding="utf-8"))
     project = region_project_from_dict(dict(payload["project"]))
     preview = bool(payload.get("preview", False))
-    model = generate_region_project(project, preview=preview)
+    force_large_grid = bool(payload.get("force_large_grid", False))
+    model = generate_region_project(project, preview=preview, force_large_grid=force_large_grid)
     save_generated_model_npz(model, output_path)
     return 0
 

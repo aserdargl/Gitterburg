@@ -9,7 +9,7 @@ import numpy as np
 
 from constants import MESH_AUTO_TARGET_POINTS
 from core.analysis import MeshStats
-from mode_catalog import MAIN_TABS, MODE_TITLES, PLACEHOLDER_MODES, SUB_TABS
+from mode_catalog import MAIN_TABS, MODE_TITLES, NON_GENERATIVE_MODES, PLACEHOLDER_MODES, SUB_TABS
 from services.model_entities import GeneratedModel
 from ui_components.main_window_mode_state_mixin import MainWindowModeStateMixin
 
@@ -33,6 +33,7 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         self.assertEqual(["FDM"], SUB_TABS["printing"])
         self.assertEqual("FDM", MODE_TITLES["FDM"])
         self.assertIn("FDM", PLACEHOLDER_MODES)
+        self.assertIn("FDM", NON_GENERATIVE_MODES)
 
     def test_fdm_page_contains_detailed_printing_groups(self) -> None:
         """The FDM page must expose the minimum meaningful FDM profile."""
@@ -57,8 +58,8 @@ class FdmPrintingNavigationTest(unittest.TestCase):
     def test_fdm_page_hides_generation_action_bar(self) -> None:
         """FDM settings must not expose the geometry Generate bar."""
         source = MODE_STATE_PATH.read_text(encoding="utf-8")
-        self.assertIn('if self.current_mode == "FDM":', source)
-        self.assertIn('hidden = self.current_mode == "FDM"', source)
+        self.assertIn("self.current_mode in NON_GENERATIVE_MODES", source)
+        self.assertIn("hidden = self.current_mode in NON_GENERATIVE_MODES", source)
         self.assertIn("self.sticky_actions_group.setVisible(not hidden)", source)
 
     def test_fdm_page_keeps_upper_content_compact_above_actions(self) -> None:
@@ -86,7 +87,7 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         source = MODE_STATE_PATH.read_text(encoding="utf-8")
         block = source.split("def _sync_sticky_mesh_control", 1)[1].split("def _refresh_fdm_target_summary", 1)[0]
 
-        self.assertIn('hidden = self.current_mode == "FDM"', block)
+        self.assertIn("hidden = self.current_mode in NON_GENERATIVE_MODES", block)
         self.assertIn("self.sticky_actions_group.setVisible(not hidden)", block)
         self.assertNotIn("page.setMinimumHeight(self.stacked_widget.height() if hidden else 0)", block)
 

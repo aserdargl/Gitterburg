@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 from services.window_size_state import bind_window_size_state
 from services.mesh_spacing import mesh_spacing_unit_items
 
-from services.region_project_domain import RegionProject, SOLIDWORKS_BOUNDARY_PADDING_MM
+from services.region_project_domain import RegionProject, CAD_BOUNDARY_PADDING_MM
 from ui_components.custom_widgets import _fit_combo_popup_width
 from resources import image_asset_path
 from constants import (
@@ -256,7 +256,7 @@ class RegionDesignerDialog(RegionDesignerTableMixin, RegionDesignerMergeMixin, R
         root = QVBoxLayout(self)
         root.setContentsMargins(REGION_OUTER_MARGIN, REGION_OUTER_MARGIN, REGION_OUTER_MARGIN, REGION_OUTER_MARGIN)
         root.setSpacing(REGION_INNER_GAP)
-        theme = getattr(self.app_window, "theme_colors", None) or {}
+        theme = getattr(self.app_window, "ui_theme", None) or {}
         bg_main = theme.get("bg_main", C_BG_MAIN)
         bg_soft = theme.get("bg_soft", C_BG_SOFT)
         bg_panel = theme.get("bg_panel", C_BG_PANEL)
@@ -366,7 +366,7 @@ class RegionDesignerDialog(RegionDesignerTableMixin, RegionDesignerMergeMixin, R
         self.contact_tolerance_input.setRange(0.0, 1.0)
         self.contact_tolerance_input.setDecimals(2)
         self.contact_tolerance_input.setSingleStep(0.01)
-        self.contact_tolerance_input.setValue(SOLIDWORKS_BOUNDARY_PADDING_MM)
+        self.contact_tolerance_input.setValue(CAD_BOUNDARY_PADDING_MM)
         self.contact_tolerance_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.contact_tolerance_input.setStyleSheet(self._spin_style())
         self.contact_tolerance_input.setFixedSize(60, 20)
@@ -709,3 +709,4 @@ class RegionDesignerDialog(RegionDesignerTableMixin, RegionDesignerMergeMixin, R
             else:
                 model.setData(model.index(index, 0), fg, Qt.ItemDataRole.ForegroundRole)
                 model.setData(model.index(index, 0), bg, Qt.ItemDataRole.BackgroundRole)
+

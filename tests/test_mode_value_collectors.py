@@ -23,7 +23,11 @@ from services.model_service_constants import (
     CORE_LAYER_SUBTRACT_ENABLED_KEY,
     CORE_LAYER_SUBTRACT_HEIGHT_KEY,
     CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
+    CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY,
     CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
+    CORE_LAYER_VOLUME_CYLINDER,
+    CORE_LAYER_VOLUME_SHAPE_KEY,
+    CORE_LAYER_VOLUME_SPHERE,
     CORE_LAYER_WIDTH_Y_KEY,
     FIELD_THICKNESS_KEY,
     THICKNESS_CONTROL_MODE_KEY,
@@ -109,6 +113,8 @@ class ModeValueCollectorsTest(unittest.TestCase):
         self.assertEqual(20.0, values[0][CORE_LAYER_WIDTH_Y_KEY])
         self.assertTrue(values[0][CORE_LAYER_SUBTRACT_ENABLED_KEY])
         self.assertEqual(4.0, values[0][CORE_LAYER_SUBTRACT_LENGTH_X_KEY])
+        self.assertEqual(CORE_LAYER_VOLUME_CYLINDER, values[0][CORE_LAYER_VOLUME_SHAPE_KEY])
+        self.assertEqual(CORE_LAYER_VOLUME_SPHERE, values[0][CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY])
 
     def test_structure_collection_does_not_fallback_to_old_ranges(self) -> None:
         """Core Layers volume collection must not require old From/To fields."""
@@ -192,18 +198,25 @@ def _core_structure_region() -> dict:
 
 def _add_volume_controls(region: dict) -> None:
     for key, value in _volume_values().items():
-        region[key] = _ToggleControl(value) if isinstance(value, bool) else _ValueControl(value)
+        if isinstance(value, bool):
+            region[key] = _ToggleControl(value)
+        elif isinstance(value, str):
+            region[key] = _TextControl(value)
+        else:
+            region[key] = _ValueControl(value)
 
 
 def _volume_values() -> dict[str, float | bool]:
     return {
         CORE_LAYER_CENTER_X_KEY: 10.0,
+        CORE_LAYER_VOLUME_SHAPE_KEY: CORE_LAYER_VOLUME_CYLINDER,
         CORE_LAYER_CENTER_Y_KEY: 10.0,
         CORE_LAYER_CENTER_Z_KEY: 5.0,
         CORE_LAYER_LENGTH_X_KEY: 20.0,
         CORE_LAYER_WIDTH_Y_KEY: 20.0,
         CORE_LAYER_HEIGHT_KEY: 10.0,
         CORE_LAYER_SUBTRACT_ENABLED_KEY: True,
+        CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY: CORE_LAYER_VOLUME_SPHERE,
         CORE_LAYER_SUBTRACT_LENGTH_X_KEY: 4.0,
         CORE_LAYER_SUBTRACT_WIDTH_Y_KEY: 4.0,
         CORE_LAYER_SUBTRACT_HEIGHT_KEY: 4.0,

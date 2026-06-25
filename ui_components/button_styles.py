@@ -168,11 +168,13 @@ def view_tool_button_style(active: bool = False) -> str:
     return _toolbar_style("#FFFFFF", "#18212F", "#CBD5E1")
 
 
-def display_toggle_button_style(active: bool = False, font_px: str = "10pt") -> str:
+def display_toggle_button_style(active: bool = False, font_px: str = "10pt", checked_color: str | None = None) -> str:
     """Return the shared display toggle button style."""
+    checked_bg = checked_color or "#6C735B"
+    checked_border = checked_color or "#565D48"
     if active:
-        return _toggle_style("#6C735B", "#FFFFFF", "#565D48", font_px)
-    return _toggle_style("#FFFFFF", "#18212F", "#CBD5E1", font_px)
+        return _toggle_style(checked_bg, "#FFFFFF", checked_border, font_px, checked_bg, checked_border)
+    return _toggle_style("#FFFFFF", "#18212F", "#CBD5E1", font_px, checked_bg, checked_border)
 
 
 def settings_alert_button_style() -> str:
@@ -272,10 +274,11 @@ def _toolbar_style(bg: str, fg: str, border: str) -> str:
     )
 
 
-def _toggle_style(bg: str, fg: str, border: str, font_px: str) -> str:
+def _toggle_style(bg: str, fg: str, border: str, font_px: str, checked_bg: str, checked_border: str) -> str:
     return (
         f"QPushButton {{ background: {bg}; color: {fg}; font-weight: 400; border-radius: 8px; "
         f"border: 1px solid {border}; font-size: {font_px}; padding: 0px; text-align: center; }}"
         "QPushButton:hover { background: #F8FAFC; border: 1px solid #94A3B8; }"
+        f"QPushButton:checked {{ background: {checked_bg}; color: #FFFFFF; border: 1px solid {checked_border}; }}"
         "QPushButton:pressed { background: #EEF2F7; border: 1px solid #64748B; padding: 0px; }"
     )

@@ -1,16 +1,23 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QHBoxLayout, QLabel,
-    QPushButton, QPlainTextEdit, QVBoxLayout, QWidget,
+    QPushButton, QVBoxLayout, QWidget,
 )
 
-from constants import (
-    AUXETIC_ITEMS, POROUS_ITEMS,
-    TPMS_ITEMS,
-)
+from constants import C_BTN_GREEN
 from localization import PAGE_TITLES, UI_LABELS
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
+from services.cad_structure_modes import (
+    CAD_STRUCTURE_COMBO_WIDTH,
+    CAD_STRUCTURE_DEFAULT_CELL,
+    CAD_STRUCTURE_DEFAULT_DENSITY,
+    CAD_STRUCTURE_DEFAULT_MESH,
+    CAD_STRUCTURE_MODE_DEFINITIONS,
+    cad_structure_mode_definition,
+)
 from services.model_service_constants import CORE_LAYERS_MODE
+from services.structure_item_catalog import structure_items_for_family
+from .advanced_pages import AdvancedPageMixin
 from .bound_slider_row import create_bound_slider_row
 from .custom_pages import CustomPageMixin
 from .plate_pages import create_plate_page as _create_plate_page_helper, plate_equation_text as _plate_equation_text_helper
@@ -26,6 +33,7 @@ from .button_styles import (
     set_button_family,
 )
 from .button_factory import make_equation_toggle_button
+from .equation_editor_factory import create_custom_equation_editor
 
 _SLIDER_MIN = -500   # → -5.00
 _SLIDER_MAX = 500    # →  5.00
@@ -40,7 +48,7 @@ from .mode_page_variant_mixin import ModePageVariantMixin
 
 from .mode_page_fields_mixin import ModePageFieldsMixin
 
-class ModePageBuilder(ModePageVariantMixin, ModePageFieldsMixin, ModePageCoreMixin, ModePageSequentialMixin, ModePageEquationMixin, RegionStudioMixin, TextureStudioPageMixin, FdmPrintingPageMixin, PorousPageMixin, CustomPageMixin):
+class ModePageBuilder(AdvancedPageMixin, ModePageVariantMixin, ModePageFieldsMixin, ModePageCoreMixin, ModePageSequentialMixin, ModePageEquationMixin, RegionStudioMixin, TextureStudioPageMixin, FdmPrintingPageMixin, PorousPageMixin, CustomPageMixin):
     def __init__(self, app):
         self.app = app
 
@@ -54,6 +62,10 @@ class ModePageBuilder(ModePageVariantMixin, ModePageFieldsMixin, ModePageCoreMix
             return self._create_region_studio_page()
         if mode == "Contacts":
             return self._create_region_contacts_page()
+        if mode in CAD_STRUCTURE_MODE_DEFINITIONS:
+            return self._create_cad_structure_page(mode)
+        if mode == "Equation":
+            return self._create_advanced_equation_page()
         if mode == CORE_LAYERS_MODE:
             return self._create_sequential_merge_page(mode)
         if self._is_fusion_mode(mode):
@@ -171,11 +183,9 @@ class ModePageBuilder(ModePageVariantMixin, ModePageFieldsMixin, ModePageCoreMix
         custom_group = self._make_group(PAGE_TITLES["EN"]["custom"])
         custom_group.setVisible(False)
         custom_layout = custom_group.layout()
-        custom_editor = QPlainTextEdit()
-        custom_editor.setPlaceholderText(UI_LABELS["EN"]["custom_placeholder"])
+        custom_editor = create_custom_equation_editor(UI_LABELS["EN"]["custom_placeholder"])
         custom_editor.setEnabled(False)
         custom_editor.setVisible(False)
-        custom_editor.setMaximumHeight(92)
 
         def on_toggle(checked):
             custom_toggle.setStyleSheet(self._equation_toggle_button_style(bool(checked)))
@@ -306,12 +316,66 @@ class ModePageBuilder(ModePageVariantMixin, ModePageFieldsMixin, ModePageCoreMix
 
     def _fusion_items_for_family(self, family: str):
         if family == "porous":
-            return POROUS_ITEMS
+            return structure_items_for_family("porous")
         if family == "auxetic":
-            return AUXETIC_ITEMS
+            return structure_items_for_family("auxetic")
         if family == "lattice":
             return self._lattice_items_for_variant()
-        return TPMS_ITEMS
+        return structure_items_for_family("tpms")
+
+    def _create_cad_structure_page(self, mode: str):
+        scroll, _, layout = self._make_scroll_page()
+        self._add_cad_structure_header(layout, mode)
+        self._add_cad_structure_parameters(layout, mode)
+        self._register_cad_structure_live_widgets(mode)
+        layout.addStretch()
+        return scroll
+
+    def _add_cad_structure_header(self, layout, mode: str) -> None:
+        definition = cad_structure_mode_definition(mode)
+        header_row = QHBoxLayout()
+        header_row.setContentsMargins(0, 0, 0, 0)
+        header_row.setSpacing(5)
+        title = QLabel(definition.title)
+        title.setProperty("role", "heading")
+        import_btn = self._region_studio_button("Import", C_BTN_GREEN, 80)
+        import_btn.clicked.connect(lambda _checked=False, m=mode: self._cad_structure_import(m))
+        header_row.addWidget(title)
+        header_row.addSpacing(5)
+        header_row.addWidget(import_btn)
+        header_row.addStretch(1)
+        subtitle = QLabel(f"Apply {definition.title} settings to imported CAD regions.")
+        subtitle.setProperty("role", "subtle")
+        layout.addLayout(header_row)
+        layout.addWidget(subtitle)
+
+    def _cad_structure_import(self, mode: str) -> None:
+        self._ensure_cad_region_studio_state()
+        self._region_studio_import()
+        if hasattr(self.app, "_prepare_cad_region_generation"):
+            self.app._prepare_cad_region_generation(mode)
+
+    def _ensure_cad_region_studio_state(self) -> None:
+        if "Region Studio" not in getattr(self.app, "_created_mode_pages", set()):
+            self.app._ensure_mode_page("Region Studio")
+
+    def _add_cad_structure_parameters(self, layout, mode: str) -> None:
+        definition = cad_structure_mode_definition(mode)
+        group = self._make_group("Structure")
+        group_layout = group.layout()
+        items = self._fusion_items_for_family(definition.family)
+        self.add_input(group_layout, f"{mode}_type", definition.structure_label, is_dropdown=True, combo_items=items, wide=CAD_STRUCTURE_COMBO_WIDTH)
+        self._add_density_mode_input(group_layout, mode, f"{mode}_dens", "Relative Density", CAD_STRUCTURE_DEFAULT_DENSITY)
+        self.add_input(group_layout, f"{mode}_cell", definition.cell_label, CAD_STRUCTURE_DEFAULT_CELL, "mm")
+        self.add_input(group_layout, f"{mode}_mesh", "Mesh Spacing", CAD_STRUCTURE_DEFAULT_MESH, "mm")
+        layout.addWidget(group)
+
+    def _register_cad_structure_live_widgets(self, mode: str) -> None:
+        keys = ("type", "dens", "cell", "mesh")
+        for suffix in keys:
+            widget = self.app.inputs.get(f"{mode}_{suffix}")
+            if widget is not None:
+                self.app.register_live_preview_widget(widget, mode)
 
 
     def _append_twist_note(self, text: str, mode: str) -> str:

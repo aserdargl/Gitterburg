@@ -1,8 +1,7 @@
 
 from PySide6.QtCore import QEvent, QObject, Qt, Signal, Slot
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QGridLayout, QGroupBox,
+    QApplication, QCheckBox, QComboBox, QDialog, QGridLayout, QGroupBox,
     QFontComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QSlider, QVBoxLayout,
 )
 from services.window_size_state import bind_window_size_state
@@ -16,11 +15,14 @@ from constants import (
     SECTION_AXIS_ITEMS, WINDOW_GEOMETRY_KEY_THEME_DIALOG,
     RUST_ACCELERATION_SETTINGS_LABEL,
     RUST_ACCELERATION_SETTINGS_TOOLTIP,
+    MESH_POINT_CAP_SETTINGS_LABEL,
+    MESH_POINT_CAP_SETTINGS_TOOLTIP,
     C_BG_MAIN, C_BG_SOFT, C_BG_PANEL, C_BG_HEADER_DARK, C_BORDER,
     C_BTN_GREEN, C_BTN_BEIGE, C_BTN_RED, C_BTN_BLUE, C_TEXT_BLUE, MODEL_COLOR,
 )
 from localization import UI_LABELS
 from services.acceleration_settings import set_rust_acceleration_enabled
+from services.mesh_guard_settings import set_mesh_point_cap_enabled
 from styles import get_global_stylesheet
 from .button_styles import ButtonFamily, compact_toggle_button_style, set_button_family
 from .custom_widgets import _ChoiceButtonGroup
@@ -81,7 +83,8 @@ class _SettingsWheelBlocker(QObject):
         return super().eventFilter(obj, event)
 
 class AppearanceThemeMixin:
-        def _default_theme_colors(self) -> dict[str, str]:
+        def _default_ui_theme(self) -> dict[str, str]:
+            """Return the fixed application UI palette."""
             return {
                 "bg_main": C_BG_MAIN,
                 "bg_soft": C_BG_SOFT,
@@ -102,16 +105,14 @@ class AppearanceThemeMixin:
             return {key: value.copy() for key, value in DEFAULT_MAIN_TAB_COLORS.items()}
 
         def _apply_theme(self) -> None:
-            self.setStyleSheet(get_global_stylesheet(self.theme_colors))
+            self.setStyleSheet(get_global_stylesheet(self.ui_theme))
             if hasattr(self, "_apply_tooltip_style"):
                 self._apply_tooltip_style()
             if hasattr(self, "_apply_global_form_control_style"):
                 self._apply_global_form_control_style()
-            self.current_color = self.theme_colors.get("model_color", self.current_color)
-            self._refresh_theme_color_buttons()
             if hasattr(self, "color_preview"):
                 self.color_preview.setStyleSheet(
-                    f"background: {self.current_color}; border: 1px solid {self.theme_colors.get('border', '#9D9171')}; border-radius: 6px;"
+                    f"background: {self.current_color}; border: 1px solid {self.ui_theme.get('border', '#9D9171')}; border-radius: 6px;"
                 )
             self.header_frame.setStyleSheet(
                 "QFrame#PanelFrame { "
@@ -131,72 +132,6 @@ class AppearanceThemeMixin:
                 "padding: 9px; border-radius: 8px; color: #4A5670;"
             )
             self.apply_language()
-
-        def _set_theme_color(self, key: str) -> None:
-            previous = self.theme_colors.get(key, "#FFFFFF")
-            dialog = QColorDialog(QColor(previous), self)
-            dialog.setWindowTitle(key.replace("_", " ").title())
-            dialog.currentColorChanged.connect(lambda color, k=key: self._preview_theme_color(k, color))
-            if dialog.exec() == QDialog.DialogCode.Accepted:
-                chosen = dialog.selectedColor()
-                if not chosen.isValid():
-                    self._preview_theme_color(key, QColor(previous))
-                    return
-                self.theme_colors[key] = chosen.name()
-            else:
-                self.theme_colors[key] = previous
-            if key == "model_color":
-                self.current_color = self.theme_colors[key]
-            self._apply_theme()
-
-        def _preview_theme_color(self, key: str, color: QColor) -> None:
-            if not color.isValid():
-                return
-            self.theme_colors[key] = color.name()
-            if key == "model_color":
-                self.current_color = color.name()
-            self._apply_theme()
-            if key == "model_color" and getattr(self, "current_mesh", None) is not None:
-                self.apply_render_settings(reset_camera=False)
-
-        def _reset_theme_color(self, key: str) -> None:
-            self.theme_colors[key] = self.default_theme_colors[key]
-            if key == "model_color":
-                self.current_color = self.theme_colors[key]
-            self._apply_theme()
-            if key == "model_color" and getattr(self, "current_mesh", None) is not None:
-                self.apply_render_settings(reset_camera=False)
-
-        def _refresh_theme_color_buttons(self) -> None:
-            for key, button in self.theme_color_buttons.items():
-                button.setStyleSheet(
-                    f"background: {self.theme_colors.get(key, '#FFFFFF')}; "
-                    f"border: 1px solid {self.theme_colors.get('border', '#B8C9D6')}; border-radius: 6px;"
-                )
-            reset_text = UI_LABELS[self.current_language].get("reset_color", "Reset")
-            for key, button in self.theme_reset_buttons.items():
-                button.setText(reset_text)
-                is_default = self.theme_colors.get(key) == self.default_theme_colors.get(key)
-                button.setEnabled(not is_default)
-
-        def _add_theme_color_row(self, layout: QGridLayout, row: int, key: str, label_text: str) -> None:
-            label = QLabel(label_text)
-            label.setMinimumWidth(125)
-            button = QPushButton()
-            button.setFixedSize(40, 25)
-            button.setStyleSheet(
-                f"background: {self.theme_colors[key]}; border: 1px solid {self.theme_colors.get('border', '#B8C9D6')}; border-radius: 6px;"
-            )
-            button.clicked.connect(lambda: self._set_theme_color(key))
-            reset_btn = QPushButton(UI_LABELS[self.current_language].get("reset_color", "Reset"))
-            reset_btn.setFixedSize(55, 25)
-            reset_btn.setStyleSheet("QPushButton { border-radius: 4px; padding: 0px; }")
-            reset_btn.clicked.connect(lambda: self._reset_theme_color(key))
-            self.theme_color_buttons[key] = button
-            self.theme_reset_buttons[key] = reset_btn
-            layout.addWidget(label, row, 0)
-            layout.addWidget(button, row, 1)
-            layout.addWidget(reset_btn, row, 2)
 
         def _build_theme_dialog(self) -> None:
             self.theme_dialog = QDialog(self)
@@ -236,32 +171,6 @@ class AppearanceThemeMixin:
             update_layout.addWidget(self.settings_update_button, 0, 1)
             if hasattr(self, "_apply_update_alert_styles"):
                 self._apply_update_alert_styles()
-
-            group = QGroupBox("Theme Colors")
-            left_column.addWidget(group)
-            grid = QGridLayout(group)
-            grid.setContentsMargins(6, 10, 6, 6)
-            grid.setHorizontalSpacing(3)
-            grid.setVerticalSpacing(3)
-
-            labels = [
-                ("bg_main", "Main Background"),
-                ("bg_soft", "Soft Background"),
-                ("bg_panel", "Panel Background"),
-                ("border", "Panel Border"),
-                ("header_dark", "Header Dark"),
-                ("main_bar_bg", "Main Tab Bar"),
-                ("sub_bar_bg", "Sub Tab Bar"),
-                ("btn_green", "Green Button"),
-                ("btn_beige", "Beige Button"),
-                ("btn_red", "Red Button"),
-                ("btn_blue", "Blue Button"),
-                ("text_blue", "Primary Text Accent"),
-                ("model_color", "Model Color"),
-            ]
-            for idx, (key, label_text) in enumerate(labels):
-                self._add_theme_color_row(grid, idx, key, label_text)
-            self._refresh_theme_color_buttons()
 
             ui_group = QGroupBox("Interface")
             left_column.addWidget(ui_group)
@@ -362,6 +271,14 @@ class AppearanceThemeMixin:
             self.rust_acceleration_checkbox = rust_acceleration_cb
             ui_layout.addWidget(QLabel("Native Backend"), 8, 0)
             ui_layout.addWidget(rust_acceleration_cb, 8, 1, 1, 2)
+
+            mesh_point_cap_cb = QCheckBox(MESH_POINT_CAP_SETTINGS_LABEL)
+            mesh_point_cap_cb.setChecked(bool(getattr(self, "mesh_point_cap_enabled", True)))
+            mesh_point_cap_cb.setToolTip(MESH_POINT_CAP_SETTINGS_TOOLTIP)
+            mesh_point_cap_cb.toggled.connect(self._on_mesh_point_cap_toggled)
+            self.mesh_point_cap_checkbox = mesh_point_cap_cb
+            ui_layout.addWidget(QLabel("Mesh Safety"), 9, 0)
+            ui_layout.addWidget(mesh_point_cap_cb, 9, 1, 1, 2)
             left_column.addStretch(1)
 
             edit_group = QGroupBox("UI Edit Mode", self.theme_dialog)
@@ -555,6 +472,12 @@ class AppearanceThemeMixin:
         def _on_rust_acceleration_toggled(self, enabled: bool) -> None:
             self.rust_acceleration_enabled = bool(enabled)
             set_rust_acceleration_enabled(self.rust_acceleration_enabled)
+            if hasattr(self, "_schedule_left_panel_state_save"):
+                self._schedule_left_panel_state_save()
+
+        def _on_mesh_point_cap_toggled(self, enabled: bool) -> None:
+            self.mesh_point_cap_enabled = bool(enabled)
+            set_mesh_point_cap_enabled(self.mesh_point_cap_enabled)
             if hasattr(self, "_schedule_left_panel_state_save"):
                 self._schedule_left_panel_state_save()
 

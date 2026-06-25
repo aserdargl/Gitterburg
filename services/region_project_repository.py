@@ -5,14 +5,27 @@ from pathlib import Path
 from typing import Any
 
 from services.region_project_domain import (
+    CAD_BOUNDARY_PADDING_MM,
     DEFAULT_STRUCTURE_BY_FAMILY,
-    SOLIDWORKS_BOUNDARY_PADDING_MM,
     RegionProject,
     RegionRecipe,
     TransitionRecipe,
 )
+from services.cad_region_mapping import normalized_preserved_shell_thickness
 from services.merge_methods.no_merge_constants import NO_MERGE_DISPLAY_NAME, NO_MERGE_KEY
 from services.mesh_spacing import normalized_mesh_spacing
+from services.model_service_constants import (
+    DEFAULT_FIELD_THICKNESS_MM,
+    DENSITY_CONTROL_MODE,
+    FIELD_THICKNESS_KEY,
+    THICKNESS_CONTROL_MODE,
+    THICKNESS_CONTROL_MODE_KEY,
+)
+
+
+def normalized_region_thickness_mode(value: Any) -> str:
+    """Return a supported region density/thickness mode."""
+    return THICKNESS_CONTROL_MODE if str(value or "").lower() == THICKNESS_CONTROL_MODE else DENSITY_CONTROL_MODE
 
 
 def load_region_project(path: str | Path) -> RegionProject:
@@ -42,13 +55,17 @@ def region_project_from_dict(raw: dict[str, Any]) -> RegionProject:
                 structure=structure,
                 cell=float(item.get("cell", 5.0)),
                 density=float(item.get("density", 30.0)),
+                thickness_control_mode=normalized_region_thickness_mode(item.get(THICKNESS_CONTROL_MODE_KEY)),
+                field_thickness=max(float(item.get(FIELD_THICKNESS_KEY, DEFAULT_FIELD_THICKNESS_MM) or DEFAULT_FIELD_THICKNESS_MM), 0.0),
                 mesh=normalized_mesh_spacing(item.get("mesh", raw.get("mesh", 0.05))),
                 point_budget=int(item.get("point_budget", raw.get("point_budget", 1_200_000))),
+                input_unit_scale=_region_input_unit_scale(item, raw),
                 color=str(item.get("color")) if item.get("color") else None,
                 transparent=transparent,
                 hidden=hidden,
                 invisibility=int(item.get("invisibility", 100 if hidden else (70 if transparent else 0))),
-                contact_tolerance=float(item.get("contact_tolerance", raw.get("contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM))),
+                preserve_shell_thickness=normalized_preserved_shell_thickness(item.get("preserve_shell_thickness", item.get("cad_preserve_shell_thickness", 0.0))),
+                contact_tolerance=float(item.get("contact_tolerance", raw.get("contact_tolerance", CAD_BOUNDARY_PADDING_MM))),
                 parameters=dict(item.get("parameters", {})),
             )
         )
@@ -58,7 +75,7 @@ def region_project_from_dict(raw: dict[str, Any]) -> RegionProject:
             left=str(item.get("left", "")),
             right=str(item.get("right", "")),
             method=normalize_merge_method_name(str(item.get("method", "Hermite Interpolation / Smoothstep"))),
-            contact_tolerance=float(item.get("contact_tolerance", raw.get("contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM))),
+            contact_tolerance=float(item.get("contact_tolerance", raw.get("contact_tolerance", CAD_BOUNDARY_PADDING_MM))),
             interphase_enabled=bool(item.get("interphase_enabled", False)),
             interphase_thickness=float(item.get("interphase_thickness", 0.25)),
             interphase_family=str(item.get("interphase_family", "solid")).lower(),
@@ -82,9 +99,14 @@ def region_project_from_dict(raw: dict[str, Any]) -> RegionProject:
         regions=regions,
         transitions=transitions,
         output=raw.get("output"),
-        solidworks=raw.get("solidworks") if isinstance(raw.get("solidworks"), dict) else None,
-        contact_tolerance=float(raw.get("contact_tolerance", raw.get("boundary_padding", SOLIDWORKS_BOUNDARY_PADDING_MM))),
+        contact_tolerance=float(raw.get("contact_tolerance", raw.get("boundary_padding", CAD_BOUNDARY_PADDING_MM))),
     )
+
+
+def _region_input_unit_scale(item: dict[str, Any], raw: dict[str, Any]) -> float:
+    if "input_unit_scale" in item:
+        return max(float(item.get("input_unit_scale") or 1.0), 1e-9)
+    return 1.0
 
 
 def region_project_to_dict(project: RegionProject) -> dict[str, Any]:
@@ -93,7 +115,6 @@ def region_project_to_dict(project: RegionProject) -> dict[str, Any]:
         "regions": [region.__dict__ for region in project.regions],
         "transitions": [transition.__dict__ for transition in project.transitions],
         "output": project.output,
-        "solidworks": project.solidworks,
         "contact_tolerance": float(project.contact_tolerance),
     }
 

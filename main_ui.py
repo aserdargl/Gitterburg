@@ -18,6 +18,7 @@ else:
 
 from services.window_size_state import bind_window_size_state
 from services.acceleration_settings import set_rust_acceleration_enabled
+from services.mesh_guard_settings import set_mesh_point_cap_enabled
 from services.generation_dispatcher import GenerationDispatcher
 from services.generation_lifecycle import GenerationLifecycle
 from services.generation_request_builder import GenerationRequestBuilder
@@ -63,7 +64,6 @@ from ui_components.main_window_startup_constants import (
     MAIN_WINDOW_MIN_HEIGHT,
     MAIN_WINDOW_MIN_WIDTH,
     SLIDER_PREVIEW_INTERVAL_MS,
-    UPDATE_CHECK_DELAY_MS,
 )
 from ui_components.main_window_state import MainWindowInitialState, apply_main_window_initial_state
 from ui_components.region_generation_cleanup import RegionGenerationCleanup
@@ -74,8 +74,9 @@ from ui_components.scalar_overlay_policy import ScalarOverlayPolicy
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
 APP_VERSION = "2.0"
+APP_UPDATE_SEQUENCE = 0
 try:
-    from app_version import APP_VERSION
+    from app_version import APP_UPDATE_SEQUENCE, APP_VERSION
 except ImportError:
     pass
 
@@ -141,20 +142,19 @@ class GitterburgApp(
 
     def _initialize_main_window_state(self, initial_state: MainWindowInitialState) -> None:
         apply_main_window_initial_state(self, initial_state, APP_VERSION)
+        self._app_update_sequence = APP_UPDATE_SEQUENCE
         set_rust_acceleration_enabled(self.rust_acceleration_enabled)
+        set_mesh_point_cap_enabled(getattr(self, "mesh_point_cap_enabled", True))
         self._init_update_state()
         self._init_ui_edit_mode()
 
     def _initialize_theme_state(self) -> None:
-        self.theme_colors = self._default_theme_colors()
-        self.default_theme_colors = self._default_theme_colors()
+        self.ui_theme = self._default_ui_theme()
         self.tab_palettes = self._default_tab_palettes()
         app = QApplication.instance()
         if app is not None:
             app.setProperty(INPUT_BUTTON_FONT_SIZE_PROPERTY, int(self.input_button_font_size))
         self.theme_dialog = None
-        self.theme_color_buttons = {}
-        self.theme_reset_buttons = {}
 
     def _initialize_builders(self) -> None:
         self.page_builder = ModePageBuilder(self)
@@ -199,7 +199,7 @@ class GitterburgApp(
         self.setMinimumSize(MAIN_WINDOW_MIN_WIDTH, MAIN_WINDOW_MIN_HEIGHT)
         bind_window_size_state(self, WINDOW_GEOMETRY_KEY_MAIN_WINDOW)
         QLocale.setDefault(QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
-        self.setStyleSheet(get_global_stylesheet(self.theme_colors))
+        self.setStyleSheet(get_global_stylesheet(self.ui_theme))
         self._apply_tooltip_style()
 
     def _build_main_layout(self) -> None:
@@ -230,7 +230,6 @@ class GitterburgApp(
         self._apply_global_form_control_style()
         self._normalize_button_layout()
         self._restore_left_panel_state()
-        QTimer.singleShot(UPDATE_CHECK_DELAY_MS, self.check_for_updates_silent)
 
     # â”€â”€ Translation helper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 

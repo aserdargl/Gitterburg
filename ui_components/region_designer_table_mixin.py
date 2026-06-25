@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from services.file_dialog_history import get_open_file_name, get_open_file_names, get_save_file_name
+from services.import_geometry_constants import IMPORT_GEOMETRY_FILTER
 from services.mesh_spacing import (
     mesh_spacing_from_mm,
     mesh_spacing_text,
@@ -22,8 +23,9 @@ from services.mesh_spacing import (
     normalized_mesh_spacing,
 )
 
-from services.region_project_domain import DEFAULT_STRUCTURE_BY_FAMILY, SOLIDWORKS_BOUNDARY_PADDING_MM
+from services.region_project_domain import DEFAULT_STRUCTURE_BY_FAMILY, CAD_BOUNDARY_PADDING_MM
 from services.region_project_repository import load_region_project, save_region_project
+from services.structure_item_catalog import structure_items_for_family
 from ui_components.custom_widgets import _fit_combo_popup_width
 from constants import (
     AUXETIC_ITEMS,
@@ -232,7 +234,7 @@ class RegionDesignerTableMixin:
                 self,
                 "Import Region Geometry",
                 "",
-                "Mesh files (*.stl *.obj *.ply *.vtp *.3mf);;STL files (*.stl);;All files (*.*)",
+                IMPORT_GEOMETRY_FILTER,
             )
             if not paths:
                 return
@@ -265,7 +267,7 @@ class RegionDesignerTableMixin:
             self.table.setRowCount(0)
             if hasattr(self, "contact_tolerance_input"):
                 self.contact_tolerance_input.blockSignals(True)
-                self.contact_tolerance_input.setValue(float(getattr(self.project, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM)))
+                self.contact_tolerance_input.setValue(float(getattr(self.project, "contact_tolerance", CAD_BOUNDARY_PADDING_MM)))
                 self.contact_tolerance_input.blockSignals(False)
             for recipe in self.project.regions:
                 row = self.table.rowCount()
@@ -474,7 +476,7 @@ class RegionDesignerTableMixin:
         def _set_structure_items(combo: QComboBox, family: str, current: str | None = None) -> None:
             combo.blockSignals(True)
             combo.clear()
-            items = STRUCTURES_BY_FAMILY.get(family, STRUCTURES_BY_FAMILY["tpms"])
+            items = structure_items_for_family(family)
             combo.addItems(items)
             dialog_class = globals().get("RegionDesignerDialog")
             if dialog_class is not None:
@@ -498,3 +500,4 @@ class RegionDesignerTableMixin:
                     item.widget().deleteLater()
                 elif item.layout():
                     self._clear_layout(item.layout())
+

@@ -16,6 +16,7 @@ else:
     ctk.set_appearance_mode("light")
 
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
+from services.cad_structure_modes import CAD_STRUCTURE_MODE_DEFINITIONS, cad_structure_mode_definition
 from services.core_layer_cell_size import core_layer_grid_cell_size
 from services.fdm_surface_effect import apply_fdm_surface_effect
 from services.file_dialog_history import get_open_file_name
@@ -32,6 +33,7 @@ from services.model_service_constants import (
     CORE_LAYER_ENABLED_KEY,
     CORE_LAYER_TOGGLE_SUFFIX,
     CORE_LAYERS_MODE,
+    DEFAULT_FIELD_THICKNESS_MM,
     FIELD_THICKNESS_KEY,
     THICKNESS_CONTROL_MODE,
     THICKNESS_CONTROL_MODE_KEY,
@@ -48,7 +50,7 @@ from constants import (
     INPUT_PANEL_MIN_WIDTH,
     STICKY_AUTO_MESH_BUTTON_TEXT,
 )
-from mode_catalog import FUSION_METHOD_DEFAULTS
+from mode_catalog import FUSION_METHOD_DEFAULTS, NON_GENERATIVE_MODES
 from ui_components import (
     _NoScrollComboBox,
 )
@@ -119,8 +121,24 @@ class MainWindowModeStateMixin:
             return bool(button is not None and hasattr(button, "isChecked") and button.isChecked())
 
         def _auto_mesh_spacing_for_key(self, key: str) -> float:
+            if self._is_cad_structure_mesh_key(key):
+                return auto_mesh_spacing(*self._cad_region_project_extents())
             values = [self._input_text(dimension_key) for dimension_key in self._auto_mesh_dimension_keys(key)]
             return auto_mesh_spacing(*values)
+
+        def _is_cad_structure_mesh_key(self, key: str) -> bool:
+            return key[:-5] in CAD_STRUCTURE_MODE_DEFINITIONS
+
+        def _cad_region_project_extents(self) -> tuple[float, float, float]:
+            regions = list(getattr(getattr(self, "region_studio_project", None), "regions", []) or [])
+            if not regions:
+                return 1.0, 1.0, 1.0
+            from services.region_project_mesh import _load_imported_geometry
+
+            boxes = [np.array(_load_imported_geometry(recipe.input).mesh.bounds, dtype=float) for recipe in regions]
+            mins = np.min([[box[0], box[2], box[4]] for box in boxes], axis=0)
+            maxs = np.max([[box[1], box[3], box[5]] for box in boxes], axis=0)
+            return tuple(float(max(value, 0.001)) for value in (maxs - mins))
 
         def _auto_mesh_dimension_keys(self, key: str) -> tuple[str, str, str]:
             mode = key[:-5]
@@ -471,13 +489,13 @@ class MainWindowModeStateMixin:
 
         def _sync_sticky_mesh_control(self) -> None:
             if hasattr(self, "sticky_actions_group"):
-                hidden = self.current_mode == "FDM"
+                hidden = self.current_mode in NON_GENERATIVE_MODES
                 self.sticky_actions_group.setMaximumHeight(0 if hidden else 16777215)
                 self.sticky_actions_group.setVisible(not hidden)
                 if hasattr(self, "_sync_left_panel_content_spacer"):
                     self._sync_left_panel_content_spacer()
                 self.left_panel.layout().activate()
-            if self.current_mode == "FDM":
+            if self.current_mode in NON_GENERATIVE_MODES:
                 return
             if hasattr(self, "sticky_cad_mesh_btn"):
                 self.sticky_cad_mesh_btn.setVisible(self.current_mode in {"Region Studio", "Contacts"})
@@ -892,6 +910,19 @@ class MainWindowModeStateMixin:
             self.status.setText(f"CAD mesh spacing: {mesh_value:.4g} mm applied to {len(regions)} region(s).")
 
         def _collect_mode_values(self, mode: str) -> dict:
+            if mode in CAD_STRUCTURE_MODE_DEFINITIONS:
+                return self._collect_cad_structure_values(mode)
+            if mode == "Equation":
+                return self._apply_boundary_dimensions({
+                    **collect_boundary_base_values(mode, self.get_val, self.inputs),
+                    "cell": 1.0,
+                    "density": 30.0,
+                    "tpms": "Custom Equation",
+                    "lattice_family": "tpms",
+                    "custom_enabled": True,
+                    "equation_type": self.inputs["Equation_type"].currentText(),
+                    "custom_equation": self.inputs["Equation_custom_eq"].toPlainText().strip(),
+                })
             if mode == "Waffle Slabs":
                 return self._with_sandwich(mode, {
                     **collect_cuboid_base_values(mode, self.get_val),
@@ -1154,3 +1185,30 @@ class MainWindowModeStateMixin:
                 }, "Normal_dens"))
 
             return self._apply_boundary_dimensions(self._with_boundary_layers(mode, self._with_wall_layers(mode, self._with_sandwich(mode, values))))
+
+        def _collect_cad_structure_values(self, mode: str) -> dict:
+            definition = cad_structure_mode_definition(mode)
+            return self._with_density_thickness_control(mode, {
+                "cell": self.get_val(f"{mode}_cell"),
+                "density": self.get_val(f"{mode}_dens"),
+                "mesh": self.get_val(f"{mode}_mesh"),
+                "tpms": self.inputs[f"{mode}_type"].currentText(),
+                "lattice_family": definition.family,
+            }, f"{mode}_dens")
+
+        def _prepare_cad_region_generation(self, mode: str) -> None:
+            if mode not in CAD_STRUCTURE_MODE_DEFINITIONS:
+                return
+            self._apply_cad_structure_mode_to_regions(mode)
+
+        def _apply_cad_structure_mode_to_regions(self, mode: str) -> None:
+            values = self._collect_cad_structure_values(mode)
+            regions = list(getattr(getattr(self, "region_studio_project", None), "regions", []) or [])
+            for recipe in regions:
+                recipe.family = str(values["lattice_family"])
+                recipe.structure = str(values["tpms"])
+                recipe.cell = float(values["cell"])
+                recipe.density = float(values["density"])
+                recipe.mesh = normalized_mesh_spacing(values["mesh"])
+                recipe.thickness_control_mode = str(values.get(THICKNESS_CONTROL_MODE_KEY, "density"))
+                recipe.field_thickness = float(values.get(FIELD_THICKNESS_KEY, DEFAULT_FIELD_THICKNESS_MM))

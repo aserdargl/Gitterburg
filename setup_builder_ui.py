@@ -1,17 +1,19 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import threading
 from pathlib import Path
-from tkinter import BooleanVar, StringVar, Tk, messagebox, ttk
+from tkinter import BooleanVar, IntVar, StringVar, Tk, messagebox, ttk
 
 
 APP_NAME = "Gitterburg"
 BUILDER_NAME = "SetUpMaker"
 SETUP_NAME_PREFIX = "SetUp_Gitterburg"
 SETUP_PAYLOAD_DIR = "GitterburgSetUpFiles"
+VERSION_PATTERN = re.compile(r"V?(\d+)(?:\.(\d+))?(?:\.(\d+))?", re.IGNORECASE)
 
 
 def app_base_path() -> Path:
@@ -49,19 +51,32 @@ def setup_name_for_version(version: str) -> str:
     return f"V{version} {SETUP_NAME_PREFIX}.exe"
 
 
+def version_parts(version: str) -> tuple[int, int, int]:
+    match = VERSION_PATTERN.search(version or "")
+    if not match:
+        return (1, 0, 0)
+    return (int(match.group(1)), int(match.group(2) or 0), int(match.group(3) or 0))
+
+
 class SetupBuilderWindow:
     def __init__(self):
         self.root_dir = find_project_root()
+        major, middle, minor = version_parts(read_version(self.root_dir))
         self.config = load_publish_config(self.root_dir)
         self.window = Tk()
         self.window.title(BUILDER_NAME)
-        self.window.geometry("560x390")
+        self.window.geometry("620x500")
         self.window.resizable(False, False)
         self.status = StringVar(value="Hazir. Setup'u kurmak icin butona basin.")
         self.percent = StringVar(value="0%")
         self.version = StringVar(value=f"Mevcut versiyon: V{read_version(self.root_dir)}")
         self.output = StringVar(value=f"Proje: {self.root_dir}")
-        self.bump_version = BooleanVar(value=True)
+        self.bump_major = BooleanVar(value=False)
+        self.bump_minor = BooleanVar(value=True)
+        self.manual_version = BooleanVar(value=False)
+        self.major_value = IntVar(value=major)
+        self.middle_value = IntVar(value=middle)
+        self.minor_value = IntVar(value=minor)
         self.publish_github = BooleanVar(value=False)
         self.delete_old_releases = BooleanVar(value=False)
         self.build_layout()
@@ -71,8 +86,8 @@ class SetupBuilderWindow:
         container.pack(fill="both", expand=True)
         ttk.Label(container, text="Gitterburg SetUpMaker", font=("Segoe UI", 16, "bold")).pack(anchor="w")
         ttk.Label(container, textvariable=self.version, font=("Segoe UI", 10)).pack(anchor="w", pady=(8, 0))
-        ttk.Label(container, textvariable=self.output, font=("Segoe UI", 9), wraplength=515).pack(anchor="w", pady=(8, 16))
-        ttk.Checkbutton(container, text="Versiyonu arttir", variable=self.bump_version).pack(anchor="w", pady=(0, 4))
+        ttk.Label(container, textvariable=self.output, font=("Segoe UI", 9), wraplength=575).pack(anchor="w", pady=(8, 16))
+        self.build_version_options(container)
         ttk.Checkbutton(container, text="GitHub'a aktar (buyuk dosya, uzun surebilir)", variable=self.publish_github).pack(anchor="w", pady=(0, 4))
         ttk.Checkbutton(container, text="GitHub'daki gecmis surumleri sil", variable=self.delete_old_releases).pack(anchor="w", pady=(0, 10))
         ttk.Label(container, textvariable=self.status, font=("Segoe UI", 10)).pack(anchor="w", pady=(0, 6))
@@ -80,6 +95,43 @@ class SetupBuilderWindow:
         self.progress = ttk.Progressbar(container, mode="determinate", maximum=100)
         self.progress.pack(fill="x", pady=(0, 18))
         self.build_buttons(container)
+
+    def build_version_options(self, parent) -> None:
+        group = ttk.LabelFrame(parent, text="Versiyon")
+        group.pack(fill="x", pady=(0, 10))
+        ttk.Checkbutton(group, text="Major versiyonu arttir", variable=self.bump_major).pack(anchor="w", padx=8, pady=(6, 2))
+        ttk.Checkbutton(group, text="Minor numarasini kullan", variable=self.bump_minor, command=self.sync_version_controls).pack(anchor="w", padx=8, pady=2)
+        ttk.Checkbutton(group, text="Manuel versiyon gir", variable=self.manual_version, command=self.sync_version_controls).pack(anchor="w", padx=8, pady=2)
+        self.build_version_steppers(group)
+        self.sync_version_controls()
+
+    def build_version_steppers(self, parent) -> None:
+        row = ttk.Frame(parent)
+        row.pack(anchor="w", padx=8, pady=(4, 8))
+        self.major_spin = self.version_spinbox(row, "Ilk", self.major_value)
+        self.middle_spin = self.version_spinbox(row, "Ikinci", self.middle_value)
+        self.minor_spin = self.version_spinbox(row, "Minor", self.minor_value)
+
+    def version_spinbox(self, parent, label: str, variable: IntVar):
+        frame = ttk.Frame(parent)
+        frame.pack(side="left", padx=(0, 10))
+        ttk.Label(frame, text=label).pack(anchor="w")
+        spinbox = ttk.Spinbox(frame, from_=0, to=99, width=6, textvariable=variable)
+        spinbox.pack(anchor="w")
+        return spinbox
+
+    def sync_version_controls(self) -> None:
+        manual_state = "normal" if self.manual_version.get() else "disabled"
+        self.major_spin.configure(state=manual_state)
+        self.middle_spin.configure(state=manual_state)
+        minor_state = manual_state if self.bump_minor.get() else "disabled"
+        self.minor_spin.configure(state=minor_state)
+
+    def selected_manual_version(self) -> str:
+        major = max(0, int(self.major_value.get()))
+        middle = max(0, int(self.middle_value.get()))
+        minor = max(0, int(self.minor_value.get()))
+        return f"V{major}.{middle}.{minor}" if self.bump_minor.get() else f"V{major}.{middle}"
 
     def build_buttons(self, parent) -> None:
         row = ttk.Frame(parent)
@@ -113,7 +165,11 @@ class SetupBuilderWindow:
 
     def build_command(self) -> list[str]:
         command = [python_executable(self.root_dir), "build_setup.py"]
-        if not self.bump_version.get():
+        if self.manual_version.get():
+            command.extend(["--version", self.selected_manual_version()])
+        elif self.bump_major.get():
+            command.append("--bump-major")
+        if not self.bump_minor.get():
             command.append("--no-version-increment")
         if self.publish_github.get():
             command.append("--publish-github")

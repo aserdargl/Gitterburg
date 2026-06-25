@@ -12,6 +12,10 @@ class GithubUpdateChecker:
     def __init__(self, feed_client: ReleaseFeedClientProtocol | None = None) -> None:
         self._feed_client = feed_client
 
-    def get_latest_update(self, current_version: str) -> Result[UpdateInfo | None]:
+    def get_latest_update(
+        self,
+        current_version: str,
+        current_sequence: int = 0,
+    ) -> Result[UpdateInfo | None]:
         """Return the latest GitHub update if it is newer."""
-        return get_latest_update(current_version, feed_client=self._feed_client)
+        return get_latest_update(current_version, current_sequence, feed_client=self._feed_client)

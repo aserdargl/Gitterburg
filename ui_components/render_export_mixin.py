@@ -262,7 +262,7 @@ class RenderExportMixin:
             dlg.setMinimumHeight(VIEWPORT_EXPORT_DIALOG_MIN_HEIGHT)
             dlg.setMaximumWidth(VIEWPORT_EXPORT_DIALOG_MAX_WIDTH)
             bind_window_size_state(dlg, WINDOW_GEOMETRY_KEY_RENDER_EXPORT_DIALOG)
-            dlg.setStyleSheet(get_export_dialog_stylesheet(self.theme_colors))
+            dlg.setStyleSheet(get_export_dialog_stylesheet(self.ui_theme))
             v = QVBoxLayout(dlg)
             v.setContentsMargins(
                 VIEWPORT_EXPORT_DIALOG_BODY_MARGIN,

@@ -82,6 +82,34 @@ class UpdateServiceResultTest(unittest.TestCase):
         update = cast(UpdateInfo, update)
         self.assertEqual("2.0", update.version)
 
+    def test_get_latest_update_uses_sequence_when_version_is_same(self) -> None:
+        payload = _new_release_payload()
+        payload["tag_name"] = "v2.0"
+        payload["body"] = "Gitterburg V2.0 setup release.\n\nupdateSequence: 18"
+        client = _FakeReleaseClient(payload)
+        result = update_service.get_latest_update("2.0", 17, feed_client=client)
+        self.assertTrue(result.is_success)
+        update = cast(UpdateInfo, result.value)
+        self.assertEqual(18, update.update_sequence)
+
+    def test_same_version_without_higher_sequence_returns_none(self) -> None:
+        payload = _new_release_payload()
+        payload["tag_name"] = "v2.0"
+        payload["body"] = "Gitterburg V2.0 setup release.\n\nupdateSequence: 18"
+        client = _FakeReleaseClient(payload)
+        result = update_service.get_latest_update("2.0", 18, feed_client=client)
+        self.assertTrue(result.is_success)
+        self.assertIsNone(result.value)
+
+    def test_sequence_metadata_blocks_old_version_only_path(self) -> None:
+        payload = _new_release_payload()
+        payload["tag_name"] = "v9.0"
+        payload["body"] = "Gitterburg V9.0 setup release.\n\nupdateSequence: 18"
+        client = _FakeReleaseClient(payload)
+        result = update_service.get_latest_update("2.0", 19, feed_client=client)
+        self.assertTrue(result.is_success)
+        self.assertIsNone(result.value)
+
     def test_update_service_uses_injected_client(self) -> None:
         service = UpdateService(_FakeReleaseClient(_new_release_payload()))
         result = service.get_latest_update("1.0")
@@ -129,6 +157,29 @@ class UpdateServiceResultTest(unittest.TestCase):
                 self.assertEqual(Path(temp_dir) / "GitterburgUpdates" / payload.installer_name, path)
                 self.assertTrue(path.exists())
                 self.assertTrue(client.download_binary_to_path_called)
+            finally:
+                update_installer_writer.tempfile.gettempdir = original_gettempdir
+
+    def test_download_installer_removes_previous_setup_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_gettempdir = update_installer_writer.tempfile.gettempdir
+            update_installer_writer.tempfile.gettempdir = lambda: temp_dir
+            try:
+                old_path = Path(temp_dir) / "GitterburgUpdates" / "V1.0 SetUp_Gitterburg.exe"
+                old_path.parent.mkdir(parents=True, exist_ok=True)
+                old_path.write_bytes(b"old")
+                payload = update_service.UpdateInfo(
+                    version="2.0",
+                    tag_name="v2.0",
+                    page_url="https://example.com",
+                    installer_url="https://example.com/V2.0 SetUp_Gitterburg.exe",
+                    installer_name="V2.0 SetUp_Gitterburg.exe",
+                    release_notes="",
+                )
+                result = update_service.download_installer(payload, feed_client=_FakeReleaseClient())
+                self.assertTrue(result.is_success)
+                self.assertFalse(old_path.exists())
+                self.assertTrue(cast(Path, result.value).exists())
             finally:
                 update_installer_writer.tempfile.gettempdir = original_gettempdir
 

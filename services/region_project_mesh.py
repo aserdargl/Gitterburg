@@ -12,9 +12,12 @@ from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from services.model_entities import GeneratedModel
 from services.model_generation_result import generate_model_result
 from services.mesh_spacing import normalized_mesh_spacing
+from services.model_service_constants import DEFAULT_FIELD_THICKNESS_MM, FIELD_THICKNESS_KEY, THICKNESS_CONTROL_MODE_KEY
+from services.cad_region_mapping import normalized_preserved_shell_thickness
 from services.result import Result
 from services.region_surface_cache import cached_region_surface
 from services.region_project_domain import (
+    CAD_FULL_GENERATE_MAX_POINTS,
     DEFAULT_STRUCTURE_BY_FAMILY,
     RegionProject,
     RegionRecipe,
@@ -73,11 +76,48 @@ def _load_imported_geometry(path: str):
 
     return load_imported_geometry(path)
 
+def _scaled_imported_geometry(recipe: RegionRecipe):
+    geometry = _load_imported_geometry(recipe.input)
+    scale = float(getattr(recipe, "input_unit_scale", 1.0) or 1.0)
+    if abs(scale - 1.0) <= 1e-12:
+        return geometry
+    mesh = geometry.mesh.copy(deep=True)
+    mesh.points = np.asarray(mesh.points, dtype=np.float32) * scale
+    return type(geometry)(path=geometry.path, name=geometry.name, mesh=mesh)
+
 def _generate_model(*args: Any, **kwargs: Any) -> Any:
     result: Result[object] = generate_model_result(*args, **kwargs)
     if not result.is_success:
         raise RuntimeError(f"Region project generation failed: {result.error}")
     return result.value
+
+def _region_point_budget(recipe: RegionRecipe, preview: bool, force_large_grid: bool = False) -> int | None:
+    if force_large_grid:
+        return None
+    if not preview:
+        return CAD_FULL_GENERATE_MAX_POINTS
+    return int(getattr(recipe, "point_budget", 1_200_000) or 1_200_000)
+
+def _requested_region_points(extents: np.ndarray, mesh_spacing: float) -> int:
+    counts = np.maximum(np.round(np.asarray(extents, dtype=float) / max(float(mesh_spacing), 1e-9)), 8).astype(np.int64)
+    return int(np.prod(counts, dtype=np.int64))
+
+def _raise_if_full_region_grid_too_large(recipe: RegionRecipe, extents: np.ndarray, preview: bool) -> None:
+    if preview:
+        return
+    mesh_spacing = normalized_mesh_spacing(recipe.mesh)
+    requested_points = _requested_region_points(extents, mesh_spacing)
+    if requested_points <= CAD_FULL_GENERATE_MAX_POINTS:
+        return
+    raise ValueError(
+        "CAD full generate grid is too large: "
+        f"{requested_points:,} points requested. "
+        f"Use Mesh >= {_recommended_mesh_spacing(extents):.4g} mm for this import."
+    )
+
+def _recommended_mesh_spacing(extents: np.ndarray) -> float:
+    volume = max(float(np.prod(np.maximum(np.asarray(extents, dtype=float), 1e-9))), 1e-9)
+    return (volume / float(CAD_FULL_GENERATE_MAX_POINTS)) ** (1.0 / 3.0)
 
 def mesh_region_diagnostics(path: str) -> dict[str, Any]:
     mesh = _load_imported_geometry(path).mesh
@@ -268,8 +308,8 @@ def _bounds_array(mesh: Any) -> np.ndarray:
         dtype=float,
     )
 
-def generate_region_model(recipe: RegionRecipe, preview: bool = False) -> GeneratedModel:
-    imported_geometry = _load_imported_geometry(recipe.input)
+def generate_region_model(recipe: RegionRecipe, preview: bool = False, force_large_grid: bool = False) -> GeneratedModel:
+    imported_geometry = _scaled_imported_geometry(recipe)
     bounds = np.array(imported_geometry.mesh.bounds, dtype=float)
     mins = np.array([bounds[0], bounds[2], bounds[4]], dtype=np.float32)
     maxs = np.array([bounds[1], bounds[3], bounds[5]], dtype=np.float32)
@@ -287,6 +327,8 @@ def generate_region_model(recipe: RegionRecipe, preview: bool = False) -> Genera
         "mesh": normalized_mesh_spacing(recipe.mesh),
         "cell": float(recipe.cell),
         "density": float(recipe.density),
+        THICKNESS_CONTROL_MODE_KEY: str(getattr(recipe, THICKNESS_CONTROL_MODE_KEY, "density")),
+        FIELD_THICKNESS_KEY: float(getattr(recipe, FIELD_THICKNESS_KEY, DEFAULT_FIELD_THICKNESS_MM)),
         "tpms": structure,
         "boundary": imported_geometry.name,
         "radius": 1.0,
@@ -294,6 +336,7 @@ def generate_region_model(recipe: RegionRecipe, preview: bool = False) -> Genera
         "imported_geometry": imported_geometry,
         "boundary_padding": 0.0,
         "sandwich_enabled": False,
+        "cad_preserve_shell_thickness": normalized_preserved_shell_thickness(getattr(recipe, "preserve_shell_thickness", 0.0)),
     }
     if family == "porous":
         values.update({
@@ -307,7 +350,14 @@ def generate_region_model(recipe: RegionRecipe, preview: bool = False) -> Genera
         })
         values.update(recipe.parameters or {})
 
-    model = _generate_model(mode, values, mesh_pts_override=None, point_budget=None)
+    model = _generate_model(
+        mode,
+        values,
+        mesh_pts_override=None,
+        point_budget=_region_point_budget(recipe, preview, force_large_grid),
+        cancel_check=None,
+        is_preview=preview,
+    )
     model.vertices = np.asarray(model.vertices, dtype=np.float32) + mins
     model.title = recipe.name
     model.description = f"{recipe.family}:{structure} | cell {recipe.cell:g} | density {recipe.density:g}%"

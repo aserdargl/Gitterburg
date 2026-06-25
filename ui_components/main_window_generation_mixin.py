@@ -1,7 +1,7 @@
 import numpy as np
 from PySide6.QtCore import QThread, QTimer
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 try:
     import customtkinter as ctk
@@ -14,6 +14,11 @@ from services.generation_request import GenerationRequest
 from services.generation_request_builder import GenerationRequestBuildInput
 from services.generation_dispatcher import GenerationDispatchAction
 from services.acceleration_warning_state import pop_rust_acceleration_warning
+from services.mesh_generation_warning import (
+    MeshGenerationWarning,
+    mesh_generation_warning,
+    should_check_mesh_generation_warning,
+)
 from services.performance_runtime import settings_for_profile
 from services.render_result import RenderResult
 from services.worker_messages import GENERATION_CANCELLED_MESSAGE
@@ -25,6 +30,7 @@ from constants import (
     GENERATION_VIEWPORT_UNAVAILABLE_MESSAGE,
 )
 from localization import UI_LABELS
+from mode_catalog import NON_GENERATIVE_MODES
 from ui_components.live_preview_policy import (
     LivePreviewScheduleDecision,
     LivePreviewScheduleInput,
@@ -43,7 +49,7 @@ from ui_components.main_window_generation_constants import (
     TURKISH_GENERATION_ERROR_HEADLINE_TEMPLATE,
     TURKISH_GENERATION_ERROR_TITLE,
 )
-from ui_components.message_dialogs import show_warning_box
+from ui_components.message_dialogs import show_message_box, show_warning_box
 from ui_components.scalar_overlay_policy import (
     ScalarButtonState,
     ScalarOverlayButtonInput,
@@ -379,8 +385,44 @@ class MainWindowGenerationMixin:
                 self.page_builder._region_studio_generate(preview=preview)
                 return None
             values = self._collect_mode_values(mode)
+            if not self._confirm_expensive_mesh_request(mode, values, preview):
+                return None
             return self.generation_request_builder.build(
                 self._generation_request_build_input(mode, preview, values)
+            )
+
+        def _confirm_expensive_mesh_request(self, mode: str, values: dict, preview: bool) -> bool:
+            if not should_check_mesh_generation_warning(mode, preview):
+                return True
+            warning = mesh_generation_warning(values)
+            if warning is None:
+                return True
+            return self._show_expensive_mesh_warning(warning)
+
+        def _show_expensive_mesh_warning(self, warning: MeshGenerationWarning) -> bool:
+            answer = show_message_box(
+                self,
+                QMessageBox.Icon.Warning,
+                "High mesh cost",
+                self._expensive_mesh_warning_text(warning),
+                self._expensive_mesh_warning_info(warning),
+                buttons=QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                default_button=QMessageBox.StandardButton.No,
+            )
+            return answer == QMessageBox.StandardButton.Yes
+
+        def _expensive_mesh_warning_text(self, warning: MeshGenerationWarning) -> str:
+            return (
+                f"Requested Mesh Spacing {warning.requested_spacing_mm:.4g} mm may be very slow.\n"
+                "Continue anyway?"
+            )
+
+        def _expensive_mesh_warning_info(self, warning: MeshGenerationWarning) -> str:
+            return (
+                f"Estimated grid points: {warning.requested_points:,}\n"
+                f"Single field memory: about {warning.field_memory_gb:.1f} GB\n"
+                f"Faster suggestion: use about {warning.recommended_spacing_mm:.4g} mm "
+                f"({warning.recommended_points:,} grid points)."
             )
 
         def _generation_request_build_input(
@@ -530,6 +572,9 @@ class MainWindowGenerationMixin:
         def run_generator(self, mode: str, preview: bool = False) -> None:
             if self._try_run_region_generation(mode, preview):
                 return
+            if mode in NON_GENERATIVE_MODES:
+                self.status.setText(f"{self.mode_titles[mode]} is a diagnostic workspace.")
+                return
             if mode in self.placeholder_modes:
                 self.status.setText(GENERATION_PLACEHOLDER_STATUS_TEMPLATE.format(title=self.mode_titles[mode]))
                 return
@@ -546,6 +591,8 @@ class MainWindowGenerationMixin:
             if mode not in REGION_GENERATION_MODES:
                 return False
             try:
+                if hasattr(self, "_prepare_cad_region_generation"):
+                    self._prepare_cad_region_generation(mode)
                 self.page_builder._region_studio_generate(preview=preview)
             except Exception as exc:
                 self._report_error(

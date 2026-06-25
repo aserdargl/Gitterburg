@@ -7,7 +7,7 @@ These rules apply to this repository unless a more specific instruction is added
 - The main application is a PySide6 desktop app started from `main_ui.py`.
 - UI code is split between `main_ui.py`, `styles.py`, `constants.py`, and `ui_components/`.
 - Domain and generation logic lives under `core/` and `services/`.
-- SolidWorks integration lives under `integrations/solidworks/`.
+- External CAD import and region-generation logic lives under `services/` and `ui_components/`.
 
 ## Editing Rules
 

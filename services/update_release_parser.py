@@ -1,28 +1,54 @@
 from __future__ import annotations
 
+import re
+
 from services.result import Result
 from services.update_info import UpdateInfo
 from services.update_service_constants import SETUP_ASSET_PREFIX
 from services.update_version import is_newer_version
 
 
-def parse_latest_update(payload: dict, current_version: str) -> Result[UpdateInfo | None]:
+def parse_latest_update(
+    payload: dict,
+    current_version: str,
+    current_sequence: int = 0,
+) -> Result[UpdateInfo | None]:
     """Parse GitHub release metadata into update information."""
     try:
-        return _parse_payload(payload, current_version)
+        return _parse_payload(payload, current_version, current_sequence)
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
         return Result.fail(f"Invalid GitHub release metadata: {exc}")
 
 
-def _parse_payload(payload: dict, current_version: str) -> Result[UpdateInfo | None]:
+def _parse_payload(payload: dict, current_version: str, current_sequence: int) -> Result[UpdateInfo | None]:
     tag_name = str(payload.get("tag_name") or "")
     release_version = tag_name.lstrip("vV") or str(payload.get("name") or "")
-    if not is_newer_version(release_version, current_version):
+    update_sequence = parse_update_sequence(payload)
+    if not is_update_available(release_version, current_version, update_sequence, current_sequence):
         return Result.ok(None)
     installer_asset = _find_installer_asset(payload)
     if installer_asset is None:
         return Result.fail("Latest GitHub release does not contain a setup .exe asset.")
-    return Result.ok(_build_update_info(payload, tag_name, release_version, installer_asset))
+    return Result.ok(_build_update_info(payload, tag_name, release_version, installer_asset, update_sequence))
+
+
+def is_update_available(
+    release_version: str,
+    current_version: str,
+    update_sequence: int,
+    current_sequence: int,
+) -> bool:
+    """Return whether release metadata represents a newer setup."""
+    if update_sequence or current_sequence:
+        return update_sequence > current_sequence
+    return is_newer_version(release_version, current_version)
+
+
+def parse_update_sequence(payload: dict) -> int:
+    """Read updateSequence metadata from GitHub release notes."""
+    text = str(payload.get("body") or "")
+    match = re.search(r"updateSequence\s*:\s*(\d+)", text, re.IGNORECASE)
+    return int(match.group(1)) if match else 0
 
 
 def _find_installer_asset(payload: dict) -> dict | None:
@@ -38,6 +64,7 @@ def _build_update_info(
     tag_name: str,
     release_version: str,
     installer_asset: dict,
+    update_sequence: int,
 ) -> UpdateInfo:
     return UpdateInfo(
         version=release_version,
@@ -46,6 +73,7 @@ def _build_update_info(
         installer_url=str(installer_asset.get("browser_download_url") or ""),
         installer_name=str(installer_asset.get("name") or _fallback_name(release_version)),
         release_notes=str(payload.get("body") or ""),
+        update_sequence=update_sequence,
     )
 
 

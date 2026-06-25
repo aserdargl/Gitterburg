@@ -3,8 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from services.export_stl import export_binary_stl
 from services.generated_model_npz import load_generated_model_npz, save_generated_model_npz
+from services.mesh_export_constants import MESH_EXPORT_FORMAT_STL
+from services.mesh_exporter import export_mesh
 from services.model_entities import GeneratedModel
 from services.region_project_domain import (
     RegionProject,
@@ -35,7 +36,7 @@ __all__ = [
     "save_generated_model_npz",
 ]
 
-def _generate_project_region_models(project: RegionProject, preview: bool = False) -> tuple[GeneratedModel, dict[str, GeneratedModel]]:
+def _generate_project_region_models(project: RegionProject, preview: bool = False, force_large_grid: bool = False) -> tuple[GeneratedModel, dict[str, GeneratedModel]]:
     if not project.regions:
         raise ValueError("Region project has no regions.")
 
@@ -43,7 +44,7 @@ def _generate_project_region_models(project: RegionProject, preview: bool = Fals
     region_models: dict[str, GeneratedModel] = {}
     for recipe in project.regions:
         recipe.contact_tolerance = _region_contact_tolerance(project, recipe.name)
-        model = generate_region_model(recipe, preview=preview)
+        model = generate_region_model(recipe, preview=preview, force_large_grid=force_large_grid)
         region_models[recipe.name] = model
         if first_model is None:
             first_model = model
@@ -111,17 +112,22 @@ def _cached_region_models(
     assert first_model is not None
     return first_model, region_models
 
-def generate_region_project(project: RegionProject, preview: bool = False) -> GeneratedModel:
+def generate_region_project(project: RegionProject, preview: bool = False, force_large_grid: bool = False) -> GeneratedModel:
     if not project.regions:
         raise ValueError("Region project has no regions.")
     if _should_generate_merged_region_project(project):
-        return generate_merged_region_project(project, preview=preview)
-    first_model, region_models = _generate_project_region_models(project, preview=preview)
+        return generate_merged_region_project(project, preview=preview, force_large_grid=force_large_grid)
+    first_model, region_models = _generate_project_region_models(project, preview=preview, force_large_grid=force_large_grid)
     return _assemble_region_project_model(project, first_model, region_models, preview=preview)
 
-def export_region_project(project: RegionProject, output_path: str, preview: bool = False) -> dict[str, Any]:
+def export_region_project(
+    project: RegionProject,
+    output_path: str,
+    preview: bool = False,
+    mesh_format: str = MESH_EXPORT_FORMAT_STL,
+) -> dict[str, Any]:
     model = generate_region_project(project, preview=preview)
-    export_binary_stl(output_path, model.vertices, model.faces, solid_name="Gitterburg Region Project")
+    export_mesh(output_path, model.vertices, model.faces, mesh_format)
     return {
         "output": str(Path(output_path).resolve()),
         "regions": len(project.regions),

@@ -2,7 +2,18 @@ from __future__ import annotations
 
 from constants import AUXETIC_ITEMS, LATTICE_ITEMS, POROUS_ITEMS, TPMS_ITEMS
 from core.libraries import get_lattice_equation
+from mode_catalog import FUSION_GROUPS, MAIN_TABS, SUB_TABS
+from services.cad_structure_modes import CAD_STRUCTURE_MODE_DEFINITIONS
+from services.custom_equation_catalog import CUSTOM_EQUATION_FAMILY_LABELS
+from services.equation_templates import EQUATION_TEMPLATES
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
+from services.model_service_constants import (
+    CORE_LAYERS_MODE,
+    FDM_DEFAULT_LAYER_THICKNESS,
+    FDM_DEFAULT_NOZZLE_DIAMETER,
+    WALL_LAYERS_FILL_VOID_LABEL,
+    WALL_LAYERS_MODE,
+)
 from services.merge_methods.base_merge_method import BaseMergeMethod, MergeMethodParameter
 from services.merge_methods import merge_method_by_display_name, merge_method_options
 
@@ -54,8 +65,42 @@ HYBRID_ACADEMIC_NOTE_LINES = (
     "8. Structure families and equations",
 )
 
+MODE_ACADEMIC_NOTE_LINES = (
+    "9. Mode workspace coverage",
+    "Main workspaces: " + ", ".join(title for _key, title in MAIN_TABS) + ".",
+    "Lattice, TPMS, and Auxetic modes share the same single-structure, Gradient, Hybrid, Anisotropic, Graded, Shift, and Hierarchic ideas where applicable.",
+    "Normal creates one architecture; Gradient varies density or field intensity along a selected axis; Anisotropic scales unit cells independently along X/Y/Z; Graded changes cell size across the model; Shift offsets phase along an axis; Hierarchic combines primary and secondary architectures at different scales.",
+    f"{WALL_LAYERS_MODE} adds outer and inner thickness controls around the generated implicit structure. {WALL_LAYERS_FILL_VOID_LABEL} fills the remaining void/core region when a dense middle material is needed.",
+    f"{CORE_LAYERS_MODE} builds explicit layer volumes for TPMS workflows. Cartesian uses rectangular layer volumes, Cylindrical uses radial XY bands, and Spherical uses full radial distance bands. Optional subtract volumes remove a local box-shaped area from a layer.",
+    "Custom Field lets the user enter a direct implicit expression F(X,Y,Z) with safe math functions; the generated surface is extracted from that field.",
+    "CAD structure tabs generate simple TPMS, Lattice, Porous, or Auxetic bodies without entering Region Studio first. They use cuboid, cylindrical, or spherical boundaries.",
+    "Texture Studio operates on selected mesh faces. Single Selection picks faces individually; Paint Brush selects by radius; Subdivide Selected increases local polygon resolution before displacement. Displacement patterns include Perlin Noise, Striped Wave, Brick Pattern, and custom image projection.",
+    f"3D Printing / FDM is a post-processing workspace for a target model. It stores mesh size, layer thickness, and nozzle diameter settings; defaults are {FDM_DEFAULT_LAYER_THICKNESS} mm layer thickness and {FDM_DEFAULT_NOZZLE_DIAMETER} mm nozzle diameter.",
+    "",
+)
+
+ADVANCED_EQUATION_NOTE_LINES = (
+    "10. Advanced Equation workspace",
+    "The Equation workspace is for designing and checking custom mathematical surface representations before using them as structures.",
+    "Implicit equations use F(X,Y,Z)=0 style fields and are sampled on a Cartesian domain.",
+    "RBF equations represent a radial-basis implicit field from weighted centers.",
+    "Parametric and Discrete representations are defined in the UI as representation types; their analysis path is intentionally marked as not implemented until a full evaluator is added.",
+    "Diagnostics estimate whether the sampled equation has a zero surface, low mean curvature near F=0, periodic boundary consistency, smoothness, two-sided separation, and singularity risk.",
+    "Custom equation catalog entries can be saved for TPMS, Lattice, Porous, and Auxetic families and then reused in normal mode selectors.",
+    "",
+)
+
+CAD_ACADEMIC_NOTE_LINES = (
+    "11. CAD, contacts, and interphase",
+    "Region Studio splits imported geometry into detected regions R1, R2, ... and lets each region remain Solid or become TPMS, Lattice, Porous, or Auxetic.",
+    "Contacts define pairwise relationships between regions. Tolerance is a local penetration or transition depth for that contact pair, not a global scale factor.",
+    "CAD Interphase inserts a material band between selected contacting regions. Solid creates a dense band; TPMS, Lattice, Porous, and Auxetic interphase types generate an intermediate structured band inside the contact volume.",
+    "Local Live and local Generate are for selected-region preview or regeneration. Full Generate recomputes the complete Region Studio project when contact or merge relations must stay consistent.",
+    "",
+)
+
 PARAMETER_ACADEMIC_NOTE_LINES = (
-    "9. Parameter interpretation",
+    "12. Parameter interpretation",
     "Cell / Unit Cell Size: spatial period of the implicit lattice pattern.",
     "Density: target relative density or porosity-derived threshold target depending on family.",
     "Mesh Spacing: target sampling interval in millimeters; lower spacing improves detail but slows generation and rendering.",
@@ -66,15 +111,15 @@ PARAMETER_ACADEMIC_NOTE_LINES = (
     "Random seed: fixes stochastic generation so a random porous geometry can be reproduced.",
     "Opacity controls in cards affect UI/card readability only; transparent/invisible controls affect viewport display.",
     "",
-    "10. Practical interpretation",
+    "13. Practical interpretation",
     "Use structure colors to verify region assignment. Use Field/Gradient to inspect scalar intensity, transition quality, overlap, and stochastic field behavior. Use section and orthographic camera views to inspect geometric errors. Use full Generate when changes affect global relationships, and local Generate only for isolated region edits.",
 )
 
 STRUCTURE_GROUPS = (
-    ("TPMS", "tpms", TPMS_ITEMS[:8]),
-    ("Lattice", "lattice", LATTICE_ITEMS[:8]),
-    ("Auxetic", "auxetic", AUXETIC_ITEMS[:8]),
-    ("Porous", "porous", POROUS_ITEMS[:8]),
+    ("TPMS", "tpms", TPMS_ITEMS),
+    ("Lattice", "lattice", LATTICE_ITEMS),
+    ("Auxetic", "auxetic", AUXETIC_ITEMS),
+    ("Porous", "porous", POROUS_ITEMS),
 )
 MAX_EQUATION_TEXT_LENGTH = 240
 EQUATION_ELLIPSIS_LENGTH = 237
@@ -89,6 +134,17 @@ def build_academic_notes_text() -> str:
         *HYBRID_ACADEMIC_NOTE_LINES,
         build_structure_equations_text(),
         "",
+        build_advanced_equation_text(),
+        "",
+        build_mode_catalog_text(),
+        "",
+        *MODE_ACADEMIC_NOTE_LINES,
+        build_cad_structure_text(),
+        "",
+        *ADVANCED_EQUATION_NOTE_LINES,
+        build_equation_template_text(),
+        "",
+        *CAD_ACADEMIC_NOTE_LINES,
         *PARAMETER_ACADEMIC_NOTE_LINES,
     ]
     return "\n".join(lines)
@@ -152,6 +208,43 @@ def _build_structure_group_lines(title: str, family: str, items: list[str]) -> l
         lines.append(f"- {name}: {_compact_equation_text(name, family)}")
     lines.append("")
     return lines
+
+
+def build_advanced_equation_text() -> str:
+    """Build the academic notes section for custom equation families."""
+    lines = ["Custom equation catalog families:"]
+    for key, label in CUSTOM_EQUATION_FAMILY_LABELS.items():
+        lines.append(f"- {label} ({key}): saved user equations become selectable structures.")
+    return "\n".join(lines)
+
+
+def build_mode_catalog_text() -> str:
+    """Build a compact mode catalog from the real navigation registry."""
+    lines = ["Current navigation modes:"]
+    for tab_key, tab_title in MAIN_TABS:
+        modes = ", ".join(SUB_TABS.get(tab_key, ()))
+        lines.append(f"- {tab_title}: {modes}")
+    lines.append("Fusion method groups:")
+    for group, modes in FUSION_GROUPS.items():
+        lines.append(f"- {group}: {', '.join(modes)}")
+    return "\n".join(lines)
+
+
+def build_cad_structure_text() -> str:
+    """Build the academic notes section for CAD structure tabs."""
+    lines = ["CAD structure tabs:"]
+    for mode, definition in CAD_STRUCTURE_MODE_DEFINITIONS.items():
+        lines.append(f"- {mode}: {definition.title}; selector={definition.structure_label}; scale={definition.cell_label}.")
+    return "\n".join(lines)
+
+
+def build_equation_template_text() -> str:
+    """Build the academic notes section for Advanced Equation templates."""
+    lines = ["Advanced Equation templates:"]
+    for equation_type, templates in EQUATION_TEMPLATES.items():
+        names = ", ".join(template.name for template in templates)
+        lines.append(f"- {equation_type}: {names}")
+    return "\n".join(lines)
 
 
 def _compact_equation_text(name: str, family: str) -> str:

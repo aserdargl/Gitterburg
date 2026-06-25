@@ -21,9 +21,14 @@ except ImportError:
 else:
     ctk.set_appearance_mode("light")
 
-from services.export_stl import export_binary_stl
 from services.acceleration_settings import set_rust_acceleration_enabled
+from services.mesh_guard_settings import set_mesh_point_cap_enabled
 from services.file_dialog_history import get_open_file_name, get_save_file_name
+from services.import_geometry_constants import IMPORT_GEOMETRY_FILTER
+from services.mesh_export_constants import (
+    MESH_EXPORT_DEFAULT_FILENAME,
+)
+from services.mesh_exporter import export_mesh
 from services.mesh_spacing import mesh_spacing_text, normalized_mesh_spacing
 from services.model_service_constants import (
     CORE_LAYER_CENTER_X_KEY,
@@ -37,8 +42,10 @@ from services.model_service_constants import (
     CORE_LAYER_SUBTRACT_ENABLED_KEY,
     CORE_LAYER_SUBTRACT_HEIGHT_KEY,
     CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
+    CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY,
     CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
     CORE_LAYER_TOGGLE_SUFFIX,
+    CORE_LAYER_VOLUME_SHAPE_KEY,
     CORE_LAYER_WIDTH_Y_KEY,
     CORE_LAYERS_MODE,
     FIELD_THICKNESS_KEY,
@@ -47,7 +54,9 @@ from services.model_service_constants import (
 )
 
 from constants import (
+    DEFAULT_MESH_POINT_CAP_ENABLED,
     DEFAULT_RUST_ACCELERATION_ENABLED,
+    MESH_POINT_CAP_STATE_KEY,
     RUST_ACCELERATION_STATE_KEY,
     SECTION_POSITION_MAX,
     SECTION_POSITION_MIN,
@@ -67,6 +76,7 @@ from ui_components.mode_value_collectors import (
     structure_thickness_control_mode,
 )
 from ui_components.export_notification import show_export_notification
+from ui_components.mesh_export_dialog import select_mesh_export_path
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
@@ -80,6 +90,7 @@ LEFT_PANEL_RESTORED_SEQUENTIAL_ATTR = "_left_panel_restored_sequential_states"
 LEFT_PANEL_RESTORING_ATTR = "_left_panel_restoring"
 LEFT_PANEL_STATE_SAVE_DELAY_MS = 250
 CORE_LAYER_VOLUME_STATE_KEYS = (
+    CORE_LAYER_VOLUME_SHAPE_KEY,
     CORE_LAYER_CENTER_X_KEY,
     CORE_LAYER_CENTER_Y_KEY,
     CORE_LAYER_CENTER_Z_KEY,
@@ -87,6 +98,7 @@ CORE_LAYER_VOLUME_STATE_KEYS = (
     CORE_LAYER_WIDTH_Y_KEY,
     CORE_LAYER_HEIGHT_KEY,
     CORE_LAYER_SUBTRACT_ENABLED_KEY,
+    CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY,
     CORE_LAYER_SUBTRACT_CENTER_X_KEY,
     CORE_LAYER_SUBTRACT_CENTER_Y_KEY,
     CORE_LAYER_SUBTRACT_CENTER_Z_KEY,
@@ -123,7 +135,7 @@ class MainWindowGeometryProjectMixin:
                 self,
                 "Upload Custom Geometry",
                 "",
-                "Mesh Files (*.stl *.ply *.obj)",
+                IMPORT_GEOMETRY_FILTER,
             )
             if not filename:
                 return
@@ -187,36 +199,17 @@ class MainWindowGeometryProjectMixin:
             if self.current_model is None:
                 self.status.setText(self.tr("save_needed"))
                 return
-            filename = get_save_file_name(
-                self,
-                self.tr("save_title"),
-                "Gitterburg_output.stl",
-                UI_LABELS[self.current_language]["export_filter"],
-            )
-            if not filename:
+            mesh_format, filename = select_mesh_export_path(self, MESH_EXPORT_DEFAULT_FILENAME)
+            if not mesh_format or not filename:
                 return
-            if not filename.lower().endswith(".stl"):
-                filename += ".stl"
             try:
-                export_binary_stl(filename, self.current_model.vertices, self.current_model.faces)
+                export_mesh(filename, self.current_model.vertices, self.current_model.faces, mesh_format)
                 exported = [filename]
                 wall_parts = getattr(self.current_model, "wall_layer_parts", None) or {}
                 if wall_parts:
-                    base_path = Path(filename)
-                    for part_key, suffix in (("outer", "outer"), ("core", "core")):
-                        part = wall_parts.get(part_key)
-                        if not part:
-                            continue
-                        part_path = base_path.with_name(f"{base_path.stem}_{suffix}{base_path.suffix}")
-                        export_binary_stl(
-                            str(part_path),
-                            np.asarray(part["vertices"], dtype=np.float32),
-                            np.asarray(part["faces"], dtype=np.int32),
-                            solid_name=f"Gitterburg {suffix.title()} Layer",
-                        )
-                        exported.append(str(part_path))
+                    exported.extend(self._export_wall_layer_parts(filename, wall_parts, mesh_format))
                 if len(exported) > 1:
-                    self.status.setText(f"Saved {len(exported)} STL files: {Path(filename).parent}")
+                    self.status.setText(f"Saved {len(exported)} mesh files: {Path(filename).parent}")
                 else:
                     self.status.setText(self.tr("saved").format(path=filename))
                 show_export_notification(self, filename)
@@ -235,6 +228,26 @@ class MainWindowGeometryProjectMixin:
                         "STL file could not be saved.",
                         exc,
                     )
+
+        def _export_wall_layer_parts(self, filename: str, wall_parts: dict, mesh_format: str) -> list[str]:
+            exported: list[str] = []
+            base_path = Path(filename)
+            for part_key, suffix in (("outer", "outer"), ("core", "core")):
+                part = wall_parts.get(part_key)
+                if not part:
+                    continue
+                exported.append(self._export_wall_layer_part(base_path, suffix, part, mesh_format))
+            return exported
+
+        def _export_wall_layer_part(self, base_path: Path, suffix: str, part: dict, mesh_format: str) -> str:
+            part_path = base_path.with_name(f"{base_path.stem}_{suffix}{base_path.suffix}")
+            export_mesh(
+                str(part_path),
+                np.asarray(part["vertices"], dtype=np.float32),
+                np.asarray(part["faces"], dtype=np.int32),
+                mesh_format,
+            )
+            return str(part_path)
 
         def _show_export_notification(self, exported_path: str) -> None:
             show_export_notification(self, exported_path)
@@ -487,6 +500,7 @@ class MainWindowGeometryProjectMixin:
                 "sub_tab_id": self.current_mode,
                 "inputs": inputs,
                 RUST_ACCELERATION_STATE_KEY: bool(getattr(self, "rust_acceleration_enabled", False)),
+                MESH_POINT_CAP_STATE_KEY: bool(getattr(self, "mesh_point_cap_enabled", DEFAULT_MESH_POINT_CAP_ENABLED)),
                 LEFT_PANEL_INPUT_WIDTHS_KEY: self._collect_input_panel_widths(),
                 LEFT_PANEL_MODE_OPTIONS_KEY: self._collect_left_panel_mode_options(),
                 LEFT_PANEL_SEQUENTIAL_STATES_KEY: self._collect_left_panel_sequential_states(),
@@ -616,6 +630,7 @@ class MainWindowGeometryProjectMixin:
             input_values = state.get("inputs", {})
             self._apply_left_panel_input_values(input_values, version)
             self._apply_rust_acceleration_state(state)
+            self._apply_mesh_point_cap_state(state)
             self._restore_input_panel_widths(state)
             self.switch_main_tab(main_tab_id)
             self.switch_sub_tab(sub_tab_id)
@@ -937,6 +952,14 @@ class MainWindowGeometryProjectMixin:
             if checkbox is not None:
                 checkbox.setChecked(enabled)
 
+        def _apply_mesh_point_cap_state(self, state: dict) -> None:
+            enabled = bool(state.get(MESH_POINT_CAP_STATE_KEY, DEFAULT_MESH_POINT_CAP_ENABLED))
+            self.mesh_point_cap_enabled = enabled
+            set_mesh_point_cap_enabled(enabled)
+            checkbox = getattr(self, "mesh_point_cap_checkbox", None)
+            if checkbox is not None:
+                checkbox.setChecked(enabled)
+
         def _schedule_left_panel_state_save(self) -> None:
             if bool(getattr(self, LEFT_PANEL_RESTORING_ATTR, False)):
                 return
@@ -1077,7 +1100,6 @@ class MainWindowGeometryProjectMixin:
                 "fusion_sequential_states": fusion_states,
                 "appearance": {
                     "color": self.current_color,
-                    "theme_colors": self.theme_colors,
                     "tone": self.current_tone,
                     "lighting": self.current_lighting,
                     "matte_enabled": self.matte_enabled,
@@ -1247,10 +1269,6 @@ class MainWindowGeometryProjectMixin:
 
             appearance = state.get("appearance", {})
             if appearance:
-                theme_colors = appearance.get("theme_colors")
-                if isinstance(theme_colors, dict):
-                    self.theme_colors.update({str(k): str(v) for k, v in theme_colors.items()})
-                    self._apply_theme()
                 self.current_color = appearance.get("color", self.current_color)
                 self.current_tone = int(appearance.get("tone", self.current_tone))
                 self.current_lighting = int(appearance.get("lighting", self.current_lighting))

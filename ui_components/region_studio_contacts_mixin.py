@@ -13,11 +13,13 @@ from PySide6.QtWidgets import (
 from constants import (
     C_BTN_GREEN, C_BTN_RED, C_BTN_BLUE, ACTION_BUTTON_HEIGHT, WINDOW_GEOMETRY_KEY_REGION_MERGE_DIALOG,
 )
-from services.region_project_domain import RegionProject, SOLIDWORKS_BOUNDARY_PADDING_MM, TransitionRecipe
+from services.region_project_domain import RegionProject, CAD_BOUNDARY_PADDING_MM, TransitionRecipe
+from services.cad_region_mapping import normalized_preserved_shell_thickness
 from services.merge_methods import (
     merge_method_options,
 )
 from services.file_dialog_history import get_open_file_names
+from services.import_geometry_constants import IMPORT_GEOMETRY_FILTER
 from services.window_size_state import bind_window_size_state
 from ui_components.region_live_preview_constants import (
     REGION_LOCAL_GENERATE_KEY,
@@ -61,7 +63,7 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
                 self.app,
                 "Import Region Geometry",
                 "",
-                "Mesh files (*.stl *.obj *.ply *.vtp *.3mf);;STL files (*.stl);;All files (*.*)",
+                IMPORT_GEOMETRY_FILTER,
             )
             if not paths:
                 return
@@ -197,10 +199,19 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
             basic_row.setContentsMargins(0, 0, 0, 0)
             basic_row.setSpacing(2)
             cell = self._region_studio_labeled_spin("Cell", 0.01, 500.0, recipe.cell, 2, 55, "Unit cell size for this region.")
-            density = self._region_studio_labeled_spin("Density", 0.0, 100.0, recipe.density, 1, 55, "Target relative density percentage.")
+            density = self._region_studio_density_thickness_control(recipe)
             mesh = self._region_studio_labeled_spin("Mesh", 0.001, 10.0, recipe.mesh, 3, 68, "Target mesh spacing in millimeters for this region.")
-            for widget in (cell["box"], density["box"], mesh["box"]):
-                basic_row.addWidget(widget)
+            wall = self._region_studio_labeled_spin(
+                "Wall",
+                0.0,
+                500.0,
+                normalized_preserved_shell_thickness(getattr(recipe, "preserve_shell_thickness", 0.0)),
+                2,
+                55,
+                "Preserve a solid outer CAD wall while filling the inside with the selected structure. 0 disables it.",
+            )
+            for widget in (cell["box"], density["box"], mesh["box"], wall["box"]):
+                basic_row.addWidget(widget, 0, Qt.AlignmentFlag.AlignTop)
             basic_row.addStretch(1)
             layout.addLayout(basic_row)
 
@@ -233,7 +244,10 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
                 "structure": structure,
                 "cell": cell["input"],
                 "density": density["input"],
+                "density_mode": density["mode"],
+                "density_control": density,
                 "mesh": mesh["input"],
+                "preserve_shell_thickness": wall["input"],
                 "card": card,
                 "color": color,
                 "color_chip": color_chip,
@@ -254,8 +268,9 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
             transparent_btn.clicked.connect(lambda _checked=False, c=control: self._region_studio_toggle_region_visibility(c, "transparent"))
             invisible_btn.clicked.connect(lambda _checked=False, c=control: self._region_studio_toggle_region_visibility(c, "hidden"))
             invisibility_slider.valueChanged.connect(lambda value, c=control: self._region_studio_invisibility_changed(c, value))
-            local_live_btn.toggled.connect(lambda checked, b=local_live_btn: self._region_studio_update_region_live_button(b, checked))
+            local_live_btn.toggled.connect(lambda checked, c=control: self._region_studio_local_live_toggled(c, checked))
             local_generate_btn.clicked.connect(lambda _checked=False, c=control: self._region_studio_generate_single_region(c, preview=False))
+            density["mode"].toggled.connect(lambda checked, c=control: self._region_studio_toggle_density_thickness(c["density_control"], checked))
             self._region_studio_update_region_live_button(local_live_btn, False)
             self._region_studio_set_structure_items(control, recipe.structure)
             self._region_studio_rebuild_region_parameters(control, getattr(recipe, "parameters", {}))
@@ -269,8 +284,10 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
                     family,
                     structure,
                     cell["input"],
+                    density["mode"],
                     density["input"],
                     mesh["input"],
+                    wall["input"],
                     transparent_btn,
                     invisible_btn,
                     invisibility_slider,
@@ -648,7 +665,7 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
                 TransitionRecipe(
                     left=left_name,
                     right=right_name,
-                    contact_tolerance=float(getattr(project, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM)),
+                    contact_tolerance=float(getattr(project, "contact_tolerance", CAD_BOUNDARY_PADDING_MM)),
                 )
             )
             self._region_contacts_refresh()
@@ -669,7 +686,7 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
                             TransitionRecipe(
                                 left=left.name,
                                 right=right.name,
-                                contact_tolerance=float(getattr(project, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM)),
+                                contact_tolerance=float(getattr(project, "contact_tolerance", CAD_BOUNDARY_PADDING_MM)),
                             )
                         )
                         self._region_contacts_refresh()
@@ -720,7 +737,7 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
                 "Tol.",
                 0.0,
                 1.0,
-                getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM),
+                getattr(transition, "contact_tolerance", CAD_BOUNDARY_PADDING_MM),
                 2,
                 55,
                 "Penetration tolerance for this contact pair only.",
@@ -819,3 +836,4 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
             dialog.show()
             dialog.raise_()
             dialog.activateWindow()
+

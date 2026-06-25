@@ -37,9 +37,9 @@ class DefaultWorkerFactory(WorkerFactoryProtocol):
         """Create the default model generation worker."""
         return ModelGenerationWorker(request, self.model_generator, self.runtime_configurator)
 
-    def create_update_check_worker(self, current_version: str) -> QObject:
+    def create_update_check_worker(self, current_version: str, current_sequence: int) -> QObject:
         """Create the default release update checker."""
-        return UpdateCheckWorker(current_version, self.update_checker)
+        return UpdateCheckWorker(current_version, current_sequence, self.update_checker)
 
     def create_update_download_worker(self, update: UpdateInfo) -> QObject:
         """Create the default release installer downloader."""

@@ -6,13 +6,12 @@ from PySide6.QtWidgets import (
 )
 
 from constants import (
-    AUXETIC_ITEMS,
     LIVE_SLIDER_COLLAPSED_HEIGHT,
-    LATTICE_SHEET_ITEMS, LATTICE_STRUT_ITEMS, TPMS_ITEMS,
 )
 from localization import PAGE_TITLES, UI_LABELS
 from mode_catalog import FUSION_GROUPS, FUSION_METHOD_DEFAULTS
-from services.model_service_constants import CORE_LAYERS_MODE
+from services.model_service_constants import CORE_LAYERS_MODE, DEFAULT_FIELD_THICKNESS_MM
+from services.structure_item_catalog import lattice_variant_items, structure_items_for_family
 from .custom_widgets import (
     _DragScrollArea,
 )
@@ -25,6 +24,11 @@ from .button_styles import (
     unavailable_merge_button_style,
 )
 from .button_factory import make_equation_toggle_button, make_lattice_variant_button
+from .density_thickness_memory import (
+    density_thickness_memory_text,
+    initialize_density_thickness_memory,
+    remember_density_thickness_text,
+)
 
 _SLIDER_MIN = -500   # → -5.00
 _SLIDER_MAX = 500    # →  5.00
@@ -176,7 +180,7 @@ class ModePageCoreMixin:
             key: str,
             label_text: str,
             density_default: float = 30.0,
-            thickness_default: float = 1.0,
+            thickness_default: float = DEFAULT_FIELD_THICKNESS_MM,
         ) -> None:
             row_widget = QWidget()
             row = QHBoxLayout(row_widget)
@@ -225,32 +229,25 @@ class ModePageCoreMixin:
                 "row": row_widget,
             }
 
-            persisted = {
-                "density": f"{density_default}",
-                "thickness": f"{thickness_default}",
-            }
+            initialize_density_thickness_memory(density_input, density_default, thickness_default)
 
-            def _sync_mode(is_density: bool) -> None:
-                if is_density:
-                    persisted["thickness"] = (density_input.text() or persisted["thickness"]).strip()
-                    density_input.setValidator(density_validator)
-                    density_input.setText(persisted["density"])
-                    density_input.setToolTip("Relative density percentage.")
-                    field_label.setText(label_text)
-                    unit.setText("%")
-                    mode_button.setText("Density")
-                else:
-                    persisted["density"] = (density_input.text() or persisted["density"]).strip()
-                    density_input.setValidator(thickness_validator)
-                    density_input.setText(persisted["thickness"])
-                    density_input.setToolTip("Thickness in millimeters.")
-                    field_label.setText("Thickness")
-                    unit.setText("mm")
-                    mode_button.setText("Thickness")
+            def _sync_mode(is_density: bool, remember_previous: bool = True) -> None:
+                if remember_previous:
+                    remember_density_thickness_text(density_input, not is_density, density_input.text())
+                density_input.setValidator(density_validator if is_density else thickness_validator)
+                density_input.setText(density_thickness_memory_text(density_input, is_density))
+                density_input.setToolTip("Relative density percentage." if is_density else "Thickness in millimeters.")
+                field_label.setText(label_text if is_density else "Thickness")
+                unit.setText("%" if is_density else "mm")
+                mode_button.setText("Density" if is_density else "Thickness")
                 mode_button.setStyleSheet(self._density_thickness_mode_button_style(is_density))
 
-            mode_button.toggled.connect(_sync_mode)
+            density_input.textChanged.connect(
+                lambda text: remember_density_thickness_text(density_input, mode_button.isChecked(), text)
+            )
             mode_button.setChecked(True)
+            mode_button.toggled.connect(lambda checked: _sync_mode(checked))
+            _sync_mode(True, remember_previous=False)
 
             row.addWidget(mode_button)
             row.addWidget(field_label)
@@ -441,14 +438,14 @@ class ModePageCoreMixin:
         def _items_for_mode(self, mode):
             family = self._family_for_mode(mode)
             if family == "auxetic":
-                return AUXETIC_ITEMS
+                return structure_items_for_family("auxetic")
             if family == "lattice":
                 return self._lattice_items_for_variant()
-            return TPMS_ITEMS
+            return structure_items_for_family("tpms")
 
         def _lattice_items_for_variant(self):
             variant = getattr(self.app, "lattice_variant", "Strut")
-            return LATTICE_SHEET_ITEMS if variant == "Sheet" else LATTICE_STRUT_ITEMS
+            return lattice_variant_items(variant)
 
         def _hierarchic_secondary_items(self):
             family_widget = self.app.inputs.get("hi_family2")
@@ -457,7 +454,7 @@ class ModePageCoreMixin:
                 return self._fusion_items_for_family(family_key)
             variant_widget = self.app.inputs.get("hi_variant2")
             variant = variant_widget.currentText() if variant_widget is not None else "Strut"
-            return LATTICE_SHEET_ITEMS if variant == "Sheet" else LATTICE_STRUT_ITEMS
+            return lattice_variant_items(variant)
 
         def _family_key_from_text(self, text: str) -> str:
             normalized = (text or "").strip().lower()

@@ -99,7 +99,7 @@ class SectionControlDialog(QDialog):
         self._build_layout()
 
     def _build_layout(self) -> None:
-        theme = getattr(self.app, "theme_colors", None)
+        theme = getattr(self.app, "ui_theme", None)
         self.setStyleSheet(get_section_control_stylesheet(theme))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
@@ -454,7 +454,7 @@ class SectionAdvancedDialog(QDialog):
         self._build_layout()
 
     def _build_layout(self) -> None:
-        theme = getattr(self.app, "theme_colors", None)
+        theme = getattr(self.app, "ui_theme", None)
         self.setStyleSheet(get_section_advanced_stylesheet(theme))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 12, 12, 12)

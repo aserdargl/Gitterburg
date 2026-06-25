@@ -13,14 +13,11 @@ from ui_components.message_dialogs import show_info_box, show_question_box, show
 CHECKING_FOR_UPDATES_MESSAGE = "Checking for updates..."
 NO_UPDATE_FOUND_MESSAGE = "No update found."
 UPDATE_FAILED_TEMPLATE = "{title} failed:\n{message}"
-UPDATE_PROMPT_TEMPLATE = (
-    "Gitterburg V{version} is available.\n\nDownload and run the setup now?"
-)
 UPDATE_STATUS_MESSAGE = "Download {title} setup now..."
 SETUP_DOWNLOADED_MESSAGE = "Update setup downloaded: {path}"
+SILENT_DOWNLOAD_FAILED_MESSAGE = "Update download failed."
 UP_TO_DATE_TEMPLATE = "Gitterburg V{version} is up to date."
-RUN_SETUP_TITLE = "Run Setup"
-RUN_SETUP_PROMPT = "Setup was downloaded successfully.\n\nRun it now and close Gitterburg?"
+RUN_SETUP_PROMPT = "Gitterburg V{version} is ready.\n\nRun setup now and close Gitterburg?"
 UPDATE_CHECK_TITLE = "Update Check"
 SETUP_DOWNLOAD_TITLE = "Setup Download"
 UPDATE_AVAILABLE_TITLE = "Update Available"
@@ -39,6 +36,7 @@ class UpdateMixin:
         self._update_download_worker = None
         self._last_update_info = None
         self._update_check_show_no_update = False
+        self._update_download_show_errors = False
         self._update_alert_active = False
         self._settings_header_alert_active = False
         self._update_alert_flash_on = False
@@ -65,7 +63,10 @@ class UpdateMixin:
             return
         self._update_check_show_no_update = show_no_update
         self._update_check_thread = QThread(self)
-        self._update_check_worker = self.worker_factory.create_update_check_worker(self._app_version)
+        self._update_check_worker = self.worker_factory.create_update_check_worker(
+            self._app_version,
+            self._app_update_sequence,
+        )
         self._update_check_worker.moveToThread(self._update_check_thread)
         self._update_check_thread.started.connect(self._update_check_worker.run)
         self._update_check_worker.finished.connect(self._handle_update_check_finished)
@@ -107,15 +108,7 @@ class UpdateMixin:
             return
         self._last_update_info = update
         self._set_update_alert(update)
-        answer = show_question_box(
-            self,
-            UPDATE_AVAILABLE_TITLE,
-            UPDATE_PROMPT_TEMPLATE.format(version=update.version),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes,
-        )
-        if answer == QMessageBox.StandardButton.Yes and self._last_update_info is not None:
-            self._start_update_download(update)
+        self._start_update_download(update)
 
     def _set_update_alert(self, update: UpdateInfo | None) -> None:
         """Set alert state and start/stop flash timer."""
@@ -180,6 +173,7 @@ class UpdateMixin:
         """Start the installer download in a background worker."""
         if self._update_download_thread is not None:
             return
+        self._update_download_show_errors = self._update_check_show_no_update
         self.status.setText(UPDATE_STATUS_MESSAGE.format(title=f"V{update.version}"))
         self._update_download_thread = QThread(self)
         self._update_download_worker = self.worker_factory.create_update_download_worker(update)
@@ -205,16 +199,21 @@ class UpdateMixin:
     @Slot(str)
     def _handle_update_download_failed(self, reason: str) -> None:
         """Handle failed installer download."""
-        self._handle_update_error(SETUP_DOWNLOAD_TITLE, reason)
+        if self._update_download_show_errors:
+            self._handle_update_error(SETUP_DOWNLOAD_TITLE, reason)
+            return
+        self.status.setText(SILENT_DOWNLOAD_FAILED_MESSAGE)
 
     @Slot(str)
     def _handle_update_download_finished(self, installer_path: str) -> None:
         """Prompt user to run downloaded installer."""
         self.status.setText(SETUP_DOWNLOADED_MESSAGE.format(path=installer_path))
+        update = getattr(self, "_last_update_info", None)
+        version = update.version if update is not None else self._app_version
         answer = show_question_box(
             self,
-            RUN_SETUP_TITLE,
-            RUN_SETUP_PROMPT,
+            UPDATE_AVAILABLE_TITLE,
+            RUN_SETUP_PROMPT.format(version=version),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,
         )

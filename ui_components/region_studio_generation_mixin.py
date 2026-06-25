@@ -13,7 +13,11 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QPushButton,
     QWidget,
 )
-from ui_components.message_dialogs import show_warning_box
+import re
+
+from PySide6.QtWidgets import QMessageBox
+
+from ui_components.message_dialogs import show_question_box, show_warning_box
 
 from constants import (
     C_BTN_GREEN,
@@ -44,6 +48,13 @@ class RegionStudioGenerationMixin:
             text_color = "white" if active else "#5F5A4D"
             button.setText("Live")
             button.setStyleSheet(self._region_studio_local_action_button_style(color, text_color))
+
+        def _region_studio_local_live_toggled(self, control: dict, active: bool) -> None:
+            button = control.get(REGION_LOCAL_LIVE_KEY)
+            if button is not None:
+                self._region_studio_update_region_live_button(button, active)
+            if active:
+                self._region_studio_schedule_single_region(control)
 
         def _region_studio_local_action_button_style(self, color: str, text_color: str = "white") -> str:
             font_px = self._action_button_font_px()
@@ -105,6 +116,9 @@ class RegionStudioGenerationMixin:
             recipe = self.app.region_studio_project.regions[index]
             buttons = self._region_studio_local_generation_buttons(control)
             self._set_region_studio_buttons_enabled(buttons, False)
+            action = "live" if preview else "generate"
+            self._region_studio_set_status(f"{recipe.name} region {action} running...")
+            QApplication.processEvents()
             try:
                 model = self._region_studio_build_single_region_model(index, recipe, preview)
                 self._region_studio_apply_single_region_model(recipe.name, model, preview)
@@ -162,7 +176,7 @@ class RegionStudioGenerationMixin:
             self.app.plotter.renderer.SetBackground(*REGION_STUDIO_RENDER_BACKGROUND_RGB)
             self.app.plotter.render()
 
-        def _region_studio_generate_async(self, preview: bool) -> None:
+        def _region_studio_generate_async(self, preview: bool, force_large_grid: bool = False) -> None:
             if not self.app.region_studio_project.regions:
                 self.app.status.setText("Import geometry first.")
                 return
@@ -192,7 +206,7 @@ class RegionStudioGenerationMixin:
             work_dir = Path(temp_dir.name)
             input_path = work_dir / "region_project.json"
             output_path = work_dir / "region_model.npz"
-            payload = {"project": region_project_to_dict(project), "preview": bool(preview)}
+            payload = {"project": region_project_to_dict(project), "preview": bool(preview), "force_large_grid": bool(force_large_grid)}
             input_path.write_text(
                 json.dumps(payload),
                 encoding="utf-8",
@@ -322,6 +336,10 @@ class RegionStudioGenerationMixin:
             if exit_status != QProcess.ExitStatus.NormalExit or exit_code != 0 or output_path is None or not Path(output_path).exists():
                 reason = stderr.splitlines()[-1] if stderr else f"worker exit code {exit_code}"
                 self._region_studio_generation_cleanup(busy_buttons)
+                if "CAD full generate grid is too large" in reason:
+                    self._region_studio_set_status(f"Region Studio generate failed: {reason}")
+                    self._region_studio_offer_force_large_grid(reason, preview)
+                    return
                 self._region_studio_set_status(f"Region Studio generate failed: {reason}")
                 return
             try:
@@ -347,6 +365,25 @@ class RegionStudioGenerationMixin:
                 self._region_studio_set_status(f"Region Studio generate failed: {reason}")
             finally:
                 self._region_studio_generation_cleanup(busy_buttons)
+
+        def _region_studio_offer_force_large_grid(self, reason: str, preview: bool) -> None:
+            match = re.search(r"([\d,]+)\s+points requested", reason)
+            points = int(match.group(1).replace(",", "")) if match else 0
+            ram_gb = points * 4 / 1_073_741_824 if points else 0
+            ram_text = f"approximately {ram_gb:.1f} GB RAM" if ram_gb > 0 else "a large amount of RAM"
+            mesh_match = re.search(r"Use Mesh >= ([\d.]+\s*\S+)", reason)
+            mesh_hint = f"\nRecommended Mesh: >= {mesh_match.group(1)}" if mesh_match else ""
+            result = show_question_box(
+                parent=self.app,
+                title="Large Grid Warning",
+                text="This grid is very large and may take a long time or run out of memory.",
+                informative_text=(
+                    f"{points:,} points will be computed, requiring {ram_text}.{mesh_hint}\n"
+                    "Generate anyway?"
+                ),
+            )
+            if result == QMessageBox.StandardButton.Yes:
+                self._region_studio_generate_async(preview, force_large_grid=True)
 
         def _region_studio_generation_cleanup(self, busy_buttons: list[QWidget]) -> None:
             self.app.region_generation_cleanup.cleanup(

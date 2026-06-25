@@ -25,6 +25,14 @@ from services.advanced_porous_model_builder import (
     BinaryModelBuildInput,
     build_advanced_porous_model_from_binary,
 )
+from services.advanced_porous_mode_constants import (
+    ADVANCED_POROUS_MODES as ADVANCED_POROUS_MODE_NAMES,
+    GAUSSIAN_RANDOM_FIELD_MODE,
+    REACTION_DIFFUSION_MODE,
+    SPINODAL_CAHN_HILLIARD_MODE,
+    STOCHASTIC_RECONSTRUCTION_MODE,
+    WANG_TILE_MODE,
+)
 from services.advanced_porous_reaction_diffusion import (
     ReactionDiffusionDependencies,
     generate_reaction_diffusion_field,
@@ -230,7 +238,7 @@ class AdvancedPorousGenerator(ABC):
 
 
 class GaussianRandomFieldGenerator(AdvancedPorousGenerator):
-    key = "Gaussian Random Field"
+    key = GAUSSIAN_RANDOM_FIELD_MODE
     display_name = "Gaussian Random Field"
     summary = "Correlated random-field porous generator scaffold."
     preview_hint = "Preview uses a placeholder block until the GRF solver is implemented."
@@ -269,7 +277,7 @@ def _gaussian_random_field_dependencies() -> GaussianRandomFieldDependencies:
 
 
 class ReactionDiffusionGenerator(AdvancedPorousGenerator):
-    key = "Reaction-Diffusion"
+    key = REACTION_DIFFUSION_MODE
     display_name = "Reaction-Diffusion"
     summary = "Gray-Scott style 3D reaction-diffusion porous generator."
     preview_hint = "Preview colors the mesh with an intermediate V-field snapshot."
@@ -335,7 +343,7 @@ def _reaction_diffusion_dependencies() -> ReactionDiffusionDependencies:
 
 
 class WangTileGenerator(AdvancedPorousGenerator):
-    key = "Wang Tile"
+    key = WANG_TILE_MODE
     display_name = "Wang Tile"
     summary = "Stochastic tile-assembly based porous generator."
     preview_hint = "Preview colors the mesh with the assembled tile occupancy field."
@@ -380,7 +388,7 @@ def _smooth_field(field: np.ndarray, sigma: float, mode: str) -> np.ndarray:
 
 
 class StochasticReconstructionGenerator(AdvancedPorousGenerator):
-    key = "Stochastic Reconstruction"
+    key = STOCHASTIC_RECONSTRUCTION_MODE
     display_name = "Stochastic Reconstruction"
     summary = "Iterative stochastic binary-volume reconstruction prototype."
     preview_hint = "Preview colors the mesh with a smoothed reconstruction field."
@@ -438,7 +446,7 @@ def _stochastic_reconstruction_dependencies() -> StochasticReconstructionDepende
 
 
 class SpinodalCahnHilliardGenerator(AdvancedPorousGenerator):
-    key = "Spinodal / Cahn-Hilliard"
+    key = SPINODAL_CAHN_HILLIARD_MODE
     display_name = "Spinodal / Cahn-Hilliard"
     summary = "3D phase-field separation prototype for bicontinuous porous geometry."
     preview_hint = "Preview colors the mesh with the phase field from an intermediate snapshot."
@@ -503,9 +511,7 @@ ADVANCED_POROUS_GENERATORS: dict[str, AdvancedPorousGenerator] = {
         SpinodalCahnHilliardGenerator(),
     )
 }
-
-ADVANCED_POROUS_MODES: tuple[str, ...] = tuple(ADVANCED_POROUS_GENERATORS.keys())
-
+ADVANCED_POROUS_MODES = ADVANCED_POROUS_MODE_NAMES
 
 def get_advanced_porous_generator(mode: str) -> AdvancedPorousGenerator:
     try:

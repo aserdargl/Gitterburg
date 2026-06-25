@@ -5,10 +5,10 @@ import logging
 
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from services.region_project_domain import (
+    CAD_BOUNDARY_PADDING_MM,
     DEFAULT_STRUCTURE_BY_FAMILY,
     RegionProject,
     RegionRecipe,
-    SOLIDWORKS_BOUNDARY_PADDING_MM,
     TransitionRecipe,
 )
 from services.region_project_repository import (

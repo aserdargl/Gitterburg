@@ -6,13 +6,20 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPlainTextEdit,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
 from core.libraries import extract_equation_parameters, parse_custom_parameters
 from localization import PAGE_TITLES, UI_LABELS
-from .custom_widgets import _NoScrollSlider
+from services.custom_equation_catalog import (
+    CUSTOM_EQUATION_FAMILIES,
+    CUSTOM_EQUATION_FAMILY_LABELS,
+    save_custom_equation,
+)
+from .custom_widgets import _NoScrollComboBox, _NoScrollSlider
+from .equation_editor_factory import create_custom_equation_editor
 
 _SLIDER_MIN = -500
 _SLIDER_MAX = 500
@@ -89,9 +96,7 @@ class CustomPageMixin:
         equation_label = QLabel("Equation")
         equation_label.setStyleSheet("font-weight: 600;")
         eq_layout.addWidget(equation_label)
-        equation_editor = QPlainTextEdit()
-        equation_editor.setPlaceholderText("A*sin(X) + B*cos(Y) + sin(Z) - T")
-        equation_editor.setMaximumHeight(86)
+        equation_editor = create_custom_equation_editor("A*sin(X) + B*cos(Y) + sin(Z) - T")
         self.app.inputs["Custom Field_custom_eq"] = equation_editor
         eq_layout.addWidget(equation_editor)
 
@@ -103,6 +108,7 @@ class CustomPageMixin:
         params_editor.setMaximumHeight(78)
         self.app.inputs["cf_params"] = params_editor
         eq_layout.addWidget(params_editor)
+        self._add_custom_equation_save_row(eq_layout, name_input, equation_editor, params_editor)
 
         sliders_group = QGroupBox("Parameter Sliders")
         sliders_inner = QVBoxLayout()
@@ -260,6 +266,40 @@ class CustomPageMixin:
         self.app.update_radius_state(mode)
         layout.addStretch()
         return scroll
+
+    def _add_custom_equation_save_row(self, layout, name_input, equation_editor, params_editor):
+        row_wrap = QWidget()
+        row = QHBoxLayout(row_wrap)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        category = self._custom_equation_category_combo()
+        button = QPushButton("Save")
+        button.setFixedSize(58, 26)
+        button.clicked.connect(lambda: self._save_custom_equation(name_input, category, equation_editor, params_editor))
+        row.addWidget(QLabel("Save As"))
+        row.addWidget(category)
+        row.addStretch()
+        row.addWidget(button)
+        layout.addWidget(row_wrap)
+
+    def _custom_equation_category_combo(self):
+        combo = _NoScrollComboBox()
+        combo.setFixedWidth(92)
+        for family in CUSTOM_EQUATION_FAMILIES:
+            combo.addItem(CUSTOM_EQUATION_FAMILY_LABELS[family], family)
+        combo.setCurrentIndex(0)
+        return combo
+
+    def _save_custom_equation(self, name_input, category, equation_editor, params_editor):
+        result = save_custom_equation(
+            name_input.text(),
+            category.currentData(),
+            equation_editor.toPlainText(),
+            params_editor.toPlainText(),
+        )
+        self.app.status.setText(result.message)
+        if result.ok:
+            self.app.page_builder.refresh_lattice_family_ui()
 
     def _on_hybrid_apply(self):
         self._on_sequential_apply("Hybrid")

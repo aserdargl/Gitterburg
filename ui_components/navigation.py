@@ -5,6 +5,7 @@ from constants import C_BORDER
 from mode_catalog import FUSION_GROUPS
 
 DEFAULT_MAIN_TAB_COLORS = {
+    "advanced": {"base": "#5E6F8F", "text": "#F8FAFF", "active_text": "#273A62"},
     "regions": {"base": "#2F6F73", "text": "#F5FCFC", "active_text": "#174448"},
     "texture": {"base": "#A85A6A", "text": "#FFFDF9", "active_text": "#541C27"},
     "tpms": {"base": "#6E8F5B", "text": "#F9F7EF", "active_text": "#2B4721"},
@@ -18,7 +19,7 @@ DEFAULT_MAIN_BAR_BG = "#E7E3D4"
 DEFAULT_SUB_BAR_BG = "#EEF2E7"
 MAIN_NAV_MARGIN = 8
 MAIN_NAV_SPACING = 3
-MAIN_TAB_WIDTH = 76
+MAIN_TAB_WIDTH = 68
 MAIN_TAB_HEIGHT = 40
 MAIN_NAV_ACTION_WIDTHS = {
     "open_project": 74,
@@ -34,7 +35,6 @@ SUB_TAB_COMPACT_WIDTH = 72
 SUB_TAB_COMPACT_THRESHOLD = 9
 SUB_TAB_SPACING = 8
 SUB_TAB_COMPACT_SPACING = 5
-CAD_SUB_TAB_HEIGHT = 30
 SUB_TABS_DISPLAY_CONTAINER_WIDTH = 290
 FUSION_SUB_TAB_SPACING = 6
 FUSION_BUTTON_SPACING = 4
@@ -82,7 +82,7 @@ class NavigationBuilder:
         return compact_titles.get(mode, self.app.mode_titles[mode])
 
     def build_main_tabs(self):
-        theme = getattr(self.app, "theme_colors", {})
+        theme = getattr(self.app, "ui_theme", {})
         frame = QFrame()
         self.app.main_tabs_frame = frame
         frame.setObjectName("PanelFrame")
@@ -115,7 +115,7 @@ class NavigationBuilder:
         return frame
 
     def build_sub_tabs(self):
-        theme = getattr(self.app, "theme_colors", {})
+        theme = getattr(self.app, "ui_theme", {})
         frame = QFrame()
         frame.setObjectName("PanelFrame")
         frame.setStyleSheet(
@@ -139,7 +139,7 @@ class NavigationBuilder:
         widget.deleteLater()
 
     def refresh_sub_tabs(self):
-        theme = getattr(self.app, "theme_colors", {})
+        theme = getattr(self.app, "ui_theme", {})
         while self.app.sub_tabs_layout.count():
             item = self.app.sub_tabs_layout.takeAt(0)
             widget = item.widget()
@@ -171,46 +171,6 @@ class NavigationBuilder:
                 f"QFrame#PanelFrame {{ background: {theme.get('sub_bar_bg', DEFAULT_SUB_BAR_BG)}; "
                 f"border: 1px solid {theme.get('border', C_BORDER)}; border-radius: 8px; }}"
             )
-
-        if self.app.current_main_tab == "regions":
-            if getattr(self.app, "sub_tabs_frame", None) is not None:
-                self.app.sub_tabs_frame.setFixedHeight(50)
-                self.app.sub_tabs_frame.setStyleSheet(
-                    f"QFrame#PanelFrame {{ background: rgba(238,242,231,0.70); "
-                    f"border: 1px solid {theme.get('border', C_BORDER)}; border-radius: 6px; }}"
-                )
-            self.app.sub_tabs_layout.setContentsMargins(5, 5, 5, 5)
-            self.app.sub_tabs_layout.setSpacing(5)
-            cad_group = QFrame()
-            cad_group.setObjectName("CADSubTabGroup")
-            cad_group.setStyleSheet(
-                "QFrame#CADSubTabGroup { background: rgba(255,253,248,0.72); "
-                "border: 1px solid rgba(47,111,115,0.35); border-radius: 6px; }"
-            )
-            cad_layout = QHBoxLayout(cad_group)
-            cad_layout.setContentsMargins(5, 4, 5, 4)
-            cad_layout.setSpacing(5)
-            label = QLabel("CAD Settings")
-            label.setStyleSheet(
-                "QLabel { color: rgba(47,111,115,0.78); font-weight: 700; "
-                "font-size: 10px; border: none; background: transparent; }"
-            )
-            cad_layout.addWidget(label)
-            for mode in self.app.sub_tabs_by_main.get(self.app.current_main_tab, []):
-                title = self.app.mode_titles[mode]
-                button = QPushButton(title)
-                button.setFixedHeight(CAD_SUB_TAB_HEIGHT)
-                button.setMinimumWidth(max(100, len(title) * 6 + 25))
-                button.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-                button.clicked.connect(lambda checked=False, mode_id=mode: self.app.switch_sub_tab(mode_id))
-                self.app.sub_tab_buttons[mode] = button
-                cad_layout.addWidget(button)
-            self.app.sub_tabs_layout.addWidget(cad_group)
-            self.app.sub_tabs_layout.addStretch()
-            if getattr(self.app, "sub_tabs_display_container", None) is not None:
-                self.app.sub_tabs_layout.addWidget(self.app.sub_tabs_display_container, 0, Qt.AlignmentFlag.AlignRight)
-            self._apply_tab_styles()
-            return
 
         modes = self.app.sub_tabs_by_main.get(self.app.current_main_tab, [])
         compact = len(modes) > SUB_TAB_COMPACT_THRESHOLD
@@ -277,7 +237,7 @@ class NavigationBuilder:
         return button
 
     def refresh_theme(self):
-        theme = getattr(self.app, "theme_colors", {})
+        theme = getattr(self.app, "ui_theme", {})
         if hasattr(self.app, "main_tabs_frame") and self.app.main_tabs_frame is not None:
             self.app.main_tabs_frame.setStyleSheet(
                 f"QFrame#PanelFrame {{ background: {theme.get('main_bar_bg', DEFAULT_MAIN_BAR_BG)}; "
@@ -313,21 +273,6 @@ class NavigationBuilder:
                 )
 
         for mode, button in self.app.sub_tab_buttons.items():
-            if self.app.current_main_tab == "regions":
-                if mode == self.app.current_mode:
-                    button.setStyleSheet(
-                        f"QPushButton {{ background: #FFFDF8; font-weight: 700; color: {active_palette['active_text']}; "
-                        f"font-size: {max(9, sub_font_px - 1)}px; border: 1.5px solid {active_palette['base']}; "
-                        "border-radius: 5px; padding: 0px; }}"
-                    )
-                else:
-                    button.setStyleSheet(
-                        f"QPushButton {{ background: rgba(47,111,115,0.16); color: {active_palette['active_text']}; "
-                        f"font-weight: 700; font-size: {max(9, sub_font_px - 1)}px; "
-                        f"border: 1px solid rgba(47,111,115,0.30); border-radius: 5px; padding: 0px; }}"
-                        f"QPushButton:hover {{ background: #FFF7EA; border: 1px solid {active_palette['base']}; }}"
-                    )
-                continue
             if mode == self.app.current_mode:
                 button.setStyleSheet(
                     f"QPushButton {{ background: #FFFDF8; font-weight: 700; color: {active_palette['active_text']}; font-size: {sub_font_px}px; "

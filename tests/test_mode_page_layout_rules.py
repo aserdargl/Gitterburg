@@ -205,7 +205,8 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         helper_source = Path("ui_components/parameter_menu_group.py").read_text(encoding="utf-8")
 
         self.assertIn('create_parameter_menu_group("Twist")', twist_source)
-        self.assertIn('create_parameter_menu_group("Gradient")', gradient_source)
+        self.assertIn('create_parameter_menu_group("Gradient", expanded=True)', gradient_source)
+        self.assertIn("button.setChecked(expanded)", helper_source)
         self.assertIn("button.toggled.connect(content.setVisible)", helper_source)
         self.assertIn("self.app._gradient_parameter_host = gradient_host", gradient_source)
         self.assertIn('layout.addWidget(self.app._gradient_parameter_host)', mode_page_source)
@@ -224,9 +225,30 @@ class ModePageLayoutRulesTest(unittest.TestCase):
 
         self.assertIn("EQUATION_TEXT_MIN_HEIGHT", constants_source)
         self.assertIn("EQUATION_TEXT_MAX_HEIGHT", constants_source)
+        self.assertIn("EQUATION_TEXT_USER_MAX_HEIGHT", constants_source)
+        self.assertIn("_ResizableDragScrollPlainTextEdit", equation_source)
+        self.assertIn("load_equation_box_height", equation_source)
+        self.assertIn("save_equation_box_height", equation_source)
         self.assertIn("def _sync_equation_box_height", equation_source)
         self.assertIn("box.textChanged.connect", equation_source)
         self.assertNotIn("box.setMaximumHeight(120)", equation_source)
+
+    def test_custom_equation_editors_use_shared_resizable_factory(self) -> None:
+        """Editable custom equations must not keep old local fixed-height editors."""
+        files = [
+            "ui_components/mode_pages.py",
+            "ui_components/custom_pages.py",
+            "ui_components/fusion_card_builders.py",
+        ]
+        source = "\n".join(Path(file_name).read_text(encoding="utf-8") for file_name in files)
+
+        self.assertEqual(source.count("create_custom_equation_editor("), 3)
+        self.assertNotIn("custom_editor = QPlainTextEdit()", source)
+        self.assertNotIn("equation_editor = QPlainTextEdit()", source)
+        self.assertNotIn("eq_editor = QPlainTextEdit()", source)
+        self.assertNotIn("setMaximumHeight(92)", source)
+        self.assertNotIn("setMaximumHeight(86)", source)
+        self.assertNotIn("setMaximumHeight(72)", source)
 
     def test_closed_live_slider_panel_stays_compact(self) -> None:
         """Closed 3D Live groups must not expand into a blank lower panel."""

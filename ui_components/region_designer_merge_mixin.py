@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from services.region_project_domain import SOLIDWORKS_BOUNDARY_PADDING_MM
+from services.region_project_domain import CAD_BOUNDARY_PADDING_MM
 from services.merge_methods import merge_method_options
 from services.merge_methods import merge_method_by_display_name
 from constants import (
@@ -273,7 +273,7 @@ class RegionDesignerMergeMixin:
                     "Tol.",
                     0.0,
                     1.0,
-                    getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM),
+                    getattr(transition, "contact_tolerance", CAD_BOUNDARY_PADDING_MM),
                     decimals=2,
                     width=55,
                     tooltip="Tolerance from this region to the next region. Values above 0.20 mm are saved but capped for boundary padding.",
@@ -740,3 +740,4 @@ class RegionDesignerMergeMixin:
                 "anisotropy_z": "Aniso Z",
             }
             return mapping.get(key, label)
+

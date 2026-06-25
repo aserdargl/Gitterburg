@@ -13,6 +13,7 @@ MODEL_PROFILE = {
     "field": 0.2,
     "thickness": 0.3,
     "mesh_extract": 0.4,
+    "stats": 0.5,
     "resolution_applied_x": 10,
     "resolution_applied_y": 11,
     "resolution_applied_z": 12,
@@ -77,6 +78,7 @@ class GenerationStatusFormatterTest(unittest.TestCase):
 
         self.assertIn("Description: Custom equation", text)
         self.assertIn("Time: 1.20s", text)
+        self.assertIn("grid 0.10s, field 0.20s, thickness 0.30s, mesh 0.40s, stats 0.50s", text)
         self.assertIn("Budget limited", text)
 
     def test_main_window_delegates_generation_status_formatting(self) -> None:

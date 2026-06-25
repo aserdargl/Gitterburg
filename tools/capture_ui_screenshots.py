@@ -34,6 +34,7 @@ SCENARIOS = [
     Scenario("tpms_custom_field", "tpms", "Custom Field"),
     Scenario("porous_stochastic_foam", "porous", "Stochastic Foam"),
     Scenario("fusion_linear", "fusion", "Linear"),
+    Scenario("advanced_equation", "advanced", "Equation"),
     Scenario("cad_region_studio", "regions", "Region Studio"),
     Scenario("cad_contacts", "regions", "Contacts"),
     Scenario("printing_fdm", "printing", "FDM"),

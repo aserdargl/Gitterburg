@@ -3,7 +3,8 @@ import unittest
 import numpy as np
 
 from constants import EXPERIMENTAL_REFERENCE_SUFFIX, TPMS_ITEMS
-from core.libraries import get_lattice_equation, tpms_library
+from core.jit_kernels import JIT_TPMS_FUNCTIONS
+from core.libraries import TPMS_EQUATIONS, TPMS_FUNCTIONS, get_lattice_equation, tpms_library
 
 
 LIDINOID_EQUATION = (
@@ -26,6 +27,25 @@ class TpmsEquationCatalogTest(unittest.TestCase):
         self.assertIn("Lidinoid", TPMS_ITEMS)
         self.assertIn("Fischer Koch Y", TPMS_ITEMS)
         self.assertIn("Schwarz CLP", TPMS_ITEMS)
+
+    def test_schoen_iwp_duplicate_alias_is_not_exposed(self) -> None:
+        self.assertIn("IWP", TPMS_ITEMS)
+        self.assertNotIn("Schoen IWP", TPMS_ITEMS)
+        self.assertNotIn("Schoen IWP", TPMS_EQUATIONS)
+        self.assertNotIn("Schoen IWP", TPMS_FUNCTIONS)
+        self.assertNotIn("Schoen IWP", JIT_TPMS_FUNCTIONS)
+
+    def test_bcc_duplicate_alias_is_not_exposed_as_tpms(self) -> None:
+        self.assertIn("KP Minimal", TPMS_ITEMS)
+        self.assertNotIn("BCC", TPMS_ITEMS)
+        self.assertNotIn("BCC", TPMS_EQUATIONS)
+        self.assertNotIn("BCC", TPMS_FUNCTIONS)
+        self.assertNotIn("BCC", JIT_TPMS_FUNCTIONS)
+
+    def test_legacy_tpms_bcc_resolves_to_kp_minimal(self) -> None:
+        x, y, z = _sample_grids()
+        np.testing.assert_allclose(tpms_library("BCC", x, y, z), tpms_library("KP Minimal", x, y, z))
+        self.assertEqual(get_lattice_equation("KP Minimal"), get_lattice_equation("BCC"))
 
     def test_legacy_reference_suffix_still_resolves_equation(self) -> None:
         legacy_name = f"Lidinoid{EXPERIMENTAL_REFERENCE_SUFFIX}"

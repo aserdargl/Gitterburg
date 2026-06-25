@@ -8,6 +8,7 @@ import numpy as np
 
 from core.libraries import evaluate_custom_equation, parse_custom_parameters
 from core.porous import stochastic_foam_field, voronoi_distance_field
+from services.custom_equation_evaluator import evaluate_saved_custom_equation
 from services.model_service_constants import FUSION_SEQUENTIAL_MODES
 from services.model_service_fields import (
     _build_porous_custom_globals,
@@ -16,6 +17,7 @@ from services.model_service_fields import (
     _evaluate_porous_field,
     _evaluate_structure_field,
 )
+from services.rbf_equation_field import evaluate_default_rbf_field
 
 
 POROUS_MODES = {"Voronoi Cell", "Advanced Voronoi", "Stochastic Foam"}
@@ -58,6 +60,8 @@ def evaluate_model_field(input_data: FieldEvaluationInput) -> FieldEvaluationRes
     """Evaluate the scalar field for a generation mode."""
     custom_parameters = parse_custom_parameters(input_data.values.get("custom_parameters", ""))
     custom_globals = _custom_globals(input_data, custom_parameters)
+    if input_data.mode == "Equation":
+        return _equation_surface_field(input_data, custom_parameters)
     if input_data.mode == "Custom Field":
         return _custom_field(input_data, custom_parameters)
     if input_data.values.get("custom_enabled") and input_data.mode != "Hybrid":
@@ -74,6 +78,32 @@ def _custom_globals(input_data: FieldEvaluationInput, custom_parameters: dict[st
 def _custom_field(input_data: FieldEvaluationInput, custom_parameters: dict[str, float]) -> FieldEvaluationResult:
     field = evaluate_custom_equation(input_data.values.get("custom_equation", ""), input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid, custom_parameters)
     return FieldEvaluationResult(field)
+
+
+def _equation_surface_field(input_data: FieldEvaluationInput, custom_parameters: dict[str, float]) -> FieldEvaluationResult:
+    equation_type = str(input_data.values.get("equation_type", "Implicit"))
+    if equation_type == "RBF":
+        field = _rbf_equation_field(input_data)
+        description = "RBF Equation Surface: F(X,Y,Z)=0"
+    elif equation_type in {"Parametric", "Discrete"}:
+        raise ValueError(f"{equation_type} Equation type is defined, but its generate path is not implemented yet.")
+    else:
+        field = evaluate_custom_equation(input_data.values.get("custom_equation", ""), input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid, custom_parameters)
+        description = "Custom Equation Surface: F(X,Y,Z)=0"
+    return FieldEvaluationResult(
+        field,
+        visualization_field=field,
+        visualization_label="Equation Field",
+        thickness_field=0.0,
+        signed_field_override=field,
+        description=description,
+    )
+
+
+def _rbf_equation_field(input_data: FieldEvaluationInput) -> np.ndarray:
+    sigma = max(float(input_data.values.get("rbf_sigma", 1.0)), 1e-6)
+    level = float(input_data.values.get("rbf_level", 0.18))
+    return evaluate_default_rbf_field(input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid, sigma, level)
 
 
 def _enabled_custom_field(input_data: FieldEvaluationInput, custom_parameters: dict[str, float], custom_globals: dict[str, Any] | None) -> FieldEvaluationResult:
@@ -101,8 +131,21 @@ def _standard_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
 
 
 def _lattice_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
+    custom_field = _saved_custom_field(input_data, input_data.values["tpms"])
+    if custom_field is not None:
+        return FieldEvaluationResult(custom_field)
     field = input_data.lattice_eval(input_data.values["tpms"], input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid)
     return FieldEvaluationResult(field)
+
+
+def _saved_custom_field(input_data: FieldEvaluationInput, name: str) -> np.ndarray | None:
+    return evaluate_saved_custom_equation(
+        input_data.lattice_family,
+        name,
+        input_data.eval_x_grid,
+        input_data.eval_y_grid,
+        input_data.eval_z_grid,
+    )
 
 
 def _voronoi_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
@@ -141,16 +184,27 @@ def _shift_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
 def _shifted_lattice(input_data: FieldEvaluationInput, shear: float, axis: str) -> np.ndarray:
     x_grid, y_grid, z_grid = input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid
     if axis == "X":
-        return input_data.lattice_eval(input_data.values["tpms"], x_grid, y_grid + shear * x_grid, z_grid + shear * x_grid)
+        return _family_field(input_data, x_grid, y_grid + shear * x_grid, z_grid + shear * x_grid)
     if axis == "Y":
-        return input_data.lattice_eval(input_data.values["tpms"], x_grid + shear * y_grid, y_grid, z_grid + shear * y_grid)
-    return input_data.lattice_eval(input_data.values["tpms"], x_grid + shear * z_grid, y_grid + shear * z_grid, z_grid)
+        return _family_field(input_data, x_grid + shear * y_grid, y_grid, z_grid + shear * y_grid)
+    return _family_field(input_data, x_grid + shear * z_grid, y_grid + shear * z_grid, z_grid)
+
+
+def _family_field(
+    input_data: FieldEvaluationInput,
+    x_grid: np.ndarray,
+    y_grid: np.ndarray,
+    z_grid: np.ndarray,
+) -> np.ndarray:
+    name = input_data.values["tpms"]
+    custom = evaluate_saved_custom_equation(input_data.lattice_family, name, x_grid, y_grid, z_grid)
+    return custom if custom is not None else input_data.lattice_eval(name, x_grid, y_grid, z_grid)
 
 
 def _hierarchic_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
     values = input_data.values
     ratio = values["primary_cell"] / values["secondary_cell"]
-    field_a = input_data.lattice_eval(values["tpms"], input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid)
+    field_a = _family_field(input_data, input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid)
     field_b, label = _secondary_hierarchic_field(input_data, ratio)
     field = (1 - values["blend_ratio"]) * field_a + values["blend_ratio"] * (field_a * np.sign(field_b))
     return FieldEvaluationResult(field, visualization_label=label)

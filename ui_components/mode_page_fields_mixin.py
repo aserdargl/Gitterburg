@@ -65,7 +65,7 @@ class ModePageFieldsMixin:
                 btn_cell.setStyleSheet(_style_idle)
                 self.app._gradient_btn_density  = btn_dens
                 self.app._gradient_btn_cell     = btn_cell
-                gradient_host, gradient_layout, gradient_button = create_parameter_menu_group("Gradient")
+                gradient_host, gradient_layout, gradient_button = create_parameter_menu_group("Gradient", expanded=True)
                 self.app._gradient_parameter_button = gradient_button
 
                 # ── Cell Pitch extra input (Relative Density) — hidden by default ──

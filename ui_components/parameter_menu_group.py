@@ -13,12 +13,13 @@ PARAMETER_MENU_MARGIN = 8
 PARAMETER_MENU_SPACING = 5
 
 
-def create_parameter_menu_group(title: str) -> tuple[QWidget, QVBoxLayout, QToolButton]:
+def create_parameter_menu_group(title: str, expanded: bool = False) -> tuple[QWidget, QVBoxLayout, QToolButton]:
     """Create a compact button that expands a parameter content panel."""
     host = _host_widget()
-    content = _content_frame()
+    content = _content_frame(expanded)
     button = _menu_button(title)
     button.toggled.connect(content.setVisible)
+    button.setChecked(expanded)
     host.layout().addWidget(_button_row(button))
     host.layout().addWidget(content)
     return host, content.layout(), button
@@ -42,10 +43,10 @@ def _button_row(button: QToolButton) -> QWidget:
     return row_widget
 
 
-def _content_frame() -> QFrame:
+def _content_frame(expanded: bool) -> QFrame:
     frame = QFrame()
     frame.setObjectName("ParameterMenuContent")
-    frame.setVisible(False)
+    frame.setVisible(expanded)
     frame.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
     frame.setLayout(QVBoxLayout())
     frame.layout().setContentsMargins(PARAMETER_MENU_MARGIN, PARAMETER_MENU_MARGIN, PARAMETER_MENU_MARGIN, PARAMETER_MENU_MARGIN)

@@ -4,9 +4,7 @@ import tempfile
 from pathlib import Path
 
 from services.update_info import UpdateInfo
-
-
-UPDATE_DOWNLOAD_DIR = "GitterburgUpdates"
+from services.update_service_constants import UPDATE_DOWNLOAD_DIR
 
 
 def installer_target_path(update: UpdateInfo) -> Path:

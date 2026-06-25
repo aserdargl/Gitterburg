@@ -9,13 +9,13 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QMenu,
 )
-from services.file_dialog_history import get_save_file_name
 from services.mesh_spacing import normalized_mesh_spacing
 from ui_components.export_notification import show_export_notification
+from ui_components.mesh_export_dialog import select_mesh_export_path
 from ui_components.message_dialogs import show_error_box
 
-from services.export_stl import export_binary_stl
-from services.region_project_domain import SOLIDWORKS_BOUNDARY_PADDING_MM
+from services.mesh_exporter import export_mesh
+from services.region_project_domain import CAD_BOUNDARY_PADDING_MM
 from constants import (
     AUXETIC_ITEMS,
     C_BG_SOFT,
@@ -260,7 +260,7 @@ class RegionDesignerPreviewMixin:
                 transition.contact_tolerance = (
                     float(tolerance_widget.value())
                     if hasattr(tolerance_widget, "value")
-                    else float(getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM))
+                    else float(getattr(transition, "contact_tolerance", CAD_BOUNDARY_PADDING_MM))
                 )
             for index, recipe in enumerate(self.project.regions):
                 recipe.contact_tolerance = (
@@ -678,17 +678,15 @@ class RegionDesignerPreviewMixin:
             try:
                 self._sync_project_from_table()
                 output = self.project.output or "ald_region_lattice.stl"
-                path = get_save_file_name(self, "Export Region STL", output, "STL files (*.stl)")
-                if not path:
+                mesh_format, path = select_mesh_export_path(self, output)
+                if not mesh_format or not path:
                     return
-                if not path.lower().endswith(".stl"):
-                    path += ".stl"
                 from services.region_project_generation import generate_region_project
 
                 model = generate_region_project(self.project, preview=False)
-                export_binary_stl(path, model.vertices, model.faces, solid_name="Gitterburg Region Designer")
+                export_mesh(path, model.vertices, model.faces, mesh_format)
                 self.project.output = str(Path(path))
-                self._set_host_status(f"Region STL exported: {path}")
+                self._set_host_status(f"Region mesh exported: {path}")
                 if self.app_window is not None and hasattr(self.app_window, "_show_export_notification"):
                     self.app_window._show_export_notification(path)
                 else:
@@ -708,3 +706,4 @@ class RegionDesignerPreviewMixin:
             except Exception:
                 pass
             super().closeEvent(event)
+

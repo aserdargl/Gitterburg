@@ -14,6 +14,11 @@ from services.model_service_constants import (
     CORE_LAYER_RANGE_FROM_KEY,
     CORE_LAYER_RANGE_TO_KEY,
     CORE_LAYER_SUBTRACT_ENABLED_KEY,
+    CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY,
+    CORE_LAYER_VOLUME_BOX,
+    CORE_LAYER_VOLUME_CYLINDER,
+    CORE_LAYER_VOLUME_SHAPE_KEY,
+    CORE_LAYER_VOLUME_SPHERE,
     CORE_LAYER_WIDTH_Y_KEY,
     CORE_LAYERS_MODE,
     FIELD_THICKNESS_KEY,
@@ -505,12 +510,33 @@ def _validate_physical_core_layer_volumes(structures: list[dict[str, Any]]) -> N
 
 
 def _validate_core_layer_box_size(index: int, structure: dict[str, Any], prefix: str) -> None:
+    shape = _core_layer_volume_shape(structure, prefix)
     length = _core_layer_box_value(structure, f"{prefix}{CORE_LAYER_LENGTH_X_KEY}")
     width = _core_layer_box_value(structure, f"{prefix}{CORE_LAYER_WIDTH_Y_KEY}")
     height = _core_layer_box_value(structure, f"{prefix}{CORE_LAYER_HEIGHT_KEY}")
+    if shape == CORE_LAYER_VOLUME_SPHERE:
+        _validate_positive_core_size(index, prefix, "sphere diameter", length)
+        return
+    if shape == CORE_LAYER_VOLUME_CYLINDER:
+        _validate_positive_core_size(index, prefix, "cylinder diameter", length)
+        _validate_positive_core_size(index, prefix, "cylinder height", height)
+        return
     if min(length, width, height) <= 0.0:
         label = "subtraction " if prefix else ""
         raise ValueError(f"Structure {index} {label}box dimensions must be greater than 0.")
+
+
+def _validate_positive_core_size(index: int, prefix: str, label: str, value: float) -> None:
+    if value <= 0.0:
+        subtract = "subtraction " if prefix else ""
+        raise ValueError(f"Structure {index} {subtract}{label} must be greater than 0.")
+
+
+def _core_layer_volume_shape(structure: dict[str, Any], prefix: str) -> str:
+    key = CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY if prefix else CORE_LAYER_VOLUME_SHAPE_KEY
+    value = str(structure.get(key, CORE_LAYER_VOLUME_BOX) or CORE_LAYER_VOLUME_BOX)
+    shapes = {CORE_LAYER_VOLUME_BOX, CORE_LAYER_VOLUME_CYLINDER, CORE_LAYER_VOLUME_SPHERE}
+    return value if value in shapes else CORE_LAYER_VOLUME_BOX
 
 
 def _core_layer_box_value(structure: dict[str, Any], key: str) -> float:

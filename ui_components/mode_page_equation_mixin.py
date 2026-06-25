@@ -5,13 +5,16 @@ from PySide6.QtWidgets import (
 from constants import (
     EQUATION_TEXT_MAX_HEIGHT,
     EQUATION_TEXT_MIN_HEIGHT,
+    EQUATION_TEXT_USER_MAX_HEIGHT,
     EQUATION_TEXT_VERTICAL_PADDING,
 )
 from core.libraries import get_lattice_equation
 from localization import MODE_SUBTITLES
+from services.custom_equation_catalog import get_custom_equation
+from services.equation_box_height_state import load_equation_box_height, save_equation_box_height
 from services.model_service_constants import CORE_LAYERS_MODE
 from .custom_widgets import (
-    _DragScrollPlainTextEdit,
+    _ResizableDragScrollPlainTextEdit,
 )
 from .fusion_pages import (
     create_sequential_merge_page as _create_sequential_merge_page_helper,
@@ -56,19 +59,28 @@ class ModePageEquationMixin:
         def _create_equation_group(self):
             group = self._make_group("Definitions and Equations")
             group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-            box = _DragScrollPlainTextEdit()
+            box = _ResizableDragScrollPlainTextEdit()
             box.setReadOnly(True)
             box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
             box.setMinimumHeight(EQUATION_TEXT_MIN_HEIGHT)
-            box.setMaximumHeight(EQUATION_TEXT_MAX_HEIGHT)
+            box.setMaximumHeight(EQUATION_TEXT_USER_MAX_HEIGHT)
             box.setStyleSheet("background: #FCFBF5; color: #1E2E4A;")
             box.setPlaceholderText("Select text with left click. Use middle-button drag to scroll long content.")
+            self._restore_equation_box_height(box)
+            box.userHeightChanged.connect(save_equation_box_height)
             box.textChanged.connect(lambda current_box=box: self._sync_equation_box_height(current_box))
             self._sync_equation_box_height(box)
             group.layout().addWidget(box)
             return group, box
 
+        def _restore_equation_box_height(self, box) -> None:
+            height = load_equation_box_height()
+            if height is not None:
+                box.set_user_height(height)
+
         def _sync_equation_box_height(self, box) -> None:
+            if hasattr(box, "has_user_height") and box.has_user_height():
+                return
             line_count = max(1, box.document().blockCount())
             line_height = box.fontMetrics().lineSpacing()
             content_height = line_count * line_height + EQUATION_TEXT_VERTICAL_PADDING
@@ -87,11 +99,15 @@ class ModePageEquationMixin:
                 secondary_family = self._family_key_from_text(self.app.inputs["hi_family2"].currentText())
                 secondary = self.app.inputs["hi_type2"].currentText()
                 return (
-                    f"Primary Lattice\n{primary}:\n{get_lattice_equation(primary, family)}\n\n"
-                    f"Secondary Lattice ({self.app.inputs['hi_family2'].currentText()})\n{secondary}:\n{get_lattice_equation(secondary, secondary_family)}"
+                    f"Primary Lattice\n{primary}:\n{self._display_equation(primary, family)}\n\n"
+                    f"Secondary Lattice ({self.app.inputs['hi_family2'].currentText()})\n{secondary}:\n{self._display_equation(secondary, secondary_family)}"
                 )
             lattice = self.app.inputs[f"{mode}_type"].currentText()
-            return self._append_twist_note(f"{lattice}\n{get_lattice_equation(lattice, family)}", mode)
+            return self._append_twist_note(f"{lattice}\n{self._display_equation(lattice, family)}", mode)
+
+        def _display_equation(self, name: str, family: str) -> str:
+            custom = get_custom_equation(family, name)
+            return custom.equation if custom is not None else get_lattice_equation(name, family)
 
         def _bind_mode_equation(self, mode, box):
             if mode == "Hybrid" or self._is_fusion_mode(mode) or mode == CORE_LAYERS_MODE:

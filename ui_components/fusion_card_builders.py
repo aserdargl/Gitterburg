@@ -42,7 +42,9 @@ from services.model_service_constants import (
     CORE_LAYER_SUBTRACT_ENABLED_KEY,
     CORE_LAYER_SUBTRACT_HEIGHT_KEY,
     CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
+    CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY,
     CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
+    CORE_LAYER_VOLUME_SHAPE_KEY,
     CORE_LAYER_WIDTH_Y_KEY,
     FIELD_THICKNESS_KEY,
     THICKNESS_CONTROL_MODE_KEY,
@@ -57,12 +59,17 @@ from ui_components.mode_value_collectors import (
     DEFAULT_STRUCTURE_CELL,
     DEFAULT_STRUCTURE_DENSITY,
     DEFAULT_STRUCTURE_THICKNESS,
-    STRUCTURE_DENSITY_PROPERTY,
     STRUCTURE_DENSITY_MODE,
     STRUCTURE_THICKNESS_MODE,
 )
+from ui_components.density_thickness_memory import (
+    density_thickness_memory_key,
+    initialize_density_thickness_memory,
+    remember_density_thickness_text,
+)
 from ui_components.core_layer_range_controls import CoreBoundaryInput
 from .button_factory import make_equation_toggle_button, make_lattice_variant_button
+from .equation_editor_factory import create_custom_equation_editor
 
 HYBRID_STRUCTURE_COLORS = ["#E53935", "#1E88E5", "#43A047", "#FDD835", "#8E24AA", "#FB8C00", "#00ACC1", "#3949AB"]
 STRUCTURE_CELL_WIDTH = 46
@@ -219,10 +226,11 @@ def _make_structure_density_mode_button(builder, preserved: dict | None, field: 
 
 
 def _initialize_structure_density_values(field: QLineEdit, preserved: dict | None) -> None:
-    density = str((preserved or {}).get("density", DEFAULT_STRUCTURE_DENSITY))
-    thickness = str((preserved or {}).get(FIELD_THICKNESS_KEY, DEFAULT_STRUCTURE_THICKNESS))
-    field.setProperty(STRUCTURE_DENSITY_PROPERTY, density)
-    field.setProperty(FIELD_THICKNESS_KEY, thickness)
+    initialize_density_thickness_memory(
+        field,
+        (preserved or {}).get("density", DEFAULT_STRUCTURE_DENSITY),
+        (preserved or {}).get(FIELD_THICKNESS_KEY, DEFAULT_STRUCTURE_THICKNESS),
+    )
 
 
 def _sync_structure_density_mode(builder, button: QPushButton, field: QLineEdit, label: QLabel, is_density: bool) -> None:
@@ -230,7 +238,7 @@ def _sync_structure_density_mode(builder, button: QPushButton, field: QLineEdit,
     label.setText("Density" if is_density else "Thick.")
     button.setText("Density" if is_density else "Thickness")
     button.setStyleSheet(builder._density_thickness_mode_button_style(is_density))
-    _set_structure_density_text(field, STRUCTURE_DENSITY_PROPERTY if is_density else FIELD_THICKNESS_KEY)
+    _set_structure_density_text(field, density_thickness_memory_key(is_density))
 
 
 def _set_structure_density_validator(field: QLineEdit, is_density: bool) -> None:
@@ -247,8 +255,7 @@ def _set_structure_density_text(field: QLineEdit, property_name: str) -> None:
 
 
 def _remember_structure_density_text(button: QPushButton, field: QLineEdit, text: str) -> None:
-    key = STRUCTURE_DENSITY_PROPERTY if button.isChecked() else FIELD_THICKNESS_KEY
-    field.setProperty(key, text)
+    remember_density_thickness_text(field, button.isChecked(), text)
 
 
 def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
@@ -458,9 +465,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
                 fields.setColumnStretch(column, 0)
         fl.addLayout(fields)
 
-    eq_editor = QPlainTextEdit()
-    eq_editor.setPlaceholderText("sin(X)*cos(Y) + sin(Y)*cos(Z) + sin(Z)*cos(X)")
-    eq_editor.setMaximumHeight(72)
+    eq_editor = create_custom_equation_editor("sin(X)*cos(Y) + sin(Y)*cos(Z) + sin(Z)*cos(X)")
     eq_editor.setVisible(custom_check.isChecked())
     eq_editor.setEnabled(custom_check.isChecked())
     eq_editor.setPlainText(str((preserved or {}).get("custom_equation", "")))
@@ -599,9 +604,11 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
 
 def _preserved_core_volume_state(preserved: dict | None) -> dict[str, object]:
     keys = (
+        CORE_LAYER_VOLUME_SHAPE_KEY,
         CORE_LAYER_CENTER_X_KEY, CORE_LAYER_CENTER_Y_KEY, CORE_LAYER_CENTER_Z_KEY,
         CORE_LAYER_LENGTH_X_KEY, CORE_LAYER_WIDTH_Y_KEY, CORE_LAYER_HEIGHT_KEY,
-        CORE_LAYER_SUBTRACT_ENABLED_KEY, CORE_LAYER_SUBTRACT_CENTER_X_KEY,
+        CORE_LAYER_SUBTRACT_ENABLED_KEY, CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY,
+        CORE_LAYER_SUBTRACT_CENTER_X_KEY,
         CORE_LAYER_SUBTRACT_CENTER_Y_KEY, CORE_LAYER_SUBTRACT_CENTER_Z_KEY,
         CORE_LAYER_SUBTRACT_LENGTH_X_KEY, CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
         CORE_LAYER_SUBTRACT_HEIGHT_KEY,

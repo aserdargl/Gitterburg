@@ -23,6 +23,7 @@ from services.core_layer_geometry import (
     core_layer_volume_priority_items,
     core_layer_volume_mask,
 )
+from services.custom_equation_evaluator import evaluate_saved_custom_equation
 from services.merge_methods import MergeContext, MergeFieldState, get_merge_method
 from services.merge_coordinate import build_merge_coordinate
 from services.model_service_constants import (
@@ -68,6 +69,9 @@ def _evaluate_family_field(
     y_grid: np.ndarray,
     z_grid: np.ndarray,
 ) -> np.ndarray:
+    custom = evaluate_saved_custom_equation(family, name, x_grid, y_grid, z_grid)
+    if custom is not None:
+        return custom
     if family == "auxetic":
         return auxetic_library(name, x_grid, y_grid, z_grid)
     if family == "lattice":
@@ -139,6 +143,9 @@ def _evaluate_structure_field(
             ),
             None,
         )
+    saved_custom = evaluate_saved_custom_equation(family, generator_name, x_grid, y_grid, z_grid)
+    if saved_custom is not None:
+        return saved_custom, None
     if family == "porous":
         return _evaluate_porous_field(
             generator_name,

@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 from constants import (
     C_BTN_RED, C_BORDER,
 )
-from services.region_project_domain import SOLIDWORKS_BOUNDARY_PADDING_MM, TransitionRecipe
+from services.region_project_domain import CAD_BOUNDARY_PADDING_MM, TransitionRecipe
 from services.merge_methods import (
     merge_method_options,
 )
@@ -64,7 +64,7 @@ class RegionStudioMergeCardMixin:
                     "Tol.",
                     0.0,
                     1.0,
-                    getattr(transition, "contact_tolerance", SOLIDWORKS_BOUNDARY_PADDING_MM),
+                    getattr(transition, "contact_tolerance", CAD_BOUNDARY_PADDING_MM),
                     2,
                     55,
                     "Penetration tolerance for this contact pair only.",
@@ -180,3 +180,4 @@ class RegionStudioMergeCardMixin:
                     del self.app.region_studio_project.transitions[index]
                 self._region_contacts_refresh()
                 self.app.schedule_live_preview("Contacts" if self.app.current_mode == "Contacts" else "Region Studio")
+

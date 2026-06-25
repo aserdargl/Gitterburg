@@ -15,6 +15,12 @@ from services.model_service_constants import (
     CORE_LAYER_RANGE_FROM_KEY,
     CORE_LAYER_RANGE_TO_KEY,
     CORE_LAYER_SUBTRACT_ENABLED_KEY,
+    CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY,
+    CORE_LAYER_VOLUME_BOX,
+    CORE_LAYER_VOLUME_CYLINDER,
+    CORE_LAYER_VOLUME_SHAPE_KEY,
+    CORE_LAYER_VOLUME_SHAPES,
+    CORE_LAYER_VOLUME_SPHERE,
     CORE_LAYER_WIDTH_Y_KEY,
 )
 
@@ -50,9 +56,9 @@ def core_layer_volume_bounds(structures: list[dict[str, Any]]) -> tuple[np.ndarr
 
 
 def core_layer_volume_priority_items(items: list[Any], structures: list[dict[str, Any]]) -> list[tuple[Any, dict[str, Any]]]:
-    """Return item/structure pairs ordered from larger outer boxes to smaller inner boxes."""
+    """Return item/structure pairs ordered from larger outer volumes to smaller inner volumes."""
     pairs = list(zip(items, structures))
-    return sorted(pairs, key=lambda pair: _box_volume(pair[1]), reverse=True)
+    return sorted(pairs, key=lambda pair: _volume_size(pair[1]), reverse=True)
 
 
 def apply_core_layer_dimensions(values: dict[str, Any]) -> dict[str, Any]:
@@ -75,11 +81,11 @@ def core_layer_volume_mask(
     real_z: np.ndarray,
     structure: dict[str, Any],
 ) -> np.ndarray:
-    """Return the explicit box mask for one Core Layer structure."""
-    mask = _box_mask(real_x, real_y, real_z, structure, "")
+    """Return the explicit volume mask for one Core Layer structure."""
+    mask = _volume_mask(real_x, real_y, real_z, structure, "")
     if not bool(structure.get(CORE_LAYER_SUBTRACT_ENABLED_KEY, False)):
         return mask
-    return mask & ~_box_mask(real_x, real_y, real_z, structure, "subtract_")
+    return mask & ~_volume_mask(real_x, real_y, real_z, structure, "subtract_")
 
 
 def core_layer_region_mask(
@@ -119,6 +125,15 @@ def _apply_core_layer_volume_dimensions(values: dict[str, Any], structures: list
     return next_values
 
 
+def _volume_mask(real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray, structure: dict[str, Any], prefix: str) -> np.ndarray:
+    shape = _volume_shape(structure, prefix)
+    if shape == CORE_LAYER_VOLUME_CYLINDER:
+        return _cylinder_mask(real_x, real_y, real_z, structure, prefix)
+    if shape == CORE_LAYER_VOLUME_SPHERE:
+        return _sphere_mask(real_x, real_y, real_z, structure, prefix)
+    return _box_mask(real_x, real_y, real_z, structure, prefix)
+
+
 def _box_mask(real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray, structure: dict[str, Any], prefix: str) -> np.ndarray:
     center = _box_center(structure, prefix)
     size = _box_size(structure, prefix)
@@ -127,6 +142,21 @@ def _box_mask(real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray, struct
         & (np.abs(real_y - center[1]) <= size[1] * 0.5)
         & (np.abs(real_z - center[2]) <= size[2] * 0.5)
     )
+
+
+def _cylinder_mask(real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray, structure: dict[str, Any], prefix: str) -> np.ndarray:
+    center = _box_center(structure, prefix)
+    radius = _radius(structure, prefix)
+    height = _positive(structure, f"{prefix}{CORE_LAYER_HEIGHT_KEY}")
+    radial = np.sqrt((real_x - center[0]) ** 2 + (real_y - center[1]) ** 2)
+    return (radial <= radius) & (np.abs(real_z - center[2]) <= height * 0.5)
+
+
+def _sphere_mask(real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray, structure: dict[str, Any], prefix: str) -> np.ndarray:
+    center = _box_center(structure, prefix)
+    radius = _radius(structure, prefix)
+    distance = np.sqrt((real_x - center[0]) ** 2 + (real_y - center[1]) ** 2 + (real_z - center[2]) ** 2)
+    return distance <= radius
 
 
 def _box_center(structure: dict[str, Any], prefix: str) -> tuple[float, float, float]:
@@ -146,13 +176,47 @@ def _box_size(structure: dict[str, Any], prefix: str) -> tuple[float, float, flo
 
 
 def _box_bounds(structure: dict[str, Any], prefix: str) -> tuple[np.ndarray, np.ndarray]:
+    shape = _volume_shape(structure, prefix)
+    if shape == CORE_LAYER_VOLUME_CYLINDER:
+        return _cylinder_bounds(structure, prefix)
+    if shape == CORE_LAYER_VOLUME_SPHERE:
+        return _sphere_bounds(structure, prefix)
     center = np.asarray(_box_center(structure, prefix), dtype=float)
     half_size = np.asarray(_box_size(structure, prefix), dtype=float) * 0.5
     return center - half_size, center + half_size
 
 
-def _box_volume(structure: dict[str, Any]) -> float:
+def _cylinder_bounds(structure: dict[str, Any], prefix: str) -> tuple[np.ndarray, np.ndarray]:
+    center = np.asarray(_box_center(structure, prefix), dtype=float)
+    radius = _radius(structure, prefix)
+    half_size = np.asarray([radius, radius, _positive(structure, f"{prefix}{CORE_LAYER_HEIGHT_KEY}") * 0.5])
+    return center - half_size, center + half_size
+
+
+def _sphere_bounds(structure: dict[str, Any], prefix: str) -> tuple[np.ndarray, np.ndarray]:
+    center = np.asarray(_box_center(structure, prefix), dtype=float)
+    radius = _radius(structure, prefix)
+    half_size = np.asarray([radius, radius, radius], dtype=float)
+    return center - half_size, center + half_size
+
+
+def _volume_size(structure: dict[str, Any]) -> float:
+    shape = _volume_shape(structure, "")
+    if shape == CORE_LAYER_VOLUME_CYLINDER:
+        return float(np.pi * (_radius(structure, "") ** 2) * _positive(structure, CORE_LAYER_HEIGHT_KEY))
+    if shape == CORE_LAYER_VOLUME_SPHERE:
+        return float((4.0 / 3.0) * np.pi * (_radius(structure, "") ** 3))
     return float(np.prod(np.maximum(np.asarray(_box_size(structure, ""), dtype=float), 0.0)))
+
+
+def _volume_shape(structure: dict[str, Any], prefix: str) -> str:
+    key = CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY if prefix else CORE_LAYER_VOLUME_SHAPE_KEY
+    value = str(structure.get(key, CORE_LAYER_VOLUME_BOX) or CORE_LAYER_VOLUME_BOX)
+    return value if value in CORE_LAYER_VOLUME_SHAPES else CORE_LAYER_VOLUME_BOX
+
+
+def _radius(structure: dict[str, Any], prefix: str) -> float:
+    return _positive(structure, f"{prefix}{CORE_LAYER_LENGTH_X_KEY}") * 0.5
 
 
 def _positive(structure: dict[str, Any], key: str) -> float:

@@ -64,12 +64,19 @@ def make_axis_toggle_button(text: str, active: bool, font_px: int = 10, checked:
     return button
 
 
-def make_display_toggle_button(text: str, active: bool = False, *, width: int = 68, height: int = 25) -> QPushButton:
+def make_display_toggle_button(
+    text: str,
+    active: bool = False,
+    *,
+    width: int = 68,
+    height: int = 25,
+    checked_color: str | None = None,
+) -> QPushButton:
     """Build a shared display toggle button."""
     button = QPushButton(text)
     button.setFixedSize(width, height)
     _set_button_family(button, ButtonFamily.DISPLAY_TOGGLE)
-    _apply_stylesheet(button, display_toggle_button_style(active))
+    _apply_stylesheet(button, display_toggle_button_style(active, checked_color=checked_color))
     return button
 
 

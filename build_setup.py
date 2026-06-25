@@ -22,15 +22,13 @@ WIZARD_FILE_NAME = "gitterburg_setup_wizard.py"
 PUBLISH_CONFIG_FILE = ROOT / "update_publish_config.json"
 VERSION_FILE = ROOT / "version.txt"
 APP_VERSION_FILE = ROOT / "app_version.py"
+BUILD_SEQUENCE_FILE = ROOT / "build_sequence.txt"
 VERSION_PATTERN = re.compile(r"V?(\d+)(?:\.(\d+))?(?:\.(\d+))?", re.IGNORECASE)
 MYDRIVE_DEFAULT_DIR = Path(r"C:\Users\Ahmet Serdar\MyDrive\X-MySoftware\Gitterburg")
 BUILD_DIR = ROOT / "build_release"
 DIST_DIR = ROOT / "dist_release"
 INSTALLER_DIST_DIR = ROOT / "dist_installer"
 SETUP_BUILD_DIR = ROOT / ".build_setup_tmp"
-ADDIN_PROJECT = ROOT / "integrations" / "solidworks" / "GitterburgSolidWorksAddin" / "GitterburgSolidWorksAddin.csproj"
-ADDIN_PACKAGE_DIR = ROOT / "installer_assets" / "solidworks_addin"
-ADDIN_OBJ_DIR = BUILD_DIR / "solidworks_addin_obj"
 BUILD_LOCK_FILE = ROOT / ".build_setup.lock"
 GITHUB_CLI_CANDIDATES = (
     Path(r"C:\Program Files\GitHub CLI\gh.exe"),
@@ -39,6 +37,7 @@ GITHUB_CLI_CANDIDATES = (
 GITHUB_AUTH_CHECK_ARGS = ("auth", "status")
 GITHUB_RELEASE_LIST_LIMIT = "100"
 GITHUB_RELEASE_NOT_FOUND_TEXT = "release not found"
+DEFAULT_BUILD_SEQUENCE = 0
 
 
 SETUP_WIZARD_SOURCE = r'''from __future__ import annotations
@@ -73,9 +72,6 @@ SETUP_SLIDE_FILES = (
 UNINSTALL_REGISTRY_KEY = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{APP_NAME}"
 APP_SETTINGS_REGISTRY_KEY = rf"HKCU\Software\{APP_NAME}"
 DEFAULT_INSTALL_DIR = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / APP_NAME
-SOLIDWORKS_ADDIN_GUID = "{8F7EF774-1DC5-4B91-B5F0-D28C2A8465E0}"
-ADDIN_PROG_ID = "GitterburgSolidWorksAddin.SolidWorksAddin"
-ADDIN_ASSEMBLY = "GitterburgSolidWorksAddin, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null"
 UNINSTALL_REGISTRY_ROOTS = (
     (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
     (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
@@ -227,36 +223,6 @@ def remove_existing_gitterburg_installations(target_dir: Path) -> None:
     remove_legacy_install_dirs(target_dir)
 
 
-def set_reg_string(root, path: str, name: str, value: str) -> None:
-    with winreg.CreateKey(root, path) as key:
-        winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
-
-
-def register_solidworks_addin(target_dir: Path) -> None:
-    addin_dll = target_dir / "solidworks_addin" / "GitterburgSolidWorksAddin.dll"
-    base = rf"Software\Classes\CLSID\{SOLIDWORKS_ADDIN_GUID}\InprocServer32"
-    set_reg_string(winreg.HKEY_CURRENT_USER, rf"SOFTWARE\SolidWorks\AddIns\{SOLIDWORKS_ADDIN_GUID}", "Title", APP_NAME)
-    set_reg_string(winreg.HKEY_CURRENT_USER, rf"SOFTWARE\SolidWorks\AddIns\{SOLIDWORKS_ADDIN_GUID}", "Description", "Generate TPMS / lattice structures from SolidWorks parts.")
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"SOFTWARE\SolidWorks\AddIns\{SOLIDWORKS_ADDIN_GUID}") as key:
-        winreg.SetValueEx(key, "", 0, winreg.REG_DWORD, 1)
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"SOFTWARE\SolidWorks\AddInsStartup\{SOLIDWORKS_ADDIN_GUID}") as key:
-        winreg.SetValueEx(key, "", 0, winreg.REG_DWORD, 1)
-    set_reg_string(winreg.HKEY_CURRENT_USER, rf"Software\Classes\{ADDIN_PROG_ID}", "", ADDIN_PROG_ID)
-    set_reg_string(winreg.HKEY_CURRENT_USER, rf"Software\Classes\{ADDIN_PROG_ID}\CLSID", "", SOLIDWORKS_ADDIN_GUID)
-    set_reg_string(winreg.HKEY_CURRENT_USER, rf"Software\Classes\CLSID\{SOLIDWORKS_ADDIN_GUID}", "", ADDIN_PROG_ID)
-    set_reg_string(winreg.HKEY_CURRENT_USER, base, "", "mscoree.dll")
-    set_reg_string(winreg.HKEY_CURRENT_USER, base, "ThreadingModel", "Both")
-    set_reg_string(winreg.HKEY_CURRENT_USER, base, "Class", ADDIN_PROG_ID)
-    set_reg_string(winreg.HKEY_CURRENT_USER, base, "Assembly", ADDIN_ASSEMBLY)
-    set_reg_string(winreg.HKEY_CURRENT_USER, base, "RuntimeVersion", "v4.0.30319")
-    set_reg_string(winreg.HKEY_CURRENT_USER, base, "CodeBase", f"file:///{addin_dll}")
-    set_reg_string(winreg.HKEY_CURRENT_USER, rf"{base}\1.0.0.0", "Class", ADDIN_PROG_ID)
-    set_reg_string(winreg.HKEY_CURRENT_USER, rf"{base}\1.0.0.0", "Assembly", ADDIN_ASSEMBLY)
-    set_reg_string(winreg.HKEY_CURRENT_USER, rf"{base}\1.0.0.0", "RuntimeVersion", "v4.0.30319")
-    set_reg_string(winreg.HKEY_CURRENT_USER, rf"{base}\1.0.0.0", "CodeBase", f"file:///{addin_dll}")
-    set_reg_string(winreg.HKEY_CURRENT_USER, rf"Software\Classes\CLSID\{SOLIDWORKS_ADDIN_GUID}\ProgId", "", ADDIN_PROG_ID)
-
-
 def write_uninstaller(target_dir: Path) -> Path:
     path = target_dir / f"Uninstall_{APP_NAME}.cmd"
     desktop = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop" / f"{APP_NAME}.lnk"
@@ -275,10 +241,6 @@ set "CLEANUP=%TEMP%\\Gitterburg_Uninstall_%RANDOM%%RANDOM%.cmd"
 >> "%CLEANUP%" echo reg delete "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{APP_NAME}" /f ^>nul 2^>nul
 >> "%CLEANUP%" echo reg delete "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{APP_NAME}" /f ^>nul 2^>nul
 >> "%CLEANUP%" echo reg delete "{APP_SETTINGS_REGISTRY_KEY}" /f ^>nul 2^>nul
->> "%CLEANUP%" echo reg delete "HKCU\\SOFTWARE\\SolidWorks\\AddIns\\{SOLIDWORKS_ADDIN_GUID}" /f ^>nul 2^>nul
->> "%CLEANUP%" echo reg delete "HKCU\\SOFTWARE\\SolidWorks\\AddInsStartup\\{SOLIDWORKS_ADDIN_GUID}" /f ^>nul 2^>nul
->> "%CLEANUP%" echo reg delete "HKCU\\Software\\Classes\\{ADDIN_PROG_ID}" /f ^>nul 2^>nul
->> "%CLEANUP%" echo reg delete "HKCU\\Software\\Classes\\CLSID\\{SOLIDWORKS_ADDIN_GUID}" /f ^>nul 2^>nul
 >> "%CLEANUP%" echo rmdir /s /q "%INSTALL_DIR%" ^>nul 2^>nul
 start "" /min cmd.exe /c "%CLEANUP%"
 endlocal
@@ -514,7 +476,6 @@ class SetupWizard:
             uninstaller_path = write_uninstaller(target_dir)
             self.update_install_status("Registering uninstaller...")
             register_uninstaller(target_dir, target_exe, uninstaller_path)
-            register_solidworks_addin(target_dir)
             self.update_install_status("Creating Start Menu shortcut...")
             create_start_menu_shortcut(target_exe)
             if self.desktop_shortcut.get():
@@ -607,9 +568,38 @@ def read_version() -> str:
     return normalize_version(VERSION_FILE.read_text(encoding="utf-8"))
 
 
-def write_version(version: str) -> None:
+def read_build_sequence() -> int:
+    """Read the local monotonically increasing setup sequence."""
+    if not BUILD_SEQUENCE_FILE.exists():
+        return DEFAULT_BUILD_SEQUENCE
+    match = re.search(r"\d+", BUILD_SEQUENCE_FILE.read_text(encoding="utf-8"))
+    return int(match.group(0)) if match else DEFAULT_BUILD_SEQUENCE
+
+
+def write_build_sequence(sequence: int) -> None:
+    """Persist the local setup sequence."""
+    BUILD_SEQUENCE_FILE.write_text(f"{max(DEFAULT_BUILD_SEQUENCE, int(sequence))}\n", encoding="utf-8")
+
+
+def next_build_sequence() -> int:
+    """Return the next setup sequence number."""
+    return read_build_sequence() + 1
+
+
+def write_version(version: str, sequence: int | None = None) -> None:
+    """Persist app version and update sequence into source files."""
+    update_sequence = read_build_sequence() if sequence is None else sequence
     VERSION_FILE.write_text(version_file_value(version), encoding="utf-8")
-    APP_VERSION_FILE.write_text(f'"""Generated by build_setup.py."""\n\nAPP_VERSION = "{version_file_value(version)}"\n', encoding="utf-8")
+    APP_VERSION_FILE.write_text(app_version_source(version, update_sequence), encoding="utf-8")
+
+
+def app_version_source(version: str, sequence: int) -> str:
+    """Build generated app_version.py contents."""
+    return (
+        '"""Generated by build_setup.py."""\n\n'
+        f'APP_VERSION = "{version_file_value(version)}"\n'
+        f"APP_UPDATE_SEQUENCE = {max(DEFAULT_BUILD_SEQUENCE, int(sequence))}\n"
+    )
 
 
 def bump_patch(version: str) -> str:
@@ -620,6 +610,30 @@ def bump_patch(version: str) -> str:
     minor = int(match.group(2) or 0)
     patch = int(match.group(3) or 0) + 1
     return f"V{major}.{minor}.{patch}"
+
+
+def bump_major(version: str) -> str:
+    """Return version with the major number incremented."""
+    match = VERSION_PATTERN.search(normalize_version(version))
+    if match is None:
+        raise ValueError(f"Invalid version string: {version}")
+    return f"V{int(match.group(1)) + 1}.0.0"
+
+
+def resolve_build_version(
+    current_version: str,
+    bump_version: bool,
+    bump_major_version: bool,
+    manual_version: str | None,
+) -> str:
+    """Resolve the version that should be used for this setup."""
+    if manual_version:
+        return normalize_version(manual_version)
+    if bump_major_version:
+        return bump_major(current_version)
+    if bump_version:
+        return bump_patch(current_version)
+    return read_version()
 
 
 def setup_name_for_version(version: str) -> str:
@@ -636,23 +650,10 @@ def build_app() -> None:
     run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--distpath", str(DIST_DIR), "--workpath", str(BUILD_DIR), "Gitterburg.spec"])
 
 
-def build_solidworks_addin() -> None:
-    ADDIN_PACKAGE_DIR.mkdir(parents=True, exist_ok=True)
-    output = f"{str(ADDIN_PACKAGE_DIR).replace(chr(92), '/')}/"
-    obj = f"{str(ADDIN_OBJ_DIR).replace(chr(92), '/')}/"
-    run(["dotnet", "build", str(ADDIN_PROJECT), f"-p:OutputPath={output}", f"-p:BaseIntermediateOutputPath={obj}"])
-
-
-def copy_support_files(app_dir: Path) -> None:
-    shutil.copy2(ROOT / "ald_solidworks_bridge.py", app_dir / "ald_solidworks_bridge.py")
-    shutil.copytree(ADDIN_PACKAGE_DIR, app_dir / "solidworks_addin", dirs_exist_ok=True)
-
-
 def prepare_payload() -> Path:
     payload_root = INSTALLER_DIST_DIR / SETUP_PAYLOAD_DIR
     remove_path(payload_root)
     shutil.copytree(DIST_DIR / APP_NAME, payload_root / APP_NAME)
-    copy_support_files(payload_root / APP_NAME)
     return payload_root / APP_NAME
 
 
@@ -740,7 +741,13 @@ def github_release_exists(gh: str, repo: str, version: str) -> bool:
     return gh_command_succeeds(gh, ["release", "view", version, "--repo", repo])
 
 
-def publish_github_release(installer: Path, version: str, delete_old: bool) -> None:
+def release_notes(version: str, sequence: int) -> str:
+    """Build release notes containing updater metadata."""
+    return f"{APP_NAME} {version} setup release.\n\nupdateSequence: {sequence}"
+
+
+def publish_github_release(installer: Path, version: str, sequence: int, delete_old: bool) -> None:
+    """Publish installer and sequence metadata to GitHub releases."""
     gh = find_github_cli()
     if not gh:
         raise RuntimeError("GitHub CLI was not found. Install gh and run: gh auth login")
@@ -748,8 +755,9 @@ def publish_github_release(installer: Path, version: str, delete_old: bool) -> N
     ensure_github_cli_ready(gh)
     if github_release_exists(gh, repo, version):
         run([gh, "release", "upload", version, str(installer), "--repo", repo, "--clobber"])
+        run([gh, "release", "edit", version, "--repo", repo, "--notes", release_notes(version, sequence)])
     else:
-        run([gh, "release", "create", version, str(installer), "--repo", repo, "--title", f"{APP_NAME} {version}", "--notes", f"{APP_NAME} {version}"])
+        run([gh, "release", "create", version, str(installer), "--repo", repo, "--title", f"{APP_NAME} {version}", "--notes", release_notes(version, sequence)])
     if delete_old:
         cleanup_old_releases(gh, repo, version)
 
@@ -785,19 +793,18 @@ def delete_github_release(gh: str, repo: str, tag: str) -> None:
         result.check_returncode()
 
 
-def run_build_steps(version: str, publish_github: bool, delete_old_releases: bool) -> None:
+def run_build_steps(version: str, sequence: int, publish_github: bool, delete_old_releases: bool) -> None:
     progress(3, "Cleaning previous build files...")
     clean_outputs()
-    write_version(version)
+    write_version(version, sequence)
+    write_build_sequence(sequence)
     progress(18, "Building Gitterburg app with PyInstaller...")
     build_app()
-    progress(62, "Building SolidWorks add-in package...")
-    build_solidworks_addin()
     progress(70, "Preparing DataWert-style setup payload...")
     payload_app_dir = prepare_payload()
     setup_zip = write_setup_zip(payload_app_dir)
     installer = finish_setup_build(version, setup_zip)
-    maybe_publish_github(installer, version, publish_github, delete_old_releases)
+    maybe_publish_github(installer, version, sequence, publish_github, delete_old_releases)
     progress(100, "Setup build completed.")
     print(f"Installer ready: {installer}")
 
@@ -815,13 +822,14 @@ def finish_setup_build(version: str, setup_zip: Path) -> Path:
 def maybe_publish_github(
     installer: Path,
     version: str,
+    sequence: int,
     publish_github: bool,
     delete_old_releases: bool,
 ) -> None:
     if not publish_github:
         return
     progress(92, f"Uploading GitHub release ({installer_size_label(installer)}, this can take several minutes)...")
-    publish_github_release(installer, version, delete_old_releases)
+    publish_github_release(installer, version, sequence, delete_old_releases)
     progress(96, "GitHub release uploaded.")
 
 
@@ -835,18 +843,29 @@ def installer_size_label(installer: Path) -> str:
 def build_without_lock(
     *,
     bump_version: bool,
+    bump_major_version: bool,
+    manual_version: str | None,
     publish_github: bool,
     delete_old_releases: bool,
 ) -> None:
-    version = bump_patch(read_version()) if bump_version else read_version()
-    run_build_steps(version, publish_github, delete_old_releases)
+    version = resolve_build_version(read_version(), bump_version, bump_major_version, manual_version)
+    run_build_steps(version, next_build_sequence(), publish_github, delete_old_releases)
 
 
-def build(*, bump_version: bool, publish_github: bool, delete_old_releases: bool) -> None:
+def build(
+    *,
+    bump_version: bool,
+    bump_major_version: bool,
+    manual_version: str | None,
+    publish_github: bool,
+    delete_old_releases: bool,
+) -> None:
     lock = acquire_build_lock()
     try:
         build_without_lock(
             bump_version=bump_version,
+            bump_major_version=bump_major_version,
+            manual_version=manual_version,
             publish_github=publish_github,
             delete_old_releases=delete_old_releases,
         )
@@ -857,6 +876,8 @@ def build(*, bump_version: bool, publish_github: bool, delete_old_releases: bool
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build the Gitterburg DataWert-style setup installer.")
     parser.add_argument("--no-version-increment", "--no-version-bump", action="store_true")
+    parser.add_argument("--bump-major", action="store_true")
+    parser.add_argument("--version", default=None)
     parser.add_argument("--publish-github", "--publish", action="store_true")
     parser.add_argument("--delete-old-releases", "--delete-old-github-releases", action="store_true")
     return parser.parse_args()
@@ -866,6 +887,8 @@ if __name__ == "__main__":
     args = parse_args()
     build(
         bump_version=not args.no_version_increment,
+        bump_major_version=args.bump_major,
+        manual_version=args.version,
         publish_github=args.publish_github,
         delete_old_releases=args.delete_old_releases,
     )

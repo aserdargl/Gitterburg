@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from services.cad_structure_modes import CAD_STRUCTURE_MODES
+
 GENERATION_ERROR_TITLE = "Generation Error"
 GENERATION_ERROR_HEADLINE_TEMPLATE = "Failed to generate {label}."
 GENERATION_BUDGET_LIMITED_NOTE = " | Budget limited"
@@ -21,15 +23,16 @@ GENERATION_PROFILE_MESH_EXTRACT_KEY = "mesh_extract"
 GENERATION_PROFILE_REQUESTED_MESH_KEY = "resolution_requested_mesh"
 GENERATION_PROFILE_REQUESTED_SPACING_KEY = "resolution_requested_spacing_mm"
 GENERATION_PROFILE_APPLIED_SPACING_KEY = "resolution_applied_spacing_mm"
+GENERATION_PROFILE_STATS_KEY = "stats"
 GENERATION_PROFILE_THICKNESS_KEY = "thickness"
 GENERATION_PROFILE_TOTAL_KEY = "total"
 GENERATION_RESOLUTION_SUMMARY_TEMPLATE = " | Grid: {x}x{y}x{z} | Spacing: {requested_spacing:.4g}->{applied_spacing:.4g} mm | Points: {applied_points:,}{limit_note}"
 GENERATION_STATUS_CANCELLING_TEMPLATE = "{title} generation is cancelling..."
-GENERATION_TIMING_SUMMARY_TEMPLATE = " | Time: {total:.2f}s (grid {grid:.2f}s, field {field:.2f}s, thickness {thickness:.2f}s, mesh {mesh:.2f}s)"
+GENERATION_TIMING_SUMMARY_TEMPLATE = " | Time: {total:.2f}s (grid {grid:.2f}s, field {field:.2f}s, thickness {thickness:.2f}s, mesh {mesh:.2f}s, stats {stats:.2f}s)"
 GENERATION_VIEWPORT_UNAVAILABLE_NOTE = " | Viewport unavailable; model generated and export is available."
 PREVIEW_LABEL = "preview"
 REGION_GENERATION_ERROR_HEADLINE = "Failed to generate Region Studio."
 REGION_GENERATION_ERROR_MODE = "Region Studio"
-REGION_GENERATION_MODES = {"Region Studio", "Contacts"}
+REGION_GENERATION_MODES = {"Region Studio", "Contacts", *CAD_STRUCTURE_MODES}
 TURKISH_GENERATION_ERROR_HEADLINE_TEMPLATE = "{label} olusturulamadi."
 TURKISH_GENERATION_ERROR_TITLE = "Olusturma Hatasi"

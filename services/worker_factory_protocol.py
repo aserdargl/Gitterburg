@@ -15,8 +15,8 @@ class WorkerFactoryProtocol(Protocol):
         """Create a model generation worker for the supplied request."""
         ...
 
-    def create_update_check_worker(self, current_version: str) -> QObject:
-        """Create an update check worker for the supplied app version."""
+    def create_update_check_worker(self, current_version: str, current_sequence: int) -> QObject:
+        """Create an update check worker for the supplied app release identity."""
         ...
 
     def create_update_download_worker(self, update: UpdateInfo) -> QObject:

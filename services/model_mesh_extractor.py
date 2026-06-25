@@ -8,6 +8,7 @@ import numpy as np
 
 from core.analysis import extract_solid_mesh
 from services.fdm_layer_quantizer import quantize_vertices_to_fdm_layers
+from services.cad_region_mapping import preserved_geometry_shell_field
 
 
 BoundaryLayersField = Callable[[np.ndarray, np.ndarray, np.ndarray, list[float], str, Any, dict[str, Any]], np.ndarray | None]
@@ -75,7 +76,11 @@ def extract_model_mesh(input_data: MeshExtractionInput, dependencies: MeshExtrac
 
 def _base_signed_field(input_data: MeshExtractionInput) -> np.ndarray:
     signed = input_data.signed_field_override if input_data.signed_field_override is not None else np.abs(input_data.field_values) - input_data.thickness_field
-    return np.maximum(np.asarray(signed, dtype=np.float32), input_data.boundary_field)
+    clipped = np.maximum(np.asarray(signed, dtype=np.float32), input_data.boundary_field)
+    shell_field = preserved_geometry_shell_field(input_data.values, input_data.boundary_field)
+    if shell_field is None:
+        return clipped
+    return np.minimum(clipped, shell_field)
 
 
 def _apply_boundary_layers(

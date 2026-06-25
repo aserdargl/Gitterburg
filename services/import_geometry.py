@@ -2,13 +2,20 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from hashlib import blake2b
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 import numpy as np
 import pyvista as pv
 
+from services.import_geometry_constants import IMPORT_GEOMETRY_3MF_EXTENSION
+
 _log = logging.getLogger(__name__)
+_BOUNDARY_CACHE_LIMIT = 8
+_BOUNDARY_CACHE: dict[tuple, tuple[np.ndarray, np.ndarray, Any]] = {}
 
 
 @dataclass
@@ -19,17 +26,80 @@ class ImportedGeometry:
 
 
 def load_imported_geometry(path: str) -> ImportedGeometry:
-    mesh: Any = pv.read(path)
+    """Load supported CAD-region mesh files into a cleaned PyVista surface."""
+    source = Path(path)
+    mesh = _clean_imported_surface(_read_imported_mesh(source))
+    return ImportedGeometry(
+        path=str(source),
+        name=source.name,
+        mesh=mesh,
+    )
+
+
+def _read_imported_mesh(path: Path) -> Any:
+    if path.suffix.lower() == IMPORT_GEOMETRY_3MF_EXTENSION:
+        return _read_3mf_mesh(path)
+    return pv.read(str(path))
+
+
+def _read_3mf_mesh(path: Path) -> Any:
+    vertices, faces = _load_3mf_arrays(path)
+    return pv.PolyData(vertices, _pyvista_faces(faces))
+
+
+def _load_3mf_arrays(path: Path) -> tuple[np.ndarray, np.ndarray]:
+    vertex_blocks: list[np.ndarray] = []
+    face_blocks: list[np.ndarray] = []
+    with ZipFile(path) as package:
+        for name in _model_part_names(package):
+            _append_3mf_model_blocks(package.read(name), vertex_blocks, face_blocks)
+    if not vertex_blocks or not face_blocks:
+        raise ValueError("3MF file does not contain triangle mesh data.")
+    return np.vstack(vertex_blocks), np.vstack(face_blocks)
+
+
+def _model_part_names(package: ZipFile) -> list[str]:
+    return [name for name in package.namelist() if name.lower().endswith(".model")]
+
+
+def _append_3mf_model_blocks(data: bytes, vertex_blocks: list[np.ndarray], face_blocks: list[np.ndarray]) -> None:
+    root = ElementTree.fromstring(data)
+    for mesh in root.findall(".//{*}mesh"):
+        vertices = _mesh_vertices(mesh)
+        faces = _mesh_faces(mesh)
+        if len(vertices) and len(faces):
+            face_blocks.append(faces + sum(len(block) for block in vertex_blocks))
+            vertex_blocks.append(vertices)
+
+
+def _mesh_vertices(mesh: ElementTree.Element) -> np.ndarray:
+    rows = [
+        [float(vertex.get(axis, "0")) for axis in ("x", "y", "z")]
+        for vertex in mesh.findall("./{*}vertices/{*}vertex")
+    ]
+    return np.asarray(rows, dtype=np.float32)
+
+
+def _mesh_faces(mesh: ElementTree.Element) -> np.ndarray:
+    rows = [
+        [int(triangle.get(axis, "0")) for axis in ("v1", "v2", "v3")]
+        for triangle in mesh.findall("./{*}triangles/{*}triangle")
+    ]
+    return np.asarray(rows, dtype=np.int32)
+
+
+def _pyvista_faces(faces: np.ndarray) -> np.ndarray:
+    sizes = np.full((len(faces), 1), 3, dtype=np.int32)
+    return np.hstack((sizes, faces)).ravel()
+
+
+def _clean_imported_surface(mesh: Any) -> Any:
     if not isinstance(mesh, pv.PolyData):
         mesh = mesh.extract_surface()
     mesh = mesh.triangulate().clean()
     if mesh.n_points == 0:
         raise ValueError("Imported geometry is empty.")
-    return ImportedGeometry(
-        path=str(Path(path)),
-        name=Path(path).name,
-        mesh=mesh,
-    )
+    return mesh
 
 
 def fit_mesh_to_box(mesh: Any, lengths: np.ndarray) -> Any:
@@ -52,6 +122,11 @@ def fit_mesh_to_box(mesh: Any, lengths: np.ndarray) -> Any:
     return fitted
 
 
+def clear_imported_boundary_cache() -> None:
+    """Clear cached imported boundary masks."""
+    _BOUNDARY_CACHE.clear()
+
+
 def build_imported_boundary(
     imported_geometry: ImportedGeometry,
     real_x: np.ndarray,
@@ -60,8 +135,26 @@ def build_imported_boundary(
     lengths: np.ndarray,
     boundary_padding: float = 0.0,
 ) -> tuple[np.ndarray, np.ndarray, Any]:
-    fitted_mesh = fit_mesh_to_box(imported_geometry.mesh, lengths)
+    """Return imported CAD mask/boundary fields with grid-aware caching."""
     padding = max(float(boundary_padding), 0.0)
+    key = _boundary_cache_key(imported_geometry, real_x, real_y, real_z, lengths, padding)
+    cached = _BOUNDARY_CACHE.get(key)
+    if cached is not None:
+        return cached
+    result = _build_imported_boundary_uncached(imported_geometry, real_x, real_y, real_z, lengths, padding)
+    _store_boundary_cache(key, result)
+    return result
+
+
+def _build_imported_boundary_uncached(
+    imported_geometry: ImportedGeometry,
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    real_z: np.ndarray,
+    lengths: np.ndarray,
+    padding: float,
+) -> tuple[np.ndarray, np.ndarray, Any]:
+    fitted_mesh = fit_mesh_to_box(imported_geometry.mesh, lengths)
     sample_points = np.column_stack([real_x.ravel(), real_y.ravel(), real_z.ravel()])
     cloud = pv.PolyData(sample_points)
 
@@ -82,3 +175,50 @@ def build_imported_boundary(
     if not np.any(mask):
         raise ValueError("Imported geometry does not enclose any sampled points. Increase sample size or mesh density.")
     return mask, boundary_field, fitted_mesh
+
+
+def _store_boundary_cache(key: tuple, result: tuple[np.ndarray, np.ndarray, Any]) -> None:
+    if len(_BOUNDARY_CACHE) >= _BOUNDARY_CACHE_LIMIT:
+        del _BOUNDARY_CACHE[next(iter(_BOUNDARY_CACHE))]
+    _BOUNDARY_CACHE[key] = result
+
+
+def _boundary_cache_key(
+    imported_geometry: ImportedGeometry,
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    real_z: np.ndarray,
+    lengths: np.ndarray,
+    padding: float,
+) -> tuple:
+    return (
+        str(imported_geometry.path),
+        str(imported_geometry.name),
+        _mesh_signature(imported_geometry.mesh),
+        _float_tuple(lengths),
+        float(padding),
+        _axis_signature(real_x[:, 0, 0]),
+        _axis_signature(real_y[0, :, 0]),
+        _axis_signature(real_z[0, 0, :]),
+    )
+
+
+def _mesh_signature(mesh: Any) -> tuple:
+    return (
+        _float_tuple(getattr(mesh, "bounds", ())),
+        int(getattr(mesh, "n_points", len(getattr(mesh, "points", [])))),
+        int(getattr(mesh, "n_cells", 0)),
+    )
+
+
+def _axis_signature(axis: np.ndarray) -> tuple:
+    values = np.ascontiguousarray(np.asarray(axis, dtype=np.float32))
+    return (tuple(int(v) for v in values.shape), _digest(values))
+
+
+def _digest(values: np.ndarray) -> str:
+    return blake2b(values.view(np.uint8), digest_size=12).hexdigest()
+
+
+def _float_tuple(values: Any) -> tuple[float, ...]:
+    return tuple(float(v) for v in np.asarray(values, dtype=float).reshape(-1))

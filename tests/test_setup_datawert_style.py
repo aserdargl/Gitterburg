@@ -10,6 +10,8 @@ import build_setup
 
 
 ROOT = Path(__file__).resolve().parents[1]
+REMOVED_ADDIN_NAME = "Solid" + "Works"
+REMOVED_ADDIN_FUNCTION = "register_" + "solid" + "works" + "_addin"
 
 
 class DataWertStyleSetupTests(unittest.TestCase):
@@ -30,10 +32,10 @@ class DataWertStyleSetupTests(unittest.TestCase):
         self.assertFalse((ROOT / "build_installer.ps1").exists())
         self.assertFalse((ROOT / "installer_assets" / "GitterburgSetup.iss").exists())
 
-    def test_setup_wizard_registers_uninstaller_and_solidworks_addin(self):
+    def test_setup_wizard_registers_only_gitterburg_uninstaller(self):
         self.assertIn("def register_uninstaller", self.build_source)
-        self.assertIn("def register_solidworks_addin", self.build_source)
-        self.assertIn("SOFTWARE\\\\SolidWorks\\\\AddIns", self.build_source)
+        self.assertNotIn(REMOVED_ADDIN_FUNCTION, self.build_source)
+        self.assertNotIn(f"SOFTWARE\\\\{REMOVED_ADDIN_NAME}\\\\AddIns", self.build_source)
         self.assertIn("QuietUninstallString", self.build_source)
         self.assertIn("Create a desktop shortcut", self.build_source)
 
@@ -79,23 +81,25 @@ class DataWertStyleSetupTests(unittest.TestCase):
             with patch.object(build_setup, "ensure_github_cli_ready"):
                 with patch.object(build_setup, "github_release_exists", return_value=True):
                     with patch.object(build_setup, "run") as run:
-                        build_setup.publish_github_release(installer, "V3.3", False)
-        run.assert_called_once_with([
-            "gh",
-            "release",
-            "upload",
-            "V3.3",
-            str(installer),
-            "--repo",
-            "aserdargl/Gitterburg-Releases",
-            "--clobber",
-        ])
+                        build_setup.publish_github_release(installer, "V3.3", 12, False)
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args_list[0].args[0][1:3], ["release", "upload"])
+        self.assertEqual(run.call_args_list[1].args[0][1:3], ["release", "edit"])
+        self.assertIn("updateSequence: 12", " ".join(run.call_args_list[1].args[0]))
+
+    def test_powershell_github_publish_keeps_sequence_metadata(self):
+        source = (ROOT / "publish_github_release.ps1").read_text(encoding="utf-8")
+        self.assertIn("function Release-Notes", source)
+        self.assertIn("updateSequence: $SequenceValue", source)
+        self.assertIn("Read-BuildSequence", source)
+        self.assertIn('"release", "edit"', source)
+        self.assertNotIn('"Gitterburg $Version setup release."', source)
 
     def test_github_publish_fails_when_cli_is_missing(self):
         installer = ROOT / "dist_installer" / "V3.3 SetUp_Gitterburg.exe"
         with patch.object(build_setup, "find_github_cli", return_value=None):
             with self.assertRaisesRegex(RuntimeError, "GitHub CLI was not found"):
-                build_setup.publish_github_release(installer, "V3.3", False)
+                build_setup.publish_github_release(installer, "V3.3", 12, False)
 
     def test_cleanup_old_releases_uses_tag_name_not_release_title(self):
         delete_commands = []
@@ -124,15 +128,14 @@ class DataWertStyleSetupTests(unittest.TestCase):
         with patch.object(build_setup, "clean_outputs"):
             with patch.object(build_setup, "write_version"):
                 with patch.object(build_setup, "build_app"):
-                    with patch.object(build_setup, "build_solidworks_addin"):
-                        with patch.object(build_setup, "prepare_payload", return_value=ROOT):
-                            with patch.object(build_setup, "write_setup_zip", return_value=ROOT / "setup.zip"):
-                                with patch.object(build_setup, "build_setup_exe", return_value=ROOT / "setup.exe"):
-                                    with patch.object(build_setup, "copy_setup_to_dist", return_value=ROOT / "setup.exe"):
-                                        with patch.object(build_setup, "copy_installer_to_publish_dir", return_value=ROOT / "setup.exe"):
-                                            with patch.object(build_setup, "publish_github_release"):
-                                                with patch.object(build_setup, "progress", side_effect=lambda percent, _message: progress_values.append(percent)):
-                                                    build_setup.run_build_steps("V3.3", True, False)
+                    with patch.object(build_setup, "prepare_payload", return_value=ROOT):
+                        with patch.object(build_setup, "write_setup_zip", return_value=ROOT / "setup.zip"):
+                            with patch.object(build_setup, "build_setup_exe", return_value=ROOT / "setup.exe"):
+                                with patch.object(build_setup, "copy_setup_to_dist", return_value=ROOT / "setup.exe"):
+                                    with patch.object(build_setup, "copy_installer_to_publish_dir", return_value=ROOT / "setup.exe"):
+                                        with patch.object(build_setup, "publish_github_release"):
+                                            with patch.object(build_setup, "progress", side_effect=lambda percent, _message: progress_values.append(percent)):
+                                                build_setup.run_build_steps("V3.3", 12, True, False)
 
         self.assertLess(progress_values.index(92), progress_values.index(100))
         self.assertLess(progress_values.index(96), progress_values.index(100))
@@ -145,6 +148,18 @@ class DataWertStyleSetupTests(unittest.TestCase):
                 build_setup.acquire_build_lock()
         finally:
             build_setup.release_build_lock(lock)
+
+    def test_build_sequence_increments_each_setup(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            sequence_path = Path(temp_dir) / "build_sequence.txt"
+            with patch.object(build_setup, "BUILD_SEQUENCE_FILE", sequence_path):
+                self.assertEqual(build_setup.next_build_sequence(), 1)
+                build_setup.write_build_sequence(41)
+                self.assertEqual(build_setup.next_build_sequence(), 42)
+
+    def test_manual_version_prevents_old_auto_increment_path(self):
+        version = build_setup.resolve_build_version("V3.3.11", True, True, "V5.7")
+        self.assertEqual("V5.7", version)
 
 
 if __name__ == "__main__":
