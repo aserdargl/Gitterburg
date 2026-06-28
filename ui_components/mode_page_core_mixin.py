@@ -2,7 +2,7 @@ from PySide6.QtCore import QLocale, Qt
 from PySide6.QtGui import QDoubleValidator
 from PySide6.QtWidgets import (
     QCheckBox, QGroupBox, QHBoxLayout, QLabel,
-    QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+    QButtonGroup, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from constants import (
@@ -11,6 +11,7 @@ from constants import (
 from localization import PAGE_TITLES, UI_LABELS
 from mode_catalog import FUSION_GROUPS, FUSION_METHOD_DEFAULTS
 from services.model_service_constants import CORE_LAYERS_MODE, DEFAULT_FIELD_THICKNESS_MM
+from services.sandwich_axis import DEFAULT_SANDWICH_AXIS, SANDWICH_AXES
 from services.structure_item_catalog import lattice_variant_items, structure_items_for_family
 from .custom_widgets import (
     _DragScrollArea,
@@ -122,10 +123,18 @@ class ModePageCoreMixin:
             toggle.setFixedSize(82, 24)
             toggle.setStyleSheet(self._merge_method_button_style(False))
 
-            label = QLabel("Panel Thickness")
-            label.setMinimumWidth(92)
-            label.setMaximumWidth(92)
-            label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            axis_group = QButtonGroup(row_widget)
+            axis_group.setExclusive(True)
+            axis_buttons = []
+            for axis in SANDWICH_AXES:
+                button = QPushButton(axis.upper())
+                button.setCheckable(True)
+                button.setFixedSize(24, 24)
+                button.setChecked(axis == DEFAULT_SANDWICH_AXIS)
+                button.setStyleSheet(self._merge_method_button_style(button.isChecked()))
+                button.toggled.connect(lambda checked, item=button: item.setStyleSheet(self._merge_method_button_style(checked)))
+                axis_group.addButton(button)
+                axis_buttons.append((axis, button))
 
             field = QLineEdit(str(default_thickness))
             field.setAlignment(Qt.AlignLeft)
@@ -144,13 +153,16 @@ class ModePageCoreMixin:
                 toggle.setStyleSheet(self._merge_method_button_style(active))
                 field.setEnabled(active)
                 unit.setEnabled(active)
+                for _axis, button in axis_buttons:
+                    button.setEnabled(active)
 
             toggle.toggled.connect(_sync_sandwich_state)
             _sync_sandwich_state(False)
 
             row.addWidget(toggle)
-            row.addSpacing(8)
-            row.addWidget(label)
+            for _axis, button in axis_buttons:
+                row.addWidget(button)
+            row.addSpacing(4)
             row.addWidget(field)
             row.addWidget(unit)
             row.addStretch()
@@ -159,6 +171,10 @@ class ModePageCoreMixin:
             thickness_key = f"{mode}_sandwich_thk"
             self.app.inputs[toggle_key] = toggle
             self.app.inputs[thickness_key] = field
+            for axis, button in axis_buttons:
+                axis_key = f"{mode}_sandwich_axis_{axis}"
+                self.app.inputs[axis_key] = button
+                self.app.input_meta[axis_key] = {"label": None, "unit": None, "base_text": axis.upper(), "row": row_widget}
             self.app.input_meta[toggle_key] = {
                 "label": None,
                 "unit": None,
@@ -166,7 +182,7 @@ class ModePageCoreMixin:
                 "row": row_widget,
             }
             self.app.input_meta[thickness_key] = {
-                "label": label,
+                "label": None,
                 "unit": unit,
                 "base_text": "Panel Thickness",
                 "row": row_widget,

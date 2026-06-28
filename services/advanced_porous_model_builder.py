@@ -26,6 +26,7 @@ from services.advanced_porous_model_builder_constants import (
     MIN_SPACING,
     RADIUS_KEY,
     SANDWICH_ENABLED_KEY,
+    SANDWICH_AXIS_KEY,
     SANDWICH_THICKNESS_KEY,
     TOTAL_PROFILE_KEY,
     WIDTH_KEY,
@@ -112,29 +113,48 @@ def _sandwich_binary(
     sandwich_thickness = _sandwich_thickness(values)
     if sandwich_thickness <= 0.0:
         return binary, object_lengths, (0.0, 0.0, 0.0)
-    pad_voxels = _sandwich_pad_voxels(binary, object_lengths, sandwich_thickness)
-    padded = _with_sandwich_panels(binary, pad_voxels)
-    return padded, _sandwich_lengths(object_lengths, sandwich_thickness), (0.0, 0.0, sandwich_thickness)
+    from services.sandwich_axis import normalized_sandwich_axis, sandwich_axis_index
+
+    axis = normalized_sandwich_axis(values)
+    axis_index = sandwich_axis_index(axis)
+    pad_voxels = _sandwich_pad_voxels(binary, object_lengths, sandwich_thickness, axis_index)
+    padded = _with_sandwich_panels(binary, pad_voxels, axis_index)
+    return padded, _sandwich_lengths(object_lengths, sandwich_thickness, axis), _sandwich_offset(sandwich_thickness, axis_index)
 
 
 def _sandwich_thickness(values: dict[str, Any]) -> float:
     return float(values.get(SANDWICH_THICKNESS_KEY, 0.0)) if bool(values.get(SANDWICH_ENABLED_KEY)) else 0.0
 
 
-def _sandwich_pad_voxels(binary: np.ndarray, object_lengths: tuple[float, float, float], thickness: float) -> int:
-    dz = object_lengths[2] / max(binary.shape[2] - 1, 1)
-    return max(int(round(thickness / max(dz, MIN_SPACING))), 1)
+def _sandwich_pad_voxels(binary: np.ndarray, object_lengths: tuple[float, float, float], thickness: float, axis_index: int) -> int:
+    spacing = object_lengths[axis_index] / max(binary.shape[axis_index] - 1, 1)
+    return max(int(round(thickness / max(spacing, MIN_SPACING))), 1)
 
 
-def _with_sandwich_panels(binary: np.ndarray, pad_voxels: int) -> np.ndarray:
-    padded = np.pad(binary, ((0, 0), (0, 0), (pad_voxels, pad_voxels)), mode="constant", constant_values=False)
-    padded[:, :, :pad_voxels] = True
-    padded[:, :, -pad_voxels:] = True
+def _with_sandwich_panels(binary: np.ndarray, pad_voxels: int, axis_index: int) -> np.ndarray:
+    padding = [(0, 0), (0, 0), (0, 0)]
+    padding[axis_index] = (pad_voxels, pad_voxels)
+    padded = np.pad(binary, padding, mode="constant", constant_values=False)
+    lower = [slice(None), slice(None), slice(None)]
+    lower[axis_index] = slice(0, pad_voxels)
+    upper = [slice(None), slice(None), slice(None)]
+    upper[axis_index] = slice(-pad_voxels, None)
+    padded[tuple(lower)] = True
+    padded[tuple(upper)] = True
     return padded
 
 
-def _sandwich_lengths(object_lengths: tuple[float, float, float], thickness: float) -> tuple[float, float, float]:
-    return (object_lengths[0], object_lengths[1], object_lengths[2] + (2.0 * thickness))
+def _sandwich_lengths(object_lengths: tuple[float, float, float], thickness: float, axis: str) -> tuple[float, float, float]:
+    from services.sandwich_axis import with_axis_increment
+
+    lengths = with_axis_increment(object_lengths, axis, 2.0 * thickness)
+    return (lengths[0], lengths[1], lengths[2])
+
+
+def _sandwich_offset(thickness: float, axis_index: int) -> tuple[float, float, float]:
+    offset = [0.0, 0.0, 0.0]
+    offset[axis_index] = thickness
+    return (offset[0], offset[1], offset[2])
 
 
 def _boundary_padded_binary(
@@ -319,7 +339,8 @@ def _model_description_profile(
 def _sandwich_description(input_data: BinaryModelBuildInput) -> str:
     if input_data.values.get(SANDWICH_ENABLED_KEY):
         thickness = float(input_data.values.get(SANDWICH_THICKNESS_KEY, 0.0))
-        return f"{input_data.description} | Sandwich={thickness:.3g} mm"
+        axis = str(input_data.values.get(SANDWICH_AXIS_KEY, "z")).upper()
+        return f"{input_data.description} | Sandwich={thickness:.3g} mm ({axis})"
     return input_data.description
 
 

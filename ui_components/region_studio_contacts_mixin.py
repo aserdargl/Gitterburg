@@ -14,6 +14,7 @@ from constants import (
     C_BTN_GREEN, C_BTN_RED, C_BTN_BLUE, ACTION_BUTTON_HEIGHT, WINDOW_GEOMETRY_KEY_REGION_MERGE_DIALOG,
 )
 from services.region_project_domain import RegionProject, CAD_BOUNDARY_PADDING_MM, TransitionRecipe
+from services.structure_family_visibility import VISIBLE_REGION_FAMILIES
 from services.cad_region_mapping import normalized_preserved_shell_thickness
 from services.merge_methods import (
     merge_method_options,
@@ -119,7 +120,7 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
             layout.setSpacing(2)
 
             family = _LightPopupComboBox()
-            family_items = [("solid", "Solid"), ("tpms", "TPMS"), ("lattice", "Lattice"), ("porous", "Porous"), ("auxetic", "Auxetic")]
+            family_items = list(VISIBLE_REGION_FAMILIES)
             for key, label in family_items:
                 family.addItem(label, key)
             RegionDesignerDialog._apply_ald_combo_style(family, TABLE_FAMILY_WIDTH)
@@ -836,4 +837,3 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
             dialog.show()
             dialog.raise_()
             dialog.activateWindow()
-

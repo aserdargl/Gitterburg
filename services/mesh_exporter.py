@@ -7,10 +7,15 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 import numpy as np
 
+from services.cfd_surface_mesh_exporter import export_fluent_surface_mesh
 from services.export_stl import export_binary_stl
+from services.fea_mesh_exporter import export_abaqus_inp, export_ansys_cdb
 from services.mesh_export_constants import (
     MESH_EXPORT_EXTENSION_BY_FORMAT,
     MESH_EXPORT_FORMAT_3MF,
+    MESH_EXPORT_FORMAT_ABAQUS,
+    MESH_EXPORT_FORMAT_ANSYS,
+    MESH_EXPORT_FORMAT_FLUENT,
     MESH_EXPORT_FORMAT_OBJ,
     MESH_EXPORT_FORMAT_PLY,
     MESH_EXPORT_FORMAT_STL,
@@ -35,6 +40,15 @@ def export_mesh(filename: str, vertices: np.ndarray, faces: np.ndarray, mesh_for
         return
     if mesh_format == MESH_EXPORT_FORMAT_3MF:
         _export_3mf(path, vertices_array, faces_array)
+        return
+    if mesh_format == MESH_EXPORT_FORMAT_ABAQUS:
+        export_abaqus_inp(path, vertices_array, faces_array)
+        return
+    if mesh_format == MESH_EXPORT_FORMAT_ANSYS:
+        export_ansys_cdb(path, vertices_array, faces_array)
+        return
+    if mesh_format == MESH_EXPORT_FORMAT_FLUENT:
+        export_fluent_surface_mesh(path, vertices_array, faces_array)
         return
     _export_with_pyvista(path, vertices_array, faces_array, mesh_format)
 

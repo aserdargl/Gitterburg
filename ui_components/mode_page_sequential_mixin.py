@@ -230,6 +230,8 @@ class ModePageSequentialMixin:
             return _collect_sequential_merge_parameters_helper(self, merge_widget)
 
         def _twist_note_text(self, mode: str) -> str:
+            from services.transformation_equation_notes import twist_equation_note
+
             twist_toggle = self.app.inputs.get(f"{mode}_twist_enabled")
             generated_toggle = self.app.inputs.get(f"{mode}_twist_after_generated")
             if hasattr(self.app, "_is_twist_parameter_menu_active") and not self.app._is_twist_parameter_menu_active(mode):
@@ -239,24 +241,4 @@ class ModePageSequentialMixin:
             if not twist_enabled and not generated_enabled:
                 return ""
 
-            notes = []
-            if twist_enabled and not generated_enabled:
-                notes.append(
-                    "Twist (Field-Space Deformation)\n"
-                    "The implicit field is evaluated in a torsionally deformed coordinate frame before iso-surface extraction.\n"
-                    "Academic note: This is a spatial warping of the scalar field, so local unit-cell orientation and phase evolve continuously along the selected axis while preserving the implicit-surface workflow."
-                )
-            elif twist_enabled and generated_enabled:
-                notes.append(
-                    "Generated Twist (Post-Generation Dominant)\n"
-                    "The generated-twist option is active, so the final surface is twisted after geometry extraction rather than twisting the scalar field beforehand.\n"
-                    "Academic note: In this configuration, the post-generation geometric deformation dominates the applied torsion, which is useful when the intent is to preserve the original field construction and twist the realized shape itself."
-                )
-
-            if generated_enabled:
-                notes.append(
-                    "Generated Twist (Post-Mesh Geometric Deformation)\n"
-                    "The extracted mesh is rotated progressively along the selected axis after generation.\n"
-                    "Academic note: This is a geometric post-processing transform applied to the realized surface, analogous to torsional morphing of the final architecture rather than modifying the underlying implicit field."
-                )
-            return "\n\n".join(notes)
+            return twist_equation_note(twist_enabled, generated_enabled)

@@ -124,8 +124,13 @@ def _build_plate_field(
 ) -> ProfiledPlateField:
     stage_setter("scalar field evaluation")
     started_at = perf_counter()
-    object_real_z = grid.real_z - context.sandwich_thickness if context.sandwich_enabled else grid.real_z
-    field = _plate_field_for_mode(mode, values, grid.real_x, grid.real_y, object_real_z)
+    coordinates = [grid.real_x, grid.real_y, grid.real_z]
+    if context.sandwich_enabled:
+        from services.sandwich_axis import sandwich_axis_index
+
+        index = sandwich_axis_index(context.sandwich_axis)
+        coordinates[index] = coordinates[index] - context.sandwich_thickness
+    field = _plate_field_for_mode(mode, values, *coordinates)
     signed_field = _with_sandwich_field(field.signed_field, context, grid)
     return ProfiledPlateField(
         signed_field=signed_field,
@@ -165,7 +170,7 @@ def _shell_field(values: dict[str, Any], real_x: np.ndarray, real_y: np.ndarray,
 def _with_sandwich_field(field: np.ndarray, context: ModelGenerationContext, grid: PlateGrid) -> np.ndarray:
     if not context.sandwich_enabled:
         return field
-    sandwich_field = _outward_sandwich_signed_field(grid.real_x, grid.real_y, grid.real_z, context.lengths, PLATE_BOUNDARY_TYPE, PLATE_RADIUS_VALUE, context.sandwich_thickness)
+    sandwich_field = _outward_sandwich_signed_field(grid.real_x, grid.real_y, grid.real_z, context.lengths, PLATE_BOUNDARY_TYPE, PLATE_RADIUS_VALUE, context.sandwich_thickness, context.sandwich_axis)
     return np.minimum(field.astype(np.float32, copy=False), sandwich_field)
 
 

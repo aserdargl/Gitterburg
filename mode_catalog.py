@@ -38,7 +38,6 @@ FUSION_PLACEHOLDER_MODES = set()
 MAIN_TABS = [
     ("lattice", "Lattice"),
     ("tpms", "TPMS"),
-    ("auxetic", "Auxetic"),
     ("porous", "Porous"),
     ("fusion", "Fusion"),
     ("advanced", "Advanced"),
@@ -94,15 +93,6 @@ SUB_TABS = {
         "Stochastic Reconstruction",
         "Spinodal / Cahn-Hilliard",
     ],
-    "auxetic": [
-        "Auxetic",
-        "Gradient",
-        "Hybrid",
-        "Anisotropic",
-        "Graded",
-        "Shift",
-        "Hierarchic",
-    ],
     "fusion": [
         *FUSION_GROUPS["Mathematical Blending"],
         *FUSION_GROUPS["Voxel-Based Boolean"],
@@ -116,6 +106,7 @@ PLACEHOLDER_MODES = {
 
 NON_GENERATIVE_MODES = {
     "FDM",
+    "Texture Studio",
 }
 
 MODE_TITLES = {
@@ -126,7 +117,6 @@ MODE_TITLES = {
     "CAD TPMS": "TPMS",
     "CAD Lattice": "Lattice",
     "CAD Porous": "Porous",
-    "CAD Auxetic": "Auxetic",
     "Equation": "Equation",
     "Normal": "Normal",
     "Gradient": "Gradient",
@@ -134,7 +124,6 @@ MODE_TITLES = {
     "Anisotropic": "Anisotropic",
     "Graded": "Cell Size Grading",
     "Shift": "Shift",
-    "Auxetic": "Auxetic",
     "Hierarchic": "Hierarchic",
     "Wall Layers": "Wall Layers",
     "Voronoi Cell": "Voronoi",

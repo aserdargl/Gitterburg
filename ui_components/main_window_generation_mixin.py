@@ -1,7 +1,7 @@
 import numpy as np
 from PySide6.QtCore import QThread, QTimer
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication
 
 try:
     import customtkinter as ctk
@@ -14,13 +14,9 @@ from services.generation_request import GenerationRequest
 from services.generation_request_builder import GenerationRequestBuildInput
 from services.generation_dispatcher import GenerationDispatchAction
 from services.acceleration_warning_state import pop_rust_acceleration_warning
-from services.mesh_generation_warning import (
-    MeshGenerationWarning,
-    mesh_generation_warning,
-    should_check_mesh_generation_warning,
-)
 from services.performance_runtime import settings_for_profile
 from services.render_result import RenderResult
+from services.model_service_constants import PHYSICAL_THICKNESS_PROFILE_KEY
 from services.worker_messages import GENERATION_CANCELLED_MESSAGE
 from ui_components.generation_status_formatter import GenerationStatusInput
 
@@ -49,7 +45,7 @@ from ui_components.main_window_generation_constants import (
     TURKISH_GENERATION_ERROR_HEADLINE_TEMPLATE,
     TURKISH_GENERATION_ERROR_TITLE,
 )
-from ui_components.message_dialogs import show_message_box, show_warning_box
+from ui_components.message_dialogs import show_info_box, show_warning_box
 from ui_components.scalar_overlay_policy import (
     ScalarButtonState,
     ScalarOverlayButtonInput,
@@ -59,6 +55,16 @@ from ui_components.scalar_overlay_policy_constants import (
     SCALAR_OVERLAY_MODE_FIELD,
     SCALAR_OVERLAY_MODE_GRADIENT,
 )
+from services.printability_constants import (
+    TRAP_ANALYSIS_DIALOG_TITLE,
+    TRAP_ANALYSIS_FOUND_TEMPLATE,
+    TRAP_ANALYSIS_MAX_DETAIL_ITEMS,
+    TRAP_ANALYSIS_NO_MODEL_MESSAGE,
+    TRAP_ANALYSIS_NO_TRAPS_MESSAGE,
+    TRAP_ANALYSIS_OVERLAY_ALPHA,
+    TRAP_ANALYSIS_OVERLAY_COLOR,
+)
+from services.printability_trap_analysis import TrapAnalysisReport, analyze_trapped_material
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
@@ -280,11 +286,96 @@ class MainWindowGenerationMixin:
             except Exception:
                 self.status.setText(self.tr("ready"))
 
+        def run_trap_analysis(self) -> None:
+            """Run resin/powder trap analysis on the current final mesh."""
+            model = getattr(self, "current_model", None)
+            if model is None:
+                show_warning_box(self, TRAP_ANALYSIS_DIALOG_TITLE, TRAP_ANALYSIS_NO_MODEL_MESSAGE)
+                return
+            self.status.setText("Running trap analysis...")
+            QApplication.processEvents()
+            result = analyze_trapped_material(model.vertices, model.faces)
+            if not result.is_success:
+                show_warning_box(self, TRAP_ANALYSIS_DIALOG_TITLE, result.error or "Trap analysis failed.")
+                return
+            self._show_trap_overlay(result.value)
+            self._show_trap_analysis_report(result.value)
+
+        def _show_trap_analysis_report(self, report: TrapAnalysisReport) -> None:
+            message = self._trap_analysis_message(report)
+            details = self._trap_analysis_details(report)
+            self.status.setText(message)
+            show_info_box(self, TRAP_ANALYSIS_DIALOG_TITLE, message, report.warning, details)
+
+        def _trap_analysis_message(self, report: TrapAnalysisReport) -> str:
+            if not report.cavities:
+                return TRAP_ANALYSIS_NO_TRAPS_MESSAGE
+            return TRAP_ANALYSIS_FOUND_TEMPLATE.format(
+                count=len(report.cavities),
+                volume=report.total_volume_mm3,
+            )
+
+        def _trap_analysis_details(self, report: TrapAnalysisReport) -> str:
+            lines = [f"Voxel size: {report.voxel_size_mm:.3f} mm", f"Watertight: {report.is_watertight}"]
+            lines.extend(self._trap_analysis_cavity_lines(report))
+            return "\n".join(lines)
+
+        def _trap_analysis_cavity_lines(self, report: TrapAnalysisReport) -> list[str]:
+            return [
+                self._trap_analysis_cavity_line(index, cavity)
+                for index, cavity in enumerate(report.cavities[:TRAP_ANALYSIS_MAX_DETAIL_ITEMS], start=1)
+            ]
+
+        def _trap_analysis_cavity_line(self, index: int, cavity) -> str:
+            x, y, z = cavity.center_mm
+            return f"Cavity {index}: {cavity.volume_mm3:.2f} mm^3 at ({x:.2f}, {y:.2f}, {z:.2f})"
+
+        def _show_trap_overlay(self, report: TrapAnalysisReport) -> None:
+            self._clear_trap_overlay()
+            if report.overlay_mesh is None or getattr(self, "plotter", None) is None:
+                return
+            try:
+                self._add_trap_overlay_actor(report)
+            except Exception:
+                self.current_trap_overlay_actor = None
+
+        def _add_trap_overlay_actor(self, report: TrapAnalysisReport) -> None:
+            import pyvista as pv
+            import vedo
+
+            mesh = self._trap_overlay_polydata(report.overlay_mesh, pv)
+            actor_mesh = vedo.Mesh(mesh, c=TRAP_ANALYSIS_OVERLAY_COLOR, alpha=TRAP_ANALYSIS_OVERLAY_ALPHA)
+            actor_mesh.lighting("off")
+            self.plotter.add(actor_mesh)
+            self.current_trap_overlay_actor = actor_mesh.actor
+            self.plotter.render()
+            self._refresh_embedded_preview()
+
+        def _trap_overlay_polydata(self, overlay_mesh, pv):
+            padding = np.full((len(overlay_mesh.faces), 1), 3)
+            faces = np.hstack((padding, overlay_mesh.faces)).ravel()
+            return pv.PolyData(overlay_mesh.vertices, faces)
+
+        def _clear_trap_overlay(self) -> None:
+            actor = getattr(self, "current_trap_overlay_actor", None)
+            renderer = getattr(getattr(self, "plotter", None), "renderer", None)
+            if actor is not None and renderer is not None:
+                try:
+                    renderer.RemoveActor(actor)
+                except Exception:
+                    pass
+            self.current_trap_overlay_actor = None
+
         def _render_current_model(self, mode: str, preview: bool) -> None:
+            self._stop_generation_progress_updates()
             result = self._try_render_current_model(mode, preview)
             self._set_generation_status_text(mode, preview, result.viewport_available)
             if not result.viewport_available and result.error:
                 self.status.setToolTip(result.error)
+
+        def _stop_generation_progress_updates(self) -> None:
+            if hasattr(self, "_progress_timer"):
+                self._progress_timer.stop()
 
         def _try_render_current_model(self, mode: str, preview: bool) -> RenderResult:
             had_existing_mesh = self._current_mesh_exists()
@@ -363,9 +454,19 @@ class MainWindowGenerationMixin:
                         descriptor=self._generation_status_descriptor(mode),
                         preview=preview,
                         viewport_available=viewport_available,
+                        labels=UI_LABELS[self.current_language],
+                        operation=mode,
+                        academic_details=self._generation_academic_details(mode),
                     )
                 )
             )
+
+        def _generation_academic_details(self, mode: str) -> str:
+            page = getattr(self, "page_meta", {}).get(mode, {})
+            equation_box = page.get("equation_box")
+            if equation_box is None:
+                return ""
+            return equation_box.toPlainText().strip()
 
         def _generation_status_descriptor(self, mode: str) -> str:
             if self._custom_generation_enabled(mode):
@@ -392,38 +493,7 @@ class MainWindowGenerationMixin:
             )
 
         def _confirm_expensive_mesh_request(self, mode: str, values: dict, preview: bool) -> bool:
-            if not should_check_mesh_generation_warning(mode, preview):
-                return True
-            warning = mesh_generation_warning(values)
-            if warning is None:
-                return True
-            return self._show_expensive_mesh_warning(warning)
-
-        def _show_expensive_mesh_warning(self, warning: MeshGenerationWarning) -> bool:
-            answer = show_message_box(
-                self,
-                QMessageBox.Icon.Warning,
-                "High mesh cost",
-                self._expensive_mesh_warning_text(warning),
-                self._expensive_mesh_warning_info(warning),
-                buttons=QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                default_button=QMessageBox.StandardButton.No,
-            )
-            return answer == QMessageBox.StandardButton.Yes
-
-        def _expensive_mesh_warning_text(self, warning: MeshGenerationWarning) -> str:
-            return (
-                f"Requested Mesh Spacing {warning.requested_spacing_mm:.4g} mm may be very slow.\n"
-                "Continue anyway?"
-            )
-
-        def _expensive_mesh_warning_info(self, warning: MeshGenerationWarning) -> str:
-            return (
-                f"Estimated grid points: {warning.requested_points:,}\n"
-                f"Single field memory: about {warning.field_memory_gb:.1f} GB\n"
-                f"Faster suggestion: use about {warning.recommended_spacing_mm:.4g} mm "
-                f"({warning.recommended_points:,} grid points)."
-            )
+            return True
 
         def _generation_request_build_input(
             self, mode: str, preview: bool, values: dict
@@ -479,6 +549,7 @@ class MainWindowGenerationMixin:
             if cached_model is None:
                 return False
             self.current_model = cached_model
+            self._update_wall_layers_thickness_result(request.mode, cached_model)
             self._render_current_model(request.mode, request.preview)
             if hasattr(self, 'spinner'):
                 self.spinner.hide()
@@ -508,8 +579,18 @@ class MainWindowGenerationMixin:
             if preview and self.generation_lifecycle.has_pending_request():
                 return
             self.current_model = model
+            self._update_wall_layers_thickness_result(mode, model)
             self._render_current_model(mode, preview)
             self._show_rust_acceleration_warning()
+
+        def _update_wall_layers_thickness_result(self, mode: str, model) -> None:
+            """Show density-derived physical thickness below the Wall Layers density control."""
+            label = getattr(self, "wall_layers_generated_thickness_result", None)
+            toggle = self.inputs.get("Wall Layers_thickness_control_mode")
+            if mode != "Wall Layers" or label is None or toggle is None or not toggle.isChecked():
+                return
+            thickness = float(model.profile.get(PHYSICAL_THICKNESS_PROFILE_KEY, 0.0) or 0.0)
+            label.setText(f"Generated Thickness: {thickness:.3g} mm")
 
         def _show_rust_acceleration_warning(self) -> None:
             warning = pop_rust_acceleration_warning()

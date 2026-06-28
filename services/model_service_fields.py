@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import logging
+import threading
 from dataclasses import replace
-from threading import local
 
 import numpy as np
 
 _log = logging.getLogger(__name__)
-_generation_context = local()
+_stage_lock = threading.Lock()
+_current_stage: str = ""
 
 from core.analysis import find_density_threshold
 from core.libraries import auxetic_library, evaluate_custom_equation, lattice_library, parse_custom_parameters, tpms_library
@@ -28,11 +29,17 @@ from services.merge_methods import MergeContext, MergeFieldState, get_merge_meth
 from services.merge_coordinate import build_merge_coordinate
 from services.model_service_constants import (
     CORE_LAYERS_MODE,
+    DENSITY_CONTROL_MODE,
     FIELD_THICKNESS_KEY,
+    HYBRID_MODE,
     THICKNESS_CONTROL_MODE,
     THICKNESS_CONTROL_MODE_KEY,
 )
-from services.model_service_shape_fields import _physical_thickness_threshold
+from services.model_physical_thickness import (
+    physical_thickness_for_threshold,
+    threshold_for_physical_thickness,
+)
+from services.sequential_structure_boundaries import structure_boundaries as _sequential_boundaries
 from typing import Any
 
 def _float3(values: Any) -> tuple[float, float, float]:
@@ -51,10 +58,13 @@ class GenerationCancelledError(RuntimeError):
     pass
 
 def set_generation_stage(stage: str) -> None:
-    _generation_context.stage = str(stage)
+    global _current_stage
+    with _stage_lock:
+        _current_stage = str(stage)
 
 def current_generation_stage() -> str:
-    return str(getattr(_generation_context, "stage", "Unknown stage"))
+    with _stage_lock:
+        return _current_stage
 
 def _raise_if_cancelled(cancel_check: Any | None) -> None:
     if cancel_check is not None and bool(cancel_check()):
@@ -69,11 +79,11 @@ def _evaluate_family_field(
     y_grid: np.ndarray,
     z_grid: np.ndarray,
 ) -> np.ndarray:
+    if family == "auxetic":
+        return auxetic_library(name, x_grid, y_grid, z_grid)
     custom = evaluate_saved_custom_equation(family, name, x_grid, y_grid, z_grid)
     if custom is not None:
         return custom
-    if family == "auxetic":
-        return auxetic_library(name, x_grid, y_grid, z_grid)
     if family == "lattice":
         return lattice_library(name, x_grid, y_grid, z_grid)
     return tpms_library(name, x_grid, y_grid, z_grid)
@@ -223,7 +233,7 @@ def _structure_threshold(
 ) -> float:
     if str(structure.get(THICKNESS_CONTROL_MODE_KEY, "density")) == THICKNESS_CONTROL_MODE:
         thickness = max(float(structure.get(FIELD_THICKNESS_KEY, 0.0) or 0.0), 0.0)
-        return _physical_thickness_threshold(field_values, mask, real_x, real_y, real_z, thickness)
+        return threshold_for_physical_thickness(field_values, mask, real_x, real_y, real_z, thickness)
     return find_density_threshold(field_values, mask, float(structure.get("density", 30.0)))
 
 
@@ -243,19 +253,6 @@ def _solid_merge_structure(
     )
 
 
-def _sequential_boundaries(merge_regions: list[dict[str, Any]], boundary_count: int) -> np.ndarray:
-    if boundary_count <= 0:
-        return np.asarray([], dtype=np.float32)
-    merge_regions = merge_regions or []
-    per_region = [region.get("boundary_position") for region in merge_regions[:boundary_count]]
-    if all(value is not None for value in per_region) and len(per_region) >= boundary_count:
-        return np.clip(np.asarray(per_region, dtype=np.float32), 0.0, 1.0)
-    configured = np.asarray(merge_regions[0].get("boundaries", []) if merge_regions else [], dtype=np.float32)
-    if configured.size >= boundary_count:
-        return np.clip(configured[:boundary_count], 0.0, 1.0)
-    return np.linspace(0.0, 1.0, boundary_count + 2, dtype=np.float32)[1:-1]
-
-
 def _build_sequential_merge(
     mode: str,
     structures: list[dict[str, Any]],
@@ -269,7 +266,7 @@ def _build_sequential_merge(
     eval_real_z: np.ndarray,
     lengths: list[float] | tuple[float, float, float],
     mask: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, str, str]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, str, str, tuple[float, ...]]:
     if len(structures) < 2:
         raise ValueError(f"{mode} requires at least 2 structures.")
 
@@ -288,9 +285,9 @@ def _build_sequential_merge(
         for structure in structures
     ]
     if mode == CORE_LAYERS_MODE and core_layer_structures_have_volumes(structures):
-        return _build_physical_core_layer_volumes(structure_states, structures, eval_real_x, eval_real_y, eval_real_z)
+        return (*_build_physical_core_layer_volumes(structure_states, structures, eval_real_x, eval_real_y, eval_real_z), ())
     if mode == CORE_LAYERS_MODE and core_layer_structures_have_physical_ranges(structures):
-        return _build_physical_core_layers(structure_states, structures, eval_real_x, eval_real_y, eval_real_z, lengths)
+        return (*_build_physical_core_layers(structure_states, structures, eval_real_x, eval_real_y, eval_real_z, lengths), ())
     merge_coordinate = build_merge_coordinate(axis, eval_real_x, eval_real_y, eval_real_z, lengths)
     coord = merge_coordinate.values.astype(np.float32, copy=False)
     boundaries = _sequential_boundaries(merge_regions, len(structure_states) - 1)
@@ -371,17 +368,55 @@ def _build_sequential_merge(
             )
         )
 
-    description = " -> ".join(
-        f"{structure['name']} ({structure.get('family', 'tpms')})"
-        for structure in structures
-    )
+    description, structure_thicknesses = _sequential_metadata(mode, structures, structure_states, mask, eval_real_x, eval_real_y, eval_real_z)
     return (
         composite.raw_field.astype(np.float32, copy=False),
         composite.threshold.astype(np.float32, copy=False),
         composite.as_signed().astype(np.float32, copy=False),
         description,
         "\n\n".join(equation_blocks),
+        structure_thicknesses,
     )
+
+
+def _sequential_metadata(
+    mode: str,
+    structures: list[dict[str, Any]],
+    states: list[MergeFieldState],
+    mask: np.ndarray,
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    real_z: np.ndarray,
+) -> tuple[str, tuple[float, ...]]:
+    if mode != HYBRID_MODE:
+        return _core_layer_description(structures), ()
+    thicknesses = tuple(_structure_physical_thickness(structure, state, mask, real_x, real_y, real_z) for structure, state in zip(structures, states))
+    parts = [_structure_description(structure, thickness) for structure, thickness in zip(structures, thicknesses)]
+    return " -> ".join(parts), thicknesses
+
+
+def _structure_description(
+    structure: dict[str, Any],
+    thickness: float,
+) -> str:
+    mode = str(structure.get(THICKNESS_CONTROL_MODE_KEY, DENSITY_CONTROL_MODE))
+    operator = "=" if mode == THICKNESS_CONTROL_MODE else "~"
+    return f"{structure['name']} ({structure.get('family', 'tpms')}, thickness{operator}{thickness:.3g} mm)"
+
+
+def _structure_physical_thickness(
+    structure: dict[str, Any],
+    state: MergeFieldState,
+    mask: np.ndarray,
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    real_z: np.ndarray,
+) -> float:
+    if str(structure.get(THICKNESS_CONTROL_MODE_KEY, DENSITY_CONTROL_MODE)) == THICKNESS_CONTROL_MODE:
+        return max(float(structure.get(FIELD_THICKNESS_KEY, 0.0) or 0.0), 0.0)
+    threshold_values = state.threshold[np.asarray(mask, dtype=bool)]
+    threshold = float(np.median(threshold_values)) if threshold_values.size else 0.0
+    return physical_thickness_for_threshold(state.raw_field, mask, real_x, real_y, real_z, threshold)
 
 
 def _build_physical_core_layers(

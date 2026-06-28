@@ -15,7 +15,7 @@ from services.cad_structure_modes import (
     CAD_STRUCTURE_MODE_DEFINITIONS,
     cad_structure_mode_definition,
 )
-from services.model_service_constants import CORE_LAYERS_MODE
+from services.model_service_constants import CORE_LAYERS_MODE, WALL_LAYERS_MODE
 from services.structure_item_catalog import structure_items_for_family
 from .advanced_pages import AdvancedPageMixin
 from .bound_slider_row import create_bound_slider_row
@@ -179,6 +179,8 @@ class ModePageBuilder(AdvancedPageMixin, ModePageVariantMixin, ModePageFieldsMix
         custom_toggle = self._attach_mode_equation_toggle(mode)
         if custom_toggle is None:
             custom_toggle = make_equation_toggle_button(UI_LABELS["EN"].get("equation_toggle", "Equation"), False)
+        if mode == "Auxetic":
+            custom_toggle.setVisible(False)
         self.app.inputs[custom_key] = custom_toggle
         custom_group = self._make_group(PAGE_TITLES["EN"]["custom"])
         custom_group.setVisible(False)
@@ -257,6 +259,8 @@ class ModePageBuilder(AdvancedPageMixin, ModePageVariantMixin, ModePageFieldsMix
             layout.addWidget(live_group)
 
         equation_group, equation_box = self._create_equation_group()
+        if mode == "Auxetic":
+            equation_group.setTitle("Geometry Definition")
         layout.addWidget(equation_group)
         self._bind_mode_equation(mode, equation_box)
         self.app.page_meta[mode] = {

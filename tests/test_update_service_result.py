@@ -6,11 +6,13 @@ from pathlib import Path
 from typing import cast
 
 import services.update_service as update_service
+import services.update_installer_launcher as update_installer_launcher
 import services.update_installer_writer as update_installer_writer
 from services.update_service import UpdateInfo, UpdateService
 from services.update_clients import ReleaseFeedClientProtocol
 from services.update_clients import UrllibReleaseFeedClient
 from services.update_service_constants import INSTALLER_DOWNLOAD_CHUNK_SIZE
+from services.update_service_constants import UPDATE_HELPER_SCRIPT_NAME
 
 
 class _FakeReleaseClient(ReleaseFeedClientProtocol):
@@ -196,6 +198,25 @@ class UpdateServiceResultTest(unittest.TestCase):
         self.assertEqual(target, result)
         self.assertIn(INSTALLER_DOWNLOAD_CHUNK_SIZE, response.read_sizes)
         self.assertNotIn(-1, response.read_sizes)
+
+    def test_update_helper_waits_for_parent_before_setup(self) -> None:
+        installer = Path("C:/Temp/V3.4 SetUp_Gitterburg.exe")
+        script = update_installer_launcher.update_helper_script(installer, 1234)
+        self.assertIn("Get-Process -Id $parentPid", script)
+        self.assertIn("Start-Sleep", script)
+        self.assertIn("Start-Process -FilePath", script)
+        self.assertLess(script.index("Get-Process"), script.index("Start-Process"))
+
+    def test_update_helper_path_uses_temp_update_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_gettempdir = update_installer_launcher.tempfile.gettempdir
+            update_installer_launcher.tempfile.gettempdir = lambda: temp_dir
+            try:
+                helper_path = update_installer_launcher.update_helper_script_path()
+                self.assertEqual(UPDATE_HELPER_SCRIPT_NAME, helper_path.name)
+                self.assertTrue(helper_path.parent.exists())
+            finally:
+                update_installer_launcher.tempfile.gettempdir = original_gettempdir
 
 
 if __name__ == "__main__":

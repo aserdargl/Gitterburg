@@ -7,7 +7,9 @@ from constants import (
     ACTION_BUTTON_HEIGHT,
     MESH_UNIT_COMBO_WIDTH,
     STICKY_ACTIONS_BOTTOM_GAP,
+    STICKY_ACTIONS_DIVIDER_HEIGHT,
     STICKY_ACTIONS_SIDE_GAP,
+    STICKY_ACTIONS_TOP_GAP,
     STICKY_AUTO_MESH_BUTTON_TEXT,
     STICKY_AUTO_MESH_BUTTON_WIDTH,
     STICKY_ACTION_BUTTON_WIDTH,
@@ -85,13 +87,15 @@ class StickyActionLayoutTest(unittest.TestCase):
         block = source.split("def _build_sticky_actions_bar", 1)[1].split("def build_right_panel", 1)[0]
 
         self.assertIn('divider.setObjectName("StickyActionsDivider")', block)
+        self.assertIn("STICKY_ACTIONS_DIVIDER_HEIGHT", block)
         self.assertIn("outer.addWidget(divider)", block)
         self.assertIn("outer.setSpacing(0)", block)
-        self.assertIn("outer.addSpacing(6)", block)
-        self.assertIn("outer.addSpacing(8)", block)
+        self.assertIn("outer.addSpacing(STICKY_ACTIONS_TOP_GAP)", block)
+        self.assertEqual(1, STICKY_ACTIONS_DIVIDER_HEIGHT)
+        self.assertEqual(8, STICKY_ACTIONS_TOP_GAP)
         self.assertLess(block.index("outer.addWidget(divider)"), block.index("header_widget = QWidget()"))
-        self.assertLess(block.index("outer.addWidget(divider)"), block.index("outer.addSpacing(8)"))
-        self.assertLess(block.index("outer.addSpacing(8)"), block.index("self.sticky_mesh_auto_btn"))
+        self.assertLess(block.index("outer.addWidget(divider)"), block.index("outer.addSpacing(STICKY_ACTIONS_TOP_GAP)"))
+        self.assertLess(block.index("outer.addSpacing(STICKY_ACTIONS_TOP_GAP)"), block.index("self.sticky_mesh_auto_btn"))
         self.assertLess(block.index("outer.addWidget(header_widget"), block.rindex("outer.addSpacing(6)"))
         self.assertLess(block.rindex("outer.addSpacing(6)"), block.index("actions_row = QWidget()"))
 
@@ -102,7 +106,7 @@ class StickyActionLayoutTest(unittest.TestCase):
         self.assertEqual(10, STICKY_ACTIONS_BOTTOM_GAP)
         self.assertIn("layout.setContentsMargins(0, 0, 0, 0)", source)
         self.assertIn(
-            "outer.setContentsMargins(STICKY_ACTIONS_SIDE_GAP, 0, 0, STICKY_ACTIONS_BOTTOM_GAP)",
+            "STICKY_ACTIONS_SIDE_GAP, 0, 0, STICKY_ACTIONS_BOTTOM_GAP",
             source,
         )
 
@@ -130,6 +134,14 @@ class StickyActionLayoutTest(unittest.TestCase):
         self.assertIn("Qt.TextInteractionFlag.TextSelectableByKeyboard", source)
         self.assertIn("self.status.setFocusPolicy(Qt.FocusPolicy.ClickFocus)", source)
         self.assertIn("self.status.setCursor(Qt.CursorShape.IBeamCursor)", source)
+
+    def test_status_message_button_precedes_sound_button(self) -> None:
+        """Full-message access must stay immediately left of the sound control."""
+        source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
+        status_button = source.index("layout.addWidget(self.status_message_button)")
+        sound_button = source.index("layout.addWidget(self.sound_button)")
+        self.assertLess(status_button, sound_button)
+        self.assertIn("show_status_message(self, self.status.text())", source)
 
 
 if __name__ == "__main__":

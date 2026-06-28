@@ -53,6 +53,7 @@ class TextureStudioPageMixin:
 
         for btn in (single_btn, paint_btn):
             btn.setFixedHeight(24)
+            btn.setMaximumWidth(110)
             btn.setProperty("_gitterburg_keep_fixed_height", True)
             set_button_family(btn, ButtonFamily.TEXTURE_SELECTION)
 
@@ -75,6 +76,7 @@ class TextureStudioPageMixin:
 
         select_mode_layout.addWidget(single_btn)
         select_mode_layout.addWidget(paint_btn)
+        select_mode_layout.addStretch()
         selection_layout.addLayout(select_mode_layout)
 
         # Brush Radius Slider Row
@@ -113,12 +115,14 @@ class TextureStudioPageMixin:
         clear_btn = QPushButton("Clear Selection")
         for btn in (select_all_btn, clear_btn):
             btn.setFixedHeight(22)
+            btn.setMaximumWidth(110)
             set_button_family(btn, ButtonFamily.NEUTRAL_ACTION)
             btn.setStyleSheet(neutral_compact_button_style())
         select_all_btn.clicked.connect(lambda: self.app.select_all_faces() if hasattr(self.app, "select_all_faces") else None)
         clear_btn.clicked.connect(lambda: self.app.clear_faces() if hasattr(self.app, "clear_faces") else None)
         quick_layout.addWidget(select_all_btn)
         quick_layout.addWidget(clear_btn)
+        quick_layout.addStretch()
         selection_layout.addLayout(quick_layout)
 
         layout.addWidget(selection_group)
@@ -132,10 +136,11 @@ class TextureStudioPageMixin:
         res_layout.addWidget(res_desc)
 
         subd_btn = QPushButton("Subdivide Selected (Subd)")
-        subd_btn.setFixedHeight(28)
+        subd_btn.setFixedHeight(24)
+        subd_btn.setMaximumWidth(180)
         subd_btn.setStyleSheet(self._header_button_style(C_BTN_BLUE, font_size=11, font_weight=700))
         subd_btn.clicked.connect(lambda: self.app.apply_subdivision() if hasattr(self.app, "apply_subdivision") else None)
-        res_layout.addWidget(subd_btn)
+        res_layout.addWidget(subd_btn, alignment=Qt.AlignmentFlag.AlignLeft)
 
         layout.addWidget(resolution_group)
 
@@ -235,12 +240,12 @@ class TextureStudioPageMixin:
         actions_group.layout().addLayout(actions_grid)
 
         apply_btn = self._make_action_button("Apply Displacement", C_BTN_GREEN)
-        preview_btn = self._make_action_button("Detaylandır", C_BTN_BLUE)
+        preview_btn = self._make_action_button("Refine", C_BTN_BLUE)
         save_btn = self._make_action_button(UI_LABELS["EN"]["save_stl"], C_BTN_BEIGE)
         clear_sel_btn = self._make_action_button("Clear Selection", C_BTN_RED)
 
         for btn in (apply_btn, preview_btn, save_btn, clear_sel_btn):
-            btn.setFixedSize(90, ACTION_BUTTON_HEIGHT)
+            btn.setFixedSize(74, ACTION_BUTTON_HEIGHT - 4)
 
         apply_btn.clicked.connect(lambda: self.app.apply_displacement() if hasattr(self.app, "apply_displacement") else None)
         preview_btn.clicked.connect(lambda: self.app.apply_subdivision() if hasattr(self.app, "apply_subdivision") else None)

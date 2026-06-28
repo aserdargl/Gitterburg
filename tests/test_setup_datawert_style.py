@@ -161,6 +161,12 @@ class DataWertStyleSetupTests(unittest.TestCase):
         version = build_setup.resolve_build_version("V3.3.11", True, True, "V5.7")
         self.assertEqual("V5.7", version)
 
+    def test_versions_are_always_two_component(self):
+        self.assertEqual("V1.0", build_setup.normalize_version("V1.0.2"))
+        self.assertEqual("V1.1", build_setup.bump_minor("V1.0.9"))
+        self.assertEqual("V2.0", build_setup.bump_major("V1.9.4"))
+        self.assertNotIn("middle_spin", self.builder_source)
+
 
 if __name__ == "__main__":
     unittest.main()

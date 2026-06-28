@@ -23,6 +23,8 @@ MODEL_PROFILE = {
     "resolution_applied_spacing_mm": 0.06,
     "resolution_applied_points": 1320,
     "resolution_budget_limited": 1.0,
+    "physical_thickness_mm": 0.64,
+    "physical_thickness_approximate": 1.0,
 }
 
 
@@ -77,9 +79,52 @@ class GenerationStatusFormatterTest(unittest.TestCase):
         )
 
         self.assertIn("Description: Custom equation", text)
-        self.assertIn("Time: 1.20s", text)
-        self.assertIn("grid 0.10s, field 0.20s, thickness 0.30s, mesh 0.40s, stats 0.50s", text)
+        self.assertIn("Calculation Time: 1.20 s", text)
+        self.assertIn("Physical Thickness~0.64 mm", text)
+        self.assertIn("thickness calculation 0.30 s", text)
+        self.assertNotIn("thickness 0.30s", text)
         self.assertIn("Budget limited", text)
+
+    def test_final_status_includes_applied_method_and_equations(self) -> None:
+        """Completed generation must retain its academic method record."""
+        status_input = GenerationStatusInput(
+            make_model(),
+            "Model: {title} | Description: {description}",
+            "Density threshold and iso-surface extraction",
+            False,
+            True,
+            operation="Normal",
+            academic_details="Gyroid\nF(X,Y,Z) = 0",
+        )
+
+        text = GenerationStatusFormatter().status_text(status_input)
+
+        self.assertIn("Academic record: Operation=Normal", text)
+        self.assertIn("Applied method/model=Density threshold and iso-surface extraction", text)
+        self.assertIn("Equations and method definitions: Gyroid F(X,Y,Z) = 0", text)
+
+    def test_preview_status_does_not_claim_a_completed_academic_record(self) -> None:
+        """Preview feedback must remain compact and distinct from final results."""
+        status_input = GenerationStatusInput(
+            make_model(), "", "Normal", True, True,
+            operation="Normal", academic_details="F(X,Y,Z) = 0",
+        )
+
+        text = GenerationStatusFormatter().status_text(status_input)
+
+        self.assertNotIn("Academic record:", text)
+
+    def test_auxetic_status_includes_validation_limitation(self) -> None:
+        """Auxetic output must not be presented as mechanically validated."""
+        status_input = GenerationStatusInput(
+            make_model(), "Model: {title}", "Re-entrant geometry", False, True,
+            operation="Auxetic", academic_details="Procedural re-entrant field",
+        )
+
+        text = GenerationStatusFormatter().status_text(status_input)
+
+        self.assertIn("procedural/source-pending", text)
+        self.assertIn("mechanical validation", text)
 
     def test_main_window_delegates_generation_status_formatting(self) -> None:
         """The main window mixin must not own the status formatting details."""

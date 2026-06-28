@@ -3,6 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from services.academic_generation_status import (
+    AcademicGenerationStatusInput,
+    build_academic_generation_status,
+)
 from ui_components.main_window_generation_constants import (
     GENERATION_BUDGET_LIMITED_NOTE,
     GENERATION_EMPTY_STATUS_SUFFIX,
@@ -18,15 +22,19 @@ from ui_components.main_window_generation_constants import (
     GENERATION_PROFILE_FIELD_KEY,
     GENERATION_PROFILE_GRID_KEY,
     GENERATION_PROFILE_MESH_EXTRACT_KEY,
+    GENERATION_PROFILE_PHYSICAL_THICKNESS_KEY,
+    GENERATION_PROFILE_PHYSICAL_THICKNESS_APPROXIMATE_KEY,
     GENERATION_PROFILE_REQUESTED_MESH_KEY,
     GENERATION_PROFILE_REQUESTED_SPACING_KEY,
     GENERATION_PROFILE_STATS_KEY,
     GENERATION_PROFILE_THICKNESS_KEY,
     GENERATION_PROFILE_TOTAL_KEY,
+    GENERATION_PHYSICAL_THICKNESS_TEMPLATE,
     GENERATION_RESOLUTION_SUMMARY_TEMPLATE,
     GENERATION_TIMING_SUMMARY_TEMPLATE,
     GENERATION_VIEWPORT_UNAVAILABLE_NOTE,
 )
+from ui_components.hybrid_metrics_status_formatter import format_hybrid_metrics
 
 
 @dataclass(frozen=True)
@@ -38,6 +46,9 @@ class GenerationStatusInput:
     descriptor: str
     preview: bool
     viewport_available: bool
+    labels: dict[str, str] | None = None
+    operation: str = ""
+    academic_details: str = ""
 
 
 class GenerationStatusFormatter:
@@ -83,11 +94,25 @@ class GenerationStatusFormatter:
         resolution: str,
         viewport_note: str,
     ) -> str:
+        hybrid_metrics = format_hybrid_metrics(profile, status_input.model.stats, status_input.labels or {})
+        metrics_prefix = f"{hybrid_metrics} | " if hybrid_metrics else ""
         return (
-            self._stats_status(status_input)
+            metrics_prefix
+            + self._stats_status(status_input)
+            + self._physical_thickness_summary(profile)
             + self._timing_summary(profile)
             + resolution
             + viewport_note
+            + self._academic_status(status_input)
+        )
+
+    def _academic_status(self, status_input: GenerationStatusInput) -> str:
+        return build_academic_generation_status(
+            AcademicGenerationStatusInput(
+                status_input.operation,
+                status_input.descriptor,
+                status_input.academic_details,
+            )
         )
 
     def _stats_status(self, status_input: GenerationStatusInput) -> str:
@@ -111,6 +136,15 @@ class GenerationStatusFormatter:
             thickness=self._profile_float(profile, GENERATION_PROFILE_THICKNESS_KEY),
             mesh=self._profile_float(profile, GENERATION_PROFILE_MESH_EXTRACT_KEY),
             stats=self._profile_float(profile, GENERATION_PROFILE_STATS_KEY),
+        )
+
+    def _physical_thickness_summary(self, profile: dict[str, Any]) -> str:
+        if GENERATION_PROFILE_PHYSICAL_THICKNESS_KEY not in profile:
+            return GENERATION_EMPTY_STATUS_SUFFIX
+        marker = "~" if profile.get(GENERATION_PROFILE_PHYSICAL_THICKNESS_APPROXIMATE_KEY) else "="
+        return GENERATION_PHYSICAL_THICKNESS_TEMPLATE.format(
+            marker=marker,
+            thickness=self._profile_float(profile, GENERATION_PROFILE_PHYSICAL_THICKNESS_KEY)
         )
 
     def _resolution_summary(self, profile: dict[str, Any], applied_points: int) -> str:

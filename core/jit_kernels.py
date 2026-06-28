@@ -229,100 +229,6 @@ try:
 
     # ── Auxetic kernels ───────────────────────────────────────────────────────
 
-    @_vec(_SIG, **_kw)
-    def _reentrant(x, y, z):  # type: ignore[misc]
-        return math.cos(x) + math.cos(y) + 0.55 * math.cos(z) - 0.65 * math.sin(x) * math.sin(y)
-
-    @_vec(_SIG, **_kw)
-    def _bowtie(x, y, z):  # type: ignore[misc]
-        return math.cos(x) * math.cos(y) - 0.45 * (math.sin(2.0 * x) + math.sin(2.0 * y)) + 0.35 * math.cos(z)
-
-    @_vec(_SIG, **_kw)
-    def _chiral(x, y, z):  # type: ignore[misc]
-        return (
-            math.sin(x) * math.cos(y) - math.sin(y) * math.cos(x)
-            + 0.45 * math.cos(z)
-            + 0.25 * math.sin(x + y + z)
-        )
-
-    @_vec(_SIG, **_kw)
-    def _arrowhead(x, y, z):  # type: ignore[misc]
-        return 0.9 * math.cos(x) + 0.9 * math.cos(y) - 0.65 * math.sin(x + y) + 0.25 * math.cos(2.0 * z)
-
-    @_vec(_SIG, **_kw)
-    def _double_arrow(x, y, z):  # type: ignore[misc]
-        return (
-            0.7 * (math.cos(x) + math.cos(y))
-            - 0.55 * (math.sin(2.0 * x) * math.sin(y) + math.sin(2.0 * y) * math.sin(x))
-            + 0.3 * math.cos(z)
-        )
-
-    @_vec(_SIG, **_kw)
-    def _star_reentrant(x, y, z):  # type: ignore[misc]
-        return (
-            math.cos(x) + math.cos(y)
-            - 0.4 * math.cos(x + y)
-            - 0.35 * math.cos(x - y)
-            + 0.25 * math.cos(2.0 * z)
-        )
-
-    @_vec(_SIG, **_kw)
-    def _rotating_square(x, y, z):  # type: ignore[misc]
-        return math.cos(x) * math.cos(y) - 0.55 * math.sin(x) * math.sin(y) + 0.25 * math.cos(2.0 * z)
-
-    @_vec(_SIG, **_kw)
-    def _rotating_triangle(x, y, z):  # type: ignore[misc]
-        return (
-            math.cos(x) + math.cos(y) + math.cos(x + y)
-            - 0.75 * math.sin(x - y)
-            + 0.2 * math.cos(z)
-        )
-
-    @_vec(_SIG, **_kw)
-    def _hexachiral(x, y, z):  # type: ignore[misc]
-        return (
-            math.sin(x) * math.cos(y) + math.sin(y) * math.cos(x + y)
-            + 0.45 * math.cos(z)
-            + 0.18 * math.sin(2.0 * x - y)
-        )
-
-    @_vec(_SIG, **_kw)
-    def _trichiral(x, y, z):  # type: ignore[misc]
-        return math.sin(x) + math.sin(y) + math.sin(x + y) + 0.4 * math.cos(z) - 0.35 * math.cos(x - y)
-
-    @_vec(_SIG, **_kw)
-    def _anti_trichiral(x, y, z):  # type: ignore[misc]
-        return (
-            math.sin(x) * math.cos(y) - math.sin(y) * math.cos(x + y)
-            + 0.4 * math.cos(z)
-            - 0.25 * math.sin(x + 2.0 * y)
-        )
-
-    @_vec(_SIG, **_kw)
-    def _anti_tetrachiral(x, y, z):  # type: ignore[misc]
-        return (
-            math.sin(x) * math.cos(y) - math.sin(y) * math.cos(x)
-            + 0.35 * (math.cos(2.0 * x) - math.cos(2.0 * y))
-            + 0.35 * math.cos(z)
-        )
-
-    @_vec(_SIG, **_kw)
-    def _missing_rib(x, y, z):  # type: ignore[misc]
-        return (
-            math.cos(x) * math.cos(y)
-            - 0.35 * math.sin(2.0 * x)
-            + 0.35 * math.sin(2.0 * y)
-            + 0.28 * math.cos(z)
-        )
-
-    @_vec(_SIG, **_kw)
-    def _sinusoidal_ligaments(x, y, z):  # type: ignore[misc]
-        return (
-            math.sin(x + 0.65 * math.sin(y))
-            + math.sin(y + 0.65 * math.sin(x))
-            + 0.35 * math.cos(z)
-        )
-
     # ── Public lookup dicts ───────────────────────────────────────────────────
 
     JIT_TPMS_FUNCTIONS: dict = {
@@ -361,22 +267,7 @@ try:
         "Kelvin": _kelvin,
     }
 
-    JIT_AUXETIC_FUNCTIONS: dict = {
-        "ReEntrant": _reentrant,
-        "Bowtie": _bowtie,
-        "Chiral": _chiral,
-        "Arrowhead": _arrowhead,
-        "Double Arrow": _double_arrow,
-        "Star ReEntrant": _star_reentrant,
-        "Rotating Square": _rotating_square,
-        "Rotating Triangle": _rotating_triangle,
-        "HexaChiral": _hexachiral,
-        "TriChiral": _trichiral,
-        "Anti TriChiral": _anti_trichiral,
-        "Anti TetraChiral": _anti_tetrachiral,
-        "Missing Rib": _missing_rib,
-        "Sinusoidal Ligaments": _sinusoidal_ligaments,
-    }
+    JIT_AUXETIC_FUNCTIONS: dict = {}
 
     NUMBA_AVAILABLE: bool = True
 

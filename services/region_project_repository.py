@@ -11,6 +11,7 @@ from services.region_project_domain import (
     RegionRecipe,
     TransitionRecipe,
 )
+from services.structure_family_visibility import VISIBLE_REGION_FAMILIES
 from services.cad_region_mapping import normalized_preserved_shell_thickness
 from services.merge_methods.no_merge_constants import NO_MERGE_DISPLAY_NAME, NO_MERGE_KEY
 from services.mesh_spacing import normalized_mesh_spacing
@@ -43,7 +44,7 @@ def region_project_from_dict(raw: dict[str, Any]) -> RegionProject:
     """Convert raw json dictionary to RegionProject."""
     regions = []
     for index, item in enumerate(raw.get("regions", []), start=1):
-        family = str(item.get("family", "solid")).lower()
+        family = _visible_family(item.get("family"))
         structure = str(item.get("structure") or DEFAULT_STRUCTURE_BY_FAMILY.get(family, "Gyroid"))
         transparent = bool(item.get("transparent", False))
         hidden = bool(item.get("hidden", False))
@@ -78,7 +79,7 @@ def region_project_from_dict(raw: dict[str, Any]) -> RegionProject:
             contact_tolerance=float(item.get("contact_tolerance", raw.get("contact_tolerance", CAD_BOUNDARY_PADDING_MM))),
             interphase_enabled=bool(item.get("interphase_enabled", False)),
             interphase_thickness=float(item.get("interphase_thickness", 0.25)),
-            interphase_family=str(item.get("interphase_family", "solid")).lower(),
+            interphase_family=_visible_family(item.get("interphase_family")),
             interphase_structure=str(item.get("interphase_structure", "Solid")),
             interphase_cell=float(item.get("interphase_cell", 1.0)),
             interphase_density=float(item.get("interphase_density", 30.0)),
@@ -101,6 +102,12 @@ def region_project_from_dict(raw: dict[str, Any]) -> RegionProject:
         output=raw.get("output"),
         contact_tolerance=float(raw.get("contact_tolerance", raw.get("boundary_padding", CAD_BOUNDARY_PADDING_MM))),
     )
+
+
+def _visible_family(value: Any) -> str:
+    visible = {family for family, _label in VISIBLE_REGION_FAMILIES}
+    normalized = str(value or "solid").lower()
+    return normalized if normalized in visible else "solid"
 
 
 def _region_input_unit_scale(item: dict[str, Any], raw: dict[str, Any]) -> float:

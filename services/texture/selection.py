@@ -181,26 +181,17 @@ class SelectionController:
         self.is_painting = True
         click_pos = self.interactor.GetEventPosition()
 
-        # Eğer fırça modundaysak kamera rotasyonunu kilitliyoruz ki rahat boyayalım
-        if self.selection_mode == 'paint' and self.interactor.GetInteractorStyle():
-            self.interactor.GetInteractorStyle().SetEnabled(False)
-
+        # Fırça sadece tıklamada aktif; sürüklerken boyamıyoruz, bu yüzden
+        # kamera rotasyonunu kilitlemiyoruz (sürükleme normal kamera hareketi olur).
         self.perform_raycast(click_pos, is_drag=False)
 
     def on_mouse_move(self, obj, event):
-        """Fare sürüklendiğinde tetiklenir."""
-        if not self.is_painting or self.selection_mode != 'paint' or not self.plotter or not self.interactor:
-            return
-
-        click_pos = self.interactor.GetEventPosition()
-        self.perform_raycast(click_pos, is_drag=True)
+        """Fare sürüklendiğinde tetiklenir. Fırça sürüklerken boyama yapmaz."""
+        return
 
     def on_left_button_release(self, obj, event):
         """Fare sol tuşu bırakıldığında tetiklenir."""
         self.is_painting = False
-        # Fırça modunda kilitlenen kamerayı geri aç
-        if self.interactor and self.interactor.GetInteractorStyle():
-            self.interactor.GetInteractorStyle().SetEnabled(True)
 
     def select_all(self):
         """Tüm poligonları seçer."""

@@ -40,7 +40,9 @@ from services.model_service_constants import (
     OVERLAY_STRUCTURE_LABEL_PREFIX,
     STRUCTURE_DEFAULT_PREFIX,
 )
+from services.hybrid_structure_metrics_constants import HYBRID_STRUCTURE_METRICS_KEY
 from services.model_service_fields import _resolution_profile
+from services.sequential_structure_boundaries import structure_boundaries
 from services.model_title_builder import build_model_title
 
 
@@ -71,6 +73,7 @@ class ModelAssemblyInput:
     real_y: np.ndarray
     real_z: np.ndarray
     field_values: np.ndarray
+    hybrid_structure_metrics: list[dict[str, Any]] | None = None
 
 
 def assemble_generated_model(input_data: ModelAssemblyInput) -> GeneratedModel:
@@ -111,17 +114,11 @@ def _append_wall_description(description: str, values: dict[str, Any]) -> str:
 
 
 def _wall_description(values: dict[str, Any]) -> str:
-    total = float(values.get("wall_total_thickness_mm", 0.0) or 0.0)
-    outer = float(values.get("wall_outer_thickness", 0.0) or 0.0)
-    fill = _wall_fill_description(values)
-    return f"total~{total:.3g} mm outer={outer:.3g} mm {fill}"
-
-
-def _wall_fill_description(values: dict[str, Any]) -> str:
-    if not values.get("wall_fill_void_material"):
-        return "hollow"
-    inner = float(values.get("wall_inner_thickness", 0.0) or 0.0)
-    return f"inner={inner:.3g} mm"
+    span = float(values.get("wall_layer_solid_thickness_mm", 0.0) or 0.0)
+    thickness = float(values.get("wall_layer_thickness", 0.0) or 0.0)
+    gap = float(values.get("wall_layer_gap", 0.0) or 0.0)
+    count = int(values.get("wall_layer_count", 0) or 0)
+    return f"{count}x{thickness:.3g} mm gap={gap:.3g} mm span~{span:.3g} mm"
 
 
 def _metadata_model_kwargs(input_data: ModelAssemblyInput) -> dict[str, Any]:
@@ -149,6 +146,8 @@ def _build_profile(input_data: ModelAssemblyInput) -> dict[str, Any]:
     _add_sandwich_profile(profile, input_data)
     _add_wall_profile(profile, input_data)
     _add_boundary_profile(profile, input_data.values)
+    if input_data.hybrid_structure_metrics:
+        profile[HYBRID_STRUCTURE_METRICS_KEY] = input_data.hybrid_structure_metrics
     profile.update(_resolution_data(input_data))
     return profile
 
@@ -158,15 +157,17 @@ def _add_sandwich_profile(profile: dict[str, Any], input_data: ModelAssemblyInpu
         return
     profile["sandwich_panel_thickness"] = float(input_data.sandwich_thickness)
     profile["sandwich_panel_visual_scalar"] = float(input_data.sandwich_panel_visual_scalar)
+    profile["sandwich_axis"] = str(input_data.values.get("sandwich_axis", "z"))
 
 
 def _add_wall_profile(profile: dict[str, Any], input_data: ModelAssemblyInput) -> None:
     if not input_data.wall_layer_parts:
         return
     profile["wall_total_thickness_mm"] = float(input_data.values.get("wall_total_thickness_mm", 0.0) or 0.0)
-    profile["wall_outer_thickness"] = float(input_data.values.get("wall_outer_thickness", 0.0) or 0.0)
-    profile["wall_inner_thickness"] = float(input_data.values.get("wall_inner_thickness", 0.0) or 0.0)
-    profile["wall_fill_void_material"] = bool(input_data.values.get("wall_fill_void_material"))
+    profile["wall_layer_thickness"] = float(input_data.values.get("wall_layer_thickness", 0.0) or 0.0)
+    profile["wall_layer_gap"] = float(input_data.values.get("wall_layer_gap", 0.0) or 0.0)
+    profile["wall_layer_count"] = int(input_data.values.get("wall_layer_count", 0) or 0)
+    profile["wall_layer_solid_thickness_mm"] = float(input_data.values.get("wall_layer_solid_thickness_mm", 0.0) or 0.0)
 
 
 def _add_boundary_profile(profile: dict[str, Any], values: dict[str, Any]) -> None:
@@ -206,7 +207,7 @@ def _build_overlay_info(mode: str, values: dict[str, Any]) -> dict[str, Any] | N
     return {
         "mode": mode,
         "axis": axis,
-        "boundaries": _structure_boundaries(len(structures), values.get("merge_regions", [])),
+        "boundaries": structure_boundaries(values.get("merge_regions", []), len(structures) - 1).tolist(),
         "structures": _overlay_structures(structures),
     }
 
@@ -259,16 +260,6 @@ def _debug_structure(index: int, structure: dict[str, Any]) -> str:
 
 def _default_structure_name(index: int) -> str:
     return f"{STRUCTURE_DEFAULT_PREFIX} {index + 1}"
-
-
-def _structure_boundaries(structure_count: int, merge_regions: list[dict[str, Any]]) -> list[float]:
-    if structure_count < 2:
-        return []
-    merge_regions = merge_regions or []
-    boundaries = [region.get("boundary_position") for region in merge_regions[: structure_count - 1]]
-    if all(boundary is not None for boundary in boundaries) and len(boundaries) == structure_count - 1:
-        return [float(boundary) for boundary in boundaries]
-    return np.linspace(0.0, 1.0, structure_count + 1)[1:-1].tolist()
 
 
 def _fusion_axis(values: dict[str, Any]) -> str:

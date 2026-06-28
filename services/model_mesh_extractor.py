@@ -9,11 +9,13 @@ import numpy as np
 from core.analysis import extract_solid_mesh
 from services.fdm_layer_quantizer import quantize_vertices_to_fdm_layers
 from services.cad_region_mapping import preserved_geometry_shell_field
+from services.model_service_fields import _raise_if_cancelled
+from services.model_service_constants import CENTER_GAP_ENABLED_KEY, CENTER_GAP_THRESHOLD_KEY
 
 
 BoundaryLayersField = Callable[[np.ndarray, np.ndarray, np.ndarray, list[float], str, Any, dict[str, Any]], np.ndarray | None]
-SandwichField = Callable[[np.ndarray, np.ndarray, np.ndarray, list[float], str, Any, float], np.ndarray]
-WallLayerSplitter = Callable[[np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict[str, Any], Any], tuple[np.ndarray, dict | None]]
+SandwichField = Callable[[np.ndarray, np.ndarray, np.ndarray, list[float], str, Any, float, str], np.ndarray]
+WallLayerSplitter = Callable[[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict[str, Any], Any], tuple[np.ndarray, dict | None]]
 VertexTwister = Callable[[np.ndarray, list[float], str, dict], np.ndarray]
 SolidMeshExtractor = Callable[[np.ndarray, np.ndarray, np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]]
 
@@ -66,7 +68,9 @@ def extract_model_mesh(input_data: MeshExtractionInput, dependencies: MeshExtrac
     """Build the signed field and extract vertices/faces."""
     signed_field = _base_signed_field(input_data)
     signed_field = _apply_boundary_layers(signed_field, input_data, dependencies)
+    _raise_if_cancelled(input_data.cancel_check)
     signed_field = _apply_sandwich(signed_field, input_data, dependencies)
+    _raise_if_cancelled(input_data.cancel_check)
     signed_field, wall_layer_parts = _apply_wall_layers(signed_field, input_data, dependencies)
     vertices, faces = dependencies.extract_solid_mesh(signed_field, input_data.real_x, input_data.real_y, input_data.real_z)
     vertices = _apply_generated_twist(vertices, wall_layer_parts, input_data, dependencies)
@@ -75,12 +79,20 @@ def extract_model_mesh(input_data: MeshExtractionInput, dependencies: MeshExtrac
 
 
 def _base_signed_field(input_data: MeshExtractionInput) -> np.ndarray:
-    signed = input_data.signed_field_override if input_data.signed_field_override is not None else np.abs(input_data.field_values) - input_data.thickness_field
-    clipped = np.maximum(np.asarray(signed, dtype=np.float32), input_data.boundary_field)
+    if input_data.signed_field_override is not None:
+        signed = np.asarray(input_data.signed_field_override, dtype=np.float32)
+    else:
+        absolute = np.abs(input_data.field_values).astype(np.float32, copy=False)
+        signed = absolute - input_data.thickness_field
+        if input_data.values.get(CENTER_GAP_ENABLED_KEY):
+            inner = float(input_data.values.get(CENTER_GAP_THRESHOLD_KEY, 0.0) or 0.0) - absolute
+            np.maximum(signed, inner, out=signed)
+    np.maximum(signed, input_data.boundary_field, out=signed)
     shell_field = preserved_geometry_shell_field(input_data.values, input_data.boundary_field)
     if shell_field is None:
-        return clipped
-    return np.minimum(clipped, shell_field)
+        return signed
+    np.minimum(signed, shell_field, out=signed)
+    return signed
 
 
 def _apply_boundary_layers(
@@ -91,7 +103,8 @@ def _apply_boundary_layers(
     boundary_layer_field = dependencies.boundary_layers_signed_field(input_data.object_real_x, input_data.object_real_y, input_data.object_real_z, input_data.lengths, _effective_boundary_type(input_data), input_data.radius_value, input_data.values)
     if boundary_layer_field is None:
         return signed_field
-    return np.minimum(np.asarray(signed_field, dtype=np.float32), boundary_layer_field)
+    np.minimum(signed_field, boundary_layer_field, out=signed_field)
+    return signed_field
 
 
 def _apply_sandwich(
@@ -101,8 +114,15 @@ def _apply_sandwich(
 ) -> np.ndarray:
     if not input_data.values.get("sandwich_enabled"):
         return signed_field
-    sandwich_field = dependencies.outward_sandwich_signed_field(input_data.object_real_x, input_data.object_real_y, input_data.object_real_z + input_data.sandwich_thickness, input_data.lengths, _effective_boundary_type(input_data), input_data.radius_value, input_data.sandwich_thickness)
-    return np.minimum(np.asarray(signed_field, dtype=np.float32), sandwich_field)
+    from services.sandwich_axis import normalized_sandwich_axis, sandwich_axis_index
+
+    coordinates = [input_data.object_real_x, input_data.object_real_y, input_data.object_real_z]
+    axis = normalized_sandwich_axis(input_data.values)
+    index = sandwich_axis_index(axis)
+    coordinates[index] = coordinates[index] + input_data.sandwich_thickness
+    sandwich_field = dependencies.outward_sandwich_signed_field(*coordinates, input_data.lengths, _effective_boundary_type(input_data), input_data.radius_value, input_data.sandwich_thickness, axis)
+    np.minimum(signed_field, sandwich_field, out=signed_field)
+    return signed_field
 
 
 def _apply_wall_layers(
@@ -112,7 +132,7 @@ def _apply_wall_layers(
 ) -> tuple[np.ndarray, dict | None]:
     if not input_data.values.get("wall_layers_enabled"):
         return signed_field, None
-    return dependencies.wall_layer_meshes_from_signed_field(signed_field, input_data.real_x, input_data.real_y, input_data.real_z, input_data.values, input_data.cancel_check)
+    return dependencies.wall_layer_meshes_from_signed_field(signed_field, input_data.boundary_field, input_data.real_x, input_data.real_y, input_data.real_z, input_data.values, input_data.cancel_check)
 
 
 def _apply_generated_twist(

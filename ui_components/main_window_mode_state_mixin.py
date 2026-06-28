@@ -30,6 +30,9 @@ from services.mesh_spacing import (
     normalized_mesh_spacing,
 )
 from services.model_service_constants import (
+    CENTER_GAP_ENABLED_KEY,
+    CENTER_GAP_INPUT_SUFFIX,
+    CENTER_GAP_MM_KEY,
     CORE_LAYER_ENABLED_KEY,
     CORE_LAYER_TOGGLE_SUFFIX,
     CORE_LAYERS_MODE,
@@ -37,10 +40,9 @@ from services.model_service_constants import (
     FIELD_THICKNESS_KEY,
     THICKNESS_CONTROL_MODE,
     THICKNESS_CONTROL_MODE_KEY,
-    WALL_LAYERS_FILL_VOID_SUFFIX,
-    WALL_LAYERS_INNER_SUFFIX,
-    WALL_LAYERS_OUTER_SUFFIX,
-    WALL_LAYERS_TOGGLE_SUFFIX,
+    WALL_LAYERS_COUNT_SUFFIX,
+    WALL_LAYERS_GAP_SUFFIX,
+    WALL_LAYERS_THICKNESS_SUFFIX,
 )
 
 from constants import (
@@ -63,7 +65,6 @@ from ui_components.mode_value_collectors import (
     collect_structure_values,
     family_from_main_tab,
     normalize_family_text,
-    strict_float_text,
     structure_density_value,
 )
 
@@ -230,9 +231,11 @@ class MainWindowModeStateMixin:
             thickness_key = f"{mode}_sandwich_thk"
             thickness = self.get_val(thickness_key) if thickness_key in self.inputs else 0.0
             enabled = bool(toggle is not None and hasattr(toggle, "isChecked") and toggle.isChecked())
+            axis = next((item for item in ("x", "y", "z") if self._checked_input(f"{mode}_sandwich_axis_{item}")), "z")
             return {
                 "sandwich_enabled": enabled,
                 "sandwich_thickness": thickness,
+                "sandwich_axis": axis,
             }
 
         def _with_sandwich(self, mode: str, values: dict) -> dict:
@@ -276,28 +279,18 @@ class MainWindowModeStateMixin:
             return values
 
         def _wall_layer_values(self, mode: str) -> dict:
-            toggle = self.inputs.get(f"{mode}{WALL_LAYERS_TOGGLE_SUFFIX}")
-            enabled = bool(
-                self.current_main_tab in {"tpms", "lattice"}
-                and toggle is not None
-                and hasattr(toggle, "isChecked")
-                and toggle.isChecked()
-            )
+            thickness_key = f"{mode}{WALL_LAYERS_THICKNESS_SUFFIX}"
+            enabled = mode == "Wall Layers" and thickness_key in self.inputs
             return {
                 "wall_layers_enabled": enabled,
-                "wall_outer_thickness": self._wall_layer_input_value(mode, WALL_LAYERS_OUTER_SUFFIX),
-                "wall_inner_thickness": self._wall_layer_input_value(mode, WALL_LAYERS_INNER_SUFFIX),
-                "wall_fill_void_material": self._wall_layer_toggle_value(mode, WALL_LAYERS_FILL_VOID_SUFFIX),
+                "wall_layer_thickness": self._wall_layer_input_value(mode, WALL_LAYERS_THICKNESS_SUFFIX),
+                "wall_layer_gap": self._wall_layer_input_value(mode, WALL_LAYERS_GAP_SUFFIX),
+                "wall_layer_count": int(self._wall_layer_input_value(mode, WALL_LAYERS_COUNT_SUFFIX)),
             }
 
         def _wall_layer_input_value(self, mode: str, suffix: str) -> float:
             key = f"{mode}{suffix}"
             return self.get_val(key) if key in self.inputs else 0.0
-
-        def _wall_layer_toggle_value(self, mode: str, suffix: str) -> bool:
-            key = f"{mode}{suffix}"
-            widget = self.inputs.get(key)
-            return bool(widget is not None and hasattr(widget, "isChecked") and widget.isChecked())
 
         def _with_wall_layers(self, mode: str, values: dict) -> dict:
             values.update(self._wall_layer_values(mode))
@@ -610,8 +603,12 @@ class MainWindowModeStateMixin:
             return self._solidify_gcode_layers_for_fdm()
 
         def _apply_gcode_metadata_to_fdm_inputs(self, metrics: dict) -> None:
-            self._set_fdm_input_value("layer_thickness", metrics.get("layer_thickness"))
-            self._set_fdm_input_value("nozzle_diameter", metrics.get("nozzle_diameter"))
+            gcode_keys = set(metrics.get("metadata_keys") or ())
+            for name in ("layer_thickness", "nozzle_diameter"):
+                from_gcode = name in gcode_keys
+                if from_gcode:
+                    self._set_fdm_input_value(name, metrics.get(name))
+                self._set_fdm_field_locked(name, from_gcode)
 
         def _set_fdm_input_value(self, name: str, value) -> None:
             if value is None:
@@ -619,6 +616,21 @@ class MainWindowModeStateMixin:
             widget = self.inputs.get(f"printing_fdm_{name}")
             if widget is not None and hasattr(widget, "setText"):
                 widget.setText(f"{float(value):.4g}")
+
+        def _set_fdm_field_locked(self, name: str, locked: bool) -> None:
+            key = f"printing_fdm_{name}"
+            widget = self.inputs.get(key)
+            if widget is not None and hasattr(widget, "setReadOnly"):
+                widget.setReadOnly(locked)
+            button = self.input_meta.get(key, {}).get("override")
+            if button is not None and hasattr(button, "setVisible"):
+                button.setVisible(locked)
+
+        def _on_fdm_override_clicked(self, name: str) -> None:
+            self._set_fdm_field_locked(name, False)
+            widget = self.inputs.get(f"printing_fdm_{name}")
+            if widget is not None and hasattr(widget, "setFocus"):
+                widget.setFocus()
 
         def _solidify_gcode_layers_for_fdm(self) -> bool:
             filename = getattr(self, "printing_gcode_source_path", None)
@@ -975,7 +987,7 @@ class MainWindowModeStateMixin:
                 )))
             if mode == "Wall Layers":
                 lattice_family = "lattice" if self.current_main_tab == "lattice" else "tpms"
-                return self._apply_boundary_dimensions(self._with_boundary_layers(mode, self._with_wall_layers(mode, self._with_sandwich(mode, self._with_density_thickness_control(mode, {
+                values = self._with_sandwich(mode, self._with_density_thickness_control(mode, {
                     **collect_boundary_base_values(mode, self.get_val, self.inputs),
                     "cell": self.get_val("Wall Layers_cell"),
                     "density": self.get_val("Wall Layers_dens"),
@@ -983,7 +995,11 @@ class MainWindowModeStateMixin:
                     "lattice_family": lattice_family,
                     "custom_enabled": bool(self.inputs["Wall Layers_custom_enabled"].isChecked()),
                     "custom_equation": self.inputs["Wall Layers_custom_eq"].toPlainText().strip(),
-                }, "Wall Layers_dens")))))
+                }, "Wall Layers_dens"))
+                values[CENTER_GAP_ENABLED_KEY] = True
+                values[CENTER_GAP_MM_KEY] = self.get_val(f"{mode}{CENTER_GAP_INPUT_SUFFIX}")
+                values["wall_layers_enabled"] = False
+                return self._apply_boundary_dimensions(self._with_boundary_layers(mode, values))
             if mode == "Voronoi Cell":
                 return self._apply_boundary_dimensions(self._with_boundary_layers(mode, self._with_sandwich(mode, {
                     **collect_density_boundary_base_values(mode, self.get_val, self.inputs),
@@ -1142,7 +1158,7 @@ class MainWindowModeStateMixin:
                     getattr(self, "hybrid_region_widgets", []),
                     lambda _region: family_from_main_tab(self.current_main_tab),
                     self._sequential_structure_color,
-                    lambda region: strict_float_text(region["density"].text(), 30.0),
+                    structure_density_value,
                 )
                 merge_regions = collect_merge_region_values(
                     getattr(self, "hybrid_merge_widgets", []),
@@ -1176,6 +1192,7 @@ class MainWindowModeStateMixin:
                 values.update(self._with_density_thickness_control(mode, {
                     "cell":    self.get_val("Auxetic_cell"),
                     "density": self.get_val("Auxetic_dens"),
+                    "auxetic_angle": self.get_val("Auxetic_angle"),
                     "tpms":    self.inputs[f"{mode}_type"].currentText(),
                 }, "Auxetic_dens"))
             else:

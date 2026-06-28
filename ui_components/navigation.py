@@ -9,7 +9,6 @@ DEFAULT_MAIN_TAB_COLORS = {
     "regions": {"base": "#2F6F73", "text": "#F5FCFC", "active_text": "#174448"},
     "texture": {"base": "#A85A6A", "text": "#FFFDF9", "active_text": "#541C27"},
     "tpms": {"base": "#6E8F5B", "text": "#F9F7EF", "active_text": "#2B4721"},
-    "auxetic": {"base": "#B56E4D", "text": "#FFF8F3", "active_text": "#6E351D"},
     "porous": {"base": "#6A8FA6", "text": "#F6FBFD", "active_text": "#264858"},
     "fusion": {"base": "#8A6FA8", "text": "#FAF7FD", "active_text": "#4E356A"},
     "printing": {"base": "#5F756B", "text": "#F7FBF7", "active_text": "#2F4238"},

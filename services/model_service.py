@@ -9,9 +9,10 @@ import numpy as np
 _log = logging.getLogger(__name__)
 _generation_context = local()
 
-from core.analysis import calculate_mesh_stats, find_density_threshold
+from core.analysis import MeshStats, calculate_mesh_stats, find_density_threshold
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
 from services.import_geometry import build_imported_boundary
+from services.hybrid_structure_metrics import HybridMetricsInput, calculate_hybrid_structure_metrics
 from services.core_layer_geometry import apply_core_layer_dimensions
 from services.model_entities import GeneratedModel
 from services.model_generation_settings import (
@@ -23,10 +24,28 @@ from services.model_field_evaluator import FieldEvaluationInput, evaluate_model_
 from services.model_grid_builder import build_model_grid
 from services.model_lattice_evaluator import resolve_lattice_evaluator
 from services.model_mesh_extractor import MeshExtractionDependencies, MeshExtractionInput, extract_model_mesh
+from services.model_center_gap import center_gap_threshold
 from services.model_plate_generator import generate_plate_model
 from services.model_result_assembler import ModelAssemblyInput, assemble_generated_model
 from services.model_thickness_resolver import ThicknessDependencies, ThicknessInput, resolve_model_thickness
-from services.model_service_constants import CORE_LAYERS_MODE, PLATE_MODES
+from services.reported_physical_thickness import representative_threshold, reported_physical_thickness
+from services.model_service_constants import (
+    CENTER_GAP_THRESHOLD_KEY,
+    CORE_LAYERS_MODE,
+    FUSION_RESULT_MODES,
+    GENERATION_COMPLETED_STAGE,
+    HYBRID_MODE,
+    PLATE_MODES,
+    PHYSICAL_THICKNESS_APPROXIMATE_PROFILE_KEY,
+    PHYSICAL_THICKNESS_PROFILE_KEY,
+    THICKNESS_CONTROL_MODE,
+    THICKNESS_CONTROL_MODE_KEY,
+    WALL_LAYERS_MODE,
+)
+from services.model_slab_pipeline import generate_model_streamed, streaming_supported
+from services.streamed_generation_settings import streamed_generation_enabled
+from services.streaming_policy import requires_streaming
+from constants import STREAMED_GENERATION_SLAB_TARGET_VOXELS
 from services.model_value_validator import (
     normalized_boundary_layer_sides as _normalized_boundary_layer_sides,
     validate_model_values as _validate_values,
@@ -44,6 +63,7 @@ from services.model_service_fields import (
     current_generation_stage as current_generation_stage,
     set_generation_stage,
 )
+from services.model_physical_thickness import threshold_for_physical_thickness
 from services.model_service_shape_fields import (
     _apply_twist,
     _apply_twist_to_vertices,
@@ -51,7 +71,6 @@ from services.model_service_shape_fields import (
     _boundary_layers_signed_field,
     _gradient_coordinates,
     _outward_sandwich_signed_field,
-    _physical_thickness_threshold,
     _sandwich_panel_density_pct,
     _wall_layer_meshes_from_signed_field,
 )
@@ -104,6 +123,17 @@ def generate_model(
 
     if mode in PLATE_MODES:
         return generate_plate_model(mode, values, context, mesh_pts, point_budget, cancel_check, set_generation_stage, t_total, mesh_spacing_mm)
+
+    wall_streaming = mode == WALL_LAYERS_MODE and requires_streaming(
+        values, mesh_spacing_mm, STREAMED_GENERATION_SLAB_TARGET_VOXELS
+    )
+    use_streaming = wall_streaming or streamed_generation_enabled()
+    if use_streaming and streaming_supported(mode, values):
+        set_generation_stage("streamed generation")
+        return cast(GeneratedModel, generate_model_streamed(
+            mode, values, context, resolution, cancel_check, is_preview,
+            slab_target_voxels=STREAMED_GENERATION_SLAB_TARGET_VOXELS,
+        ))
 
     imported_geometry = values.get("imported_geometry")
     lattice_family = values.get("lattice_family", "tpms")
@@ -181,6 +211,8 @@ def generate_model(
             mask=mask,
         )
     )
+    timings["field_backend"] = field_result.backend
+    del eval_x_grid, eval_y_grid, eval_z_grid
     field_values = field_result.field_values
     if field_result.visualization_field is not None:
         visualization_field = field_result.visualization_field
@@ -232,7 +264,7 @@ def generate_model(
         ThicknessDependencies(
             threshold_for_density=threshold_for_density,
             gradient_coordinates=_gradient_coordinates,
-            physical_thickness_threshold=_physical_thickness_threshold,
+            physical_thickness_threshold=threshold_for_physical_thickness,
             outward_sandwich_signed_field=_outward_sandwich_signed_field,
             sandwich_panel_density_pct=_sandwich_panel_density_pct,
             normalized_boundary_layer_sides=_normalized_boundary_layer_sides,
@@ -243,9 +275,15 @@ def generate_model(
     visualization_label = thickness_result.visualization_label
     description = thickness_result.description
     sandwich_panel_visual_scalar = thickness_result.sandwich_panel_visual_scalar
+    gap_threshold = center_gap_threshold(
+        values, field_values, mask, real_x, real_y, real_z, representative_threshold(thickness_field, mask)
+    )
+    if gap_threshold is not None:
+        values[CENTER_GAP_THRESHOLD_KEY] = gap_threshold
 
     # ── Extract mesh and stats ──────────────────────────────────────────────
     timings["thickness"] = perf_counter() - t0
+    del eval_real_x, eval_real_y, eval_real_z
     _raise_if_cancelled(cancel_check)
     set_generation_stage("mesh extraction")
     t0 = perf_counter()
@@ -281,6 +319,7 @@ def generate_model(
     faces = mesh_result.faces
     wall_layer_parts = mesh_result.wall_layer_parts
     timings["mesh_extract"] = perf_counter() - t0
+    del object_real_x, object_real_y, object_real_z
     _raise_if_cancelled(cancel_check)
     set_generation_stage("mesh statistics")
     t0 = perf_counter()
@@ -297,9 +336,17 @@ def generate_model(
         include_surface_area=not is_preview,
     )
     timings["stats"] = perf_counter() - t0
+    if mode not in FUSION_RESULT_MODES:
+        timings[PHYSICAL_THICKNESS_PROFILE_KEY] = reported_physical_thickness(
+            values, field_values, thickness_field, mask, real_x, real_y, real_z
+        )
+        timings[PHYSICAL_THICKNESS_APPROXIMATE_PROFILE_KEY] = (
+            str(values.get(THICKNESS_CONTROL_MODE_KEY, "density")) != THICKNESS_CONTROL_MODE
+        )
     timings["total"] = perf_counter() - t_total
+    hybrid_structure_metrics = _hybrid_metrics(mode, values, signed_field, mask, real_x, real_y, real_z, vertices, faces, stats, field_result.structure_thicknesses)
 
-    set_generation_stage("completed")
+    set_generation_stage(GENERATION_COMPLETED_STAGE)
     return assemble_generated_model(ModelAssemblyInput(
         mode=mode,
         values=values,
@@ -324,4 +371,24 @@ def generate_model(
         real_y=real_y,
         real_z=real_z,
         field_values=field_values,
+        hybrid_structure_metrics=hybrid_structure_metrics,
     ))
+
+
+def _hybrid_metrics(
+    mode: str,
+    values: dict[str, Any],
+    signed_field: np.ndarray,
+    mask: np.ndarray,
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    real_z: np.ndarray,
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    stats: MeshStats,
+    thicknesses: tuple[float, ...],
+) -> list[dict[str, Any]]:
+    if mode != HYBRID_MODE:
+        return []
+    data = HybridMetricsInput(values, signed_field, mask, real_x, real_y, real_z, vertices, faces, stats, thicknesses)
+    return calculate_hybrid_structure_metrics(data)

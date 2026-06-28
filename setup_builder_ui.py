@@ -13,7 +13,7 @@ APP_NAME = "Gitterburg"
 BUILDER_NAME = "SetUpMaker"
 SETUP_NAME_PREFIX = "SetUp_Gitterburg"
 SETUP_PAYLOAD_DIR = "GitterburgSetUpFiles"
-VERSION_PATTERN = re.compile(r"V?(\d+)(?:\.(\d+))?(?:\.(\d+))?", re.IGNORECASE)
+VERSION_PATTERN = re.compile(r"V?(\d+)(?:\.(\d+))?", re.IGNORECASE)
 
 
 def app_base_path() -> Path:
@@ -51,17 +51,17 @@ def setup_name_for_version(version: str) -> str:
     return f"V{version} {SETUP_NAME_PREFIX}.exe"
 
 
-def version_parts(version: str) -> tuple[int, int, int]:
+def version_parts(version: str) -> tuple[int, int]:
     match = VERSION_PATTERN.search(version or "")
     if not match:
-        return (1, 0, 0)
-    return (int(match.group(1)), int(match.group(2) or 0), int(match.group(3) or 0))
+        return (1, 0)
+    return (int(match.group(1)), int(match.group(2) or 0))
 
 
 class SetupBuilderWindow:
     def __init__(self):
         self.root_dir = find_project_root()
-        major, middle, minor = version_parts(read_version(self.root_dir))
+        major, minor = version_parts(read_version(self.root_dir))
         self.config = load_publish_config(self.root_dir)
         self.window = Tk()
         self.window.title(BUILDER_NAME)
@@ -72,10 +72,8 @@ class SetupBuilderWindow:
         self.version = StringVar(value=f"Mevcut versiyon: V{read_version(self.root_dir)}")
         self.output = StringVar(value=f"Proje: {self.root_dir}")
         self.bump_major = BooleanVar(value=False)
-        self.bump_minor = BooleanVar(value=True)
         self.manual_version = BooleanVar(value=False)
         self.major_value = IntVar(value=major)
-        self.middle_value = IntVar(value=middle)
         self.minor_value = IntVar(value=minor)
         self.publish_github = BooleanVar(value=False)
         self.delete_old_releases = BooleanVar(value=False)
@@ -100,7 +98,6 @@ class SetupBuilderWindow:
         group = ttk.LabelFrame(parent, text="Versiyon")
         group.pack(fill="x", pady=(0, 10))
         ttk.Checkbutton(group, text="Major versiyonu arttir", variable=self.bump_major).pack(anchor="w", padx=8, pady=(6, 2))
-        ttk.Checkbutton(group, text="Minor numarasini kullan", variable=self.bump_minor, command=self.sync_version_controls).pack(anchor="w", padx=8, pady=2)
         ttk.Checkbutton(group, text="Manuel versiyon gir", variable=self.manual_version, command=self.sync_version_controls).pack(anchor="w", padx=8, pady=2)
         self.build_version_steppers(group)
         self.sync_version_controls()
@@ -108,8 +105,7 @@ class SetupBuilderWindow:
     def build_version_steppers(self, parent) -> None:
         row = ttk.Frame(parent)
         row.pack(anchor="w", padx=8, pady=(4, 8))
-        self.major_spin = self.version_spinbox(row, "Ilk", self.major_value)
-        self.middle_spin = self.version_spinbox(row, "Ikinci", self.middle_value)
+        self.major_spin = self.version_spinbox(row, "Major", self.major_value)
         self.minor_spin = self.version_spinbox(row, "Minor", self.minor_value)
 
     def version_spinbox(self, parent, label: str, variable: IntVar):
@@ -123,15 +119,12 @@ class SetupBuilderWindow:
     def sync_version_controls(self) -> None:
         manual_state = "normal" if self.manual_version.get() else "disabled"
         self.major_spin.configure(state=manual_state)
-        self.middle_spin.configure(state=manual_state)
-        minor_state = manual_state if self.bump_minor.get() else "disabled"
-        self.minor_spin.configure(state=minor_state)
+        self.minor_spin.configure(state=manual_state)
 
     def selected_manual_version(self) -> str:
         major = max(0, int(self.major_value.get()))
-        middle = max(0, int(self.middle_value.get()))
         minor = max(0, int(self.minor_value.get()))
-        return f"V{major}.{middle}.{minor}" if self.bump_minor.get() else f"V{major}.{middle}"
+        return f"V{major}.{minor}"
 
     def build_buttons(self, parent) -> None:
         row = ttk.Frame(parent)
@@ -169,8 +162,6 @@ class SetupBuilderWindow:
             command.extend(["--version", self.selected_manual_version()])
         elif self.bump_major.get():
             command.append("--bump-major")
-        if not self.bump_minor.get():
-            command.append("--no-version-increment")
         if self.publish_github.get():
             command.append("--publish-github")
         if self.publish_github.get() and self.delete_old_releases.get():

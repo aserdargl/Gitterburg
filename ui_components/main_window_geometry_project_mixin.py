@@ -21,8 +21,11 @@ except ImportError:
 else:
     ctk.set_appearance_mode("light")
 
-from services.acceleration_settings import set_rust_acceleration_enabled
-from services.mesh_guard_settings import set_mesh_point_cap_enabled
+from services.acceleration_settings import (
+    gpu_acceleration_available,
+    set_gpu_acceleration_enabled,
+    set_rust_acceleration_enabled,
+)
 from services.file_dialog_history import get_open_file_name, get_save_file_name
 from services.import_geometry_constants import IMPORT_GEOMETRY_FILTER
 from services.mesh_export_constants import (
@@ -54,9 +57,9 @@ from services.model_service_constants import (
 )
 
 from constants import (
-    DEFAULT_MESH_POINT_CAP_ENABLED,
+    DEFAULT_GPU_ACCELERATION_ENABLED,
     DEFAULT_RUST_ACCELERATION_ENABLED,
-    MESH_POINT_CAP_STATE_KEY,
+    GPU_ACCELERATION_STATE_KEY,
     RUST_ACCELERATION_STATE_KEY,
     SECTION_POSITION_MAX,
     SECTION_POSITION_MIN,
@@ -500,7 +503,7 @@ class MainWindowGeometryProjectMixin:
                 "sub_tab_id": self.current_mode,
                 "inputs": inputs,
                 RUST_ACCELERATION_STATE_KEY: bool(getattr(self, "rust_acceleration_enabled", False)),
-                MESH_POINT_CAP_STATE_KEY: bool(getattr(self, "mesh_point_cap_enabled", DEFAULT_MESH_POINT_CAP_ENABLED)),
+                GPU_ACCELERATION_STATE_KEY: bool(getattr(self, "gpu_acceleration_enabled", DEFAULT_GPU_ACCELERATION_ENABLED)),
                 LEFT_PANEL_INPUT_WIDTHS_KEY: self._collect_input_panel_widths(),
                 LEFT_PANEL_MODE_OPTIONS_KEY: self._collect_left_panel_mode_options(),
                 LEFT_PANEL_SEQUENTIAL_STATES_KEY: self._collect_left_panel_sequential_states(),
@@ -630,7 +633,7 @@ class MainWindowGeometryProjectMixin:
             input_values = state.get("inputs", {})
             self._apply_left_panel_input_values(input_values, version)
             self._apply_rust_acceleration_state(state)
-            self._apply_mesh_point_cap_state(state)
+            self._apply_gpu_acceleration_state(state)
             self._restore_input_panel_widths(state)
             self.switch_main_tab(main_tab_id)
             self.switch_sub_tab(sub_tab_id)
@@ -825,7 +828,7 @@ class MainWindowGeometryProjectMixin:
 
         def _left_panel_family_display(self, value: object) -> str:
             family = str(value or "").strip().lower()
-            labels = {"tpms": "TPMS", "lattice": "Lattice", "auxetic": "Auxetic", "porous": "Porous"}
+            labels = {"tpms": "TPMS", "lattice": "Lattice", "porous": "Porous"}
             return labels.get(family, str(value or "TPMS"))
 
         def _apply_left_panel_structure_color(self, region: dict, state: dict) -> None:
@@ -952,11 +955,12 @@ class MainWindowGeometryProjectMixin:
             if checkbox is not None:
                 checkbox.setChecked(enabled)
 
-        def _apply_mesh_point_cap_state(self, state: dict) -> None:
-            enabled = bool(state.get(MESH_POINT_CAP_STATE_KEY, DEFAULT_MESH_POINT_CAP_ENABLED))
-            self.mesh_point_cap_enabled = enabled
-            set_mesh_point_cap_enabled(enabled)
-            checkbox = getattr(self, "mesh_point_cap_checkbox", None)
+        def _apply_gpu_acceleration_state(self, state: dict) -> None:
+            requested = bool(state.get(GPU_ACCELERATION_STATE_KEY, DEFAULT_GPU_ACCELERATION_ENABLED))
+            enabled = bool(requested and gpu_acceleration_available())
+            self.gpu_acceleration_enabled = enabled
+            set_gpu_acceleration_enabled(enabled)
+            checkbox = getattr(self, "gpu_acceleration_checkbox", None)
             if checkbox is not None:
                 checkbox.setChecked(enabled)
 

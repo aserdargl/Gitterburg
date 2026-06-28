@@ -21,7 +21,6 @@ from services.region_project_domain import (
 from services.region_project_repository import (
     normalize_merge_method_name,
 )
-from services.region_project_domain import CAD_FULL_GENERATE_MAX_POINTS
 from services.region_project_mesh import (
     _generate_model,
     _load_imported_geometry,
@@ -559,8 +558,7 @@ def generate_merged_region_project(project: RegionProject, preview: bool = False
         "merge_axis": axis,
     }
 
-    merged_budget = None if force_large_grid else CAD_FULL_GENERATE_MAX_POINTS
-    model = _generate_model("Hybrid", values, mesh_pts_override=None, point_budget=merged_budget)
+    model = _generate_model("Hybrid", values, mesh_pts_override=None, point_budget=None)
     model.vertices = np.asarray(model.vertices, dtype=np.float32) + origin
     model.title = "Region Designer Merge"
     model.description = " | ".join(

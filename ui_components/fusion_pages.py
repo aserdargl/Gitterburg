@@ -23,6 +23,7 @@ from services.custom_equation_catalog import get_custom_equation
 from localization import PAGE_TITLES
 from services.merge_coordinate import normalized_merge_axis_label
 from services.merge_methods import merge_method_by_display_name
+from services.structure_family_visibility import VISIBLE_STRUCTURE_FAMILIES
 from services.model_service_constants import (
     CORE_LAYER_AXIS_LABEL,
     CORE_LAYER_CARTESIAN,
@@ -53,6 +54,12 @@ from ui_components.mode_value_collectors import (
     structure_density_value,
     structure_field_thickness,
     structure_thickness_control_mode,
+)
+from ui_components.hybrid_layout_constants import (
+    HYBRID_OPACITY_BUTTON_WIDTH,
+    HYBRID_OPACITY_COLLAPSED_WIDTH,
+    HYBRID_OPACITY_PANEL_WIDTH,
+    HYBRID_REGION_ACTION_GAP,
 )
 
 HYBRID_STRUCTURE_COLORS = ["#E53935", "#1E88E5", "#43A047", "#FDD835", "#8E24AA", "#FB8C00", "#00ACC1", "#3949AB"]
@@ -279,7 +286,7 @@ def add_fusion_core_toggle(builder, mode: str, axis_key: str) -> QPushButton:
 
 def sequential_structure_defaults(builder, mode: str, index: int) -> tuple[str, str]:
     if builder._is_fusion_mode(mode):
-        family_defaults = ["tpms", "lattice", "porous", "auxetic"]
+        family_defaults = list(VISIBLE_STRUCTURE_FAMILIES)
         family = family_defaults[index % len(family_defaults)]
     else:
         family = builder._family_for_mode("Hybrid")
@@ -789,7 +796,7 @@ def create_sequential_merge_page(builder, mode: str):
     if mode == "Hybrid":
         opacity_btn = QPushButton("Opacity")
         opacity_btn.setCheckable(True)
-        opacity_btn.setFixedSize(65, 25)
+        opacity_btn.setFixedSize(HYBRID_OPACITY_BUTTON_WIDTH, 25)
         opacity_btn.setStyleSheet(builder._region_studio_opacity_button_style(False))
         opacity_slider = builder._make_no_scroll_slider(Qt.Orientation.Horizontal) if hasattr(builder, "_make_no_scroll_slider") else None
         if opacity_slider is None:
@@ -803,7 +810,7 @@ def create_sequential_merge_page(builder, mode: str):
         opacity_value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         opacity_value.setProperty("role", "subtle")
         opacity_panel = QWidget()
-        opacity_panel.setFixedSize(150, 25)
+        opacity_panel.setFixedSize(HYBRID_OPACITY_PANEL_WIDTH, 25)
         opacity_panel_layout = QHBoxLayout(opacity_panel)
         opacity_panel_layout.setContentsMargins(0, 0, 0, 0)
         opacity_panel_layout.setSpacing(5)
@@ -812,7 +819,7 @@ def create_sequential_merge_page(builder, mode: str):
         opacity_panel.hide()
 
         opacity_wrap = QWidget()
-        opacity_wrap.setFixedSize(150, 25)
+        opacity_wrap.setFixedSize(HYBRID_OPACITY_COLLAPSED_WIDTH, 25)
         opacity_wrap_layout = QHBoxLayout(opacity_wrap)
         opacity_wrap_layout.setContentsMargins(0, 0, 0, 0)
         opacity_wrap_layout.setSpacing(0)
@@ -821,6 +828,7 @@ def create_sequential_merge_page(builder, mode: str):
 
         def show_opacity_slider(checked: bool) -> None:
             if checked:
+                opacity_wrap.setFixedWidth(HYBRID_OPACITY_PANEL_WIDTH)
                 opacity_btn.hide()
                 opacity_slider.show()
                 opacity_value.show()
@@ -828,6 +836,7 @@ def create_sequential_merge_page(builder, mode: str):
                 opacity_slider.setFocus(Qt.FocusReason.MouseFocusReason)
             else:
                 opacity_panel.hide()
+                opacity_wrap.setFixedWidth(HYBRID_OPACITY_COLLAPSED_WIDTH)
                 opacity_btn.show()
 
         opacity_btn.toggled.connect(show_opacity_slider)
@@ -837,9 +846,10 @@ def create_sequential_merge_page(builder, mode: str):
         if app is not None:
             app.installEventFilter(opacity_filter)
         builder.app.hybrid_opacity_filter = opacity_filter
-    count_row.addStretch()
     if mode == "Hybrid":
+        count_row.addSpacing(HYBRID_REGION_ACTION_GAP)
         count_row.addWidget(opacity_wrap)
+    count_row.addStretch()
     rl.addLayout(count_row)
 
     debug_label = QLabel("")

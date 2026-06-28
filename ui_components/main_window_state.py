@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from constants import (
-    DEFAULT_MESH_POINT_CAP_ENABLED,
+    DEFAULT_GPU_ACCELERATION_ENABLED,
     DEFAULT_RUST_ACCELERATION_ENABLED,
     INPUT_PANEL_DEFAULT_WIDTH,
     MESH_AXIS_MIN_POINTS,
@@ -61,7 +61,7 @@ class MainWindowInitialState:
     mesh_quality_max_points: int = MESH_QUALITY_MAX_POINTS
     performance_profile: str = DEFAULT_PERFORMANCE_PROFILE
     rust_acceleration_enabled: bool = DEFAULT_RUST_ACCELERATION_ENABLED
-    mesh_point_cap_enabled: bool = DEFAULT_MESH_POINT_CAP_ENABLED
+    gpu_acceleration_enabled: bool = DEFAULT_GPU_ACCELERATION_ENABLED
     input_panel_width_px: int = INPUT_PANEL_DEFAULT_WIDTH
     main_tab_font_size: int = DEFAULT_MAIN_TAB_FONT_SIZE
     sub_tab_font_size: int = DEFAULT_SUB_TAB_FONT_SIZE
@@ -107,6 +107,7 @@ def _apply_model_state(window: Any, state: MainWindowInitialState) -> None:
     window.current_mesh_actor = None
     window.current_vedo_mesh = None
     window.current_axes_actor = None
+    window.current_trap_overlay_actor = None
     window.current_color = state.current_color
 
 
@@ -166,7 +167,7 @@ def _apply_layout_state(window: Any, state: MainWindowInitialState) -> None:
 def _apply_generation_state(window: Any, state: MainWindowInitialState, app_version: str) -> None:
     window.performance_profile = state.performance_profile
     window.rust_acceleration_enabled = state.rust_acceleration_enabled
-    window.mesh_point_cap_enabled = state.mesh_point_cap_enabled
+    window.gpu_acceleration_enabled = state.gpu_acceleration_enabled
     window._generation_counter = state.generation_counter
     window._app_version = app_version
 

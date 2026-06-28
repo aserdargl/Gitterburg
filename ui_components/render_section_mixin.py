@@ -648,11 +648,13 @@ class RenderSectionMixin:
             grid_max = np.asarray(getattr(self.current_model, "grid_max", (0.0, 0.0, 0.0)), dtype=np.float32)
             if grid_min.size < 3 or grid_max.size < 3:
                 return values
-            z_values = np.asarray(vertices, dtype=np.float32)[:, 2]
+            axis = str(profile.get("sandwich_axis", "z")).lower()
+            axis_index = {"x": 0, "y": 1, "z": 2}.get(axis, 2)
+            axis_values = np.asarray(vertices, dtype=np.float32)[:, axis_index]
             tolerance = max(float(thickness) * 0.03, 1e-5)
-            bottom_limit = float(grid_min[2]) + thickness + tolerance
-            top_limit = float(grid_max[2]) - thickness - tolerance
-            panel_mask = (z_values <= bottom_limit) | (z_values >= top_limit)
+            bottom_limit = float(grid_min[axis_index]) + thickness + tolerance
+            top_limit = float(grid_max[axis_index]) - thickness - tolerance
+            panel_mask = (axis_values <= bottom_limit) | (axis_values >= top_limit)
             if not np.any(panel_mask):
                 return values
             adjusted = np.array(values, dtype=np.float32, copy=True)

@@ -62,7 +62,7 @@ class RegionStudioMixin(RegionStudioGenerationMixin, RegionStudioContactsMixin, 
         header_row.addStretch(1)
         subtitle = QLabel(
             "Import geometry and auto-detect separate regions.\n"
-            "Choose Solid, TPMS, Lattice, Porous or Auxetic per region."
+            "Choose Solid, TPMS, Lattice, or Porous per region."
         )
         subtitle.setProperty("role", "subtle")
         subtitle.setWordWrap(True)

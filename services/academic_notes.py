@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from constants import AUXETIC_ITEMS, LATTICE_ITEMS, POROUS_ITEMS, TPMS_ITEMS
+from constants import LATTICE_ITEMS, POROUS_ITEMS, TPMS_ITEMS
 from core.libraries import get_lattice_equation
 from mode_catalog import FUSION_GROUPS, MAIN_TABS, SUB_TABS
 from services.cad_structure_modes import CAD_STRUCTURE_MODE_DEFINITIONS
@@ -11,7 +11,6 @@ from services.model_service_constants import (
     CORE_LAYERS_MODE,
     FDM_DEFAULT_LAYER_THICKNESS,
     FDM_DEFAULT_NOZZLE_DIAMETER,
-    WALL_LAYERS_FILL_VOID_LABEL,
     WALL_LAYERS_MODE,
 )
 from services.merge_methods.base_merge_method import BaseMergeMethod, MergeMethodParameter
@@ -22,7 +21,7 @@ CORE_ACADEMIC_NOTE_LINES = (
     "LATTICE DESIGNER - ACADEMIC NOTES",
     "",
     "1. Geometry generation model",
-    "The program represents TPMS, lattice, porous, auxetic, hybrid, and CAD-derived regions as scalar fields or imported triangle meshes.",
+    "The program represents TPMS, lattice, porous, hybrid, and CAD-derived regions as scalar fields or imported triangle meshes.",
     "For implicit structures, a field phi(x,y,z) is sampled on a Cartesian grid. A target density is converted to an iso-threshold, and the final surface is extracted as an iso-surface. Mesh Spacing controls the target sampling interval in millimeters: lower values preserve details but increase memory, generation time, and render cost.",
     "",
     "2. Display and visualization buttons",
@@ -46,19 +45,19 @@ CORE_ACADEMIC_NOTE_LINES = (
     "Important distinction: in models that store only one visualization scalar, Field and Gradient may use the same numerical scalar values. In that case the main practical difference is the intended interpretation and color map. When separate raw-field and transition/gradient scalars are stored in future models, Field should show the raw generating field, while Gradient should show the derived engineering/transition diagnostic.",
     "",
     "5. CAD Region Studio",
-    "Imported geometry is split into regions R1, R2, ... when separate mesh components can be detected. Each region can be kept Solid or converted to TPMS, Lattice, Porous, or Auxetic. Region color affects the card background and the rendered mesh region for easier inspection.",
+    "Imported geometry is split into regions R1, R2, ... when separate mesh components can be detected. Each region can be kept Solid or converted to TPMS, Lattice, or Porous. Region color affects the card background and the rendered mesh region for easier inspection.",
     "Transparent and Invisible controls are display states. They do not delete geometry; they help inspect contacts and internal areas.",
     "Local region Generate regenerates the selected region only when possible. Full Generate evaluates the full Region Studio project and should be used when contact/merge relations must be recomputed consistently.",
     "",
     "6. Contact and merge interpretation",
     "Contacts define which region pairs physically interact. Merge tolerance is interpreted as penetration/transition depth at a specified contact, not as a global shape scaling parameter. A contact can have a method, tolerance, penetrating side, and method-specific parameters.",
-    "CAD Interphase is separate from tolerance. When enabled for a contact, the program inserts an additional interphase material band between the two selected regions. The MVP uses an axis-aligned contact band from the pair bounding boxes; Solid creates a dense solid band, while TPMS, Lattice, Porous, and Auxetic fill that band with the chosen structure, cell size, and density.",
+    "CAD Interphase is separate from tolerance. When enabled for a contact, the program inserts an additional interphase material band between the two selected regions. The MVP uses an axis-aligned contact band from the pair bounding boxes; Solid creates a dense solid band, while TPMS, Lattice, and Porous fill that band with the chosen structure, cell size, and density.",
 )
 
 HYBRID_ACADEMIC_NOTE_LINES = (
     "7. Hybrid and Fusion",
     "Hybrid/Fusion combine multiple structures along a selected merge axis. Each S region has its own structure type, density, optional custom equation, and color. The colored card background and rendered colored bands help track which scalar field belongs to which structure.",
-    "Hybrid Interphase creates a controlled transition band between adjacent scalar-field structures. The thickness is entered in millimeters and converted to a normalized merge width along the selected merge axis. Solid is the default because it represents a dense physical interphase layer. Blend remains available as a lightweight mathematical option: it widens and smooths the scalar transition only, without inserting an additional material structure. TPMS, Lattice, Porous, and Auxetic modes evaluate an intermediate structured field and merge through it in two stages.",
+    "Hybrid Interphase creates a controlled transition band between adjacent scalar-field structures. The thickness is entered in millimeters and converted to a normalized merge width along the selected merge axis. Solid is the default because it represents a dense physical interphase layer. Blend remains available as a lightweight mathematical option: it widens and smooths the scalar transition only, without inserting an additional material structure. TPMS, Lattice, and Porous modes evaluate an intermediate structured field and merge through it in two stages.",
     "Hybrid does not use contact tolerance as physical penetration. CAD Contacts keep tolerance because they operate on explicit region contact pairs and can apply local penetration.",
     "The Field button in Hybrid/Fusion shows the merge/thickness scalar, while normal color rendering shows assigned structure colors across the merge axis.",
     "",
@@ -68,12 +67,12 @@ HYBRID_ACADEMIC_NOTE_LINES = (
 MODE_ACADEMIC_NOTE_LINES = (
     "9. Mode workspace coverage",
     "Main workspaces: " + ", ".join(title for _key, title in MAIN_TABS) + ".",
-    "Lattice, TPMS, and Auxetic modes share the same single-structure, Gradient, Hybrid, Anisotropic, Graded, Shift, and Hierarchic ideas where applicable.",
+    "Lattice and TPMS modes share the same single-structure, Gradient, Hybrid, Anisotropic, Graded, Shift, and Hierarchic ideas where applicable.",
     "Normal creates one architecture; Gradient varies density or field intensity along a selected axis; Anisotropic scales unit cells independently along X/Y/Z; Graded changes cell size across the model; Shift offsets phase along an axis; Hierarchic combines primary and secondary architectures at different scales.",
-    f"{WALL_LAYERS_MODE} adds outer and inner thickness controls around the generated implicit structure. {WALL_LAYERS_FILL_VOID_LABEL} fills the remaining void/core region when a dense middle material is needed.",
+    f"{WALL_LAYERS_MODE} adds multiple concentric solid shells around the generated implicit structure. Each layer uses the entered thickness, and the layer count sets how many alternating solid shells are produced from the surface inward.",
     f"{CORE_LAYERS_MODE} builds explicit layer volumes for TPMS workflows. Cartesian uses rectangular layer volumes, Cylindrical uses radial XY bands, and Spherical uses full radial distance bands. Optional subtract volumes remove a local box-shaped area from a layer.",
     "Custom Field lets the user enter a direct implicit expression F(X,Y,Z) with safe math functions; the generated surface is extracted from that field.",
-    "CAD structure tabs generate simple TPMS, Lattice, Porous, or Auxetic bodies without entering Region Studio first. They use cuboid, cylindrical, or spherical boundaries.",
+    "CAD structure tabs generate simple TPMS, Lattice, or Porous bodies without entering Region Studio first. They use cuboid, cylindrical, or spherical boundaries.",
     "Texture Studio operates on selected mesh faces. Single Selection picks faces individually; Paint Brush selects by radius; Subdivide Selected increases local polygon resolution before displacement. Displacement patterns include Perlin Noise, Striped Wave, Brick Pattern, and custom image projection.",
     f"3D Printing / FDM is a post-processing workspace for a target model. It stores mesh size, layer thickness, and nozzle diameter settings; defaults are {FDM_DEFAULT_LAYER_THICKNESS} mm layer thickness and {FDM_DEFAULT_NOZZLE_DIAMETER} mm nozzle diameter.",
     "",
@@ -86,15 +85,15 @@ ADVANCED_EQUATION_NOTE_LINES = (
     "RBF equations represent a radial-basis implicit field from weighted centers.",
     "Parametric and Discrete representations are defined in the UI as representation types; their analysis path is intentionally marked as not implemented until a full evaluator is added.",
     "Diagnostics estimate whether the sampled equation has a zero surface, low mean curvature near F=0, periodic boundary consistency, smoothness, two-sided separation, and singularity risk.",
-    "Custom equation catalog entries can be saved for TPMS, Lattice, Porous, and Auxetic families and then reused in normal mode selectors.",
+    "Custom equation catalog entries can be saved for TPMS, Lattice, and Porous families and then reused in normal mode selectors.",
     "",
 )
 
 CAD_ACADEMIC_NOTE_LINES = (
     "11. CAD, contacts, and interphase",
-    "Region Studio splits imported geometry into detected regions R1, R2, ... and lets each region remain Solid or become TPMS, Lattice, Porous, or Auxetic.",
+    "Region Studio splits imported geometry into detected regions R1, R2, ... and lets each region remain Solid or become TPMS, Lattice, or Porous.",
     "Contacts define pairwise relationships between regions. Tolerance is a local penetration or transition depth for that contact pair, not a global scale factor.",
-    "CAD Interphase inserts a material band between selected contacting regions. Solid creates a dense band; TPMS, Lattice, Porous, and Auxetic interphase types generate an intermediate structured band inside the contact volume.",
+    "CAD Interphase inserts a material band between selected contacting regions. Solid creates a dense band; TPMS, Lattice, and Porous interphase types generate an intermediate structured band inside the contact volume.",
     "Local Live and local Generate are for selected-region preview or regeneration. Full Generate recomputes the complete Region Studio project when contact or merge relations must stay consistent.",
     "",
 )
@@ -118,7 +117,6 @@ PARAMETER_ACADEMIC_NOTE_LINES = (
 STRUCTURE_GROUPS = (
     ("TPMS", "tpms", TPMS_ITEMS),
     ("Lattice", "lattice", LATTICE_ITEMS),
-    ("Auxetic", "auxetic", AUXETIC_ITEMS),
     ("Porous", "porous", POROUS_ITEMS),
 )
 MAX_EQUATION_TEXT_LENGTH = 240

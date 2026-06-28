@@ -32,6 +32,7 @@ SCENARIOS = [
     Scenario("lattice_normal", "lattice", "Normal"),
     Scenario("lattice_hybrid", "lattice", "Hybrid"),
     Scenario("tpms_custom_field", "tpms", "Custom Field"),
+    Scenario("tpms_wall_layers", "tpms", "Wall Layers"),
     Scenario("porous_stochastic_foam", "porous", "Stochastic Foam"),
     Scenario("fusion_linear", "fusion", "Linear"),
     Scenario("advanced_equation", "advanced", "Equation"),

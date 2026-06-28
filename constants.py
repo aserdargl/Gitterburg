@@ -37,8 +37,12 @@ INPUT_PANEL_WIDTH_SLIDER_WIDTH = 180
 INPUT_PANEL_WIDTH_SPIN_WIDTH = 72
 STICKY_ACTIONS_WIDTH = 304
 STICKY_ACTION_BUTTON_WIDTH = 72
+STICKY_ACTIONS_BACKGROUND = "#E8EEE6"
+STICKY_ACTIONS_BORDER = C_BORDER
+STICKY_ACTIONS_DIVIDER_HEIGHT = 1
 STICKY_ACTIONS_BOTTOM_GAP = 10
 STICKY_ACTIONS_SIDE_GAP = 12
+STICKY_ACTIONS_TOP_GAP = 8
 STICKY_AUTO_MESH_BUTTON_TEXT = "Auto Mesh"
 STICKY_AUTO_MESH_BUTTON_WIDTH = 86
 STICKY_CAD_MESH_BUTTON_WIDTH = 44
@@ -113,12 +117,25 @@ RUST_ACCELERATION_SETTINGS_LABEL = "Rust Acceleration"
 RUST_ACCELERATION_SETTINGS_TOOLTIP = "Use installed Rust acceleration for supported heavy generation paths."
 RUST_ACCELERATION_MODULE_NAME = "gitterburg_accel"
 RUST_ACCELERATION_STATE_KEY = "rust_acceleration_enabled"
-DEFAULT_RUST_ACCELERATION_ENABLED = False
-MESH_POINT_CAP_SETTINGS_LABEL = "Mesh Point Limit"
-MESH_POINT_CAP_SETTINGS_TOOLTIP = "Cap total grid points so very fine mesh cannot exhaust memory and crash. Disable for unlimited resolution at your own risk."
-MESH_POINT_CAP_STATE_KEY = "mesh_point_cap_enabled"
-DEFAULT_MESH_POINT_CAP_ENABLED = True
-MESH_POINT_CAP = MESH_EXPENSIVE_WARNING_POINT_THRESHOLD
+# On by default: the bundled native module is a pure speedup that falls back to
+# NumPy automatically when absent or when a call fails, so enabling it carries no
+# correctness risk. It only activates when ``gitterburg_accel`` is importable.
+DEFAULT_RUST_ACCELERATION_ENABLED = True
+GPU_ACCELERATION_SETTINGS_LABEL = "GPU Field Backend"
+GPU_ACCELERATION_SETTINGS_TOOLTIP = "Use CuPy/CUDA for supported scalar field calculations. Mesh extraction and CAD distance sampling stay CPU-backed."
+GPU_ACCELERATION_UNAVAILABLE_TOOLTIP = "CuPy/CUDA is not available. The generator will use the CPU backend."
+GPU_ACCELERATION_MODULE_NAME = "cupy"
+GPU_ACCELERATION_STATE_KEY = "gpu_acceleration_enabled"
+GPU_FIELD_BACKEND_CPU = "CPU"
+GPU_FIELD_BACKEND_CUPY = "CuPy"
+# On by default, but only activates when CuPy sees a usable CUDA device; without
+# one it resolves to disabled and field evaluation stays on the CPU backend.
+DEFAULT_GPU_ACCELERATION_ENABLED = True
+STREAMED_GENERATION_SETTINGS_LABEL = "Streamed (low-RAM) generation"
+STREAMED_GENERATION_SETTINGS_TOOLTIP = "Generate supported models one slab at a time so peak RAM stays bounded at high mesh resolution. Unsupported features fall back to the standard generator."
+STREAMED_GENERATION_STATE_KEY = "streamed_generation_enabled"
+DEFAULT_STREAMED_GENERATION_ENABLED = False
+STREAMED_GENERATION_SLAB_TARGET_VOXELS = 8_000_000
 MATTE_STRENGTH_MIN = 0
 MATTE_STRENGTH_MAX = 100
 MATTE_STRENGTH_DEFAULT = 35
@@ -253,20 +270,7 @@ TPMS_LEGACY_ALIASES = {
 }
 AXES_ITEMS = ["X", "Y", "Z"]
 AUXETIC_ITEMS = [
-    "ReEntrant",
-    "Bowtie",
-    "Chiral",
-    "Arrowhead",
-    "Double Arrow",
-    "Star ReEntrant",
-    "Rotating Square",
-    "Rotating Triangle",
-    "HexaChiral",
-    "TriChiral",
-    "Anti TriChiral",
-    "Anti TetraChiral",
-    "Missing Rib",
-    "Sinusoidal Ligaments",
+    "Re-entrant Honeycomb",
 ]
 POROUS_ITEMS = [
     "Voronoi Cell",

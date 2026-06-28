@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 from services.cad_structure_modes import CAD_STRUCTURE_MODES
+from services.model_service_constants import (
+    PHYSICAL_THICKNESS_APPROXIMATE_PROFILE_KEY,
+    PHYSICAL_THICKNESS_PROFILE_KEY,
+)
 
 GENERATION_ERROR_TITLE = "Generation Error"
 GENERATION_ERROR_HEADLINE_TEMPLATE = "Failed to generate {label}."
@@ -26,9 +30,12 @@ GENERATION_PROFILE_APPLIED_SPACING_KEY = "resolution_applied_spacing_mm"
 GENERATION_PROFILE_STATS_KEY = "stats"
 GENERATION_PROFILE_THICKNESS_KEY = "thickness"
 GENERATION_PROFILE_TOTAL_KEY = "total"
+GENERATION_PROFILE_PHYSICAL_THICKNESS_KEY = PHYSICAL_THICKNESS_PROFILE_KEY
+GENERATION_PROFILE_PHYSICAL_THICKNESS_APPROXIMATE_KEY = PHYSICAL_THICKNESS_APPROXIMATE_PROFILE_KEY
+GENERATION_PHYSICAL_THICKNESS_TEMPLATE = " | Physical Thickness{marker}{thickness:.3g} mm"
 GENERATION_RESOLUTION_SUMMARY_TEMPLATE = " | Grid: {x}x{y}x{z} | Spacing: {requested_spacing:.4g}->{applied_spacing:.4g} mm | Points: {applied_points:,}{limit_note}"
 GENERATION_STATUS_CANCELLING_TEMPLATE = "{title} generation is cancelling..."
-GENERATION_TIMING_SUMMARY_TEMPLATE = " | Time: {total:.2f}s (grid {grid:.2f}s, field {field:.2f}s, thickness {thickness:.2f}s, mesh {mesh:.2f}s, stats {stats:.2f}s)"
+GENERATION_TIMING_SUMMARY_TEMPLATE = " | Calculation Time: {total:.2f} s (grid {grid:.2f} s, field {field:.2f} s, thickness calculation {thickness:.2f} s, mesh {mesh:.2f} s, stats {stats:.2f} s)"
 GENERATION_VIEWPORT_UNAVAILABLE_NOTE = " | Viewport unavailable; model generated and export is available."
 PREVIEW_LABEL = "preview"
 REGION_GENERATION_ERROR_HEADLINE = "Failed to generate Region Studio."

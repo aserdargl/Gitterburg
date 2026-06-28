@@ -218,8 +218,13 @@ def _local_cell_size_field(
     values: dict[str, Any],
 ) -> np.ndarray:
     lx, ly, lz = [max(float(length), GRID_EPSILON) for length in context.lengths]
-    object_real_z = real_z - context.sandwich_thickness if context.sandwich_enabled else real_z
-    local_cx = start_cell[0] + (end_cell[0] - start_cell[0]) * (real_x / lx)
-    local_cy = start_cell[1] + (end_cell[1] - start_cell[1]) * (real_y / ly)
-    local_cz = start_cell[2] + (end_cell[2] - start_cell[2]) * (np.clip(object_real_z, 0.0, values["height"]) / lz)
+    coordinates = [real_x, real_y, real_z]
+    if context.sandwich_enabled:
+        from services.sandwich_axis import sandwich_axis_index
+
+        index = sandwich_axis_index(context.sandwich_axis)
+        coordinates[index] = coordinates[index] - context.sandwich_thickness
+    local_cx = start_cell[0] + (end_cell[0] - start_cell[0]) * (coordinates[0] / lx)
+    local_cy = start_cell[1] + (end_cell[1] - start_cell[1]) * (coordinates[1] / ly)
+    local_cz = start_cell[2] + (end_cell[2] - start_cell[2]) * (np.clip(coordinates[2], 0.0, values["height"]) / lz)
     return np.cbrt(np.maximum(local_cx * local_cy * local_cz, 1e-12))

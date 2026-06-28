@@ -12,6 +12,7 @@ from constants import (
     C_BTN_GREEN, C_BTN_RED, C_BORDER,
 )
 from services.region_project_domain import DEFAULT_STRUCTURE_BY_FAMILY, TransitionRecipe
+from services.structure_family_visibility import VISIBLE_REGION_FAMILIES
 from services.merge_methods import (
     merge_method_by_display_name,
 )
@@ -205,11 +206,8 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
             size.setToolTip("Side/diameter in mm. 0 uses the detected contact overlap.")
 
             family = _LightPopupComboBox()
-            family.addItem("Solid", "solid")
-            family.addItem("TPMS", "tpms")
-            family.addItem("Lattice", "lattice")
-            family.addItem("Porous", "porous")
-            family.addItem("Auxetic", "auxetic")
+            for family_key, family_label in VISIBLE_REGION_FAMILIES:
+                family.addItem(family_label, family_key)
             family.setCurrentIndex(max(0, family.findData(str(getattr(transition, "interphase_family", "solid")).lower())))
             RegionDesignerDialog._apply_ald_combo_style(family, 95)
             family.setFixedSize(95, 22)

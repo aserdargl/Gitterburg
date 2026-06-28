@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import logging
 from threading import local
 
 import numpy as np
 from scipy.ndimage import distance_transform_edt
 
-_log = logging.getLogger(__name__)
 _generation_context = local()
 
 from core.analysis import extract_solid_mesh
@@ -17,6 +15,7 @@ from services.model_service_constants import (
     WALL_LAYERS_EFFECTIVE_THICKNESS_PERCENTILE,
     WALL_LAYERS_MIN_GRID_STEP_SCALE,
 )
+from services.wall_layer_span import wall_layer_span
 from typing import Any
 
 
@@ -179,64 +178,6 @@ def _boundary_layers_signed_field(
     )
     return np.maximum(original, -inner).astype(np.float32, copy=False)
 
-def _regular_axis_values(grid: np.ndarray, axis: int) -> np.ndarray | None:
-    if grid.ndim != 3 or grid.shape[axis] < 2:
-        return None
-    if axis == 0:
-        values = grid[:, 0, 0]
-    elif axis == 1:
-        values = grid[0, :, 0]
-    else:
-        values = grid[0, 0, :]
-    values = np.asarray(values, dtype=np.float32)
-    if not np.all(np.isfinite(values)) or np.any(np.diff(values) <= 0.0):
-        return None
-    return values
-
-def _physical_thickness_threshold(
-    field_values: np.ndarray,
-    mask: np.ndarray,
-    real_x: np.ndarray,
-    real_y: np.ndarray,
-    real_z: np.ndarray,
-    thickness_mm: float,
-) -> float:
-    target = max(float(thickness_mm), 0.0)
-    if target <= 0.0:
-        return 0.0
-
-    x_axis = _regular_axis_values(real_x, 0)
-    y_axis = _regular_axis_values(real_y, 1)
-    z_axis = _regular_axis_values(real_z, 2)
-    if x_axis is None or y_axis is None or z_axis is None:
-        return target
-
-    values = np.asarray(field_values, dtype=np.float32)
-    try:
-        gx, gy, gz = np.gradient(values, x_axis, y_axis, z_axis, edge_order=1)
-    except Exception:
-        _log.debug("Could not estimate physical thickness gradient", exc_info=True)
-        return target
-
-    grad_mag = np.sqrt(gx * gx + gy * gy + gz * gz).astype(np.float32, copy=False)
-    valid = np.asarray(mask, dtype=bool) & np.isfinite(values) & np.isfinite(grad_mag) & (grad_mag > 1e-9)
-    if not np.any(valid):
-        return target
-
-    abs_valid_values = np.abs(values[valid])
-    near_limit = float(np.percentile(abs_valid_values, 20.0)) if abs_valid_values.size else 0.0
-    near_surface = valid & (np.abs(values) <= max(near_limit, 1e-6))
-    samples = grad_mag[near_surface]
-    if samples.size < 16:
-        samples = grad_mag[valid]
-    if samples.size == 0:
-        return target
-
-    robust_gradient = float(np.median(samples))
-    if not np.isfinite(robust_gradient) or robust_gradient <= 0.0:
-        return target
-    return target * robust_gradient * 0.5
-
 def _outward_sandwich_signed_field(
     real_x: np.ndarray,
     real_y: np.ndarray,
@@ -245,20 +186,27 @@ def _outward_sandwich_signed_field(
     boundary_type: str,
     radius_value: float,
     panel_thickness: float,
+    sandwich_axis: str = "z",
 ) -> np.ndarray:
-    thickness = min(max(float(panel_thickness), 0.0), max(float(lengths[2]), 1e-9))
+    from services.sandwich_axis import sandwich_axis_index
+
+    coordinates = (real_x, real_y, real_z)
+    axis_index = sandwich_axis_index(sandwich_axis)
+    lateral_indices = [index for index in range(3) if index != axis_index]
+    axis_coordinate = coordinates[axis_index]
+    axis_length = float(lengths[axis_index])
+    thickness = min(max(float(panel_thickness), 0.0), max(axis_length, 1e-9))
     if thickness <= 0.0:
-        return np.ones_like(real_z, dtype=np.float32)
-    bottom_panel = np.maximum(-real_z, real_z - thickness)
-    top_start = float(lengths[2]) + thickness
-    top_end = float(lengths[2]) + 2.0 * thickness
-    top_panel = np.maximum(top_start - real_z, real_z - top_end)
+        return np.ones_like(axis_coordinate, dtype=np.float32)
+    bottom_panel = np.maximum(-axis_coordinate, axis_coordinate - thickness)
+    top_start = axis_length + thickness
+    top_panel = np.maximum(top_start - axis_coordinate, axis_coordinate - top_start - thickness)
     from services.model_service_fields import _footprint_boundary_field
 
     footprint = _footprint_boundary_field(
-        real_x,
-        real_y,
-        lengths,
+        coordinates[lateral_indices[0]],
+        coordinates[lateral_indices[1]],
+        [lengths[lateral_indices[0]], lengths[lateral_indices[1]], axis_length],
         boundary_type,
         radius_value,
     )
@@ -300,13 +248,12 @@ def _grid_sampling(real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray) -
         _step(real_z[0, 0, :]),
     )
 
-def _mask_signed_distance(mask: np.ndarray, sampling: tuple[float, float, float]) -> np.ndarray:
-    inside = distance_transform_edt(mask, sampling=sampling)
-    outside = distance_transform_edt(~mask, sampling=sampling)
-    return (outside - inside).astype(np.float32, copy=False)
+_WALL_EMPTY_FILL = 1.0e6
+
 
 def _wall_layer_meshes_from_signed_field(
     signed_field: np.ndarray,
+    boundary_field: np.ndarray,
     real_x: np.ndarray,
     real_y: np.ndarray,
     real_z: np.ndarray,
@@ -316,55 +263,54 @@ def _wall_layer_meshes_from_signed_field(
     if not bool(values.get("wall_layers_enabled")):
         return signed_field, None
 
-    outer_thickness = max(float(values.get("wall_outer_thickness", 0.0) or 0.0), 0.0)
-    inner_thickness = max(float(values.get("wall_inner_thickness", 0.0) or 0.0), 0.0)
-    fill_void = bool(values.get("wall_fill_void_material"))
-    if outer_thickness <= 0.0:
+    thickness = max(float(values.get("wall_layer_thickness", 0.0) or 0.0), 0.0)
+    gap = max(float(values.get("wall_layer_gap", 0.0) or 0.0), 0.0)
+    count = int(values.get("wall_layer_count", 0) or 0)
+    if thickness <= 0.0 or count <= 0:
         return signed_field, None
 
-    solid_mask = np.asarray(signed_field <= 0.0)
-    if not np.any(solid_mask):
+    # Depth is measured from the OBJECT surface inward (concentric shells), not
+    # from the lattice struts — that is what guarantees visible gaps regardless
+    # of the lattice density.
+    domain_mask = np.asarray(boundary_field <= 0.0)
+    if not np.any(domain_mask):
         return signed_field, None
 
     sampling = _grid_sampling(real_x, real_y, real_z)
     min_step = max(min(sampling), 1e-9)
-    effective_outer = max(outer_thickness, min_step * WALL_LAYERS_MIN_GRID_STEP_SCALE)
-    inside_distance = distance_transform_edt(solid_mask, sampling=sampling)
-    values["wall_total_thickness_mm"] = _mask_effective_thickness(inside_distance, solid_mask)
-    effective_inner = _wall_inner_thickness(inner_thickness, values, effective_outer)
+    band = max(thickness, min_step * WALL_LAYERS_MIN_GRID_STEP_SCALE)
+    period = band + gap
+    depth = distance_transform_edt(domain_mask, sampling=sampling)
+    values["wall_total_thickness_mm"] = _mask_effective_thickness(depth, domain_mask)
 
-    outer_mask = solid_mask & (inside_distance <= effective_outer)
-    core_mask = (
-        solid_mask
-        & (inside_distance > effective_outer)
-        & (inside_distance <= effective_outer + effective_inner)
-        if fill_void and effective_inner > 0.0
-        else np.zeros_like(solid_mask, dtype=bool)
-    )
-    combined_mask = outer_mask | core_mask
-    if not np.any(combined_mask):
-        return signed_field, None
-
+    signed = np.asarray(signed_field, dtype=np.float32)
     parts: dict[str, dict[str, np.ndarray]] = {}
-    for key, part_mask in (("outer", outer_mask), ("core", core_mask)):
+    shell_region = np.zeros_like(domain_mask, dtype=bool)
+    for index in range(count):
         _raise_if_cancelled(cancel_check)
-        if not np.any(part_mask):
+        lower = index * period
+        band_mask = domain_mask & (depth > lower) & (depth <= lower + band)
+        if not np.any(band_mask):
             continue
-        part_signed = _mask_signed_distance(part_mask, sampling)
+        shell_region |= band_mask
+        # Keep the lattice inside the shell band; empty everything else.
+        part_signed = np.where(band_mask, signed, _WALL_EMPTY_FILL).astype(np.float32, copy=False)
         try:
             vertices, faces = extract_solid_mesh(part_signed, real_x, real_y, real_z)
         except Exception:
             continue
         if len(faces):
-            parts[key] = {
+            parts[f"layer_{index}"] = {
                 "vertices": np.asarray(vertices, dtype=np.float32),
                 "faces": np.asarray(faces, dtype=np.int32),
             }
 
-    if not parts:
+    if not parts or not np.any(shell_region):
         return signed_field, None
 
-    return _mask_signed_distance(combined_mask, sampling), parts
+    values["wall_layer_solid_thickness_mm"] = wall_layer_span(band, gap, count)
+    new_signed = np.where(shell_region, signed, _WALL_EMPTY_FILL).astype(np.float32, copy=False)
+    return new_signed, parts
 
 def _mask_effective_thickness(inside_distance: np.ndarray, solid_mask: np.ndarray) -> float:
     distances = np.asarray(inside_distance[solid_mask], dtype=np.float64)
@@ -372,12 +318,6 @@ def _mask_effective_thickness(inside_distance: np.ndarray, solid_mask: np.ndarra
         return 0.0
     half_thickness = float(np.percentile(distances, WALL_LAYERS_EFFECTIVE_THICKNESS_PERCENTILE))
     return max(half_thickness * 2.0, 0.0)
-
-def _wall_inner_thickness(inner: float, values: dict[str, Any], outer: float) -> float:
-    total = float(values.get("wall_total_thickness_mm", 0.0) or 0.0)
-    if total <= 0.0:
-        return inner
-    return min(inner, max(total - outer, 0.0))
 
 def _apply_sandwich_panels(
     signed_field: np.ndarray,

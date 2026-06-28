@@ -17,8 +17,7 @@ else:
     ctk.set_appearance_mode("light")
 
 from services.window_size_state import bind_window_size_state
-from services.acceleration_settings import set_rust_acceleration_enabled
-from services.mesh_guard_settings import set_mesh_point_cap_enabled
+from services.acceleration_settings import set_gpu_acceleration_enabled, set_rust_acceleration_enabled
 from services.generation_dispatcher import GenerationDispatcher
 from services.generation_lifecycle import GenerationLifecycle
 from services.generation_request_builder import GenerationRequestBuilder
@@ -73,7 +72,7 @@ from ui_components.scalar_overlay_policy import ScalarOverlayPolicy
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
-APP_VERSION = "2.0"
+APP_VERSION = "1.0"
 APP_UPDATE_SEQUENCE = 0
 try:
     from app_version import APP_UPDATE_SEQUENCE, APP_VERSION
@@ -144,7 +143,7 @@ class GitterburgApp(
         apply_main_window_initial_state(self, initial_state, APP_VERSION)
         self._app_update_sequence = APP_UPDATE_SEQUENCE
         set_rust_acceleration_enabled(self.rust_acceleration_enabled)
-        set_mesh_point_cap_enabled(getattr(self, "mesh_point_cap_enabled", True))
+        set_gpu_acceleration_enabled(getattr(self, "gpu_acceleration_enabled", False))
         self._init_update_state()
         self._init_ui_edit_mode()
 

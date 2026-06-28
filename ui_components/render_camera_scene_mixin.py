@@ -359,6 +359,7 @@ class RenderCameraSceneMixin:
                 "current_mesh_actor",
                 "current_axes_actor",
                 "current_section_cap_actor",
+                "current_trap_overlay_actor",
             ):
                 actor = getattr(self, actor_name, None)
                 if renderer is not None and actor is not None:

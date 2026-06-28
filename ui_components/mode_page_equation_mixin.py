@@ -13,6 +13,7 @@ from localization import MODE_SUBTITLES
 from services.custom_equation_catalog import get_custom_equation
 from services.equation_box_height_state import load_equation_box_height, save_equation_box_height
 from services.model_service_constants import CORE_LAYERS_MODE
+from services.transformation_equation_notes import mode_equation_note
 from .custom_widgets import (
     _ResizableDragScrollPlainTextEdit,
 )
@@ -103,9 +104,15 @@ class ModePageEquationMixin:
                     f"Secondary Lattice ({self.app.inputs['hi_family2'].currentText()})\n{secondary}:\n{self._display_equation(secondary, secondary_family)}"
                 )
             lattice = self.app.inputs[f"{mode}_type"].currentText()
-            return self._append_twist_note(f"{lattice}\n{self._display_equation(lattice, family)}", mode)
+            text = f"{lattice}\n{self._display_equation(lattice, family)}"
+            operation_note = mode_equation_note(mode)
+            if operation_note:
+                text = f"{text}\n\n{operation_note}"
+            return self._append_twist_note(text, mode)
 
         def _display_equation(self, name: str, family: str) -> str:
+            if family == "auxetic":
+                return get_lattice_equation(name, family)
             custom = get_custom_equation(family, name)
             return custom.equation if custom is not None else get_lattice_equation(name, family)
 

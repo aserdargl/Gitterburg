@@ -307,6 +307,43 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         self.assertEqual("0.16", window.inputs["printing_fdm_layer_thickness"].text())
         self.assertEqual("0.6", window.inputs["printing_fdm_nozzle_diameter"].text())
 
+    def test_gcode_metadata_locks_inputs_and_shows_override_button(self) -> None:
+        """Metadata-supplied params must lock the input and reveal the Edit button."""
+        window = _FdmApplyWindow()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "metadata.gcode"
+            path.write_text(_metadata_gcode(), encoding="utf-8")
+
+            self.assertTrue(window._import_gcode_for_fdm_path(str(path)))
+
+        self.assertTrue(window.inputs["printing_fdm_layer_thickness"].read_only)
+        self.assertTrue(window.inputs["printing_fdm_nozzle_diameter"].read_only)
+        self.assertTrue(window.input_meta["printing_fdm_layer_thickness"]["override"].visible)
+        self.assertTrue(window.input_meta["printing_fdm_nozzle_diameter"]["override"].visible)
+
+    def test_override_button_reactivates_locked_input(self) -> None:
+        """Clicking the Edit override must unlock the input and hide the button."""
+        window = _FdmApplyWindow()
+        window._set_fdm_field_locked("layer_thickness", True)
+
+        window._on_fdm_override_clicked("layer_thickness")
+
+        self.assertFalse(window.inputs["printing_fdm_layer_thickness"].read_only)
+        self.assertFalse(window.input_meta["printing_fdm_layer_thickness"]["override"].visible)
+        self.assertTrue(window.inputs["printing_fdm_layer_thickness"].focused)
+
+    def test_gcode_without_metadata_keeps_inputs_editable(self) -> None:
+        """G-code lacking metadata must leave inputs editable with no override button."""
+        window = _FdmApplyWindow()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "closed.gcode"
+            path.write_text(_closed_square_gcode(), encoding="utf-8")
+
+            self.assertTrue(window._import_gcode_for_fdm_path(str(path)))
+
+        self.assertFalse(window.inputs["printing_fdm_layer_thickness"].read_only)
+        self.assertFalse(window.input_meta["printing_fdm_nozzle_diameter"]["override"].visible)
+
     def test_gcode_solidify_sets_current_model_for_stl_export(self) -> None:
         """Solidified G-code layers must become the current STL-ready mesh."""
         window = _FdmApplyWindow()
@@ -345,7 +382,11 @@ class _FdmApplyWindow(MainWindowModeStateMixin):
         self.status = SimpleNamespace(setText=lambda text: setattr(self, "status_text", text))
         self.printing_target_summary_label = SimpleNamespace(setText=lambda text: setattr(self, "summary_text", text))
         self.spinner = _Spinner()
-        self.input_meta = {"printing_fdm_mesh_size": {"auto": _Toggle(False)}}
+        self.input_meta = {
+            "printing_fdm_mesh_size": {"auto": _Toggle(False)},
+            "printing_fdm_layer_thickness": {"override": _Button()},
+            "printing_fdm_nozzle_diameter": {"override": _Button()},
+        }
         self.printing_target_model = _model()
         self.current_model = None
         self.printing_target_source_mode = "Normal"
@@ -374,12 +415,28 @@ class _Toggle:
 class _Text:
     def __init__(self, text: str) -> None:
         self._text = text
+        self.read_only = False
+        self.focused = False
 
     def text(self) -> str:
         return self._text
 
     def setText(self, text: str) -> None:
         self._text = text
+
+    def setReadOnly(self, value: bool) -> None:
+        self.read_only = value
+
+    def setFocus(self) -> None:
+        self.focused = True
+
+
+class _Button:
+    def __init__(self) -> None:
+        self.visible = False
+
+    def setVisible(self, value: bool) -> None:
+        self.visible = value
 
 
 class _Spinner:

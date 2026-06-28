@@ -7,10 +7,37 @@ from typing import Callable
 import numpy as np
 
 from constants import EXPERIMENTAL_REFERENCE_SUFFIX, TPMS_LEGACY_ALIASES
+from core.auxetic_reentrant import reentrant_honeycomb_field
 # NOTE: Numba @vectorize was benchmarked against NumPy's SVML-backed trig ufuncs
 # and found to be consistently 30-70 % slower across all practical grid sizes
 # (30^3 – 160^3 elements).  The JIT path is therefore disabled; jit_kernels.py
 # is retained for future experimentation with @njit(parallel=True) approaches.
+
+# ── numexpr multi-core field evaluation ───────────────────────────────────────
+# numexpr evaluates trig expressions across all CPU cores in a single pass,
+# avoiding intermediate array allocations. 2-10× faster than numpy for large
+# grids (>= 10M elements). Falls back silently to numpy if unavailable.
+_NE_AVAILABLE: bool | None = None
+
+
+def _ne_eval(expr: str, x: np.ndarray, y: np.ndarray, z: np.ndarray) -> np.ndarray | None:
+    global _NE_AVAILABLE
+    if _NE_AVAILABLE is False:
+        return None
+    try:
+        import numexpr as ne
+        if _NE_AVAILABLE is None:
+            _NE_AVAILABLE = True
+            ne.set_num_threads(ne.detect_number_of_cores())
+        return ne.evaluate(expr, local_dict={"x": x, "y": y, "z": z}).astype(np.float32, copy=False)
+    except Exception:
+        _NE_AVAILABLE = False
+        return None
+
+
+def _to_ne(eq: str) -> str:
+    """Convert display equation (uppercase X/Y/Z) to numexpr expression (lowercase)."""
+    return eq.replace("X", "x").replace("Y", "y").replace("Z", "z")
 
 # Academic/source notes for the implicit libraries below:
 # - TPMS P, D, Gyroid, I-WP, FRD and related forms are kept as nodal/level-set
@@ -23,9 +50,6 @@ from constants import EXPERIMENTAL_REFERENCE_SUFFIX, TPMS_LEGACY_ALIASES
 # - BCC/FCC/Cubic strut distance fields are internal analytical distance-field
 #   constructions for periodic strut centerline families; source verification is
 #   still needed for the exact implementation constants.
-# - Auxetic equations below are procedural implicit approximations inspired by
-#   re-entrant/chiral auxetic motifs. They are marked as source-needed until
-#   each expression is tied to a specific paper or derivation.
 SOURCE_NEEDED_MARKER = "[SOURCE NEEDED]"
 
 # TPMS implicit-surface functions mapped by display name.
@@ -164,102 +188,11 @@ TPMS_EQUATIONS: dict[str, str] = {
     "KP Minimal": "0.5*(cos(X) + cos(Y) + cos(Z)) + cos(X)*cos(Y)*cos(Z)",
 }
 
-# The auxetic implicit fields below are procedural design motifs. They should
-# not be presented as validated literature equations until each coefficient set
-# is checked against a primary source. Source status: [SOURCE NEEDED].
 AUXETIC_FUNCTIONS: dict[str, Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray]] = {
-    "ReEntrant": lambda x, y, z: (
-        np.cos(x) + np.cos(y) + 0.55 * np.cos(z) - 0.65 * np.sin(x) * np.sin(y)
-    ),
-    "Bowtie": lambda x, y, z: (
-        np.cos(x) * np.cos(y) - 0.45 * (np.sin(2 * x) + np.sin(2 * y)) + 0.35 * np.cos(z)
-    ),
-    "Chiral": lambda x, y, z: (
-        np.sin(x) * np.cos(y) - np.sin(y) * np.cos(x) + 0.45 * np.cos(z)
-        + 0.25 * np.sin(x + y + z)
-    ),
-    "Arrowhead": lambda x, y, z: (
-        0.9 * np.cos(x)
-        + 0.9 * np.cos(y)
-        - 0.65 * np.sin(x + y)
-        + 0.25 * np.cos(2 * z)
-    ),
-    "Double Arrow": lambda x, y, z: (
-        0.7 * (np.cos(x) + np.cos(y))
-        - 0.55 * (np.sin(2 * x) * np.sin(y) + np.sin(2 * y) * np.sin(x))
-        + 0.3 * np.cos(z)
-    ),
-    "Star ReEntrant": lambda x, y, z: (
-        np.cos(x) + np.cos(y)
-        - 0.4 * np.cos(x + y)
-        - 0.35 * np.cos(x - y)
-        + 0.25 * np.cos(2 * z)
-    ),
-    "Rotating Square": lambda x, y, z: (
-        np.cos(x) * np.cos(y)
-        - 0.55 * np.sin(x) * np.sin(y)
-        + 0.25 * np.cos(2 * z)
-    ),
-    "Rotating Triangle": lambda x, y, z: (
-        np.cos(x)
-        + np.cos(y)
-        + np.cos(x + y)
-        - 0.75 * np.sin(x - y)
-        + 0.2 * np.cos(z)
-    ),
-    "HexaChiral": lambda x, y, z: (
-        np.sin(x) * np.cos(y)
-        + np.sin(y) * np.cos(x + y)
-        + 0.45 * np.cos(z)
-        + 0.18 * np.sin(2 * x - y)
-    ),
-    "TriChiral": lambda x, y, z: (
-        np.sin(x)
-        + np.sin(y)
-        + np.sin(x + y)
-        + 0.4 * np.cos(z)
-        - 0.35 * np.cos(x - y)
-    ),
-    "Anti TriChiral": lambda x, y, z: (
-        np.sin(x) * np.cos(y)
-        - np.sin(y) * np.cos(x + y)
-        + 0.4 * np.cos(z)
-        - 0.25 * np.sin(x + 2 * y)
-    ),
-    "Anti TetraChiral": lambda x, y, z: (
-        np.sin(x) * np.cos(y)
-        - np.sin(y) * np.cos(x)
-        + 0.35 * (np.cos(2 * x) - np.cos(2 * y))
-        + 0.35 * np.cos(z)
-    ),
-    "Missing Rib": lambda x, y, z: (
-        np.cos(x) * np.cos(y)
-        - 0.35 * np.sin(2 * x)
-        + 0.35 * np.sin(2 * y)
-        + 0.28 * np.cos(z)
-    ),
-    "Sinusoidal Ligaments": lambda x, y, z: (
-        np.sin(x + 0.65 * np.sin(y))
-        + np.sin(y + 0.65 * np.sin(x))
-        + 0.35 * np.cos(z)
-    ),
+    "Re-entrant Honeycomb": reentrant_honeycomb_field,
 }
 
 AUXETIC_EQUATIONS: dict[str, str] = {
-    "ReEntrant": "cos(X) + cos(Y) + 0.55*cos(Z) - 0.65*sin(X)*sin(Y)",
-    "Bowtie": "cos(X)*cos(Y) - 0.45*(sin(2*X) + sin(2*Y)) + 0.35*cos(Z)",
-    "Chiral": "sin(X)*cos(Y) - sin(Y)*cos(X) + 0.45*cos(Z) + 0.25*sin(X + Y + Z)",
-    "Arrowhead": "0.9*cos(X) + 0.9*cos(Y) - 0.65*sin(X + Y) + 0.25*cos(2*Z)",
-    "Double Arrow": "0.7*(cos(X) + cos(Y)) - 0.55*(sin(2*X)*sin(Y) + sin(2*Y)*sin(X)) + 0.3*cos(Z)",
-    "Star ReEntrant": "cos(X) + cos(Y) - 0.4*cos(X + Y) - 0.35*cos(X - Y) + 0.25*cos(2*Z)",
-    "Rotating Square": "cos(X)*cos(Y) - 0.55*sin(X)*sin(Y) + 0.25*cos(2*Z)",
-    "Rotating Triangle": "cos(X) + cos(Y) + cos(X + Y) - 0.75*sin(X - Y) + 0.2*cos(Z)",
-    "HexaChiral": "sin(X)*cos(Y) + sin(Y)*cos(X + Y) + 0.45*cos(Z) + 0.18*sin(2*X - Y)",
-    "TriChiral": "sin(X) + sin(Y) + sin(X + Y) + 0.4*cos(Z) - 0.35*cos(X - Y)",
-    "Anti TriChiral": "sin(X)*cos(Y) - sin(Y)*cos(X + Y) + 0.4*cos(Z) - 0.25*sin(X + 2*Y)",
-    "Anti TetraChiral": "sin(X)*cos(Y) - sin(Y)*cos(X) + 0.35*(cos(2*X) - cos(2*Y)) + 0.35*cos(Z)",
-    "Missing Rib": "cos(X)*cos(Y) - 0.35*sin(2*X) + 0.35*sin(2*Y) + 0.28*cos(Z)",
-    "Sinusoidal Ligaments": "sin(X + 0.65*sin(Y)) + sin(Y + 0.65*sin(X)) + 0.35*cos(Z)",
 }
 
 
@@ -452,6 +385,14 @@ class _CustomEquationValidator(ast.NodeVisitor):
         self.generic_visit(node)
 
 
+_TPMS_NE: dict[str, str] = {k: _to_ne(v) for k, v in TPMS_EQUATIONS.items()}
+# Strut variants use Python helper functions — not evaluable by numexpr.
+_STRUT_NAMES = {"BCC (Strut)", "FCC (Strut)", "Octet Truss (Strut)", "Cubic (Strut)"}
+_LATTICE_NE: dict[str, str] = {
+    k: _to_ne(v) for k, v in LATTICE_EQUATIONS.items() if k not in _STRUT_NAMES
+}
+
+
 def tpms_library(
     name: str,
     x_grid: np.ndarray,
@@ -460,15 +401,15 @@ def tpms_library(
 ) -> np.ndarray:
     """Evaluate a TPMS nodal/level-set approximation on phase-space grids.
 
-    Uses NumPy lambdas directly.  Numba @vectorize was benchmarked and found
-    to be consistently slower than NumPy's SVML-backed trig ufuncs across all
-    practical grid sizes, so the JIT path is bypassed.
-
-    Most named families trace to Schwarz/Schoen TPMS literature; individual
-    expressions that are engineering approximations should be checked against a
-    primary source before publication-grade claims are made.
+    Uses numexpr for multi-core evaluation when available (2-10× faster for
+    large grids). Falls back to NumPy lambdas otherwise.
     """
     lookup_name = _tpms_lookup_name(name)
+    ne_expr = _TPMS_NE.get(lookup_name)
+    if ne_expr:
+        result = _ne_eval(ne_expr, x_grid, y_grid, z_grid)
+        if result is not None:
+            return result
     func = TPMS_FUNCTIONS.get(lookup_name, TPMS_FUNCTIONS["Gyroid"])
     return func(x_grid, y_grid, z_grid)
 
@@ -479,13 +420,9 @@ def auxetic_library(
     y_grid: np.ndarray,
     z_grid: np.ndarray,
 ) -> np.ndarray:
-    """Evaluate a procedural auxetic implicit motif.
-
-    Reference status: [SOURCE NEEDED] for the exact coefficients in these
-    implicit approximations.
-    """
-    func = AUXETIC_FUNCTIONS.get(name, AUXETIC_FUNCTIONS["ReEntrant"])
-    return func(x_grid, y_grid, z_grid)
+    """Evaluate the canonical periodic re-entrant honeycomb distance field."""
+    del name
+    return reentrant_honeycomb_field(x_grid, y_grid, z_grid)
 
 
 def lattice_library(
@@ -496,9 +433,15 @@ def lattice_library(
 ) -> np.ndarray:
     """Evaluate a lattice implicit function or distance field.
 
-    Strut variants (BCC/FCC/Cubic Strut) use periodic distance fields.
+    Strut variants (BCC/FCC/Cubic Strut) use periodic distance fields and
+    fall back to NumPy. Sheet variants use numexpr when available.
     """
     canonical = _canonical_surface_name(name)
+    ne_expr = _LATTICE_NE.get(canonical)
+    if ne_expr:
+        result = _ne_eval(ne_expr, x_grid, y_grid, z_grid)
+        if result is not None:
+            return result
     func = LATTICE_FUNCTIONS.get(canonical, LATTICE_FUNCTIONS["BCC (Sheet)"])
     return func(x_grid, y_grid, z_grid)
 
@@ -514,7 +457,7 @@ def get_lattice_equation(name: str, family: str = "tpms") -> str:
     """
     canonical_name = _canonical_surface_name(name)
     if family == "auxetic":
-        return AUXETIC_EQUATIONS.get(canonical_name, AUXETIC_EQUATIONS["ReEntrant"])
+        return "d((X,Y), periodic re-entrant rib centerlines); solid where d <= rib threshold"
     if family == "lattice":
         return LATTICE_EQUATIONS.get(canonical_name, LATTICE_EQUATIONS["BCC (Sheet)"])
     if family == "porous":

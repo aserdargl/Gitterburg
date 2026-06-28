@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from dataclasses import replace
 import unittest
 
 import numpy as np
 
-from services.model_mesh_extractor import MeshExtractionDependencies, MeshExtractionInput, extract_model_mesh
+from services.model_mesh_extractor import MeshExtractionDependencies, MeshExtractionInput, _base_signed_field, extract_model_mesh
 
 
 class ModelMeshExtractorTest(unittest.TestCase):
@@ -32,6 +33,15 @@ class ModelMeshExtractorTest(unittest.TestCase):
         values = {"twist_after_generated": True, "twist_components": {}}
         result = extract_model_mesh(_input(values), _dependencies())
         np.testing.assert_allclose(result.vertices, np.array([[10.0, 10.0, 10.0]]))
+
+    def test_center_gap_removes_only_the_tpms_mid_surface(self) -> None:
+        """The centered channel must leave two solid bands inside the outer wall."""
+        field = np.array([0.0, 0.2, 0.6], dtype=np.float32)
+        data = replace(
+            _input({"center_gap_enabled": True, "center_gap_threshold": 0.1}),
+            field_values=field, thickness_field=0.5, boundary_field=np.full(3, -1.0),
+        )
+        np.testing.assert_allclose(_base_signed_field(data), np.array([0.1, -0.1, 0.1]), atol=1e-6)
 
     def test_fdm_layering_snaps_extracted_vertices(self) -> None:
         """FDM layering must snap extracted mesh vertices centrally."""

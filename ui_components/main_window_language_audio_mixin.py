@@ -20,6 +20,7 @@ else:
     ctk.set_appearance_mode("light")
 
 from services.academic_notes import build_academic_notes_text
+from services.printability_constants import TRAP_ANALYSIS_BUTTON_TEXT
 from services.window_size_state import bind_window_size_state
 
 from constants import (
@@ -198,6 +199,8 @@ class MainWindowLanguageAudioMixin:
             if hasattr(self, "field_view_button"):
                 self.field_view_button.setText("Field")
             self.section_button.setText("Kesit" if is_tr else "Section")
+            if hasattr(self, "trap_analysis_button"):
+                self.trap_analysis_button.setText(TRAP_ANALYSIS_BUTTON_TEXT)
             if hasattr(self, "sticky_mesh_label"):
                 self.sticky_mesh_label.setText("Mesh")
                 self.sticky_generate_btn.setText(ui["generate"])

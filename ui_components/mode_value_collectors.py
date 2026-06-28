@@ -158,11 +158,6 @@ def safe_float_text(text: str, default: float) -> float:
         return default
 
 
-def strict_float_text(text: str, default: float) -> float:
-    """Return a float from text while preserving conversion errors."""
-    return float(text or default)
-
-
 def structure_density_value(region: dict[str, Any], default: float = DEFAULT_STRUCTURE_DENSITY) -> float:
     """Return the density value stored for a sequential structure widget."""
     control = region.get("density")
@@ -216,11 +211,11 @@ def _structure_value(
 
 
 def _add_optional_structure_parameters(value: dict[str, Any], region: dict[str, Any]) -> None:
-    if region.get("cell") is None:
-        return
-    value["cell"] = structure_cell_value(region)
-    value[THICKNESS_CONTROL_MODE_KEY] = structure_thickness_control_mode(region)
-    value[FIELD_THICKNESS_KEY] = structure_field_thickness(region)
+    if region.get("cell") is not None:
+        value["cell"] = structure_cell_value(region)
+    if region.get("density_mode") is not None:
+        value[THICKNESS_CONTROL_MODE_KEY] = structure_thickness_control_mode(region)
+        value[FIELD_THICKNESS_KEY] = structure_field_thickness(region)
 
 
 def _add_optional_core_layer_range(value: dict[str, Any], region: dict[str, Any]) -> None:

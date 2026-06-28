@@ -8,7 +8,6 @@ from services.core_layer_geometry import (
     core_layer_structures_have_physical_ranges,
     core_layer_structures_have_volumes,
 )
-from services.mesh_guard_settings import mesh_point_cap
 from services.mesh_spacing import normalized_mesh_spacing
 from services.model_service_constants import CORE_LAYER_PHYSICAL_POINT_BUDGET
 
@@ -43,9 +42,6 @@ def point_budget_for_memory_sensitive_features(values: dict[str, Any], point_bud
         budget = _capped_point_budget(budget, CORE_LAYER_PHYSICAL_POINT_BUDGET)
     if bool(values.get("wall_layers_enabled")):
         budget = _capped_point_budget(budget, WALL_LAYER_POINT_BUDGET)
-    cap = mesh_point_cap()
-    if cap is not None:
-        budget = _capped_point_budget(budget, cap)
     return budget
 
 

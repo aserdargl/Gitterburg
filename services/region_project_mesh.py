@@ -17,7 +17,6 @@ from services.cad_region_mapping import normalized_preserved_shell_thickness
 from services.result import Result
 from services.region_surface_cache import cached_region_surface
 from services.region_project_domain import (
-    CAD_FULL_GENERATE_MAX_POINTS,
     DEFAULT_STRUCTURE_BY_FAMILY,
     RegionProject,
     RegionRecipe,
@@ -92,32 +91,9 @@ def _generate_model(*args: Any, **kwargs: Any) -> Any:
     return result.value
 
 def _region_point_budget(recipe: RegionRecipe, preview: bool, force_large_grid: bool = False) -> int | None:
-    if force_large_grid:
-        return None
     if not preview:
-        return CAD_FULL_GENERATE_MAX_POINTS
+        return None
     return int(getattr(recipe, "point_budget", 1_200_000) or 1_200_000)
-
-def _requested_region_points(extents: np.ndarray, mesh_spacing: float) -> int:
-    counts = np.maximum(np.round(np.asarray(extents, dtype=float) / max(float(mesh_spacing), 1e-9)), 8).astype(np.int64)
-    return int(np.prod(counts, dtype=np.int64))
-
-def _raise_if_full_region_grid_too_large(recipe: RegionRecipe, extents: np.ndarray, preview: bool) -> None:
-    if preview:
-        return
-    mesh_spacing = normalized_mesh_spacing(recipe.mesh)
-    requested_points = _requested_region_points(extents, mesh_spacing)
-    if requested_points <= CAD_FULL_GENERATE_MAX_POINTS:
-        return
-    raise ValueError(
-        "CAD full generate grid is too large: "
-        f"{requested_points:,} points requested. "
-        f"Use Mesh >= {_recommended_mesh_spacing(extents):.4g} mm for this import."
-    )
-
-def _recommended_mesh_spacing(extents: np.ndarray) -> float:
-    volume = max(float(np.prod(np.maximum(np.asarray(extents, dtype=float), 1e-9))), 1e-9)
-    return (volume / float(CAD_FULL_GENERATE_MAX_POINTS)) ** (1.0 / 3.0)
 
 def mesh_region_diagnostics(path: str) -> dict[str, Any]:
     mesh = _load_imported_geometry(path).mesh

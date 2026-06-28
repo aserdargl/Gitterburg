@@ -4,16 +4,20 @@ These rules apply to this repository unless a more specific instruction is added
 
 ## Project Shape
 
-- The main application is a PySide6 desktop app started from `main_ui.py`.
-- UI code is split between `main_ui.py`, `styles.py`, `constants.py`, and `ui_components/`.
+- The main application is a PySide6 desktop app launched through `application_bootstrap.py`; `main_ui.py` defines `GitterburgApp` and delegates process startup there.
+- UI code is split between `main_ui.py`, `styles.py`, `constants.py`, and `ui_components/`, with most feature logic organized into mixin-style modules such as `main_window_*`, `region_studio_*`, `render_*`, and `mode_*` files.
 - Domain and generation logic lives under `core/` and `services/`.
 - External CAD import and region-generation logic lives under `services/` and `ui_components/`.
+- Setup-builder and release packaging live in `setup_builder_ui.py`, `build_setup.py`, `build_setup_builder.ps1`, `SetupBuilder.spec`, and the release output folders under `dist_installer/`.
+- Test coverage lives under `tests/`, including startup/bootstrap checks, UI layout regressions, and build/release script assertions.
 
 ## Editing Rules
 
 - Keep changes scoped to the requested behavior.
 - Prefer existing helpers, constants, and builders before adding new abstractions.
 - Do not move UI styling into unrelated business logic.
+- Keep the `application_bootstrap.py` / `main_ui.py` split intact: splash-screen setup, worker-flag parsing, and region-designer process startup belong in `application_bootstrap.py`, while `main_ui.py` should keep the lazy imports used for Region Studio generation helpers.
+- When touching release tooling, update the paired Python and PowerShell setup/release scripts together instead of introducing a separate path.
 - Preserve user files, release outputs, installer assets, and generated geometry files unless the task explicitly targets them.
 - Use ASCII in new source files unless a file already uses non-ASCII text for user-facing labels.
 
@@ -39,4 +43,5 @@ These rules apply to this repository unless a more specific instruction is added
 
 - For UI-only changes, run the screenshot capture script and manually inspect changed screens.
 - For behavior changes, run the smallest relevant app or service path and include the result in the final note.
-- For packaging changes, inspect `Gitterburg.spec`, `build_setup.py`, and installer scripts for path assumptions.
+- For startup or worker-flag changes, check `tests/test_application_bootstrap.py`.
+- For packaging changes, inspect `Gitterburg.spec`, `SetupBuilder.spec`, `build_setup.py`, `setup_builder_ui.py`, and installer/publish scripts for path assumptions.

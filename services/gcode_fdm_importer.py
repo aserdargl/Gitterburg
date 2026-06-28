@@ -56,6 +56,7 @@ def import_gcode_as_fdm_model(path: str | Path, layer_thickness: float, nozzle_d
     vertices, faces = build_gcode_bead_mesh(segments, layer, nozzle)
     metrics = _metrics(vertices, faces, segments, layer, nozzle)
     metrics.update(metadata)
+    metrics["metadata_keys"] = sorted(metadata)
     return GCodeFdmImportResult(_model(path, vertices, faces, metrics), metrics)
 
 

@@ -9,14 +9,17 @@ from scipy.ndimage import gaussian_filter
 
 from services.model_service_constants import (
     FIELD_THICKNESS_KEY,
+    LATTICE_FAMILY_KEY,
+    TPMS_FAMILY,
     THICKNESS_CONTROL_MODE,
     THICKNESS_CONTROL_MODE_KEY,
 )
+from services.model_threshold_description import density_threshold_description
 
 
 GradientCoordinates = Callable[[str, np.ndarray, np.ndarray, np.ndarray, list[float]], dict[str, tuple[str, np.ndarray]]]
 PhysicalThickness = Callable[[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, float], float]
-SandwichField = Callable[[np.ndarray, np.ndarray, np.ndarray, list[float], str, Any, float], np.ndarray]
+SandwichField = Callable[[np.ndarray, np.ndarray, np.ndarray, list[float], str, Any, float, str], np.ndarray]
 SandwichDensity = Callable[[str, dict[str, Any]], float]
 BoundarySides = Callable[[dict[str, Any], str], dict[str, bool]]
 ThresholdForDensity = Callable[[float], float]
@@ -177,7 +180,10 @@ def _apply_sandwich_panel(input_data: ThicknessInput, dependencies: ThicknessDep
     if not input_data.sandwich_enabled:
         return thickness_field, description, None
     boundary_type = _effective_boundary_type(input_data)
-    panel_mask = dependencies.outward_sandwich_signed_field(input_data.real_x, input_data.real_y, input_data.real_z, input_data.lengths, boundary_type, input_data.radius_value, input_data.sandwich_thickness) < 0.0
+    from services.sandwich_axis import normalized_sandwich_axis
+
+    axis = normalized_sandwich_axis(input_data.values)
+    panel_mask = dependencies.outward_sandwich_signed_field(input_data.real_x, input_data.real_y, input_data.real_z, input_data.lengths, boundary_type, input_data.radius_value, input_data.sandwich_thickness, axis) < 0.0
     panel_threshold = dependencies.threshold_for_density(dependencies.sandwich_panel_density_pct(input_data.mode, input_data.values))
     return np.where(panel_mask, panel_threshold, thickness_field), description, float(panel_threshold)
 
@@ -192,7 +198,9 @@ def _thickness_for_values(input_data: ThicknessInput, dependencies: ThicknessDep
         threshold = dependencies.physical_thickness_threshold(input_data.field_values, input_data.mask, input_data.eval_real_x, input_data.eval_real_y, input_data.eval_real_z, thickness_mm)
         return threshold, f"thickness~{thickness_mm:.3g} mm", None
     density_pct = float(values[density_key])
-    return dependencies.threshold_for_density(density_pct), f"rho={density_pct:.1f}%", None
+    threshold = dependencies.threshold_for_density(density_pct)
+    family = str(values.get(LATTICE_FAMILY_KEY, TPMS_FAMILY))
+    return threshold, density_threshold_description(density_pct, threshold, family), None
 
 
 def _visualization_field(input_data: ThicknessInput, thickness_field: np.ndarray | float) -> np.ndarray | float | None:
@@ -211,7 +219,9 @@ def _has_variation(values: np.ndarray) -> bool:
 
 
 def _append_description_details(input_data: ThicknessInput, description: str, dependencies: ThicknessDependencies) -> str:
-    description = _append_if(input_data.values.get("sandwich_enabled"), description, f"Sandwich={float(input_data.values.get('sandwich_thickness', 0.0)):.3g} mm")
+    axis = str(input_data.values.get("sandwich_axis", "z")).upper()
+    sandwich = f"Sandwich={float(input_data.values.get('sandwich_thickness', 0.0)):.3g} mm ({axis})"
+    description = _append_if(input_data.values.get("sandwich_enabled"), description, sandwich)
     description = _append_if(input_data.values.get("twist_enabled"), description, "Twist")
     description = _append_if(input_data.values.get("twist_after_generated"), description, "Generated Twist")
     return _append_boundary_layers(input_data, description, dependencies)

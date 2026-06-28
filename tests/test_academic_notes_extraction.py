@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 import unittest
 
-from constants import AUXETIC_ITEMS, LATTICE_ITEMS, POROUS_ITEMS, TPMS_ITEMS
+from constants import LATTICE_ITEMS, POROUS_ITEMS, TPMS_ITEMS
 from mode_catalog import MAIN_TABS, SUB_TABS
 from services.academic_notes import build_academic_notes_text
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
@@ -35,7 +35,7 @@ class AcademicNotesExtractionTest(unittest.TestCase):
     def test_academic_notes_include_all_builtin_structures(self) -> None:
         """Science notes must not return to a short sampled equation list."""
         notes = build_academic_notes_text()
-        for name in [*TPMS_ITEMS, *LATTICE_ITEMS, *AUXETIC_ITEMS, *POROUS_ITEMS]:
+        for name in [*TPMS_ITEMS, *LATTICE_ITEMS, *POROUS_ITEMS]:
             self.assertIn(name, notes)
 
     def test_academic_notes_include_current_methods_and_modes(self) -> None:

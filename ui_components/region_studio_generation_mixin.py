@@ -13,11 +13,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QPushButton,
     QWidget,
 )
-import re
 
-from PySide6.QtWidgets import QMessageBox
-
-from ui_components.message_dialogs import show_question_box, show_warning_box
+from ui_components.message_dialogs import show_warning_box
 
 from constants import (
     C_BTN_GREEN,
@@ -336,10 +333,6 @@ class RegionStudioGenerationMixin:
             if exit_status != QProcess.ExitStatus.NormalExit or exit_code != 0 or output_path is None or not Path(output_path).exists():
                 reason = stderr.splitlines()[-1] if stderr else f"worker exit code {exit_code}"
                 self._region_studio_generation_cleanup(busy_buttons)
-                if "CAD full generate grid is too large" in reason:
-                    self._region_studio_set_status(f"Region Studio generate failed: {reason}")
-                    self._region_studio_offer_force_large_grid(reason, preview)
-                    return
                 self._region_studio_set_status(f"Region Studio generate failed: {reason}")
                 return
             try:
@@ -365,25 +358,6 @@ class RegionStudioGenerationMixin:
                 self._region_studio_set_status(f"Region Studio generate failed: {reason}")
             finally:
                 self._region_studio_generation_cleanup(busy_buttons)
-
-        def _region_studio_offer_force_large_grid(self, reason: str, preview: bool) -> None:
-            match = re.search(r"([\d,]+)\s+points requested", reason)
-            points = int(match.group(1).replace(",", "")) if match else 0
-            ram_gb = points * 4 / 1_073_741_824 if points else 0
-            ram_text = f"approximately {ram_gb:.1f} GB RAM" if ram_gb > 0 else "a large amount of RAM"
-            mesh_match = re.search(r"Use Mesh >= ([\d.]+\s*\S+)", reason)
-            mesh_hint = f"\nRecommended Mesh: >= {mesh_match.group(1)}" if mesh_match else ""
-            result = show_question_box(
-                parent=self.app,
-                title="Large Grid Warning",
-                text="This grid is very large and may take a long time or run out of memory.",
-                informative_text=(
-                    f"{points:,} points will be computed, requiring {ram_text}.{mesh_hint}\n"
-                    "Generate anyway?"
-                ),
-            )
-            if result == QMessageBox.StandardButton.Yes:
-                self._region_studio_generate_async(preview, force_large_grid=True)
 
         def _region_studio_generation_cleanup(self, busy_buttons: list[QWidget]) -> None:
             self.app.region_generation_cleanup.cleanup(

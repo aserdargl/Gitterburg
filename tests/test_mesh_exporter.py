@@ -6,9 +6,14 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import numpy as np
+import meshio
 
 from services.mesh_export_constants import (
     MESH_EXPORT_FORMAT_3MF,
+    MESH_EXPORT_EXTENSION_BY_FORMAT,
+    MESH_EXPORT_FORMAT_ABAQUS,
+    MESH_EXPORT_FORMAT_ANSYS,
+    MESH_EXPORT_FORMAT_FLUENT,
     MESH_EXPORT_FORMAT_OBJ,
     MESH_EXPORT_FORMAT_PLY,
     MESH_EXPORT_FORMAT_STL,
@@ -34,7 +39,8 @@ class MeshExporterTest(unittest.TestCase):
         """STL, OBJ, PLY, VTP, and 3MF exports must produce non-empty files."""
         with tempfile.TemporaryDirectory() as tmp:
             for mesh_format in self._supported_formats():
-                path = Path(tmp) / f"mesh.{mesh_format.lower()}"
+                extension = MESH_EXPORT_EXTENSION_BY_FORMAT[mesh_format]
+                path = Path(tmp) / f"mesh{extension}"
                 export_mesh(str(path), self.vertices, self.faces, mesh_format)
                 self.assertGreater(path.stat().st_size, 0, mesh_format)
 
@@ -45,6 +51,34 @@ class MeshExporterTest(unittest.TestCase):
             export_mesh(str(path), self.vertices, self.faces, MESH_EXPORT_FORMAT_3MF)
             with ZipFile(path) as package:
                 self.assertIn("3D/3dmodel.model", package.namelist())
+
+    def test_abaqus_inp_has_nodes_and_s3_elements(self) -> None:
+        """Abaqus export must list 1-based nodes and S3 triangle elements."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mesh.inp"
+            export_mesh(str(path), self.vertices, self.faces, MESH_EXPORT_FORMAT_ABAQUS)
+            text = path.read_text(encoding="ascii")
+        self.assertIn("*NODE", text)
+        self.assertIn("*ELEMENT, TYPE=S3", text)
+        self.assertIn("1, 1, 2, 3", text)
+
+    def test_ansys_cdb_has_nblock_and_eblock(self) -> None:
+        """Ansys export must be an APDL archive with node and element blocks."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mesh.cdb"
+            export_mesh(str(path), self.vertices, self.faces, MESH_EXPORT_FORMAT_ANSYS)
+            text = path.read_text(encoding="ascii")
+        self.assertIn("ET,1,181", text)
+        self.assertIn("NBLOCK,6,SOLID,4,4", text)
+        self.assertIn("EBLOCK,19,SOLID,2,2", text)
+
+    def test_fluent_surface_export_round_trips_as_triangles(self) -> None:
+        """Fluent export must remain a readable triangle surface mesh."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "surface.msh"
+            export_mesh(str(path), self.vertices, self.faces, MESH_EXPORT_FORMAT_FLUENT)
+            imported = meshio.read(path)
+            self.assertEqual(len(imported.cells_dict["triangle"]), len(self.faces))
 
     def test_export_path_replaces_old_extension(self) -> None:
         """Choosing another mesh format must not keep the old STL extension."""
@@ -76,6 +110,9 @@ class MeshExporterTest(unittest.TestCase):
             MESH_EXPORT_FORMAT_PLY,
             MESH_EXPORT_FORMAT_VTP,
             MESH_EXPORT_FORMAT_3MF,
+            MESH_EXPORT_FORMAT_ABAQUS,
+            MESH_EXPORT_FORMAT_ANSYS,
+            MESH_EXPORT_FORMAT_FLUENT,
         )
 
 

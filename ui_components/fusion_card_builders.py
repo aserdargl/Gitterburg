@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from constants import C_BG_SOFT, C_BORDER, C_BTN_GREEN, C_BTN_RED
 from services.merge_methods import merge_method_by_display_name, merge_method_options
+from services.structure_family_visibility import VISIBLE_INTERPHASE_LABELS, VISIBLE_STRUCTURE_FAMILIES, VISIBLE_STRUCTURE_LABELS
 from services.model_service_constants import (
     CORE_LAYER_BOUNDARY_TOOLTIP,
     CORE_LAYER_CENTER_X_KEY,
@@ -47,6 +48,7 @@ from services.model_service_constants import (
     CORE_LAYER_VOLUME_SHAPE_KEY,
     CORE_LAYER_WIDTH_Y_KEY,
     FIELD_THICKNESS_KEY,
+    HYBRID_MODE,
     THICKNESS_CONTROL_MODE_KEY,
 )
 from ui_components.custom_widgets import _EditableLabel
@@ -112,6 +114,10 @@ def _make_boundary_position_spin(value: float) -> CoreBoundaryInput:
 
 def _core_structure_controls_enabled(mode: str, preserved: dict | None) -> bool:
     return mode == CORE_LAYERS_MODE or bool((preserved or {}).get(CORE_LAYER_ENABLED_KEY, False))
+
+
+def _structure_thickness_control_enabled(mode: str, preserved: dict | None) -> bool:
+    return mode == HYBRID_MODE or _core_structure_controls_enabled(mode, preserved)
 
 
 def _compact_line_edit(text: object, width: int, minimum: float, maximum: float, decimals: int) -> QLineEdit:
@@ -193,7 +199,7 @@ def _apply_hybrid_structure_card_color(builder, widget: dict, color: str) -> Non
 
 def sequential_structure_defaults(builder, mode: str, index: int) -> tuple[str, str]:
     if builder._is_fusion_mode(mode):
-        family_defaults = ["tpms", "lattice", "porous", "auxetic"]
+        family_defaults = list(VISIBLE_STRUCTURE_FAMILIES)
         family = family_defaults[index % len(family_defaults)]
     else:
         family = builder._family_for_mode("Hybrid")
@@ -303,7 +309,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         family_key = builder._family_for_mode("Hybrid")
     else:
         family_key = (preserved or {}).get("family", family_key)
-    family_combo = builder._make_combo(["TPMS", "Lattice", "Auxetic", "Porous"])
+    family_combo = builder._make_combo(list(VISIBLE_STRUCTURE_LABELS))
     family_combo.setCurrentText(builder._family_label_from_key(family_key))
     family_combo.setFixedWidth(builder._combo_width_px())
     type_combo = builder._make_combo([])
@@ -396,28 +402,25 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     dens_input.setStyleSheet(_structure_line_style())
     dens_input.setPlaceholderText("Density")
     cell_input = _make_structure_cell_input(preserved) if core_controls_enabled else None
-    density_mode = (
-        _make_structure_density_mode_button(builder, preserved, dens_input, dens_lbl)
-        if core_controls_enabled
-        else None
-    )
+    density_mode = _make_structure_density_mode_button(builder, preserved, dens_input, dens_lbl) if _structure_thickness_control_enabled(mode, preserved) else None
 
     if mode == "Hybrid":
         header.setFixedWidth(44)
         type_combo.setFixedWidth(116)
         header_row.insertWidget(0, color_chip)
         header_row.addWidget(type_combo)
-        header_row.addWidget(dens_input)
         header_row.addStretch()
         header_row.addWidget(custom_check, 0, Qt.AlignBottom)
         fl.addLayout(header_row)
+        hybrid_row = QHBoxLayout()
+        hybrid_row.setContentsMargins(0, 0, 0, 0)
+        hybrid_row.setSpacing(4)
         if hybrid_variant_wrap is not None:
-            hybrid_row = QHBoxLayout()
-            hybrid_row.setContentsMargins(0, 0, 0, 0)
-            hybrid_row.setSpacing(0)
-            hybrid_row.addStretch()
-            hybrid_row.addWidget(hybrid_variant_wrap, 0, Qt.AlignRight)
-            fl.addLayout(hybrid_row)
+            hybrid_row.addWidget(hybrid_variant_wrap)
+        hybrid_row.addStretch()
+        hybrid_row.addWidget(density_mode)
+        hybrid_row.addWidget(dens_input)
+        fl.addLayout(hybrid_row)
     else:
         header_row.insertWidget(0, color_chip)
         header_row.addWidget(custom_check)
@@ -747,7 +750,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         thickness_box_layout.addWidget(interphase_thickness)
         thickness_box_layout.addWidget(unit_label)
 
-        interphase_family = builder._make_combo(["Blend", "Solid", "TPMS", "Lattice", "Porous", "Auxetic"])
+        interphase_family = builder._make_combo(list(VISIBLE_INTERPHASE_LABELS))
         interphase_family.setFixedWidth(90)
         interphase_family.setToolTip(
             "Interphase type. Solid inserts a dense transition band. Blend only smooths the mathematical transition, "
@@ -760,13 +763,12 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
             "tpms": "TPMS",
             "lattice": "Lattice",
             "porous": "Porous",
-            "auxetic": "Auxetic",
         }.get(family_value, "Solid"))
         interphase_family.setCurrentIndex(family_index if family_index >= 0 else 0)
 
         interphase_structure = builder._make_combo([])
         interphase_structure.setFixedWidth(120)
-        interphase_structure.setToolTip("Structure used inside the interphase band when TPMS, Lattice, Porous, or Auxetic is selected.")
+        interphase_structure.setToolTip("Structure used inside the interphase band when TPMS, Lattice, or Porous is selected.")
 
         interphase_cell = QLineEdit(str((preserved or {}).get("interphase_cell", "1")))
         interphase_cell.setAlignment(Qt.AlignCenter)
@@ -810,8 +812,6 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
                 return "lattice"
             if text == "porous":
                 return "porous"
-            if text == "auxetic":
-                return "auxetic"
             if text == "tpms":
                 return "tpms"
             return "blend"

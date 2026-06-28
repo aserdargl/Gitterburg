@@ -1,7 +1,7 @@
 try:
     from app_version import APP_VERSION
 except ImportError:
-    APP_VERSION = "2.0"
+    APP_VERSION = "1.0"
 
 
 def _int_to_roman(value: int) -> str:

@@ -313,7 +313,7 @@ class CustomPageMixin:
             "Lattice Sheet": "Sheet and shell lattices that complement TPMS-style continuous surfaces.",
             "Voronoi Cell": "Voronoi and centroidal cellular structures with seed, density and thickness control.",
             "Stochastic Foam": "Random foam-like structures with statistical pore control and seeded reproducibility.",
-            "Fusion": "Fusion tools for combining TPMS, lattice, auxetic and porous families with per-region merge methods.",
+            "Fusion": "Fusion tools for combining TPMS, lattice, and porous families with per-region merge methods.",
             "Periodic": "Planned for oscillatory or repeating transition masks in the fusion region.",
             "Union": "Planned for true voxel-domain boolean union between generated fields.",
             "Intersection": "Planned for true voxel-domain boolean intersection between generated fields.",

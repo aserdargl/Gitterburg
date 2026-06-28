@@ -23,7 +23,7 @@ PUBLISH_CONFIG_FILE = ROOT / "update_publish_config.json"
 VERSION_FILE = ROOT / "version.txt"
 APP_VERSION_FILE = ROOT / "app_version.py"
 BUILD_SEQUENCE_FILE = ROOT / "build_sequence.txt"
-VERSION_PATTERN = re.compile(r"V?(\d+)(?:\.(\d+))?(?:\.(\d+))?", re.IGNORECASE)
+VERSION_PATTERN = re.compile(r"V?(\d+)(?:\.(\d+))?", re.IGNORECASE)
 MYDRIVE_DEFAULT_DIR = Path(r"C:\Users\Ahmet Serdar\MyDrive\X-MySoftware\Gitterburg")
 BUILD_DIR = ROOT / "build_release"
 DIST_DIR = ROOT / "dist_release"
@@ -554,10 +554,9 @@ def normalize_version(version: str, default: str = "V1.0") -> str:
         return normalize_version(default, "V1")
     major = int(match.group(1))
     minor = int(match.group(2) or 0)
-    patch = int(match.group(3) or 0)
     major += minor // 10
     minor = minor % 10
-    return f"V{major}.{minor}.{patch}" if patch else (f"V{major}" if minor == 0 else f"V{major}.{minor}")
+    return f"V{major}.{minor}"
 
 
 def version_file_value(version: str) -> str:
@@ -602,14 +601,14 @@ def app_version_source(version: str, sequence: int) -> str:
     )
 
 
-def bump_patch(version: str) -> str:
+def bump_minor(version: str) -> str:
+    """Increment the second and final application version component."""
     match = VERSION_PATTERN.search(normalize_version(version))
     if match is None:
         raise ValueError(f"Invalid version string: {version}")
     major = int(match.group(1))
-    minor = int(match.group(2) or 0)
-    patch = int(match.group(3) or 0) + 1
-    return f"V{major}.{minor}.{patch}"
+    minor = int(match.group(2) or 0) + 1
+    return normalize_version(f"V{major}.{minor}")
 
 
 def bump_major(version: str) -> str:
@@ -617,7 +616,7 @@ def bump_major(version: str) -> str:
     match = VERSION_PATTERN.search(normalize_version(version))
     if match is None:
         raise ValueError(f"Invalid version string: {version}")
-    return f"V{int(match.group(1)) + 1}.0.0"
+    return f"V{int(match.group(1)) + 1}.0"
 
 
 def resolve_build_version(
@@ -632,7 +631,7 @@ def resolve_build_version(
     if bump_major_version:
         return bump_major(current_version)
     if bump_version:
-        return bump_patch(current_version)
+        return bump_minor(current_version)
     return read_version()
 
 

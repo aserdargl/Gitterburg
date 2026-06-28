@@ -6,9 +6,12 @@ from typing import Any
 
 import numpy as np
 
+from constants import GPU_FIELD_BACKEND_CPU
+from core.auxetic_reentrant import reentrant_honeycomb_field
 from core.libraries import evaluate_custom_equation, parse_custom_parameters
 from core.porous import stochastic_foam_field, voronoi_distance_field
 from services.custom_equation_evaluator import evaluate_saved_custom_equation
+from services.gpu_field_backend import evaluate_lattice_field_on_gpu
 from services.model_service_constants import FUSION_SEQUENTIAL_MODES
 from services.model_service_fields import (
     _build_porous_custom_globals,
@@ -33,6 +36,8 @@ class FieldEvaluationResult:
     thickness_field: np.ndarray | float | None = None
     signed_field_override: np.ndarray | None = None
     description: str | None = None
+    backend: str = GPU_FIELD_BACKEND_CPU
+    structure_thicknesses: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -131,9 +136,22 @@ def _standard_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
 
 
 def _lattice_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
+    if input_data.lattice_family == "auxetic":
+        angle = float(input_data.values.get("auxetic_angle", 60.0))
+        field = reentrant_honeycomb_field(input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid, angle)
+        return FieldEvaluationResult(field, description=f"Re-entrant honeycomb | angle={angle:g} deg")
     custom_field = _saved_custom_field(input_data, input_data.values["tpms"])
     if custom_field is not None:
         return FieldEvaluationResult(custom_field)
+    gpu_result = evaluate_lattice_field_on_gpu(
+        input_data.values["tpms"],
+        input_data.lattice_eval,
+        input_data.eval_x_grid,
+        input_data.eval_y_grid,
+        input_data.eval_z_grid,
+    )
+    if gpu_result.field_values is not None:
+        return FieldEvaluationResult(gpu_result.field_values, backend=gpu_result.backend)
     field = input_data.lattice_eval(input_data.values["tpms"], input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid)
     return FieldEvaluationResult(field)
 
@@ -168,9 +186,9 @@ def _sequential_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult
     axis_key = "blend_axis" if input_data.mode == "Hybrid" else "fusion_axis"
     fallback_axis = input_data.values.get(axis_key, "Z")
     axis = input_data.values.get("merge_axis", fallback_axis)
-    field, thickness, signed, desc, _merge_equations = _build_sequential_merge(input_data.mode, input_data.values.get("structures", []), input_data.values.get("merge_regions", []), axis, input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid, input_data.eval_real_x, input_data.eval_real_y, input_data.eval_real_z, input_data.lengths, input_data.mask)
+    field, thickness, signed, desc, _merge_equations, structure_thicknesses = _build_sequential_merge(input_data.mode, input_data.values.get("structures", []), input_data.values.get("merge_regions", []), axis, input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid, input_data.eval_real_x, input_data.eval_real_y, input_data.eval_real_z, input_data.lengths, input_data.mask)
     label = "Hybrid Merge" if input_data.mode == "Hybrid" else "Fusion Merge"
-    return FieldEvaluationResult(field, visualization_field=thickness, visualization_label=label, thickness_field=thickness, signed_field_override=signed, description=desc)
+    return FieldEvaluationResult(field, visualization_field=thickness, visualization_label=label, thickness_field=thickness, signed_field_override=signed, description=desc, structure_thicknesses=structure_thicknesses)
 
 
 def _shift_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:

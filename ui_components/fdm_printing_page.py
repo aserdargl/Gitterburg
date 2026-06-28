@@ -18,6 +18,10 @@ FDM_MESH_SIZE_INPUT_NAME = "mesh_size"
 FDM_AUTO_MESH_BUTTON_TEXT = "Auto Mesh"
 FDM_AUTO_MESH_BUTTON_WIDTH = 82
 FDM_AUTO_MESH_BUTTON_HEIGHT = 22
+FDM_OVERRIDE_INPUT_NAMES = ("layer_thickness", "nozzle_diameter")
+FDM_OVERRIDE_BUTTON_TEXT = "Edit"
+FDM_OVERRIDE_BUTTON_WIDTH = 48
+FDM_OVERRIDE_BUTTON_HEIGHT = 22
 FDM_ACTIONS_SPACING = 5
 FDM_ACTION_BUTTON_WIDTH = STICKY_ACTION_BUTTON_WIDTH
 FDM_ACTION_BUTTON_HEIGHT = ACTION_BUTTON_HEIGHT
@@ -107,14 +111,17 @@ class FdmPrintingPageMixin:
         label_widget = self._make_fdm_label(label)
         unit_widget = self._make_fdm_unit(unit)
         auto_button = self._make_fdm_auto_mesh_button(name)
+        override_button = self._make_fdm_override_button(name)
         row.addWidget(label_widget)
         if auto_button is not None:
             row.addWidget(auto_button)
         row.addWidget(field)
         row.addWidget(unit_widget)
+        if override_button is not None:
+            row.addWidget(override_button)
         row.addStretch()
         layout.addWidget(row_widget)
-        self._store_fdm_input(name, field, label_widget, row_widget, unit_widget, auto_button)
+        self._store_fdm_input(name, field, label_widget, row_widget, unit_widget, auto_button, override_button)
         self._sync_initial_fdm_auto_mesh(name)
 
     def _make_fdm_row(self) -> tuple[QWidget, QHBoxLayout]:
@@ -153,12 +160,24 @@ class FdmPrintingPageMixin:
         button.toggled.connect(self.app._on_fdm_mesh_auto_toggled)
         return button
 
-    def _store_fdm_input(self, name: str, widget, label, row_widget: QWidget, unit, auto_button=None) -> None:
+    def _make_fdm_override_button(self, name: str):
+        if name not in FDM_OVERRIDE_INPUT_NAMES:
+            return None
+        button = QPushButton(FDM_OVERRIDE_BUTTON_TEXT)
+        button.setFixedSize(FDM_OVERRIDE_BUTTON_WIDTH, FDM_OVERRIDE_BUTTON_HEIGHT)
+        button.setToolTip("Value read from G-code. Click to edit manually.")
+        button.setVisible(False)
+        button.clicked.connect(lambda _checked=False, target=name: self.app._on_fdm_override_clicked(target))
+        return button
+
+    def _store_fdm_input(self, name: str, widget, label, row_widget: QWidget, unit, auto_button=None, override_button=None) -> None:
         key = self._fdm_key(name)
         self.app.inputs[key] = widget
         self.app.input_meta[key] = {"label": label, "unit": unit, "base_text": label.text(), "row": row_widget}
         if auto_button is not None:
             self.app.input_meta[key]["auto"] = auto_button
+        if override_button is not None:
+            self.app.input_meta[key]["override"] = override_button
 
     def _sync_initial_fdm_auto_mesh(self, name: str) -> None:
         if name != FDM_MESH_SIZE_INPUT_NAME or not hasattr(self.app, "_on_fdm_mesh_auto_toggled"):

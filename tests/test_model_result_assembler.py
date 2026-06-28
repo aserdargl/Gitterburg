@@ -20,11 +20,11 @@ class ModelResultAssemblerTest(unittest.TestCase):
         self.assertEqual(result.overlay_info["boundaries"], [0.5])
         self.assertIn("S1=Gyroid", result.debug_label)
         self.assertEqual(result.profile["wall_total_thickness_mm"], 1.5)
-        self.assertEqual(result.profile["wall_outer_thickness"], 0.2)
-        self.assertEqual(result.profile["wall_inner_thickness"], 0.4)
-        self.assertTrue(result.profile["wall_fill_void_material"])
+        self.assertEqual(result.profile["wall_layer_thickness"], 0.2)
+        self.assertEqual(result.profile["wall_layer_gap"], 0.3)
+        self.assertEqual(result.profile["wall_layer_count"], 3)
         self.assertNotIn("wall_core_thickness", result.profile)
-        self.assertIn("Wall Layers total~1.5 mm outer=0.2 mm inner=0.4 mm", result.description)
+        self.assertIn("Wall Layers 3x0.2 mm gap=0.3 mm", result.description)
         self.assertEqual(result.profile["resolution_requested_mesh"], 10.0)
 
     def test_model_service_delegates_result_assembly(self) -> None:
@@ -70,9 +70,9 @@ def _values() -> dict:
         "fusion_axis": "Y",
         "wall_layers_enabled": True,
         "wall_total_thickness_mm": 1.5,
-        "wall_outer_thickness": 0.2,
-        "wall_inner_thickness": 0.4,
-        "wall_fill_void_material": True,
+        "wall_layer_thickness": 0.2,
+        "wall_layer_gap": 0.3,
+        "wall_layer_count": 3,
         "boundary_layers_enabled": True,
         "boundary_layer_thickness": 0.05,
         "structures": [

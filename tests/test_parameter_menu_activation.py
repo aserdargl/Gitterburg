@@ -60,6 +60,7 @@ class ParameterMenuActivationTests(unittest.TestCase):
         self.assertNotIn("twist_enabled", values)
         self.assertNotIn("twist_after_generated", values)
         self.assertNotIn("twist_components", values)
+        self.assertFalse(values["wall_layers_enabled"])
 
     def test_open_twist_menu_allows_checked_inputs(self) -> None:
         app = self._app_with_normal_inputs()

@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-import subprocess
-
 from PySide6.QtCore import QThread, QTimer, Slot
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from constants import C_BTN_BEIGE
+from services.update_installer_launcher import launch_installer_after_current_process_exits
 from services.update_service import UpdateInfo
 from ui_components.button_styles import settings_alert_button_style, settings_update_button_style
 from ui_components.message_dialogs import show_info_box, show_question_box, show_warning_box
@@ -14,13 +13,16 @@ CHECKING_FOR_UPDATES_MESSAGE = "Checking for updates..."
 NO_UPDATE_FOUND_MESSAGE = "No update found."
 UPDATE_FAILED_TEMPLATE = "{title} failed:\n{message}"
 UPDATE_STATUS_MESSAGE = "Download {title} setup now..."
+UPDATE_AVAILABLE_MESSAGE = "Update V{version} is available."
 SETUP_DOWNLOADED_MESSAGE = "Update setup downloaded: {path}"
 SILENT_DOWNLOAD_FAILED_MESSAGE = "Update download failed."
 UP_TO_DATE_TEMPLATE = "Gitterburg V{version} is up to date."
-RUN_SETUP_PROMPT = "Gitterburg V{version} is ready.\n\nRun setup now and close Gitterburg?"
+DOWNLOAD_SETUP_PROMPT = "Gitterburg V{version} is available.\n\nDownload setup now?"
+RUN_SETUP_PROMPT = "Gitterburg V{version} is ready.\n\nClose Gitterburg and run setup now?"
 UPDATE_CHECK_TITLE = "Update Check"
 SETUP_DOWNLOAD_TITLE = "Setup Download"
 UPDATE_AVAILABLE_TITLE = "Update Available"
+SETUP_LAUNCH_TITLE = "Setup Launch"
 UNKNOWN_ERROR_MESSAGE = "Unknown error."
 UPDATE_ALERT_FLASH_MS = 650
 
@@ -108,7 +110,21 @@ class UpdateMixin:
             return
         self._last_update_info = update
         self._set_update_alert(update)
-        self._start_update_download(update)
+        self.status.setText(UPDATE_AVAILABLE_MESSAGE.format(version=update.version))
+        if self._update_check_show_no_update:
+            self._prompt_update_download(update)
+
+    def _prompt_update_download(self, update: UpdateInfo) -> None:
+        """Ask whether the available installer should be downloaded."""
+        answer = show_question_box(
+            self,
+            UPDATE_AVAILABLE_TITLE,
+            DOWNLOAD_SETUP_PROMPT.format(version=update.version),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self._start_update_download(update)
 
     def _set_update_alert(self, update: UpdateInfo | None) -> None:
         """Set alert state and start/stop flash timer."""
@@ -218,7 +234,10 @@ class UpdateMixin:
             QMessageBox.StandardButton.Yes,
         )
         if answer == QMessageBox.StandardButton.Yes:
-            subprocess.Popen([installer_path], shell=False)
+            result = launch_installer_after_current_process_exits(installer_path)
+            if not result.is_success:
+                self._handle_update_error(SETUP_LAUNCH_TITLE, result.error)
+                return
             app = QApplication.instance()
             if app is not None:
                 app.quit()

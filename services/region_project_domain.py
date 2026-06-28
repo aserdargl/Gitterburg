@@ -10,7 +10,7 @@ DEFAULT_STRUCTURE_BY_FAMILY = {
     "solid": "Solid",
     "tpms": "Gyroid",
     "lattice": "BCC",
-    "auxetic": "ReEntrant",
+    "auxetic": "Re-entrant Honeycomb",
     "porous": "Voronoi Cell",
 }
 

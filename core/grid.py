@@ -169,17 +169,19 @@ def _get_boundary_numpy(
     boundary_type: str,
     radius_value: float,
 ) -> np.ndarray:
-    cx, cy, cz = lengths / 2.0
+    cx = np.float32(lengths[0] / 2.0)
+    cy = np.float32(lengths[1] / 2.0)
+    cz = np.float32(lengths[2] / 2.0)
 
     if boundary_type == "Cylindrical":
-        r = float(radius_value) if float(radius_value) > 0 else min(lengths[0], lengths[1]) / 2
-        return np.sqrt((real_x - cx) ** 2 + (real_y - cy) ** 2) - r
+        r = np.float32(float(radius_value) if float(radius_value) > 0 else min(lengths[0], lengths[1]) / 2)
+        return (np.sqrt((real_x - cx) ** 2 + (real_y - cy) ** 2) - r).astype(np.float32, copy=False)
 
     if boundary_type == "Spherical":
-        r = float(radius_value) if float(radius_value) > 0 else min(lengths) / 2
-        return np.sqrt((real_x - cx) ** 2 + (real_y - cy) ** 2 + (real_z - cz) ** 2) - r
+        r = np.float32(float(radius_value) if float(radius_value) > 0 else min(lengths) / 2)
+        return (np.sqrt((real_x - cx) ** 2 + (real_y - cy) ** 2 + (real_z - cz) ** 2) - r).astype(np.float32, copy=False)
 
-    return -np.ones_like(real_x)
+    return -np.ones_like(real_x, dtype=np.float32)
 
 
 def _build_uniform_arrays(
@@ -200,11 +202,39 @@ def _build_numpy_uniform_arrays(
     dims: np.ndarray,
     point_counts: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    lengths = cell_size * dims
-    x_mm = np.linspace(0, lengths[0], point_counts[0], dtype=np.float32)
-    y_mm = np.linspace(0, lengths[1], point_counts[1], dtype=np.float32)
-    z_mm = np.linspace(0, lengths[2], point_counts[2], dtype=np.float32)
+    x_mm, y_mm, z_mm = uniform_axes_mm(cell_size, dims, point_counts)
     return _meshgrid_from_axes(cell_size, x_mm, y_mm, z_mm)
+
+
+def uniform_axes_mm(
+    cell_size: np.ndarray,
+    dims: np.ndarray,
+    point_counts: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return the 1-D mm-space axes of a uniform grid (separable coordinates).
+
+    The full meshgrid is the outer product of these axes, so a z-slab grid can
+    be rebuilt by meshgridding ``x_mm``, ``y_mm`` and a *slice* of ``z_mm`` —
+    yielding coordinates bit-identical to slicing the full grid, without ever
+    materialising the full N³ coordinate arrays.
+    """
+    lengths = cell_size * dims
+    x_mm = np.linspace(0, lengths[0], int(point_counts[0]), dtype=np.float32)
+    y_mm = np.linspace(0, lengths[1], int(point_counts[1]), dtype=np.float32)
+    z_mm = np.linspace(0, lengths[2], int(point_counts[2]), dtype=np.float32)
+    return x_mm, y_mm, z_mm
+
+
+def uniform_point_counts(
+    cell_size: np.ndarray,
+    dims: np.ndarray,
+    mesh_pts: int,
+    target_spacing_mm: float | None,
+    max_total_points: int | None,
+) -> np.ndarray:
+    """Resolve uniform grid point counts, honouring an optional budget cap."""
+    counts = _uniform_point_counts(cell_size, dims, mesh_pts, target_spacing_mm)
+    return _limit_point_counts(counts, max_total_points)
 
 
 def _meshgrid_from_axes(

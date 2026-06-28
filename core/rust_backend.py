@@ -13,6 +13,10 @@ from services.acceleration_warning_state import set_rust_acceleration_warning
 GridArrays = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 StatsTuple = tuple[float, float, float, float]
 
+# Sentinel distinguishing "Rust unavailable, use fallback" from a genuine
+# Rust-computed ``None`` (no usable gradient).
+GRADIENT_UNAVAILABLE: object = object()
+
 
 class RustGridBackend:
     """Calls the optional Rust grid module when it is installed and enabled."""
@@ -89,6 +93,40 @@ class RustGridBackend:
         except Exception as exc:
             set_rust_acceleration_warning(f"Rust mesh-stat acceleration failed: {exc}")
             return None
+
+    def surface_gradient_median(
+        self,
+        field_values: np.ndarray,
+        mask: np.ndarray,
+        ax: np.ndarray,
+        ay: np.ndarray,
+        az: np.ndarray,
+    ) -> float | None | object:
+        """Return the Rust robust surface-gradient median.
+
+        Returns :data:`GRADIENT_UNAVAILABLE` when Rust is disabled, the module
+        lacks the function (older build), or the call fails — the caller then
+        uses its NumPy fallback. A genuine ``None`` means Rust ran but found no
+        usable gradient.
+        """
+        module = self._module_for_call()
+        if module is None:
+            return GRADIENT_UNAVAILABLE
+        function = getattr(module, "surface_gradient_median", None)
+        if function is None:
+            return GRADIENT_UNAVAILABLE
+        try:
+            result = function(
+                np.ascontiguousarray(field_values, dtype=np.float32),
+                np.ascontiguousarray(mask, dtype=bool),
+                np.ascontiguousarray(ax, dtype=np.float32),
+                np.ascontiguousarray(ay, dtype=np.float32),
+                np.ascontiguousarray(az, dtype=np.float32),
+            )
+        except Exception as exc:
+            set_rust_acceleration_warning(f"Rust gradient acceleration failed: {exc}")
+            return GRADIENT_UNAVAILABLE
+        return None if result is None else float(result)
 
     def _module_for_call(self) -> Any | None:
         if not current_acceleration_settings().rust_enabled:

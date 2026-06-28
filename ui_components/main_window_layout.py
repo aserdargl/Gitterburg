@@ -30,14 +30,23 @@ from constants import (
     MESH_UNIT_COMBO_WIDTH,
     MESH_UNIT_COMBO_COMPACT_PROPERTY,
     STICKY_ACTION_BUTTON_WIDTH,
+    STICKY_ACTIONS_BACKGROUND,
+    STICKY_ACTIONS_BORDER,
+    STICKY_ACTIONS_DIVIDER_HEIGHT,
     STICKY_ACTIONS_BOTTOM_GAP,
     STICKY_ACTIONS_SIDE_GAP,
+    STICKY_ACTIONS_TOP_GAP,
     STICKY_ACTIONS_WIDTH,
     STICKY_AUTO_MESH_BUTTON_TEXT,
     STICKY_AUTO_MESH_BUTTON_WIDTH,
     STICKY_CAD_MESH_BUTTON_WIDTH,
 )
 from services.mesh_spacing import mesh_spacing_unit_items
+from services.model_service_constants import GENERATION_COMPLETED_STAGE
+from services.printability_constants import (
+    TRAP_ANALYSIS_BUTTON_TEXT,
+    TRAP_ANALYSIS_BUTTON_TOOLTIP,
+)
 from localization import UI_LABELS
 from resources import font_asset_path, image_asset_path
 from .navigation import MAIN_TAB_HEIGHT, SUB_TABS_DISPLAY_CONTAINER_WIDTH
@@ -52,6 +61,9 @@ from .button_styles import (
     view_tool_button_style,
 )
 from .button_factory import make_display_toggle_button, make_header_button, make_view_tool_button
+from .scrolling_status_label import ScrollingStatusLabel
+from .status_message_dialog import show_status_message
+from .status_message_dialog_constants import STATUS_MESSAGE_BUTTON_TOOLTIP
 
 
 class _ClickableGroupBox(QGroupBox):
@@ -563,17 +575,30 @@ class MainWindowLayoutMixin:
     def _build_sticky_actions_bar(self, layout: QVBoxLayout) -> None:
         sticky_actions_width = STICKY_ACTIONS_WIDTH
         self.sticky_actions_group = QWidget()
+        self.sticky_actions_group.setObjectName("StickyActionsDock")
+        self.sticky_actions_group.setStyleSheet(
+            "QWidget#StickyActionsDock { "
+            f"background: {STICKY_ACTIONS_BACKGROUND}; "
+            f"border-top: 1px solid {STICKY_ACTIONS_BORDER}; "
+            "}"
+        )
         outer = QVBoxLayout(self.sticky_actions_group)
-        outer.setContentsMargins(STICKY_ACTIONS_SIDE_GAP, 0, 0, STICKY_ACTIONS_BOTTOM_GAP)
+        outer.setContentsMargins(
+            STICKY_ACTIONS_SIDE_GAP, 0, 0, STICKY_ACTIONS_BOTTOM_GAP
+        )
         outer.setSpacing(0)
 
         divider = QFrame()
         divider.setObjectName("StickyActionsDivider")
-        divider.setFixedHeight(1)
-        divider.setStyleSheet("QFrame#StickyActionsDivider { background: #C0AE7A; border: none; }")
+        divider.setFixedHeight(STICKY_ACTIONS_DIVIDER_HEIGHT)
+        divider.setStyleSheet(
+            "QFrame#StickyActionsDivider { "
+            f"background: {STICKY_ACTIONS_BORDER}; border: none; "
+            "}"
+        )
         divider.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         outer.addWidget(divider)
-        outer.addSpacing(8)
+        outer.addSpacing(STICKY_ACTIONS_TOP_GAP)
 
         header_widget = QWidget()
         header_widget.setMinimumWidth(sticky_actions_width)
@@ -774,6 +799,9 @@ class MainWindowLayoutMixin:
         sub_tabs_display_layout.addWidget(self.appearance_button, 0, Qt.AlignmentFlag.AlignRight)
         self.section_button = make_view_tool_button("Section", width=75)
         self.section_button.clicked.connect(self._on_section_button_toggled)
+        self.trap_analysis_button = make_view_tool_button(TRAP_ANALYSIS_BUTTON_TEXT, width=75)
+        self.trap_analysis_button.setToolTip(TRAP_ANALYSIS_BUTTON_TOOLTIP)
+        self.trap_analysis_button.clicked.connect(self.run_trap_analysis)
         cam_col = QVBoxLayout()
         cam_col.setSpacing(5)
         cam_col.setContentsMargins(0, 0, 0, 0)
@@ -859,6 +887,7 @@ class MainWindowLayoutMixin:
         gradient_field_layout.addWidget(self.gradient_button, alignment=Qt.AlignmentFlag.AlignCenter)
         gradient_field_layout.addWidget(self.field_view_button, alignment=Qt.AlignmentFlag.AlignCenter)
         display_layout.addWidget(gradient_field_group, alignment=Qt.AlignmentFlag.AlignCenter)
+        display_layout.addWidget(self.trap_analysis_button, alignment=Qt.AlignmentFlag.AlignCenter)
         display_layout.addWidget(self.section_button, alignment=Qt.AlignmentFlag.AlignCenter)
         self._refresh_matte_controls()
         viewer_row.addWidget(self.preview_container, stretch=1)
@@ -933,8 +962,8 @@ class MainWindowLayoutMixin:
         )
         layout = QHBoxLayout(frame)
         layout.setContentsMargins(14, 5, 14, 5)
-        self.status = QLabel(self.tr("ready"))
-        self.status.setStyleSheet("font-weight: 600; color: #261E08; font-size: 12px;")
+        self.status = ScrollingStatusLabel(self.tr("ready"))
+        self.status.setTextStyleSheet("font-weight: 600; color: #261E08; font-size: 12px;")
         self.status.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse |
             Qt.TextInteractionFlag.TextSelectableByKeyboard
@@ -954,6 +983,17 @@ class MainWindowLayoutMixin:
             "QProgressBar::chunk { background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #93C47D, stop:1 #A9D18E); border-radius: 5px; }"
         )
         self.spinner.hide()
+        self.status_message_button = QPushButton("")
+        self.status_message_button.setFixedSize(30, 25)
+        self.status_message_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxInformation))
+        self.status_message_button.setIconSize(QSize(16, 16))
+        self.status_message_button.setToolTip(STATUS_MESSAGE_BUTTON_TOOLTIP)
+        self.status_message_button.setStyleSheet(
+            "QPushButton { background: #F7F4E8; color: #261E08; border: 1px solid #9D8740; "
+            "border-radius: 6px; padding: 0px; }"
+            "QPushButton:hover { background: #FFF9DC; border: 1px solid #6F5B1E; }"
+        )
+        self.status_message_button.clicked.connect(self._show_status_message)
         self.sound_button = QPushButton("")
         self.sound_button.setFixedSize(30, 25)
         self.sound_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaVolumeMuted))
@@ -971,15 +1011,22 @@ class MainWindowLayoutMixin:
         self._progress_timer = QTimer(self)
         self._progress_timer.timeout.connect(self._simulate_progress)
 
-        layout.addWidget(self.status)
-        layout.addStretch()
+        layout.addWidget(self.status, 1)
         layout.addWidget(self.spinner)
+        layout.addWidget(self.status_message_button)
         layout.addWidget(self.sound_button)
         self.main_layout.addWidget(frame)
 
+    def _show_status_message(self) -> None:
+        show_status_message(self, self.status.text())
+
     def _simulate_progress(self):
+        from services.model_service_fields import current_generation_stage
         val = self.spinner.value()
         if val < 95:
             # Gradually slow down as it approaches 95%
             step = max(1, (95 - val) // 10)
             self.spinner.setValue(val + step)
+        stage = current_generation_stage()
+        if stage and stage != GENERATION_COMPLETED_STAGE:
+            self.status.setText(stage + "...")

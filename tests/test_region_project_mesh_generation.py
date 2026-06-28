@@ -57,10 +57,8 @@ class RegionProjectMeshGenerationTests(unittest.TestCase):
         self.assertEqual(30.0, captured["height"])
         self.assertEqual(2.5, captured["cell"])
 
-    def test_region_model_full_generation_caps_point_budget(self) -> None:
-        """Imported CAD full generate must auto-coarsen via a safety point budget."""
-        from services.region_project_domain import CAD_FULL_GENERATE_MAX_POINTS
-
+    def test_region_model_full_generation_keeps_manual_mesh_unbounded(self) -> None:
+        """Imported CAD full generate must not restore the old safety point budget."""
         recipe = RegionRecipe("R1", "part.stl", mesh=0.05, point_budget=123_456)
         mesh = _mesh_with_meter_bounds()
         captured: dict[str, object] = {}
@@ -73,7 +71,7 @@ class RegionProjectMeshGenerationTests(unittest.TestCase):
             with patch.object(region_project_mesh, "_generate_model", side_effect=fake_generate):
                 region_project_mesh.generate_region_model(recipe)
 
-        self.assertEqual(CAD_FULL_GENERATE_MAX_POINTS, captured["point_budget"])
+        self.assertIsNone(captured["point_budget"])
 
     def test_region_model_full_generation_unbounded_when_forced(self) -> None:
         """force_large_grid must drop the safety budget for power users."""

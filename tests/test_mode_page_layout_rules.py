@@ -39,19 +39,23 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertIn("QScrollArea#ModePageScroll QScrollBar:vertical", source)
         self.assertIn("background: transparent;", source)
 
-    def test_wall_layers_page_creates_required_generation_inputs(self) -> None:
-        """Wall Layers mode must not regress to missing input keys."""
+    def test_wall_layers_page_matches_normal_with_one_gap_input(self) -> None:
+        """Wall Layers must expose standard TPMS controls plus only the centered Gap input."""
         source = Path("ui_components/mode_page_fields_mixin.py").read_text(encoding="utf-8")
+        block = source.split("elif mode == WALL_LAYERS_MODE:", 1)[1].split('elif mode == "Hierarchic":', 1)[0]
 
-        self.assertIn("elif mode == WALL_LAYERS_MODE", source)
-        self.assertIn('"Wall Layers_dens"', source)
-        self.assertIn('"Wall Layers_cell"', source)
-        self.assertIn("WALL_LAYERS_TOTAL_SUFFIX", source)
-        self.assertIn("WALL_LAYERS_OUTER_SUFFIX", source)
-        self.assertIn("WALL_LAYERS_INNER_SUFFIX", source)
-        self.assertIn("WALL_LAYERS_FILL_VOID_SUFFIX", source)
-        self.assertNotIn("WALL_LAYERS_CORE_MODE_SUFFIX", source)
-        self.assertNotIn("WALL_LAYERS_CORE_SUFFIX", source)
+        self.assertIn("_add_density_mode_input", block)
+        self.assertIn('"Wall Layers_cell"', block)
+        self.assertIn("CENTER_GAP_INPUT_SUFFIX", block)
+        self.assertIn("Generated Thickness", block)
+
+    def test_normal_modes_cannot_enable_wall_layers(self) -> None:
+        """Wall-layer validation must not leak into Normal TPMS generation."""
+        source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
+        block = source.split("def _wall_layer_values", 1)[1].split("def _wall_layer_input_value", 1)[0]
+
+        self.assertIn('mode == "Wall Layers"', block)
+        self.assertIn("thickness_key in self.inputs", block)
 
     def test_mesh_spacing_rows_have_auto_toggle(self) -> None:
         """Shared mesh rows must expose Auto without local per-page patches."""
@@ -147,6 +151,19 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertIn("self.sticky_actions_group = QWidget()", block)
         self.assertNotIn('setObjectName("StickyActionsBar")', block)
         self.assertNotIn("QFrame#StickyActionsBar", block)
+
+    def test_sticky_actions_dock_owns_divider_and_color(self) -> None:
+        """Sticky actions must not fall back to the plain yellow left-panel area."""
+        constants = Path("constants.py").read_text(encoding="utf-8")
+        source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
+        block = source.split("def _build_sticky_actions_bar", 1)[1].split("def build_right_panel", 1)[0]
+
+        self.assertIn('STICKY_ACTIONS_BACKGROUND = "#E8EEE6"', constants)
+        self.assertIn("border-top: 1px solid", block)
+        self.assertIn("StickyActionsDivider", block)
+        self.assertIn("STICKY_ACTIONS_DIVIDER_HEIGHT", block)
+        self.assertIn("STICKY_ACTIONS_TOP_GAP", block)
+        self.assertNotIn("#C0AE7A", block)
 
     def test_left_panel_extra_space_pushes_sticky_actions_to_bottom(self) -> None:
         """Unused left-panel height must keep actions anchored near the lower edge."""

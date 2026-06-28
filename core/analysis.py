@@ -45,6 +45,22 @@ def _find_density_threshold_numpy(field_values: np.ndarray, mask: np.ndarray, de
     return float(partitioned[target_index])
 
 
+def _inside_bounds(inside: np.ndarray) -> list[tuple[int, int]] | None:
+    """Return per-axis ``(first, last)`` True indices, or None when empty.
+
+    Three 1-D ``any`` reductions replace ``np.argwhere`` so the bounding box is
+    found without materializing an ``(N, 3)`` index array for a dense solid.
+    """
+    bounds = []
+    for axis in range(inside.ndim):
+        other = tuple(a for a in range(inside.ndim) if a != axis)
+        idx = np.flatnonzero(np.any(inside, axis=other))
+        if idx.size == 0:
+            return None
+        bounds.append((int(idx[0]), int(idx[-1])))
+    return bounds
+
+
 def extract_solid_mesh(
     signed_field: np.ndarray,
     real_x: np.ndarray,
@@ -53,15 +69,15 @@ def extract_solid_mesh(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Extract a surface mesh with VTK FlyingEdges and return mm-space vertices/faces."""
     inside = signed_field <= 0
-    if not np.any(inside):
+    bounds = _inside_bounds(inside)
+    if bounds is None:
         return np.empty((0, 3), dtype=np.float32), np.empty((0, 3), dtype=np.int32)
 
-    coords = np.argwhere(inside)
-    mins = np.maximum(coords.min(axis=0) - 1, 0)
-    maxs = np.minimum(coords.max(axis=0) + 2, np.array(signed_field.shape))
-    xs = slice(int(mins[0]), int(maxs[0]))
-    ys = slice(int(mins[1]), int(maxs[1]))
-    zs = slice(int(mins[2]), int(maxs[2]))
+    (x0, x1), (y0, y1), (z0, z1) = bounds
+    shape = signed_field.shape
+    xs = slice(max(x0 - 1, 0), min(x1 + 2, shape[0]))
+    ys = slice(max(y0 - 1, 0), min(y1 + 2, shape[1]))
+    zs = slice(max(z0 - 1, 0), min(z1 + 2, shape[2]))
     signed_field = signed_field[xs, ys, zs]
     real_x = real_x[xs, ys, zs]
     real_y = real_y[xs, ys, zs]
@@ -97,6 +113,96 @@ def extract_solid_mesh(
     polys = vtk_to_numpy(poly.GetPolys().GetData())
     faces = polys.reshape(-1, 4)[:, 1:4].astype(np.int32, copy=False)
     return vertices, faces
+
+
+def extract_solid_mesh_region(
+    signed_field: np.ndarray,
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    real_z: np.ndarray,
+    *,
+    seal_zmin: bool = True,
+    seal_zmax: bool = True,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Extract a surface mesh for one z-slab of a volume.
+
+    Like :func:`extract_solid_mesh` but the ``z`` faces can be left *open* so
+    that adjacent slabs stitch together without an artificial interior wall.
+    The ``x`` and ``y`` faces are always sealed (they are the global boundary
+    for a z-partitioned grid).  Slabs must share their boundary z-plane so that
+    coincident seam vertices can be welded by the caller.
+
+    No bounding-box crop is performed in ``z`` (it would shift the shared plane
+    and break welding); callers pass slabs that are already thin in ``z``.
+    """
+    inside = signed_field <= 0
+    if not np.any(inside):
+        return np.empty((0, 3), dtype=np.float32), np.empty((0, 3), dtype=np.int32)
+
+    signed_field = signed_field.astype(np.float32, copy=False)
+    nx, ny, nz = signed_field.shape
+    dx = float(real_x[1, 0, 0] - real_x[0, 0, 0]) if nx > 1 else 1.0
+    dy = float(real_y[0, 1, 0] - real_y[0, 0, 0]) if ny > 1 else 1.0
+    dz = float(real_z[0, 0, 1] - real_z[0, 0, 0]) if nz > 1 else 1.0
+
+    z_lo = 1 if seal_zmin else 0
+    z_hi = 1 if seal_zmax else 0
+    padded = np.pad(signed_field, pad_width=((1, 1), (1, 1), (z_lo, z_hi)), mode="constant", constant_values=1.0)
+
+    image = vtk.vtkImageData()
+    image.SetDimensions(*padded.shape)
+    image.SetSpacing(dx, dy, dz)
+    image.SetOrigin(
+        float(real_x[0, 0, 0] - dx),
+        float(real_y[0, 0, 0] - dy),
+        float(real_z[0, 0, 0] - z_lo * dz),
+    )
+
+    vtk_array = numpy_to_vtk(padded.ravel(order="F"), deep=True)
+    vtk_array.SetName("signed_field")
+    image.GetPointData().SetScalars(vtk_array)
+
+    extractor = vtk.vtkFlyingEdges3D()
+    extractor.SetInputData(image)
+    extractor.SetValue(0, 0.0)
+    extractor.ComputeNormalsOff()
+    extractor.ComputeGradientsOff()
+    extractor.ComputeScalarsOff()
+    extractor.Update()
+
+    poly = extractor.GetOutput()
+    if poly.GetNumberOfPoints() == 0 or poly.GetNumberOfPolys() == 0:
+        return np.empty((0, 3), dtype=np.float32), np.empty((0, 3), dtype=np.int32)
+
+    vertices = vtk_to_numpy(poly.GetPoints().GetData()).astype(np.float32, copy=False)
+    polys = vtk_to_numpy(poly.GetPolys().GetData())
+    faces = polys.reshape(-1, 4)[:, 1:4].astype(np.int32, copy=False)
+    return vertices, faces
+
+
+def weld_vertices(
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    decimals: int = 4,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Merge coincident vertices (rounded to *decimals*) and reindex *faces*.
+
+    Used to stitch per-slab meshes whose shared seam planes contain duplicate
+    vertices at identical coordinates.
+    """
+    if len(vertices) == 0:
+        return vertices, faces
+    # ``+ 0.0`` normalizes any ``-0.0`` to ``0.0`` so the byte-wise view groups
+    # them together, matching numeric ``np.unique(axis=0)`` semantics.
+    quantized = np.ascontiguousarray(np.round(vertices.astype(np.float64), decimals) + 0.0)
+    # Collapse each XYZ row to a single composite key so ``np.unique`` runs one
+    # sort over N scalars instead of an ``axis=0`` lexsort over three columns.
+    keys = quantized.view([("", quantized.dtype)] * quantized.shape[1]).ravel()
+    _, unique_index, inverse = np.unique(keys, return_index=True, return_inverse=True)
+    inverse = inverse.reshape(-1)
+    welded_vertices = vertices[unique_index]
+    welded_faces = inverse[faces].astype(np.int32, copy=False) if len(faces) else faces
+    return welded_vertices, welded_faces
 
 
 def calculate_mesh_stats(
@@ -194,10 +300,10 @@ def _calculate_mesh_stats_numpy(
     signed_field_override: np.ndarray | None = None,
     include_surface_area: bool = True,
 ) -> MeshStats:
-    valid_mask = mask.flatten()
-    field_flat = field_values.flatten()
+    valid_mask = mask.ravel()
+    field_flat = field_values.ravel()
     thickness_flat = (
-        thickness_field.flatten()
+        thickness_field.ravel()
         if isinstance(thickness_field, np.ndarray)
         else thickness_field
     )
@@ -225,7 +331,7 @@ def _calculate_mesh_stats_numpy(
         edge_a = vertices[faces[:, 1]] - vertices[faces[:, 0]]
         edge_b = vertices[faces[:, 2]] - vertices[faces[:, 0]]
         cross = np.cross(edge_a, edge_b)
-        surface_area = float(np.sum(0.5 * np.sqrt(np.sum(cross**2, axis=1))))
+        surface_area = float(0.5 * np.sum(np.sqrt(np.einsum("ij,ij->i", cross, cross))))
 
     return MeshStats(
         relative_density=relative_density,

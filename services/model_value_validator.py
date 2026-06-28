@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from core.auxetic_reentrant import MAX_REENTRANT_ANGLE_DEG, MIN_REENTRANT_ANGLE_DEG
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from services.model_service_constants import (
+    CENTER_GAP_ENABLED_KEY,
+    CENTER_GAP_MM_KEY,
     CORE_LAYER_BOUNDARY_MAX,
     CORE_LAYER_BOUNDARY_MIN,
     CORE_LAYER_CENTER_X_KEY,
@@ -105,6 +108,8 @@ def _validate_common_feature_values(values: dict[str, Any]) -> None:
     _validate_fdm_values(values)
     _validate_wall_layer_values(values)
     _validate_boundary_layer_values(values)
+    if values.get(CENTER_GAP_ENABLED_KEY) and float(values.get(CENTER_GAP_MM_KEY, 0.0) or 0.0) < 0.0:
+        raise ValueError("Gap must be zero or greater.")
 
 
 def _base_positive_fields(values: dict[str, Any]) -> dict[str, float]:
@@ -178,8 +183,11 @@ def _validate_sandwich_values(values: dict[str, Any]) -> None:
     thickness = float(values.get("sandwich_thickness", 0.0))
     if thickness <= 0:
         raise ValueError("Sandwich panel thickness must be greater than 0.")
-    if thickness > float(values.get("height", 0.0)):
-        raise ValueError("Sandwich panel thickness cannot exceed sample height.")
+    from services.sandwich_axis import axis_value, normalized_sandwich_axis
+
+    dimensions = (values.get("length", 0.0), values.get("width", 0.0), values.get("height", 0.0))
+    if thickness > float(axis_value(dimensions, normalized_sandwich_axis(values))):
+        raise ValueError("Sandwich panel thickness cannot exceed the selected sample dimension.")
 
 
 def _validate_fdm_values(values: dict[str, Any]) -> None:
@@ -197,25 +205,12 @@ def _validate_fdm_positive(enabled_key: str, value_key: str, label: str, values:
 def _validate_wall_layer_values(values: dict[str, Any]) -> None:
     if not values.get("wall_layers_enabled"):
         return
-    outer = float(values.get("wall_outer_thickness", 0.0) or 0.0)
-    if outer <= 0.0:
-        raise ValueError("Outer layer thickness must be greater than 0.")
-    if values.get("wall_fill_void_material"):
-        _validate_wall_fill_values(values, outer)
-
-
-def _validate_wall_fill_values(values: dict[str, Any], outer: float) -> None:
-    inner = float(values.get("wall_inner_thickness", 0.0) or 0.0)
-    if inner <= 0.0:
-        raise ValueError("Inner layer thickness must be greater than 0 when Fill Void is enabled.")
-    if str(values.get(THICKNESS_CONTROL_MODE_KEY, "density")) == THICKNESS_CONTROL_MODE:
-        _validate_wall_total_split(values, outer, inner)
-
-
-def _validate_wall_total_split(values: dict[str, Any], outer: float, inner: float) -> None:
-    total = float(values.get(FIELD_THICKNESS_KEY, 0.0) or 0.0)
-    if outer + inner > total:
-        raise ValueError("Outer + Inner wall thickness must not exceed total thickness.")
+    thickness = float(values.get("wall_layer_thickness", 0.0) or 0.0)
+    if thickness <= 0.0:
+        raise ValueError("Wall layer thickness must be greater than 0.")
+    count = int(values.get("wall_layer_count", 0) or 0)
+    if count < 1:
+        raise ValueError("Wall layer count must be at least 1.")
 
 
 def _validate_boundary_layer_values(values: dict[str, Any]) -> None:
@@ -388,6 +383,8 @@ def _validate_non_cuboid_radius(values: dict[str, Any]) -> None:
 
 
 def _validate_mode_specific_values(mode: str, values: dict[str, Any]) -> None:
+    if "auxetic_angle" in values:
+        _validate_auxetic_angle(values["auxetic_angle"])
     if mode == "Shift" and abs(values.get("shift_angle", 0)) >= 89.0:
         raise ValueError("Shift angle must stay below 89 degrees.")
     if mode == "Hierarchic":
@@ -396,6 +393,11 @@ def _validate_mode_specific_values(mode: str, values: dict[str, Any]) -> None:
         raise ValueError("Weight Scale must be 0 or greater.")
     if mode == "Custom Field" and not values.get("custom_equation", "").strip():
         raise ValueError("Enter a custom equation first.")
+
+
+def _validate_auxetic_angle(angle: float) -> None:
+    if not MIN_REENTRANT_ANGLE_DEG <= float(angle) <= MAX_REENTRANT_ANGLE_DEG:
+        raise ValueError(f"Re-entrant angle must be between {MIN_REENTRANT_ANGLE_DEG:g} and {MAX_REENTRANT_ANGLE_DEG:g} degrees.")
 
 
 def _validate_hierarchic_values(values: dict[str, Any]) -> None:
@@ -421,11 +423,8 @@ def _validate_hybrid_values(values: dict[str, Any]) -> None:
 
 
 def _validate_hybrid_structures(structures: list[dict[str, Any]], values: dict[str, Any]) -> None:
-    for index, region in enumerate(structures):
-        cell = float(region.get("cell", values.get("cell", 0)))
-        if cell <= 0:
-            raise ValueError(f"Structure {index + 1} cell must be greater than 0.")
-        _validate_density(region.get("density", 0), f"Structure {index + 1} density")
+    for index, region in enumerate(structures, start=1):
+        _validate_sequential_structure_values(index, region, values)
 
 
 def _validate_hybrid_merge_regions(merge_regions: list[dict[str, Any]]) -> None:

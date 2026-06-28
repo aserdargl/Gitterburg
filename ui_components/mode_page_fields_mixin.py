@@ -13,16 +13,30 @@ from constants import (
 from services.mesh_auto_spacing import auto_mesh_spacing
 from services.mesh_spacing import mesh_spacing_unit_range
 from services.model_service_constants import (
-    WALL_LAYERS_DEFAULT_OUTER_THICKNESS,
-    WALL_LAYERS_DEFAULT_INNER_THICKNESS,
-    WALL_LAYERS_FILL_VOID_LABEL,
-    WALL_LAYERS_FILL_VOID_SUFFIX,
-    WALL_LAYERS_INNER_SUFFIX,
-    WALL_LAYERS_MODE,
-    WALL_LAYERS_OUTER_SUFFIX,
-    WALL_LAYERS_TOGGLE_SUFFIX,
-    WALL_LAYERS_TOTAL_SUFFIX,
+    CENTER_GAP_DEFAULT_MM,
+    CENTER_GAP_INPUT_SUFFIX,
     CORE_LAYERS_MODE,
+    WALL_LAYERS_COUNT_SUFFIX,
+    WALL_LAYERS_DEFAULT_COUNT,
+    WALL_LAYERS_DEFAULT_GAP,
+    WALL_LAYERS_DEFAULT_THICKNESS,
+    WALL_LAYERS_GAP_SUFFIX,
+    WALL_LAYERS_LOCK_CELL_SUFFIX,
+    WALL_LAYERS_LOCK_COUNT_SUFFIX,
+    WALL_LAYERS_LOCK_DENSITY_SUFFIX,
+    WALL_LAYERS_LOCK_THICKNESS_SUFFIX,
+    WALL_LAYERS_MAX_COUNT,
+    WALL_LAYERS_MODE,
+    WALL_LAYERS_THICKNESS_SUFFIX,
+)
+from services.wall_layer_span import wall_layer_span
+from services.wall_parameter_solver import (
+    CELL as _WALL_CELL,
+    COUNT as _WALL_COUNT,
+    DENSITY as _WALL_DENSITY,
+    THICKNESS as _WALL_THICKNESS,
+    build_calibration,
+    solve as _solve_wall_params,
 )
 from .custom_widgets import (
     _NoScrollComboBox,
@@ -328,9 +342,20 @@ class ModePageFieldsMixin:
             elif mode == "Auxetic":
                 self._add_density_mode_input(layout, "Auxetic", "Auxetic_dens", "Relative Density")
                 self.add_input(layout, "Auxetic_cell", "Unit Cell Size", 1, "mm")
+                self.add_input(layout, "Auxetic_angle", "Re-entrant Angle", 60, "deg")
+                self.app.inputs["Auxetic_angle"].setToolTip("Supported re-entrant angle: 50 to 75 degrees.")
 
             elif mode == WALL_LAYERS_MODE:
-                self._add_wall_layers_fields(layout)
+                self._add_density_mode_input(layout, mode, "Wall Layers_dens", "Relative Density")
+                result = QLabel("Generated Thickness: -")
+                result.setProperty("role", "subtle")
+                density_button = self.app.inputs[f"{mode}_thickness_control_mode"]
+                result.setVisible(density_button.isChecked())
+                density_button.toggled.connect(result.setVisible)
+                layout.addWidget(result)
+                self.app.wall_layers_generated_thickness_result = result
+                self.add_input(layout, "Wall Layers_cell", "Unit Cell Size", 1, "mm")
+                self.add_input(layout, f"{mode}{CENTER_GAP_INPUT_SUFFIX}", "Gap", CENTER_GAP_DEFAULT_MM, "mm")
 
             elif mode == "Hierarchic":
                 self.add_input(layout, "hi_dens", "Relative Density", 30, "%")
@@ -361,50 +386,68 @@ class ModePageFieldsMixin:
 
         def _add_wall_layers_fields(self, layout) -> None:
             """Add Wall Layers mode parameters and layer controls."""
-            self._add_density_mode_input(layout, WALL_LAYERS_MODE, "Wall Layers_dens", "Relative Density")
+            self.add_input(layout, "Wall Layers_dens", "Relative Density", 30, "%")
             self.add_input(layout, "Wall Layers_cell", "Unit Cell Size", 1, "mm")
+            self._attach_wall_lock("Wall Layers_dens", WALL_LAYERS_LOCK_DENSITY_SUFFIX)
+            self._attach_wall_lock("Wall Layers_cell", WALL_LAYERS_LOCK_CELL_SUFFIX)
             layout.addWidget(self._create_wall_layer_row())
+            self._connect_wall_param_coupling()
+
+        def _attach_wall_lock(self, field_key: str, lock_suffix: str) -> None:
+            """Insert a lock toggle next to an existing coupled-parameter field."""
+            meta = self.app.input_meta.get(field_key)
+            if meta is None or meta.get("row") is None:
+                return
+            row_layout = meta["row"].layout()
+            if row_layout is None:
+                return
+            lock = self._wall_lock_button(lock_suffix, self.app.inputs.get(field_key))
+            row_layout.insertWidget(max(row_layout.count() - 1, 0), lock)
 
         def _create_wall_layer_row(self) -> QWidget:
             """Create the compact wall-layer material control row."""
-            row_widget = QWidget()
-            row = QHBoxLayout(row_widget)
-            row.setContentsMargins(0, 0, 0, 0)
-            row.setSpacing(4)
-            toggle = self._wall_layer_toggle()
-            total = self._wall_layer_total_display()
-            outer = self._wall_layer_input(WALL_LAYERS_DEFAULT_OUTER_THICKNESS)
-            inner = self._wall_layer_input(WALL_LAYERS_DEFAULT_INNER_THICKNESS)
-            fill_void = self._wall_layer_fill_void_toggle()
-            self._register_wall_layer_inputs(row_widget, toggle, total, outer, inner, fill_void)
-            self._fill_wall_layer_row(row, toggle, total, outer, inner, fill_void)
-            self._connect_wall_layer_row_state(total, inner, fill_void)
+            row_widget, layout, row = self._wall_layer_layouts()
+            thickness = self._wall_layer_input(WALL_LAYERS_DEFAULT_THICKNESS)
+            gap = self._wall_layer_input(WALL_LAYERS_DEFAULT_GAP)
+            count = self._wall_layer_count_input(WALL_LAYERS_DEFAULT_COUNT)
+            total = self._wall_layer_total_result()
+            thickness_lock = self._wall_lock_button(WALL_LAYERS_LOCK_THICKNESS_SUFFIX, thickness)
+            count_lock = self._wall_lock_button(WALL_LAYERS_LOCK_COUNT_SUFFIX, count)
+            self._register_wall_layer_inputs(row_widget, thickness, gap, count)
+            self.app.wall_layer_total_result = total
+            self._fill_wall_layer_row(row, thickness, thickness_lock, gap, count, count_lock)
+            self._connect_wall_total_result(thickness, gap, count, total)
+            layout.addWidget(total)
             return row_widget
 
-        def _wall_layer_toggle(self) -> QPushButton:
-            """Create the default-on Wall Layers toggle."""
-            toggle = QPushButton("Wall")
-            toggle.setCheckable(True)
-            toggle.setChecked(True)
-            toggle.setFixedSize(82, 24)
-            toggle.setStyleSheet(self._merge_method_button_style(True))
-            return toggle
+        def _wall_layer_layouts(self) -> tuple[QWidget, QVBoxLayout, QHBoxLayout]:
+            """Create stacked control and result layouts for Wall Layers."""
+            widget = QWidget()
+            layout = QVBoxLayout(widget)
+            row = QHBoxLayout()
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(4)
+            row.setSpacing(4)
+            layout.addLayout(row)
+            return widget, layout, row
 
-        def _wall_layer_fill_void_toggle(self) -> QPushButton:
-            """Create the default-off void fill material toggle."""
-            toggle = QPushButton(WALL_LAYERS_FILL_VOID_LABEL)
-            toggle.setCheckable(True)
-            toggle.setChecked(False)
-            toggle.setFixedSize(92, 24)
-            toggle.setStyleSheet(self._merge_method_button_style(False))
-            return toggle
+        def _wall_layer_total_result(self) -> QLabel:
+            """Create the non-editable total-thickness result."""
+            result = QLabel()
+            result.setObjectName("WallLayerTotalResult")
+            result.setToolTip("Layers x thickness + gaps between adjacent layers.")
+            return result
 
-        def _wall_layer_total_display(self) -> QLineEdit:
-            """Create the read-only total wall thickness display."""
-            field = self._wall_layer_input(0.0)
-            field.setReadOnly(True)
-            field.setText("Auto")
-            field.setToolTip("Density mode is measured after generation; thickness mode mirrors the entered value.")
+        def _wall_layer_count_input(self, default_value: int) -> QLineEdit:
+            """Create the integer layer-count field for Wall Layers."""
+            field = QLineEdit(str(default_value))
+            field.setAlignment(Qt.AlignLeft)
+            validator = QIntValidator(1, WALL_LAYERS_MAX_COUNT)
+            validator.setLocale(QLocale(QLocale.C))
+            field.setValidator(validator)
+            field.setMinimumWidth(self._numeric_input_width_px())
+            field.setMaximumWidth(self._numeric_input_width_px())
+            field.setStyleSheet(self.app._global_line_edit_style())
             return field
 
         def _wall_layer_input(self, default_value: float) -> QLineEdit:
@@ -419,13 +462,11 @@ class ModePageFieldsMixin:
             field.setStyleSheet(self.app._global_line_edit_style())
             return field
 
-        def _register_wall_layer_inputs(self, row_widget, toggle, total, outer, inner, fill_void) -> None:
+        def _register_wall_layer_inputs(self, row_widget, thickness, gap, count) -> None:
             """Register Wall Layers widgets under the keys read by generation."""
-            self.app.inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_TOGGLE_SUFFIX}"] = toggle
-            self.app.inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_TOTAL_SUFFIX}"] = total
-            self.app.inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_OUTER_SUFFIX}"] = outer
-            self.app.inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_INNER_SUFFIX}"] = inner
-            self.app.inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_FILL_VOID_SUFFIX}"] = fill_void
+            self.app.inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_THICKNESS_SUFFIX}"] = thickness
+            self.app.inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_GAP_SUFFIX}"] = gap
+            self.app.inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_COUNT_SUFFIX}"] = count
             self._register_wall_layer_meta(row_widget)
 
         def _register_wall_layer_meta(self, row_widget) -> None:
@@ -436,43 +477,146 @@ class ModePageFieldsMixin:
         def _wall_layer_meta_items(self) -> tuple[tuple[str, str], ...]:
             """Return Wall Layers metadata keys and display names."""
             return (
-                (f"{WALL_LAYERS_MODE}{WALL_LAYERS_TOGGLE_SUFFIX}", "Wall Layers"),
-                (f"{WALL_LAYERS_MODE}{WALL_LAYERS_TOTAL_SUFFIX}", "Total"),
-                (f"{WALL_LAYERS_MODE}{WALL_LAYERS_OUTER_SUFFIX}", "Outer"),
-                (f"{WALL_LAYERS_MODE}{WALL_LAYERS_INNER_SUFFIX}", "Inner"),
-                (f"{WALL_LAYERS_MODE}{WALL_LAYERS_FILL_VOID_SUFFIX}", WALL_LAYERS_FILL_VOID_LABEL),
+                (f"{WALL_LAYERS_MODE}{WALL_LAYERS_THICKNESS_SUFFIX}", "Thickness"),
+                (f"{WALL_LAYERS_MODE}{WALL_LAYERS_GAP_SUFFIX}", "Gap"),
+                (f"{WALL_LAYERS_MODE}{WALL_LAYERS_COUNT_SUFFIX}", "Layers"),
             )
 
-        def _fill_wall_layer_row(self, row, toggle, total, outer, inner, fill_void) -> None:
+        def _fill_wall_layer_row(self, row, thickness, thickness_lock, gap, count, count_lock) -> None:
             """Place the compact Wall Layers controls on one row."""
-            row.addWidget(toggle)
-            for label_text, widget in (("Total", total), ("Outer", outer), ("Inner", inner)):
-                row.addWidget(QLabel(label_text))
-                row.addWidget(widget)
-            row.addWidget(fill_void)
+            row.addWidget(QLabel("Thickness"))
+            row.addWidget(thickness)
+            row.addWidget(QLabel("mm"))
+            row.addWidget(thickness_lock)
+            row.addWidget(QLabel("Gap"))
+            row.addWidget(gap)
+            row.addWidget(QLabel("mm"))
+            row.addWidget(QLabel("Layers"))
+            row.addWidget(count)
+            row.addWidget(count_lock)
             row.addStretch()
 
-        def _connect_wall_layer_row_state(self, total, inner, fill_void) -> None:
-            """Keep Wall Layers derived controls synchronized."""
-            mode_button = self.app.inputs.get(f"{WALL_LAYERS_MODE}_thickness_control_mode")
-            density_input = self.app.inputs.get("Wall Layers_dens")
-            fill_void.toggled.connect(lambda checked: self._sync_wall_inner_state(inner, fill_void, checked))
-            if density_input is not None:
-                density_input.textChanged.connect(lambda _text: self._sync_wall_total_display(total, mode_button, density_input))
-            if mode_button is not None:
-                mode_button.toggled.connect(lambda _checked: self._sync_wall_total_display(total, mode_button, density_input))
-            self._sync_wall_inner_state(inner, fill_void, fill_void.isChecked())
-            self._sync_wall_total_display(total, mode_button, density_input)
+        def _connect_wall_total_result(self, thickness, gap, count, result) -> None:
+            """Keep the total-thickness result synchronized with its inputs."""
+            update = lambda: self._update_wall_total_result(thickness, gap, count, result)
+            thickness.textChanged.connect(lambda _text: update())
+            gap.textChanged.connect(lambda _text: update())
+            count.textChanged.connect(lambda _text: update())
+            update()
 
-        def _sync_wall_inner_state(self, inner, fill_void, checked: bool) -> None:
-            """Enable inner thickness only when Fill Void is active."""
-            inner.setEnabled(bool(checked))
-            fill_void.setStyleSheet(self._merge_method_button_style(bool(checked)))
+        def _update_wall_total_result(self, thickness, gap, count, result) -> None:
+            """Render the nominal occupied span as a result, not an input."""
+            try:
+                total = wall_layer_span(float(thickness.text()), float(gap.text()), int(count.text()))
+            except ValueError:
+                result.setText("Total Thickness: -")
+                return
+            result.setText(f"Total Thickness: {total:.3g} mm")
 
-        def _sync_wall_total_display(self, total, mode_button, density_input) -> None:
-            """Show entered thickness or the density-mode auto state."""
-            is_density = bool(mode_button is None or mode_button.isChecked())
-            total.setText("Auto" if is_density else (density_input.text() if density_input is not None else ""))
+        # ── Reactive parameter coupling (density ⇄ thickness ⇄ cell) ─────────
+        def _wall_lock_button(self, lock_suffix: str, target) -> QPushButton:
+            """Create a checkable lock toggle bound to a coupled-parameter field."""
+            button = QPushButton("\U0001F513")
+            button.setCheckable(True)
+            button.setFixedSize(24, 24)
+            button.setToolTip("Lock this value so it is not auto-recomputed.")
+            button.toggled.connect(lambda checked, b=button, t=target: self._on_wall_lock_toggled(b, t, checked))
+            self.app.inputs[f"{WALL_LAYERS_MODE}{lock_suffix}"] = button
+            return button
+
+        def _on_wall_lock_toggled(self, button, target, checked: bool) -> None:
+            button.setText("\U0001F512" if checked else "\U0001F513")
+            if target is not None and hasattr(target, "setReadOnly"):
+                target.setReadOnly(bool(checked))
+
+        def _wall_lock_state(self, lock_suffix: str) -> bool:
+            widget = self.app.inputs.get(f"{WALL_LAYERS_MODE}{lock_suffix}")
+            return bool(widget is not None and widget.isChecked())
+
+        def _connect_wall_param_coupling(self) -> None:
+            """Recompute unlocked dependents when a coupled field is edited."""
+            self.app._wall_param_committed = {}
+            bindings = (
+                ("Wall Layers_dens", _WALL_DENSITY),
+                (f"{WALL_LAYERS_MODE}{WALL_LAYERS_THICKNESS_SUFFIX}", _WALL_THICKNESS),
+                ("Wall Layers_cell", _WALL_CELL),
+                (f"{WALL_LAYERS_MODE}{WALL_LAYERS_COUNT_SUFFIX}", _WALL_COUNT),
+            )
+            for key, param in bindings:
+                widget = self.app.inputs.get(key)
+                if widget is not None and hasattr(widget, "editingFinished"):
+                    widget.editingFinished.connect(lambda p=param: self._recompute_wall_params(p))
+            self._capture_wall_committed()
+
+        def _wall_param_widgets(self) -> dict:
+            return {
+                _WALL_DENSITY: self.app.inputs.get("Wall Layers_dens"),
+                _WALL_THICKNESS: self.app.inputs.get(f"{WALL_LAYERS_MODE}{WALL_LAYERS_THICKNESS_SUFFIX}"),
+                _WALL_CELL: self.app.inputs.get("Wall Layers_cell"),
+                _WALL_COUNT: self.app.inputs.get(f"{WALL_LAYERS_MODE}{WALL_LAYERS_COUNT_SUFFIX}"),
+            }
+
+        def _capture_wall_committed(self) -> None:
+            committed = {}
+            for param, widget in self._wall_param_widgets().items():
+                if widget is not None:
+                    committed[param] = widget.text()
+            self.app._wall_param_committed = committed
+
+        def _recompute_wall_params(self, edited_key: str) -> None:
+            if getattr(self.app, "_wall_param_sync_active", False):
+                return
+            widgets = self._wall_param_widgets()
+            type_widget = self.app.inputs.get("Wall Layers_type")
+            if type_widget is None or any(w is None for w in widgets.values()):
+                return
+            try:
+                values = {
+                    _WALL_DENSITY: float(widgets[_WALL_DENSITY].text()),
+                    _WALL_THICKNESS: float(widgets[_WALL_THICKNESS].text()),
+                    _WALL_CELL: float(widgets[_WALL_CELL].text()),
+                    _WALL_COUNT: float(widgets[_WALL_COUNT].text() or 1),
+                }
+            except ValueError:
+                return
+            locks = {
+                _WALL_DENSITY: self._wall_lock_state(WALL_LAYERS_LOCK_DENSITY_SUFFIX),
+                _WALL_THICKNESS: self._wall_lock_state(WALL_LAYERS_LOCK_THICKNESS_SUFFIX),
+                _WALL_CELL: self._wall_lock_state(WALL_LAYERS_LOCK_CELL_SUFFIX),
+                _WALL_COUNT: self._wall_lock_state(WALL_LAYERS_LOCK_COUNT_SUFFIX),
+            }
+            family = "lattice" if getattr(self.app, "current_main_tab", "tpms") == "lattice" else "tpms"
+            try:
+                calibration = build_calibration(family, type_widget.currentText())
+                result = _solve_wall_params(calibration, values, locks, edited_key)
+            except Exception:
+                return
+            if result.conflict:
+                self._revert_wall_param(edited_key, widgets)
+                return
+            self._write_wall_changes(result.changes, widgets)
+            self._capture_wall_committed()
+
+        def _write_wall_changes(self, changes: dict, widgets: dict) -> None:
+            self.app._wall_param_sync_active = True
+            try:
+                for param, value in changes.items():
+                    widget = widgets.get(param)
+                    if widget is None:
+                        continue
+                    widget.setText(str(int(round(value))) if param == _WALL_COUNT else f"{value:.3g}")
+            finally:
+                self.app._wall_param_sync_active = False
+
+        def _revert_wall_param(self, edited_key: str, widgets: dict) -> None:
+            committed = getattr(self.app, "_wall_param_committed", {})
+            widget = widgets.get(edited_key)
+            if widget is not None and edited_key in committed:
+                self.app._wall_param_sync_active = True
+                try:
+                    widget.setText(committed[edited_key])
+                finally:
+                    self.app._wall_param_sync_active = False
 
         def add_input(self, layout, key, label_text, default_val="", unit_text="", is_dropdown=False, combo_items=None, wide=False):
             row_widget = QWidget()

@@ -13,16 +13,20 @@ from constants import (
     INPUT_PANEL_WIDTH_SLIDER_WIDTH,
     INPUT_PANEL_WIDTH_SPIN_WIDTH,
     SECTION_AXIS_ITEMS, WINDOW_GEOMETRY_KEY_THEME_DIALOG,
+    GPU_ACCELERATION_SETTINGS_LABEL,
+    GPU_ACCELERATION_SETTINGS_TOOLTIP,
+    GPU_ACCELERATION_UNAVAILABLE_TOOLTIP,
     RUST_ACCELERATION_SETTINGS_LABEL,
     RUST_ACCELERATION_SETTINGS_TOOLTIP,
-    MESH_POINT_CAP_SETTINGS_LABEL,
-    MESH_POINT_CAP_SETTINGS_TOOLTIP,
     C_BG_MAIN, C_BG_SOFT, C_BG_PANEL, C_BG_HEADER_DARK, C_BORDER,
     C_BTN_GREEN, C_BTN_BEIGE, C_BTN_RED, C_BTN_BLUE, C_TEXT_BLUE, MODEL_COLOR,
 )
 from localization import UI_LABELS
-from services.acceleration_settings import set_rust_acceleration_enabled
-from services.mesh_guard_settings import set_mesh_point_cap_enabled
+from services.acceleration_settings import (
+    gpu_acceleration_available,
+    set_gpu_acceleration_enabled,
+    set_rust_acceleration_enabled,
+)
 from styles import get_global_stylesheet
 from .button_styles import ButtonFamily, compact_toggle_button_style, set_button_family
 from .custom_widgets import _ChoiceButtonGroup
@@ -272,13 +276,16 @@ class AppearanceThemeMixin:
             ui_layout.addWidget(QLabel("Native Backend"), 8, 0)
             ui_layout.addWidget(rust_acceleration_cb, 8, 1, 1, 2)
 
-            mesh_point_cap_cb = QCheckBox(MESH_POINT_CAP_SETTINGS_LABEL)
-            mesh_point_cap_cb.setChecked(bool(getattr(self, "mesh_point_cap_enabled", True)))
-            mesh_point_cap_cb.setToolTip(MESH_POINT_CAP_SETTINGS_TOOLTIP)
-            mesh_point_cap_cb.toggled.connect(self._on_mesh_point_cap_toggled)
-            self.mesh_point_cap_checkbox = mesh_point_cap_cb
-            ui_layout.addWidget(QLabel("Mesh Safety"), 9, 0)
-            ui_layout.addWidget(mesh_point_cap_cb, 9, 1, 1, 2)
+            gpu_acceleration_cb = QCheckBox(GPU_ACCELERATION_SETTINGS_LABEL)
+            gpu_available = gpu_acceleration_available()
+            gpu_acceleration_cb.setEnabled(gpu_available)
+            gpu_acceleration_cb.setChecked(bool(getattr(self, "gpu_acceleration_enabled", False)) and gpu_available)
+            gpu_acceleration_cb.setToolTip(GPU_ACCELERATION_SETTINGS_TOOLTIP if gpu_available else GPU_ACCELERATION_UNAVAILABLE_TOOLTIP)
+            gpu_acceleration_cb.toggled.connect(self._on_gpu_acceleration_toggled)
+            self.gpu_acceleration_checkbox = gpu_acceleration_cb
+            ui_layout.addWidget(QLabel("GPU Backend"), 9, 0)
+            ui_layout.addWidget(gpu_acceleration_cb, 9, 1, 1, 2)
+
             left_column.addStretch(1)
 
             edit_group = QGroupBox("UI Edit Mode", self.theme_dialog)
@@ -475,9 +482,10 @@ class AppearanceThemeMixin:
             if hasattr(self, "_schedule_left_panel_state_save"):
                 self._schedule_left_panel_state_save()
 
-        def _on_mesh_point_cap_toggled(self, enabled: bool) -> None:
-            self.mesh_point_cap_enabled = bool(enabled)
-            set_mesh_point_cap_enabled(self.mesh_point_cap_enabled)
+        def _on_gpu_acceleration_toggled(self, enabled: bool) -> None:
+            self.gpu_acceleration_enabled = bool(enabled)
+            set_gpu_acceleration_enabled(self.gpu_acceleration_enabled)
+            self.gpu_acceleration_enabled = bool(gpu_acceleration_available() and enabled)
             if hasattr(self, "_schedule_left_panel_state_save"):
                 self._schedule_left_panel_state_save()
 
