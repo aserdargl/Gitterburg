@@ -158,6 +158,20 @@ function New-ExportCommit {
 
 <#
 .SYNOPSIS
+Deletes every remote branch except the default branch.
+#>
+function Remove-NonDefaultRemoteBranches {
+    Invoke-CheckedCommand "git" @("fetch", $RemoteName, "--prune")
+    $references = git for-each-ref --format="%(refname:strip=3)" "refs/remotes/$RemoteName"
+    $branches = @($references | Where-Object { $_ -and $_ -ne "HEAD" -and $_ -ne $DefaultBranch })
+    foreach ($branch in $branches) {
+        Invoke-CheckedCommand "git" @("push", $RemoteName, "--delete", $branch)
+    }
+    Invoke-CheckedCommand "git" @("fetch", $RemoteName, "--prune")
+}
+
+<#
+.SYNOPSIS
 Asks for a yes/no confirmation and returns true for yes.
 #>
 function Confirm-Step {
@@ -168,36 +182,34 @@ function Confirm-Step {
 
 Assert-CommandExists "git"
 Set-GitterburgRemote
+Set-DefaultBranch
 
 Write-Host ""
-Write-Host "Export target: $RemoteUrl"
+Write-Host "Backup target: $RemoteUrl ($DefaultBranch only)"
 Write-Host ""
 git status --short --branch
 
-if (-not (Test-HasChanges)) {
-    Write-Host "No changes to export."
-    exit 0
+if (Test-HasChanges) {
+    if (-not (Confirm-Step "Back up all project changes to GitHub main")) {
+        Write-Host "Backup cancelled before staging."
+        exit 0
+    }
+    Invoke-Tests
+    $commitMessage = Read-Host "Commit message"
+    if ([string]::IsNullOrWhiteSpace($commitMessage)) {
+        $commitMessage = "Back up Gitterburg project to main"
+    }
+    New-ExportCommit $commitMessage
+}
+else {
+    Write-Host "No new local changes; main will still be synchronized."
 }
 
-if (-not (Confirm-Step "Export these changes to GitHub")) {
-    Write-Host "Export cancelled before staging."
-    exit 0
-}
-
-Set-DefaultBranch
-Invoke-Tests
-
-$commitMessage = Read-Host "Commit message"
-if ([string]::IsNullOrWhiteSpace($commitMessage)) {
-    $commitMessage = "Export Gitterburg project"
-}
-
-New-ExportCommit $commitMessage
-
-if (-not (Confirm-Step "Push branch $DefaultBranch to GitHub")) {
-    Write-Host "Commit created, push cancelled."
+if (-not (Confirm-Step "Push main and delete every other GitHub branch")) {
+    Write-Host "Backup push and remote branch cleanup cancelled."
     exit 0
 }
 
 Invoke-CheckedCommand "git" @("push", "-u", $RemoteName, $DefaultBranch)
-Write-Host "Export completed for $RepoName."
+Remove-NonDefaultRemoteBranches
+Write-Host "Backup completed. GitHub now keeps only the $DefaultBranch branch."
