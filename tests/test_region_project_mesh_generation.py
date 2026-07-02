@@ -38,6 +38,21 @@ class RegionProjectMeshGenerationTests(unittest.TestCase):
         self.assertIn("THICKNESS_CONTROL_MODE_KEY", source)
         self.assertIn("FIELD_THICKNESS_KEY", source)
 
+    def test_region_model_passes_negative_geometry_value(self) -> None:
+        """CAD TPMS generation must use the shared negative field path."""
+        recipe = RegionRecipe("R1", "part.stl", mesh=1.0, parameters={"negative_geometry": True})
+        captured: dict[str, object] = {}
+
+        def fake_generate(_mode, values, **_kwargs):
+            captured.update(values)
+            return _minimal_model()
+
+        with patch.object(region_project_mesh, "_load_imported_geometry", return_value=_mesh_with_meter_bounds()):
+            with patch.object(region_project_mesh, "_generate_model", side_effect=fake_generate):
+                region_project_mesh.generate_region_model(recipe)
+
+        self.assertIs(captured["negative_geometry"], True)
+
     def test_explicit_input_scale_changes_bounds_not_unit_cell(self) -> None:
         """Explicit STL input scale must resize bounds while preserving user cell."""
         recipe = RegionRecipe("R1", "part.stl", cell=2.5, mesh=1.0, input_unit_scale=1000.0)

@@ -14,12 +14,11 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QColorDialog,
-    QDoubleSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
-from constants import C_BG_SOFT, C_BORDER, C_BTN_GREEN, C_BTN_RED
+from constants import C_BG_SOFT, C_BORDER
 from services.merge_methods import merge_method_by_display_name, merge_method_options
 from services.structure_family_visibility import VISIBLE_INTERPHASE_LABELS, VISIBLE_STRUCTURE_FAMILIES, VISIBLE_STRUCTURE_LABELS
 from services.model_service_constants import (
@@ -52,9 +51,10 @@ from services.model_service_constants import (
     THICKNESS_CONTROL_MODE_KEY,
 )
 from ui_components.custom_widgets import _EditableLabel
+from ui_components.numeric_stepper import NumericStepper
 from ui_components.button_styles import (
+    display_toggle_button_style,
     equation_toggle_button_style,
-    lattice_variant_button_style,
     menu_popup_style,
 )
 from ui_components.mode_value_collectors import (
@@ -70,35 +70,21 @@ from ui_components.density_thickness_memory import (
     remember_density_thickness_text,
 )
 from ui_components.core_layer_range_controls import CoreBoundaryInput
-from .button_factory import make_equation_toggle_button, make_lattice_variant_button
+from .button_factory import make_display_toggle_button, make_equation_toggle_button
 from .equation_editor_factory import create_custom_equation_editor
 
 HYBRID_STRUCTURE_COLORS = ["#E53935", "#1E88E5", "#43A047", "#FDD835", "#8E24AA", "#FB8C00", "#00ACC1", "#3949AB"]
 STRUCTURE_CELL_WIDTH = 46
 STRUCTURE_MODE_WIDTH = 76
 STRUCTURE_CONTROL_HEIGHT = 24
+INTERPHASE_STEPPER_WIDTH = 70
 
-class _NoScrollDoubleSpinBox(QDoubleSpinBox):
-    def wheelEvent(self, event):
-        event.ignore()
-
-class _InterphaseThicknessEdit(_NoScrollDoubleSpinBox):
+class _InterphaseThicknessEdit(NumericStepper):
     def __init__(self, value: float, unit_label: QLabel):
-        super().__init__()
+        super().__init__(0.0, 9999.0, 3, 0.1)
         self.unit_label = unit_label
-        self.setAlignment(Qt.AlignCenter)
-        self.setFixedSize(55, 25)
-        self.setLocale(QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
-        self.setRange(0.0, 9999.0)
-        self.setDecimals(3)
-        self.setSingleStep(0.1)
-        self.setKeyboardTracking(False)
+        self.setFixedSize(INTERPHASE_STEPPER_WIDTH, 25)
         self.setToolTip("Physical thickness in millimeters.\nMin-max: 0-9999 mm")
-        self.setStyleSheet(
-            "QDoubleSpinBox { background: white; color: #18160F; border: 1px solid #BEB082; "
-            "border-radius: 4px; padding: 0px; }"
-            "QDoubleSpinBox:disabled { background: #E8E3D8; color: #8B8172; }"
-        )
         self.setValue(value)
 
     def setValue(self, value: float) -> None:
@@ -137,13 +123,6 @@ def _structure_line_style() -> str:
         "color: #18160F; border: 1px solid #BEB082; border-radius: 4px;"
     )
 
-
-def _strip_lattice_variant_suffix(name: str) -> str:
-    text = (name or "").strip()
-    for suffix in (" (Strut)", " (Sheet)"):
-        if text.endswith(suffix):
-            return text[: -len(suffix)]
-    return text
 
 def _combo_selected_value(combo: QComboBox) -> str:
     data = combo.currentData()
@@ -316,10 +295,6 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     type_combo.setMinimumWidth(builder._combo_width_px())
     type_combo.setMaximumWidth(builder._combo_width_px())
     selected_tpms = str((preserved or {}).get("tpms", structure_name))
-    hybrid_variant_wrap = None
-    hybrid_strut_btn = None
-    hybrid_sheet_btn = None
-    hybrid_variant = "Sheet" if selected_tpms.endswith("(Sheet)") else "Strut"
     if mode == "Hybrid":
         custom_check = make_equation_toggle_button(
             "Equation",
@@ -334,45 +309,11 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     if isinstance(custom_check, QCheckBox):
         custom_check.setStyleSheet(f"QCheckBox {{ font-size: {builder._input_text_font_px()}px; }}")
 
-    if mode == "Hybrid" and family_key == "lattice":
-        hybrid_variant_wrap = QWidget()
-        hybrid_variant_layout = QHBoxLayout(hybrid_variant_wrap)
-        hybrid_variant_layout.setContentsMargins(0, 0, 0, 0)
-        hybrid_variant_layout.setSpacing(4)
-        hybrid_strut_btn = make_lattice_variant_button(
-            "Strut",
-            hybrid_variant == "Strut",
-            font_px=builder._input_button_font_px(),
-            width=58,
-            height=24,
-        )
-        hybrid_sheet_btn = make_lattice_variant_button(
-            "Sheet",
-            hybrid_variant == "Sheet",
-            font_px=builder._input_button_font_px(),
-            width=58,
-            height=24,
-        )
-        hybrid_variant_layout.addWidget(hybrid_strut_btn)
-        hybrid_variant_layout.addWidget(hybrid_sheet_btn)
-        hybrid_variant_layout.addStretch()
-        lattice_items = builder._fusion_items_for_family("lattice")
-        type_combo.blockSignals(True)
-        type_combo.clear()
-        for item in lattice_items:
-            type_combo.addItem(_strip_lattice_variant_suffix(item), item)
-        current_index = type_combo.findData(selected_tpms)
-        if current_index < 0:
-            current_index = type_combo.findText(_strip_lattice_variant_suffix(selected_tpms))
-        type_combo.setCurrentIndex(current_index if current_index >= 0 else 0)
-        type_combo.blockSignals(False)
-    else:
-        builder._replace_combo_items(
-            type_combo,
-            builder._fusion_items_for_family(family_key) if builder._is_fusion_mode(mode) else hybrid_structure_items(builder),
-        )
-        match_text = _strip_lattice_variant_suffix(selected_tpms) if family_key != "lattice" else selected_tpms
-        type_combo.setCurrentText(match_text)
+    builder._replace_combo_items(
+        type_combo,
+        builder._fusion_items_for_family(family_key) if builder._is_fusion_mode(mode) else hybrid_structure_items(builder),
+    )
+    type_combo.setCurrentText(selected_tpms)
 
     fields = QGridLayout()
     fields.setContentsMargins(0, 0, 0, 0)
@@ -415,8 +356,6 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         hybrid_row = QHBoxLayout()
         hybrid_row.setContentsMargins(0, 0, 0, 0)
         hybrid_row.setSpacing(4)
-        if hybrid_variant_wrap is not None:
-            hybrid_row.addWidget(hybrid_variant_wrap)
         hybrid_row.addStretch()
         hybrid_row.addWidget(density_mode)
         hybrid_row.addWidget(dens_input)
@@ -508,52 +447,14 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
             frame.setStyleSheet(_hybrid_card_style(builder, structure_color))
         builder._refresh_sequential_ui(mode)
 
-    def _apply_hybrid_variant_styles():
-        if hybrid_strut_btn is None or hybrid_sheet_btn is None:
-            return
-        active_style = lattice_variant_button_style(True, builder._input_button_font_px())
-        idle_style = lattice_variant_button_style(False, builder._input_button_font_px())
-        hybrid_strut_btn.setStyleSheet(active_style if hybrid_strut_btn.isChecked() else idle_style)
-        hybrid_sheet_btn.setStyleSheet(active_style if hybrid_sheet_btn.isChecked() else idle_style)
-
-    def _set_hybrid_variant(variant: str):
-        nonlocal hybrid_variant
-        if hybrid_strut_btn is None or hybrid_sheet_btn is None:
-            return
-        hybrid_variant = variant
-        current_value = _combo_selected_value(type_combo)
-        hybrid_strut_btn.setChecked(variant == "Strut")
-        hybrid_sheet_btn.setChecked(variant == "Sheet")
-        _apply_hybrid_variant_styles()
-        lattice_items = [
-            item for item in builder._fusion_items_for_family("lattice")
-            if item.endswith(f"({variant})")
-        ]
-        type_combo.blockSignals(True)
-        type_combo.clear()
-        for item in lattice_items:
-            type_combo.addItem(_strip_lattice_variant_suffix(item), item)
-        current_index = type_combo.findData(current_value)
-        if current_index < 0:
-            current_index = type_combo.findText(_strip_lattice_variant_suffix(current_value))
-        type_combo.setCurrentIndex(current_index if current_index >= 0 else 0)
-        type_combo.blockSignals(False)
-        builder._refresh_sequential_ui(mode)
-
     def _on_family_changed(text):
         current = _combo_selected_value(type_combo)
         family = builder._family_key_from_text(text)
-        if mode == "Hybrid" and hybrid_variant_wrap is not None:
-            hybrid_variant_wrap.setVisible(family == "lattice")
-            if family == "lattice":
-                _set_hybrid_variant(hybrid_variant)
-                return
         builder._replace_combo_items(
             type_combo,
             builder._fusion_items_for_family(family) if builder._is_fusion_mode(mode) else hybrid_structure_items(builder),
         )
-        lookup_value = _strip_lattice_variant_suffix(current) if family != "lattice" else current
-        idx = type_combo.findText(lookup_value)
+        idx = type_combo.findText(current)
         type_combo.setCurrentIndex(idx if idx >= 0 else 0)
         builder._refresh_sequential_ui(mode)
 
@@ -563,11 +464,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         family_combo.currentTextChanged.connect(_on_family_changed)
     else:
         family_combo.setVisible(False)
-    if hybrid_strut_btn is not None and hybrid_sheet_btn is not None:
-        hybrid_strut_btn.clicked.connect(lambda: _set_hybrid_variant("Strut"))
-        hybrid_sheet_btn.clicked.connect(lambda: _set_hybrid_variant("Sheet"))
-        _set_hybrid_variant(hybrid_variant)
-        _toggle_custom(custom_check.isChecked())
+    _toggle_custom(custom_check.isChecked())
     # header (_EditableLabel) is a QLineEdit subclass → textChanged fires on rename
     header.editingFinished.connect(lambda m=mode: builder._refresh_sequential_ui(m))
     for widget in [type_combo, dens_input, cell_input, density_mode, custom_check, eq_editor]:
@@ -587,7 +484,6 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         "name": header,   # alias: code that reads widget["name"].text() still works
         "family": family_combo,
         "tpms": type_combo,
-        "variant_wrap": hybrid_variant_wrap,
         "cell": cell_input,
         "density_mode": density_mode,
         "density": dens_input,
@@ -662,21 +558,11 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
     boundary_position = None
     core_layer_enabled = mode != CORE_LAYERS_MODE and bool((preserved or {}).get(CORE_LAYER_ENABLED_KEY, False))
     if mode == "Hybrid":
-        interphase_btn = QPushButton("Interphase")
+        interphase_btn = make_display_toggle_button("Interphase", width=85, height=25)
         interphase_btn.setCheckable(True)
-        interphase_btn.setFixedSize(85, 25)
         interphase_btn.setToolTip("Add a controlled transition band between these two hybrid structures.")
         interphase_enabled = bool((preserved or {}).get("interphase_enabled", False))
         interphase_btn.setChecked(interphase_enabled)
-
-        def _interphase_style(active: bool) -> str:
-            color = C_BTN_GREEN if active else C_BTN_RED
-            return (
-                f"QPushButton {{ background: {color}; color: white; font-weight: 700; "
-                f"font-size: {builder._input_button_font_px()}px; border-radius: 5px; "
-                "border: 1px solid rgba(0,0,0,0.18); padding: 0px; }}"
-                "QPushButton:pressed { padding: 0px; }"
-            )
 
         title_row.addWidget(interphase_btn)
 
@@ -688,20 +574,11 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
             "color: #5A5240; border: none; background: transparent;"
         )
         tol_label.setToolTip("Contact tolerance for this merge pair.")
-        tolerance_spin = _NoScrollDoubleSpinBox()
-        tolerance_spin.setLocale(QLocale(QLocale.C))
-        tolerance_spin.setRange(0.0, 1.0)
-        tolerance_spin.setDecimals(2)
-        tolerance_spin.setSingleStep(0.01)
+        tolerance_spin = NumericStepper(0.0, 1.0, 2, 0.01)
         tolerance_spin.setValue(float((preserved or {}).get("contact_tolerance", 0.0) or 0.0))
         tolerance_spin.setAlignment(Qt.AlignCenter)
         tolerance_spin.setFixedSize(55, 25)
         tolerance_spin.setToolTip("Contact tolerance for this merge pair.")
-        tolerance_spin.setStyleSheet(
-            "QDoubleSpinBox { background: white; color: #18160F; border: 1px solid #BEB082; "
-            "border-radius: 4px; padding: 0px; }"
-            "QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 12px; border: none; }"
-        )
         title_row.addWidget(tol_label)
         title_row.addWidget(tolerance_spin)
     if core_layer_enabled:
@@ -770,27 +647,15 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         interphase_structure.setFixedWidth(120)
         interphase_structure.setToolTip("Structure used inside the interphase band when TPMS, Lattice, or Porous is selected.")
 
-        interphase_cell = QLineEdit(str((preserved or {}).get("interphase_cell", "1")))
-        interphase_cell.setAlignment(Qt.AlignCenter)
-        interphase_cell.setFixedSize(45, 25)
-        interphase_cell.setValidator(QDoubleValidator(0.001, 9999.0, 3))
-        interphase_cell.validator().setLocale(QLocale(QLocale.C))
+        interphase_cell = NumericStepper(0.001, 9999.0, 3, 0.1)
+        interphase_cell.setFixedSize(INTERPHASE_STEPPER_WIDTH, 25)
+        interphase_cell.setValue(float((preserved or {}).get("interphase_cell", 1.0)))
         interphase_cell.setToolTip("Interphase unit cell size in millimeters. Active only for structured interphase types.")
-        interphase_cell.setStyleSheet(
-            "QLineEdit { background: #FFFFFF; color: #18212F; border: 1px solid #B8C3D1; "
-            "border-radius: 4px; padding: 0px; font-size: 10pt; }"
-        )
 
-        interphase_density = QLineEdit(str((preserved or {}).get("interphase_density", "30")))
-        interphase_density.setAlignment(Qt.AlignCenter)
-        interphase_density.setFixedSize(45, 25)
-        interphase_density.setValidator(QDoubleValidator(0.1, 99.9, 2))
-        interphase_density.validator().setLocale(QLocale(QLocale.C))
+        interphase_density = NumericStepper(0.1, 99.9, 2, 1.0)
+        interphase_density.setFixedSize(INTERPHASE_STEPPER_WIDTH, 25)
+        interphase_density.setValue(float((preserved or {}).get("interphase_density", 30.0)))
         interphase_density.setToolTip("Target relative density for the interphase structure. Active only for structured interphase types.")
-        interphase_density.setStyleSheet(
-            "QLineEdit { background: #FFFFFF; color: #18212F; border: 1px solid #B8C3D1; "
-            "border-radius: 4px; padding: 0px; font-size: 10pt; }"
-        )
 
         ip_layout.addWidget(_ip_label("Thickness"), 0, 0)
         ip_layout.addWidget(thickness_box, 0, 1, 1, 2)
@@ -819,7 +684,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         def _sync_interphase_controls(refresh: bool = True) -> None:
             active = bool(interphase_btn.isChecked())
             key = _family_key()
-            interphase_btn.setStyleSheet(_interphase_style(active))
+            interphase_btn.setStyleSheet(display_toggle_button_style(active, font_px=f"{builder._input_button_font_px()}px"))
             interphase_panel.setVisible(active)
             items = ["Blend"] if key == "blend" else (["Solid"] if key == "solid" else builder._fusion_items_for_family(key))
             current = str((preserved or {}).get("interphase_structure", "Solid" if key == "solid" else "Gyroid"))

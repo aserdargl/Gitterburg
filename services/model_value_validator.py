@@ -4,6 +4,8 @@ from typing import Any
 
 from core.auxetic_reentrant import MAX_REENTRANT_ANGLE_DEG, MIN_REENTRANT_ANGLE_DEG
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
+from services.weierstrass_surfaces import WEIERSTRASS_IMPLICIT_MODE, WEIERSTRASS_PARAMETRIC_MODE
+from services.weierstrass_repeat_constants import MAX_REPEAT_COUNT, MIN_REPEAT_COUNT, REPEAT_COUNT_KEYS
 from services.model_service_constants import (
     CENTER_GAP_ENABLED_KEY,
     CENTER_GAP_MM_KEY,
@@ -393,6 +395,30 @@ def _validate_mode_specific_values(mode: str, values: dict[str, Any]) -> None:
         raise ValueError("Weight Scale must be 0 or greater.")
     if mode == "Custom Field" and not values.get("custom_equation", "").strip():
         raise ValueError("Enter a custom equation first.")
+    if mode == WEIERSTRASS_IMPLICIT_MODE and not values.get("custom_equation", "").strip():
+        raise ValueError("Enter a Weierstrass implicit equation first.")
+    if mode in {WEIERSTRASS_PARAMETRIC_MODE, WEIERSTRASS_IMPLICIT_MODE}:
+        _validate_weierstrass_values(mode, values)
+
+
+def _validate_weierstrass_values(mode: str, values: dict[str, Any]) -> None:
+    if float(values.get("surface_thickness", 0.0)) <= 0.0:
+        raise ValueError("Surface half-width must be greater than 0.")
+    _validate_weierstrass_repeat_counts(values)
+    if mode != WEIERSTRASS_PARAMETRIC_MODE:
+        return
+    if float(values.get("parameter_min", 0.0)) >= float(values.get("parameter_max", 0.0)):
+        raise ValueError("Parameter From must be less than Parameter To.")
+    if int(values.get("parameter_samples", 0)) < 8:
+        raise ValueError("Parameter Samples must be at least 8.")
+
+
+def _validate_weierstrass_repeat_counts(values: dict[str, Any]) -> None:
+    counts = [float(values.get(key, MIN_REPEAT_COUNT)) for key in REPEAT_COUNT_KEYS]
+    if any(not count.is_integer() for count in counts):
+        raise ValueError("Weierstrass repeat counts must be whole numbers.")
+    if any(not MIN_REPEAT_COUNT <= count <= MAX_REPEAT_COUNT for count in counts):
+        raise ValueError(f"Weierstrass repeat counts must be between {MIN_REPEAT_COUNT} and {MAX_REPEAT_COUNT}.")
 
 
 def _validate_auxetic_angle(angle: float) -> None:

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from .base_merge_method import BaseMergeMethod, MergeContext, MergeFieldState, MergeMethodParameter
+from .cosine_merge import CosineMergeMethod
+from .distance_blend import GradientNormalizedDistanceBlendMethod
 from .gaussian_local_merge import GaussianLocalMergeMethod
 from .iq_smin_merge import IQSmoothMinMergeMethod
 from .lerp_merge import LerpMergeMethod
@@ -15,12 +17,14 @@ from .voxel_boolean_merge import (
     MaskingSpatialPartitionMergeMethod,
     UnionMergeMethod,
 )
+from .wendland_blend import WendlandCompactBlendMethod
 
 MERGE_METHODS: dict[str, BaseMergeMethod] = {
     method.key: method
     for method in [
         LerpMergeMethod(),
         SmoothstepMergeMethod(),
+        CosineMergeMethod(),
         IQSmoothMinMergeMethod(),
         ThresholdGradingMergeMethod(),
         GaussianLocalMergeMethod(),
@@ -31,6 +35,8 @@ MERGE_METHODS: dict[str, BaseMergeMethod] = {
         DifferenceMergeMethod(),
         MaskingSpatialPartitionMergeMethod(),
         NoMergeMethod(),
+        GradientNormalizedDistanceBlendMethod(),
+        WendlandCompactBlendMethod(),
     ]
 }
 

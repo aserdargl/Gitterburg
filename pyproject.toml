@@ -3,9 +3,9 @@ name = "gitterburg"
 version = "1.0"
 requires-python = ">=3.11"
 dependencies = [
+    "cadquery-ocp==7.9.3.1.1",
     "colorthief",
     "customtkinter",
-    "cupy-cuda12x",
     "matplotlib",
     "meshio",
     "numba",
@@ -77,6 +77,7 @@ ignore_decorators = [
     "@*.Slot",
 ]
 paths = [
+    "application_entry.py",
     "application_bootstrap.py",
     "build_setup.py",
     "core",

@@ -16,6 +16,7 @@ from .custom_widgets import (
 from constants import (
     VIEWPORT_EXPORT_DIALOG_CANCEL_BUTTON,
     VIEWPORT_EXPORT_DIALOG_CHOICE_CARD_OBJECT_NAME,
+    VIEWPORT_EXPORT_DIALOG_BACKGROUND_CHECKBOX_OBJECT_NAME,
     VIEWPORT_EXPORT_FILTER_JPEG,
     VIEWPORT_EXPORT_FILTER_PNG,
     VIEWPORT_EXPORT_FILTER_SVG,
@@ -36,6 +37,8 @@ from constants import (
     VIEWPORT_EXPORT_DIALOG_WIDTH,
     WINDOW_GEOMETRY_KEY_RENDER_EXPORT_DIALOG,
     VIEWPORT_EXPORT_DIALOG_EXPORT_BUTTON,
+    VIEWPORT_EXPORT_REMOVE_BACKGROUND_LABEL,
+    VIEWPORT_EXPORT_REMOVE_BACKGROUND_TOOLTIP,
 )
 
 REGION_RENDER_COLORS = [
@@ -222,7 +225,7 @@ class RenderExportMixin:
             overlay = getattr(self.current_model, "overlay_info", None)
             return isinstance(overlay, dict) and overlay.get("mode") == "regions"
 
-        def export_viewport(self, fmt: str, filepath: str) -> None:
+        def export_viewport(self, fmt: str, filepath: str, remove_background: bool = False) -> None:
             """Save the current 3-D viewport to a PNG, JPEG or SVG file."""
             render_window = self.plotter.window
             from services.render_export import export_render_window
@@ -232,6 +235,7 @@ class RenderExportMixin:
                 filepath=filepath,
                 fmt=fmt,
                 preserve_camera=True,
+                transparent_background=remove_background,
             )
 
         def open_export_dialog(self) -> None:
@@ -241,6 +245,7 @@ class RenderExportMixin:
                 QDialog,
                 QDialogButtonBox,
                 QFrame,
+                QCheckBox,
                 QLabel,
                 QRadioButton,
                 QVBoxLayout,
@@ -291,6 +296,16 @@ class RenderExportMixin:
                 option_buttons.append(button)
                 option_layout.addWidget(button)
             v.addWidget(option_card)
+            background_checkbox = QCheckBox(VIEWPORT_EXPORT_REMOVE_BACKGROUND_LABEL, dlg)
+            background_checkbox.setObjectName(VIEWPORT_EXPORT_DIALOG_BACKGROUND_CHECKBOX_OBJECT_NAME)
+            background_checkbox.setToolTip(VIEWPORT_EXPORT_REMOVE_BACKGROUND_TOOLTIP)
+            v.addWidget(background_checkbox)
+            for button in option_buttons:
+                button.toggled.connect(
+                    lambda checked, current=button: background_checkbox.setEnabled(
+                        checked and current.text() == VIEWPORT_EXPORT_FORMAT_PNG
+                    )
+                )
             button_box = QDialogButtonBox(dlg)
             export_button = button_box.addButton(
                 VIEWPORT_EXPORT_DIALOG_EXPORT_BUTTON,
@@ -318,6 +333,10 @@ class RenderExportMixin:
                 VIEWPORT_EXPORT_FORMAT_PNG,
             )
             fmt = selected_format
+            remove_background = (
+                background_checkbox.isChecked()
+                and selected_format == VIEWPORT_EXPORT_FORMAT_PNG
+            )
             filepath = get_save_file_name(
                 self,
                 VIEWPORT_EXPORT_DIALOG_TITLE,
@@ -327,7 +346,7 @@ class RenderExportMixin:
             if not filepath:
                 return
             try:
-                self.export_viewport(fmt, filepath)
+                self.export_viewport(fmt, filepath, remove_background)
                 self.status.setText(f"Exported: {filepath}")
                 if hasattr(self, "_show_export_notification"):
                     self._show_export_notification(filepath)

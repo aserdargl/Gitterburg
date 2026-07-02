@@ -121,16 +121,7 @@ RUST_ACCELERATION_STATE_KEY = "rust_acceleration_enabled"
 # NumPy automatically when absent or when a call fails, so enabling it carries no
 # correctness risk. It only activates when ``gitterburg_accel`` is importable.
 DEFAULT_RUST_ACCELERATION_ENABLED = True
-GPU_ACCELERATION_SETTINGS_LABEL = "GPU Field Backend"
-GPU_ACCELERATION_SETTINGS_TOOLTIP = "Use CuPy/CUDA for supported scalar field calculations. Mesh extraction and CAD distance sampling stay CPU-backed."
-GPU_ACCELERATION_UNAVAILABLE_TOOLTIP = "CuPy/CUDA is not available. The generator will use the CPU backend."
-GPU_ACCELERATION_MODULE_NAME = "cupy"
-GPU_ACCELERATION_STATE_KEY = "gpu_acceleration_enabled"
-GPU_FIELD_BACKEND_CPU = "CPU"
-GPU_FIELD_BACKEND_CUPY = "CuPy"
-# On by default, but only activates when CuPy sees a usable CUDA device; without
-# one it resolves to disabled and field evaluation stays on the CPU backend.
-DEFAULT_GPU_ACCELERATION_ENABLED = True
+MODEL_FIELD_BACKEND_CPU = "CPU"
 STREAMED_GENERATION_SETTINGS_LABEL = "Streamed (low-RAM) generation"
 STREAMED_GENERATION_SETTINGS_TOOLTIP = "Generate supported models one slab at a time so peak RAM stays bounded at high mesh resolution. Unsupported features fall back to the standard generator."
 STREAMED_GENERATION_STATE_KEY = "streamed_generation_enabled"
@@ -209,10 +200,13 @@ VIEWPORT_EXPORT_DIALOG_TITLE = "Export Viewport"
 VIEWPORT_EXPORT_DIALOG_SUBTITLE = "Choose a viewport export format."
 VIEWPORT_EXPORT_DIALOG_EXPORT_BUTTON = "Export"
 VIEWPORT_EXPORT_DIALOG_CANCEL_BUTTON = "Cancel"
+VIEWPORT_EXPORT_REMOVE_BACKGROUND_LABEL = "Remove background"
+VIEWPORT_EXPORT_REMOVE_BACKGROUND_TOOLTIP = "Available for PNG exports with transparency."
 VIEWPORT_EXPORT_DIALOG_OBJECT_NAME = "viewportExportDialog"
 VIEWPORT_EXPORT_DIALOG_TITLE_OBJECT_NAME = "viewportExportTitle"
 VIEWPORT_EXPORT_DIALOG_SUBTITLE_OBJECT_NAME = "viewportExportSubtitle"
 VIEWPORT_EXPORT_DIALOG_CHOICE_CARD_OBJECT_NAME = "viewportExportChoiceCard"
+VIEWPORT_EXPORT_DIALOG_BACKGROUND_CHECKBOX_OBJECT_NAME = "viewportExportBackgroundCheckbox"
 VIEWPORT_EXPORT_DIALOG_PRIMARY_BUTTON_OBJECT_NAME = "viewportExportPrimaryButton"
 VIEWPORT_EXPORT_DIALOG_SECONDARY_BUTTON_OBJECT_NAME = "viewportExportSecondaryButton"
 VIEWPORT_EXPORT_DIALOG_WIDTH = 420
@@ -221,28 +215,44 @@ VIEWPORT_EXPORT_DIALOG_MIN_HEIGHT = 220
 VIEWPORT_EXPORT_DIALOG_BODY_MARGIN = 18
 VIEWPORT_EXPORT_DIALOG_BODY_SPACING = 12
 
+OPTIONAL_MAIN_TAB_LABELS = {
+    "fusion": "Fusion",
+    "advanced": "Advanced",
+    "regions": "CAD",
+    "texture": "Texture",
+    "printing": "3D Printing",
+}
+TAB_VISIBILITY_STATE_FILE = "tab_visibility_state.json"
+RESEARCH_VISIBILITY_STATE_FILE = "research_visibility_state.json"
+CUSTOM_STRUT_GRAPH_FILE = "custom_strut_graph.json"
+CUSTOM_STRUT_ITEM = "Custom Strut Designer"
+CUSTOM_STRUT_EDIT_BUTTON_TEXT = "Edit Custom Strut"
+CUSTOM_STRUT_DIALOG_TITLE = "Custom Strut Designer"
+CUSTOM_STRUT_EDITOR_PLACEHOLDER = "Normalized nodes and indexed edges in JSON format"
+CUSTOM_STRUT_INVALID_TITLE = "Invalid Custom Strut"
 
-def _mark_reference_needed(name: str) -> str:
-    return f"{name}{EXPERIMENTAL_REFERENCE_SUFFIX}"
 
 LATTICE_STRUT_ITEMS = [
-    "BCC (Strut)",
-    "FCC (Strut)",
-    "Octet Truss (Strut)",
-    "Cubic (Strut)",
+    "BCC",
+    "FCC",
+    "Octet Truss",
+    "Cubic",
 ]
 
-LATTICE_SHEET_ITEMS = [
-    "BCC (Sheet)",
-    "FCC (Sheet)",
-    "Octet Truss (Sheet)",
-    "Cubic (Sheet)",
-    _mark_reference_needed("Diamond Lattice"),
-    "Kelvin",
-    "Primitive",
-]
+LATTICE_ITEMS = list(LATTICE_STRUT_ITEMS)
 
-LATTICE_ITEMS = LATTICE_STRUT_ITEMS + LATTICE_SHEET_ITEMS
+RESEARCH_LATTICE_ITEMS = [
+    "BCC-Z",
+    "FCC-Z",
+    "Diamond Truss",
+    "Kelvin Cell",
+    "Rhombic Dodecahedron",
+    "Tetrahedral Truss",
+    "X-Braced Cubic",
+    "Pyramidal Lattice",
+    "Kagome-type Lattice",
+    CUSTOM_STRUT_ITEM,
+]
 
 TPMS_ITEMS = [
     "Gyroid",

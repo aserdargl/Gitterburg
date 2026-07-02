@@ -14,20 +14,14 @@ from services.mesh_export_constants import (
     MESH_EXPORT_DIALOG_TITLE,
     MESH_EXPORT_EXTENSION_BY_FORMAT,
     MESH_EXPORT_FILTER_BY_FORMAT,
-    MESH_EXPORT_FORMAT_STEP,
-    MESH_EXPORT_UNSUPPORTED_STEP_MESSAGE,
 )
 from services.mesh_exporter import export_mesh_path
-from ui_components.message_dialogs import show_warning_box
 
 
 def select_mesh_export_path(parent, default_filename: str = MESH_EXPORT_DEFAULT_FILENAME) -> tuple[str, str]:
     """Return selected mesh format and output path, or empty values when cancelled."""
     mesh_format = _choose_mesh_export_format(parent)
     if not mesh_format:
-        return "", ""
-    if mesh_format == MESH_EXPORT_FORMAT_STEP:
-        show_warning_box(parent, MESH_EXPORT_DIALOG_TITLE, MESH_EXPORT_UNSUPPORTED_STEP_MESSAGE)
         return "", ""
     filename = _choose_mesh_export_file(parent, default_filename, mesh_format)
     return (mesh_format, filename) if filename else ("", "")
@@ -76,4 +70,3 @@ def _default_mesh_filename(default_filename: str, mesh_format: str) -> str:
     path = Path(default_filename)
     extension = MESH_EXPORT_EXTENSION_BY_FORMAT[mesh_format]
     return str(path.with_suffix(extension)) if path.suffix else f"{default_filename}{extension}"
-

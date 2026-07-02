@@ -8,6 +8,13 @@ from services.advanced_equation_notes import (
     advanced_equation_text,
 )
 from services.equation_templates import template_body, templates_for_equation_type
+from services.weierstrass_surfaces import (
+    DEFAULT_WEIERSTRASS_SURFACE,
+    WEIERSTRASS_IMPLICIT_MODE,
+    WEIERSTRASS_SURFACES,
+    implicit_equation,
+    scaled_implicit_equation,
+)
 
 _EQUATION_EDITOR_HEIGHT = 80
 _RESULT_BOX_MIN_HEIGHT = 170
@@ -15,9 +22,102 @@ _RESULT_BOX_MARGIN = 10
 _INPUT_STYLE = "background: #FFFFFF; color: #0F172A; border: 1px solid #B9C2D0; border-radius: 4px;"
 _CHECK_OK_STYLE = "background: #ECFDF3; border: 1px solid #5FA874; border-radius: 5px;"
 _CHECK_BAD_STYLE = "background: #FDECEC; border: 1px solid #B94A48; border-radius: 5px;"
+_IMPLICIT_BAR_STYLE = (
+    "QPlainTextEdit { font-size: 10px; color: #6B4A00; background: #FFF8DC; "
+    "border: 1px solid #D4AF37; border-radius: 4px; padding: 3px 7px; }"
+)
+_IMPLICIT_BAR_HEIGHT = 58
 
 
 class AdvancedPageMixin:
+    def _create_weierstrass_page(self, mode: str):
+        scroll, _, layout = self._make_scroll_page()
+        title = QLabel(mode)
+        title.setProperty("role", "heading")
+        layout.addWidget(title)
+        layout.addWidget(QLabel(self._weierstrass_subtitle(mode)))
+        dimensions = self._make_group("Surface Parameters")
+        self._add_weierstrass_controls(dimensions.layout(), mode)
+        layout.addWidget(dimensions)
+        if mode == WEIERSTRASS_IMPLICIT_MODE:
+            self._add_weierstrass_equation(layout, mode)
+        else:
+            self._add_parametric_implicit_bar(layout, mode)
+        self.app.page_meta[mode] = {"title": title, "groups": [dimensions]}
+        layout.addStretch()
+        return scroll
+
+    def _weierstrass_subtitle(self, mode: str) -> str:
+        if mode == WEIERSTRASS_IMPLICIT_MODE:
+            return "Editable F(X,Y,Z)=0 form for custom equation generation."
+        return "Sample a Weierstrass minimal surface in (u,v) and generate a shell mesh."
+
+    def _add_weierstrass_controls(self, layout, mode: str) -> None:
+        self.add_input(layout, f"{mode}_surface", "Surface", is_dropdown=True, combo_items=list(WEIERSTRASS_SURFACES), wide=196)
+        if mode == WEIERSTRASS_IMPLICIT_MODE:
+            self.add_input(layout, f"{mode}_a", "Equation Parameter a", 1.0)
+            self.add_input(layout, f"{mode}_thickness", "Iso Half-Width", 0.12)
+        else:
+            self.add_input(layout, f"{mode}_umin", "Parameter From", -1.5)
+            self.add_input(layout, f"{mode}_umax", "Parameter To", 1.5)
+            self.add_input(layout, f"{mode}_samples", "Parameter Samples", 48)
+            self.add_input(layout, f"{mode}_scale", "Surface Scale", 1.0, "mm")
+            self.add_input(layout, f"{mode}_thickness", "Shell Half-Width", 0.12, "mm")
+        self._add_weierstrass_repeat_controls(layout, mode)
+        self.add_input(layout, f"{mode}_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
+        self.add_input(layout, f"{mode}_radius", "Radius", 1, "mm")
+        self.add_input(layout, f"{mode}_lx", "Sample Length (X)", 5, "mm")
+        self.add_input(layout, f"{mode}_ly", "Sample Width (Y)", 5, "mm")
+        self.add_input(layout, f"{mode}_lz", "Sample Height (Z)", 5, "mm")
+        self.add_input(layout, f"{mode}_mesh", "Mesh Spacing", 0.08, "mm")
+        self.app.inputs[f"{mode}_bound"].currentTextChanged.connect(lambda _text: self.app.update_radius_state(mode))
+
+    def _add_weierstrass_repeat_controls(self, layout, mode: str) -> None:
+        """Add module repetition counts shared by both Weierstrass generators."""
+        self.add_input(layout, f"{mode}_repeat_count_x", "Repeat X", 1)
+        self.add_input(layout, f"{mode}_repeat_count_y", "Repeat Y", 1)
+        self.add_input(layout, f"{mode}_repeat_count_z", "Repeat Z", 1)
+
+    def _add_weierstrass_equation(self, layout, mode: str) -> None:
+        group = self._make_group("Custom Equation")
+        equation = QPlainTextEdit(implicit_equation(DEFAULT_WEIERSTRASS_SURFACE))
+        equation.setFixedHeight(_EQUATION_EDITOR_HEIGHT)
+        equation.setStyleSheet(f"QPlainTextEdit {{ {_INPUT_STYLE} }}")
+        group.layout().addWidget(equation)
+        self.app.inputs[f"{mode}_custom_eq"] = equation
+        surface = self.app.inputs[f"{mode}_surface"]
+        surface.currentTextChanged.connect(lambda name: equation.setPlainText(implicit_equation(name)))
+        layout.addWidget(group)
+
+    def _add_parametric_implicit_bar(self, layout, mode: str) -> None:
+        """Show the implicit equation matching the selected parametric surface."""
+        equation_bar = QPlainTextEdit()
+        self._configure_implicit_bar(equation_bar)
+        self.app.inputs[f"{mode}_implicit_equation"] = equation_bar
+        surface = self.app.inputs[f"{mode}_surface"]
+        scale = self.app.inputs[f"{mode}_scale"]
+        update = lambda: equation_bar.setPlainText(
+            scaled_implicit_equation(surface.currentText(), self._weierstrass_scale_value(scale))
+        )
+        surface.currentTextChanged.connect(lambda _name: update())
+        scale.textChanged.connect(lambda _value: update())
+        update()
+        layout.addWidget(equation_bar)
+
+    def _configure_implicit_bar(self, equation_bar) -> None:
+        """Apply the shared read-only yellow equation-bar presentation."""
+        equation_bar.setReadOnly(True)
+        equation_bar.setFixedHeight(_IMPLICIT_BAR_HEIGHT)
+        equation_bar.setStyleSheet(_IMPLICIT_BAR_STYLE)
+        equation_bar.setToolTip("Implicit equation of the selected scaled parametric surface")
+
+    def _weierstrass_scale_value(self, scale_input) -> float:
+        """Read the scale field while the user may still be editing it."""
+        try:
+            return float(scale_input.text())
+        except ValueError:
+            return 1.0
+
     def _create_advanced_equation_page(self):
         scroll, _, layout = self._make_scroll_page()
         title = QLabel("Equation")

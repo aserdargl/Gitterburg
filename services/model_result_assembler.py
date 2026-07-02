@@ -44,6 +44,7 @@ from services.hybrid_structure_metrics_constants import HYBRID_STRUCTURE_METRICS
 from services.model_service_fields import _resolution_profile
 from services.sequential_structure_boundaries import structure_boundaries
 from services.model_title_builder import build_model_title
+from services.negative_geometry_constants import NEGATIVE_DESCRIPTION_SUFFIX, NEGATIVE_GEOMETRY_KEY
 
 
 @dataclass(frozen=True)
@@ -104,6 +105,8 @@ def _base_model_kwargs(input_data: ModelAssemblyInput) -> dict[str, Any]:
 
 def _base_description(input_data: ModelAssemblyInput) -> str:
     description = _append_wall_description(input_data.description, input_data.values)
+    if input_data.values.get(NEGATIVE_GEOMETRY_KEY):
+        description = f"{description} | {NEGATIVE_DESCRIPTION_SUFFIX}"
     return append_fdm_description(description, input_data.values)
 
 

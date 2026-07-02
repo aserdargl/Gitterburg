@@ -9,15 +9,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-try:
-    import customtkinter as ctk
-except ImportError:
-    ctk = None
-else:
-    ctk.set_appearance_mode("light")
-
 from services.window_size_state import bind_window_size_state
-from services.acceleration_settings import set_gpu_acceleration_enabled, set_rust_acceleration_enabled
+from services.acceleration_settings import set_rust_acceleration_enabled
+from services.tab_visibility_settings import load_optional_tabs_visible
+from services.research_visibility_settings import load_research_lattices_visible
 from services.generation_dispatcher import GenerationDispatcher
 from services.generation_lifecycle import GenerationLifecycle
 from services.generation_request_builder import GenerationRequestBuilder
@@ -143,7 +138,6 @@ class GitterburgApp(
         apply_main_window_initial_state(self, initial_state, APP_VERSION)
         self._app_update_sequence = APP_UPDATE_SEQUENCE
         set_rust_acceleration_enabled(self.rust_acceleration_enabled)
-        set_gpu_acceleration_enabled(getattr(self, "gpu_acceleration_enabled", False))
         self._init_update_state()
         self._init_ui_edit_mode()
 
@@ -162,6 +156,8 @@ class GitterburgApp(
     def _initialize_mode_catalog(self, initial_state: MainWindowInitialState) -> None:
         self.main_tabs = MAIN_TABS
         self.sub_tabs_by_main = SUB_TABS
+        self.optional_tabs_visible = load_optional_tabs_visible()
+        self.research_lattices_visible = load_research_lattices_visible()
         self.placeholder_modes = PLACEHOLDER_MODES
         self.mode_titles = MODE_TITLES
         self.all_modes = [mode for main_tab_id, _label in self.main_tabs for mode in self.sub_tabs_by_main.get(main_tab_id, [])]
@@ -251,53 +247,75 @@ class GitterburgApp(
     # â”€â”€ About dialog â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 
-if __name__ == "__main__":
-    from application_bootstrap import exit_with_application
+def build_main_window_dependencies() -> MainWindowDependencies:
+    """Build the dependency graph for the main application window."""
+    model_cache = ModelCache()
+    dependencies = _build_generation_dependencies(model_cache)
+    dependencies.update(_build_region_dependencies())
+    return MainWindowDependencies(**dependencies)
+
+
+def _build_generation_dependencies(model_cache: ModelCache) -> dict:
     from services.default_worker_factory import build_default_worker_factory
 
-    def _build_main_window_dependencies() -> MainWindowDependencies:
-        model_cache = ModelCache()
-        return MainWindowDependencies(
-            worker_factory=build_default_worker_factory(),
-            model_cache=model_cache,
-            generation_lifecycle=GenerationLifecycle(),
-            generation_dispatcher=GenerationDispatcher(),
-            generation_status_formatter=GenerationStatusFormatter(),
-            generation_request_builder=GenerationRequestBuilder(model_cache.build_key),
-            live_preview_policy=LivePreviewPolicy(),
-            live_preview_signal_binder=LivePreviewSignalBinder(),
-            region_generation_cleanup=RegionGenerationCleanup(),
-            region_live_preview_scheduler=RegionLivePreviewScheduler(),
-            region_model_cache_loader=RegionModelCacheLoader(),
-            region_single_model_builder=RegionSingleModelBuilder(
-                _generate_region_model,
-                _generate_region_project,
-                _replace_region_in_project_model,
-            ),
-            region_studio_status_formatter=RegionStudioStatusFormatter(),
-            scalar_overlay_policy=ScalarOverlayPolicy(),
-        )
+    return {
+        "worker_factory": build_default_worker_factory(),
+        "model_cache": model_cache,
+        "generation_lifecycle": GenerationLifecycle(),
+        "generation_dispatcher": GenerationDispatcher(),
+        "generation_status_formatter": GenerationStatusFormatter(),
+        "generation_request_builder": GenerationRequestBuilder(model_cache.build_key),
+        "live_preview_policy": LivePreviewPolicy(),
+        "live_preview_signal_binder": LivePreviewSignalBinder(),
+    }
 
-    def _generate_region_model(*args, **kwargs):
-        from services.region_project_mesh import generate_region_model
 
-        return generate_region_model(*args, **kwargs)
-
-    def _generate_region_project(*args, **kwargs):
-        from services.region_project_generation import generate_region_project
-
-        return generate_region_project(*args, **kwargs)
-
-    def _replace_region_in_project_model(*args, **kwargs):
-        from services.region_project_model_assembler import replace_region_in_project_model
-
-        return replace_region_in_project_model(*args, **kwargs)
-
-    exit_with_application(
-        sys.argv,
-        lambda: GitterburgApp(
-            _build_main_window_dependencies(),
-            MainWindowInitialState(),
-        ),
-        APP_VERSION,
+def _build_region_dependencies() -> dict:
+    region_builder = RegionSingleModelBuilder(
+        _generate_region_model,
+        _generate_region_project,
+        _replace_region_in_project_model,
     )
+    return {
+        "region_generation_cleanup": RegionGenerationCleanup(),
+        "region_live_preview_scheduler": RegionLivePreviewScheduler(),
+        "region_model_cache_loader": RegionModelCacheLoader(),
+        "region_single_model_builder": region_builder,
+        "region_studio_status_formatter": RegionStudioStatusFormatter(),
+        "scalar_overlay_policy": ScalarOverlayPolicy(),
+    }
+
+
+def _generate_region_model(*args, **kwargs):
+    from services.region_project_mesh import generate_region_model
+
+    return generate_region_model(*args, **kwargs)
+
+
+def _generate_region_project(*args, **kwargs):
+    from services.region_project_generation import generate_region_project
+
+    return generate_region_project(*args, **kwargs)
+
+
+def _replace_region_in_project_model(*args, **kwargs):
+    from services.region_project_model_assembler import replace_region_in_project_model
+
+    return replace_region_in_project_model(*args, **kwargs)
+
+
+def main() -> None:
+    """Run Gitterburg when this legacy entry module is executed directly."""
+    from app_version import APP_VERSION
+    from application_bootstrap import exit_with_application
+
+    exit_with_application(sys.argv, build_legacy_main_window, APP_VERSION)
+
+
+def build_legacy_main_window():
+    """Build the main window for the legacy direct-launch path."""
+    return GitterburgApp(build_main_window_dependencies(), MainWindowInitialState())
+
+
+if __name__ == "__main__":
+    main()

@@ -11,6 +11,7 @@ from core.analysis import MeshStats
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from services.model_entities import GeneratedModel
 from services.model_generation_result import generate_model_result
+from services.negative_geometry_constants import NEGATIVE_GEOMETRY_KEY
 from services.mesh_spacing import normalized_mesh_spacing
 from services.model_service_constants import DEFAULT_FIELD_THICKNESS_MM, FIELD_THICKNESS_KEY, THICKNESS_CONTROL_MODE_KEY
 from services.cad_region_mapping import normalized_preserved_shell_thickness
@@ -313,6 +314,7 @@ def generate_region_model(recipe: RegionRecipe, preview: bool = False, force_lar
         "boundary_padding": 0.0,
         "sandwich_enabled": False,
         "cad_preserve_shell_thickness": normalized_preserved_shell_thickness(getattr(recipe, "preserve_shell_thickness", 0.0)),
+        NEGATIVE_GEOMETRY_KEY: bool((recipe.parameters or {}).get(NEGATIVE_GEOMETRY_KEY, False)),
     }
     if family == "porous":
         values.update({

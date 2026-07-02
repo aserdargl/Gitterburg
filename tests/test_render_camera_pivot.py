@@ -16,22 +16,22 @@ class RenderCameraPivotTests(unittest.TestCase):
         self.assertEqual((0.0, 0.0), renderer.camera.window_center)
         self.assertEqual((10.0, 20.0, -2.0, 6.0, 4.0, 8.0), renderer.renderer.clipping_bounds)
 
-    def test_finish_render_view_uses_pivot_sync_without_iso_reset(self) -> None:
-        """The non-reset render path must not rely on a later preset click."""
+    def test_finish_render_view_keeps_orthographic_projection(self) -> None:
+        """Generate updates must not restore the old perspective Iso path."""
         renderer = _RendererHarness()
         renderer._finish_render_view(False, (2.0, 4.0, 6.0, 8.0, 10.0, 12.0))
 
         self.assertEqual((3.0, 7.0, 11.0), renderer.camera.focal_point)
-        self.assertFalse(renderer.camera.parallel_projection)
+        self.assertTrue(renderer.camera.parallel_projection)
+        self.assertGreater(renderer.camera.parallel_scale, 0.0)
         self.assertEqual(1, renderer.plotter.render_count)
         self.assertEqual(1, renderer.refresh_count)
         self.assertEqual([], renderer.view_resets)
 
-    def test_cad_finish_render_keeps_iso_orthographic(self) -> None:
-        """CAD render updates must not restore the old perspective Iso path."""
+    def test_projection_policy_keeps_iso_orthographic_in_normal_mode(self) -> None:
+        """The central policy must not retain a mode-specific perspective fallback."""
         renderer = _RendererHarness()
-        renderer.current_mode = "Region Studio"
-        renderer._finish_render_view(False, (2.0, 4.0, 6.0, 8.0, 10.0, 12.0))
+        renderer._apply_camera_projection_policy("Iso", (0.0, 2.0, 0.0, 4.0, 0.0, 6.0))
 
         self.assertTrue(renderer.camera.parallel_projection)
         self.assertGreater(renderer.camera.parallel_scale, 0.0)
@@ -99,9 +99,6 @@ class _FakeCamera:
 
     def ParallelProjectionOn(self) -> None:
         self.parallel_projection = True
-
-    def ParallelProjectionOff(self) -> None:
-        self.parallel_projection = False
 
     def SetParallelScale(self, value) -> None:
         self.parallel_scale = float(value)

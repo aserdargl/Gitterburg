@@ -20,7 +20,7 @@ class CadNavigationLayoutTest(unittest.TestCase):
         self.assertNotIn("CAD Settings", source)
         self.assertNotIn("CAD_SUB_TAB_HEIGHT", source)
         self.assertNotIn('current_main_tab == "regions"', source)
-        self.assertIn("button.setFixedSize(SUB_TAB_COMPACT_WIDTH if compact else SUB_TAB_WIDTH, SUB_TAB_HEIGHT)", source)
+        self.assertIn("button.setFixedSize(SUB_TAB_MODE_WIDTHS.get(mode, default_width), SUB_TAB_HEIGHT)", source)
 
     def test_cad_catalog_keeps_expected_sub_tabs(self) -> None:
         """CAD must keep Region Studio and Contacts while sharing the standard row."""

@@ -49,6 +49,8 @@ MAIN_TABS = [
 SUB_TABS = {
     "advanced": [
         "Equation",
+        "Weierstrass Parametric",
+        "Weierstrass Implicit",
     ],
     "regions": [
         "Region Studio",
@@ -118,6 +120,8 @@ MODE_TITLES = {
     "CAD Lattice": "Lattice",
     "CAD Porous": "Porous",
     "Equation": "Equation",
+    "Weierstrass Parametric": "W. Parametric",
+    "Weierstrass Implicit": "W. Implicit",
     "Normal": "Normal",
     "Gradient": "Gradient",
     "Hybrid": "Hybrid",

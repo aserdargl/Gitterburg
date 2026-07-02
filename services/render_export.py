@@ -117,7 +117,33 @@ def _capture_camera_state_if_possible(render_window) -> tuple[Any, dict[str, Any
     return camera, _capture_camera_state(camera)
 
 
-def export_render_window(render_window, filepath: str, fmt: str, preserve_camera: bool = True) -> None:
+def _capture_transparency_state(render_window, renderer) -> dict[str, Any]:
+    """Capture render settings changed by transparent PNG export."""
+    return {
+        "alpha_bit_planes": render_window.GetAlphaBitPlanes(),
+        "background_alpha": renderer.GetBackgroundAlpha(),
+    }
+
+
+def _enable_transparent_background(render_window, renderer) -> None:
+    """Configure a render window to produce a transparent background."""
+    render_window.SetAlphaBitPlanes(1)
+    renderer.SetBackgroundAlpha(0.0)
+
+
+def _restore_transparency_state(render_window, renderer, state: dict[str, Any]) -> None:
+    """Restore render settings after transparent PNG export."""
+    render_window.SetAlphaBitPlanes(state["alpha_bit_planes"])
+    renderer.SetBackgroundAlpha(state["background_alpha"])
+
+
+def export_render_window(
+    render_window,
+    filepath: str,
+    fmt: str,
+    preserve_camera: bool = True,
+    transparent_background: bool = False,
+) -> None:
     """
     Export a VTK render window while preserving camera state by default.
 
@@ -127,6 +153,8 @@ def export_render_window(render_window, filepath: str, fmt: str, preserve_camera
 
     normalized = _normalize_render_export_format(fmt)
 
+    if transparent_background and normalized != VIEWPORT_EXPORT_FORMAT_PNG:
+        raise ValueError("Background removal is supported only for PNG exports.")
     camera_state = None
     camera = None
     if preserve_camera:
@@ -134,6 +162,11 @@ def export_render_window(render_window, filepath: str, fmt: str, preserve_camera
         if captured is not None:
             camera, camera_state = captured
 
+    renderer = _active_renderer(render_window)
+    transparency_state = None
+    if transparent_background and renderer is not None:
+        transparency_state = _capture_transparency_state(render_window, renderer)
+        _enable_transparent_background(render_window, renderer)
     render_window.Render()
     try:
         if normalized in _VECTOR_FORMAT_EXTENSIONS:
@@ -147,7 +180,10 @@ def export_render_window(render_window, filepath: str, fmt: str, preserve_camera
             image_filter = _vtk.vtkWindowToImageFilter()
             image_filter.SetInput(render_window)
             image_filter.SetScale(VIEWPORT_EXPORT_SCALE)
-            image_filter.SetInputBufferTypeToRGB()
+            if transparent_background:
+                image_filter.SetInputBufferTypeToRGBA()
+            else:
+                image_filter.SetInputBufferTypeToRGB()
             image_filter.ReadFrontBufferOff()
             image_filter.Update()
 
@@ -161,6 +197,8 @@ def export_render_window(render_window, filepath: str, fmt: str, preserve_camera
             writer.SetInputConnection(image_filter.GetOutputPort())
             writer.Write()
     finally:
+        if transparency_state is not None:
+            _restore_transparency_state(render_window, renderer, transparency_state)
         if camera is not None and camera_state is not None:
             _restore_camera_state(camera, camera_state)
             render_window.Render()

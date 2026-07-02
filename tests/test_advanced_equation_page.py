@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import unittest
 
+import numpy as np
+
 from mode_catalog import MAIN_TABS, MODE_TITLES, NON_GENERATIVE_MODES, SUB_TABS
 from services.model_service import generate_model
 from services.advanced_equation_notes import (
@@ -11,6 +13,9 @@ from services.advanced_equation_notes import (
     advanced_equation_text,
 )
 from services.equation_templates import template_body, templates_for_equation_type
+from services.weierstrass_surfaces import implicit_equation, sample_parametric_surface, scaled_implicit_equation
+from services.weierstrass_repetition import repeated_local_coordinates, repeated_surface_points
+from core.libraries import evaluate_custom_equation
 
 
 class AdvancedEquationPageTest(unittest.TestCase):
@@ -24,7 +29,7 @@ class AdvancedEquationPageTest(unittest.TestCase):
 
     def test_equation_sub_tab_is_registered(self) -> None:
         """Equation must be the first Advanced sub tab."""
-        self.assertEqual(["Equation"], SUB_TABS["advanced"])
+        self.assertEqual(["Equation", "Weierstrass Parametric", "Weierstrass Implicit"], SUB_TABS["advanced"])
         self.assertEqual("Equation", MODE_TITLES["Equation"])
         self.assertNotIn("Equation", NON_GENERATIVE_MODES)
 
@@ -76,6 +81,52 @@ class AdvancedEquationPageTest(unittest.TestCase):
                 is_preview=True,
             )
 
+    def test_weierstrass_modes_generate_meshes(self) -> None:
+        """Both Weierstrass representations must generate non-empty meshes."""
+        for mode in ["Weierstrass Parametric", "Weierstrass Implicit"]:
+            model = generate_model(mode, _weierstrass_values(mode), point_budget=12000, is_preview=True)
+            self.assertGreater(model.vertices.shape[0], 0)
+            self.assertGreater(model.faces.shape[0], 0)
+
+    def test_weierstrass_modes_generate_repeated_modules(self) -> None:
+        """Both representations must generate with shared repeat counts."""
+        for mode in ["Weierstrass Parametric", "Weierstrass Implicit"]:
+            values = {**_weierstrass_values(mode), "repeat_count_x": 2, "repeat_count_y": 2, "repeat_count_z": 1}
+            model = generate_model(mode, values, point_budget=12000, is_preview=True)
+            self.assertGreater(model.vertices.shape[0], 0)
+
+    def test_enneper_implicit_equation_matches_parametric_surface(self) -> None:
+        """The stored Enneper polynomial must vanish on generated surface points."""
+        points = sample_parametric_surface("Enneper", -0.8, 0.8, 12, 1.0)
+        values = evaluate_custom_equation(implicit_equation("Enneper"), points[:, 0], points[:, 1], points[:, 2])
+        self.assertLess(float(abs(values).max()), 1e-8)
+
+    def test_scaled_implicit_equation_uses_parametric_surface_scale(self) -> None:
+        """The displayed equation must not fall back to the unscaled coordinates."""
+        equation = scaled_implicit_equation("Helicoid", 2.5)
+        self.assertIn("sin((Z/2.5)/1)", equation)
+        self.assertIn("(X/2.5)", equation)
+        self.assertTrue(equation.endswith(" = 0"))
+
+    def test_unknown_surface_implicit_equation_uses_canonical_default(self) -> None:
+        """Legacy or unknown selections must resolve through the canonical fallback."""
+        self.assertEqual(
+            scaled_implicit_equation("Enneper", 1.0),
+            scaled_implicit_equation("Unknown", 1.0),
+        )
+
+    def test_weierstrass_repeat_one_preserves_original_coordinates(self) -> None:
+        """A 1x1x1 repeat must preserve the former centered coordinate path."""
+        axis = np.linspace(0.0, 6.0, 7)
+        repeated = repeated_local_coordinates((axis, axis, axis), (6.0, 6.0, 6.0), (1, 1, 1))
+        for coordinates in repeated:
+            np.testing.assert_allclose(coordinates, axis - 3.0)
+
+    def test_weierstrass_parametric_points_repeat_on_each_axis(self) -> None:
+        """Parametric repetition must create one translated module per requested cell."""
+        points = repeated_surface_points(np.zeros((1, 3)), ((0.0, 4.0), (0.0, 2.0), (0.0, 2.0)), (2, 1, 1))
+        np.testing.assert_allclose(points, [[1.0, 1.0, 1.0], [3.0, 1.0, 1.0]])
+
     def test_equation_text_shows_h_values(self) -> None:
         """Equation diagnostics must expose user-equation H checks."""
         summary = advanced_equation_summary(DEFAULT_ADVANCED_EQUATION)
@@ -119,6 +170,24 @@ def _equation_values(equation: str, equation_type: str = "Implicit") -> dict:
         "equation_type": equation_type,
         "custom_equation": equation,
     }
+
+
+def _weierstrass_values(mode: str) -> dict:
+    values = _equation_values(DEFAULT_ADVANCED_EQUATION)
+    values.update({
+        "tpms": mode,
+        "custom_enabled": False,
+        "weierstrass_surface": "Enneper",
+        "parameter_min": -1.0,
+        "parameter_max": 1.0,
+        "parameter_samples": 24,
+        "surface_scale": 0.7,
+        "surface_thickness": 0.12,
+        "custom_parameters": "a=1.0",
+    })
+    if mode == "Weierstrass Implicit":
+        values["custom_equation"] = implicit_equation("Enneper")
+    return values
 
 
 if __name__ == "__main__":

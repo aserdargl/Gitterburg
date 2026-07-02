@@ -576,6 +576,9 @@ class MainWindowLayoutMixin:
         sticky_actions_width = STICKY_ACTIONS_WIDTH
         self.sticky_actions_group = QWidget()
         self.sticky_actions_group.setObjectName("StickyActionsDock")
+        self.sticky_actions_group.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed
+        )
         self.sticky_actions_group.setStyleSheet(
             "QWidget#StickyActionsDock { "
             f"background: {STICKY_ACTIONS_BACKGROUND}; "

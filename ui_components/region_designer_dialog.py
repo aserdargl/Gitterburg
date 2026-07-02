@@ -34,7 +34,6 @@ from services.region_project_domain import RegionProject, CAD_BOUNDARY_PADDING_M
 from ui_components.custom_widgets import _fit_combo_popup_width
 from resources import image_asset_path
 from constants import (
-    AUXETIC_ITEMS,
     C_BG_MAIN,
     C_BG_PANEL,
     C_BG_SOFT,
@@ -43,19 +42,13 @@ from constants import (
     C_BTN_BLUE,
     C_BTN_GREEN,
     C_BTN_RED,
-    EXPERIMENTAL_REFERENCE_SUFFIX,
     MESH_INPUT_DEFAULT_POINTS,
     MESH_INPUT_MIN_POINTS,
     MESH_INPUT_UI_MAX_POINTS,
     ACTION_BUTTON_HEIGHT,
-    LATTICE_ITEMS,
-    POROUS_ITEMS,
-    TPMS_ITEMS,
     WINDOW_GEOMETRY_KEY_REGION_DESIGNER_DIALOG,
 )
 from styles import get_global_stylesheet
-from core.libraries import AUXETIC_FUNCTIONS, LATTICE_FUNCTIONS, TPMS_FUNCTIONS
-from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from ui_components.button_styles import (
     ButtonFamily,
     axis_button_style,
@@ -179,33 +172,6 @@ class _LightPopupComboBox(QComboBox):
                 pass
 
 
-def _structure_key(label: str) -> str:
-    text = str(label or "").strip()
-    if text.endswith(EXPERIMENTAL_REFERENCE_SUFFIX):
-        text = text[: -len(EXPERIMENTAL_REFERENCE_SUFFIX)]
-    return text
-
-
-def _merged_structure_items(*groups) -> list[str]:
-    items: list[str] = []
-    seen: set[str] = set()
-    for group in groups:
-        for item in group:
-            key = _structure_key(item)
-            if not key or key in seen:
-                continue
-            items.append(str(item))
-            seen.add(key)
-    return items
-
-
-STRUCTURES_BY_FAMILY: dict[str, list[str]] = {
-    "solid": ["Solid"],
-    "tpms": _merged_structure_items(TPMS_ITEMS, TPMS_FUNCTIONS.keys()),
-    "lattice": _merged_structure_items(LATTICE_ITEMS, LATTICE_FUNCTIONS.keys()),
-    "porous": _merged_structure_items(POROUS_ITEMS, ADVANCED_POROUS_MODES),
-    "auxetic": _merged_structure_items(AUXETIC_ITEMS, AUXETIC_FUNCTIONS.keys()),
-}
 FAMILY_LABELS = {
     "solid": "Solid",
     "tpms": "TPMS",
@@ -709,4 +675,3 @@ class RegionDesignerDialog(RegionDesignerTableMixin, RegionDesignerMergeMixin, R
             else:
                 model.setData(model.index(index, 0), fg, Qt.ItemDataRole.ForegroundRole)
                 model.setData(model.index(index, 0), bg, Qt.ItemDataRole.BackgroundRole)
-

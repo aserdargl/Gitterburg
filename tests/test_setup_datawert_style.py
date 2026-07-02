@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import build_setup
+from setup_build_status import pyinstaller_status
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,6 +62,24 @@ class DataWertStyleSetupTests(unittest.TestCase):
         self.assertIn('"--publish-github"', self.builder_source)
         self.assertIn("uzun surebilir", self.builder_source)
         self.assertNotIn("build_installer.ps1", self.builder_source)
+
+    def test_pyinstaller_output_has_user_facing_build_details(self):
+        """Long PyInstaller stages must explain their current sub-operation."""
+        self.assertIn("bagimliliklar analiz ediliyor", pyinstaller_status("checking Analysis").lower())
+        self.assertIn("son klasorde", pyinstaller_status("Building COLLECT").lower())
+        self.assertIn('line.startswith("DETAIL|")', self.builder_source)
+
+    def test_pyinstaller_specs_required_by_builder_paths_exist(self):
+        self.assertTrue((ROOT / "Gitterburg.spec").is_file())
+        self.assertTrue((ROOT / "SetupBuilder.spec").is_file())
+        self.assertIn('"Gitterburg.spec"', self.build_source)
+        builder_script = (ROOT / "build_setup_builder.ps1").read_text(encoding="utf-8")
+        self.assertIn('"SetupBuilder.spec"', builder_script)
+
+    def test_setup_builder_cleanup_does_not_emit_empty_glob_error(self):
+        builder_script = (ROOT / "build_setup_builder.ps1").read_text(encoding="utf-8")
+        self.assertNotIn('attrib -R "$path\\*"', builder_script)
+        self.assertIn("Get-ChildItem -LiteralPath $path", builder_script)
 
     def test_publish_dir_matches_datawert_style_config(self):
         config = json.loads((ROOT / "update_publish_config.json").read_text(encoding="utf-8"))

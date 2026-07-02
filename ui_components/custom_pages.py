@@ -310,7 +310,6 @@ class CustomPageMixin:
     def _placeholder_description(self, mode):
         descriptions = {
             "Lattice Beam": "Beam-based lattices such as BCC, FCC, octet and custom strut topologies.",
-            "Lattice Sheet": "Sheet and shell lattices that complement TPMS-style continuous surfaces.",
             "Voronoi Cell": "Voronoi and centroidal cellular structures with seed, density and thickness control.",
             "Stochastic Foam": "Random foam-like structures with statistical pore control and seeded reproducibility.",
             "Fusion": "Fusion tools for combining TPMS, lattice, and porous families with per-region merge methods.",

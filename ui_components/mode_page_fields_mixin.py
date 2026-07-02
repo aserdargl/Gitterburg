@@ -361,19 +361,16 @@ class ModePageFieldsMixin:
                 self.add_input(layout, "hi_dens", "Relative Density", 30, "%")
                 self.add_input(layout, "hi_c1", "Primary Cell Size", 2.0, "mm")
                 self.add_input(layout, "hi_c2", "Secondary Cell Size", 0.5, "mm")
-                self.add_input(layout, "hi_family2", "Secondary Family", is_dropdown=True, combo_items=["TPMS", "Porous"], wide=196)
-                self._add_hierarchic_secondary_variant_selector(layout)
+                self.add_input(layout, "hi_family2", "Secondary Family", is_dropdown=True, combo_items=["TPMS", "Lattice", "Porous"], wide=196)
                 self.add_input(layout, "hi_type2", "Secondary Lattice", is_dropdown=True, combo_items=self._items_for_mode("Hierarchic"), wide=196)
                 self.add_input(layout, "hi_blend", "Blend Strength", 0.35, "0-1")
                 family_combo = self.app.inputs["hi_family2"]
                 lattice_combo = self.app.inputs["hi_type2"]
-                variant_row = self.app.input_meta["hi_variant2"]["row"]
                 family_combo.setCurrentText(self._family_label_from_key(self._family_for_mode("Hierarchic")))
 
                 def _on_secondary_family_change(text):
                     family_key = self._family_key_from_text(text)
                     current = lattice_combo.currentText()
-                    variant_row.setVisible(family_key == "lattice")
                     lattice_combo.blockSignals(True)
                     lattice_combo.clear()
                     lattice_combo.addItems(self._hierarchic_secondary_items())
@@ -804,39 +801,11 @@ class ModePageFieldsMixin:
                 combo = self.app.inputs.get(f"{mode}_type")
                 if combo is not None:
                     self._replace_combo_items(combo, self._items_for_mode(mode))
-                variant_buttons = getattr(self.app, "lattice_variant_buttons", {}).get(mode)
-                if variant_buttons is not None:
-                    variant_buttons["strut"].blockSignals(True)
-                    variant_buttons["sheet"].blockSignals(True)
-                    variant_buttons["strut"].setChecked(getattr(self.app, "lattice_variant", "Strut") == "Strut")
-                    variant_buttons["sheet"].setChecked(getattr(self.app, "lattice_variant", "Strut") == "Sheet")
-                    variant_buttons["strut"].blockSignals(False)
-                    variant_buttons["sheet"].blockSignals(False)
-                    variant_buttons["apply_styles"]()
-                    button_wrap = self.app.input_meta.get(f"{mode}_lattice_variant", {}).get("row")
-                    if button_wrap is not None:
-                        button_wrap.setVisible(self._family_for_mode(mode) == "lattice")
             secondary = self.app.inputs.get("hi_type2")
             if secondary is not None:
                 family_widget = self.app.inputs.get("hi_family2")
                 family_key = self._family_key_from_text(family_widget.currentText()) if family_widget is not None else self._family_for_mode("Hierarchic")
                 self._replace_combo_items(secondary, self._hierarchic_secondary_items())
-            secondary_variant_buttons = getattr(self.app, "hierarchic_secondary_variant_buttons", None)
-            if secondary_variant_buttons is not None:
-                variant_widget = self.app.inputs.get("hi_variant2")
-                current_variant = variant_widget.currentText() if variant_widget is not None else "Strut"
-                secondary_variant_buttons["strut"].blockSignals(True)
-                secondary_variant_buttons["sheet"].blockSignals(True)
-                secondary_variant_buttons["strut"].setChecked(current_variant == "Strut")
-                secondary_variant_buttons["sheet"].setChecked(current_variant == "Sheet")
-                secondary_variant_buttons["strut"].blockSignals(False)
-                secondary_variant_buttons["sheet"].blockSignals(False)
-                secondary_variant_buttons["apply_styles"]()
-                row = self.app.input_meta.get("hi_variant2", {}).get("row")
-                if row is not None:
-                    family_widget = self.app.inputs.get("hi_family2")
-                    family_key = self._family_key_from_text(family_widget.currentText()) if family_widget is not None else self._family_for_mode("Hierarchic")
-                    row.setVisible(family_key == "lattice")
             fusion_modes = [mode_name for mode_name in self.app.sub_tabs_by_main.get("fusion", []) if self._is_fusion_mode(mode_name)]
             for mode_name in ["Hybrid", *fusion_modes]:
                 state = self._sequential_mode_state(mode_name)
@@ -846,9 +815,6 @@ class ModePageFieldsMixin:
                         region["family"].blockSignals(True)
                         region["family"].setCurrentText(self._family_label_from_key(family))
                         region["family"].blockSignals(False)
-                        variant_wrap = region.get("variant_wrap")
-                        if variant_wrap is not None:
-                            variant_wrap.setVisible(family == "lattice")
                     else:
                         family = self._family_key_from_text(region["family"].currentText())
                     self._replace_combo_items(region["tpms"], self._fusion_items_for_family(family))

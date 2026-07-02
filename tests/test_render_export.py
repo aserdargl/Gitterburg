@@ -119,3 +119,40 @@ class RenderExportTests(unittest.TestCase):
             _strip_extension_for_vector_export("viewport", "SVG"),
             "viewport",
         )
+
+    def test_transparent_export_state_roundtrip(self) -> None:
+        """Transparent export must not leave the live viewport transparent."""
+        from services.render_export import (
+            _capture_transparency_state,
+            _enable_transparent_background,
+            _restore_transparency_state,
+        )
+
+        class FakeRenderWindow:
+            alpha_bit_planes = 0
+
+            def GetAlphaBitPlanes(self): return self.alpha_bit_planes
+            def SetAlphaBitPlanes(self, value): self.alpha_bit_planes = value
+
+        class FakeRenderer:
+            background_alpha = 1.0
+
+            def GetBackgroundAlpha(self): return self.background_alpha
+            def SetBackgroundAlpha(self, value): self.background_alpha = value
+
+        window = FakeRenderWindow()
+        renderer = FakeRenderer()
+        state = _capture_transparency_state(window, renderer)
+        _enable_transparent_background(window, renderer)
+        self.assertEqual((window.alpha_bit_planes, renderer.background_alpha), (1, 0.0))
+        _restore_transparency_state(window, renderer, state)
+        self.assertEqual((window.alpha_bit_planes, renderer.background_alpha), (0, 1.0))
+
+    def test_background_removal_is_not_a_ui_only_option(self) -> None:
+        """Dialog choice must reach the shared render export service."""
+        source = Path("ui_components/render_export_mixin.py").read_text(encoding="utf-8")
+        helper = Path("services/render_export.py").read_text(encoding="utf-8")
+
+        self.assertIn("transparent_background=remove_background", source)
+        self.assertIn("SetInputBufferTypeToRGBA", helper)
+        self.assertIn("Background removal is supported only for PNG", helper)

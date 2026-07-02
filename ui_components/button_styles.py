@@ -126,11 +126,6 @@ def equation_toggle_button_style(active: bool, font_px: int = 11) -> str:
     return merge_method_button_style(active, font_px)
 
 
-def lattice_variant_button_style(active: bool, font_px: int = 11) -> str:
-    """Return the shared lattice-form variant button style."""
-    return merge_group_button_style(active, font_px)
-
-
 def density_thickness_mode_button_style(is_density: bool, font_px: int = 11) -> str:
     """Return the shared density/thickness mode button style."""
     if is_density:

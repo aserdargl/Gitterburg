@@ -486,12 +486,12 @@ def get_export_dialog_stylesheet(theme: dict | None = None) -> str:
     field_border = "#B8C3D1"
 
     return f"""
-        QDialog#ExportViewportDialog {{
+        QDialog#viewportExportDialog {{
             background: {c_bg_panel};
             border: 1px solid {c_border};
             border-radius: 14px;
         }}
-        QLabel#exportDialogTitle {{
+        QLabel#viewportExportTitle {{
             color: {text_primary};
             font-size: 16px;
             font-weight: 700;
@@ -499,13 +499,13 @@ def get_export_dialog_stylesheet(theme: dict | None = None) -> str:
             margin-bottom: 2px;
             border: none;
         }}
-        QLabel#exportDialogSubtitle {{
+        QLabel#viewportExportSubtitle {{
             color: {text_secondary};
             font-size: 11px;
             margin-bottom: 4px;
             border: none;
         }}
-        QFrame#exportDialogChoiceCard {{
+        QFrame#viewportExportChoiceCard {{
             background: {c_bg_soft};
             border: 1px solid {field_border};
             border-radius: 10px;
@@ -529,7 +529,16 @@ def get_export_dialog_stylesheet(theme: dict | None = None) -> str:
             background: {c_btn_blue};
             border: 1.5px solid {c_btn_blue};
         }}
-        QDialog#ExportViewportDialog QPushButton {{
+        QCheckBox#viewportExportBackgroundCheckbox {{
+            color: {text_primary};
+            font-size: 12px;
+            spacing: 8px;
+            padding: 2px;
+        }}
+        QCheckBox#viewportExportBackgroundCheckbox:disabled {{
+            color: {text_secondary};
+        }}
+        QDialog#viewportExportDialog QPushButton {{
             min-width: 90px;
             min-height: 28px;
             max-height: 28px;
@@ -538,24 +547,24 @@ def get_export_dialog_stylesheet(theme: dict | None = None) -> str:
             font-size: 11px;
             font-weight: 600;
         }}
-        QPushButton#exportDialogPrimaryButton {{
+        QPushButton#viewportExportPrimaryButton {{
             background: {c_btn_blue};
             color: #FFFFFF;
             border: 1px solid {c_btn_blue};
         }}
-        QPushButton#exportDialogPrimaryButton:hover {{
+        QPushButton#viewportExportPrimaryButton:hover {{
             background: #245aa2;
             border-color: #245aa2;
         }}
-        QPushButton#exportDialogPrimaryButton:pressed {{
+        QPushButton#viewportExportPrimaryButton:pressed {{
             background: #1d4a8b;
         }}
-        QPushButton#exportDialogSecondaryButton {{
+        QPushButton#viewportExportSecondaryButton {{
             background: #FFFFFF;
             color: {text_primary};
             border: 1px solid {field_border};
         }}
-        QPushButton#exportDialogSecondaryButton:hover {{
+        QPushButton#viewportExportSecondaryButton:hover {{
             background: {c_bg_soft};
             border-color: {c_btn_beige};
         }}

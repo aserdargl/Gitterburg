@@ -21,20 +21,13 @@ from services.region_project_domain import CAD_BOUNDARY_PADDING_MM
 from services.merge_methods import merge_method_options
 from services.merge_methods import merge_method_by_display_name
 from constants import (
-    AUXETIC_ITEMS,
     C_BG_PANEL,
     C_BORDER,
     C_BTN_BEIGE,
     C_BTN_BLUE,
     C_BTN_GREEN,
     C_BTN_RED,
-    EXPERIMENTAL_REFERENCE_SUFFIX,
-    LATTICE_ITEMS,
-    POROUS_ITEMS,
-    TPMS_ITEMS,
 )
-from core.libraries import AUXETIC_FUNCTIONS, LATTICE_FUNCTIONS, TPMS_FUNCTIONS
-from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from ui_components.button_styles import (
     menu_popup_style,
 )
@@ -156,33 +149,6 @@ class _LightPopupComboBox(QComboBox):
                 pass
 
 
-def _structure_key(label: str) -> str:
-    text = str(label or "").strip()
-    if text.endswith(EXPERIMENTAL_REFERENCE_SUFFIX):
-        text = text[: -len(EXPERIMENTAL_REFERENCE_SUFFIX)]
-    return text
-
-
-def _merged_structure_items(*groups) -> list[str]:
-    items: list[str] = []
-    seen: set[str] = set()
-    for group in groups:
-        for item in group:
-            key = _structure_key(item)
-            if not key or key in seen:
-                continue
-            items.append(str(item))
-            seen.add(key)
-    return items
-
-
-STRUCTURES_BY_FAMILY: dict[str, list[str]] = {
-    "solid": ["Solid"],
-    "tpms": _merged_structure_items(TPMS_ITEMS, TPMS_FUNCTIONS.keys()),
-    "lattice": _merged_structure_items(LATTICE_ITEMS, LATTICE_FUNCTIONS.keys()),
-    "porous": _merged_structure_items(POROUS_ITEMS, ADVANCED_POROUS_MODES),
-    "auxetic": _merged_structure_items(AUXETIC_ITEMS, AUXETIC_FUNCTIONS.keys()),
-}
 FAMILY_LABELS = {
     "solid": "Solid",
     "tpms": "TPMS",
@@ -740,4 +706,3 @@ class RegionDesignerMergeMixin:
                 "anisotropy_z": "Aniso Z",
             }
             return mapping.get(key, label)
-

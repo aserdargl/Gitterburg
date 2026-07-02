@@ -70,6 +70,8 @@ def _default_title(mode: str, values: dict[str, Any]) -> str:
 
 
 _STATIC_TITLE_BUILDERS = {
+    "Weierstrass Parametric": lambda values: f"{values.get('weierstrass_surface', 'Weierstrass')} | Parametric",
+    "Weierstrass Implicit": lambda values: f"{values.get('weierstrass_surface', 'Weierstrass')} | Implicit",
     "Waffle Slabs": _waffle_title,
     "Folded Plate Structures": _folded_plate_title,
     "Shell Structures": _shell_title,

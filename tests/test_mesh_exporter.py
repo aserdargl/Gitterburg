@@ -7,6 +7,11 @@ from zipfile import ZipFile
 
 import numpy as np
 import meshio
+from OCP.BRepCheck import BRepCheck_Analyzer
+from OCP.IFSelect import IFSelect_RetDone
+from OCP.STEPControl import STEPControl_Reader
+from OCP.TopAbs import TopAbs_FACE
+from OCP.TopExp import TopExp_Explorer
 
 from services.mesh_export_constants import (
     MESH_EXPORT_FORMAT_3MF,
@@ -17,8 +22,8 @@ from services.mesh_export_constants import (
     MESH_EXPORT_FORMAT_OBJ,
     MESH_EXPORT_FORMAT_PLY,
     MESH_EXPORT_FORMAT_STL,
+    MESH_EXPORT_FORMAT_STEP,
     MESH_EXPORT_FORMAT_VTP,
-    MESH_EXPORT_UNSUPPORTED_STEP_MESSAGE,
 )
 from services.mesh_exporter import export_mesh, export_mesh_path
 
@@ -85,10 +90,24 @@ class MeshExporterTest(unittest.TestCase):
         path = export_mesh_path("Gitterburg_output.stl", MESH_EXPORT_FORMAT_3MF)
         self.assertTrue(path.endswith(".3mf"))
 
-    def test_step_message_says_real_step_is_unsupported(self) -> None:
-        """STEP must stay blocked until a true CAD export path exists."""
-        self.assertIn("triangle mesh", MESH_EXPORT_UNSUPPORTED_STEP_MESSAGE)
-        self.assertIn("not supported", MESH_EXPORT_UNSUPPORTED_STEP_MESSAGE)
+    def test_step_export_keeps_stp_alias(self) -> None:
+        """STEP export must preserve the supported short STP extension."""
+        path = export_mesh_path("Gitterburg_output.stp", MESH_EXPORT_FORMAT_STEP)
+        self.assertTrue(path.endswith(".stp"))
+
+    def test_step_export_round_trips_as_valid_shape(self) -> None:
+        """STEP export must round-trip through Open CASCADE with every face."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mesh.step"
+            faces = np.array([[0, 1, 2], [0, 1, 3], [1, 2, 3], [2, 0, 3]], dtype=np.int32)
+            export_mesh(str(path), self.vertices, faces, MESH_EXPORT_FORMAT_STEP)
+            reader = STEPControl_Reader()
+            self.assertEqual(reader.ReadFile(str(path)), IFSelect_RetDone)
+            reader.TransferRoots()
+            shape = reader.OneShape()
+            self.assertTrue(BRepCheck_Analyzer(shape).IsValid())
+            self.assertEqual(self._shape_face_count(shape), len(faces))
+            self.assertNotIn("TRIANGULATED_FACE_SET", path.read_text(encoding="ascii"))
 
     def test_export_buttons_use_shared_mesh_export_dialog(self) -> None:
         """Main and region export paths should use one shared format picker."""
@@ -113,7 +132,17 @@ class MeshExporterTest(unittest.TestCase):
             MESH_EXPORT_FORMAT_ABAQUS,
             MESH_EXPORT_FORMAT_ANSYS,
             MESH_EXPORT_FORMAT_FLUENT,
+            MESH_EXPORT_FORMAT_STEP,
         )
+
+    @staticmethod
+    def _shape_face_count(shape) -> int:
+        explorer = TopExp_Explorer(shape, TopAbs_FACE)
+        count = 0
+        while explorer.More():
+            count += 1
+            explorer.Next()
+        return count
 
 
 if __name__ == "__main__":

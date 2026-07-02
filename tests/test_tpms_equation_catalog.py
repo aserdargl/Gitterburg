@@ -4,7 +4,7 @@ import numpy as np
 
 from constants import EXPERIMENTAL_REFERENCE_SUFFIX, TPMS_ITEMS
 from core.jit_kernels import JIT_TPMS_FUNCTIONS
-from core.libraries import TPMS_EQUATIONS, TPMS_FUNCTIONS, get_lattice_equation, tpms_library
+from core.libraries import LATTICE_EQUATIONS, TPMS_EQUATIONS, TPMS_FUNCTIONS, get_lattice_equation, tpms_library
 
 
 LIDINOID_EQUATION = (
@@ -41,6 +41,13 @@ class TpmsEquationCatalogTest(unittest.TestCase):
         self.assertNotIn("BCC", TPMS_EQUATIONS)
         self.assertNotIn("BCC", TPMS_FUNCTIONS)
         self.assertNotIn("BCC", JIT_TPMS_FUNCTIONS)
+
+    def test_lattice_equation_descriptions_are_english(self) -> None:
+        """Displayed lattice equations must not restore legacy Turkish wording."""
+        displayed_text = "\n".join(LATTICE_EQUATIONS.values()).lower()
+
+        for legacy_word in ("aile", "yonler", "cubuklar"):
+            self.assertNotIn(legacy_word, displayed_text)
 
     def test_legacy_tpms_bcc_resolves_to_kp_minimal(self) -> None:
         x, y, z = _sample_grids()

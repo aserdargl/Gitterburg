@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from constants import (
-    DEFAULT_GPU_ACCELERATION_ENABLED,
     DEFAULT_RUST_ACCELERATION_ENABLED,
     INPUT_PANEL_DEFAULT_WIDTH,
     MESH_AXIS_MIN_POINTS,
@@ -25,7 +24,6 @@ from ui_components.main_window_state_constants import (
     DEFAULT_INPUT_BUTTON_FONT_SIZE,
     DEFAULT_INPUT_TEXT_FONT_SIZE,
     DEFAULT_LANGUAGE,
-    DEFAULT_LATTICE_VARIANT,
     DEFAULT_MAIN_TAB_FONT_SIZE,
     DEFAULT_MATTE_STRENGTH,
     DEFAULT_MERGE_BUTTON_FONT_SIZE,
@@ -44,7 +42,6 @@ class MainWindowInitialState:
     """Holds default state values for a new main window."""
 
     current_language: str = DEFAULT_LANGUAGE
-    lattice_variant: str = DEFAULT_LATTICE_VARIANT
     current_color: str = MODEL_COLOR
     current_tone: int = DEFAULT_CURRENT_TONE
     current_lighting: int = DEFAULT_CURRENT_LIGHTING
@@ -61,7 +58,6 @@ class MainWindowInitialState:
     mesh_quality_max_points: int = MESH_QUALITY_MAX_POINTS
     performance_profile: str = DEFAULT_PERFORMANCE_PROFILE
     rust_acceleration_enabled: bool = DEFAULT_RUST_ACCELERATION_ENABLED
-    gpu_acceleration_enabled: bool = DEFAULT_GPU_ACCELERATION_ENABLED
     input_panel_width_px: int = INPUT_PANEL_DEFAULT_WIDTH
     main_tab_font_size: int = DEFAULT_MAIN_TAB_FONT_SIZE
     sub_tab_font_size: int = DEFAULT_SUB_TAB_FONT_SIZE
@@ -90,7 +86,6 @@ def apply_main_window_initial_state(window: Any, state: MainWindowInitialState, 
 
 def _apply_identity_state(window: Any, state: MainWindowInitialState) -> None:
     window.current_language = state.current_language
-    window.lattice_variant = state.lattice_variant
 
 
 def _apply_input_collections(window: Any) -> None:
@@ -167,7 +162,6 @@ def _apply_layout_state(window: Any, state: MainWindowInitialState) -> None:
 def _apply_generation_state(window: Any, state: MainWindowInitialState, app_version: str) -> None:
     window.performance_profile = state.performance_profile
     window.rust_acceleration_enabled = state.rust_acceleration_enabled
-    window.gpu_acceleration_enabled = state.gpu_acceleration_enabled
     window._generation_counter = state.generation_counter
     window._app_version = app_version
 

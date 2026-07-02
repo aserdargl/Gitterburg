@@ -64,6 +64,7 @@ from services.model_service_fields import (
     set_generation_stage,
 )
 from services.model_physical_thickness import threshold_for_physical_thickness
+from services.negative_geometry_constants import NEGATIVE_GEOMETRY_KEY
 from services.model_service_shape_fields import (
     _apply_twist,
     _apply_twist_to_vertices,
@@ -332,7 +333,9 @@ def generate_model(
         point_counts,
         faces,
         vertices,
-        signed_field_override=signed_field if signed_field_override is not None or wall_layer_parts else None,
+        signed_field_override=signed_field
+        if signed_field_override is not None or wall_layer_parts or values.get(NEGATIVE_GEOMETRY_KEY)
+        else None,
         include_surface_area=not is_preview,
     )
     timings["stats"] = perf_counter() - t0

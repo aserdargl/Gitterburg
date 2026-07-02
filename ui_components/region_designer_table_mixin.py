@@ -22,25 +22,20 @@ from services.mesh_spacing import (
     mesh_spacing_unit_range,
     normalized_mesh_spacing,
 )
+from services.merge_method_labels import short_merge_method_label
 
 from services.region_project_domain import DEFAULT_STRUCTURE_BY_FAMILY, CAD_BOUNDARY_PADDING_MM
 from services.region_project_repository import load_region_project, save_region_project
 from services.structure_item_catalog import structure_items_for_family
 from ui_components.custom_widgets import _fit_combo_popup_width
 from constants import (
-    AUXETIC_ITEMS,
     C_BTN_BEIGE,
     C_BTN_BLUE,
     C_BTN_GREEN,
     C_BTN_RED,
     EXPERIMENTAL_REFERENCE_SUFFIX,
     MESH_INPUT_DEFAULT_POINTS,
-    LATTICE_ITEMS,
-    POROUS_ITEMS,
-    TPMS_ITEMS,
 )
-from core.libraries import AUXETIC_FUNCTIONS, LATTICE_FUNCTIONS, TPMS_FUNCTIONS
-from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from ui_components.button_styles import (
     menu_popup_style,
 )
@@ -169,26 +164,6 @@ def _structure_key(label: str) -> str:
     return text
 
 
-def _merged_structure_items(*groups) -> list[str]:
-    items: list[str] = []
-    seen: set[str] = set()
-    for group in groups:
-        for item in group:
-            key = _structure_key(item)
-            if not key or key in seen:
-                continue
-            items.append(str(item))
-            seen.add(key)
-    return items
-
-
-STRUCTURES_BY_FAMILY: dict[str, list[str]] = {
-    "solid": ["Solid"],
-    "tpms": _merged_structure_items(TPMS_ITEMS, TPMS_FUNCTIONS.keys()),
-    "lattice": _merged_structure_items(LATTICE_ITEMS, LATTICE_FUNCTIONS.keys()),
-    "porous": _merged_structure_items(POROUS_ITEMS, ADVANCED_POROUS_MODES),
-    "auxetic": _merged_structure_items(AUXETIC_ITEMS, AUXETIC_FUNCTIONS.keys()),
-}
 FAMILY_LABELS = {
     "solid": "Solid",
     "tpms": "TPMS",
@@ -209,20 +184,7 @@ class RegionDesignerTableMixin:
 
         @staticmethod
         def _short_method_name(display_name: str) -> str:
-            mapping = {
-                "Linear Interpolation (Lerp)": "Linear",
-                "Hermite Interpolation / Smoothstep": "Smoothstep",
-                "Polynomial Smooth Boolean / IQ Smooth Min": "IQ Smooth Min",
-                "Threshold Grading": "Threshold",
-                "Gaussian Local Transition": "Gaussian",
-                "Periodic / Sinusoidal Transition": "Periodic",
-                "R-Function Based Merge": "R-Function",
-                "Boolean Union": "Union",
-                "Boolean Intersection": "Intersection",
-                "Boolean Difference": "Difference",
-                "Masking / Spatial Partition": "Masking",
-            }
-            return mapping.get(display_name, display_name)
+            return short_merge_method_label(display_name)
 
         def open_project(self) -> None:
             path = get_open_file_name(self, "Open Region Project", "", "Region Project (*.json)")
@@ -500,4 +462,3 @@ class RegionDesignerTableMixin:
                     item.widget().deleteLater()
                 elif item.layout():
                     self._clear_layout(item.layout())
-

@@ -8,13 +8,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-try:
-    import customtkinter as ctk
-except ImportError:
-    ctk = None
-else:
-    ctk.set_appearance_mode("light")
-
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
 from services.cad_structure_modes import CAD_STRUCTURE_MODE_DEFINITIONS, cad_structure_mode_definition
 from services.core_layer_cell_size import core_layer_grid_cell_size
@@ -70,7 +63,7 @@ from ui_components.mode_value_collectors import (
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
-APP_VERSION = "2.0"
+APP_VERSION = "1.0"
 try:
     from app_version import APP_VERSION
 except ImportError:
@@ -935,6 +928,28 @@ class MainWindowModeStateMixin:
                     "equation_type": self.inputs["Equation_type"].currentText(),
                     "custom_equation": self.inputs["Equation_custom_eq"].toPlainText().strip(),
                 })
+            if mode in {"Weierstrass Parametric", "Weierstrass Implicit"}:
+                values = self._apply_boundary_dimensions({
+                    **collect_boundary_base_values(mode, self.get_val, self.inputs),
+                    "cell": 1.0,
+                    "density": 30.0,
+                    "tpms": mode,
+                    "lattice_family": "tpms",
+                    "weierstrass_surface": self.inputs[f"{mode}_surface"].currentText(),
+                    "surface_thickness": self.get_val(f"{mode}_thickness"),
+                    "repeat_count_x": int(self.get_val(f"{mode}_repeat_count_x")),
+                    "repeat_count_y": int(self.get_val(f"{mode}_repeat_count_y")),
+                    "repeat_count_z": int(self.get_val(f"{mode}_repeat_count_z")),
+                })
+                if mode == "Weierstrass Implicit":
+                    values["custom_equation"] = self.inputs[f"{mode}_custom_eq"].toPlainText().strip()
+                    values["custom_parameters"] = f"a={self.get_val(f'{mode}_a')}"
+                else:
+                    values["parameter_min"] = self.get_val(f"{mode}_umin")
+                    values["parameter_max"] = self.get_val(f"{mode}_umax")
+                    values["parameter_samples"] = int(self.get_val(f"{mode}_samples"))
+                    values["surface_scale"] = self.get_val(f"{mode}_scale")
+                return values
             if mode == "Waffle Slabs":
                 return self._with_sandwich(mode, {
                     **collect_cuboid_base_values(mode, self.get_val),

@@ -88,6 +88,21 @@ def core_layer_volume_mask(
     return mask & ~_volume_mask(real_x, real_y, real_z, structure, "subtract_")
 
 
+def core_layer_volume_coordinate(
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    real_z: np.ndarray,
+    structure: dict[str, Any],
+) -> np.ndarray:
+    """Return a normalized coordinate that reaches one at the volume boundary."""
+    shape = _volume_shape(structure, "")
+    if shape == CORE_LAYER_VOLUME_CYLINDER:
+        return _cylinder_coordinate(real_x, real_y, real_z, structure)
+    if shape == CORE_LAYER_VOLUME_SPHERE:
+        return _sphere_coordinate(real_x, real_y, real_z, structure)
+    return _box_coordinate(real_x, real_y, real_z, structure)
+
+
 def core_layer_region_mask(
     real_x: np.ndarray,
     real_y: np.ndarray,
@@ -142,6 +157,26 @@ def _box_mask(real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray, struct
         & (np.abs(real_y - center[1]) <= size[1] * 0.5)
         & (np.abs(real_z - center[2]) <= size[2] * 0.5)
     )
+
+
+def _box_coordinate(real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray, structure: dict[str, Any]) -> np.ndarray:
+    center = _box_center(structure, "")
+    half_size = np.maximum(np.asarray(_box_size(structure, ""), dtype=float) * 0.5, 1e-9)
+    offsets = np.stack((np.abs(real_x - center[0]), np.abs(real_y - center[1]), np.abs(real_z - center[2])))
+    return np.max(offsets / half_size.reshape((-1,) + (1,) * real_x.ndim), axis=0).astype(np.float32)
+
+
+def _cylinder_coordinate(real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray, structure: dict[str, Any]) -> np.ndarray:
+    center = _box_center(structure, "")
+    radial = np.hypot(real_x - center[0], real_y - center[1]) / max(_radius(structure, ""), 1e-9)
+    axial = np.abs(real_z - center[2]) / max(_positive(structure, CORE_LAYER_HEIGHT_KEY) * 0.5, 1e-9)
+    return np.maximum(radial, axial).astype(np.float32, copy=False)
+
+
+def _sphere_coordinate(real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray, structure: dict[str, Any]) -> np.ndarray:
+    center = _box_center(structure, "")
+    distance = np.sqrt((real_x - center[0]) ** 2 + (real_y - center[1]) ** 2 + (real_z - center[2]) ** 2)
+    return (distance / max(_radius(structure, ""), 1e-9)).astype(np.float32, copy=False)
 
 
 def _cylinder_mask(real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray, structure: dict[str, Any], prefix: str) -> np.ndarray:

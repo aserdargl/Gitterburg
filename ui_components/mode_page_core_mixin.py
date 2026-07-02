@@ -11,8 +11,9 @@ from constants import (
 from localization import PAGE_TITLES, UI_LABELS
 from mode_catalog import FUSION_GROUPS, FUSION_METHOD_DEFAULTS
 from services.model_service_constants import CORE_LAYERS_MODE, DEFAULT_FIELD_THICKNESS_MM
+from services.merge_method_labels import short_merge_method_label
 from services.sandwich_axis import DEFAULT_SANDWICH_AXIS, SANDWICH_AXES
-from services.structure_item_catalog import lattice_variant_items, structure_items_for_family
+from services.structure_item_catalog import lattice_items, structure_items_for_family
 from .custom_widgets import (
     _DragScrollArea,
 )
@@ -21,10 +22,9 @@ from .button_styles import (
     equation_toggle_button_style,
     merge_group_button_style,
     merge_method_button_style,
-    lattice_variant_button_style,
     unavailable_merge_button_style,
 )
-from .button_factory import make_equation_toggle_button, make_lattice_variant_button
+from .button_factory import make_equation_toggle_button
 from .density_thickness_memory import (
     density_thickness_memory_text,
     initialize_density_thickness_memory,
@@ -71,20 +71,7 @@ class ModePageCoreMixin:
             return FUSION_METHOD_DEFAULTS.get(mode, "Hermite Interpolation / Smoothstep")
 
         def _merge_method_short_label(self, display_name: str) -> str:
-            short_labels = {
-                "Linear Interpolation (Lerp)": "Linear",
-                "Hermite Interpolation / Smoothstep": "Sigmoid",
-                "Gaussian Local Transition": "Radial",
-                "Periodic Oscillatory Blend": "Periodic",
-                "Polynomial Smooth Boolean / IQ Smooth Min": "IQ Min",
-                "Thickness Grading / Threshold Grading": "Treshold",
-                "R-Function Based Merge": "R Func",
-                "Voxel Boolean Union": "Union",
-                "Voxel Boolean Intersection": "Intersection",
-                "Voxel Boolean Difference": "Difference",
-                "Masking / Spatial Partitioning": "Masking",
-            }
-            return short_labels.get(display_name, display_name)
+            return short_merge_method_label(display_name)
 
         def _selected_merge_display_name(self, combo) -> str:
             data = combo.currentData()
@@ -456,21 +443,15 @@ class ModePageCoreMixin:
             if family == "auxetic":
                 return structure_items_for_family("auxetic")
             if family == "lattice":
-                return self._lattice_items_for_variant()
+                return lattice_items()
             return structure_items_for_family("tpms")
-
-        def _lattice_items_for_variant(self):
-            variant = getattr(self.app, "lattice_variant", "Strut")
-            return lattice_variant_items(variant)
 
         def _hierarchic_secondary_items(self):
             family_widget = self.app.inputs.get("hi_family2")
             family_key = self._family_key_from_text(family_widget.currentText()) if family_widget is not None else self._family_for_mode("Hierarchic")
             if family_key != "lattice":
                 return self._fusion_items_for_family(family_key)
-            variant_widget = self.app.inputs.get("hi_variant2")
-            variant = variant_widget.currentText() if variant_widget is not None else "Strut"
-            return lattice_variant_items(variant)
+            return lattice_items()
 
         def _family_key_from_text(self, text: str) -> str:
             normalized = (text or "").strip().lower()
@@ -518,65 +499,6 @@ class ModePageCoreMixin:
             scroll.setWidget(container)
             return scroll, container, layout
 
-        def _add_lattice_variant_selector(self, layout, mode):
-            if self._family_for_mode(mode) != "lattice":
-                return
-
-            type_meta = self.app.input_meta.get(f"{mode}_type", {})
-            row_widget = type_meta.get("row")
-            if row_widget is None:
-                return
-            row = row_widget.layout()
-            if row is None:
-                return
-
-            button_wrap = QWidget()
-            button_row = QHBoxLayout(button_wrap)
-            button_row.setContentsMargins(0, 0, 0, 0)
-            button_row.setSpacing(4)
-            font_px = self._input_button_font_px()
-            strut_btn = make_lattice_variant_button("Strut", True, font_px=font_px, width=58, height=28)
-            sheet_btn = make_lattice_variant_button("Sheet", False, font_px=font_px, width=58, height=28)
-            current_variant = getattr(self.app, "lattice_variant", "Strut")
-            strut_btn.setChecked(current_variant == "Strut")
-            sheet_btn.setChecked(current_variant == "Sheet")
-
-            def _apply_variant_button_styles():
-                current_font_px = self._input_button_font_px()
-                strut_btn.setStyleSheet(lattice_variant_button_style(strut_btn.isChecked(), current_font_px))
-                sheet_btn.setStyleSheet(lattice_variant_button_style(sheet_btn.isChecked(), current_font_px))
-
-            def _set_variant(variant: str):
-                self.app.lattice_variant = variant
-                strut_btn.setChecked(variant == "Strut")
-                sheet_btn.setChecked(variant == "Sheet")
-                _apply_variant_button_styles()
-                self.refresh_lattice_family_ui()
-
-            strut_btn.clicked.connect(lambda: _set_variant("Strut"))
-            sheet_btn.clicked.connect(lambda: _set_variant("Sheet"))
-            _apply_variant_button_styles()
-
-            button_row.addWidget(strut_btn)
-            button_row.addWidget(sheet_btn)
-            button_row.addStretch()
-
-            self.app.inputs[f"{mode}_lattice_variant"] = strut_btn
-            self.app.input_meta[f"{mode}_lattice_variant"] = {
-                "label": type_meta.get("label"),
-                "unit": None,
-                "base_text": "Lattice Form",
-                "row": button_wrap,
-            }
-            if not hasattr(self.app, "lattice_variant_buttons"):
-                self.app.lattice_variant_buttons = {}
-            self.app.lattice_variant_buttons[mode] = {
-                "strut": strut_btn,
-                "sheet": sheet_btn,
-                "apply_styles": _apply_variant_button_styles,
-                "container": button_wrap,
-            }
-
         def _attach_mode_equation_toggle(self, mode: str) -> QPushButton | None:
             type_meta = self.app.input_meta.get(f"{mode}_type", {})
             row_widget = type_meta.get("row")
@@ -588,35 +510,3 @@ class ModePageCoreMixin:
             button = make_equation_toggle_button(UI_LABELS["EN"].get("equation_toggle", "Equation"), False)
             row.insertWidget(max(0, row.count() - 2), button)
             return button
-
-        def _add_standalone_lattice_variant_row(self, mode: str, container, layout) -> None:
-            if layout is None:
-                return
-            row_widget = QWidget()
-            row = QHBoxLayout(row_widget)
-            row.setContentsMargins(0, 0, 0, 0)
-            row.setSpacing(1)
-            label = QLabel("Lattice Form")
-            label.setMinimumWidth(108)
-            row.addWidget(label)
-            row.addWidget(container)
-            row.addStretch()
-            container.show()
-            self.app.input_meta[f"{mode}_lattice_variant"]["row"] = row_widget
-            layout.addWidget(row_widget)
-
-        def _attach_lattice_variant_buttons_to_row(self, mode: str, row_widget, fallback_layout=None) -> None:
-            variant_buttons = getattr(self.app, "lattice_variant_buttons", {}).get(mode)
-            if variant_buttons is None:
-                return
-            container = variant_buttons.get("container")
-            if container is None:
-                return
-            if row_widget is None:
-                self._add_standalone_lattice_variant_row(mode, container, fallback_layout)
-                return
-            row = row_widget.layout()
-            if row is None:
-                return
-            container.show()
-            row.insertWidget(max(0, row.count() - 1), container)

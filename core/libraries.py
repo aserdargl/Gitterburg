@@ -5,6 +5,7 @@ import re
 from typing import Callable
 
 import numpy as np
+from core.research_lattice_fields import RESEARCH_LATTICE_FUNCTIONS
 
 from constants import EXPERIMENTAL_REFERENCE_SUFFIX, TPMS_LEGACY_ALIASES
 from core.auxetic_reentrant import reentrant_honeycomb_field
@@ -255,65 +256,22 @@ def _cubic_strut_distance(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> np.nda
 
 
 LATTICE_FUNCTIONS: dict[str, Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray]] = {
-    "BCC": lambda x, y, z: (
-        np.cos(x) + np.cos(y) + np.cos(z) + 2 * np.cos(x) * np.cos(y) * np.cos(z)
-    ),
-    "FCC": lambda x, y, z: (
-        np.cos(x) * np.cos(y) + np.cos(y) * np.cos(z) + np.cos(z) * np.cos(x)
-    ),
-    "Octet Truss": lambda x, y, z: (
-        4 * (np.cos(x) * np.cos(y) + np.cos(y) * np.cos(z) + np.cos(z) * np.cos(x))
-        - 3 * np.cos(x) * np.cos(y) * np.cos(z)
-    ),
-    "Cubic": lambda x, y, z: np.cos(x) + np.cos(y) + np.cos(z),
-    "Diamond Lattice": lambda x, y, z: (
-        np.sin(x) * np.sin(y) * np.sin(z)
-        + np.sin(x) * np.cos(y) * np.cos(z)
-        + np.cos(x) * np.sin(y) * np.cos(z)
-        + np.cos(x) * np.cos(y) * np.sin(z)
-    ),
-    "Kelvin": lambda x, y, z: (
-        np.cos(x) + np.cos(y) + np.cos(z)
-        + np.cos(x) * np.cos(y) + np.cos(y) * np.cos(z) + np.cos(z) * np.cos(x)
-    ),
-    "Primitive": lambda x, y, z: np.cos(x) + np.cos(y) + np.cos(z),
-    # ── Sheet variants (explicit naming) ────────────────────────────────────
-    "BCC (Sheet)": lambda x, y, z: (
-        np.cos(x) + np.cos(y) + np.cos(z) + 2 * np.cos(x) * np.cos(y) * np.cos(z)
-    ),
-    "FCC (Sheet)": lambda x, y, z: (
-        np.cos(x) * np.cos(y) + np.cos(y) * np.cos(z) + np.cos(z) * np.cos(x)
-    ),
-    "Octet Truss (Sheet)": lambda x, y, z: (
-        4 * (np.cos(x) * np.cos(y) + np.cos(y) * np.cos(z) + np.cos(z) * np.cos(x))
-        - 3 * np.cos(x) * np.cos(y) * np.cos(z)
-    ),
-    "Cubic (Sheet)": lambda x, y, z: np.cos(x) + np.cos(y) + np.cos(z),
     # ── Strut variants (distance-field based) ───────────────────────────────
-    "BCC (Strut)": _bcc_strut_distance,
-    "FCC (Strut)": _fcc_strut_distance,
-    "Octet Truss (Strut)": lambda x, y, z: np.minimum(
+    "BCC": _bcc_strut_distance,
+    "FCC": _fcc_strut_distance,
+    "Octet Truss": lambda x, y, z: np.minimum(
         _bcc_strut_distance(x, y, z), _fcc_strut_distance(x, y, z)
     ),
-    "Cubic (Strut)": _cubic_strut_distance,
+    "Cubic": _cubic_strut_distance,
+    **RESEARCH_LATTICE_FUNCTIONS,
 }
 
 LATTICE_EQUATIONS: dict[str, str] = {
-    "BCC": "cos(X) + cos(Y) + cos(Z) + 2*cos(X)*cos(Y)*cos(Z)",
-    "FCC": "cos(X)*cos(Y) + cos(Y)*cos(Z) + cos(Z)*cos(X)",
-    "Octet Truss": "4*(cos(X)*cos(Y) + cos(Y)*cos(Z) + cos(Z)*cos(X)) - 3*cos(X)*cos(Y)*cos(Z)",
-    "Cubic": "cos(X) + cos(Y) + cos(Z)",
-    "Diamond Lattice": "sin(X)*sin(Y)*sin(Z) + sin(X)*cos(Y)*cos(Z) + cos(X)*sin(Y)*cos(Z) + cos(X)*cos(Y)*sin(Z)",
-    "Kelvin": "cos(X) + cos(Y) + cos(Z) + cos(X)*cos(Y) + cos(Y)*cos(Z) + cos(Z)*cos(X)",
-    "Primitive": "cos(X) + cos(Y) + cos(Z)",
-    "BCC (Sheet)": "cos(X) + cos(Y) + cos(Z) + 2*cos(X)*cos(Y)*cos(Z)",
-    "FCC (Sheet)": "cos(X)*cos(Y) + cos(Y)*cos(Z) + cos(Z)*cos(X)",
-    "Octet Truss (Sheet)": "4*(cos(X)*cos(Y) + cos(Y)*cos(Z) + cos(Z)*cos(X)) - 3*cos(X)*cos(Y)*cos(Z)",
-    "Cubic (Sheet)": "cos(X) + cos(Y) + cos(Z)",
-    "BCC (Strut)": "min_d dist(P, BCC strut) < r  |  4 aile, yonler: <111>",
-    "FCC (Strut)": "min_d dist(P, FCC strut) < r  |  6 aile, yonler: <110>",
-    "Octet Truss (Strut)": "min(dist_BCC, dist_FCC) < r  |  <111> + <110> cubuklar",
-    "Cubic (Strut)": "min_d dist(P, Cubic strut) < r  |  3 aile, yonler: <100>",
+    "BCC": "min_d dist(P, BCC strut) < r  |  4 families, directions: <111>",
+    "FCC": "min_d dist(P, FCC strut) < r  |  6 families, directions: <110>",
+    "Octet Truss": "min(dist_BCC, dist_FCC) < r  |  <111> + <110> struts",
+    "Cubic": "min_d dist(P, Cubic strut) < r  |  3 families, directions: <100>",
+    **{name: "periodic node-edge graph distance < r | Research" for name in RESEARCH_LATTICE_FUNCTIONS},
 }
 
 POROUS_EQUATIONS: dict[str, str] = {
@@ -387,7 +345,7 @@ class _CustomEquationValidator(ast.NodeVisitor):
 
 _TPMS_NE: dict[str, str] = {k: _to_ne(v) for k, v in TPMS_EQUATIONS.items()}
 # Strut variants use Python helper functions — not evaluable by numexpr.
-_STRUT_NAMES = {"BCC (Strut)", "FCC (Strut)", "Octet Truss (Strut)", "Cubic (Strut)"}
+_STRUT_NAMES = {"BCC", "FCC", "Octet Truss", "Cubic", *RESEARCH_LATTICE_FUNCTIONS}
 _LATTICE_NE: dict[str, str] = {
     k: _to_ne(v) for k, v in LATTICE_EQUATIONS.items() if k not in _STRUT_NAMES
 }
@@ -434,7 +392,7 @@ def lattice_library(
     """Evaluate a lattice implicit function or distance field.
 
     Strut variants (BCC/FCC/Cubic Strut) use periodic distance fields and
-    fall back to NumPy. Sheet variants use numexpr when available.
+    fall back to NumPy.
     """
     canonical = _canonical_surface_name(name)
     ne_expr = _LATTICE_NE.get(canonical)
@@ -442,7 +400,7 @@ def lattice_library(
         result = _ne_eval(ne_expr, x_grid, y_grid, z_grid)
         if result is not None:
             return result
-    func = LATTICE_FUNCTIONS.get(canonical, LATTICE_FUNCTIONS["BCC (Sheet)"])
+    func = LATTICE_FUNCTIONS.get(canonical, LATTICE_FUNCTIONS["BCC"])
     return func(x_grid, y_grid, z_grid)
 
 
@@ -459,7 +417,7 @@ def get_lattice_equation(name: str, family: str = "tpms") -> str:
     if family == "auxetic":
         return "d((X,Y), periodic re-entrant rib centerlines); solid where d <= rib threshold"
     if family == "lattice":
-        return LATTICE_EQUATIONS.get(canonical_name, LATTICE_EQUATIONS["BCC (Sheet)"])
+        return LATTICE_EQUATIONS.get(canonical_name, LATTICE_EQUATIONS["BCC"])
     if family == "porous":
         return POROUS_EQUATIONS.get(canonical_name, POROUS_EQUATIONS["Voronoi Cell"])
     lookup_name = _tpms_lookup_name(canonical_name)

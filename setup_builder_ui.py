@@ -68,6 +68,7 @@ class SetupBuilderWindow:
         self.window.geometry("620x500")
         self.window.resizable(False, False)
         self.status = StringVar(value="Hazir. Setup'u kurmak icin butona basin.")
+        self.detail = StringVar(value="Islem ayrintilari burada gorunecek.")
         self.percent = StringVar(value="0%")
         self.version = StringVar(value=f"Mevcut versiyon: V{read_version(self.root_dir)}")
         self.output = StringVar(value=f"Proje: {self.root_dir}")
@@ -89,6 +90,7 @@ class SetupBuilderWindow:
         ttk.Checkbutton(container, text="GitHub'a aktar (buyuk dosya, uzun surebilir)", variable=self.publish_github).pack(anchor="w", pady=(0, 4))
         ttk.Checkbutton(container, text="GitHub'daki gecmis surumleri sil", variable=self.delete_old_releases).pack(anchor="w", pady=(0, 10))
         ttk.Label(container, textvariable=self.status, font=("Segoe UI", 10)).pack(anchor="w", pady=(0, 6))
+        ttk.Label(container, textvariable=self.detail, font=("Segoe UI", 9), wraplength=575).pack(anchor="w", pady=(0, 6))
         ttk.Label(container, textvariable=self.percent, font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(0, 6))
         self.progress = ttk.Progressbar(container, mode="determinate", maximum=100)
         self.progress.pack(fill="x", pady=(0, 18))
@@ -150,6 +152,10 @@ class SetupBuilderWindow:
         self.status.set(message)
 
     def handle_build_output(self, line: str) -> None:
+        if line.startswith("DETAIL|"):
+            message = line.strip().split("|", 1)[1]
+            self.window.after(0, lambda: self.detail.set(message))
+            return
         if not line.startswith("PROGRESS|"):
             return
         parts = line.strip().split("|", 2)

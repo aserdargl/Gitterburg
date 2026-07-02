@@ -9,7 +9,7 @@ from typing import Any, cast
 from PySide6.QtWidgets import QApplication, QLineEdit
 
 from main_ui import GitterburgApp, LEFT_PANEL_STATE_FILE
-from constants import DEFAULT_RUST_ACCELERATION_ENABLED, GPU_ACCELERATION_STATE_KEY, RUST_ACCELERATION_STATE_KEY
+from constants import DEFAULT_RUST_ACCELERATION_ENABLED, RUST_ACCELERATION_STATE_KEY
 from services.acceleration_settings import (
     _can_enable_rust_acceleration,
     current_acceleration_settings,
@@ -44,7 +44,6 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         app.all_modes = ["Normal"]
         app._manual_input_panel_width_by_mode = {}
         app.rust_acceleration_enabled = True
-        app.gpu_acceleration_enabled = False
 
         events: dict[str, Any] = {"tabs": {"main": "", "sub": ""}}
         app.input_events = events
@@ -172,20 +171,20 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         self.assertFalse(app.rust_acceleration_enabled)
         self.assertFalse(current_acceleration_settings().rust_enabled)
 
-    def test_saved_gpu_acceleration_state_falls_back_when_unavailable(self) -> None:
+    def test_removed_acceleration_state_is_not_restored_or_saved(self) -> None:
         app, _ = self._stub_app()
         state = {
             "version": 5,
             "main_tab_id": "lattice",
             "sub_tab_id": "Normal",
             "inputs": {},
-            GPU_ACCELERATION_STATE_KEY: True,
+            "gpu_acceleration_enabled": True,
         }
 
         app._apply_left_panel_state(state)
 
-        self.assertFalse(app.gpu_acceleration_enabled)
-        self.assertFalse(current_acceleration_settings().gpu_enabled)
+        self.assertFalse(hasattr(app, "gpu_acceleration_enabled"))
+        self.assertNotIn("gpu_acceleration_enabled", app._collect_left_panel_state())
 
     def test_manual_widths_are_restored_before_tab_switch(self) -> None:
         app, events = self._stub_app()

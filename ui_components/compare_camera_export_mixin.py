@@ -7,22 +7,7 @@ from constants import (
 )
 
 # â”€â”€ Lazy rendering imports â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-# vedo and QVTKRenderWindowInteractor are heavy (pulls in full VTK stack).
-# They are loaded on demand the first time a compare window is instantiated so
-# that merely importing this module does not inflate cold-start time.
-_vedo = None
-_QVTKRenderWindowInteractor = None
-
-
-def _ensure_rendering_libs() -> None:
-    """Import vedo and VTK interactor once; subsequent calls are no-ops."""
-    global _vedo, _QVTKRenderWindowInteractor
-    if _vedo is None:
-        import vedo as _v  # noqa: PLC0415
-        _vedo = _v
-    if _QVTKRenderWindowInteractor is None:
-        from vtkmodules.qt.QVTKRenderWindowInteractor import QVTKRenderWindowInteractor as _cls  # noqa: PLC0415
-        _QVTKRenderWindowInteractor = _cls
+from .compare_rendering_dependencies import vedo_module
 
 
 # â”€â”€ Background gradient presets â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -68,7 +53,7 @@ class CompareCameraExportMixin:
 
         @staticmethod
         def _make_numbered_axes(mesh, show_planes: bool = False):
-            return _vedo.Axes(
+            return vedo_module().Axes(
                 mesh,
                 xtitle="X", ytitle="Y", ztitle="Z",
                 c="#20242A",

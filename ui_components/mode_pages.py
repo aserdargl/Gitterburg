@@ -1,10 +1,10 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel,
+    QCheckBox, QHBoxLayout, QLabel,
     QPushButton, QVBoxLayout, QWidget,
 )
 
-from constants import C_BTN_GREEN
+from constants import C_BTN_GREEN, CUSTOM_STRUT_EDIT_BUTTON_TEXT, CUSTOM_STRUT_ITEM
 from localization import PAGE_TITLES, UI_LABELS
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from services.cad_structure_modes import (
@@ -16,6 +16,7 @@ from services.cad_structure_modes import (
     cad_structure_mode_definition,
 )
 from services.model_service_constants import CORE_LAYERS_MODE, WALL_LAYERS_MODE
+from services.negative_geometry_constants import NEGATIVE_BUTTON_LABEL
 from services.structure_item_catalog import structure_items_for_family
 from .advanced_pages import AdvancedPageMixin
 from .bound_slider_row import create_bound_slider_row
@@ -34,6 +35,7 @@ from .button_styles import (
 )
 from .button_factory import make_equation_toggle_button
 from .equation_editor_factory import create_custom_equation_editor
+from .custom_strut_editor_dialog import show_custom_strut_editor
 
 _SLIDER_MIN = -500   # → -5.00
 _SLIDER_MAX = 500    # →  5.00
@@ -66,6 +68,8 @@ class ModePageBuilder(AdvancedPageMixin, ModePageVariantMixin, ModePageFieldsMix
             return self._create_cad_structure_page(mode)
         if mode == "Equation":
             return self._create_advanced_equation_page()
+        if mode in {"Weierstrass Parametric", "Weierstrass Implicit"}:
+            return self._create_weierstrass_page(mode)
         if mode == CORE_LAYERS_MODE:
             return self._create_sequential_merge_page(mode)
         if self._is_fusion_mode(mode):
@@ -102,18 +106,13 @@ class ModePageBuilder(AdvancedPageMixin, ModePageVariantMixin, ModePageFieldsMix
         selector_layout.setContentsMargins(0, 0, 0, 0)
         selector_layout.setSpacing(4)
         self.add_input(selector_layout, f"{mode}_type", "Lattice", is_dropdown=True, combo_items=type_items, wide=196)
+        self._add_custom_strut_editor_button(selector_layout, mode)
         if mode == "Graded":
             type_meta = self.app.input_meta.get(f"{mode}_type", {})
             if type_meta.get("label") is not None:
                 type_meta["label"].hide()
             if type_meta.get("unit") is not None:
                 type_meta["unit"].hide()
-        self._add_lattice_variant_selector(selector_layout, mode)
-        if mode == "Graded":
-            variant_meta = self.app.input_meta.get(f"{mode}_lattice_variant", {})
-            variant_container = variant_meta.get("row")
-            if variant_container is not None:
-                variant_container.hide()
         layout.addWidget(selector_row)
 
         parameters = self._make_group(PAGE_TITLES["EN"]["parameters"])
@@ -138,15 +137,6 @@ class ModePageBuilder(AdvancedPageMixin, ModePageVariantMixin, ModePageFieldsMix
         inline_density_key = inline_density_keys.get(mode)
         if inline_density_key and inline_density_key in self.app.input_meta:
             selector_layout.addWidget(self.app.input_meta[inline_density_key]["row"])
-
-        variant_target_row = None
-        for candidate_key in (inline_unit_cell_key, inline_density_key):
-            if candidate_key and candidate_key in self.app.input_meta:
-                variant_target_row = self.app.input_meta[candidate_key]["row"]
-                break
-        if variant_target_row is None and mode == "Graded":
-            variant_target_row = self.app.input_meta.get(f"{mode}_type", {}).get("row")
-        self._attach_lattice_variant_buttons_to_row(mode, variant_target_row, selector_layout)
 
         sample = self._make_group(PAGE_TITLES["EN"]["dimensions"])
         sample_layout = sample.layout()
@@ -250,7 +240,6 @@ class ModePageBuilder(AdvancedPageMixin, ModePageVariantMixin, ModePageFieldsMix
                 self.app.inputs[f"{mode}_type"],
                 self.app.inputs["hi_family2"],
                 self.app.inputs["hi_type2"],
-                self.app.inputs["hi_variant2"],
                 self.app.inputs[f"{mode}_bound"],
                 self.app.inputs[f"{mode}_custom_enabled"],
                 self.app.inputs[f"{mode}_custom_eq"],
@@ -292,6 +281,18 @@ class ModePageBuilder(AdvancedPageMixin, ModePageVariantMixin, ModePageFieldsMix
         layout.addStretch()
         return scroll
 
+    def _add_custom_strut_editor_button(self, layout, mode: str) -> None:
+        if self._family_for_mode(mode) != "lattice":
+            return
+        combo = self.app.inputs[f"{mode}_type"]
+        button = QPushButton(CUSTOM_STRUT_EDIT_BUTTON_TEXT)
+        button.clicked.connect(lambda: show_custom_strut_editor(self.app))
+        button.setVisible(combo.currentText() == CUSTOM_STRUT_ITEM)
+        combo.currentTextChanged.connect(
+            lambda text: button.setVisible(text == CUSTOM_STRUT_ITEM)
+        )
+        layout.addWidget(button)
+
     def _plate_equation_text(self, mode: str) -> str:
         return _plate_equation_text_helper(self, mode)
 
@@ -324,7 +325,7 @@ class ModePageBuilder(AdvancedPageMixin, ModePageVariantMixin, ModePageFieldsMix
         if family == "auxetic":
             return structure_items_for_family("auxetic")
         if family == "lattice":
-            return self._lattice_items_for_variant()
+            return structure_items_for_family("lattice")
         return structure_items_for_family("tpms")
 
     def _create_cad_structure_page(self, mode: str):
@@ -399,6 +400,7 @@ class ModePageBuilder(AdvancedPageMixin, ModePageVariantMixin, ModePageFieldsMix
         return header_button_style(color, font_size, font_weight)
 
     def _add_coordinate_selector(self, layout, mode):
+        self._place_negative_toggle_under_title(layout, mode)
         if not hasattr(self.app, "coordinate_selector_buttons"):
             self.app.coordinate_selector_buttons = {}
         self.app.coordinate_selector_buttons[mode] = {}
@@ -431,6 +433,21 @@ class ModePageBuilder(AdvancedPageMixin, ModePageVariantMixin, ModePageFieldsMix
             if mode == "Gradient":
                 self.app._gradient_coord_buttons = self.app.coordinate_selector_buttons[mode]
             layout.addWidget(button)
+    def _place_negative_toggle_under_title(self, layout, mode: str) -> None:
+        """Place the negative checkbox directly below the page title."""
+        title = layout.itemAt(0).widget()
+        layout.removeWidget(title)
+        title_column = QVBoxLayout()
+        title_column.setContentsMargins(0, 0, 0, 0)
+        title_column.setSpacing(1)
+        title_column.addWidget(title)
+        toggle = QCheckBox(NEGATIVE_BUTTON_LABEL)
+        toggle.setFixedHeight(18)
+        title_column.addWidget(toggle)
+        if not hasattr(self.app, "negative_generation_buttons"):
+            self.app.negative_generation_buttons = {}
+        self.app.negative_generation_buttons[mode] = toggle
+        layout.insertLayout(0, title_column)
 
     def _on_coordinate_selector_clicked(self, mode, system):
         if mode == "Gradient":

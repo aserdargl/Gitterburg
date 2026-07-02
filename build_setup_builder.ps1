@@ -12,7 +12,10 @@ $buildDir = Join-Path $root "build_setup_builder"
 $distDir = Join-Path $root "dist_setup_builder"
 foreach ($path in @($buildDir, $distDir)) {
     if (Test-Path $path) {
-        attrib -R "$path\*" /S /D 2>$null
+        Get-ChildItem -LiteralPath $path -Force -Recurse -ErrorAction SilentlyContinue |
+            ForEach-Object { $_.Attributes = $_.Attributes -band (-bnot [IO.FileAttributes]::ReadOnly) }
+        $item = Get-Item -LiteralPath $path -Force
+        $item.Attributes = $item.Attributes -band (-bnot [IO.FileAttributes]::ReadOnly)
         Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

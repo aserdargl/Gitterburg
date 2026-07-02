@@ -6,12 +6,11 @@ from typing import Any
 
 import numpy as np
 
-from constants import GPU_FIELD_BACKEND_CPU
+from constants import MODEL_FIELD_BACKEND_CPU
 from core.auxetic_reentrant import reentrant_honeycomb_field
 from core.libraries import evaluate_custom_equation, parse_custom_parameters
 from core.porous import stochastic_foam_field, voronoi_distance_field
 from services.custom_equation_evaluator import evaluate_saved_custom_equation
-from services.gpu_field_backend import evaluate_lattice_field_on_gpu
 from services.model_service_constants import FUSION_SEQUENTIAL_MODES
 from services.model_service_fields import (
     _build_porous_custom_globals,
@@ -21,6 +20,12 @@ from services.model_service_fields import (
     _evaluate_structure_field,
 )
 from services.rbf_equation_field import evaluate_default_rbf_field
+from services.weierstrass_surfaces import (
+    WEIERSTRASS_IMPLICIT_MODE,
+    WEIERSTRASS_PARAMETRIC_MODE,
+    parametric_distance_field,
+)
+from services.weierstrass_repetition import repeat_counts, repeated_local_coordinates
 
 
 POROUS_MODES = {"Voronoi Cell", "Advanced Voronoi", "Stochastic Foam"}
@@ -36,7 +41,7 @@ class FieldEvaluationResult:
     thickness_field: np.ndarray | float | None = None
     signed_field_override: np.ndarray | None = None
     description: str | None = None
-    backend: str = GPU_FIELD_BACKEND_CPU
+    backend: str = MODEL_FIELD_BACKEND_CPU
     structure_thicknesses: tuple[float, ...] = ()
 
 
@@ -67,6 +72,10 @@ def evaluate_model_field(input_data: FieldEvaluationInput) -> FieldEvaluationRes
     custom_globals = _custom_globals(input_data, custom_parameters)
     if input_data.mode == "Equation":
         return _equation_surface_field(input_data, custom_parameters)
+    if input_data.mode == WEIERSTRASS_PARAMETRIC_MODE:
+        return _weierstrass_parametric_field(input_data)
+    if input_data.mode == WEIERSTRASS_IMPLICIT_MODE:
+        return _weierstrass_implicit_field(input_data, custom_parameters)
     if input_data.mode == "Custom Field":
         return _custom_field(input_data, custom_parameters)
     if input_data.values.get("custom_enabled") and input_data.mode != "Hybrid":
@@ -111,6 +120,61 @@ def _rbf_equation_field(input_data: FieldEvaluationInput) -> np.ndarray:
     return evaluate_default_rbf_field(input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid, sigma, level)
 
 
+def _weierstrass_parametric_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
+    values = input_data.values
+    field = parametric_distance_field(
+        str(values.get("weierstrass_surface", "Enneper")),
+        input_data.eval_real_x,
+        input_data.eval_real_y,
+        input_data.eval_real_z,
+        float(values.get("parameter_min", -1.5)),
+        float(values.get("parameter_max", 1.5)),
+        int(values.get("parameter_samples", 48)),
+        float(values.get("surface_scale", 1.0)),
+        repeat_counts(values),
+    )
+    return FieldEvaluationResult(field, thickness_field=float(values.get("surface_thickness", 0.12)), visualization_field=field, visualization_label="Parametric Distance", description="Weierstrass parametric sampled shell")
+
+
+def _weierstrass_implicit_field(input_data: FieldEvaluationInput, parameters: dict[str, float]) -> FieldEvaluationResult:
+    values = input_data.values
+    grids = (input_data.eval_real_x, input_data.eval_real_y, input_data.eval_real_z)
+    lengths = tuple(float(length) for length in input_data.lengths)
+    counts = repeat_counts(values)
+    x_grid, y_grid, z_grid = repeated_local_coordinates(grids, lengths, counts)
+    implicit_field = evaluate_custom_equation(values.get("custom_equation", ""), x_grid, y_grid, z_grid, parameters)
+    distance_field = _weierstrass_implicit_distance(values, parameters, (x_grid, y_grid, z_grid), implicit_field, lengths, counts)
+    return FieldEvaluationResult(distance_field, thickness_field=float(values.get("surface_thickness", 0.12)), visualization_field=implicit_field, visualization_label="Implicit Field", description="Weierstrass implicit custom equation shell")
+
+
+def _weierstrass_implicit_distance(values, parameters, grids, field, lengths, counts) -> np.ndarray:
+    if counts == (1, 1, 1):
+        return _implicit_distance_approximation(field, list(lengths))
+    equation = values.get("custom_equation", "")
+    epsilon = min(length / max(size - 1, 1) for length, size in zip(lengths, field.shape))
+    derivatives = [_implicit_axis_derivative(equation, parameters, grids, axis, epsilon) for axis in range(3)]
+    gradient_norm = np.sqrt(sum(derivative * derivative for derivative in derivatives))
+    return np.asarray(np.abs(field) / np.maximum(gradient_norm, 1e-9), dtype=np.float32)
+
+
+def _implicit_axis_derivative(equation, parameters, grids, axis, epsilon) -> np.ndarray:
+    positive = list(grids)
+    negative = list(grids)
+    positive[axis] = positive[axis] + epsilon
+    negative[axis] = negative[axis] - epsilon
+    high = evaluate_custom_equation(equation, *positive, parameters)
+    low = evaluate_custom_equation(equation, *negative, parameters)
+    return (high - low) / (2.0 * epsilon)
+
+
+def _implicit_distance_approximation(field: np.ndarray, lengths: list[float]) -> np.ndarray:
+    spacing = [length / max(size - 1, 1) for length, size in zip(lengths, field.shape)]
+    gradients = np.gradient(np.asarray(field, dtype=np.float64), *spacing)
+    gradient_norm = np.sqrt(sum(component * component for component in gradients))
+    distance = np.abs(field) / np.maximum(gradient_norm, 1e-9)
+    return np.asarray(distance, dtype=np.float32)
+
+
 def _enabled_custom_field(input_data: FieldEvaluationInput, custom_parameters: dict[str, float], custom_globals: dict[str, Any] | None) -> FieldEvaluationResult:
     field = evaluate_custom_equation(input_data.values.get("custom_equation", ""), input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid, custom_parameters, extra_globals=custom_globals)
     return FieldEvaluationResult(field)
@@ -143,15 +207,6 @@ def _lattice_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
     custom_field = _saved_custom_field(input_data, input_data.values["tpms"])
     if custom_field is not None:
         return FieldEvaluationResult(custom_field)
-    gpu_result = evaluate_lattice_field_on_gpu(
-        input_data.values["tpms"],
-        input_data.lattice_eval,
-        input_data.eval_x_grid,
-        input_data.eval_y_grid,
-        input_data.eval_z_grid,
-    )
-    if gpu_result.field_values is not None:
-        return FieldEvaluationResult(gpu_result.field_values, backend=gpu_result.backend)
     field = input_data.lattice_eval(input_data.values["tpms"], input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid)
     return FieldEvaluationResult(field)
 

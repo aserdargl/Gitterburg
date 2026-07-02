@@ -1,7 +1,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
-from constants import C_BORDER
+from constants import C_BORDER, OPTIONAL_MAIN_TAB_LABELS
 from mode_catalog import FUSION_GROUPS
 
 DEFAULT_MAIN_TAB_COLORS = {
@@ -30,6 +30,9 @@ MAIN_NAV_ACTION_WIDTHS = {
 }
 SUB_TAB_WIDTH = 80
 SUB_TAB_HEIGHT = 35
+SUB_TAB_MODE_WIDTHS = {
+    "Hybrid": 68,
+}
 SUB_TAB_COMPACT_WIDTH = 72
 SUB_TAB_COMPACT_THRESHOLD = 9
 SUB_TAB_SPACING = 8
@@ -99,6 +102,7 @@ class NavigationBuilder:
             button.clicked.connect(lambda checked=False, tab_id=main_tab_id: self.app.switch_main_tab(tab_id))
             self.app.main_tab_buttons[main_tab_id] = button
             layout.addWidget(button)
+            button.setVisible(self._main_tab_is_visible(main_tab_id))
         layout.addStretch()
         for button, width in (
             (self.app.btn_open_project, MAIN_NAV_ACTION_WIDTHS["open_project"]),
@@ -112,6 +116,24 @@ class NavigationBuilder:
             button.setProperty("_gitterburg_header_button", True)
             layout.addWidget(button)
         return frame
+
+    def set_optional_main_tabs_visible(self, visible: bool) -> None:
+        """Show or hide all optional main tabs as one edition group."""
+        for tab_id in OPTIONAL_MAIN_TAB_LABELS:
+            button = self.app.main_tab_buttons.get(tab_id)
+            if button is not None:
+                button.setVisible(bool(visible))
+        if not visible and self.app.current_main_tab in OPTIONAL_MAIN_TAB_LABELS:
+            self.app.switch_main_tab(self._first_visible_main_tab())
+
+    def _main_tab_is_visible(self, tab_id: str) -> bool:
+        return tab_id not in OPTIONAL_MAIN_TAB_LABELS or self.app.optional_tabs_visible
+
+    def _first_visible_main_tab(self) -> str:
+        for tab_id, _label in self.app.main_tabs:
+            if self._main_tab_is_visible(tab_id):
+                return tab_id
+        return "lattice"
 
     def build_sub_tabs(self):
         theme = getattr(self.app, "ui_theme", {})
@@ -179,7 +201,8 @@ class NavigationBuilder:
         for mode in modes:
             title = self._sub_tab_nav_title(mode, compact)
             button = QPushButton(title)
-            button.setFixedSize(SUB_TAB_COMPACT_WIDTH if compact else SUB_TAB_WIDTH, SUB_TAB_HEIGHT)
+            default_width = SUB_TAB_COMPACT_WIDTH if compact else SUB_TAB_WIDTH
+            button.setFixedSize(SUB_TAB_MODE_WIDTHS.get(mode, default_width), SUB_TAB_HEIGHT)
             button.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
             button.clicked.connect(lambda checked=False, mode_id=mode: self.app.switch_sub_tab(mode_id))
             self.app.sub_tab_buttons[mode] = button

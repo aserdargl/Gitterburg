@@ -6,22 +6,7 @@ from PySide6.QtWidgets import (
 )
 
 # â”€â”€ Lazy rendering imports â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-# vedo and QVTKRenderWindowInteractor are heavy (pulls in full VTK stack).
-# They are loaded on demand the first time a compare window is instantiated so
-# that merely importing this module does not inflate cold-start time.
-_vedo = None
-_QVTKRenderWindowInteractor = None
-
-
-def _ensure_rendering_libs() -> None:
-    """Import vedo and VTK interactor once; subsequent calls are no-ops."""
-    global _vedo, _QVTKRenderWindowInteractor
-    if _vedo is None:
-        import vedo as _v  # noqa: PLC0415
-        _vedo = _v
-    if _QVTKRenderWindowInteractor is None:
-        from vtkmodules.qt.QVTKRenderWindowInteractor import QVTKRenderWindowInteractor as _cls  # noqa: PLC0415
-        _QVTKRenderWindowInteractor = _cls
+from .compare_rendering_dependencies import vedo_module
 
 
 # â”€â”€ Background gradient presets â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -219,7 +204,7 @@ class CompareRenderControlsMixin:
                 renderer.SetBackground(*bottom)
                 renderer.SetBackground2(*top)
 
-            self._vedo_mesh = _vedo.Mesh([self._vertices, self._faces], c=self._color, alpha=1.0)
+            self._vedo_mesh = vedo_module().Mesh([self._vertices, self._faces], c=self._color, alpha=1.0)
             if self._gradient_enabled or self._field_enabled:
                 self._apply_scalar_overlay()
             self._apply_smooth_shading()

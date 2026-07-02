@@ -14,14 +14,6 @@ from PySide6.QtWidgets import (
 )
 from constants import MESH_UNIT_COMBO_COMPACT_PROPERTY
 
-try:
-    import customtkinter as ctk
-except ImportError:
-    ctk = None
-else:
-    ctk.set_appearance_mode("light")
-
-
 from resources import image_asset_path
 from ui_components import (
     _fit_combo_popup_width,
@@ -30,7 +22,7 @@ from ui_components.message_dialogs import show_message_box
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
-APP_VERSION = "2.0"
+APP_VERSION = "1.0"
 try:
     from app_version import APP_VERSION
 except ImportError:

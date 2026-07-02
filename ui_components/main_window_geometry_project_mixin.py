@@ -14,16 +14,7 @@ from PySide6.QtWidgets import (
     QSpinBox,
 )
 
-try:
-    import customtkinter as ctk
-except ImportError:
-    ctk = None
-else:
-    ctk.set_appearance_mode("light")
-
 from services.acceleration_settings import (
-    gpu_acceleration_available,
-    set_gpu_acceleration_enabled,
     set_rust_acceleration_enabled,
 )
 from services.file_dialog_history import get_open_file_name, get_save_file_name
@@ -57,9 +48,7 @@ from services.model_service_constants import (
 )
 
 from constants import (
-    DEFAULT_GPU_ACCELERATION_ENABLED,
     DEFAULT_RUST_ACCELERATION_ENABLED,
-    GPU_ACCELERATION_STATE_KEY,
     RUST_ACCELERATION_STATE_KEY,
     SECTION_POSITION_MAX,
     SECTION_POSITION_MIN,
@@ -109,7 +98,7 @@ CORE_LAYER_VOLUME_STATE_KEYS = (
     CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
     CORE_LAYER_SUBTRACT_HEIGHT_KEY,
 )
-APP_VERSION = "2.0"
+APP_VERSION = "1.0"
 try:
     from app_version import APP_VERSION
 except ImportError:
@@ -503,7 +492,6 @@ class MainWindowGeometryProjectMixin:
                 "sub_tab_id": self.current_mode,
                 "inputs": inputs,
                 RUST_ACCELERATION_STATE_KEY: bool(getattr(self, "rust_acceleration_enabled", False)),
-                GPU_ACCELERATION_STATE_KEY: bool(getattr(self, "gpu_acceleration_enabled", DEFAULT_GPU_ACCELERATION_ENABLED)),
                 LEFT_PANEL_INPUT_WIDTHS_KEY: self._collect_input_panel_widths(),
                 LEFT_PANEL_MODE_OPTIONS_KEY: self._collect_left_panel_mode_options(),
                 LEFT_PANEL_SEQUENTIAL_STATES_KEY: self._collect_left_panel_sequential_states(),
@@ -522,7 +510,6 @@ class MainWindowGeometryProjectMixin:
                 "gradient_coord_system": str(getattr(self, "_gradient_coord_system", "cartesian")),
                 "gradient_mode": str(getattr(self, "_gradient_mode", "density")),
                 "graded_mode": str(getattr(self, "graded_mode_value", "mm")),
-                "lattice_variant": str(getattr(self, "lattice_variant", "Strut")),
                 "mesh_units": self._collect_mesh_unit_state(),
             }
 
@@ -633,7 +620,6 @@ class MainWindowGeometryProjectMixin:
             input_values = state.get("inputs", {})
             self._apply_left_panel_input_values(input_values, version)
             self._apply_rust_acceleration_state(state)
-            self._apply_gpu_acceleration_state(state)
             self._restore_input_panel_widths(state)
             self.switch_main_tab(main_tab_id)
             self.switch_sub_tab(sub_tab_id)
@@ -707,7 +693,6 @@ class MainWindowGeometryProjectMixin:
             if not isinstance(options, dict):
                 return
             self._apply_left_panel_coordinate_options(options, mode)
-            self._apply_left_panel_lattice_variant(options)
             self._apply_left_panel_gradient_mode(options, mode)
             self._apply_left_panel_graded_mode(options, mode)
 
@@ -734,14 +719,6 @@ class MainWindowGeometryProjectMixin:
                 unit_widget = self.input_meta.get(str(key), {}).get("unit")
                 if unit_widget is not None and hasattr(unit_widget, "setCurrentText"):
                     unit_widget.setCurrentText(str(unit))
-
-        def _apply_left_panel_lattice_variant(self, options: dict) -> None:
-            variant = str(options.get("lattice_variant", getattr(self, "lattice_variant", "Strut")))
-            if variant not in {"Strut", "Sheet"}:
-                return
-            self.lattice_variant = variant
-            if hasattr(self, "page_builder"):
-                self.page_builder.refresh_lattice_family_ui()
 
         def _apply_left_panel_gradient_mode(self, options: dict, mode: str | None) -> None:
             gradient_mode = str(options.get("gradient_mode", getattr(self, "_gradient_mode", "density")))
@@ -952,15 +929,6 @@ class MainWindowGeometryProjectMixin:
             self.rust_acceleration_enabled = enabled
             set_rust_acceleration_enabled(enabled)
             checkbox = getattr(self, "rust_acceleration_checkbox", None)
-            if checkbox is not None:
-                checkbox.setChecked(enabled)
-
-        def _apply_gpu_acceleration_state(self, state: dict) -> None:
-            requested = bool(state.get(GPU_ACCELERATION_STATE_KEY, DEFAULT_GPU_ACCELERATION_ENABLED))
-            enabled = bool(requested and gpu_acceleration_available())
-            self.gpu_acceleration_enabled = enabled
-            set_gpu_acceleration_enabled(enabled)
-            checkbox = getattr(self, "gpu_acceleration_checkbox", None)
             if checkbox is not None:
                 checkbox.setChecked(enabled)
 

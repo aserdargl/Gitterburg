@@ -12,13 +12,6 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-try:
-    import customtkinter as ctk
-except ImportError:
-    ctk = None
-else:
-    ctk.set_appearance_mode("light")
-
 from services.academic_notes import build_academic_notes_text
 from services.printability_constants import TRAP_ANALYSIS_BUTTON_TEXT
 from services.window_size_state import bind_window_size_state
@@ -47,7 +40,7 @@ from services.model_service_constants import CORE_LAYERS_MODE, CORE_LAYER_HEIGHT
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
-APP_VERSION = "2.0"
+APP_VERSION = "1.0"
 try:
     from app_version import APP_VERSION
 except ImportError:

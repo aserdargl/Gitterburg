@@ -3,13 +3,6 @@ from PySide6.QtCore import QThread, QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QApplication
 
-try:
-    import customtkinter as ctk
-except ImportError:
-    ctk = None
-else:
-    ctk.set_appearance_mode("light")
-
 from services.generation_request import GenerationRequest
 from services.generation_request_builder import GenerationRequestBuildInput
 from services.generation_dispatcher import GenerationDispatchAction
@@ -68,7 +61,7 @@ from services.printability_trap_analysis import TrapAnalysisReport, analyze_trap
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
-APP_VERSION = "2.0"
+APP_VERSION = "1.0"
 try:
     from app_version import APP_VERSION
 except ImportError:
@@ -481,11 +474,15 @@ class MainWindowGenerationMixin:
             self._generation_counter += 1
             return self._generation_counter
 
-        def _prepare_generation_request(self, mode: str, preview: bool) -> GenerationRequest | None:
+        def _prepare_generation_request(self, mode: str, preview: bool, negative: bool = False) -> GenerationRequest | None:
             if mode == REGION_GENERATION_ERROR_MODE:
                 self.page_builder._region_studio_generate(preview=preview)
                 return None
             values = self._collect_mode_values(mode)
+            if negative:
+                from services.negative_geometry_constants import NEGATIVE_GEOMETRY_KEY
+
+                values[NEGATIVE_GEOMETRY_KEY] = True
             if not self._confirm_expensive_mesh_request(mode, values, preview):
                 return None
             return self.generation_request_builder.build(
@@ -650,8 +647,10 @@ class MainWindowGenerationMixin:
                 self.spinner.hide()
             return True
 
-        def run_generator(self, mode: str, preview: bool = False) -> None:
-            if self._try_run_region_generation(mode, preview):
+        def run_generator(self, mode: str, preview: bool = False, negative: bool | None = None) -> None:
+            if negative is None:
+                negative = self._negative_generation_enabled(mode)
+            if self._try_run_region_generation(mode, preview, negative):
                 return
             if mode in NON_GENERATIVE_MODES:
                 self.status.setText(f"{self.mode_titles[mode]} is a diagnostic workspace.")
@@ -660,7 +659,7 @@ class MainWindowGenerationMixin:
                 self.status.setText(GENERATION_PLACEHOLDER_STATUS_TEMPLATE.format(title=self.mode_titles[mode]))
                 return
             try:
-                request = self._prepare_generation_request(mode, preview)
+                request = self._prepare_generation_request(mode, preview, negative)
                 if not request:
                     return
                 self._begin_generation_request_feedback(request)
@@ -668,13 +667,18 @@ class MainWindowGenerationMixin:
             except Exception as exc:
                 self._handle_generation_start_error(mode, exc)
 
-        def _try_run_region_generation(self, mode: str, preview: bool) -> bool:
+        def _negative_generation_enabled(self, mode: str) -> bool:
+            toggles = getattr(self, "negative_generation_buttons", {})
+            toggle = toggles.get(mode)
+            return bool(toggle is not None and toggle.isChecked())
+
+        def _try_run_region_generation(self, mode: str, preview: bool, negative: bool = False) -> bool:
             if mode not in REGION_GENERATION_MODES:
                 return False
             try:
                 if hasattr(self, "_prepare_cad_region_generation"):
                     self._prepare_cad_region_generation(mode)
-                self.page_builder._region_studio_generate(preview=preview)
+                self._run_region_generation(preview, negative)
             except Exception as exc:
                 self._report_error(
                     self.tr("error").format(mode=REGION_GENERATION_ERROR_MODE, error="{reason}"),
@@ -683,6 +687,31 @@ class MainWindowGenerationMixin:
                     exc,
                 )
             return True
+
+        def _run_region_generation(self, preview: bool, negative: bool) -> None:
+            if not negative:
+                self.page_builder._region_studio_generate(preview=preview)
+                return
+            from services.negative_geometry_constants import NEGATIVE_GEOMETRY_KEY
+
+            regions = self.region_studio_project.regions
+            previous = [recipe.parameters.get(NEGATIVE_GEOMETRY_KEY) for recipe in regions]
+            for recipe in regions:
+                recipe.parameters[NEGATIVE_GEOMETRY_KEY] = True
+            try:
+                self.page_builder._region_studio_generate(preview=preview)
+            finally:
+                self._restore_region_negative_values(regions, previous)
+
+        @staticmethod
+        def _restore_region_negative_values(regions, previous) -> None:
+            from services.negative_geometry_constants import NEGATIVE_GEOMETRY_KEY
+
+            for recipe, value in zip(regions, previous):
+                if value is None:
+                    recipe.parameters.pop(NEGATIVE_GEOMETRY_KEY, None)
+                else:
+                    recipe.parameters[NEGATIVE_GEOMETRY_KEY] = value
 
         def _begin_generation_request_feedback(self, request: GenerationRequest) -> None:
             self._set_generation_start_status(request)

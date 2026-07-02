@@ -1,15 +1,8 @@
 from PySide6.QtCore import QLocale, Qt
 from PySide6.QtGui import QDoubleValidator
-from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QHBoxLayout, QLabel,
-    QLineEdit, QWidget,
-)
+from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QWidget
 
 from localization import PAGE_TITLES
-from .button_styles import (
-    lattice_variant_button_style,
-)
-from .button_factory import make_lattice_variant_button
 from .parameter_menu_group import create_parameter_menu_group
 
 _SLIDER_MIN = -500   # → -5.00
@@ -19,73 +12,6 @@ _SLIDER_SCALE = 100  # integer / scale = float value
 
 
 class ModePageVariantMixin:
-        def _add_hierarchic_secondary_variant_selector(self, layout):
-            row_widget = QWidget()
-            row = QHBoxLayout(row_widget)
-            row.setContentsMargins(0, 0, 0, 0)
-            row.setSpacing(1)
-            label = QLabel("Secondary Form")
-            label.setMinimumWidth(108)
-            button_wrap = QWidget()
-            button_row = QHBoxLayout(button_wrap)
-            button_row.setContentsMargins(0, 0, 0, 0)
-            button_row.setSpacing(4)
-            font_px = self._input_button_font_px()
-            strut_btn = make_lattice_variant_button("Strut", True, font_px=font_px, width=58, height=28)
-            sheet_btn = make_lattice_variant_button("Sheet", False, font_px=font_px, width=58, height=28)
-
-            variant_combo = QComboBox()
-            variant_combo.addItems(["Strut", "Sheet"])
-            variant_combo.setMinimumWidth(self._combo_width_px())
-            variant_combo.setMaximumWidth(self._combo_width_px())
-            variant_combo.setStyleSheet(self._combo_style())
-            variant_combo.setVisible(False)
-            current_variant = "Strut"
-            strut_btn.setChecked(True)
-
-            def _apply_variant_button_styles():
-                current_font_px = self._input_button_font_px()
-                strut_btn.setStyleSheet(lattice_variant_button_style(strut_btn.isChecked(), current_font_px))
-                sheet_btn.setStyleSheet(lattice_variant_button_style(sheet_btn.isChecked(), current_font_px))
-
-            def _set_variant(variant: str):
-                variant_combo.blockSignals(True)
-                variant_combo.setCurrentText(variant)
-                variant_combo.blockSignals(False)
-                strut_btn.setChecked(variant == "Strut")
-                sheet_btn.setChecked(variant == "Sheet")
-                _apply_variant_button_styles()
-                secondary_combo = self.app.inputs.get("hi_type2")
-                if secondary_combo is not None:
-                    self._replace_combo_items(secondary_combo, self._hierarchic_secondary_items())
-
-            strut_btn.clicked.connect(lambda: _set_variant("Strut"))
-            sheet_btn.clicked.connect(lambda: _set_variant("Sheet"))
-            variant_combo.currentTextChanged.connect(_set_variant)
-            _set_variant(current_variant)
-
-            button_row.addWidget(strut_btn)
-            button_row.addWidget(sheet_btn)
-
-            self.app.inputs["hi_variant2"] = variant_combo
-            self.app.input_meta["hi_variant2"] = {
-                "label": label,
-                "unit": None,
-                "base_text": "Secondary Form",
-                "row": row_widget,
-            }
-            self.app.hierarchic_secondary_variant_buttons = {
-                "strut": strut_btn,
-                "sheet": sheet_btn,
-                "apply_styles": _apply_variant_button_styles,
-            }
-
-            row.addWidget(label)
-            row.addWidget(button_wrap)
-            row.addWidget(QLabel(""))
-            row.addStretch()
-            layout.addWidget(row_widget)
-
         def _build_unit_cell_group(self, mode, keys):
             rows = [self.app.input_meta[key]["row"] for key in keys if key in self.app.input_meta]
             if not rows:

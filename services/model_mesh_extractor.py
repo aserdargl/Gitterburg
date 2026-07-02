@@ -11,6 +11,8 @@ from services.fdm_layer_quantizer import quantize_vertices_to_fdm_layers
 from services.cad_region_mapping import preserved_geometry_shell_field
 from services.model_service_fields import _raise_if_cancelled
 from services.model_service_constants import CENTER_GAP_ENABLED_KEY, CENTER_GAP_THRESHOLD_KEY
+from services.negative_geometry_constants import NEGATIVE_GEOMETRY_KEY
+from services.negative_geometry_field import complement_signed_field
 
 
 BoundaryLayersField = Callable[[np.ndarray, np.ndarray, np.ndarray, list[float], str, Any, dict[str, Any]], np.ndarray | None]
@@ -72,6 +74,9 @@ def extract_model_mesh(input_data: MeshExtractionInput, dependencies: MeshExtrac
     signed_field = _apply_sandwich(signed_field, input_data, dependencies)
     _raise_if_cancelled(input_data.cancel_check)
     signed_field, wall_layer_parts = _apply_wall_layers(signed_field, input_data, dependencies)
+    if input_data.values.get(NEGATIVE_GEOMETRY_KEY):
+        signed_field = complement_signed_field(signed_field, input_data.boundary_field)
+        wall_layer_parts = None
     vertices, faces = dependencies.extract_solid_mesh(signed_field, input_data.real_x, input_data.real_y, input_data.real_z)
     vertices = _apply_generated_twist(vertices, wall_layer_parts, input_data, dependencies)
     vertices = _apply_fdm_layers(vertices, wall_layer_parts, input_data)

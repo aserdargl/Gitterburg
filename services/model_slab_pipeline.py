@@ -24,6 +24,8 @@ from core.analysis import MeshStats, extract_solid_mesh_region, weld_vertices
 from core.grid import _coerce_cell_size, _meshgrid_from_axes, get_boundary, uniform_axes_mm, uniform_point_counts
 from services.cad_region_mapping import preserved_geometry_shell_field
 from services.fdm_layer_quantizer import quantize_vertices_to_fdm_layers
+from services.negative_geometry_constants import NEGATIVE_GEOMETRY_KEY
+from services.negative_geometry_field import complement_signed_field
 from services.model_evaluation_grid import build_evaluation_grid
 from services.model_field_evaluator import FieldEvaluationInput, evaluate_model_field
 from services.model_generation_context import ModelGenerationContext
@@ -321,6 +323,8 @@ def _stream_mesh(mode, values, lattice_family, lattice_eval, context, plan, thre
         owned_solid = (owned_absolute <= threshold) & owned_mask
         if gap_threshold is not None:
             owned_solid &= owned_absolute >= gap_threshold
+        if values.get(NEGATIVE_GEOMETRY_KEY):
+            owned_solid = owned_mask & ~owned_solid
         solid_count += int(np.count_nonzero(owned_solid))
         total_valid += int(np.count_nonzero(owned_mask))
         _accumulate_field_view(field_view, field, plan, z0, z1, is_last)
@@ -345,6 +349,8 @@ def _signed_field(field: np.ndarray, threshold: float, gap_threshold: float | No
     shell = preserved_geometry_shell_field(values, grid.boundary_field)
     if shell is not None:
         np.minimum(signed, shell, out=signed)
+    if values.get(NEGATIVE_GEOMETRY_KEY):
+        return complement_signed_field(signed, grid.boundary_field)
     return signed
 
 

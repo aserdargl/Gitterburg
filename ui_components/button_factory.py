@@ -14,7 +14,6 @@ from .button_styles import (
     equation_toggle_button_style,
     family_for_action_color,
     header_button_style,
-    lattice_variant_button_style,
     merge_method_button_style,
     set_button_family,
     view_tool_button_style,
@@ -39,7 +38,6 @@ def make_header_button(text: str, color: str, width: int, *, height: int = 26, f
     _set_button_family(button, ButtonFamily.HEADER_ACTION)
     _apply_stylesheet(button, header_button_style(color, font_size, font_weight))
     return button
-
 
 def make_action_button(text: str, color: str) -> QPushButton:
     """Build a shared action button with semantic family and height."""
@@ -122,14 +120,3 @@ def make_equation_toggle_button(text: str, active: bool, font_px: int = 11) -> Q
     _set_button_family(button, ButtonFamily.EQUATION_TOGGLE)
     _apply_stylesheet(button, equation_toggle_button_style(active, font_px))
     return button
-
-
-def make_lattice_variant_button(text: str, active: bool, font_px: int = 11, width: int = 58, height: int = 28, family: ButtonFamily = ButtonFamily.MERGE_GROUP) -> QPushButton:
-    """Build a shared lattice variant selector button."""
-    button = QPushButton(text)
-    button.setCheckable(True)
-    button.setFixedSize(width, height)
-    _set_button_family(button, family)
-    _apply_stylesheet(button, lattice_variant_button_style(active, font_px))
-    return button
-

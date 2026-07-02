@@ -159,10 +159,6 @@ try:
         )
 
     @_vec(_SIG, **_kw)
-    def _bcc_implicit(x, y, z):  # type: ignore[misc]
-        return math.cos(x) + math.cos(y) + math.cos(z) + 2.0 * math.cos(x) * math.cos(y) * math.cos(z)
-
-    @_vec(_SIG, **_kw)
     def _lonsdaleite(x, y, z):  # type: ignore[misc]
         return (
             math.cos(x) * math.cos(y) + math.cos(y) * math.cos(z) + math.cos(z) * math.cos(x)
@@ -194,39 +190,6 @@ try:
 
     # ── Lattice kernels ───────────────────────────────────────────────────────
 
-    @_vec(_SIG, **_kw)
-    def _fcc_lattice(x, y, z):  # type: ignore[misc]
-        return math.cos(x) * math.cos(y) + math.cos(y) * math.cos(z) + math.cos(z) * math.cos(x)
-
-    @_vec(_SIG, **_kw)
-    def _octet_truss(x, y, z):  # type: ignore[misc]
-        return (
-            4.0 * (math.cos(x) * math.cos(y) + math.cos(y) * math.cos(z) + math.cos(z) * math.cos(x))
-            - 3.0 * math.cos(x) * math.cos(y) * math.cos(z)
-        )
-
-    @_vec(_SIG, **_kw)
-    def _cubic(x, y, z):  # type: ignore[misc]
-        return math.cos(x) + math.cos(y) + math.cos(z)
-
-    @_vec(_SIG, **_kw)
-    def _diamond_lattice(x, y, z):  # type: ignore[misc]
-        return (
-            math.sin(x) * math.sin(y) * math.sin(z)
-            + math.sin(x) * math.cos(y) * math.cos(z)
-            + math.cos(x) * math.sin(y) * math.cos(z)
-            + math.cos(x) * math.cos(y) * math.sin(z)
-        )
-
-    @_vec(_SIG, **_kw)
-    def _kelvin(x, y, z):  # type: ignore[misc]
-        return (
-            math.cos(x) + math.cos(y) + math.cos(z)
-            + math.cos(x) * math.cos(y)
-            + math.cos(y) * math.cos(z)
-            + math.cos(z) * math.cos(x)
-        )
-
     # ── Auxetic kernels ───────────────────────────────────────────────────────
 
     # ── Public lookup dicts ───────────────────────────────────────────────────
@@ -254,17 +217,6 @@ try:
     }
 
     JIT_LATTICE_FUNCTIONS: dict = {
-        "BCC": _bcc_implicit,
-        "BCC (Sheet)": _bcc_implicit,
-        "FCC": _fcc_lattice,
-        "FCC (Sheet)": _fcc_lattice,
-        "Octet Truss": _octet_truss,
-        "Octet Truss (Sheet)": _octet_truss,
-        "Cubic": _cubic,
-        "Cubic (Sheet)": _cubic,
-        "Primitive": _cubic,
-        "Diamond Lattice": _diamond_lattice,
-        "Kelvin": _kelvin,
     }
 
     JIT_AUXETIC_FUNCTIONS: dict = {}

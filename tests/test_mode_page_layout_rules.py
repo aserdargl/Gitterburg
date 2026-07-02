@@ -9,19 +9,19 @@ from ui_components.main_window_language_audio_mixin import MainWindowLanguageAud
 class ModePageLayoutRulesTest(unittest.TestCase):
     """Regression checks for shared mode-page layout placement."""
 
-    def test_variant_buttons_do_not_fallback_to_first_parameter_row(self) -> None:
-        """Modes without inline rows must keep form buttons out of parameter rows."""
+    def test_lattice_sheet_selector_is_removed_from_mode_pages(self) -> None:
+        """Lattice mode pages must not recreate the removed sheet selector."""
         source = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
 
-        self.assertIn("_attach_lattice_variant_buttons_to_row(mode, variant_target_row, selector_layout)", source)
+        self.assertNotIn("_add_lattice_variant_selector", source)
         self.assertNotIn("parameters_layout.itemAt(0)", source)
 
-    def test_standalone_variant_row_updates_visibility_metadata(self) -> None:
-        """Standalone variant rows must be visible through the existing metadata path."""
+    def test_lattice_sheet_selector_helpers_are_removed(self) -> None:
+        """Legacy selector helpers must not restore the sheet option."""
         source = Path("ui_components/mode_page_core_mixin.py").read_text(encoding="utf-8")
 
-        self.assertIn("_add_standalone_lattice_variant_row", source)
-        self.assertIn('self.app.input_meta[f"{mode}_lattice_variant"]["row"] = row_widget', source)
+        self.assertNotIn("_attach_lattice_variant_buttons_to_row", source)
+        self.assertNotIn("lattice_variant", source)
 
     def test_mode_pages_do_not_show_horizontal_scrollbars(self) -> None:
         """Mode forms must not fall back to nested horizontal scrolling."""

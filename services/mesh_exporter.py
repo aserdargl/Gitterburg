@@ -19,6 +19,7 @@ from services.mesh_export_constants import (
     MESH_EXPORT_FORMAT_OBJ,
     MESH_EXPORT_FORMAT_PLY,
     MESH_EXPORT_FORMAT_STL,
+    MESH_EXPORT_FORMAT_STEP,
     MESH_EXPORT_FORMAT_VTP,
 )
 
@@ -50,6 +51,11 @@ def export_mesh(filename: str, vertices: np.ndarray, faces: np.ndarray, mesh_for
     if mesh_format == MESH_EXPORT_FORMAT_FLUENT:
         export_fluent_surface_mesh(path, vertices_array, faces_array)
         return
+    if mesh_format == MESH_EXPORT_FORMAT_STEP:
+        from services.step_mesh_exporter import export_step_mesh
+
+        export_step_mesh(path, vertices_array, faces_array)
+        return
     _export_with_pyvista(path, vertices_array, faces_array, mesh_format)
 
 
@@ -61,6 +67,8 @@ def export_mesh_path(filename: str, mesh_format: str) -> str:
 def _path_with_extension(filename: str, mesh_format: str) -> Path:
     extension = MESH_EXPORT_EXTENSION_BY_FORMAT[mesh_format]
     path = Path(filename)
+    if mesh_format == MESH_EXPORT_FORMAT_STEP and path.suffix.lower() == ".stp":
+        return path
     return path if path.suffix.lower() == extension else path.with_suffix(extension)
 
 

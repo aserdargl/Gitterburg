@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 import unittest
 
@@ -148,6 +149,15 @@ class CoreLayersTest(unittest.TestCase):
         values = result.field_values.reshape(-1)
 
         np.testing.assert_allclose(values, np.asarray([1.0, 2.0], dtype=np.float32))
+
+    def test_physical_core_layers_apply_selected_merge_method(self) -> None:
+        """Nested physical volumes must route their boundary through the selected merge method."""
+        smooth_value = evaluate_model_field(_nested_transition_field_input("smoothstep")).field_values.item()
+        hard_value = evaluate_model_field(_nested_transition_field_input(NO_MERGE_KEY)).field_values.item()
+
+        self.assertGreater(smooth_value, hard_value)
+        self.assertLess(smooth_value, 2.0)
+        self.assertEqual(1.0, hard_value)
 
     def test_physical_core_layers_generate_nested_cylinder_and_sphere(self) -> None:
         """Core Layers must support cylindrical and spherical physical volumes."""
@@ -358,6 +368,19 @@ def _overlap_field_input() -> FieldEvaluationInput:
         real_z=real_z,
         lengths=[10.0, 10.0, 10.0],
         mask=np.ones(real_x.shape, dtype=bool),
+    )
+
+
+def _nested_transition_field_input(method: str) -> FieldEvaluationInput:
+    base = _overlap_field_input()
+    point = np.asarray([2.3], dtype=np.float32).reshape((1, 1, 1))
+    values = {**base.values, "merge_regions": [{"method": method}]}
+    return replace(
+        base, values=values, eval_real_x=point, real_x=point,
+        eval_real_y=np.zeros_like(point), real_y=np.zeros_like(point),
+        eval_real_z=np.zeros_like(point), real_z=np.zeros_like(point),
+        eval_x_grid=np.zeros_like(point), eval_y_grid=np.zeros_like(point), eval_z_grid=np.zeros_like(point),
+        mask=np.ones_like(point, dtype=bool),
     )
 
 

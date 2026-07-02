@@ -21,8 +21,8 @@ from services.core_layer_geometry import (
     core_layer_region_mask,
     core_layer_structures_have_physical_ranges,
     core_layer_structures_have_volumes,
-    core_layer_volume_priority_items,
     core_layer_volume_mask,
+    core_layer_volume_coordinate,
 )
 from services.custom_equation_evaluator import evaluate_saved_custom_equation
 from services.merge_methods import MergeContext, MergeFieldState, get_merge_method
@@ -39,6 +39,7 @@ from services.model_physical_thickness import (
     physical_thickness_for_threshold,
     threshold_for_physical_thickness,
 )
+from services.negative_geometry_constants import NEGATIVE_GEOMETRY_KEY
 from services.sequential_structure_boundaries import structure_boundaries as _sequential_boundaries
 from typing import Any
 
@@ -213,12 +214,15 @@ def _evaluate_merge_structure(
         eval_real_z,
     )
     threshold_field = np.full(field_values.shape, threshold, dtype=np.float32)
+    signed_field = np.abs(np.asarray(field_values, dtype=np.float32)) - threshold_field
+    if structure.get(NEGATIVE_GEOMETRY_KEY):
+        signed_field = np.negative(signed_field, dtype=np.float32)
     return MergeFieldState(
         name=str(structure.get("name", structure.get("tpms", "Structure"))),
         family=str(structure.get("family", "tpms")),
         raw_field=np.asarray(field_values, dtype=np.float32),
         threshold=threshold_field,
-        signed_field=np.abs(np.asarray(field_values, dtype=np.float32)) - threshold_field,
+        signed_field=signed_field,
         description_lines=[porous_label] if porous_label else [],
     )
 
@@ -285,7 +289,9 @@ def _build_sequential_merge(
         for structure in structures
     ]
     if mode == CORE_LAYERS_MODE and core_layer_structures_have_volumes(structures):
-        return (*_build_physical_core_layer_volumes(structure_states, structures, eval_real_x, eval_real_y, eval_real_z), ())
+        return (*_build_physical_core_layer_volumes(
+            structure_states, structures, merge_regions, eval_real_x, eval_real_y, eval_real_z, lengths
+        ), ())
     if mode == CORE_LAYERS_MODE and core_layer_structures_have_physical_ranges(structures):
         return (*_build_physical_core_layers(structure_states, structures, eval_real_x, eval_real_y, eval_real_z, lengths), ())
     merge_coordinate = build_merge_coordinate(axis, eval_real_x, eval_real_y, eval_real_z, lengths)
@@ -437,15 +443,42 @@ def _build_physical_core_layers(
 def _build_physical_core_layer_volumes(
     states: list[MergeFieldState],
     structures: list[dict[str, Any]],
+    merge_regions: list[dict[str, Any]],
     real_x: np.ndarray,
     real_y: np.ndarray,
     real_z: np.ndarray,
+    lengths: list[float] | tuple[float, float, float],
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, str, str]:
-    raw, threshold, signed = _empty_core_layer_fields(states[0])
-    for state, structure in core_layer_volume_priority_items(states, structures):
-        mask = core_layer_volume_mask(real_x, real_y, real_z, structure)
-        raw, threshold, signed = _apply_core_layer_state(raw, threshold, signed, state, mask)
-    return raw, threshold, signed, _core_layer_description(structures), ""
+    composite = states[0]
+    equation_blocks = []
+    for index, right_state in enumerate(states[1:]):
+        config = merge_regions[index] if index < len(merge_regions) else {}
+        method = get_merge_method(str(config.get("method", "smoothstep")))
+        params = {**method.default_parameters(), **config.get("parameters", {})}
+        context = _core_layer_volume_merge_context(structures[index], real_x, real_y, real_z, lengths, index, len(states) - 1)
+        composite = method.apply(composite, right_state, context, params)
+        equation_blocks.append(method.description_block(f"Merge Region {index + 1}", states[index].name, right_state.name, params))
+    domain_mask = np.logical_or.reduce([core_layer_volume_mask(real_x, real_y, real_z, item) for item in structures])
+    raw, threshold, signed = _mask_core_layer_composite(composite, domain_mask)
+    return raw, threshold, signed, _core_layer_description(structures), "\n\n".join(equation_blocks)
+
+
+def _core_layer_volume_merge_context(
+    structure: dict[str, Any], real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray,
+    lengths: list[float] | tuple[float, float, float], index: int, count: int,
+) -> MergeContext:
+    return MergeContext(
+        axis="Core Volume", coord=core_layer_volume_coordinate(real_x, real_y, real_z, structure),
+        real_x=real_x, real_y=real_y, real_z=real_z, lengths=_float3(lengths),
+        boundary_position=1.0, region_index=index, total_regions=count,
+    )
+
+
+def _mask_core_layer_composite(state: MergeFieldState, mask: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    raw = np.where(mask, state.raw_field, 0.0).astype(np.float32, copy=False)
+    threshold = np.where(mask, state.threshold, 0.0).astype(np.float32, copy=False)
+    signed = np.where(mask, state.as_signed(), 1.0).astype(np.float32, copy=False)
+    return raw, threshold, signed
 
 
 def _empty_core_layer_fields(template: MergeFieldState) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

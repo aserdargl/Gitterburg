@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+import subprocess
+import sys
 import unittest
 
 import application_bootstrap
@@ -12,10 +14,50 @@ class ApplicationBootstrapTest(unittest.TestCase):
     def test_main_ui_delegates_application_bootstrap(self) -> None:
         """Main UI must not own the full Qt startup flow."""
         main_source = Path("main_ui.py").read_text(encoding="utf-8")
-        self.assertIn("exit_with_application", main_source)
+        entry_source = Path("application_entry.py").read_text(encoding="utf-8")
+        self.assertIn("exit_with_application", entry_source)
         self.assertNotIn("QSurfaceFormat", main_source)
         self.assertNotIn("QSplashScreen", main_source)
         self.assertNotIn('"--region-project"', main_source)
+
+    def test_legacy_main_ui_launch_path_does_not_disappear(self) -> None:
+        """Direct main_ui.py launches must continue through the bootstrap."""
+        source = Path("main_ui.py").read_text(encoding="utf-8")
+        self.assertIn('if __name__ == "__main__":', source)
+        self.assertIn("exit_with_application(sys.argv", source)
+
+    def test_packaged_entrypoint_is_lightweight(self) -> None:
+        """Packaged startup must show the splash before importing the main UI."""
+        spec_source = Path("Gitterburg.spec").read_text(encoding="utf-8")
+        entry_source = Path("application_entry.py").read_text(encoding="utf-8")
+        self.assertIn('["application_entry.py"]', spec_source)
+        self.assertIn("from main_ui import", entry_source)
+        self.assertIn("def build_main_window", entry_source)
+        command = [sys.executable, "-c", "import application_entry,sys;print('main_ui' in sys.modules)"]
+        result = subprocess.run(command, capture_output=True, text=True, check=True)
+        self.assertEqual("False", result.stdout.strip())
+
+    def test_main_ui_import_does_not_load_removed_customtkinter_backend(self) -> None:
+        """Main UI imports must not eagerly load CustomTkinter."""
+        command = [sys.executable, "-c", "import main_ui,sys;print('customtkinter' in sys.modules)"]
+        result = subprocess.run(command, capture_output=True, text=True, check=True)
+        self.assertEqual("False", result.stdout.strip())
+
+    def test_removed_cuda_path_does_not_return(self) -> None:
+        """Runtime sources, saved settings, and dependencies must stay CUDA-free."""
+        sources = [Path("constants.py"), Path("main_ui.py"), Path("pyproject.toml")]
+        sources.extend(Path("services").glob("*.py"))
+        sources.extend(Path("ui_components").glob("*.py"))
+        source_text = "\n".join(path.read_text(encoding="utf-8").lower() for path in sources)
+        self.assertNotIn("cupy", source_text)
+        self.assertNotIn("cuda", source_text)
+        self.assertNotIn("gpu_acceleration_enabled", source_text)
+
+    def test_removed_customtkinter_path_does_not_return(self) -> None:
+        """Runtime sources and dependencies must not restore CustomTkinter."""
+        sources = [Path("main_ui.py"), *Path("ui_components").glob("*.py")]
+        source_text = "\n".join(path.read_text(encoding="utf-8") for path in sources)
+        self.assertNotIn("customtkinter", source_text)
 
     def test_main_ui_import_does_not_load_region_generation_stack(self) -> None:
         """Startup import must not pull heavy Region Studio generation modules."""

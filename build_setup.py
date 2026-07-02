@@ -12,6 +12,8 @@ import msvcrt
 import zipfile
 from pathlib import Path
 
+from setup_build_status import pyinstaller_status
+
 
 ROOT = Path(__file__).resolve().parent
 APP_NAME = "Gitterburg"
@@ -509,6 +511,11 @@ def progress(percent: int, message: str) -> None:
     print(f"PROGRESS|{int(percent)}|{message}", flush=True)
 
 
+def detail(message: str) -> None:
+    """Emit a detailed build activity message for SetUpMaker."""
+    print(f"DETAIL|{message}", flush=True)
+
+
 def acquire_build_lock():
     handle = BUILD_LOCK_FILE.open("a+", encoding="utf-8")
     try:
@@ -527,6 +534,22 @@ def release_build_lock(handle) -> None:
 
 def run(command: list[str]) -> None:
     subprocess.run(command, cwd=ROOT, check=True)
+
+
+def run_pyinstaller(command: list[str]) -> None:
+    """Run PyInstaller while forwarding meaningful build details."""
+    process = subprocess.Popen(
+        command, cwd=ROOT, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, text=True,
+    )
+    assert process.stdout is not None
+    for line in process.stdout:
+        print(line, end="", flush=True)
+        message = pyinstaller_status(line)
+        if message:
+            detail(message)
+    if process.wait() != 0:
+        raise subprocess.CalledProcessError(process.returncode, command)
 
 
 def retry_remove_readonly(function, path: str, _exc_info) -> None:
@@ -646,7 +669,7 @@ def clean_outputs() -> None:
 
 
 def build_app() -> None:
-    run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--distpath", str(DIST_DIR), "--workpath", str(BUILD_DIR), "Gitterburg.spec"])
+    run_pyinstaller([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--distpath", str(DIST_DIR), "--workpath", str(BUILD_DIR), "Gitterburg.spec"])
 
 
 def prepare_payload() -> Path:
@@ -657,6 +680,7 @@ def prepare_payload() -> Path:
 
 
 def write_setup_zip(payload_app_dir: Path) -> Path:
+    detail("Kurulum dosyalari tek bir sikistirilmis pakette birlestiriliyor.")
     SETUP_BUILD_DIR.mkdir(parents=True, exist_ok=True)
     setup_zip = SETUP_BUILD_DIR / SETUP_ZIP_NAME
     with zipfile.ZipFile(setup_zip, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -675,7 +699,7 @@ def build_setup_exe(version: str, setup_zip: Path) -> Path:
 
 
 def run_setup_pyinstaller(setup_name: str, setup_zip: Path, wizard: Path) -> None:
-    run([
+    run_pyinstaller([
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
         "--uac-admin",
         "--name", setup_name, "--icon", "installer_assets\\gitterburg_icon.ico",
@@ -794,12 +818,15 @@ def delete_github_release(gh: str, repo: str, tag: str) -> None:
 
 def run_build_steps(version: str, sequence: int, publish_github: bool, delete_old_releases: bool) -> None:
     progress(3, "Cleaning previous build files...")
+    detail("Onceki gecici derleme dosyalari temizleniyor.")
     clean_outputs()
     write_version(version, sequence)
     write_build_sequence(sequence)
     progress(18, "Building Gitterburg app with PyInstaller...")
+    detail("Bu asama buyuk kutuphaneler nedeniyle uzun surebilir; islem devam ettikce ayrintilar burada yenilenir.")
     build_app()
     progress(70, "Preparing DataWert-style setup payload...")
+    detail("Tamamlanan uygulama dosyalari kurulum paketine kopyalaniyor.")
     payload_app_dir = prepare_payload()
     setup_zip = write_setup_zip(payload_app_dir)
     installer = finish_setup_build(version, setup_zip)

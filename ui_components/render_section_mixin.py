@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from services.render_subdivision_policy import subdivision_pass_count
+
 
 from .custom_widgets import (
     _slider_to_azimuth,
@@ -108,16 +110,16 @@ class RenderSectionMixin:
             return values, vmin, vmax
 
         def _mesh_for_display(self):
-            """Return the mesh to render, optionally with one Loop-subdivision pass."""
+            """Return the mesh with a density-aware Loop subdivision pass count."""
             if self.current_mesh is None:
                 return None
             if not getattr(self, "subd_enabled", False):
                 return self.current_mesh
-            # Guard: skip if mesh is already too dense
-            if self.current_mesh.n_cells > self._SUBD_FACE_CAP:
+            pass_count = subdivision_pass_count(self.current_mesh.n_cells)
+            if pass_count == 0:
                 return self.current_mesh
             try:
-                return self.current_mesh.subdivide(1, subfilter="loop")
+                return self.current_mesh.subdivide(pass_count, subfilter="loop")
             except Exception:
                 return self.current_mesh
 

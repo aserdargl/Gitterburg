@@ -11,6 +11,7 @@ from constants import (
     CUSTOM_EQUATION_CATALOG_FILE,
     LATTICE_ITEMS,
     POROUS_ITEMS,
+    RESEARCH_LATTICE_ITEMS,
     TPMS_ITEMS,
     TPMS_LEGACY_ALIASES,
 )
@@ -170,7 +171,7 @@ def _item_from_raw(raw: object) -> CustomEquation | None:
 def _reserved_names(family: str) -> set[str]:
     lookup = {
         "tpms": [*TPMS_ITEMS, *TPMS_LEGACY_ALIASES],
-        "lattice": LATTICE_ITEMS,
+        "lattice": [*LATTICE_ITEMS, *RESEARCH_LATTICE_ITEMS],
         "porous": POROUS_ITEMS,
     }
     return {_normalized_name(name) for name in lookup.get(family, [])}

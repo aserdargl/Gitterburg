@@ -2,7 +2,8 @@
 from PySide6.QtCore import QEvent, QObject, Qt, Signal, Slot
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QGridLayout, QGroupBox,
-    QFontComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QSlider, QVBoxLayout,
+    QFontComboBox, QHBoxLayout, QLabel, QLineEdit,
+    QPushButton, QSpinBox, QSlider, QVBoxLayout,
 )
 from services.window_size_state import bind_window_size_state
 
@@ -13,9 +14,6 @@ from constants import (
     INPUT_PANEL_WIDTH_SLIDER_WIDTH,
     INPUT_PANEL_WIDTH_SPIN_WIDTH,
     SECTION_AXIS_ITEMS, WINDOW_GEOMETRY_KEY_THEME_DIALOG,
-    GPU_ACCELERATION_SETTINGS_LABEL,
-    GPU_ACCELERATION_SETTINGS_TOOLTIP,
-    GPU_ACCELERATION_UNAVAILABLE_TOOLTIP,
     RUST_ACCELERATION_SETTINGS_LABEL,
     RUST_ACCELERATION_SETTINGS_TOOLTIP,
     C_BG_MAIN, C_BG_SOFT, C_BG_PANEL, C_BG_HEADER_DARK, C_BORDER,
@@ -23,10 +21,10 @@ from constants import (
 )
 from localization import UI_LABELS
 from services.acceleration_settings import (
-    gpu_acceleration_available,
-    set_gpu_acceleration_enabled,
     set_rust_acceleration_enabled,
 )
+from services.tab_visibility_settings import save_optional_tabs_visible
+from services.research_visibility_settings import save_research_lattices_visible
 from styles import get_global_stylesheet
 from .button_styles import ButtonFamily, compact_toggle_button_style, set_button_family
 from .custom_widgets import _ChoiceButtonGroup
@@ -276,15 +274,24 @@ class AppearanceThemeMixin:
             ui_layout.addWidget(QLabel("Native Backend"), 8, 0)
             ui_layout.addWidget(rust_acceleration_cb, 8, 1, 1, 2)
 
-            gpu_acceleration_cb = QCheckBox(GPU_ACCELERATION_SETTINGS_LABEL)
-            gpu_available = gpu_acceleration_available()
-            gpu_acceleration_cb.setEnabled(gpu_available)
-            gpu_acceleration_cb.setChecked(bool(getattr(self, "gpu_acceleration_enabled", False)) and gpu_available)
-            gpu_acceleration_cb.setToolTip(GPU_ACCELERATION_SETTINGS_TOOLTIP if gpu_available else GPU_ACCELERATION_UNAVAILABLE_TOOLTIP)
-            gpu_acceleration_cb.toggled.connect(self._on_gpu_acceleration_toggled)
-            self.gpu_acceleration_checkbox = gpu_acceleration_cb
-            ui_layout.addWidget(QLabel("GPU Backend"), 9, 0)
-            ui_layout.addWidget(gpu_acceleration_cb, 9, 1, 1, 2)
+            tick_group = QGroupBox("Feature Visibility")
+            left_column.addWidget(tick_group)
+            tick_layout = QGridLayout(tick_group)
+            tick_layout.setContentsMargins(6, 10, 6, 6)
+            tick_layout.setHorizontalSpacing(8)
+            tick_layout.setVerticalSpacing(4)
+            tick_checkbox = QCheckBox("Tick")
+            tick_checkbox.setChecked(bool(self.optional_tabs_visible))
+            tick_checkbox.toggled.connect(self._on_optional_tabs_visibility_toggled)
+            self.optional_tabs_visibility_checkbox = tick_checkbox
+            tick_layout.addWidget(tick_checkbox, 0, 0)
+
+            research_checkbox = QCheckBox("Research")
+            research_checkbox.setChecked(bool(self.research_lattices_visible))
+            research_checkbox.setToolTip("Show experimental research lattice structures.")
+            research_checkbox.toggled.connect(self._on_research_visibility_toggled)
+            self.research_visibility_checkbox = research_checkbox
+            tick_layout.addWidget(research_checkbox, 1, 0)
 
             left_column.addStretch(1)
 
@@ -482,12 +489,15 @@ class AppearanceThemeMixin:
             if hasattr(self, "_schedule_left_panel_state_save"):
                 self._schedule_left_panel_state_save()
 
-        def _on_gpu_acceleration_toggled(self, enabled: bool) -> None:
-            self.gpu_acceleration_enabled = bool(enabled)
-            set_gpu_acceleration_enabled(self.gpu_acceleration_enabled)
-            self.gpu_acceleration_enabled = bool(gpu_acceleration_available() and enabled)
-            if hasattr(self, "_schedule_left_panel_state_save"):
-                self._schedule_left_panel_state_save()
+        def _on_optional_tabs_visibility_toggled(self, visible: bool) -> None:
+            self.optional_tabs_visible = bool(visible)
+            save_optional_tabs_visible(self.optional_tabs_visible)
+            self.navigation_builder.set_optional_main_tabs_visible(visible)
+
+        def _on_research_visibility_toggled(self, visible: bool) -> None:
+            self.research_lattices_visible = bool(visible)
+            save_research_lattices_visible(self.research_lattices_visible)
+            self.page_builder.refresh_lattice_family_ui()
 
         def _apply_text_selection(self, enabled: bool) -> None:
             flag = (

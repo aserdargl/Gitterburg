@@ -15,22 +15,7 @@ from constants import (
 )
 
 # â”€â”€ Lazy rendering imports â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-# vedo and QVTKRenderWindowInteractor are heavy (pulls in full VTK stack).
-# They are loaded on demand the first time a compare window is instantiated so
-# that merely importing this module does not inflate cold-start time.
-_vedo = None
-_QVTKRenderWindowInteractor = None
-
-
-def _ensure_rendering_libs() -> None:
-    """Import vedo and VTK interactor once; subsequent calls are no-ops."""
-    global _vedo, _QVTKRenderWindowInteractor
-    if _vedo is None:
-        import vedo as _v  # noqa: PLC0415
-        _vedo = _v
-    if _QVTKRenderWindowInteractor is None:
-        from vtkmodules.qt.QVTKRenderWindowInteractor import QVTKRenderWindowInteractor as _cls  # noqa: PLC0415
-        _QVTKRenderWindowInteractor = _cls
+from .compare_rendering_dependencies import vedo_module, vtk_interactor_class
 
 from .custom_widgets import _compute_display_color, _NoScrollSlider
 
@@ -66,7 +51,6 @@ class _VedoCompareWindow(CompareRenderControlsMixin, CompareCameraExportMixin, Q
         grid_max=None,
         grid_shape=None,
     ):
-        _ensure_rendering_libs()
         super().__init__()
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self.setWindowTitle(title)
@@ -105,8 +89,8 @@ class _VedoCompareWindow(CompareRenderControlsMixin, CompareCameraExportMixin, Q
         splitter.setStyleSheet("QSplitter::handle { background: #C8C0A0; }")
         root.addWidget(splitter)
 
-        self._vtk_widget = _QVTKRenderWindowInteractor(self)
-        self._plotter = _vedo.Plotter(qt_widget=self._vtk_widget, bg="white", interactive=False)
+        self._vtk_widget = vtk_interactor_class()(self)
+        self._plotter = vedo_module().Plotter(qt_widget=self._vtk_widget, bg="white", interactive=False)
         splitter.addWidget(self._vtk_widget)
         splitter.addWidget(self._build_ctrl_panel(roughness, metallic, light_azimuth, light_elevation))
         splitter.setSizes([920, 260])

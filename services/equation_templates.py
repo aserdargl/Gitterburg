@@ -28,7 +28,7 @@ EQUATION_TEMPLATES: dict[str, tuple[EquationTemplate, ...]] = {
     ),
     PARAMETRIC_EQUATION_TYPE: (
         EquationTemplate("Enneper Patch", "X=u-u^3/3+u*v^2; Y=v-v^3/3+v*u^2; Z=u^2-v^2"),
-        EquationTemplate("Weierstrass Placeholder", "g(w)=w; f(w)=1; integrate Re[(1-g^2), i(1+g^2), 2g] f dw"),
+        EquationTemplate("Weierstrass Enneper", "X=u-u^3/3+u*v^2; Y=v-v^3/3+v*u^2; Z=u^2-v^2"),
     ),
     DISCRETE_EQUATION_TYPE: (
         EquationTemplate("Imported Mesh", "Use STL/OBJ/PLY mesh or point cloud as the surface representation"),

@@ -17,9 +17,7 @@ from constants import (
     RENDER_CAMERA_CENTER_EPSILON,
 )
 from ui_components.render_camera_constants import (
-    CAD_RENDER_MODES,
     ISO_CAMERA_VIEW,
-    ORTHOGRAPHIC_CAMERA_VIEWS,
 )
 from ui_components.scalar_overlay_policy_constants import SCALAR_OVERLAY_NO_FIELD_TOOLTIP
 
@@ -271,23 +269,11 @@ class RenderCameraSceneMixin:
                 use_global=False,
             )
 
-        def _cad_render_mode_active(self) -> bool:
-            return getattr(self, "current_mode", None) in CAD_RENDER_MODES
-
-        def _camera_view_uses_parallel_projection(self, view_name: str) -> bool:
-            return view_name in ORTHOGRAPHIC_CAMERA_VIEWS or (
-                view_name == ISO_CAMERA_VIEW and self._cad_render_mode_active()
-            )
-
         def _apply_camera_projection_policy(self, view_name: str, bounds: tuple[float, ...]) -> bool:
             cam = self.plotter.renderer.GetActiveCamera()
-            use_parallel = self._camera_view_uses_parallel_projection(view_name)
-            if use_parallel:
-                cam.ParallelProjectionOn()
-                cam.SetParallelScale(self._camera_parallel_scale(bounds, view_name))
-            else:
-                cam.ParallelProjectionOff()
-            return use_parallel
+            cam.ParallelProjectionOn()
+            cam.SetParallelScale(self._camera_parallel_scale(bounds, view_name))
+            return True
 
         def set_camera_view(self, view_name: str) -> None:
             self._sync_view_button_states(view_name)
