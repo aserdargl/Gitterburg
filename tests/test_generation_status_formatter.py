@@ -4,6 +4,15 @@ from dataclasses import dataclass
 from pathlib import Path
 import unittest
 
+from services.multiple_design_constants import (
+    MULTIPLE_SAMPLE_DENSITY_KEY,
+    MULTIPLE_SAMPLE_FAMILY_KEY,
+    MULTIPLE_SAMPLE_NAME_KEY,
+    MULTIPLE_SAMPLE_POROSITY_KEY,
+    MULTIPLE_SAMPLE_SOLID_VOLUME_KEY,
+    MULTIPLE_SAMPLE_STRUCTURE_KEY,
+    MULTIPLE_SAMPLE_SURFACE_AREA_KEY,
+)
 from ui_components.generation_status_formatter import GenerationStatusFormatter, GenerationStatusInput
 
 
@@ -45,7 +54,7 @@ class Model:
     title: str
     description: str
     stats: Stats
-    profile: dict[str, float]
+    profile: dict[str, object]
 
 
 def make_model() -> Model:
@@ -126,6 +135,21 @@ class GenerationStatusFormatterTest(unittest.TestCase):
         self.assertIn("procedural/source-pending", text)
         self.assertIn("mechanical validation", text)
 
+    def test_multiple_status_lists_each_sample_technical_summary(self) -> None:
+        """Multiple status must expose each sample instead of only aggregate stats."""
+        model = make_model()
+        model.profile["multiple_samples"] = [
+            _multiple_sample("S1", "tpms", "Gyroid", 0.25, 0.75, 1.2, 0.4),
+            _multiple_sample("S2", "lattice", "BCC", 30.0, 70.0, 2.3, 0.8),
+        ]
+
+        text = GenerationStatusFormatter().status_text(
+            GenerationStatusInput(model, "Model: {title}", "Multiple", False, True)
+        )
+
+        self.assertIn("Samples: S1: tpms/Gyroid D 25.00% P 75.00% A 1.2 V 0.4", text)
+        self.assertIn("S2: lattice/BCC D 30.00% P 70.00% A 2.3 V 0.8", text)
+
     def test_main_window_delegates_generation_status_formatting(self) -> None:
         """The main window mixin must not own the status formatting details."""
         source = Path("ui_components/main_window_generation_mixin.py").read_text(encoding="utf-8")
@@ -133,6 +157,25 @@ class GenerationStatusFormatterTest(unittest.TestCase):
         self.assertIn("self.generation_status_formatter.status_text", source)
         self.assertNotIn("resolution_applied_x", source)
         self.assertNotIn("Viewport unavailable; model generated", source)
+
+def _multiple_sample(
+    name: str,
+    family: str,
+    structure: str,
+    density: float,
+    porosity: float,
+    area: float,
+    volume: float,
+) -> dict[str, object]:
+    return {
+        MULTIPLE_SAMPLE_NAME_KEY: name,
+        MULTIPLE_SAMPLE_FAMILY_KEY: family,
+        MULTIPLE_SAMPLE_STRUCTURE_KEY: structure,
+        MULTIPLE_SAMPLE_DENSITY_KEY: density,
+        MULTIPLE_SAMPLE_POROSITY_KEY: porosity,
+        MULTIPLE_SAMPLE_SURFACE_AREA_KEY: area,
+        MULTIPLE_SAMPLE_SOLID_VOLUME_KEY: volume,
+    }
 
 
 if __name__ == "__main__":

@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+import unittest
+
+import numpy as np
+
+from services.signed_field_volume_mesher import (
+    SignedFieldVolumeInput,
+    tetrahedralize_signed_field,
+)
+from services.solid_volume_constants import VTK_TETRA_CELL_TYPE
+
+
+class SignedFieldVolumeMesherTest(unittest.TestCase):
+    """Regression tests for pore-preserving tetrahedral meshing."""
+
+    def test_torus_hole_is_preserved_by_tetrahedral_mesh(self) -> None:
+        """Tetrahedralization must not fill the central pore."""
+        result = tetrahedralize_signed_field(_torus_input())
+
+        self.assertTrue(result.is_success, result.error)
+        self.assertEqual(-1, result.value.find_containing_cell((0.0, 0.0, 0.0)))
+        self.assertTrue(np.all(result.value.celltypes == VTK_TETRA_CELL_TYPE))
+
+    def test_torus_volume_tracks_signed_field_geometry(self) -> None:
+        """Generated tetra volume must remain close to the sampled torus volume."""
+        result = tetrahedralize_signed_field(_torus_input())
+        expected_volume = 2.0 * np.pi * np.pi * 0.9 * 0.25**2
+
+        self.assertTrue(result.is_success, result.error)
+        self.assertLess(abs(result.value.volume - expected_volume) / expected_volume, 0.08)
+
+
+def _torus_input() -> SignedFieldVolumeInput:
+    axis = np.linspace(-1.4, 1.4, 28, dtype=np.float32)
+    x, y, z = np.meshgrid(axis, axis, axis, indexing="ij")
+    field = (np.sqrt(x * x + y * y) - 0.9) ** 2 + z * z - 0.25**2
+    bounds = (float(axis[0]), float(axis[0]), float(axis[0]))
+    upper = (float(axis[-1]), float(axis[-1]), float(axis[-1]))
+    return SignedFieldVolumeInput(field.astype(np.float32), bounds, upper)
+
+
+if __name__ == "__main__":
+    unittest.main()
+

@@ -1,4 +1,3 @@
-import colorsys
 import importlib
 
 from pathlib import Path
@@ -30,46 +29,19 @@ from services.model_service_constants import (
     CORE_LAYER_WIDTH_Y_KEY,
     FUSION_RESULT_MODES,
 )
+from services.multiple_design_constants import (
+    MULTIPLE_REGION_FACE_INDICES_KEY,
+    MULTIPLE_REGION_SUBREGIONS_KEY,
+)
+from ui_components.render_style_constants import (
+    REGION_RENDER_COLORS,
+    SCALAR_BAR_FONT_OPTIONS,
+    SCALAR_BAR_TEXT_COLORS,
+)
 
-
-
-REGION_RENDER_COLORS = [
-    "#E53935",
-    "#1E88E5",
-    "#43A047",
-    "#FDD835",
-    "#8E24AA",
-    "#FB8C00",
-    "#00ACC1",
-    "#3949AB",
-]
 OPAQUE_ALPHA = 255
 CORE_LAYER_RENDER_BOX_TOLERANCE_RATIO = 1.0e-4
 CORE_LAYER_RENDER_BOX_TOLERANCE_MIN = 1.0e-5
-
-SCALAR_BAR_FONT_OPTIONS = (
-    ("times", "Times New Roman", ("times.ttf", "timesnewroman.ttf")),
-    ("cambria", "Cambria", ("cambria.ttc", "cambria.ttf")),
-    ("calibri", "Calibri", ("calibri.ttf",)),
-    ("arial", "Arial", ("arial.ttf",)),
-    ("segoe", "Segoe UI", ("segoeui.ttf",)),
-    ("georgia", "Georgia", ("georgia.ttf",)),
-    ("garamond", "Garamond", ("gara.ttf", "garamond.ttf")),
-    ("palatino", "Palatino Linotype", ("pala.ttf", "palatino.ttf")),
-    ("courier", "Courier New", ("cour.ttf", "courier.ttf")),
-    ("consolas", "Consolas", ("consola.ttf",)),
-)
-
-SCALAR_BAR_TEXT_COLORS = (
-    ("charcoal", "Charcoal", "#2A2A2A"),
-    ("black", "Black", "#000000"),
-    ("slate", "Slate", "#334155"),
-    ("navy", "Navy", "#1E3A5F"),
-    ("graphite", "Graphite", "#4B5563"),
-    ("maroon", "Maroon", "#7F1D1D"),
-    ("forest", "Forest", "#14532D"),
-    ("white", "White", "#FFFFFF"),
-)
 
 
 def _scaled_xy_box_bounds(center: tuple[float, float, float], half: tuple[float, float, float], scale: float) -> tuple[float, ...]:
@@ -313,16 +285,10 @@ class RenderScalarMixin:
                 colors = self._interpolated_palette(["#1F8A3B", "#7CB342", "#D6C445", "#E9862A", "#C62828"], 16)
             else:
                 colors = self._interpolated_palette(["#1F8A3B", "#7CB342", "#D6C445", "#E9862A", "#C62828"], 256)
-            return [
-                self._apply_matte_to_hex(color)
-                for color in colors
-            ]
+            return colors
 
         def _field_view_cmap(self) -> list[str]:
-            return [
-                self._apply_matte_to_hex(color)
-                for color in self._interpolated_palette(["#2446A6", "#1AA3A3", "#4CAF50", "#FDD835", "#EF6C00", "#C62828"], 256)
-            ]
+            return self._interpolated_palette(["#2446A6", "#1AA3A3", "#4CAF50", "#FDD835", "#EF6C00", "#C62828"], 256)
 
         def _active_scalar_cmap(self) -> list[str]:
             if bool(getattr(self, "field_view_enabled", False)):
@@ -585,27 +551,6 @@ class RenderScalarMixin:
             except Exception:
                 return False
 
-        def _apply_matte_to_hex(self, color: str) -> str:
-            if not bool(getattr(self, "matte_enabled", False)):
-                return color
-            strength = max(0.0, min(100.0, float(getattr(self, "matte_strength", 35)))) / 100.0
-            raw = str(color).strip().lstrip("#")
-            if len(raw) != 6:
-                return color
-            try:
-                r, g, b = (int(raw[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
-                h, s, v = colorsys.rgb_to_hsv(r, g, b)
-                s *= 1.0 - (0.65 * strength)
-                v *= 1.0 - (0.18 * strength)
-                r2, g2, b2 = colorsys.hsv_to_rgb(h, max(0.0, min(1.0, s)), max(0.0, min(1.0, v)))
-                return "#{:02X}{:02X}{:02X}".format(
-                    int(round(max(0.0, min(1.0, r2)) * 255)),
-                    int(round(max(0.0, min(1.0, g2)) * 255)),
-                    int(round(max(0.0, min(1.0, b2)) * 255)),
-                )
-            except Exception:
-                return color
-
         def _region_invisibility(self, region: dict) -> int:
             if "invisibility" in region:
                 return max(0, min(100, int(region.get("invisibility", 0))))
@@ -721,10 +666,34 @@ class RenderScalarMixin:
                     colors[start:end, :3] = rgb
                     invisibility = self._region_invisibility(region)
                     colors[start:end, 3] = int(round(255.0 * (100 - invisibility) / 100.0))
+                    self._apply_region_subregion_cell_colors(colors, region, face_count, pv)
                 self._set_direct_cell_rgba_colors(mesh, colors)
                 return True
             except Exception:
                 return False
+
+        def _apply_region_subregion_cell_colors(self, colors, region: dict, face_count: int, pv) -> None:
+            subregions = region.get(MULTIPLE_REGION_SUBREGIONS_KEY, [])
+            if not isinstance(subregions, list):
+                return
+            for subregion in subregions:
+                indices = self._valid_subregion_face_indices(subregion, face_count)
+                if indices.size == 0:
+                    continue
+                color = str(subregion.get("color", ""))
+                if not color:
+                    continue
+                rgb = np.rint(np.asarray(pv.Color(color).float_rgb, dtype=float) * 255.0).astype(np.uint8)
+                colors[indices, :3] = rgb
+
+        @staticmethod
+        def _valid_subregion_face_indices(subregion: dict, face_count: int) -> np.ndarray:
+            values = subregion.get(MULTIPLE_REGION_FACE_INDICES_KEY, [])
+            try:
+                indices = np.asarray(values, dtype=np.int64)
+            except (TypeError, ValueError):
+                return np.asarray([], dtype=np.int64)
+            return indices[(indices >= 0) & (indices < int(face_count))]
 
         def _apply_sequential_structure_cell_colors(self, mesh, display_mesh) -> bool:
             overlay = self._sequential_overlay_for_display()

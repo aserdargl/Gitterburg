@@ -28,6 +28,8 @@ class GeneratedModelNpzTests(unittest.TestCase):
         field_view = loaded.field_view_field
         assert isinstance(field_view, np.ndarray)
         np.testing.assert_allclose(field_view, np.array([1.0, 2.0], dtype=np.float32))
+        np.testing.assert_allclose(loaded.solid_signed_field, _solid_field())
+        self.assertEqual(_solid_transform(), loaded.solid_point_transform)
 
     def test_legacy_region_project_import_stays_compatible(self) -> None:
         """Old region-project import path must still expose the shared saver."""
@@ -61,7 +63,20 @@ def _model() -> GeneratedModel:
         overlay_info={"axis": "Y"},
         field_view_field=np.array([1.0, 2.0], dtype=np.float32),
         field_view_label="Implicit Field",
+        solid_signed_field=_solid_field(),
+        solid_point_transform=_solid_transform(),
     )
+
+
+def _solid_field() -> np.ndarray:
+    return np.array(
+        [[[-1.0, 1.0], [1.0, 1.0]], [[1.0, 1.0], [1.0, 1.0]]],
+        dtype=np.float32,
+    )
+
+
+def _solid_transform() -> dict:
+    return {"lengths": [1.0, 1.0, 1.0], "system": "cartesian", "components": {"z": 45.0}}
 
 
 if __name__ == "__main__":

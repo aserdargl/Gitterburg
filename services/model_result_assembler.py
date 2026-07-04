@@ -45,6 +45,11 @@ from services.model_service_fields import _resolution_profile
 from services.sequential_structure_boundaries import structure_boundaries
 from services.model_title_builder import build_model_title
 from services.negative_geometry_constants import NEGATIVE_DESCRIPTION_SUFFIX, NEGATIVE_GEOMETRY_KEY
+from services.solid_volume_constants import (
+    SOLID_TRANSFORM_COMPONENTS_KEY,
+    SOLID_TRANSFORM_LENGTHS_KEY,
+    SOLID_TRANSFORM_SYSTEM_KEY,
+)
 
 
 @dataclass(frozen=True)
@@ -75,6 +80,7 @@ class ModelAssemblyInput:
     real_z: np.ndarray
     field_values: np.ndarray
     hybrid_structure_metrics: list[dict[str, Any]] | None = None
+    solid_signed_field: np.ndarray | None = None
 
 
 def assemble_generated_model(input_data: ModelAssemblyInput) -> GeneratedModel:
@@ -88,6 +94,20 @@ def _generated_model_kwargs(input_data: ModelAssemblyInput) -> dict[str, Any]:
         **_metadata_model_kwargs(input_data),
         **_field_view_model_kwargs(input_data),
         "wall_layer_parts": input_data.wall_layer_parts,
+        "solid_signed_field": input_data.solid_signed_field,
+        "solid_point_transform": _solid_point_transform(input_data),
+    }
+
+
+def _solid_point_transform(input_data: ModelAssemblyInput) -> dict[str, Any] | None:
+    if not input_data.values.get("twist_after_generated"):
+        return None
+    lower = np.asarray(_grid_min(input_data), dtype=float)
+    upper = np.asarray(_grid_max(input_data), dtype=float)
+    return {
+        SOLID_TRANSFORM_LENGTHS_KEY: tuple(float(value) for value in upper - lower),
+        SOLID_TRANSFORM_SYSTEM_KEY: str(input_data.values.get("twist_system", "cartesian")),
+        SOLID_TRANSFORM_COMPONENTS_KEY: dict(input_data.values.get("twist_components", {})),
     }
 
 

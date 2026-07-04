@@ -4,10 +4,9 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QStandardPaths
-
 from constants import CUSTOM_STRUT_GRAPH_FILE
 from core.research_lattice_graphs import Edge, Node
+from services.app_data_paths import app_data_file
 
 DEFAULT_CUSTOM_STRUT_TEXT = """{
   "nodes": [[0, 0, 0], [1, 1, 1], [0.5, 0.5, 0.5]],
@@ -85,7 +84,4 @@ def _edge(raw: object, nodes: tuple[Node, ...]) -> Edge:
 
 
 def _state_file_path() -> Path:
-    base_dir = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
-    app_data_dir = Path(base_dir) if base_dir else Path.home() / ".gitterburg"
-    return app_data_dir / CUSTOM_STRUT_GRAPH_FILE
-
+    return app_data_file(CUSTOM_STRUT_GRAPH_FILE)

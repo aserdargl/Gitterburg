@@ -2,16 +2,14 @@ from __future__ import annotations
 
 from constants import (
     AUXETIC_ITEMS,
-    LATTICE_ITEMS,
     LATTICE_STRUT_ITEMS,
     POROUS_ITEMS,
     RESEARCH_LATTICE_ITEMS,
     TPMS_ITEMS,
 )
-from core.libraries import AUXETIC_FUNCTIONS, LATTICE_FUNCTIONS, TPMS_FUNCTIONS
+from core.libraries import AUXETIC_FUNCTIONS, TPMS_FUNCTIONS
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from services.custom_equation_catalog import custom_equation_items_for_family
-from services.research_visibility_settings import load_research_lattices_visible
 
 _SOLID_FAMILY = "solid"
 _TPMS_FAMILY = "tpms"
@@ -20,16 +18,13 @@ _POROUS_FAMILY = "porous"
 _AUXETIC_FAMILY = "auxetic"
 
 
-def structure_items_for_family(
-    family: str,
-    research_visible: bool | None = None,
-) -> list[str]:
+def structure_items_for_family(family: str) -> list[str]:
     """Return structure names for a family, including saved custom equations."""
     normalized = (family or "").strip().lower()
     if normalized == _SOLID_FAMILY:
         return ["Solid"]
     if normalized == _LATTICE_FAMILY:
-        return lattice_items(research_visible)
+        return lattice_items()
     if normalized == _POROUS_FAMILY:
         return _merged_items(POROUS_ITEMS, ADVANCED_POROUS_MODES, _POROUS_FAMILY)
     if normalized == _AUXETIC_FAMILY:
@@ -37,11 +32,9 @@ def structure_items_for_family(
     return _merged_items(TPMS_ITEMS, TPMS_FUNCTIONS.keys(), _TPMS_FAMILY)
 
 
-def lattice_items(research_visible: bool | None = None) -> list[str]:
+def lattice_items() -> list[str]:
     """Return the supported strut-based lattice names."""
-    visible = load_research_lattices_visible() if research_visible is None else research_visible
-    research_items = RESEARCH_LATTICE_ITEMS if visible else []
-    return _merged_items(LATTICE_STRUT_ITEMS, research_items, _LATTICE_FAMILY)
+    return _merged_items(LATTICE_STRUT_ITEMS, RESEARCH_LATTICE_ITEMS, _LATTICE_FAMILY)
 
 
 def _merged_items(

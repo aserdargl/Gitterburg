@@ -24,6 +24,7 @@ from services.window_size_state import bind_window_size_state
 
 from constants import (
     SECTION_AXIS_ITEMS,
+    SECTION_CAP_COLOR,
     SECTION_CAP_COLOR_OPTIONS,
     SECTION_COARSE_STEP,
     SECTION_PROFILE_AXIS_COLOR,
@@ -114,18 +115,18 @@ class SectionControlDialog(QDialog):
         row = QHBoxLayout()
         row.setSpacing(10)
         self.section_toggle_button = QPushButton("Section")
-        self.highlight_toggle_button = QPushButton("Highlight")
+        self.solid_toggle_button = QPushButton("Solid")
         self.advanced_button = QPushButton("Advanced")
         self.section_toggle_button.setCheckable(True)
-        self.highlight_toggle_button.setCheckable(True)
-        for button in (self.section_toggle_button, self.highlight_toggle_button, self.advanced_button):
+        self.solid_toggle_button.setCheckable(True)
+        for button in (self.section_toggle_button, self.solid_toggle_button, self.advanced_button):
             button.setFixedHeight(28)
             button.setMinimumWidth(92)
         self.section_toggle_button.clicked.connect(self._on_section_toggle_clicked)
-        self.highlight_toggle_button.clicked.connect(self._on_highlight_toggle_clicked)
+        self.solid_toggle_button.clicked.connect(self._on_solid_toggle_clicked)
         self.advanced_button.clicked.connect(self.app.open_section_advanced_dialog)
         row.addWidget(self.section_toggle_button)
-        row.addWidget(self.highlight_toggle_button)
+        row.addWidget(self.solid_toggle_button)
         row.addWidget(self.advanced_button)
         row.addStretch(1)
         return row
@@ -210,8 +211,8 @@ class SectionControlDialog(QDialog):
     def _on_section_toggle_clicked(self) -> None:
         self.app._on_section_toggle_changed(self.section_toggle_button.isChecked())
 
-    def _on_highlight_toggle_clicked(self) -> None:
-        self.app._on_section_cap_toggle_changed(self.highlight_toggle_button.isChecked())
+    def _on_solid_toggle_clicked(self) -> None:
+        self.app._on_section_cap_toggle_changed(self.solid_toggle_button.isChecked())
 
     def _on_spin_changed(self, value: float) -> None:
         self.app._on_section_slider_changed(round(value))
@@ -246,18 +247,18 @@ class SectionControlDialog(QDialog):
 
     def _sync_toggles(self) -> None:
         section_enabled = bool(self.app.section_enabled)
-        highlight_enabled = bool(self.app.section_cap_enabled)
+        solid_enabled = bool(self.app.section_cap_enabled)
         mesh_ready = getattr(self.app, "current_mesh", None) is not None
         self.section_toggle_button.blockSignals(True)
-        self.highlight_toggle_button.blockSignals(True)
+        self.solid_toggle_button.blockSignals(True)
         self.section_toggle_button.setChecked(section_enabled)
-        self.highlight_toggle_button.setChecked(highlight_enabled)
+        self.solid_toggle_button.setChecked(solid_enabled)
         self._apply_toggle_style(self.section_toggle_button, section_enabled)
-        self._apply_toggle_style(self.highlight_toggle_button, highlight_enabled)
+        self._apply_toggle_style(self.solid_toggle_button, solid_enabled)
         self.advanced_button.setEnabled(mesh_ready)
         self._apply_toggle_style(self.advanced_button, self._is_advanced_dialog_visible())
         self.section_toggle_button.blockSignals(False)
-        self.highlight_toggle_button.blockSignals(False)
+        self.solid_toggle_button.blockSignals(False)
 
     def _is_advanced_dialog_visible(self) -> bool:
         dialog = getattr(self.app, "section_advanced_dialog", None)
@@ -269,12 +270,13 @@ class SectionControlDialog(QDialog):
         button.setStyleSheet(action_button_style(color, 11))
 
     def _sync_color(self) -> None:
-        color = str(getattr(self.app, "section_cap_color", SECTION_CAP_COLOR_OPTIONS[0][1]))
+        configured_color = str(getattr(self.app, "section_cap_color", SECTION_CAP_COLOR))
+        color = str(getattr(self.app, "_section_cap_render_color", lambda: configured_color)())
         self.color_preview.setStyleSheet(
             f"background: {color}; border: 1px solid #0f172a; border-radius: 6px;"
         )
         self.color_preview.setEnabled(bool(self.app.section_enabled and self.app.section_cap_enabled))
-        index = self.color_combo.findData(color)
+        index = self.color_combo.findData(configured_color)
         self.color_combo.setEnabled(bool(self.app.section_enabled and self.app.section_cap_enabled))
         if index >= 0:
             self.color_combo.blockSignals(True)

@@ -21,7 +21,16 @@ class VedoCompareWindowTest(unittest.TestCase):
         self.assertTrue(all("_vedo = None" not in source for source in sources))
         self.assertTrue(all("def _ensure_rendering_libs" not in source for source in sources))
 
+    def test_compare_window_uses_compact_button_layout(self) -> None:
+        """Vedo Preview buttons must stay compact and keep View controls in a 2x2 grid."""
+        source = (ROOT / "ui_components" / "compare_windows.py").read_text(encoding="utf-8")
+
+        self.assertIn("VEDO_COMPARE_BUTTON_WIDTH", source)
+        self.assertIn("index // VEDO_COMPARE_VIEW_GRID_COLUMNS", source)
+        self.assertNotIn("view_grid.addWidget(btn, 0, col)", source)
+        self.assertNotIn("setFixedSize(110, 25)", source)
+        self.assertNotIn("setFixedSize(115, 30)", source)
+
 
 if __name__ == "__main__":
     unittest.main()
-

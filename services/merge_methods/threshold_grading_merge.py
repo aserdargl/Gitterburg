@@ -21,6 +21,9 @@ class ThresholdGradingMergeMethod(BaseMergeMethod):
     short_description = "Gradually grades wall threshold across the merge region."
     equation_text = "T(x) = (1-w)Tstart + wTend, while the implicit field is blended across the same transition corridor."
     academic_note = "Useful when the structural continuity is acceptable but the user wants controlled wall-thickness evolution between adjacent architectures."
+    domain = "Implicit-field interpolation with threshold grading."
+    exactness = "Scalar threshold transition approximation."
+    limitations = ("Controls wall threshold evolution but does not solve physical material continuity.",)
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         return [

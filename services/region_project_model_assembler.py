@@ -99,6 +99,8 @@ def _clone_metadata_payload(model: GeneratedModel) -> dict[str, Any]:
         "overlay_info": copy.deepcopy(getattr(model, "overlay_info", None)),
         "field_view_field": _copied_optional_array(getattr(model, "field_view_field", None)),
         "field_view_label": getattr(model, "field_view_label", None),
+        "solid_signed_field": _copied_optional_array(getattr(model, "solid_signed_field", None)),
+        "solid_point_transform": copy.deepcopy(getattr(model, "solid_point_transform", None)),
     }
 
 

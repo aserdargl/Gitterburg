@@ -4,28 +4,32 @@ version = "1.0"
 requires-python = ">=3.11"
 dependencies = [
     "cadquery-ocp==7.9.3.1.1",
-    "colorthief",
-    "customtkinter",
-    "matplotlib",
-    "meshio",
-    "numba",
-    "numexpr",
-    "numpy",
-    "packaging",
-    "pillow",
-    "pyinstaller",
-    "pyqtgraph",
-    "PySide6",
-    "pyvista",
-    "pywin32",
-    "PyYAML",
-    "requests",
-    "scipy",
-    "shiboken6",
-    "trimesh",
-    "vedo",
-    "vtk",
+    "colorthief>=0.2,<1",
+    "customtkinter>=5.2,<6",
+    "matplotlib>=3.10,<4",
+    "meshio>=5.3,<6",
+    "numexpr>=2.14,<3",
+    "numpy>=2.4,<3",
+    "packaging>=25",
+    "pillow>=12,<14",
+    "pyinstaller>=6.20,<7",
+    "pyqtgraph>=0.14,<1",
+    "PySide6>=6.11,<7",
+    "pyvista>=0.47,<1",
+    "pywin32>=311",
+    "PyYAML>=6,<7",
+    "requests>=2.32,<3",
+    "scipy>=1.17,<2",
+    "shiboken6>=6.11,<7",
+    "trimesh>=4.12,<5",
+    "vedo>=2026.6",
+    "vtk>=9.6,<10",
 ]
+
+[project.optional-dependencies]
+# numba is optional: core/jit_kernels.py falls back to NumPy when it is missing,
+# and numba does not yet support Python 3.14.
+jit = ["numba"]
 
 [tool.ruff]
 target-version = "py311"
@@ -109,7 +113,6 @@ extend_exclude = [
 DEP002 = [
     "colorthief",
     "matplotlib",
-    "numba",
     "packaging",
     "pyinstaller",
     "pyqtgraph",

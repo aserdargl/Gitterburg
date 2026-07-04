@@ -83,6 +83,22 @@ class HybridDensityThicknessTest(unittest.TestCase):
         self.assertIn("mode == HYBRID_MODE or _core_structure_controls_enabled", source)
         self.assertIn("hybrid_row.addWidget(density_mode)", source)
 
+    def test_fusion_ignores_removed_contact_tolerance_value(self) -> None:
+        """Old Fusion contact_tolerance data must not change generated fields."""
+        x_grid, y_grid, z_grid = _regular_grids()
+        mask = np.ones(x_grid.shape, dtype=bool)
+        structures = [_structure("S1", "density", 35.0, 1.0), _structure("S2", "density", 55.0, 1.0)]
+        base = _build_sequential_merge(
+            "Fusion", structures, [{"method": "smoothstep"}], "Z",
+            x_grid, y_grid, z_grid, x_grid, y_grid, z_grid, [2.0, 2.0, 2.0], mask
+        )
+        stale = _build_sequential_merge(
+            "Fusion", structures, [{"method": "smoothstep", "contact_tolerance": 0.9}], "Z",
+            x_grid, y_grid, z_grid, x_grid, y_grid, z_grid, [2.0, 2.0, 2.0], mask
+        )
+
+        np.testing.assert_allclose(stale[0], base[0])
+
 
 class _TextControl:
     def __init__(self, text: str, properties: dict[str, object] | None = None) -> None:

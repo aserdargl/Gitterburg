@@ -14,6 +14,8 @@ RENDER_SECTION_PATH = ROOT / "ui_components" / "render_section_mixin.py"
 APPEARANCE_SECTION_PATH = ROOT / "ui_components" / "appearance_section_mixin.py"
 PROJECT_STATE_PATH = ROOT / "ui_components" / "main_window_geometry_project_mixin.py"
 COPYABLE_TABLE_PATH = ROOT / "ui_components" / "copyable_table_widget.py"
+STATE_PATH = ROOT / "ui_components" / "main_window_state.py"
+STATE_CONSTANTS_PATH = ROOT / "ui_components" / "main_window_state_constants.py"
 
 
 class SectionControlsTest(unittest.TestCase):
@@ -46,6 +48,51 @@ class SectionControlsTest(unittest.TestCase):
         self.assertIn("vedo.Mesh", render_source)
         self.assertIn("self.plotter.add(actor_mesh)", render_source)
         self.assertNotIn("self.plotter.add_mesh(\n                cap_mesh", render_source)
+
+    def test_section_cap_button_sits_beside_subd(self) -> None:
+        """Section cap view must be exposed next to SubD in the display row."""
+        layout_source = LAYOUT_PATH.read_text(encoding="utf-8")
+        self.assertIn("SECTION_CAP_BUTTON_TEXT", layout_source)
+        self.assertIn("self.section_cap_button.toggled.connect(self._on_section_cap_toggle_changed)", layout_source)
+        self.assertNotIn("section_solid_button", layout_source)
+        self.assertLess(layout_source.index("addWidget(self.subd_button)"), layout_source.index("addWidget(self.section_cap_button)"))
+        self.assertNotIn("addWidget(self.designer_render_button)", layout_source)
+
+    def test_solid_section_view_defaults_on(self) -> None:
+        """New projects must show capped section cuts by default."""
+        state_source = STATE_PATH.read_text(encoding="utf-8")
+        constants_source = STATE_CONSTANTS_PATH.read_text(encoding="utf-8")
+        self.assertIn("DEFAULT_SECTION_SOLID_VIEW_ENABLED = True", constants_source)
+        self.assertIn("section_solid_view_enabled: bool = DEFAULT_SECTION_SOLID_VIEW_ENABLED", state_source)
+        self.assertIn("window.section_cap_enabled = state.section_solid_view_enabled", state_source)
+        self.assertNotIn("window.section_cap_enabled = False", state_source)
+
+    def test_old_highlight_section_toggle_path_does_not_return(self) -> None:
+        """The old Highlight UI path must stay replaced by Solid section view."""
+        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
+        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("Highlight", dialog_source)
+        self.assertNotIn("highlight_toggle_button", dialog_source)
+        self.assertNotIn("_on_highlight_toggle_clicked", dialog_source)
+        self.assertNotIn("Highlight", appearance_source)
+
+    def test_display_dialog_section_cut_controls_stay_inline(self) -> None:
+        """Display dialog Section Cut controls must not return to the old vertical stack."""
+        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
+        section_block = appearance_source.split('self.section_group = QGroupBox("Section Cut")', maxsplit=1)[1]
+        section_block = section_block.split("for widget in self.appearance_dialog.findChildren", maxsplit=1)[0]
+        color_block = appearance_source.split("color_row = QHBoxLayout()", maxsplit=1)[1]
+        color_block = color_block.split("color_widget = QWidget()", maxsplit=1)[0]
+        self.assertIn("section_layout = QHBoxLayout(self.section_group)", section_block)
+        self.assertNotIn("section_layout = QVBoxLayout(self.section_group)", section_block)
+        self.assertNotIn("section_layout.addWidget(self.section_cap_color_button)", section_block)
+        self.assertIn("self.section_group.setFixedHeight(APPEARANCE_SECTION_GROUP_HEIGHT)", section_block)
+        self.assertIn("section_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)", section_block)
+        self.assertIn("color_row.addWidget(self.color_pick_button)", color_block)
+        self.assertNotIn("color_row.addWidget(self.color_preview)", color_block)
+        self.assertNotIn("color_row.addWidget(self.section_cap_color_button)", color_block)
+        self.assertIn("self.section_toggle.setFixedSize(", section_block)
+        self.assertIn("self.section_controls_button.setFixedSize(", section_block)
 
     def test_cut_face_mesh_is_surface_fill_not_slab(self) -> None:
         """A valid section should produce a planar surface cap."""
@@ -305,6 +352,44 @@ class SectionControlsTest(unittest.TestCase):
         self.assertIn("section_cap_color", render_source)
         self.assertIn('"section_cap_color": self.section_cap_color', project_source)
 
+    def test_default_section_cap_follows_material_color(self) -> None:
+        """Section cap must not switch away from material color by default."""
+        from constants import SECTION_CAP_COLOR, SECTION_CAP_MATERIAL_COLOR
+        from ui_components.render_mixin import RenderMixin
+
+        probe = cast(Any, RenderMixin())
+        probe.current_color = "#123456"
+        probe.current_tone = 0
+        probe.current_model = SimpleNamespace(overlay_info=None)
+        probe.section_cap_color = SECTION_CAP_COLOR
+        actor_mesh = probe._section_cap_actor_mesh(_FakeVedo, object())
+
+        self.assertEqual(SECTION_CAP_MATERIAL_COLOR, SECTION_CAP_COLOR)
+        self.assertEqual("#123456", actor_mesh.color)
+
+    def test_user_selected_section_cap_color_stays_custom(self) -> None:
+        """User-selected section cut color must still override material color."""
+        from ui_components.render_mixin import RenderMixin
+
+        probe = cast(Any, RenderMixin())
+        probe.current_color = "#123456"
+        probe.current_tone = 0
+        probe.current_model = SimpleNamespace(overlay_info=None)
+        probe.section_cap_color = "#9E3828"
+        actor_mesh = probe._section_cap_actor_mesh(_FakeVedo, object())
+
+        self.assertEqual("#9E3828", actor_mesh.color)
+
+    def test_legacy_default_section_cap_color_loads_as_material(self) -> None:
+        """Old saved default cap color must not restore the legacy color path."""
+        from constants import LEGACY_SECTION_CAP_DEFAULT_COLOR, SECTION_CAP_COLOR
+        from ui_components.main_window_geometry_project_mixin import _section_cap_color_from_project
+
+        self.assertEqual(
+            SECTION_CAP_COLOR,
+            _section_cap_color_from_project(LEGACY_SECTION_CAP_DEFAULT_COLOR, "#123456"),
+        )
+
     def test_section_percent_control_uses_zero_to_hundred(self) -> None:
         """Section percent controls must not collapse 0-100 into 0-1."""
         dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
@@ -498,6 +583,19 @@ class SectionControlsTest(unittest.TestCase):
         self.assertIn("def _draw_axis_labels", dialog_source)
         self.assertIn("def _draw_markers", dialog_source)
         self.assertIn("QPainterPath()", dialog_source)
+
+
+class _FakeVedoMesh:
+    """Small vedo.Mesh stand-in that captures the requested color."""
+
+    def __init__(self, _mesh, c: str, alpha: float) -> None:
+        self.color = c
+        self.alpha = alpha
+        self.actor = object()
+
+
+class _FakeVedo:
+    Mesh = _FakeVedoMesh
 
 
 if __name__ == "__main__":

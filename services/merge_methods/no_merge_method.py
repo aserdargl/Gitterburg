@@ -22,6 +22,9 @@ class NoMergeMethod(BaseMergeMethod):
     short_description = NO_MERGE_DESCRIPTION
     equation_text = NO_MERGE_EQUATION
     academic_note = NO_MERGE_ACADEMIC_NOTE
+    domain = "Hard spatial handoff between sampled fields."
+    exactness = "Piecewise sampled-field assignment."
+    limitations = ("Intentionally discontinuous at the boundary.",)
 
     def apply(
         self,

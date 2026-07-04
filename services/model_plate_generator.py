@@ -6,7 +6,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from core.analysis import calculate_mesh_stats, extract_solid_mesh
+from core.analysis import calculate_mesh_stats, extract_partitioned_solid_mesh
 from core.grid import build_grid
 from services.fdm_layer_quantizer import quantize_vertices_to_fdm_layers
 from services.fdm_printing_metadata import add_fdm_profile, append_fdm_description
@@ -176,7 +176,7 @@ def _with_sandwich_field(field: np.ndarray, context: ModelGenerationContext, gri
 
 def _extract_plate_mesh(signed_field: np.ndarray, grid: PlateGrid) -> tuple[np.ndarray, np.ndarray, float]:
     started_at = perf_counter()
-    vertices, faces = extract_solid_mesh(signed_field, grid.real_x, grid.real_y, grid.real_z)
+    vertices, faces = extract_partitioned_solid_mesh(signed_field, grid.real_x, grid.real_y, grid.real_z)
     return vertices, faces, perf_counter() - started_at
 
 
@@ -215,6 +215,7 @@ def _plate_model(
         grid_shape=_int3(field.signed_field.shape),
         field_view_field=field.signed_field.astype(np.float32, copy=False),
         field_view_label=SIGNED_FIELD_LABEL,
+        solid_signed_field=field.signed_field.astype(np.float32, copy=False),
     )
 
 

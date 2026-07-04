@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-"""Export triangle surface meshes to Ansys and Abaqus FEA formats.
+"""Export triangle surface and tetrahedral volume meshes to FEA formats.
 
-Both writers treat the generated triangle mesh as a 3-node shell surface:
+Surface writers treat the generated triangle mesh as a 3-node shell surface:
 Abaqus uses ``S3`` elements, Ansys uses ``SHELL181`` in a Mechanical APDL
 archive (``.cdb``). Node and element IDs are 1-based as required by both
 solvers.
@@ -11,6 +11,8 @@ solvers.
 from pathlib import Path
 
 import numpy as np
+
+from services.solid_volume_constants import VTK_HEXAHEDRON_CELL_TYPE, VTK_TETRA_CELL_TYPE
 
 
 def export_abaqus_inp(path: Path, vertices: np.ndarray, faces: np.ndarray) -> None:
@@ -50,6 +52,140 @@ def export_ansys_cdb(path: Path, vertices: np.ndarray, faces: np.ndarray) -> Non
     lines.append("       -1")
     lines.append("/GO")
     _write_lines(path, lines)
+
+
+def export_abaqus_tet4_inp(path: Path, solid_mesh: object) -> None:
+    """Write an Abaqus ``.inp`` deck with C3D4 tetrahedral solid elements."""
+    points, cells = _required_typed_volume_arrays(solid_mesh, VTK_TETRA_CELL_TYPE, 4)
+    lines = ["*HEADING", "Gitterburg generated solid mesh", "*NODE"]
+    lines.extend(_abaqus_node_lines(points))
+    lines.append("*ELEMENT, TYPE=C3D4, ELSET=Solid")
+    lines.extend(_abaqus_element_lines(cells))
+    _write_lines(path, lines)
+
+
+def export_ansys_tet4_cdb(path: Path, solid_mesh: object) -> None:
+    """Write an Ansys CDB archive with SOLID285 tetrahedral elements."""
+    points, cells = _required_typed_volume_arrays(solid_mesh, VTK_TETRA_CELL_TYPE, 4)
+    lines = _ansys_tet_header(len(points), len(cells))
+    lines.extend(_ansys_node_lines(points))
+    lines.extend(_ansys_element_block(cells))
+    lines.append("/GO")
+    _write_lines(path, lines)
+
+
+def export_abaqus_volume_inp(path: Path, solid_mesh: object) -> None:
+    """Write an Abaqus ``.inp`` deck with tetrahedral or hexahedral elements."""
+    points, cells, cell_type = _volume_arrays(solid_mesh)
+    lines = ["*HEADING", "Gitterburg generated solid mesh", "*NODE"]
+    lines.extend(_abaqus_node_lines(points))
+    lines.append(f"*ELEMENT, TYPE={_abaqus_volume_type(cell_type)}, ELSET=Solid")
+    lines.extend(_abaqus_element_lines(cells))
+    _write_lines(path, lines)
+
+
+def export_ansys_volume_cdb(path: Path, solid_mesh: object) -> None:
+    """Write an Ansys CDB archive with tetrahedral or hexahedral solid elements."""
+    points, cells, cell_type = _volume_arrays(solid_mesh)
+    lines = _ansys_volume_header(len(points), len(cells), cell_type)
+    lines.extend(_ansys_node_lines(points))
+    lines.extend(_ansys_element_block(cells))
+    lines.append("/GO")
+    _write_lines(path, lines)
+
+
+def _volume_arrays(solid_mesh: object) -> tuple[np.ndarray, np.ndarray, int]:
+    for cell_type, node_count in _volume_cell_families():
+        points, cells = _typed_volume_arrays(solid_mesh, cell_type, node_count)
+        if cells.size:
+            return points, cells, cell_type
+    raise ValueError("No supported solid mesh data to export.")
+
+
+def _typed_volume_arrays(solid_mesh: object, cell_type: int, node_count: int) -> tuple[np.ndarray, np.ndarray]:
+    points = np.asarray(getattr(solid_mesh, "points"), dtype=np.float64)
+    cells = _cell_connectivity(solid_mesh, cell_type, node_count)
+    return points, cells if points.size else np.empty((0, node_count), dtype=np.int64)
+
+
+def _required_typed_volume_arrays(solid_mesh: object, cell_type: int, node_count: int) -> tuple[np.ndarray, np.ndarray]:
+    points, cells = _typed_volume_arrays(solid_mesh, cell_type, node_count)
+    if points.size == 0 or cells.size == 0:
+        raise ValueError("No tetrahedral solid mesh data to export.")
+    return points, cells
+
+
+def _cell_connectivity(solid_mesh: object, target_cell_type: int, node_count: int) -> np.ndarray:
+    raw_cells = np.asarray(getattr(solid_mesh, "cells"), dtype=np.int64)
+    celltypes = list(getattr(solid_mesh, "celltypes", []))
+    cells: list[list[int]] = []
+    offset = 0
+    for cell_type in celltypes:
+        size = int(raw_cells[offset])
+        ids = raw_cells[offset + 1: offset + 1 + size]
+        if int(cell_type) == target_cell_type and size == node_count:
+            cells.append([int(value) for value in ids])
+        offset += size + 1
+    return np.asarray(cells, dtype=np.int64)
+
+
+def _abaqus_node_lines(points: np.ndarray) -> list[str]:
+    return [f"{index}, {x:.9g}, {y:.9g}, {z:.9g}" for index, (x, y, z) in enumerate(points, start=1)]
+
+
+def _abaqus_element_lines(cells: np.ndarray) -> list[str]:
+    return [f"{index}, {_node_csv(cell)}" for index, cell in enumerate(cells, start=1)]
+
+
+def _node_csv(cell: np.ndarray) -> str:
+    return ", ".join(str(int(value) + 1) for value in cell)
+
+
+def _ansys_tet_header(node_count: int, elem_count: int) -> list[str]:
+    return _ansys_header(node_count, elem_count, 285)
+
+
+def _ansys_volume_header(node_count: int, elem_count: int, cell_type: int) -> list[str]:
+    element_type = 185 if cell_type == VTK_HEXAHEDRON_CELL_TYPE else 285
+    return _ansys_header(node_count, elem_count, element_type)
+
+
+def _ansys_header(node_count: int, elem_count: int, element_type: int) -> list[str]:
+    return [
+        "/PREP7",
+        "/NOPR",
+        f"ET,1,{element_type}",
+        f"NBLOCK,6,SOLID,{node_count},{node_count}",
+        "(3i9,6e21.13e3)",
+    ]
+
+
+def _ansys_node_lines(points: np.ndarray) -> list[str]:
+    return [f"{index:9d}{0:9d}{0:9d}{x:21.13e}{y:21.13e}{z:21.13e}" for index, (x, y, z) in enumerate(points, start=1)]
+
+
+def _ansys_element_block(cells: np.ndarray) -> list[str]:
+    lines = ["N,R5.3,LOC,-1,", f"EBLOCK,19,SOLID,{len(cells)},{len(cells)}", "(19i9)"]
+    lines.extend(_ansys_element_lines(cells))
+    lines.append("       -1")
+    return lines
+
+
+def _ansys_element_lines(cells: np.ndarray) -> list[str]:
+    lines = []
+    for index, cell in enumerate(cells, start=1):
+        nodes = [int(value) + 1 for value in cell]
+        fields = [1, 1, 1, 1, 0, 0, 0, 0, len(nodes), 0, index, *nodes]
+        lines.append("".join(f"{value:9d}" for value in fields))
+    return lines
+
+
+def _abaqus_volume_type(cell_type: int) -> str:
+    return "C3D8" if cell_type == VTK_HEXAHEDRON_CELL_TYPE else "C3D4"
+
+
+def _volume_cell_families() -> tuple[tuple[int, int], ...]:
+    return ((VTK_TETRA_CELL_TYPE, 4), (VTK_HEXAHEDRON_CELL_TYPE, 8))
 
 
 def _write_lines(path: Path, lines: list[str]) -> None:

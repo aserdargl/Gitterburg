@@ -19,6 +19,13 @@ from services.model_service_constants import (
     CORE_LAYER_LENGTH_X_KEY,
     CORE_LAYER_SUBTRACT_ENABLED_KEY,
 )
+from services.multiple_design_constants import (
+    MULTIPLE_GRID_X_KEY,
+    MULTIPLE_GRID_Y_KEY,
+    MULTIPLE_MODE,
+    MULTIPLE_SAMPLE_VALUES_KEY,
+    MULTIPLE_SELECTED_INDEX_KEY,
+)
 
 
 class LeftPanelStatePersistenceTests(unittest.TestCase):
@@ -273,6 +280,70 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         self.assertIn(marker, widgets)
         self.assertIn(region[CORE_LAYER_LENGTH_X_KEY], widgets)
         self.assertIn(region[CORE_LAYER_SUBTRACT_ENABLED_KEY], widgets)
+
+    def test_multiple_state_is_saved_without_restoring_old_input_path(self) -> None:
+        app, _ = self._stub_app()
+        app.current_mode = MULTIPLE_MODE
+        app.inputs["Multiple_density"] = {"value": "99"}
+        app.multiple_grid_x = 2
+        app.multiple_grid_y = 1
+        app.multiple_selected_index = 0
+        app.multiple_samples = [{"name": "S1", "density": 11}]
+        app.page_builder = _FakeMultipleStatePage(app, {"density": 22})
+
+        state = app._collect_left_panel_state()
+
+        self.assertNotIn("Multiple_density", state["inputs"])
+        multiple_state = state["multiple_state"]
+        self.assertEqual(2, multiple_state[MULTIPLE_GRID_X_KEY])
+        self.assertEqual(22, multiple_state[MULTIPLE_SAMPLE_VALUES_KEY][0]["density"])
+
+    def test_multiple_state_is_restored_from_single_state_source(self) -> None:
+        app, _ = self._stub_app()
+        app.current_mode = MULTIPLE_MODE
+        app.multiple_samples = [{"name": "Default"}]
+        app.multiple_grid_x = 1
+        app.multiple_grid_y = 1
+        app.multiple_selected_index = 0
+        app.multiple_grid_x_spin = _FakeSpin()
+        app.multiple_grid_y_spin = _FakeSpin()
+        app.page_builder = _FakeMultipleStatePage(app)
+        app._remember_left_panel_state({
+            "multiple_state": {
+                MULTIPLE_GRID_X_KEY: 2,
+                MULTIPLE_GRID_Y_KEY: 2,
+                MULTIPLE_SELECTED_INDEX_KEY: 1,
+                MULTIPLE_SAMPLE_VALUES_KEY: [{"name": "A"}, {"name": "B", "density": 55}],
+            },
+        })
+
+        app._apply_pending_left_panel_state_for_mode(MULTIPLE_MODE, set())
+
+        self.assertEqual("B", app.multiple_samples[1]["name"])
+        self.assertEqual(2, app.multiple_grid_x_spin.value)
+        self.assertEqual(2, app.multiple_grid_y_spin.value)
+        self.assertEqual([1], app.page_builder.loaded_indices)
+
+
+class _FakeMultipleStatePage:
+    def __init__(self, app: Any, update: dict[str, Any] | None = None) -> None:
+        self.app = app
+        self.update = update or {}
+        self.loaded_indices: list[int] = []
+
+    def _store_selected_multiple_sample(self) -> None:
+        self.app.multiple_samples[self.app.multiple_selected_index].update(self.update)
+
+    def _load_multiple_sample(self, index: int) -> None:
+        self.loaded_indices.append(index)
+
+
+class _FakeSpin:
+    def __init__(self) -> None:
+        self.value = 0
+
+    def setValue(self, value: int) -> None:
+        self.value = int(value)
 
 
 if __name__ == "__main__":

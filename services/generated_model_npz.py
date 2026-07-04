@@ -8,6 +8,7 @@ import numpy as np
 
 from core.analysis import MeshStats
 from services.model_entities import GeneratedModel
+from services.solid_volume_constants import SIGNED_FIELD_ATTRIBUTE, SOLID_TRANSFORM_ATTRIBUTE
 
 
 FIELD_KIND_ARRAY = "array"
@@ -28,6 +29,7 @@ def save_generated_model_npz(model: GeneratedModel, path: str | Path) -> None:
         stats=_stats_payload(model),
         visualization_field=_field_payload(model.visualization_field)[1],
         field_view_field=_field_payload(getattr(model, FIELD_VIEW_FIELD_KEY, None))[1],
+        solid_signed_field=_field_payload(getattr(model, SIGNED_FIELD_ATTRIBUTE, None))[1],
         metadata=np.asarray(json.dumps(_metadata_payload(model)), dtype=np.str_),
     )
 
@@ -62,6 +64,8 @@ def _metadata_payload(model: GeneratedModel) -> dict[str, Any]:
         "visualization_label": model.visualization_label,
         FIELD_VIEW_FIELD_KEY: _field_payload(getattr(model, FIELD_VIEW_FIELD_KEY, None))[0],
         FIELD_VIEW_LABEL_KEY: getattr(model, FIELD_VIEW_LABEL_KEY, None),
+        SIGNED_FIELD_ATTRIBUTE: _field_payload(getattr(model, SIGNED_FIELD_ATTRIBUTE, None))[0],
+        SOLID_TRANSFORM_ATTRIBUTE: getattr(model, SOLID_TRANSFORM_ATTRIBUTE, None),
         "title": model.title,
         "description": model.description,
         "profile": model.profile,
@@ -116,6 +120,8 @@ def _render_metadata(data: Any, metadata: dict[str, Any]) -> dict[str, Any]:
         "overlay_info": metadata.get("overlay_info") if isinstance(metadata.get("overlay_info"), dict) else None,
         FIELD_VIEW_FIELD_KEY: _field_from_payload(data, metadata, FIELD_VIEW_FIELD_KEY),
         FIELD_VIEW_LABEL_KEY: metadata.get(FIELD_VIEW_LABEL_KEY),
+        SIGNED_FIELD_ATTRIBUTE: _field_from_payload(data, metadata, SIGNED_FIELD_ATTRIBUTE),
+        SOLID_TRANSFORM_ATTRIBUTE: metadata.get(SOLID_TRANSFORM_ATTRIBUTE),
     }
 
 

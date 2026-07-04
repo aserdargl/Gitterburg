@@ -22,6 +22,9 @@ class PeriodicMergeMethod(BaseMergeMethod):
     short_description = "Periodic blending that alternates the two structures across the merge corridor."
     equation_text = "w(x) = envelope(x) * (0.5 + 0.5 sin(2π f x + φ)), used to create oscillatory transitions."
     academic_note = "Useful for banded or wavering fusion zones where the transition should rhythmically alternate between adjacent fields."
+    domain = "Oscillatory implicit-field interpolation."
+    exactness = "Periodic sampled-field transition approximation."
+    limitations = ("Can introduce repeated transition bands; it is not a homogenization model.",)
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         return [

@@ -48,10 +48,21 @@ class InputPanelWidthAutoAdjustTest(unittest.TestCase):
     def test_auto_width_stays_mode_specific_without_manual_override(self) -> None:
         app = self._stub_app()
         app._manual_input_panel_width_by_mode = {}
-        measured = {"Normal": 386, "Hybrid": 612}
+        measured = {"Normal": 386}
         app._measure_mode_panel_width = lambda mode: measured[mode]
 
         self.assertEqual(app._resolve_input_panel_width("Normal"), 386)
+        self.assertEqual(app._resolve_input_panel_width("Hybrid"), 612)
+
+    def test_hybrid_width_uses_hint_without_expensive_measurement(self) -> None:
+        app = self._stub_app()
+        app._manual_input_panel_width_by_mode = {}
+
+        def fail_measurement(mode: str) -> int:
+            raise AssertionError(f"{mode} should use the central width hint")
+
+        app._measure_mode_panel_width = fail_measurement
+
         self.assertEqual(app._resolve_input_panel_width("Hybrid"), 612)
 
     def test_programmatic_width_is_not_saved_as_manual_override(self) -> None:

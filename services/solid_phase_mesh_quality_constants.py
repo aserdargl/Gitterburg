@@ -1,0 +1,10 @@
+SOLID_PHASE_BUTTON_TEXT = "Solid"
+SOLID_PHASE_NO_MODEL_MESSAGE = "Generate a model before Solid Phase."
+SOLID_PHASE_READY_MESSAGE = "Solid Phase ready: material phase is closed and manifold."
+SOLID_PHASE_EMPTY_MESSAGE = "Solid Phase failed: mesh is empty."
+SOLID_PHASE_OPEN_MESSAGE_TEMPLATE = "Solid Phase failed: {open_edges} open edge(s), {non_manifold_edges} non-manifold edge(s)."
+SOLID_PHASE_PROFILE_READY_KEY = "solid_phase_ready"
+SOLID_PHASE_PROFILE_OPEN_EDGES_KEY = "solid_phase_open_edges"
+SOLID_PHASE_PROFILE_NON_MANIFOLD_EDGES_KEY = "solid_phase_non_manifold_edges"
+SOLID_PHASE_PROFILE_DEGENERATE_FACES_KEY = "solid_phase_degenerate_faces"
+SOLID_PHASE_AREA_EPSILON = 1.0e-12

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 """Shared collapsible button group for compact parameter panels."""
 
+from collections.abc import Sequence
+
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 from constants import C_BTN_BLUE
@@ -11,16 +13,21 @@ PARAMETER_MENU_BUTTON_HEIGHT = 26
 PARAMETER_MENU_BUTTON_WIDTH = 86
 PARAMETER_MENU_MARGIN = 8
 PARAMETER_MENU_SPACING = 5
+PARAMETER_MENU_ACTION_SPACING = 4
 
 
-def create_parameter_menu_group(title: str, expanded: bool = False) -> tuple[QWidget, QVBoxLayout, QToolButton]:
-    """Create a compact button that expands a parameter content panel."""
+def create_parameter_menu_group(
+    title: str,
+    expanded: bool = False,
+    actions: Sequence[QWidget] | None = None,
+) -> tuple[QWidget, QVBoxLayout, QToolButton]:
+    """Create a compact button row that expands a parameter content panel."""
     host = _host_widget()
     content = _content_frame(expanded)
     button = _menu_button(title)
     button.toggled.connect(content.setVisible)
     button.setChecked(expanded)
-    host.layout().addWidget(_button_row(button))
+    host.layout().addWidget(_button_row(button, actions or ()))
     host.layout().addWidget(content)
     return host, content.layout(), button
 
@@ -33,12 +40,14 @@ def _host_widget() -> QWidget:
     return host
 
 
-def _button_row(button: QToolButton) -> QWidget:
+def _button_row(button: QToolButton, actions: Sequence[QWidget]) -> QWidget:
     row_widget = QWidget()
     row = QHBoxLayout(row_widget)
     row.setContentsMargins(0, 0, 0, 0)
-    row.setSpacing(0)
+    row.setSpacing(PARAMETER_MENU_ACTION_SPACING)
     row.addWidget(button)
+    for action in actions:
+        row.addWidget(action)
     row.addStretch()
     return row_widget
 

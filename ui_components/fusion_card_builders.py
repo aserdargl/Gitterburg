@@ -74,6 +74,7 @@ from .button_factory import make_display_toggle_button, make_equation_toggle_but
 from .equation_editor_factory import create_custom_equation_editor
 
 HYBRID_STRUCTURE_COLORS = ["#E53935", "#1E88E5", "#43A047", "#FDD835", "#8E24AA", "#FB8C00", "#00ACC1", "#3949AB"]
+HYBRID_MERGE_BUTTON_FONT_FALLBACK = 11
 STRUCTURE_CELL_WIDTH = 46
 STRUCTURE_MODE_WIDTH = 76
 STRUCTURE_CONTROL_HEIGHT = 24
@@ -514,6 +515,17 @@ def _preserved_core_volume_state(preserved: dict | None) -> dict[str, object]:
     )
     return {key: (preserved or {}).get(key) for key in keys}
 
+
+def _merge_button_font_px(builder) -> int:
+    return int(getattr(builder.app, "merge_button_font_size", HYBRID_MERGE_BUTTON_FONT_FALLBACK))
+
+
+def _merge_title_font_px(builder, mode: str) -> int:
+    if mode == "Hybrid":
+        return _merge_button_font_px(builder)
+    return builder._input_text_font_px()
+
+
 def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
     frame = QFrame()
     hybrid_style = (
@@ -527,14 +539,22 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
     fl.setSpacing(2)
     title = QLabel("")
     title.setStyleSheet(
-        f"font-size: {builder._input_text_font_px()}px; font-weight: 700; "
+        f"font-size: {_merge_title_font_px(builder, mode)}px; font-weight: 700; "
         "color: #1E2E4A; border: none; background: transparent;"
     )
 
     title_row = QHBoxLayout()
     title_row.setContentsMargins(0, 0, 0, 0)
     title_row.setSpacing(6)
-    title_row.addWidget(title)
+    title_column = None
+    if mode == "Hybrid":
+        title_column = QVBoxLayout()
+        title_column.setContentsMargins(0, 0, 0, 0)
+        title_column.setSpacing(2)
+        title_column.addWidget(title)
+        title_row.addLayout(title_column)
+    else:
+        title_row.addWidget(title)
 
     method_combo = builder._make_combo([])
     for display_name in merge_method_options():
@@ -546,7 +566,10 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
     group_buttons = {}
     group_rows = {}
     method_combo.setToolTip("Merge Method")
-    title_row.addWidget(method_combo)
+    if mode == "Hybrid":
+        title_row.addWidget(method_combo, 0, Qt.AlignTop)
+    else:
+        title_row.addWidget(method_combo)
 
     interphase_btn = None
     interphase_thickness = None
@@ -564,23 +587,8 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         interphase_enabled = bool((preserved or {}).get("interphase_enabled", False))
         interphase_btn.setChecked(interphase_enabled)
 
-        title_row.addWidget(interphase_btn)
+        title_column.addWidget(interphase_btn, 0, Qt.AlignLeft)
 
-    tolerance_spin = None
-    if mode != "Hybrid":
-        tol_label = QLabel("Tol.")
-        tol_label.setStyleSheet(
-            f"font-size: {builder._input_text_font_px()}px; font-weight: 700; "
-            "color: #5A5240; border: none; background: transparent;"
-        )
-        tol_label.setToolTip("Contact tolerance for this merge pair.")
-        tolerance_spin = NumericStepper(0.0, 1.0, 2, 0.01)
-        tolerance_spin.setValue(float((preserved or {}).get("contact_tolerance", 0.0) or 0.0))
-        tolerance_spin.setAlignment(Qt.AlignCenter)
-        tolerance_spin.setFixedSize(55, 25)
-        tolerance_spin.setToolTip("Contact tolerance for this merge pair.")
-        title_row.addWidget(tol_label)
-        title_row.addWidget(tolerance_spin)
     if core_layer_enabled:
         boundary_position = _make_boundary_position_spin(
             float((preserved or {}).get("boundary_position", CORE_LAYER_DEFAULT_SPAN_MM))
@@ -684,7 +692,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         def _sync_interphase_controls(refresh: bool = True) -> None:
             active = bool(interphase_btn.isChecked())
             key = _family_key()
-            interphase_btn.setStyleSheet(display_toggle_button_style(active, font_px=f"{builder._input_button_font_px()}px"))
+            interphase_btn.setStyleSheet(display_toggle_button_style(active, font_px=f"{_merge_button_font_px(builder)}px"))
             interphase_panel.setVisible(active)
             items = ["Blend"] if key == "blend" else (["Solid"] if key == "solid" else builder._fusion_items_for_family(key))
             current = str((preserved or {}).get("interphase_structure", "Solid" if key == "solid" else "Gyroid"))
@@ -723,7 +731,6 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         "title": title,
         "method": method_combo,
         "method_buttons": method_buttons,
-        "tolerance": tolerance_spin,
         "boundary_position": boundary_position,
         "interphase_enabled": interphase_btn,
         "interphase_thickness": interphase_thickness,
@@ -751,8 +758,6 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         builder._refresh_sequential_ui(mode)
 
     method_combo.currentTextChanged.connect(_on_method_changed)
-    if tolerance_spin is not None:
-        tolerance_spin.valueChanged.connect(lambda _value, m=mode: builder._refresh_sequential_ui(m))
     if boundary_position is not None:
         boundary_position.valueChanged.connect(lambda _value, m=mode: builder._refresh_sequential_ui(m))
     _on_method_changed(method_combo.currentText())

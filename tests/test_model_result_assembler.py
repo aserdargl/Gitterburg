@@ -34,6 +34,20 @@ class ModelResultAssemblerTest(unittest.TestCase):
         self.assertNotIn("overlay_info = {", source)
         self.assertNotIn("GeneratedModel(", source)
 
+    def test_generated_twist_is_preserved_for_solid_volume_points(self) -> None:
+        """Solid tetra points must receive the same generated twist as the surface."""
+        input_data = _input()
+        input_data.values.update({
+            "twist_after_generated": True,
+            "twist_system": "cartesian",
+            "twist_components": {"z": 90.0},
+        })
+
+        result = assemble_generated_model(input_data)
+
+        self.assertEqual("cartesian", result.solid_point_transform["system"])
+        self.assertEqual(90.0, result.solid_point_transform["components"]["z"])
+
 
 def _input() -> ModelAssemblyInput:
     field = np.ones((2, 2, 2), dtype=np.float32)

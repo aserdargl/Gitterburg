@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton, QVB
 
 from constants import ACTION_BUTTON_HEIGHT, C_BTN_BEIGE, C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED
 from localization import PAGE_TITLES, UI_LABELS
+from services.texture.selection_constants import SELECTION_MODE_PAINT, SELECTION_MODE_SINGLE
 from .button_styles import (
     ButtonFamily,
     beige_command_button_style,
@@ -68,7 +69,7 @@ class TextureStudioPageMixin:
             _apply_selection_btn_styles()
             brush_container_widget.setVisible(paint)
             if hasattr(self.app, "set_selection_mode"):
-                self.app.set_selection_mode("paint" if paint else "single")
+                self.app.set_selection_mode(SELECTION_MODE_PAINT if paint else SELECTION_MODE_SINGLE)
 
         single_btn.clicked.connect(lambda: _set_selection_mode(False))
         paint_btn.clicked.connect(lambda: _set_selection_mode(True))

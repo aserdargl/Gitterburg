@@ -3,7 +3,16 @@ from PySide6.QtCore import QEvent, QObject, QPoint, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QAbstractSpinBox, QComboBox, QHBoxLayout, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSlider, QWidget
 
-from constants import EQUATION_TEXT_MIN_HEIGHT, EQUATION_TEXT_RESIZE_GRIP_SIZE, EQUATION_TEXT_USER_MAX_HEIGHT
+from constants import (
+    DISPLAY_TONE_CURVE_EXPONENT,
+    DISPLAY_TONE_LIGHTNESS_MAX,
+    DISPLAY_TONE_LIGHTNESS_MIN,
+    DISPLAY_TONE_SLIDER_ABS_MAX,
+    EQUATION_TEXT_MIN_HEIGHT,
+    EQUATION_TEXT_RESIZE_GRIP_SIZE,
+    EQUATION_TEXT_USER_MAX_HEIGHT,
+    MODEL_COLOR,
+)
 
 
 class _EditableLabel(QLineEdit):
@@ -633,32 +642,52 @@ class _ComboScrollFilter(QObject):
 
 
 def _compute_display_color(base_hex, tone_value):
-    base = str(base_hex).strip().lstrip("#")
-    if len(base) == 3:
-        base = "".join(ch * 2 for ch in base)
+    base = _normalized_display_base_color(base_hex)
     r, g, b = (int(base[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
-    h, s, v = colorsys.rgb_to_hsv(r, g, b)
-
-    # Keep hue identity intact. Darkening should preserve saturation and
-    # brightening should move toward a lighter tint rather than neutral gray.
-    if tone_value < 0:
-        amount = min(1.0, abs(tone_value) / 300.0) ** 0.55
-        v = v * (1.0 - amount)
-    elif tone_value > 0:
-        amount = min(1.0, tone_value / 300.0) ** 0.55
-        # Lift value aggressively while keeping the original hue family.
-        v = v + (1.0 - v) * amount
-        # Only soften saturation slightly so colors become lighter tints
-        # instead of collapsing to gray.
-        s = s * (1.0 - 0.18 * amount)
-        s = max(s, 0.35)
-
-    r2, g2, b2 = colorsys.hsv_to_rgb(h, s, max(0.0, min(1.0, v)))
+    hue, lightness, saturation = colorsys.rgb_to_hls(r, g, b)
+    lightness = _tone_adjusted_lightness(lightness, tone_value)
+    r2, g2, b2 = colorsys.hls_to_rgb(hue, _clamp_unit(lightness), saturation)
     return "#{:02X}{:02X}{:02X}".format(
-        int(round(max(0.0, min(1.0, r2)) * 255)),
-        int(round(max(0.0, min(1.0, g2)) * 255)),
-        int(round(max(0.0, min(1.0, b2)) * 255)),
+        int(round(_clamp_unit(r2) * 255)),
+        int(round(_clamp_unit(g2) * 255)),
+        int(round(_clamp_unit(b2) * 255)),
     )
+
+
+def _normalized_display_base_color(base_hex) -> str:
+    raw = str(base_hex or "").strip().lstrip("#")
+    if len(raw) == 3:
+        raw = "".join(ch * 2 for ch in raw)
+    if len(raw) == 6 and all(ch in "0123456789abcdefABCDEF" for ch in raw):
+        return raw.upper()
+    return MODEL_COLOR.lstrip("#").upper()
+
+
+def _tone_adjusted_lightness(lightness: float, tone_value: int) -> float:
+    tone = _normalized_tone_value(tone_value)
+    if tone == 0:
+        return lightness
+    amount = (abs(tone) / DISPLAY_TONE_SLIDER_ABS_MAX) ** DISPLAY_TONE_CURVE_EXPONENT
+    target = _tone_lightness_target(lightness, tone)
+    return lightness + ((target - lightness) * amount)
+
+
+def _normalized_tone_value(tone_value) -> int:
+    try:
+        tone = int(tone_value)
+    except (TypeError, ValueError):
+        tone = 0
+    return max(-DISPLAY_TONE_SLIDER_ABS_MAX, min(DISPLAY_TONE_SLIDER_ABS_MAX, tone))
+
+
+def _tone_lightness_target(lightness: float, tone: int) -> float:
+    if tone < 0:
+        return min(lightness, DISPLAY_TONE_LIGHTNESS_MIN)
+    return max(lightness, DISPLAY_TONE_LIGHTNESS_MAX)
+
+
+def _clamp_unit(value: float) -> float:
+    return max(0.0, min(1.0, float(value)))
 
 
 def _slider_to_azimuth(slider_value):

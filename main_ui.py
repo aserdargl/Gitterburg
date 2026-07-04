@@ -11,8 +11,6 @@ from PySide6.QtWidgets import (
 
 from services.window_size_state import bind_window_size_state
 from services.acceleration_settings import set_rust_acceleration_enabled
-from services.tab_visibility_settings import load_optional_tabs_visible
-from services.research_visibility_settings import load_research_lattices_visible
 from services.generation_dispatcher import GenerationDispatcher
 from services.generation_lifecycle import GenerationLifecycle
 from services.generation_request_builder import GenerationRequestBuilder
@@ -156,8 +154,6 @@ class GitterburgApp(
     def _initialize_mode_catalog(self, initial_state: MainWindowInitialState) -> None:
         self.main_tabs = MAIN_TABS
         self.sub_tabs_by_main = SUB_TABS
-        self.optional_tabs_visible = load_optional_tabs_visible()
-        self.research_lattices_visible = load_research_lattices_visible()
         self.placeholder_modes = PLACEHOLDER_MODES
         self.mode_titles = MODE_TITLES
         self.all_modes = [mode for main_tab_id, _label in self.main_tabs for mode in self.sub_tabs_by_main.get(main_tab_id, [])]

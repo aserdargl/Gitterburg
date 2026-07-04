@@ -6,7 +6,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from core.analysis import MeshStats, extract_solid_mesh
+from core.analysis import MeshStats, extract_partitioned_solid_mesh
 from services.fdm_layer_quantizer import quantize_vertices_to_fdm_layers
 from services.fdm_printing_metadata import add_fdm_profile, append_fdm_description
 from services.advanced_porous_domain import AdvancedPorousModel
@@ -271,7 +271,7 @@ def _extract_mesh(
     profile: dict[str, float],
 ) -> tuple[np.ndarray, np.ndarray]:
     start = perf_counter()
-    vertices, faces = extract_solid_mesh(
+    vertices, faces = extract_partitioned_solid_mesh(
         field_geometry.signed_field,
         field_geometry.real_x,
         field_geometry.real_y,
@@ -304,6 +304,7 @@ def _model_payload(
         "grid_min": (0.0, 0.0, 0.0),
         "grid_max": geometry.lengths,
         "grid_shape": geometry.shape,
+        "solid_signed_field": field_geometry.signed_field,
     }
 
 

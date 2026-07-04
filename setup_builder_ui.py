@@ -72,6 +72,7 @@ class SetupBuilderWindow:
         self.percent = StringVar(value="0%")
         self.version = StringVar(value=f"Mevcut versiyon: V{read_version(self.root_dir)}")
         self.output = StringVar(value=f"Proje: {self.root_dir}")
+        self.bump_minor = BooleanVar(value=False)
         self.bump_major = BooleanVar(value=False)
         self.manual_version = BooleanVar(value=False)
         self.major_value = IntVar(value=major)
@@ -99,7 +100,8 @@ class SetupBuilderWindow:
     def build_version_options(self, parent) -> None:
         group = ttk.LabelFrame(parent, text="Versiyon")
         group.pack(fill="x", pady=(0, 10))
-        ttk.Checkbutton(group, text="Major versiyonu arttir", variable=self.bump_major).pack(anchor="w", padx=8, pady=(6, 2))
+        ttk.Checkbutton(group, text="Minor versiyonu arttir", variable=self.bump_minor, command=self.select_minor_bump).pack(anchor="w", padx=8, pady=(6, 2))
+        ttk.Checkbutton(group, text="Major versiyonu arttir", variable=self.bump_major, command=self.select_major_bump).pack(anchor="w", padx=8, pady=2)
         ttk.Checkbutton(group, text="Manuel versiyon gir", variable=self.manual_version, command=self.sync_version_controls).pack(anchor="w", padx=8, pady=2)
         self.build_version_steppers(group)
         self.sync_version_controls()
@@ -122,6 +124,16 @@ class SetupBuilderWindow:
         manual_state = "normal" if self.manual_version.get() else "disabled"
         self.major_spin.configure(state=manual_state)
         self.minor_spin.configure(state=manual_state)
+
+    def select_minor_bump(self) -> None:
+        """Keep minor and major version increments mutually exclusive."""
+        if self.bump_minor.get():
+            self.bump_major.set(False)
+
+    def select_major_bump(self) -> None:
+        """Keep major and minor version increments mutually exclusive."""
+        if self.bump_major.get():
+            self.bump_minor.set(False)
 
     def selected_manual_version(self) -> str:
         major = max(0, int(self.major_value.get()))
@@ -168,6 +180,8 @@ class SetupBuilderWindow:
             command.extend(["--version", self.selected_manual_version()])
         elif self.bump_major.get():
             command.append("--bump-major")
+        elif self.bump_minor.get():
+            command.append("--bump-minor")
         if self.publish_github.get():
             command.append("--publish-github")
         if self.publish_github.get() and self.delete_old_releases.get():

@@ -20,6 +20,9 @@ class LerpMergeMethod(BaseMergeMethod):
     short_description = "Simple linear field blending between adjacent structures."
     equation_text = "F(x) = (1-w)F1 + wF2, with w varying linearly across the transition band."
     academic_note = "Provides a direct first-order transition between neighboring implicit fields with minimal computational overhead."
+    domain = "Algebraic implicit-field interpolation."
+    exactness = "Sampled-field interpolation approximation."
+    limitations = ("Does not enforce signed-distance quality or topology guarantees.",)
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         return [

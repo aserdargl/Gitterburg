@@ -1,4 +1,3 @@
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox, QHBoxLayout, QLabel,
     QPushButton, QVBoxLayout, QWidget,
@@ -15,7 +14,9 @@ from services.cad_structure_modes import (
     CAD_STRUCTURE_MODE_DEFINITIONS,
     cad_structure_mode_definition,
 )
-from services.model_service_constants import CORE_LAYERS_MODE, WALL_LAYERS_MODE
+from services.cad_sketch_mode import CAD_SKETCH_MODE
+from services.model_service_constants import CORE_LAYERS_MODE
+from services.multiple_design_constants import MULTIPLE_MODE
 from services.negative_geometry_constants import NEGATIVE_BUTTON_LABEL
 from services.structure_item_catalog import structure_items_for_family
 from .advanced_pages import AdvancedPageMixin
@@ -26,6 +27,8 @@ from .porous_pages import PorousPageMixin
 from .region_studio_mixin import RegionStudioMixin
 from .texture_studio_mixin import TextureStudioPageMixin
 from .fdm_printing_page import FdmPrintingPageMixin
+from .mesh_workspace_page import MeshWorkspacePageMixin
+from .multiple_page import MultiplePageMixin
 from .button_styles import (
     ButtonFamily,
     action_button_style,
@@ -34,6 +37,7 @@ from .button_styles import (
     set_button_family,
 )
 from .button_factory import make_equation_toggle_button
+from .cad_sketch_page import CadSketchPageMixin
 from .equation_editor_factory import create_custom_equation_editor
 from .custom_strut_editor_dialog import show_custom_strut_editor
 
@@ -50,7 +54,22 @@ from .mode_page_variant_mixin import ModePageVariantMixin
 
 from .mode_page_fields_mixin import ModePageFieldsMixin
 
-class ModePageBuilder(AdvancedPageMixin, ModePageVariantMixin, ModePageFieldsMixin, ModePageCoreMixin, ModePageSequentialMixin, ModePageEquationMixin, RegionStudioMixin, TextureStudioPageMixin, FdmPrintingPageMixin, PorousPageMixin, CustomPageMixin):
+class ModePageBuilder(
+    AdvancedPageMixin,
+    ModePageVariantMixin,
+    ModePageFieldsMixin,
+    ModePageCoreMixin,
+    ModePageSequentialMixin,
+    ModePageEquationMixin,
+    RegionStudioMixin,
+    TextureStudioPageMixin,
+    FdmPrintingPageMixin,
+    MeshWorkspacePageMixin,
+    MultiplePageMixin,
+    CadSketchPageMixin,
+    PorousPageMixin,
+    CustomPageMixin,
+):
     def __init__(self, app):
         self.app = app
 
@@ -60,6 +79,12 @@ class ModePageBuilder(AdvancedPageMixin, ModePageVariantMixin, ModePageFieldsMix
             return self._create_texture_studio_page()
         if mode == "FDM":
             return self._create_fdm_printing_page()
+        if mode == "Surface Mesh":
+            return self._create_mesh_workspace_page()
+        if mode == MULTIPLE_MODE:
+            return self._create_multiple_page()
+        if mode == CAD_SKETCH_MODE:
+            return self._create_cad_sketch_page()
         if mode == "Region Studio":
             return self._create_region_studio_page()
         if mode == "Contacts":

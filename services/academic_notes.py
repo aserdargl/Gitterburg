@@ -170,9 +170,16 @@ def _build_merge_method_lines(method: BaseMergeMethod) -> list[str]:
     lines = [f"- {method.display_name}"]
     if method.equation_text:
         lines.append(f"  Equation: {method.equation_text}")
+    lines.extend(_build_merge_method_metadata_lines(method))
     if method.academic_note:
         lines.append(f"  Academic note: {method.academic_note}")
     lines.extend(_build_parameter_lines(method.parameter_definitions()))
+    return lines
+
+
+def _build_merge_method_metadata_lines(method: BaseMergeMethod) -> list[str]:
+    lines = [f"  Domain: {method.domain}", f"  Exactness: {method.exactness}"]
+    lines.extend(f"  Limitation: {item}" for item in method.limitations)
     return lines
 
 

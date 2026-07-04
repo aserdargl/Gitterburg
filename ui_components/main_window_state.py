@@ -19,13 +19,13 @@ from ui_components.main_window_state_constants import (
     DEFAULT_CAD_LIVE_PREVIEW_MESH_POINTS,
     DEFAULT_CURRENT_LIGHTING,
     DEFAULT_CURRENT_TONE,
+    DEFAULT_DESIGNER_RENDER_ENABLED,
     DEFAULT_GENERATION_COUNTER,
     DEFAULT_MAIN_TAB,
     DEFAULT_INPUT_BUTTON_FONT_SIZE,
     DEFAULT_INPUT_TEXT_FONT_SIZE,
     DEFAULT_LANGUAGE,
     DEFAULT_MAIN_TAB_FONT_SIZE,
-    DEFAULT_MATTE_STRENGTH,
     DEFAULT_MERGE_BUTTON_FONT_SIZE,
     DEFAULT_MESH_QUALITY_MID_POINTS,
     DEFAULT_MUSIC_INDEX,
@@ -33,6 +33,7 @@ from ui_components.main_window_state_constants import (
     DEFAULT_PREVIEW_MESH_POINTS,
     DEFAULT_SECTION_AXIS,
     DEFAULT_SECTION_CAP_COLOR,
+    DEFAULT_SECTION_SOLID_VIEW_ENABLED,
     DEFAULT_SUB_TAB_FONT_SIZE,
 )
 
@@ -45,8 +46,8 @@ class MainWindowInitialState:
     current_color: str = MODEL_COLOR
     current_tone: int = DEFAULT_CURRENT_TONE
     current_lighting: int = DEFAULT_CURRENT_LIGHTING
-    matte_strength: int = DEFAULT_MATTE_STRENGTH
     section_axis: str = DEFAULT_SECTION_AXIS
+    section_solid_view_enabled: bool = DEFAULT_SECTION_SOLID_VIEW_ENABLED
     section_cap_color: str = DEFAULT_SECTION_CAP_COLOR
     preview_mesh_points: int = DEFAULT_PREVIEW_MESH_POINTS
     preview_point_budget: int = MODEL_PREVIEW_POINT_BUDGET
@@ -109,13 +110,11 @@ def _apply_model_state(window: Any, state: MainWindowInitialState) -> None:
 def _apply_render_state(window: Any, state: MainWindowInitialState) -> None:
     window.current_tone = state.current_tone
     window.current_lighting = state.current_lighting
-    window.matte_enabled = False
-    window.matte_strength = state.matte_strength
-    window.designer_render_enabled = False
+    window.designer_render_enabled = DEFAULT_DESIGNER_RENDER_ENABLED
     window.section_enabled = False
     window.section_axis = state.section_axis
     window.section_position = 0
-    window.section_cap_enabled = False
+    window.section_cap_enabled = state.section_solid_view_enabled
     window.section_cap_color = state.section_cap_color
     window.gradient_enabled = False
     window.field_view_enabled = False

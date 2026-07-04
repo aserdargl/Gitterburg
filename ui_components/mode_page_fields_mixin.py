@@ -1,5 +1,5 @@
 from PySide6.QtCore import QLocale, Qt
-from PySide6.QtGui import QColor, QDoubleValidator, QPalette
+from PySide6.QtGui import QColor, QDoubleValidator, QIntValidator, QPalette
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QHBoxLayout, QLabel,
     QLineEdit, QPushButton, QVBoxLayout, QWidget,
@@ -369,7 +369,6 @@ class ModePageFieldsMixin:
                 family_combo.setCurrentText(self._family_label_from_key(self._family_for_mode("Hierarchic")))
 
                 def _on_secondary_family_change(text):
-                    family_key = self._family_key_from_text(text)
                     current = lattice_combo.currentText()
                     lattice_combo.blockSignals(True)
                     lattice_combo.clear()
@@ -495,7 +494,9 @@ class ModePageFieldsMixin:
 
         def _connect_wall_total_result(self, thickness, gap, count, result) -> None:
             """Keep the total-thickness result synchronized with its inputs."""
-            update = lambda: self._update_wall_total_result(thickness, gap, count, result)
+            def update() -> None:
+                self._update_wall_total_result(thickness, gap, count, result)
+
             thickness.textChanged.connect(lambda _text: update())
             gap.textChanged.connect(lambda _text: update())
             count.textChanged.connect(lambda _text: update())
@@ -803,11 +804,8 @@ class ModePageFieldsMixin:
                     self._replace_combo_items(combo, self._items_for_mode(mode))
             secondary = self.app.inputs.get("hi_type2")
             if secondary is not None:
-                family_widget = self.app.inputs.get("hi_family2")
-                family_key = self._family_key_from_text(family_widget.currentText()) if family_widget is not None else self._family_for_mode("Hierarchic")
                 self._replace_combo_items(secondary, self._hierarchic_secondary_items())
-            fusion_modes = [mode_name for mode_name in self.app.sub_tabs_by_main.get("fusion", []) if self._is_fusion_mode(mode_name)]
-            for mode_name in ["Hybrid", *fusion_modes]:
+            for mode_name in ["Hybrid", "Fusion"]:
                 state = self._sequential_mode_state(mode_name)
                 for region in getattr(self.app, state["structure_widgets_attr"], []):
                     if mode_name == "Hybrid":
@@ -825,7 +823,7 @@ class ModePageFieldsMixin:
             hybrid_box = self.app.page_meta.get("Hybrid", {}).get("equation_box")
             if hybrid_box is not None:
                 self._set_equation_text(hybrid_box, self._hybrid_equation_text())
-            for mode_name in fusion_modes:
+            for mode_name in ["Fusion"]:
                 fusion_box = self.app.page_meta.get(mode_name, {}).get("equation_box")
                 if fusion_box is not None:
                     self._set_equation_text(fusion_box, self._sequential_equation_text(mode_name))

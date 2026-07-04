@@ -1,0 +1,11 @@
+"""Shared constants for Texture Studio face selection."""
+
+SELECTION_MODE_SINGLE = "single"
+SELECTION_MODE_PAINT = "paint"
+DEFAULT_BRUSH_RADIUS_PX = 10
+BRUSH_MODEL_RADIUS_DIVISOR = 150.0
+CELL_PICKER_TOLERANCE = 0.0005
+VTK_LEFT_BUTTON_PRESS_EVENT = "LeftButtonPressEvent"
+VTK_MOUSE_MOVE_EVENT = "MouseMoveEvent"
+VTK_LEFT_BUTTON_RELEASE_EVENT = "LeftButtonReleaseEvent"
+

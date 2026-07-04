@@ -48,6 +48,7 @@ from ui_components.scalar_overlay_policy_constants import (
     SCALAR_OVERLAY_MODE_FIELD,
     SCALAR_OVERLAY_MODE_GRADIENT,
 )
+from ui_components.button_styles import solid_phase_toggle_button_style
 from services.printability_constants import (
     TRAP_ANALYSIS_DIALOG_TITLE,
     TRAP_ANALYSIS_FOUND_TEMPLATE,
@@ -58,6 +59,10 @@ from services.printability_constants import (
     TRAP_ANALYSIS_OVERLAY_COLOR,
 )
 from services.printability_trap_analysis import TrapAnalysisReport, analyze_trapped_material
+from services.mesh_workspace import prepare_solid_mesh
+from services.solid_phase_mesh_quality_constants import (
+    SOLID_PHASE_NO_MODEL_MESSAGE,
+)
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
@@ -172,6 +177,80 @@ class MainWindowGenerationMixin:
             self.preview_hint.show()
             self._update_gradient_button_state()
 
+        def apply_solid_phase_to_current_model(self) -> None:
+            """Prepare a tetrahedral solid mesh from the generated signed field."""
+            if self.current_model is None:
+                self.status.setText(SOLID_PHASE_NO_MODEL_MESSAGE)
+                self._set_solid_phase_button_state(False)
+                return
+            mesh_result = self._ensure_current_mesh_for_solid_phase()
+            if not mesh_result.viewport_available:
+                self.status.setText(str(mesh_result.error))
+                self._set_solid_phase_button_state(False)
+                return
+            result = prepare_solid_mesh(self.current_mesh, self.current_model)
+            if not result.ok:
+                self.status.setText(result.message)
+                self._set_solid_phase_button_state(False)
+                return
+            self.current_solid_mesh = result.solid_mesh
+            self._refresh_solid_mesh_workspace_summary(result.stats)
+            self.status.setText(result.message)
+            self._set_solid_phase_button_state(True)
+            self.apply_render_settings(reset_camera=False)
+
+        def _ensure_current_mesh_for_solid_phase(self) -> RenderResult:
+            """Build the current PyVista surface mesh when Solid is clicked first."""
+            if getattr(self, "current_mesh", None) is not None:
+                return RenderResult.available()
+            return self._prepare_current_mesh_for_render()
+
+        def _refresh_solid_mesh_workspace_summary(self, stats) -> None:
+            """Refresh Mesh workspace labels when the page has been created."""
+            builder = getattr(self, "page_builder", None)
+            refresh = getattr(builder, "_refresh_mesh_workspace_summary", None)
+            if refresh is not None:
+                refresh(solid_stats=stats)
+
+        def _on_solid_phase_button_toggled(self, checked: bool) -> None:
+            """Apply Solid material when a Solid button is enabled."""
+            if checked:
+                self._sync_solid_phase_button_style(True)
+                self.apply_solid_phase_to_current_model()
+                return
+            self.current_solid_mesh = None
+            self._sync_solid_phase_button_style(False)
+            self.apply_render_settings(reset_camera=False)
+
+        def _set_solid_phase_button_state(self, active: bool) -> None:
+            """Set Solid buttons without recursively applying material."""
+            for button in self._solid_phase_control_buttons():
+                button.blockSignals(True)
+                button.setChecked(bool(active))
+                button.blockSignals(False)
+            self._sync_solid_phase_button_style(bool(active))
+
+        def _sync_solid_phase_button_style(self, active: bool) -> None:
+            """Refresh Solid button styles and strikeout state."""
+            for button in self._solid_phase_control_buttons():
+                button.setStyleSheet(solid_phase_toggle_button_style(active))
+            self._set_solid_phase_button_strikeout(not active)
+
+        def _set_solid_phase_button_strikeout(self, enabled: bool) -> None:
+            """Toggle strikeout text on Solid buttons."""
+            for button in self._solid_phase_control_buttons():
+                font = button.font()
+                font.setStrikeOut(bool(enabled))
+                button.setFont(font)
+
+        def _solid_phase_control_buttons(self) -> list:
+            """Return every Solid button, including the legacy single-button alias."""
+            buttons = list(getattr(self, "solid_phase_buttons", []) or [])
+            legacy = getattr(self, "sticky_solid_phase_btn", None)
+            if legacy is not None and all(button is not legacy for button in buttons):
+                buttons.append(legacy)
+            return buttons
+
         def _build_pyvista_mesh(self, model) -> None:
             import pyvista as pv
 
@@ -179,6 +258,7 @@ class MainWindowGenerationMixin:
             padding = np.full((len(model.faces), 1), 3)
             faces_pv = np.hstack([padding, model.faces]).flatten()
             self.current_mesh = pv.PolyData(verts, faces_pv)
+            self.current_solid_mesh = None
 
         def _update_gradient_button_state(self) -> None:
             decision = self.scalar_overlay_policy.button_state(self._scalar_overlay_button_input())
@@ -546,6 +626,7 @@ class MainWindowGenerationMixin:
             if cached_model is None:
                 return False
             self.current_model = cached_model
+            self._set_solid_phase_button_state(False)
             self._update_wall_layers_thickness_result(request.mode, cached_model)
             self._render_current_model(request.mode, request.preview)
             if hasattr(self, 'spinner'):
@@ -576,6 +657,7 @@ class MainWindowGenerationMixin:
             if preview and self.generation_lifecycle.has_pending_request():
                 return
             self.current_model = model
+            self._set_solid_phase_button_state(False)
             self._update_wall_layers_thickness_result(mode, model)
             self._render_current_model(mode, preview)
             self._show_rust_acceleration_warning()

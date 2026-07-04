@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from constants import C_BTN_GREEN
-from ui_components.button_styles import display_toggle_button_style
+from ui_components.button_styles import action_button_style, coordinate_button_style, display_toggle_button_style
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,6 +47,23 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         self.assertIn("ButtonFamily.HEADER_ACTION", _function_source(path, "make_header_button"))
         self.assertIn("ButtonFamily.DISPLAY_TOGGLE", _function_source(path, "make_display_toggle_button"))
         self.assertIn("ButtonFamily.VIEW_TOOL", _function_source(path, "make_view_tool_button"))
+
+    def test_button_layout_normalizer_uses_shared_standard(self) -> None:
+        """Global button normalization must not restore the old 20px fallback."""
+        path = ROOT / "ui_components" / "main_window_form_mixin.py"
+        source = _function_source(path, "_normalize_button_layout")
+        self.assertIn("standard_button_height(button)", source)
+        self.assertIn("standard_button_min_width(button)", source)
+        self.assertIn("_normalize_button_stylesheet(style)", source)
+        self.assertNotIn("setFixedHeight(20)", source)
+
+    def test_button_layout_standard_is_centralized(self) -> None:
+        """Normal command buttons should share one height and width source."""
+        source = (ROOT / "ui_components" / "button_layout.py").read_text(encoding="utf-8")
+        constants_source = (ROOT / "ui_components" / "button_layout_constants.py").read_text(encoding="utf-8")
+        self.assertIn("STANDARD_BUTTON_HEIGHT", constants_source)
+        self.assertIn("STANDARD_BUTTON_MIN_WIDTH", constants_source)
+        self.assertIn("ACTION_FAMILIES", source)
 
     def test_subd_button_uses_green_checked_display_style(self) -> None:
         """SubD active color must come from the shared display-toggle path."""
@@ -90,6 +107,20 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         source = (ROOT / "ui_components" / "button_styles.py").read_text(encoding="utf-8")
         for family in ("PRIMARY_ACTION", "DANGER_ACTION", "HEADER_ACTION", "DISPLAY_TOGGLE", "TEXTURE_SELECTION"):
             self.assertIn(family, source)
+        self.assertIn("def tight_action_button_style", source)
+        self.assertIn("return action_button_style(color, font_px)", source)
+
+    def test_shared_button_styles_have_no_padding_and_center_text(self) -> None:
+        """Core shared button styles must keep labels centered with zero padding."""
+        for style in (
+            action_button_style(C_BTN_GREEN, 11),
+            coordinate_button_style(True, 11),
+            display_toggle_button_style(),
+        ):
+            self.assertIn("padding: 0px", style)
+            self.assertIn("text-align: center", style)
+            self.assertNotIn("padding: 0px 8px", style)
+            self.assertNotIn("padding: 1px 3px", style)
 
     def test_action_button_factory_is_single_creation_path(self) -> None:
         """Mode page action button creation should not duplicate factory setup."""

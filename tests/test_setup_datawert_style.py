@@ -1,6 +1,7 @@
 import json
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -94,6 +95,23 @@ class DataWertStyleSetupTests(unittest.TestCase):
             build_setup.remove_path(target)
             self.assertFalse(target.exists())
 
+    def test_clean_outputs_does_not_depend_on_legacy_dist_release(self):
+        """A locked old dist_release folder must not block setup builds."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            legacy_dist = root / "dist_release"
+            legacy_dist.mkdir()
+            with patch.object(build_setup, "SETUP_BUILD_DIR", root / ".build_setup_tmp"):
+                with patch.object(build_setup, "INSTALLER_DIST_DIR", root / "dist_installer"):
+                    build_setup.clean_outputs()
+            self.assertTrue(legacy_dist.exists())
+
+    def test_setup_build_stages_app_package_inside_setup_temp(self):
+        """The old root-level app package path must not return."""
+        self.assertEqual(build_setup.BUILD_DIR, build_setup.SETUP_BUILD_DIR / "build_release")
+        self.assertEqual(build_setup.DIST_DIR, build_setup.SETUP_BUILD_DIR / "dist_release")
+        self.assertNotEqual(build_setup.DIST_DIR, ROOT / "dist_release")
+
     def test_github_publish_updates_existing_release(self):
         installer = ROOT / "dist_installer" / "V3.3 SetUp_Gitterburg.exe"
         with patch.object(build_setup, "find_github_cli", return_value="gh"):
@@ -171,14 +189,38 @@ class DataWertStyleSetupTests(unittest.TestCase):
     def test_build_sequence_increments_each_setup(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             sequence_path = Path(temp_dir) / "build_sequence.txt"
-            with patch.object(build_setup, "BUILD_SEQUENCE_FILE", sequence_path):
+            app_version_path = Path(temp_dir) / "app_version.py"
+            with patch.object(build_setup, "BUILD_SEQUENCE_FILE", sequence_path), patch.object(build_setup, "APP_VERSION_FILE", app_version_path):
                 self.assertEqual(build_setup.next_build_sequence(), 1)
                 build_setup.write_build_sequence(41)
                 self.assertEqual(build_setup.next_build_sequence(), 42)
 
+    def test_build_sequence_never_reuses_embedded_update_number(self):
+        """A stale counter must not cause a published update number to repeat."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            sequence_path = Path(temp_dir) / "build_sequence.txt"
+            app_version_path = Path(temp_dir) / "app_version.py"
+            sequence_path.write_text("12\n", encoding="utf-8")
+            app_version_path.write_text("APP_UPDATE_SEQUENCE = 13\n", encoding="utf-8")
+            with patch.object(build_setup, "BUILD_SEQUENCE_FILE", sequence_path), patch.object(build_setup, "APP_VERSION_FILE", app_version_path):
+                self.assertEqual(build_setup.next_build_sequence(), 14)
+
     def test_manual_version_prevents_old_auto_increment_path(self):
         version = build_setup.resolve_build_version("V3.3.11", True, True, "V5.7")
         self.assertEqual("V5.7", version)
+
+    def test_setup_build_keeps_current_version_by_default(self):
+        """A setup build must not increment the version without explicit input."""
+        with patch.object(sys, "argv", ["build_setup.py"]):
+            args = build_setup.parse_args()
+        version = build_setup.resolve_build_version("V3.3", args.bump_minor, args.bump_major, args.version)
+        self.assertEqual("V3.3", version)
+
+    def test_old_inverted_version_flags_are_removed(self):
+        """The implicit auto-bump command path must not return."""
+        self.assertNotIn("--no-version-increment", self.build_source)
+        self.assertNotIn("--no-version-bump", self.build_source)
+        self.assertIn('command.append("--bump-minor")', self.builder_source)
 
     def test_versions_are_always_two_component(self):
         self.assertEqual("V1.0", build_setup.normalize_version("V1.0.2"))

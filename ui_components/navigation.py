@@ -1,15 +1,17 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QSizePolicy, QWidget
 
-from constants import C_BORDER, OPTIONAL_MAIN_TAB_LABELS
-from mode_catalog import FUSION_GROUPS
+from constants import C_BORDER
+from services.multiple_design_constants import MULTIPLE_MAIN_TAB
 
 DEFAULT_MAIN_TAB_COLORS = {
     "advanced": {"base": "#5E6F8F", "text": "#F8FAFF", "active_text": "#273A62"},
     "regions": {"base": "#2F6F73", "text": "#F5FCFC", "active_text": "#174448"},
+    "mesh": {"base": "#546A76", "text": "#F8FBFC", "active_text": "#273B46"},
     "texture": {"base": "#A85A6A", "text": "#FFFDF9", "active_text": "#541C27"},
     "tpms": {"base": "#6E8F5B", "text": "#F9F7EF", "active_text": "#2B4721"},
     "porous": {"base": "#6A8FA6", "text": "#F6FBFD", "active_text": "#264858"},
+    "multiple": {"base": "#7F8668", "text": "#FFFDF7", "active_text": "#3B4226"},
     "fusion": {"base": "#8A6FA8", "text": "#FAF7FD", "active_text": "#4E356A"},
     "printing": {"base": "#5F756B", "text": "#F7FBF7", "active_text": "#2F4238"},
 }
@@ -18,7 +20,7 @@ DEFAULT_MAIN_BAR_BG = "#E7E3D4"
 DEFAULT_SUB_BAR_BG = "#EEF2E7"
 MAIN_NAV_MARGIN = 8
 MAIN_NAV_SPACING = 3
-MAIN_TAB_WIDTH = 68
+MAIN_TAB_WIDTH = 60
 MAIN_TAB_HEIGHT = 40
 MAIN_NAV_ACTION_WIDTHS = {
     "open_project": 74,
@@ -38,36 +40,19 @@ SUB_TAB_COMPACT_THRESHOLD = 9
 SUB_TAB_SPACING = 8
 SUB_TAB_COMPACT_SPACING = 5
 SUB_TABS_DISPLAY_CONTAINER_WIDTH = 290
-FUSION_SUB_TAB_SPACING = 6
-FUSION_BUTTON_SPACING = 4
-FUSION_GROUP_MARGIN = 2
-FUSION_TAB_WIDTH = 78
-FUSION_MATH_TAB_WIDTH = 56
-FUSION_TAB_HEIGHT = 30
-FUSION_GROUP_TAB_WIDTHS = {
-    "Mathematical Blending": FUSION_MATH_TAB_WIDTH,
-}
-
 
 class NavigationBuilder:
     def __init__(self, app):
         self.app = app
 
-    def _fusion_nav_title(self, mode: str) -> str:
+    @staticmethod
+    def _main_tab_nav_title(tab_id: str, label: str) -> str:
         compact_titles = {
-            "Linear": "Linear",
-            "Sigmoid": "Sigmoid",
-            "Radial": "Radial",
-            "Periodic": "Periodic",
-            "IQ Smooth Min": "IQ Min",
-            "Threshold Grading": "Thresh",
-            "R-Function": "R-Func",
-            "Union": "Union",
-            "Intersection": "Intersect",
-            "Difference": "Diff",
-            "Masking / Spatial Partitioning": "Masking",
+            "advanced": "Adv",
+            "printing": "3D",
+            "texture": "Texture",
         }
-        return compact_titles.get(mode, self.app.mode_titles.get(mode, mode))
+        return compact_titles.get(tab_id, label)
 
     def _sub_tab_nav_title(self, mode: str, compact: bool) -> str:
         if not compact:
@@ -97,12 +82,12 @@ class NavigationBuilder:
         layout.setSpacing(MAIN_NAV_SPACING)
         self.app.main_tab_buttons = {}
         for main_tab_id, label in self.app.main_tabs:
-            button = QPushButton(label)
+            button = QPushButton(self._main_tab_nav_title(main_tab_id, label))
+            button.setToolTip(label)
             button.setFixedSize(MAIN_TAB_WIDTH, MAIN_TAB_HEIGHT)
             button.clicked.connect(lambda checked=False, tab_id=main_tab_id: self.app.switch_main_tab(tab_id))
             self.app.main_tab_buttons[main_tab_id] = button
             layout.addWidget(button)
-            button.setVisible(self._main_tab_is_visible(main_tab_id))
         layout.addStretch()
         for button, width in (
             (self.app.btn_open_project, MAIN_NAV_ACTION_WIDTHS["open_project"]),
@@ -116,24 +101,6 @@ class NavigationBuilder:
             button.setProperty("_gitterburg_header_button", True)
             layout.addWidget(button)
         return frame
-
-    def set_optional_main_tabs_visible(self, visible: bool) -> None:
-        """Show or hide all optional main tabs as one edition group."""
-        for tab_id in OPTIONAL_MAIN_TAB_LABELS:
-            button = self.app.main_tab_buttons.get(tab_id)
-            if button is not None:
-                button.setVisible(bool(visible))
-        if not visible and self.app.current_main_tab in OPTIONAL_MAIN_TAB_LABELS:
-            self.app.switch_main_tab(self._first_visible_main_tab())
-
-    def _main_tab_is_visible(self, tab_id: str) -> bool:
-        return tab_id not in OPTIONAL_MAIN_TAB_LABELS or self.app.optional_tabs_visible
-
-    def _first_visible_main_tab(self) -> str:
-        for tab_id, _label in self.app.main_tabs:
-            if self._main_tab_is_visible(tab_id):
-                return tab_id
-        return "lattice"
 
     def build_sub_tabs(self):
         theme = getattr(self.app, "ui_theme", {})
@@ -172,14 +139,18 @@ class NavigationBuilder:
                 self._remove_sub_tab_widget(widget)
 
         self.app.sub_tab_buttons = {}
+        if self.app.current_main_tab == MULTIPLE_MAIN_TAB:
+            self._refresh_multiple_tools_bar(theme)
+            return
         if self.app.current_main_tab == "fusion":
             if getattr(self.app, "sub_tabs_frame", None) is not None:
-                self.app.sub_tabs_frame.setFixedHeight(86)
+                self.app.sub_tabs_frame.setFixedHeight(60)
+                self.app.sub_tabs_frame.setStyleSheet(
+                    f"QFrame#PanelFrame {{ background: {theme.get('sub_bar_bg', DEFAULT_SUB_BAR_BG)}; "
+                    f"border: 1px solid {theme.get('border', C_BORDER)}; border-radius: 8px; }}"
+                )
             self.app.sub_tabs_layout.setContentsMargins(MAIN_NAV_MARGIN, MAIN_NAV_MARGIN, MAIN_NAV_MARGIN, MAIN_NAV_MARGIN)
-            self.app.sub_tabs_layout.setSpacing(FUSION_SUB_TAB_SPACING)
-            for group_name, modes in FUSION_GROUPS.items():
-                group_widget = self._build_fusion_group(group_name, modes)
-                self.app.sub_tabs_layout.addWidget(group_widget, 1)
+            self.app.sub_tabs_layout.setSpacing(SUB_TAB_SPACING)
             self.app.sub_tabs_layout.addStretch()
             if getattr(self.app, "sub_tabs_display_container", None) is not None:
                 self.app.sub_tabs_layout.addWidget(self.app.sub_tabs_display_container, 0, Qt.AlignmentFlag.AlignRight)
@@ -212,51 +183,20 @@ class NavigationBuilder:
             self.app.sub_tabs_layout.addWidget(self.app.sub_tabs_display_container, 0, Qt.AlignmentFlag.AlignRight)
         self._apply_tab_styles()
 
-    def _build_fusion_group(self, group_name: str, modes: list[str]) -> QWidget:
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
-        layout.setContentsMargins(FUSION_GROUP_MARGIN, 0, FUSION_GROUP_MARGIN, 0)
-        layout.setSpacing(1)
-
-        header_row = QHBoxLayout()
-        header_row.setContentsMargins(0, 0, 0, 0)
-        header_row.setSpacing(6)
-        left_line = QFrame()
-        left_line.setFrameShape(QFrame.Shape.HLine)
-        left_line.setStyleSheet("color: rgba(81,65,97,0.30);")
-        right_line = QFrame()
-        right_line.setFrameShape(QFrame.Shape.HLine)
-        right_line.setStyleSheet("color: rgba(81,65,97,0.30);")
-        header = QLabel(group_name)
-        header.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        header.setStyleSheet(
-            "QLabel { color: rgba(81,65,97,0.72); font-weight: 700; "
-            "padding: 0px 0 1px 0; border: none; background: transparent; }"
-        )
-        header_row.addWidget(left_line, 1)
-        header_row.addWidget(header, 0)
-        header_row.addWidget(right_line, 1)
-        layout.addLayout(header_row)
-
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(FUSION_BUTTON_SPACING)
-        tab_width = FUSION_GROUP_TAB_WIDTHS.get(group_name, FUSION_TAB_WIDTH)
-        for mode in modes:
-            if mode not in self.app.sub_tabs_by_main.get("fusion", []):
-                continue
-            button = self._build_fusion_tab_button(mode, tab_width)
-            self.app.sub_tab_buttons[mode] = button
-            row.addWidget(button)
-        row.addStretch()
-        layout.addLayout(row)
-        return widget
-
-    def _build_fusion_tab_button(self, mode: str, width: int) -> QPushButton:
-        button = QPushButton(self._fusion_nav_title(mode))
-        button.setFixedSize(width, FUSION_TAB_HEIGHT)
-        button.clicked.connect(lambda checked=False, mode_id=mode: self.app.switch_sub_tab(mode_id))
-        return button
+    def _refresh_multiple_tools_bar(self, theme: dict) -> None:
+        if getattr(self.app, "sub_tabs_frame", None) is not None:
+            self.app.sub_tabs_frame.setFixedHeight(60)
+            self.app.sub_tabs_frame.setStyleSheet(
+                f"QFrame#PanelFrame {{ background: {theme.get('sub_bar_bg', DEFAULT_SUB_BAR_BG)}; "
+                f"border: 1px solid {theme.get('border', C_BORDER)}; border-radius: 8px; }}"
+            )
+        self.app.sub_tabs_layout.setContentsMargins(8, 8, 8, 8)
+        self.app.sub_tabs_layout.setSpacing(6)
+        self.app.page_builder._build_multiple_tools_bar(self.app.sub_tabs_layout)
+        self.app.sub_tabs_layout.addStretch()
+        if getattr(self.app, "sub_tabs_display_container", None) is not None:
+            self.app.sub_tabs_layout.addWidget(self.app.sub_tabs_display_container, 0, Qt.AlignmentFlag.AlignRight)
+        self._apply_tab_styles()
 
     def refresh_theme(self):
         theme = getattr(self.app, "ui_theme", {})

@@ -21,6 +21,9 @@ class SmoothstepMergeMethod(BaseMergeMethod):
     short_description = "Smooth polynomial transition between adjacent structures."
     equation_text = "F(x) = (1-w)F1 + wF2, where w = smootherstep(t) gives a C1/C2-continuous transition."
     academic_note = "Uses a Hermite-style polynomial weight to reduce abrupt geometric discontinuities in neighboring implicit fields."
+    domain = "Algebraic implicit-field interpolation."
+    exactness = "Smooth sampled-field interpolation approximation."
+    limitations = ("Smooths the scalar transition but does not prove manifold or topology preservation.",)
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         return [

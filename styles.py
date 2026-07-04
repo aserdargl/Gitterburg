@@ -189,6 +189,7 @@ def get_global_stylesheet(theme: dict | None = None) -> str:
             color: {text_primary};
             border-radius: 12px;
             padding: 0px;
+            text-align: center;
             border: 1px solid {field_border};
             font-size: 13px;
             font-weight: 600;
@@ -543,7 +544,8 @@ def get_export_dialog_stylesheet(theme: dict | None = None) -> str:
             min-height: 28px;
             max-height: 28px;
             border-radius: 10px;
-            padding: 0px 14px;
+            padding: 0px;
+            text-align: center;
             font-size: 11px;
             font-weight: 600;
         }}

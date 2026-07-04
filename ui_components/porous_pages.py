@@ -6,7 +6,7 @@ from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advan
 
 class PorousPageMixin:
     def _create_boundary_layers_group(self, mode: str):
-        from PySide6.QtWidgets import QGroupBox, QVBoxLayout, QHBoxLayout, QLabel, QCheckBox, QComboBox, QLineEdit, QGridLayout
+        from PySide6.QtWidgets import QGroupBox, QVBoxLayout, QHBoxLayout, QLabel, QCheckBox, QComboBox, QLineEdit
         from PySide6.QtGui import QDoubleValidator, QLocale
 
         group = QGroupBox("Boundary Layers")

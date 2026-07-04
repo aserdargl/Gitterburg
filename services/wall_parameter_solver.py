@@ -146,7 +146,9 @@ def solve(
     authoritative and never changed.  Returns only the keys that change; sets
     ``conflict`` when no unlocked dependent is available to absorb the edit.
     """
-    locked = lambda key: bool(locks.get(key, False))
+    def locked(key: str) -> bool:
+        return bool(locks.get(key, False))
+
     result = SolveResult()
     if edited_key in (DENSITY, THICKNESS, CELL):
         _solve_c1(calibration, values, locked, edited_key, result)

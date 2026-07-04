@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
-from core.analysis import extract_solid_mesh_region, weld_vertices
+import core.analysis as analysis_module
+from core.analysis import extract_partitioned_solid_mesh, extract_solid_mesh_region, weld_vertices
 
 
 def _sphere_grid(n: int = 48):
@@ -76,6 +78,24 @@ class SlabMarchingTests(unittest.TestCase):
         counts = _edge_counts(faces)
         # A watertight manifold has every edge shared by exactly two triangles.
         self.assertTrue(np.all(counts == 2), msg=f"non-manifold edges: {(counts != 2).sum()}")
+
+    def test_partitioned_extractor_matches_full_marching(self) -> None:
+        signed, rx, ry, rz = _sphere_grid(72)
+        full_v, full_f = extract_solid_mesh_region(signed, rx, ry, rz)
+        part_v, part_f = extract_partitioned_solid_mesh(signed, rx, ry, rz)
+
+        self.assertGreater(len(part_f), 0)
+        self.assertAlmostEqual(_surface_area(part_v, part_f), _surface_area(full_v, full_f), delta=_surface_area(full_v, full_f) * 1e-3)
+        self.assertTrue(np.all(_edge_counts(part_f) == 2))
+
+    def test_large_partitioned_extractor_does_not_restore_whole_volume_path(self) -> None:
+        signed, rx, ry, rz = _sphere_grid(72)
+
+        with patch.object(analysis_module, "extract_solid_mesh", side_effect=AssertionError("old path")):
+            vertices, faces = analysis_module.extract_partitioned_solid_mesh(signed, rx, ry, rz)
+
+        self.assertGreater(len(vertices), 0)
+        self.assertGreater(len(faces), 0)
 
 
 if __name__ == "__main__":

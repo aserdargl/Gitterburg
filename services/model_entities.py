@@ -29,3 +29,5 @@ class GeneratedModel:
     field_view_field: Union[np.ndarray, float, None] = None
     field_view_label: str | None = None
     wall_layer_parts: dict[str, dict[str, np.ndarray]] | None = None
+    solid_signed_field: np.ndarray | None = None
+    solid_point_transform: dict[str, Any] | None = None

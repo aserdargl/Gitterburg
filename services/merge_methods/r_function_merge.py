@@ -31,6 +31,9 @@ class RFunctionMergeMethod(BaseMergeMethod):
     short_description = "Sharp or mathematically controlled implicit combination."
     equation_text = "R(a,b) = a + b ± λ (|a|^p + |b|^p)^(1/p), evaluated locally around the transition interface."
     academic_note = "R-functions offer a mathematically controlled implicit composition framework and can preserve sharper interfaces than polynomial field interpolation."
+    domain = "Implicit R-function composition."
+    exactness = "Analytical implicit-field operator evaluated on a sampled grid."
+    limitations = ("Current UI exposes Union and Intersection only; it is not a CAD solid boolean.",)
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         return [

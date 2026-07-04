@@ -3,16 +3,33 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
+from ui_components.hybrid_layout_constants import HYBRID_OPACITY_BUTTON_WIDTH, HYBRID_OPACITY_COLLAPSED_WIDTH
+from ui_components.opacity_control_constants import OPACITY_BORDER_GUTTER
+
 
 class HybridCompactLayoutTest(unittest.TestCase):
     """Regression checks for the compact Hybrid settings column."""
 
     def test_collapsed_opacity_control_does_not_reserve_slider_width(self) -> None:
-        """The collapsed Opacity button must reserve only its visible button width."""
+        """The Opacity control must stay off the group-title divider line."""
         source = _source("ui_components/fusion_pages.py")
-        self.assertIn("opacity_wrap.setFixedSize(HYBRID_OPACITY_COLLAPSED_WIDTH, 25)", source)
+        self.assertIn("opacity_row = QHBoxLayout()", source)
+        self.assertIn("opacity_row.setContentsMargins(0, HYBRID_OPACITY_ROW_TOP_GAP, 0, 0)", source)
+        self.assertIn("rl.addLayout(opacity_row)", source)
+        self.assertNotIn("opacity_wrap.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)", source)
         self.assertIn("opacity_wrap.setFixedWidth(HYBRID_OPACITY_PANEL_WIDTH)", source)
-        self.assertIn("count_row.addSpacing(HYBRID_REGION_ACTION_GAP)", source)
+        self.assertIn("opacity_wrap = make_opacity_wrap(opacity_btn, opacity_panel)", source)
+        self.assertNotIn("count_row.addWidget(opacity_wrap)", source)
+
+    def test_collapsed_opacity_wrapper_keeps_right_border_visible(self) -> None:
+        """The wrapper must leave paint room for the Opacity button border."""
+        self.assertGreaterEqual(HYBRID_OPACITY_COLLAPSED_WIDTH, HYBRID_OPACITY_BUTTON_WIDTH + OPACITY_BORDER_GUTTER)
+
+    def test_old_manual_opacity_wrapper_path_does_not_return(self) -> None:
+        """Opacity controls must use the shared wrapper instead of local layout copies."""
+        combined = _source("ui_components/fusion_pages.py") + _source("ui_components/region_studio_mixin.py")
+        self.assertNotIn("opacity_wrap_layout = QHBoxLayout(opacity_wrap)", combined)
+        self.assertGreaterEqual(combined.count("make_opacity_wrap(opacity_btn, opacity_panel)"), 2)
 
 
 def _source(relative_path: str) -> str:

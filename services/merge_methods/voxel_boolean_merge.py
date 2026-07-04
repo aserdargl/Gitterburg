@@ -20,6 +20,9 @@ class UnionMergeMethod(BaseMergeMethod):
     short_description = "Boolean-style union in signed-field space."
     equation_text = "S(x) = min(S1, S2)"
     academic_note = "Approximates a voxel-domain union by combining signed fields with the implicit minimum operator."
+    domain = "Signed-field boolean approximation."
+    exactness = "Sampled implicit-field approximation, not exact CAD boolean."
+    limitations = ("Resolution-dependent and does not operate on B-rep or mesh topology.",)
 
     def apply(
         self,
@@ -38,6 +41,9 @@ class IntersectionMergeMethod(BaseMergeMethod):
     short_description = "Boolean-style intersection in signed-field space."
     equation_text = "S(x) = max(S1, S2)"
     academic_note = "Approximates a voxel-domain intersection by combining signed fields with the implicit maximum operator."
+    domain = "Signed-field boolean approximation."
+    exactness = "Sampled implicit-field approximation, not exact CAD boolean."
+    limitations = ("Resolution-dependent and does not operate on B-rep or mesh topology.",)
 
     def apply(
         self,
@@ -56,6 +62,9 @@ class DifferenceMergeMethod(BaseMergeMethod):
     short_description = "Subtracts the right field from the left field in signed-field space."
     equation_text = "S(x) = max(S1, -S2)"
     academic_note = "Approximates a voxel-domain subtraction by carving the second signed field out of the first."
+    domain = "Signed-field boolean approximation."
+    exactness = "Sampled implicit-field approximation, not exact CAD boolean."
+    limitations = ("Resolution-dependent and does not operate on B-rep or mesh topology.",)
 
     def apply(
         self,
@@ -74,6 +83,9 @@ class MaskingSpatialPartitionMergeMethod(BaseMergeMethod):
     short_description = "Partitions space with a controllable mask and assigns one structure to each side."
     equation_text = "S(x) = (1-w)S1 + wS2, where w is driven by a spatial partition mask."
     academic_note = "Useful for direct left-right or region-wise assignment where the transition is governed by a spatial partition rather than field interpolation alone."
+    domain = "Spatial partition of sampled signed fields."
+    exactness = "Mask-driven sampled-field assignment approximation."
+    limitations = ("Does not compute physical overlap removal between exact solids.",)
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         return [

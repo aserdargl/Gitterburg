@@ -11,52 +11,22 @@ from .custom_widgets import (
     _azimuth_to_slider,
     _elevation_to_slider,
 )
+from .render_lighting import preview_light_intensities, preview_light_positions
+from .render_style_constants import PREVIEW_FILL_LIGHT_COLORS, PREVIEW_KEY_LIGHT_COLOR, PREVIEW_LIGHT_FOCAL_POINT
+from ui_components.main_window_state_constants import DEFAULT_LIGHT_AZIMUTH_DEGREES, DEFAULT_LIGHT_ELEVATION_DEGREES
 from constants import (
+    MODEL_COLOR,
     SECTION_CAP_COLOR,
     SECTION_CAP_DUAL_FILL_ALPHA,
     SECTION_CAP_DUAL_FILL_TOLERANCE,
     SECTION_CAP_FIELD_UPSCALE,
+    SECTION_CAP_MATERIAL_COLOR,
     SECTION_CAP_MIN_SLICE_POINTS,
     SECTION_CAP_NORMAL_SIGN_EPSILON,
     SECTION_CAP_THICKNESS_RATIO,
     SECTION_POSITION_SCALE,
 )
 from .render_scalar_mixin import _is_physical_core_overlay, _physical_core_overlay_colors
-
-REGION_RENDER_COLORS = [
-    "#E53935",
-    "#1E88E5",
-    "#43A047",
-    "#FDD835",
-    "#8E24AA",
-    "#FB8C00",
-    "#00ACC1",
-    "#3949AB",
-]
-
-SCALAR_BAR_FONT_OPTIONS = (
-    ("times", "Times New Roman", ("times.ttf", "timesnewroman.ttf")),
-    ("cambria", "Cambria", ("cambria.ttc", "cambria.ttf")),
-    ("calibri", "Calibri", ("calibri.ttf",)),
-    ("arial", "Arial", ("arial.ttf",)),
-    ("segoe", "Segoe UI", ("segoeui.ttf",)),
-    ("georgia", "Georgia", ("georgia.ttf",)),
-    ("garamond", "Garamond", ("gara.ttf", "garamond.ttf")),
-    ("palatino", "Palatino Linotype", ("pala.ttf", "palatino.ttf")),
-    ("courier", "Courier New", ("cour.ttf", "courier.ttf")),
-    ("consolas", "Consolas", ("consola.ttf",)),
-)
-
-SCALAR_BAR_TEXT_COLORS = (
-    ("charcoal", "Charcoal", "#2A2A2A"),
-    ("black", "Black", "#000000"),
-    ("slate", "Slate", "#334155"),
-    ("navy", "Navy", "#1E3A5F"),
-    ("graphite", "Graphite", "#4B5563"),
-    ("maroon", "Maroon", "#7F1D1D"),
-    ("forest", "Forest", "#14532D"),
-    ("white", "White", "#FFFFFF"),
-)
 
 class RenderSectionMixin:
         def _cached_gradient_values_for_vertices(self, display_mesh) -> tuple[np.ndarray, float, float]:
@@ -178,6 +148,9 @@ class RenderSectionMixin:
             return (float(lower[0]), float(upper[0]), float(lower[1]), float(upper[1]), float(lower[2]), float(upper[2]))
 
         def _apply_fast_section_plane(self, render: bool = True) -> bool:
+            if getattr(self, "current_solid_mesh", None) is not None:
+                self.apply_render_settings(reset_camera=False)
+                return True
             actors = list(getattr(self, "current_region_mesh_actors", []) or [])
             actor = getattr(self, "current_mesh_actor", None)
             if actor is not None:
@@ -267,10 +240,32 @@ class RenderSectionMixin:
                 self.current_section_cap_actor = None
 
         def _section_cap_actor_mesh(self, vedo, cap_mesh):
-            color = str(getattr(self, "section_cap_color", SECTION_CAP_COLOR) or SECTION_CAP_COLOR)
+            color = self._section_cap_render_color()
             actor_mesh = vedo.Mesh(cap_mesh, c=color, alpha=0.92)
             self._apply_physical_core_section_cap_colors(actor_mesh, cap_mesh)
             return actor_mesh
+
+        def _section_cap_render_color(self) -> str:
+            configured = str(getattr(self, "section_cap_color", SECTION_CAP_COLOR) or SECTION_CAP_COLOR)
+            if configured != SECTION_CAP_MATERIAL_COLOR:
+                return configured
+            material_color = getattr(self, "_current_material_render_color", None)
+            if callable(material_color) and hasattr(self, "current_color") and hasattr(self, "current_tone"):
+                return str(material_color())
+            return str(getattr(self, "current_color", MODEL_COLOR) or MODEL_COLOR)
+
+        def _section_cap_uses_material_color(self) -> bool:
+            configured = str(getattr(self, "section_cap_color", SECTION_CAP_COLOR) or SECTION_CAP_COLOR)
+            return configured == SECTION_CAP_MATERIAL_COLOR
+
+        def _refresh_section_cap_for_material_color(self, render: bool = True) -> None:
+            if not self._section_cap_uses_material_color():
+                return
+            if not (getattr(self, "section_enabled", False) and getattr(self, "section_cap_enabled", False)):
+                return
+            if getattr(self, "current_mesh", None) is None:
+                return
+            self._apply_fast_section_plane(render=render)
 
         def _apply_physical_core_section_cap_colors(self, actor_mesh, cap_mesh) -> bool:
             overlay = self._section_cap_physical_core_overlay()
@@ -700,25 +695,28 @@ class RenderSectionMixin:
         def _configure_preview_lights(self) -> None:
             import pyvista as pv
 
-            az_value = self.light_az_slider.value() if hasattr(self, "light_az_slider") else _azimuth_to_slider(45)
-            el_value = self.light_el_slider.value() if hasattr(self, "light_el_slider") else _elevation_to_slider(35)
+            az_value = (
+                self.light_az_slider.value()
+                if hasattr(self, "light_az_slider")
+                else _azimuth_to_slider(DEFAULT_LIGHT_AZIMUTH_DEGREES)
+            )
+            el_value = (
+                self.light_el_slider.value()
+                if hasattr(self, "light_el_slider")
+                else _elevation_to_slider(DEFAULT_LIGHT_ELEVATION_DEGREES)
+            )
             az = np.radians(_slider_to_azimuth(az_value))
             el = np.radians(_slider_to_elevation(el_value))
-            d = 6.0
-            kx = d * np.cos(el) * np.cos(az)
-            ky = d * np.cos(el) * np.sin(az)
-            kz = d * np.sin(el)
+            positions = preview_light_positions(float(az), float(el))
+            intensities = preview_light_intensities(self.current_lighting)
             self.key_light = pv.Light(
-                position=(kx, ky, kz), focal_point=(0, 0, 0),
-                color="white", intensity=1.35 * (self.current_lighting / 100.0),
+                position=positions[0], focal_point=PREVIEW_LIGHT_FOCAL_POINT,
+                color=PREVIEW_KEY_LIGHT_COLOR, intensity=intensities[0],
             )
             self.fill_lights = [
-                pv.Light(position=(-kx * 0.6, -ky * 0.6,  kz * 0.4), focal_point=(0, 0, 0),
-                         color=(1.0, 1.0, 1.0),  intensity=0.62 * (self.current_lighting / 100.0)),
-                pv.Light(position=( ky * 0.4, -kx * 0.4, -kz * 0.3), focal_point=(0, 0, 0),
-                         color=(0.92, 0.96, 1.0), intensity=0.42 * (self.current_lighting / 100.0)),
-                pv.Light(position=( 0.0,       0.0,      -d * 0.5),   focal_point=(0, 0, 0),
-                         color=(1.0, 0.98, 0.95), intensity=0.28 * (self.current_lighting / 100.0)),
+                pv.Light(position=positions[index], focal_point=PREVIEW_LIGHT_FOCAL_POINT,
+                         color=PREVIEW_FILL_LIGHT_COLORS[index - 1], intensity=intensities[index])
+                for index in range(1, len(positions))
             ]
             for light in [self.key_light] + self.fill_lights:
                 self.plotter.renderer.AddLight(light)

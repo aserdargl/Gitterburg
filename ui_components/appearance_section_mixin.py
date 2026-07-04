@@ -1,7 +1,7 @@
 import re
 
 from PySide6.QtCore import QEvent, QObject, QThread, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QColorDialog, QDialog, QGridLayout, QGroupBox,
     QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
@@ -9,19 +9,41 @@ from PySide6.QtWidgets import (
 from services.window_size_state import bind_window_size_state
 
 from constants import (
-    SECTION_AXIS_ITEMS, SECTION_CAP_COLOR_OPTIONS, SECTION_POSITION_MAX, SECTION_POSITION_MIN,
+    APPEARANCE_SECTION_AXIS_BUTTON_SIZE,
+    APPEARANCE_SECTION_AXIS_GROUP_WIDTH,
+    APPEARANCE_SECTION_AXIS_SPACING,
+    APPEARANCE_SECTION_BUTTON_HEIGHT,
+    APPEARANCE_SECTION_CAP_BUTTON_WIDTH,
+    APPEARANCE_SECTION_FINE_BUTTON_WIDTH,
+    APPEARANCE_SECTION_GROUP_HEIGHT,
+    APPEARANCE_SECTION_ROW_SPACING,
+    APPEARANCE_SECTION_TOGGLE_BUTTON_WIDTH,
+    DISPLAY_TONE_SLIDER_ABS_MAX,
+    SECTION_AXIS_ITEMS, SECTION_CAP_BUTTON_TEXT, SECTION_CAP_COLOR, SECTION_POSITION_MAX, SECTION_POSITION_MIN,
     SECTION_ADVANCED_CALCULATING_STATUS,
     SECTION_ADVANCED_DONE_STATUS,
     SECTION_ADVANCED_READY_STATUS,
     SECTION_RENDER_DEBOUNCE_MS,
+    APPEARANCE_DIALOG_HEIGHT,
+    APPEARANCE_DIALOG_WIDTH,
     WINDOW_GEOMETRY_KEY_APPEARANCE_DIALOG,
     WINDOW_GEOMETRY_KEY_SECTION_ADVANCED_DIALOG,
     WINDOW_GEOMETRY_KEY_SECTION_CONTROL_DIALOG,
-    MODEL_COLOR,
+    MATERIAL_COLOR_DEFAULT_BUTTON_TEXT,
+    MATERIAL_COLOR_DEFAULT_BUTTON_TOOLTIP,
 )
 from localization import UI_LABELS
-from .button_styles import ButtonFamily, axis_button_style, set_button_family
+from ui_components.main_window_state_constants import (
+    DEFAULT_CURRENT_TONE,
+    DEFAULT_DESIGNER_RENDER_ENABLED,
+    DEFAULT_LIGHT_AZIMUTH_DEGREES,
+    DEFAULT_LIGHT_ELEVATION_DEGREES,
+    DEFAULT_MATERIAL_METALLIC,
+    DEFAULT_MATERIAL_ROUGHNESS,
+)
+from .button_styles import ButtonFamily, axis_button_style, display_toggle_button_style, set_button_family, view_tool_button_style
 from .custom_widgets import _NoScrollSlider, _azimuth_to_slider, _elevation_to_slider
+from .render_style_constants import LIGHTING_SLIDER_DEFAULT, LIGHTING_SLIDER_MAX, LIGHTING_SLIDER_MIN
 from .section_control_dialog import SectionAdvancedDialog, SectionControlDialog
 
 
@@ -98,88 +120,109 @@ class AppearanceSectionMixin:
             self.appearance_dialog = QDialog(self)
             self.appearance_dialog.setModal(False)
             self.appearance_dialog.setWindowTitle(UI_LABELS["EN"]["display_panel"])
-            self.appearance_dialog.resize(430, 300)
+            self.appearance_dialog.setObjectName("AppearanceDialog")
+            self.appearance_dialog.setFont(QFont("Arial", 9))
+            self.appearance_dialog.resize(APPEARANCE_DIALOG_WIDTH, APPEARANCE_DIALOG_HEIGHT)
+            self.appearance_dialog.setStyleSheet(
+                "QDialog#AppearanceDialog { background: #F7F3E6; }"
+                "QDialog#AppearanceDialog QLabel, QDialog#AppearanceDialog QPushButton, "
+                "QDialog#AppearanceDialog QGroupBox { font-family: Arial; }"
+                "QGroupBox#AppearanceControlsGroup, QGroupBox#AppearanceSectionGroup { "
+                "background: #FFFCF3; border: 1px solid #D0BF83; border-radius: 7px; "
+                "margin-top: 7px; font-size: 11px; font-weight: 800; color: #2A3C18; }"
+                "QGroupBox#AppearanceControlsGroup::title, QGroupBox#AppearanceSectionGroup::title { "
+                "subcontrol-origin: margin; left: 10px; padding: 0 4px; background: #FFFCF3; }"
+                "QLabel#AppearanceFieldLabel { color: #283549; font-size: 10px; font-weight: 700; }"
+            )
             bind_window_size_state(self.appearance_dialog, WINDOW_GEOMETRY_KEY_APPEARANCE_DIALOG)
 
             dialog_layout = QVBoxLayout(self.appearance_dialog)
-            dialog_layout.setContentsMargins(10, 10, 10, 10)
-            dialog_layout.setSpacing(6)
+            dialog_layout.setContentsMargins(12, 10, 12, 12)
+            dialog_layout.setSpacing(8)
 
             controls = QGroupBox(UI_LABELS["EN"]["display_panel"])
+            controls.setObjectName("AppearanceControlsGroup")
             dialog_layout.addWidget(controls)
             self.appearance_dialog_group = controls
             appearance_layout = QGridLayout(controls)
-            appearance_layout.setContentsMargins(8, 11, 8, 8)
-            appearance_layout.setHorizontalSpacing(6)
-            appearance_layout.setVerticalSpacing(5)
+            appearance_layout.setContentsMargins(10, 14, 10, 10)
+            appearance_layout.setHorizontalSpacing(8)
+            appearance_layout.setVerticalSpacing(6)
 
             self.color_label = QLabel("Color")
-            self.color_preview = QPushButton()
-            self.color_preview.setFixedSize(34, 20)
-            self.color_preview.setStyleSheet(
-                f"background: {MODEL_COLOR}; border: 1px solid #9D9171; border-radius: 6px;"
+            self.color_pick_button = QPushButton("Color")
+            self.color_pick_button.setFixedSize(
+                APPEARANCE_SECTION_TOGGLE_BUTTON_WIDTH,
+                APPEARANCE_SECTION_BUTTON_HEIGHT,
             )
-            self.color_preview.clicked.connect(self.select_color)
+            self.color_pick_button.clicked.connect(self.select_color)
+            self.color_default_button = QPushButton(MATERIAL_COLOR_DEFAULT_BUTTON_TEXT)
+            self.color_default_button.setFixedSize(75, 24)
+            self.color_default_button.setToolTip(MATERIAL_COLOR_DEFAULT_BUTTON_TOOLTIP)
+            self.color_default_button.setStyleSheet(view_tool_button_style(False))
+            self.color_default_button.clicked.connect(self.reset_material_color_to_default)
+            color_row = QHBoxLayout()
+            color_row.setContentsMargins(0, 0, 0, 0)
+            color_row.setSpacing(6)
+            color_row.addWidget(self.color_pick_button)
+            color_row.addWidget(self.color_default_button)
+            color_row.addStretch()
+            color_widget = QWidget()
+            color_widget.setLayout(color_row)
 
             self.tone_label = QLabel("Tone")
             self.tone_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
-            self.tone_slider.setRange(-300, 300)
-            self.tone_slider.setValue(0)
+            self.tone_slider.setRange(-DISPLAY_TONE_SLIDER_ABS_MAX, DISPLAY_TONE_SLIDER_ABS_MAX)
+            self.tone_slider.setValue(DEFAULT_CURRENT_TONE)
             self.tone_slider.setFixedHeight(16)
             self.tone_slider.valueChanged.connect(self.on_tone_changed)
 
             self.lighting_label = QLabel("Lighting")
             self.lighting_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
-            self.lighting_slider.setRange(0, 200)
-            self.lighting_slider.setValue(100)
+            self.lighting_slider.setRange(LIGHTING_SLIDER_MIN, LIGHTING_SLIDER_MAX)
+            self.lighting_slider.setValue(LIGHTING_SLIDER_DEFAULT)
             self.lighting_slider.setFixedHeight(16)
             self.lighting_slider.valueChanged.connect(self.on_lighting_changed)
 
-            self.matte_label = QLabel("Matte")
-            self.matte_button = QPushButton("Off")
-            self.matte_button.setCheckable(True)
-            self.matte_button.setChecked(bool(getattr(self, "matte_enabled", False)))
-            self.matte_button.setFixedSize(45, 20)
-            self.matte_button.clicked.connect(self.on_matte_toggled)
-            self.matte_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
-            self.matte_slider.setRange(0, 100)
-            self.matte_slider.setValue(int(getattr(self, "matte_strength", 35)))
-            self.matte_slider.setFixedHeight(16)
-            self.matte_slider.valueChanged.connect(self.on_matte_strength_changed)
-            matte_row = QHBoxLayout()
-            matte_row.setContentsMargins(0, 0, 0, 0)
-            matte_row.setSpacing(5)
-            matte_row.addWidget(self.matte_button)
-            matte_row.addWidget(self.matte_slider, 1)
-            matte_widget = QWidget()
-            matte_widget.setLayout(matte_row)
-            self._refresh_matte_controls()
+            self.designer_render_label = QLabel("Designer")
+            self.designer_render_button = QPushButton("Designer")
+            self.designer_render_button.setCheckable(True)
+            self.designer_render_button.setChecked(
+                bool(getattr(self, "designer_render_enabled", DEFAULT_DESIGNER_RENDER_ENABLED))
+            )
+            self.designer_render_button.setFixedSize(
+                APPEARANCE_SECTION_TOGGLE_BUTTON_WIDTH,
+                APPEARANCE_SECTION_BUTTON_HEIGHT,
+            )
+            set_button_family(self.designer_render_button, ButtonFamily.DISPLAY_TOGGLE)
+            self.designer_render_button.setStyleSheet(display_toggle_button_style(False))
+            self.designer_render_button.toggled.connect(self.on_designer_render_toggled)
 
             self.roughness_label = QLabel("Roughness")
             self.roughness_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
             self.roughness_slider.setRange(0, 100)
-            self.roughness_slider.setValue(28)
+            self.roughness_slider.setValue(DEFAULT_MATERIAL_ROUGHNESS)
             self.roughness_slider.setFixedHeight(16)
             self.roughness_slider.valueChanged.connect(self._fast_update_color)
 
             self.metallic_label = QLabel("Metallic")
             self.metallic_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
             self.metallic_slider.setRange(0, 100)
-            self.metallic_slider.setValue(18)
+            self.metallic_slider.setValue(DEFAULT_MATERIAL_METALLIC)
             self.metallic_slider.setFixedHeight(16)
             self.metallic_slider.valueChanged.connect(self._fast_update_color)
 
             self.light_az_label = QLabel("Light Az.")
             self.light_az_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
             self.light_az_slider.setRange(-100, 100)
-            self.light_az_slider.setValue(_azimuth_to_slider(45))
+            self.light_az_slider.setValue(_azimuth_to_slider(DEFAULT_LIGHT_AZIMUTH_DEGREES))
             self.light_az_slider.setFixedHeight(16)
             self.light_az_slider.valueChanged.connect(self._update_key_light)
 
             self.light_el_label = QLabel("Light El.")
             self.light_el_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
             self.light_el_slider.setRange(-100, 100)
-            self.light_el_slider.setValue(_elevation_to_slider(35))
+            self.light_el_slider.setValue(_elevation_to_slider(DEFAULT_LIGHT_ELEVATION_DEGREES))
             self.light_el_slider.setFixedHeight(16)
             self.light_el_slider.valueChanged.connect(self._update_key_light)
 
@@ -200,13 +243,13 @@ class AppearanceSectionMixin:
                 preset_row.addWidget(btn)
 
             appearance_layout.addWidget(self.color_label,      0, 0)
-            appearance_layout.addWidget(self.color_preview,    0, 1)
+            appearance_layout.addWidget(color_widget,          0, 1)
             appearance_layout.addWidget(self.tone_label,       1, 0)
             appearance_layout.addWidget(self.tone_slider,      1, 1)
             appearance_layout.addWidget(self.lighting_label,   2, 0)
             appearance_layout.addWidget(self.lighting_slider,  2, 1)
-            appearance_layout.addWidget(self.matte_label,      3, 0)
-            appearance_layout.addWidget(matte_widget,          3, 1)
+            appearance_layout.addWidget(self.designer_render_label, 3, 0)
+            appearance_layout.addWidget(self.designer_render_button, 3, 1)
             appearance_layout.addWidget(self.roughness_label,  4, 0)
             appearance_layout.addWidget(self.roughness_slider, 4, 1)
             appearance_layout.addWidget(self.metallic_label,   5, 0)
@@ -218,53 +261,81 @@ class AppearanceSectionMixin:
             preset_widget = QWidget()
             preset_widget.setLayout(preset_row)
             self.presets_label = QLabel("Presets")
+            for label in (
+                self.color_label, self.tone_label, self.lighting_label, self.designer_render_label,
+                self.roughness_label, self.metallic_label, self.light_az_label,
+                self.light_el_label, self.presets_label,
+            ):
+                label.setObjectName("AppearanceFieldLabel")
             appearance_layout.addWidget(self.presets_label, 8, 0)
             appearance_layout.addWidget(preset_widget,      8, 1)
+            if hasattr(self, "_sync_material_color_controls"):
+                self._sync_material_color_controls()
+            if hasattr(self, "_refresh_designer_render_controls"):
+                self._refresh_designer_render_controls()
 
             self.section_group = QGroupBox("Section Cut")
+            self.section_group.setObjectName("AppearanceSectionGroup")
+            self.section_group.setFixedHeight(APPEARANCE_SECTION_GROUP_HEIGHT)
             dialog_layout.addWidget(self.section_group)
-            section_layout = QVBoxLayout(self.section_group)
+            section_layout = QHBoxLayout(self.section_group)
             section_layout.setContentsMargins(8, 11, 8, 8)
-            section_layout.setSpacing(5)
+            section_layout.setSpacing(APPEARANCE_SECTION_ROW_SPACING)
+            section_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
 
             self.section_toggle = QPushButton("Section")
             self.section_toggle.setCheckable(True)
-            self.section_toggle.setFixedHeight(24)
+            self.section_toggle.setFixedSize(
+                APPEARANCE_SECTION_TOGGLE_BUTTON_WIDTH,
+                APPEARANCE_SECTION_BUTTON_HEIGHT,
+            )
             self.section_toggle.setStyleSheet(axis_button_style(False, font_px=10, radius=6))
             self.section_toggle.toggled.connect(self._on_section_toggle_changed)
             section_layout.addWidget(self.section_toggle)
-            self.section_cap_toggle = QPushButton("Highlight")
+            self.section_cap_toggle = QPushButton(SECTION_CAP_BUTTON_TEXT)
             self.section_cap_toggle.setCheckable(True)
-            self.section_cap_toggle.setFixedHeight(24)
+            self.section_cap_toggle.setFixedSize(
+                APPEARANCE_SECTION_CAP_BUTTON_WIDTH,
+                APPEARANCE_SECTION_BUTTON_HEIGHT,
+            )
             self.section_cap_toggle.setStyleSheet(axis_button_style(False, font_px=10, radius=6))
             self.section_cap_toggle.toggled.connect(self._on_section_cap_toggle_changed)
             section_layout.addWidget(self.section_cap_toggle)
-            self.section_cap_color_button = QPushButton("Color")
-            self.section_cap_color_button.setFixedHeight(24)
-            self.section_cap_color_button.clicked.connect(self._choose_section_cap_color)
-            section_layout.addWidget(self.section_cap_color_button)
 
             self.section_axis_widget = QWidget()
+            self.section_axis_widget.setFixedSize(
+                APPEARANCE_SECTION_AXIS_GROUP_WIDTH,
+                APPEARANCE_SECTION_BUTTON_HEIGHT,
+            )
             section_axis_row = QHBoxLayout(self.section_axis_widget)
             section_axis_row.setContentsMargins(0, 0, 0, 0)
-            section_axis_row.setSpacing(1)
+            section_axis_row.setSpacing(APPEARANCE_SECTION_AXIS_SPACING)
             self.section_axis_buttons = {}
             for axis in SECTION_AXIS_ITEMS:
                 btn = QPushButton(axis)
                 btn.setCheckable(True)
-                btn.setFixedSize(24, 24)
+                btn.setFixedSize(
+                    APPEARANCE_SECTION_AXIS_BUTTON_SIZE,
+                    APPEARANCE_SECTION_AXIS_BUTTON_SIZE,
+                )
                 set_button_family(btn, ButtonFamily.AXIS)
                 btn.setStyleSheet(axis_button_style(False, font_px=10, radius=5))
                 btn.clicked.connect(lambda _checked=False, a=axis: self._set_section_axis(a))
                 self.section_axis_buttons[axis] = btn
                 section_axis_row.addWidget(btn)
-            section_axis_row.addStretch()
             section_layout.addWidget(self.section_axis_widget)
 
             self.section_controls_button = QPushButton("Fine Controls")
-            self.section_controls_button.setFixedHeight(24)
+            self.section_controls_button.setFixedSize(
+                APPEARANCE_SECTION_FINE_BUTTON_WIDTH,
+                APPEARANCE_SECTION_BUTTON_HEIGHT,
+            )
+            self.section_controls_button.setStyleSheet(axis_button_style(False, font_px=10, radius=6))
             self.section_controls_button.clicked.connect(self.open_section_control_dialog)
             section_layout.addWidget(self.section_controls_button)
+            section_layout.addStretch()
+            for widget in self.appearance_dialog.findChildren(QWidget):
+                widget.setFont(QFont("Arial", 9))
             self._refresh_section_controls()
 
         def _refresh_section_controls(self) -> None:
@@ -285,9 +356,10 @@ class AppearanceSectionMixin:
                 self.section_cap_toggle.setEnabled(bool(self.section_enabled))
                 self.section_cap_toggle.setStyleSheet(axis_button_style(self.section_cap_enabled, font_px=10, radius=6))
                 self.section_cap_toggle.blockSignals(False)
-            if hasattr(self, "section_cap_color_button"):
-                self.section_cap_color_button.setEnabled(self.section_enabled and self.section_cap_enabled)
-                self._style_section_cap_color_button()
+            if hasattr(self, "section_cap_button"):
+                self.section_cap_button.blockSignals(True)
+                self.section_cap_button.setChecked(self.section_cap_enabled)
+                self.section_cap_button.blockSignals(False)
             if hasattr(self, "section_axis_widget"):
                 self.section_axis_widget.setVisible(self.section_enabled)
             if hasattr(self, "section_controls_button"):
@@ -327,8 +399,8 @@ class AppearanceSectionMixin:
                     self.apply_render_settings(reset_camera=False)
 
         def _choose_section_cap_color(self) -> None:
-            current = QColor(str(getattr(self, "section_cap_color", SECTION_CAP_COLOR_OPTIONS[0][1])))
-            selected = QColorDialog.getColor(current, self, "Section highlight color")
+            current = QColor(str(getattr(self, "_section_cap_render_color", lambda: SECTION_CAP_COLOR)()))
+            selected = QColorDialog.getColor(current, self, "Section cut color")
             if selected.isValid():
                 self._set_section_cap_color(selected.name())
 
@@ -338,14 +410,6 @@ class AppearanceSectionMixin:
             if self.section_enabled and self.section_cap_enabled and self.current_mesh is not None:
                 if not self._apply_fast_section_plane():
                     self.apply_render_settings(reset_camera=False)
-
-        def _style_section_cap_color_button(self) -> None:
-            color = str(getattr(self, "section_cap_color", SECTION_CAP_COLOR_OPTIONS[0][1]))
-            self.section_cap_color_button.setStyleSheet(
-                "QPushButton { "
-                f"background: {color}; color: #111827; border: 1px solid #64748B; "
-                "border-radius: 5px; font-weight: 600; padding: 0px; }"
-            )
 
         def _set_section_axis(self, axis: str) -> None:
             if axis not in SECTION_AXIS_ITEMS:

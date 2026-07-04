@@ -3,8 +3,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from PySide6.QtCore import QStandardPaths
-
 from constants import (
     CUSTOM_EQUATION_EDITOR_HEIGHT_KEY,
     EQUATION_BOX_HEIGHT_KEY,
@@ -12,6 +10,7 @@ from constants import (
     EQUATION_TEXT_MIN_HEIGHT,
     EQUATION_TEXT_USER_MAX_HEIGHT,
 )
+from services.app_data_paths import app_data_file
 
 
 def load_equation_box_height(
@@ -66,7 +65,4 @@ def _load_state(state_file: Path | None = None) -> dict:
 
 
 def _state_file_path() -> Path:
-    base_dir = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
-    app_data_dir = Path(base_dir) if base_dir else Path.home() / ".gitterburg"
-    app_data_dir.mkdir(parents=True, exist_ok=True)
-    return app_data_dir / EQUATION_BOX_STATE_FILE
+    return app_data_file(EQUATION_BOX_STATE_FILE)

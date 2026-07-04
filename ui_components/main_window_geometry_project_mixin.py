@@ -2,21 +2,8 @@ import json
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QStandardPaths, QTimer
-from PySide6.QtWidgets import (
-    QCheckBox,
-    QComboBox,
-    QLineEdit,
-    QDoubleSpinBox,
-    QPlainTextEdit,
-    QPushButton,
-    QSlider,
-    QSpinBox,
-)
+from PySide6.QtWidgets import QDoubleSpinBox, QInputDialog
 
-from services.acceleration_settings import (
-    set_rust_acceleration_enabled,
-)
 from services.file_dialog_history import get_open_file_name, get_save_file_name
 from services.import_geometry_constants import IMPORT_GEOMETRY_FILTER
 from services.mesh_export_constants import (
@@ -25,22 +12,7 @@ from services.mesh_export_constants import (
 from services.mesh_exporter import export_mesh
 from services.mesh_spacing import mesh_spacing_text, normalized_mesh_spacing
 from services.model_service_constants import (
-    CORE_LAYER_CENTER_X_KEY,
-    CORE_LAYER_CENTER_Y_KEY,
-    CORE_LAYER_CENTER_Z_KEY,
-    CORE_LAYER_HEIGHT_KEY,
-    CORE_LAYER_LENGTH_X_KEY,
-    CORE_LAYER_SUBTRACT_CENTER_X_KEY,
-    CORE_LAYER_SUBTRACT_CENTER_Y_KEY,
-    CORE_LAYER_SUBTRACT_CENTER_Z_KEY,
-    CORE_LAYER_SUBTRACT_ENABLED_KEY,
-    CORE_LAYER_SUBTRACT_HEIGHT_KEY,
-    CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
-    CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY,
-    CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
     CORE_LAYER_TOGGLE_SUFFIX,
-    CORE_LAYER_VOLUME_SHAPE_KEY,
-    CORE_LAYER_WIDTH_Y_KEY,
     CORE_LAYERS_MODE,
     FIELD_THICKNESS_KEY,
     THICKNESS_CONTROL_MODE,
@@ -48,17 +20,16 @@ from services.model_service_constants import (
 )
 
 from constants import (
-    DEFAULT_RUST_ACCELERATION_ENABLED,
-    RUST_ACCELERATION_STATE_KEY,
+    LEGACY_SECTION_CAP_DEFAULT_COLOR,
+    SECTION_CAP_COLOR,
     SECTION_POSITION_MAX,
     SECTION_POSITION_MIN,
 )
 from localization import (
     UI_LABELS,
 )
-from ui_components import (
-    _NoScrollComboBox,
-)
+from mode_catalog import FUSION_METHOD_DEFAULTS
+from ui_components.left_panel_state_mixin import LeftPanelStateMixin
 from ui_components.message_dialogs import show_warning_box
 from ui_components.mode_value_collectors import (
     STRUCTURE_DENSITY_PROPERTY,
@@ -70,45 +41,27 @@ from ui_components.mode_value_collectors import (
 from ui_components.export_notification import show_export_notification
 from ui_components.mesh_export_dialog import select_mesh_export_path
 
-LEFT_PANEL_STATE_FILE = "left_panel_state.json"
-LEFT_PANEL_STATE_VERSION = 5
-LEFT_PANEL_INPUT_WIDTHS_KEY = "input_panel_widths_by_mode"
-LEFT_PANEL_MODE_OPTIONS_KEY = "mode_options"
-LEFT_PANEL_SEQUENTIAL_STATES_KEY = "sequential_states"
-LEFT_PANEL_BOUND_WIDGETS_ATTR = "_left_panel_state_bound_widget_ids"
-LEFT_PANEL_RESTORED_INPUTS_ATTR = "_left_panel_restored_inputs"
-LEFT_PANEL_RESTORED_MODE_OPTIONS_ATTR = "_left_panel_restored_mode_options"
-LEFT_PANEL_RESTORED_SEQUENTIAL_ATTR = "_left_panel_restored_sequential_states"
-LEFT_PANEL_RESTORING_ATTR = "_left_panel_restoring"
-LEFT_PANEL_STATE_SAVE_DELAY_MS = 250
-CORE_LAYER_VOLUME_STATE_KEYS = (
-    CORE_LAYER_VOLUME_SHAPE_KEY,
-    CORE_LAYER_CENTER_X_KEY,
-    CORE_LAYER_CENTER_Y_KEY,
-    CORE_LAYER_CENTER_Z_KEY,
-    CORE_LAYER_LENGTH_X_KEY,
-    CORE_LAYER_WIDTH_Y_KEY,
-    CORE_LAYER_HEIGHT_KEY,
-    CORE_LAYER_SUBTRACT_ENABLED_KEY,
-    CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY,
-    CORE_LAYER_SUBTRACT_CENTER_X_KEY,
-    CORE_LAYER_SUBTRACT_CENTER_Y_KEY,
-    CORE_LAYER_SUBTRACT_CENTER_Z_KEY,
-    CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
-    CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
-    CORE_LAYER_SUBTRACT_HEIGHT_KEY,
-)
 APP_VERSION = "1.0"
 try:
     from app_version import APP_VERSION
 except ImportError:
     pass
 
-class MainWindowGeometryProjectMixin:
-        def _load_imported_geometry_from_path(self, path: str) -> None:
+
+def _section_cap_color_from_project(value, fallback: str) -> str:
+    if value is None:
+        return fallback
+    color = str(value)
+    if color.upper() == LEGACY_SECTION_CAP_DEFAULT_COLOR.upper():
+        return SECTION_CAP_COLOR
+    return color
+
+
+class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
+        def _load_imported_geometry_from_path(self, path: str, brep_deflection: float | None = None) -> None:
             from services.import_geometry import load_imported_geometry
 
-            self.imported_geometry = load_imported_geometry(path)
+            self.imported_geometry = load_imported_geometry(path, brep_deflection)
             self.model_cache.clear()
             self._sync_imported_geometry_boundary_options(auto_select=True)
             self.imported_geometry_label.setText(self.imported_geometry.name)
@@ -131,8 +84,9 @@ class MainWindowGeometryProjectMixin:
             )
             if not filename:
                 return
+            deflection = self._prompt_brep_deflection(filename)
             try:
-                self._load_imported_geometry_from_path(filename)
+                self._load_imported_geometry_from_path(filename, deflection)
             except Exception as exc:
                 if self.current_language == "TR":
                     self._report_error(
@@ -149,10 +103,53 @@ class MainWindowGeometryProjectMixin:
                         exc,
                     )
 
+        def _prompt_brep_deflection(self, filename: str) -> float | None:
+            """Ask for STEP/IGES tessellation deflection; None for mesh formats."""
+            from services.brep_import_settings import (
+                BREP_IMPORT_DEFLECTION_MAX_MM,
+                BREP_IMPORT_DEFLECTION_MIN_MM,
+                load_brep_linear_deflection,
+                save_brep_linear_deflection,
+            )
+            from services.import_geometry_constants import (
+                IMPORT_GEOMETRY_IGES_EXTENSIONS,
+                IMPORT_GEOMETRY_STEP_EXTENSIONS,
+            )
+
+            suffix = Path(filename).suffix.lower()
+            if suffix not in IMPORT_GEOMETRY_STEP_EXTENSIONS + IMPORT_GEOMETRY_IGES_EXTENSIONS:
+                return None
+            is_tr = self.current_language == "TR"
+            title = "Yuzey Kalitesi" if is_tr else "Tessellation Quality"
+            label = (
+                "Dogrusal sapma (mm) - kucuk deger = daha puruzsuz, daha yavas:"
+                if is_tr
+                else "Linear deflection (mm) - smaller = smoother, slower:"
+            )
+            value, accepted = QInputDialog.getDouble(
+                self,
+                title,
+                label,
+                load_brep_linear_deflection(),
+                BREP_IMPORT_DEFLECTION_MIN_MM,
+                BREP_IMPORT_DEFLECTION_MAX_MM,
+                3,
+            )
+            if not accepted:
+                return None
+            return save_brep_linear_deflection(value)
+
         def open_region_designer(self, project_path: str | None = None) -> None:
             from ui_components.region_designer_dialog import RegionDesignerDialog
 
             dialog = RegionDesignerDialog(self, project_path=project_path)
+            dialog.exec()
+
+        def open_cad_sketch(self) -> None:
+            """Open the 2D sketch-to-3D custom geometry dialog."""
+            from ui_components.cad_sketch_dialog import CadSketchDialog
+
+            dialog = CadSketchDialog(self)
             dialog.exec()
 
         def clear_imported_geometry(self) -> None:
@@ -170,7 +167,10 @@ class MainWindowGeometryProjectMixin:
             self._hide_visual_preview()
             self.current_model = None
             self.current_mesh = None
+            self.current_solid_mesh = None
             self.current_vedo_mesh = None
+            if hasattr(self, "_set_solid_phase_button_state"):
+                self._set_solid_phase_button_state(False)
             self.gradient_enabled = False
             self.field_view_enabled = False
             self._update_gradient_button_state()
@@ -415,562 +415,6 @@ class MainWindowGeometryProjectMixin:
                     exc
                 )
 
-        def _serialize_widget_value(self, widget):
-            if hasattr(widget, "currentText"):
-                return widget.currentText()
-            if isinstance(widget, QLineEdit) and hasattr(widget, "value"):
-                return widget.value()
-            if isinstance(widget, QLineEdit):
-                return widget.text()
-            if isinstance(widget, QDoubleSpinBox):
-                return widget.value()
-            if isinstance(widget, (QSpinBox, QSlider)):
-                return widget.value()
-            if isinstance(widget, QPlainTextEdit):
-                return widget.toPlainText()
-            if isinstance(widget, QCheckBox):
-                return widget.isChecked()
-            if isinstance(widget, QPushButton) and widget.isCheckable():
-                return widget.isChecked()
-            return None
-
-        def _apply_widget_value(self, widget, value) -> None:
-            if value is None:
-                return
-            if isinstance(widget, QLineEdit) and hasattr(widget, "setValue"):
-                try:
-                    widget.setValue(float(value))
-                except (TypeError, ValueError):
-                    return
-            elif isinstance(widget, QLineEdit):
-                widget.setText(str(value))
-            elif isinstance(widget, QDoubleSpinBox):
-                try:
-                    widget.setValue(float(value))
-                except (TypeError, ValueError):
-                    return
-            elif isinstance(widget, (QSpinBox, QSlider)):
-                try:
-                    widget.setValue(int(float(value)))
-                except (TypeError, ValueError):
-                    return
-            elif isinstance(widget, QPlainTextEdit):
-                widget.setPlainText(str(value))
-            elif isinstance(widget, QCheckBox):
-                widget.setChecked(bool(value))
-            elif isinstance(widget, QPushButton) and widget.isCheckable():
-                widget.setChecked(bool(value))
-            elif isinstance(widget, (QComboBox, _NoScrollComboBox)):
-                text = str(value)
-                index = widget.findData(text)
-                if index < 0:
-                    index = widget.findText(text)
-                if index >= 0:
-                    widget.setCurrentIndex(index)
-            elif hasattr(widget, "setCurrentText"):
-                widget.setCurrentText(str(value))
-
-        def _left_panel_state_path(self) -> Path:
-            base_dir = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
-            if not base_dir:
-                base_dir = str(Path.home() / ".gitterburg")
-            app_data_dir = Path(base_dir)
-            app_data_dir.mkdir(parents=True, exist_ok=True)
-            return app_data_dir / LEFT_PANEL_STATE_FILE
-
-        def _collect_left_panel_state(self) -> dict:
-            inputs: dict[str, object] = self._saved_left_panel_inputs()
-            for key, widget in self.inputs.items():
-                if key.startswith("Hybrid_") and key in {"Hybrid_type", "Hybrid_custom_enabled", "Hybrid_custom_eq"}:
-                    continue
-                value = self._serialize_widget_value(widget)
-                if value is not None:
-                    inputs[key] = value
-            return {
-                "version": LEFT_PANEL_STATE_VERSION,
-                "main_tab_id": self.current_main_tab,
-                "sub_tab_id": self.current_mode,
-                "inputs": inputs,
-                RUST_ACCELERATION_STATE_KEY: bool(getattr(self, "rust_acceleration_enabled", False)),
-                LEFT_PANEL_INPUT_WIDTHS_KEY: self._collect_input_panel_widths(),
-                LEFT_PANEL_MODE_OPTIONS_KEY: self._collect_left_panel_mode_options(),
-                LEFT_PANEL_SEQUENTIAL_STATES_KEY: self._collect_left_panel_sequential_states(),
-            }
-
-        def _saved_left_panel_inputs(self) -> dict[str, object]:
-            saved = getattr(self, LEFT_PANEL_RESTORED_INPUTS_ATTR, {})
-            return dict(saved) if isinstance(saved, dict) else {}
-
-        def _collect_left_panel_mode_options(self) -> dict[str, object]:
-            return {
-                "coordinate_systems": {
-                    str(mode): str(system)
-                    for mode, system in getattr(self, "coordinate_systems", {}).items()
-                },
-                "gradient_coord_system": str(getattr(self, "_gradient_coord_system", "cartesian")),
-                "gradient_mode": str(getattr(self, "_gradient_mode", "density")),
-                "graded_mode": str(getattr(self, "graded_mode_value", "mm")),
-                "mesh_units": self._collect_mesh_unit_state(),
-            }
-
-        def _collect_mesh_unit_state(self) -> dict[str, str]:
-            units: dict[str, str] = {}
-            for key, meta in self.input_meta.items():
-                unit_widget = meta.get("unit") if isinstance(meta, dict) else None
-                if self._is_mesh_input_key(str(key)) and unit_widget is not None and hasattr(unit_widget, "currentText"):
-                    units[str(key)] = str(unit_widget.currentText())
-            return units
-
-        def _collect_left_panel_sequential_states(self) -> dict[str, dict]:
-            states = self._saved_left_panel_sequential_states()
-            for mode in getattr(self, "all_modes", []):
-                if self._should_collect_left_panel_sequential_mode(mode):
-                    states[str(mode)] = self._collect_left_panel_sequential_mode_state(mode)
-            return states
-
-        def _saved_left_panel_sequential_states(self) -> dict[str, dict]:
-            saved = getattr(self, LEFT_PANEL_RESTORED_SEQUENTIAL_ATTR, {})
-            if not isinstance(saved, dict):
-                return {}
-            return {str(mode): dict(state) for mode, state in saved.items() if isinstance(state, dict)}
-
-        def _should_collect_left_panel_sequential_mode(self, mode: str) -> bool:
-            if not self._is_left_panel_sequential_mode(mode):
-                return False
-            return self._is_left_panel_mode_created(mode) and hasattr(self, "page_builder")
-
-        def _collect_left_panel_sequential_mode_state(self, mode: str) -> dict:
-            structures, merges = self.page_builder._capture_sequential_state(mode)
-            return {
-                "region_count": len(structures),
-                "regions": structures,
-                "merge_regions": merges,
-            }
-
-        def _is_left_panel_sequential_mode(self, mode: str) -> bool:
-            return mode == "Hybrid" or mode == CORE_LAYERS_MODE or self._is_fusion_mode(mode)
-
-        def _is_left_panel_mode_created(self, mode: str) -> bool:
-            created = getattr(self, "_created_mode_pages", None)
-            return created is None or mode in created
-
-        def _collect_input_panel_widths(self) -> dict[str, int]:
-            widths = getattr(self, "_manual_input_panel_width_by_mode", {})
-            return {
-                str(mode): self._clamp_input_panel_width(int(width))
-                for mode, width in widths.items()
-                if self._is_valid_panel_width(mode, width)
-            }
-
-        @staticmethod
-        def _is_valid_panel_width(mode: object, width: object) -> bool:
-            try:
-                int(width)
-            except (TypeError, ValueError):
-                return False
-            return str(mode).strip() != ""
-
-        def _restore_input_panel_widths(self, state: dict) -> None:
-            widths = state.get(LEFT_PANEL_INPUT_WIDTHS_KEY, {})
-            if not isinstance(widths, dict):
-                widths = {}
-            self._manual_input_panel_width_by_mode = self._normalized_panel_widths(widths)
-
-        def _normalized_panel_widths(self, widths: dict) -> dict[str, int]:
-            result: dict[str, int] = {}
-            for mode, width in widths.items():
-                if self._should_restore_panel_width(mode, width):
-                    result[str(mode)] = self._clamp_input_panel_width(int(width))
-            return result
-
-        def _should_restore_panel_width(self, mode: object, width: object) -> bool:
-            return (
-                str(mode) in getattr(self, "all_modes", [])
-                and self._is_valid_panel_width(mode, width)
-            )
-
-        def _apply_left_panel_state(self, state: dict) -> None:
-            self._remember_left_panel_state(state)
-            was_restoring = bool(getattr(self, LEFT_PANEL_RESTORING_ATTR, False))
-            setattr(self, LEFT_PANEL_RESTORING_ATTR, True)
-            try:
-                self._apply_left_panel_state_values(state)
-            finally:
-                setattr(self, LEFT_PANEL_RESTORING_ATTR, was_restoring)
-
-        def _remember_left_panel_state(self, state: dict) -> None:
-            inputs = state.get("inputs", {})
-            mode_options = state.get(LEFT_PANEL_MODE_OPTIONS_KEY, {})
-            sequential = state.get(LEFT_PANEL_SEQUENTIAL_STATES_KEY, {})
-            self._left_panel_restored_version = int(state.get("version", LEFT_PANEL_STATE_VERSION) or LEFT_PANEL_STATE_VERSION)
-            setattr(self, LEFT_PANEL_RESTORED_INPUTS_ATTR, dict(inputs) if isinstance(inputs, dict) else {})
-            setattr(self, LEFT_PANEL_RESTORED_MODE_OPTIONS_ATTR, dict(mode_options) if isinstance(mode_options, dict) else {})
-            setattr(self, LEFT_PANEL_RESTORED_SEQUENTIAL_ATTR, dict(sequential) if isinstance(sequential, dict) else {})
-
-        def _apply_left_panel_state_values(self, state: dict) -> None:
-            version = int(state.get("version", 1) or 1)
-            main_tab_id = state.get("main_tab_id", "lattice")
-            sub_tab_id = state.get("sub_tab_id", self.sub_tabs_by_main.get(main_tab_id, ["Normal"])[0])
-            if main_tab_id not in self.sub_tabs_by_main:
-                main_tab_id = "lattice"
-            if sub_tab_id not in self.sub_tabs_by_main.get(main_tab_id, []):
-                sub_tab_id = self.sub_tabs_by_main[main_tab_id][0]
-
-            self._apply_left_panel_mode_options()
-            input_values = state.get("inputs", {})
-            self._apply_left_panel_input_values(input_values, version)
-            self._apply_rust_acceleration_state(state)
-            self._restore_input_panel_widths(state)
-            self.switch_main_tab(main_tab_id)
-            self.switch_sub_tab(sub_tab_id)
-            for mode in self.all_modes:
-                if f"{mode}_bound" in self.inputs:
-                    self.update_radius_state(mode)
-
-        def _apply_left_panel_input_values(
-            self,
-            input_values: dict,
-            version: int,
-            allowed_keys: set[str] | None = None,
-        ) -> None:
-            if not isinstance(input_values, dict):
-                return
-            self._apply_core_layer_toggle_values(input_values, allowed_keys)
-            self._apply_regular_input_values(input_values, version, allowed_keys)
-
-        def _apply_core_layer_toggle_values(self, input_values: dict, allowed_keys: set[str] | None) -> None:
-            for key, value in input_values.items():
-                if allowed_keys is not None and key not in allowed_keys:
-                    continue
-                if str(key).endswith(CORE_LAYER_TOGGLE_SUFFIX):
-                    self._apply_widget_value(self.inputs.get(key), value)
-
-        def _apply_regular_input_values(
-            self,
-            input_values: dict,
-            version: int,
-            allowed_keys: set[str] | None,
-        ) -> None:
-            for key, value in input_values.items():
-                if allowed_keys is not None and key not in allowed_keys:
-                    continue
-                if str(key).endswith(CORE_LAYER_TOGGLE_SUFFIX):
-                    continue
-                self._apply_regular_input_value(str(key), value, version)
-
-        def _apply_regular_input_value(self, key: str, value: object, version: int) -> None:
-            widget = self.inputs.get(key)
-            if widget is None:
-                return
-            migrated = self._migrated_left_panel_input_value(key, value, version)
-            if self._is_mesh_input_key(key):
-                migrated = mesh_spacing_text(migrated, self._mesh_unit_for_project_key(key))
-            self._apply_widget_value(widget, migrated)
-
-        def _mesh_unit_for_project_key(self, key: str) -> str:
-            unit_widget = self.input_meta.get(key, {}).get("unit")
-            if unit_widget is not None and hasattr(unit_widget, "currentText"):
-                return str(unit_widget.currentText())
-            return "mm"
-
-        def _migrated_left_panel_input_value(self, key: str, value: object, version: int) -> object:
-            if version == 2 and self._is_mesh_input_key(key):
-                return self._migrate_mesh_percent_value(value, self._mesh_percent_to_points_v2)
-            if version == 3 and self._is_mesh_input_key(key):
-                return self._migrate_mesh_percent_value(value, self.mesh_percent_to_points)
-            if self._is_mesh_input_key(key):
-                return normalized_mesh_spacing(value)
-            return value
-
-        def _migrate_mesh_percent_value(self, value: object, converter) -> object:
-            try:
-                return converter(float(value))
-            except (TypeError, ValueError):
-                return value
-
-        def _apply_left_panel_mode_options(self, mode: str | None = None) -> None:
-            options = getattr(self, LEFT_PANEL_RESTORED_MODE_OPTIONS_ATTR, {})
-            if not isinstance(options, dict):
-                return
-            self._apply_left_panel_coordinate_options(options, mode)
-            self._apply_left_panel_gradient_mode(options, mode)
-            self._apply_left_panel_graded_mode(options, mode)
-
-        def _apply_left_panel_coordinate_options(self, options: dict, mode: str | None) -> None:
-            systems = options.get("coordinate_systems", {})
-            if isinstance(systems, dict):
-                self.coordinate_systems = {
-                    str(key): str(value)
-                    for key, value in systems.items()
-                    if value in {"cartesian", "cylindrical", "spherical"}
-                }
-            gradient_system = str(options.get("gradient_coord_system", getattr(self, "_gradient_coord_system", "cartesian")))
-            self._gradient_coord_system = gradient_system if gradient_system in {"cartesian", "cylindrical", "spherical"} else "cartesian"
-            if mode == "Gradient" and hasattr(getattr(self, "page_builder", None), "_set_gradient_coordinate_system"):
-                self.page_builder._set_gradient_coordinate_system(self._gradient_coord_system)
-            self._apply_mesh_unit_state(options.get("mesh_units", {}), mode)
-
-        def _apply_mesh_unit_state(self, units: object, mode: str | None = None) -> None:
-            if not isinstance(units, dict):
-                return
-            for key, unit in units.items():
-                if mode is not None and not str(key).startswith(f"{mode}_"):
-                    continue
-                unit_widget = self.input_meta.get(str(key), {}).get("unit")
-                if unit_widget is not None and hasattr(unit_widget, "setCurrentText"):
-                    unit_widget.setCurrentText(str(unit))
-
-        def _apply_left_panel_gradient_mode(self, options: dict, mode: str | None) -> None:
-            gradient_mode = str(options.get("gradient_mode", getattr(self, "_gradient_mode", "density")))
-            if gradient_mode not in {"density", "cell_pitch"}:
-                gradient_mode = "density"
-            self._gradient_mode = gradient_mode
-            if mode in {None, "Gradient"} and hasattr(self, "_set_gradient_mode"):
-                self._set_gradient_mode(gradient_mode)
-
-        def _apply_left_panel_graded_mode(self, options: dict, mode: str | None) -> None:
-            graded_mode = str(options.get("graded_mode", getattr(self, "graded_mode_value", "mm")))
-            self.graded_mode_value = "count" if graded_mode == "count" else "mm"
-            if mode not in {None, "Graded"}:
-                return
-            page_builder = getattr(self, "page_builder", None)
-            if hasattr(page_builder, "_on_graded_mode_changed"):
-                page_builder._on_graded_mode_changed(self.graded_mode_value)
-            if hasattr(page_builder, "_refresh_graded_mode_buttons"):
-                self._sync_left_panel_graded_buttons()
-
-        def _sync_left_panel_graded_buttons(self) -> None:
-            buttons = getattr(self, "graded_mode_buttons", {})
-            for key, button in buttons.items():
-                button.blockSignals(True)
-                button.setChecked(key == getattr(self, "graded_mode_value", "mm"))
-                button.blockSignals(False)
-            self.page_builder._refresh_graded_mode_buttons()
-
-        def _apply_pending_left_panel_state_for_mode(self, mode: str, input_keys: set[str] | None) -> None:
-            version = int(getattr(self, "_left_panel_restored_version", LEFT_PANEL_STATE_VERSION) or LEFT_PANEL_STATE_VERSION)
-            input_values = getattr(self, LEFT_PANEL_RESTORED_INPUTS_ATTR, {})
-            was_restoring = bool(getattr(self, LEFT_PANEL_RESTORING_ATTR, False))
-            setattr(self, LEFT_PANEL_RESTORING_ATTR, True)
-            try:
-                self._apply_left_panel_mode_options(mode)
-                self._apply_left_panel_input_values(input_values, version, input_keys)
-                self._apply_pending_left_panel_sequential_state(mode)
-            finally:
-                setattr(self, LEFT_PANEL_RESTORING_ATTR, was_restoring)
-
-        def _apply_pending_left_panel_sequential_state(self, mode: str) -> None:
-            states = getattr(self, LEFT_PANEL_RESTORED_SEQUENTIAL_ATTR, {})
-            mode_state = states.get(mode) if isinstance(states, dict) else None
-            if not isinstance(mode_state, dict) or not self._is_left_panel_sequential_mode(mode):
-                return
-            self._rebuild_left_panel_sequential_mode(mode, mode_state)
-            self._apply_left_panel_sequential_widgets(mode, mode_state)
-
-        def _rebuild_left_panel_sequential_mode(self, mode: str, mode_state: dict) -> None:
-            regions = mode_state.get("regions", [])
-            region_count = max(2, int(mode_state.get("region_count", len(regions) or 3)))
-            self.page_builder._rebuild_sequential_regions(mode, region_count)
-            state = self._sequential_mode_state(mode)
-            count_input = getattr(self, state["count_input_attr"], None)
-            if count_input is not None:
-                count_input.setText(str(region_count))
-
-        def _apply_left_panel_sequential_widgets(self, mode: str, mode_state: dict) -> None:
-            state = self._sequential_mode_state(mode)
-            structures = getattr(self, state["structure_widgets_attr"], [])
-            merges = getattr(self, state["merge_widgets_attr"], [])
-            for index, region_state in enumerate(mode_state.get("regions", [])):
-                if index < len(structures):
-                    self._apply_left_panel_structure_state(structures[index], region_state, index)
-            for index, merge_state in enumerate(mode_state.get("merge_regions", [])):
-                if index < len(merges):
-                    self._apply_left_panel_merge_state(merges[index], merge_state)
-
-        def _apply_left_panel_structure_state(self, region: dict, state: dict, index: int) -> None:
-            region["name"].setText(str(state.get("name", f"Structure {index + 1}")))
-            self._apply_widget_value(region["family"], self._left_panel_family_display(state.get("family")))
-            self._apply_widget_value(region["tpms"], state.get("tpms"))
-            self._apply_widget_value(region["custom"], state.get("custom_enabled"))
-            region["eq"].setPlainText(str(state.get("custom_equation", "")))
-            region["density"].setText(str(state.get("density", "30")))
-            self._apply_structure_parameter_state(region, state)
-            self._apply_left_panel_core_volume_state(region, state)
-            self._apply_left_panel_structure_color(region, state)
-
-        def _apply_left_panel_core_volume_state(self, region: dict, state: dict) -> None:
-            for key in CORE_LAYER_VOLUME_STATE_KEYS:
-                if key in state:
-                    self._apply_widget_value(region.get(key), state.get(key))
-
-        def _left_panel_family_display(self, value: object) -> str:
-            family = str(value or "").strip().lower()
-            labels = {"tpms": "TPMS", "lattice": "Lattice", "porous": "Porous"}
-            return labels.get(family, str(value or "TPMS"))
-
-        def _apply_left_panel_structure_color(self, region: dict, state: dict) -> None:
-            color = state.get("color")
-            chip = region.get("color_chip")
-            styler = region.get("color_chip_style")
-            if not isinstance(color, str) or chip is None or styler is None:
-                return
-            chip.setProperty("structure_color", color)
-            chip.setStyleSheet(styler(color))
-            if "frame" in region and hasattr(self.page_builder, "_refresh_sequential_ui"):
-                self.page_builder._refresh_sequential_ui(self.current_mode)
-
-        def _apply_left_panel_merge_state(self, region: dict, state: dict) -> None:
-            self._apply_widget_value(region["method"], state.get("method_display", state.get("method")))
-            self._apply_widget_value(region.get("tolerance"), state.get("contact_tolerance"))
-            self._apply_widget_value(region.get("boundary_position"), state.get("boundary_position"))
-            self._apply_widget_value(region.get("interphase_enabled"), state.get("interphase_enabled"))
-            self._apply_widget_value(region.get("interphase_thickness"), state.get("interphase_thickness"))
-            self._apply_widget_value(region.get("interphase_family"), state.get("interphase_family"))
-            self._apply_widget_value(region.get("interphase_structure"), state.get("interphase_structure"))
-            self._apply_widget_value(region.get("interphase_cell"), state.get("interphase_cell"))
-            self._apply_widget_value(region.get("interphase_density"), state.get("interphase_density"))
-            for key, value in state.get("parameters", {}).items():
-                self._apply_widget_value(region.get("param_widgets", {}).get(key), value)
-
-        def _bind_left_panel_state_save_for_inputs(self, input_keys: set[str] | None = None) -> None:
-            keys = input_keys if input_keys is not None else set(self.inputs)
-            for key in keys:
-                self._bind_left_panel_state_save_widget(self.inputs.get(key))
-
-        def _bind_left_panel_state_save_for_mode(self, mode: str, input_keys: set[str] | None = None) -> None:
-            self._bind_left_panel_state_save_for_inputs(input_keys)
-            for widget in self._left_panel_sequential_widgets(mode):
-                self._bind_left_panel_state_save_widget(widget)
-
-        def _left_panel_sequential_widgets(self, mode: str) -> list:
-            if not self._is_left_panel_sequential_mode(mode):
-                return []
-            state = self._sequential_mode_state(mode)
-            widgets = [getattr(self, state["count_input_attr"], None)]
-            for region in getattr(self, state["structure_widgets_attr"], []):
-                widgets.extend(self._left_panel_structure_widgets(region))
-            for merge in getattr(self, state["merge_widgets_attr"], []):
-                widgets.extend(self._left_panel_merge_widgets(merge))
-            return [widget for widget in widgets if widget is not None]
-
-        @staticmethod
-        def _left_panel_structure_widgets(region: dict) -> list:
-            keys = (
-                "name", "family", "tpms", "cell", "density_mode", "density", "custom", "eq",
-                *CORE_LAYER_VOLUME_STATE_KEYS,
-            )
-            return [region.get(key) for key in keys]
-
-        @staticmethod
-        def _left_panel_merge_widgets(merge: dict) -> list:
-            widgets = [
-                merge.get(key)
-                for key in (
-                    "method", "tolerance", "boundary_position", "interphase_enabled",
-                    "interphase_thickness", "interphase_family", "interphase_structure",
-                    "interphase_cell", "interphase_density",
-                )
-            ]
-            widgets.extend(merge.get("param_widgets", {}).values())
-            return widgets
-
-        def _bind_left_panel_state_save_widget(self, widget) -> None:
-            if widget is None:
-                return
-            bound = getattr(self, LEFT_PANEL_BOUND_WIDGETS_ATTR, set())
-            if id(widget) in bound:
-                return
-            self._connect_left_panel_state_save_widget(widget)
-            bound.add(id(widget))
-            setattr(self, LEFT_PANEL_BOUND_WIDGETS_ATTR, bound)
-
-        def _connect_left_panel_state_save_widget(self, widget) -> None:
-            if self._connect_left_panel_text_save_widget(widget):
-                return
-            if self._connect_left_panel_toggle_save_widget(widget):
-                return
-            if self._connect_left_panel_numeric_save_widget(widget):
-                return
-            self._connect_left_panel_combo_save_widget(widget)
-
-        def _connect_left_panel_text_save_widget(self, widget) -> bool:
-            if isinstance(widget, QLineEdit):
-                widget.textChanged.connect(lambda _text: self._schedule_left_panel_state_save())
-                return True
-            if isinstance(widget, QPlainTextEdit):
-                widget.textChanged.connect(self._schedule_left_panel_state_save)
-                return True
-            return False
-
-        def _connect_left_panel_toggle_save_widget(self, widget) -> bool:
-            if isinstance(widget, QCheckBox):
-                widget.toggled.connect(lambda _checked: self._schedule_left_panel_state_save())
-                return True
-            if isinstance(widget, QPushButton) and widget.isCheckable():
-                widget.toggled.connect(lambda _checked: self._schedule_left_panel_state_save())
-                return True
-            return False
-
-        def _connect_left_panel_numeric_save_widget(self, widget) -> bool:
-            if isinstance(widget, QSlider):
-                widget.valueChanged.connect(lambda _value: self._schedule_left_panel_state_save())
-                return True
-            if isinstance(widget, (QDoubleSpinBox, QSpinBox)):
-                widget.valueChanged.connect(lambda _value: self._schedule_left_panel_state_save())
-                return True
-            return False
-
-        def _connect_left_panel_combo_save_widget(self, widget) -> None:
-            if hasattr(widget, "currentTextChanged"):
-                widget.currentTextChanged.connect(lambda _text: self._schedule_left_panel_state_save())
-
-        def _apply_rust_acceleration_state(self, state: dict) -> None:
-            enabled = bool(state.get(RUST_ACCELERATION_STATE_KEY, DEFAULT_RUST_ACCELERATION_ENABLED))
-            self.rust_acceleration_enabled = enabled
-            set_rust_acceleration_enabled(enabled)
-            checkbox = getattr(self, "rust_acceleration_checkbox", None)
-            if checkbox is not None:
-                checkbox.setChecked(enabled)
-
-        def _schedule_left_panel_state_save(self) -> None:
-            if bool(getattr(self, LEFT_PANEL_RESTORING_ATTR, False)):
-                return
-            timer = getattr(self, "_left_panel_state_save_timer", None)
-            if timer is None:
-                timer = QTimer(self)
-                timer.setSingleShot(True)
-                timer.timeout.connect(self._save_left_panel_state)
-                self._left_panel_state_save_timer = timer
-            timer.start(LEFT_PANEL_STATE_SAVE_DELAY_MS)
-
-        def _restore_left_panel_state(self) -> None:
-            try:
-                state_path = self._left_panel_state_path()
-            except Exception:
-                return
-            if not state_path.exists():
-                return
-            try:
-                state = json.loads(state_path.read_text(encoding="utf-8"))
-            except Exception:
-                return
-            if not isinstance(state, dict):
-                return
-            try:
-                self._apply_left_panel_state(state)
-            except Exception:
-                pass
-
-        def _save_left_panel_state(self) -> None:
-            try:
-                state = self._collect_left_panel_state()
-                self._left_panel_state_path().write_text(
-                    json.dumps(state, ensure_ascii=False),
-                    encoding="utf-8",
-                )
-            except Exception:
-                pass
-
         def _collect_merge_parameter_value(self, control):
             if isinstance(control, QDoubleSpinBox):
                 return float(control.value())
@@ -1028,7 +472,6 @@ class MainWindowGeometryProjectMixin:
                 for region in getattr(self, state["merge_widgets_attr"], []):
                     merge_regions.append({
                         "method": region["method"].currentData() or region["method"].currentText(),
-                        "contact_tolerance": region["tolerance"].value() if region.get("tolerance") is not None else 0.0,
                         "boundary_position": region["boundary_position"].value() if region.get("boundary_position") is not None else None,
                         "interphase_enabled": bool(region.get("interphase_enabled").isChecked()) if region.get("interphase_enabled") is not None else False,
                         "interphase_thickness": float(region.get("interphase_thickness").value()) if region.get("interphase_thickness") is not None else 0.0,
@@ -1074,8 +517,6 @@ class MainWindowGeometryProjectMixin:
                     "color": self.current_color,
                     "tone": self.current_tone,
                     "lighting": self.current_lighting,
-                    "matte_enabled": self.matte_enabled,
-                    "matte_strength": self.matte_strength,
                     "designer_render_enabled": self.designer_render_enabled,
                     "gradient_enabled": self.gradient_enabled,
                     "field_view_enabled": self.field_view_enabled,
@@ -1169,7 +610,6 @@ class MainWindowGeometryProjectMixin:
                     break
                 region = self.hybrid_merge_widgets[index]
                 self._apply_widget_value(region["method"], merge_state.get("method"))
-                self._apply_widget_value(region.get("tolerance"), merge_state.get("contact_tolerance"))
                 self._apply_widget_value(region.get("boundary_position"), merge_state.get("boundary_position"))
                 self._apply_widget_value(region.get("interphase_enabled"), merge_state.get("interphase_enabled"))
                 self._apply_widget_value(region.get("interphase_thickness"), merge_state.get("interphase_thickness"))
@@ -1213,7 +653,6 @@ class MainWindowGeometryProjectMixin:
                         break
                     region = merge_widgets[index]
                     self._apply_widget_value(region["method"], merge_state.get("method"))
-                    self._apply_widget_value(region.get("tolerance"), merge_state.get("contact_tolerance"))
                     self._apply_widget_value(region.get("boundary_position"), merge_state.get("boundary_position"))
                     self._apply_widget_value(region.get("interphase_enabled"), merge_state.get("interphase_enabled"))
                     self._apply_widget_value(region.get("interphase_thickness"), merge_state.get("interphase_thickness"))
@@ -1228,10 +667,8 @@ class MainWindowGeometryProjectMixin:
 
             main_tab_id = state.get("main_tab_id", "lattice")
             sub_tab_id = state.get("sub_tab_id", self.sub_tabs_by_main.get(main_tab_id, ["Normal"])[0])
-            if sub_tab_id == "Fusion Studio":
-                sub_tab_id = "Sigmoid"
-            if sub_tab_id == "Fusion":
-                sub_tab_id = "Sigmoid"
+            if main_tab_id == "fusion" and (sub_tab_id == "Fusion Studio" or sub_tab_id in FUSION_METHOD_DEFAULTS):
+                sub_tab_id = "Fusion"
             if main_tab_id not in self.sub_tabs_by_main:
                 main_tab_id = "tpms"
             if sub_tab_id not in self.sub_tabs_by_main.get(main_tab_id, []):
@@ -1244,19 +681,10 @@ class MainWindowGeometryProjectMixin:
                 self.current_color = appearance.get("color", self.current_color)
                 self.current_tone = int(appearance.get("tone", self.current_tone))
                 self.current_lighting = int(appearance.get("lighting", self.current_lighting))
-                self.matte_enabled = bool(appearance.get("matte_enabled", self.matte_enabled))
-                self.matte_strength = int(appearance.get("matte_strength", self.matte_strength))
                 self.designer_render_enabled = bool(appearance.get("designer_render_enabled", self.designer_render_enabled))
-                self.color_preview.setStyleSheet(
-                    f"background: {self.current_color}; border: 1px solid #9D9171; border-radius: 6px;"
-                )
+                self._sync_material_color_controls()
                 self.tone_slider.setValue(self.current_tone)
                 self.lighting_slider.setValue(self.current_lighting)
-                if hasattr(self, "matte_button"):
-                    self.matte_button.setChecked(self.matte_enabled)
-                if hasattr(self, "matte_slider"):
-                    self.matte_slider.setValue(self.matte_strength)
-                self._refresh_matte_controls()
                 self._refresh_designer_render_controls()
                 self.gradient_enabled = bool(appearance.get("gradient_enabled", self.gradient_enabled))
                 self.field_view_enabled = bool(appearance.get("field_view_enabled", self.field_view_enabled))
@@ -1269,7 +697,10 @@ class MainWindowGeometryProjectMixin:
                     position *= 10
                 self.section_position = int(max(SECTION_POSITION_MIN, min(SECTION_POSITION_MAX, position)))
                 self.section_cap_enabled = bool(appearance.get("section_cap_enabled", self.section_cap_enabled))
-                self.section_cap_color = str(appearance.get("section_cap_color", self.section_cap_color))
+                self.section_cap_color = _section_cap_color_from_project(
+                    appearance.get("section_cap_color"),
+                    self.section_cap_color,
+                )
                 self.roughness_slider.setValue(int(appearance.get("roughness", self.roughness_slider.value())))
                 self.metallic_slider.setValue(int(appearance.get("metallic", self.metallic_slider.value())))
                 self.light_az_slider.setValue(int(appearance.get("light_az", self.light_az_slider.value())))

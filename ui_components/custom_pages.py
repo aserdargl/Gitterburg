@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.libraries import extract_equation_parameters, parse_custom_parameters
-from localization import PAGE_TITLES, UI_LABELS
+from localization import PAGE_TITLES
 from services.custom_equation_catalog import (
     CUSTOM_EQUATION_FAMILIES,
     CUSTOM_EQUATION_FAMILY_LABELS,

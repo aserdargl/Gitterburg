@@ -6,9 +6,6 @@ import numpy as np
 from PySide6.QtWidgets import QMenu
 
 
-from .custom_widgets import (
-    _compute_display_color,
-)
 from constants import (
     RENDER_AXIS_TEXT_SCALE,
     RENDER_AXIS_LABEL_SIZE,
@@ -19,42 +16,12 @@ from constants import (
 from ui_components.render_camera_constants import (
     ISO_CAMERA_VIEW,
 )
+from ui_components.render_style_constants import (
+    SURFACE_MESH_EDGE_COLOR,
+    SURFACE_MESH_EDGE_LINE_WIDTH,
+)
+from ui_components.render_lighting import main_material_lighting
 from ui_components.scalar_overlay_policy_constants import SCALAR_OVERLAY_NO_FIELD_TOOLTIP
-
-REGION_RENDER_COLORS = [
-    "#E53935",
-    "#1E88E5",
-    "#43A047",
-    "#FDD835",
-    "#8E24AA",
-    "#FB8C00",
-    "#00ACC1",
-    "#3949AB",
-]
-
-SCALAR_BAR_FONT_OPTIONS = (
-    ("times", "Times New Roman", ("times.ttf", "timesnewroman.ttf")),
-    ("cambria", "Cambria", ("cambria.ttc", "cambria.ttf")),
-    ("calibri", "Calibri", ("calibri.ttf",)),
-    ("arial", "Arial", ("arial.ttf",)),
-    ("segoe", "Segoe UI", ("segoeui.ttf",)),
-    ("georgia", "Georgia", ("georgia.ttf",)),
-    ("garamond", "Garamond", ("gara.ttf", "garamond.ttf")),
-    ("palatino", "Palatino Linotype", ("pala.ttf", "palatino.ttf")),
-    ("courier", "Courier New", ("cour.ttf", "courier.ttf")),
-    ("consolas", "Consolas", ("consola.ttf",)),
-)
-
-SCALAR_BAR_TEXT_COLORS = (
-    ("charcoal", "Charcoal", "#2A2A2A"),
-    ("black", "Black", "#000000"),
-    ("slate", "Slate", "#334155"),
-    ("navy", "Navy", "#1E3A5F"),
-    ("graphite", "Graphite", "#4B5563"),
-    ("maroon", "Maroon", "#7F1D1D"),
-    ("forest", "Forest", "#14532D"),
-    ("white", "White", "#FFFFFF"),
-)
 
 class RenderCameraSceneMixin:
         @staticmethod
@@ -214,6 +181,34 @@ class RenderCameraSceneMixin:
             self._apply_camera_projection_policy(ISO_CAMERA_VIEW, bounds)
             self.plotter.render()
             self._refresh_embedded_preview()
+
+        def on_surface_mesh_edges_toggled(self, checked: bool) -> None:
+            """Called when the preview mesh-line toggle button is pressed."""
+            self.surface_mesh_edges_enabled = bool(checked)
+            self._set_surface_mesh_edge_buttons_state(bool(checked))
+            self._style_current_surface_mesh_actors()
+
+        def _set_surface_mesh_edge_buttons_state(self, checked: bool) -> None:
+            """Sync every preview mesh-line toggle button."""
+            for button in getattr(self, "surface_mesh_edge_buttons", []) or []:
+                button.blockSignals(True)
+                button.setChecked(bool(checked))
+                button.blockSignals(False)
+
+        def _style_current_surface_mesh_actors(self) -> None:
+            actors = [getattr(self, "current_mesh_actor", None)]
+            actors.extend(getattr(self, "current_region_mesh_actors", []) or [])
+            for actor in actors:
+                if actor is not None:
+                    self._style_main_mesh_actor(actor)
+            self._render_preview_without_camera_reset()
+
+        def _render_preview_without_camera_reset(self) -> None:
+            try:
+                self.plotter.render()
+                self._refresh_embedded_preview()
+            except Exception:
+                pass
 
         @staticmethod
         def _make_numbered_axes(vedo, mesh):
@@ -410,8 +405,8 @@ class RenderCameraSceneMixin:
         def apply_render_settings(self, reset_camera: bool) -> None:
             if self.current_mesh is None:
                 return
-            render_color = self._apply_matte_to_hex(_compute_display_color(self.current_color, self.current_tone))
-            self.color_preview.setStyleSheet(f"background: {render_color}; border: none;")
+            render_color = self._current_material_render_color()
+            self._sync_material_color_controls(render_color)
             self.preview_hint.hide()
 
             display_mesh = self._mesh_for_display()
@@ -434,6 +429,12 @@ class RenderCameraSceneMixin:
 
             self.current_region_vedo_meshes = []
             self.current_region_mesh_actors = []
+            solid_display = self._solid_volume_for_display()
+            if solid_display is not None:
+                self._add_solid_volume_actor(solid_display, render_color)
+                self.current_axes_actor = None
+                self._finish_render_view(reset_camera, tuple(float(v) for v in solid_display.bounds))
+                return
             scalar_overlay_enabled = (
                 getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False)
             ) and not self._physical_core_material_overlay_active()
@@ -496,8 +497,34 @@ class RenderCameraSceneMixin:
             if getattr(self, "current_mode", None) == "Texture Studio" and getattr(self, "selection_controller", None) is not None:
                 self.selection_controller.set_mesh(self.current_mesh)
 
+        def _solid_volume_for_display(self):
+            solid = getattr(self, "current_solid_mesh", None)
+            if solid is None or int(getattr(solid, "n_cells", 0) or 0) <= 0:
+                return None
+            if not getattr(self, "section_enabled", False):
+                return solid
+            plane = self._section_plane_definition()
+            if plane is None:
+                return solid
+            normal, origin = plane
+            return solid.clip(normal=normal, origin=origin, invert=False)
+
+        def _add_solid_volume_actor(self, solid, render_color: str) -> None:
+            import vtk
+
+            mapper = vtk.vtkDataSetMapper()
+            mapper.SetInputData(solid)
+            actor = vtk.vtkActor()
+            actor.SetMapper(mapper)
+            self._style_main_mesh_actor(actor)
+            self.plotter.renderer.AddActor(actor)
+            self.current_mesh_actor = actor
+            self.current_vedo_mesh = None
+            self._rendered_display_mesh_id = id(solid)
+
         def _style_main_mesh_actor(self, actor) -> None:
             prop = actor.GetProperty()
+            self._show_surface_mesh_edges(prop)
             if getattr(self, "designer_render_enabled", False):
                 try:
                     prop.SetInterpolationToPBR()
@@ -507,10 +534,24 @@ class RenderCameraSceneMixin:
                     pass
                 return
             prop.SetInterpolationToFlat()
-            prop.SetAmbient(0.58)
-            prop.SetDiffuse(0.58)
-            prop.SetSpecular(0.02)
-            prop.SetSpecularPower(6)
+            lighting = main_material_lighting(getattr(self, "current_lighting", None))
+            prop.SetAmbient(lighting.ambient)
+            prop.SetDiffuse(lighting.diffuse)
+            prop.SetSpecular(lighting.specular)
+            prop.SetSpecularPower(lighting.specular_power)
+
+        def _show_surface_mesh_edges(self, prop) -> None:
+            try:
+                if not getattr(self, "surface_mesh_edges_enabled", True):
+                    prop.EdgeVisibilityOff()
+                    return
+                import pyvista as pv
+
+                prop.EdgeVisibilityOn()
+                prop.SetEdgeColor(*pv.Color(SURFACE_MESH_EDGE_COLOR).float_rgb)
+                prop.SetLineWidth(float(SURFACE_MESH_EDGE_LINE_WIDTH))
+            except Exception:
+                pass
 
         def _add_wall_layer_actor_meshes(self) -> bool:
             model = getattr(self, "current_model", None)

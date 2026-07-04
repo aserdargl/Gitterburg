@@ -55,13 +55,15 @@ class ModePageCoreMixin:
             return self.app._global_dropdown_style()
 
         def _is_fusion_mode(self, mode: str) -> bool:
-            return mode in FUSION_METHOD_DEFAULTS
+            return mode == "Fusion" or mode in FUSION_METHOD_DEFAULTS
 
         def _sequential_mode_prefix(self, mode: str) -> str:
             if mode == "Hybrid":
                 return "hybrid"
             if mode == CORE_LAYERS_MODE:
                 return "core_layers"
+            if mode == "Fusion":
+                return "fusion"
             if self._is_fusion_mode(mode):
                 slug = "".join(ch.lower() if ch.isalnum() else "_" for ch in mode).strip("_")
                 return f"fusion_{slug}"

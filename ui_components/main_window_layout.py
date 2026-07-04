@@ -8,17 +8,22 @@ from PySide6.QtCore import QPointF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QMouseEvent, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QProgressBar, QPushButton,
-    QSizePolicy, QComboBox, QDoubleSpinBox, QSpacerItem, QSplitter, QStackedWidget, QStyle, QVBoxLayout, QWidget,
+    QScrollArea, QSizePolicy, QSpacerItem, QSplitter, QStackedWidget, QStyle, QVBoxLayout, QWidget,
 )
 
 from constants import (
-    ACTION_BUTTON_HEIGHT,
     C_BTN_BEIGE,
     C_BTN_BLUE,
     C_BTN_GREEN,
     C_BTN_RED,
-    MESH_INPUT_MIN_POINTS,
-    MESH_INPUT_UI_MAX_POINTS,
+    DISPLAY_MATERIAL_COLOR_BUTTON_HEIGHT,
+    DISPLAY_MATERIAL_COLOR_BUTTON_WIDTH,
+    DISPLAY_MESH_EDGES_BUTTON_HEIGHT,
+    DISPLAY_MESH_EDGES_BUTTON_TEXT,
+    DISPLAY_MESH_EDGES_BUTTON_TOOLTIP,
+    DISPLAY_MESH_EDGES_BUTTON_WIDTH,
+    MATERIAL_COLOR_DISPLAY_BUTTON_TOOLTIP,
+    SECTION_CAP_BUTTON_TEXT,
 )
 from constants import (
     INPUT_PANEL_DEFAULT_WIDTH,
@@ -27,21 +32,7 @@ from constants import (
     INPUT_PANEL_RIGHT_MIN_WIDTH,
     INPUT_PANEL_SPLITTER_INITIAL_TOTAL_WIDTH,
     LEFT_PANEL_STACK_ACTION_GAP,
-    MESH_UNIT_COMBO_WIDTH,
-    MESH_UNIT_COMBO_COMPACT_PROPERTY,
-    STICKY_ACTION_BUTTON_WIDTH,
-    STICKY_ACTIONS_BACKGROUND,
-    STICKY_ACTIONS_BORDER,
-    STICKY_ACTIONS_DIVIDER_HEIGHT,
-    STICKY_ACTIONS_BOTTOM_GAP,
-    STICKY_ACTIONS_SIDE_GAP,
-    STICKY_ACTIONS_TOP_GAP,
-    STICKY_ACTIONS_WIDTH,
-    STICKY_AUTO_MESH_BUTTON_TEXT,
-    STICKY_AUTO_MESH_BUTTON_WIDTH,
-    STICKY_CAD_MESH_BUTTON_WIDTH,
 )
-from services.mesh_spacing import mesh_spacing_unit_items
 from services.model_service_constants import GENERATION_COMPLETED_STAGE
 from services.printability_constants import (
     TRAP_ANALYSIS_BUTTON_TEXT,
@@ -50,7 +41,6 @@ from services.printability_constants import (
 from localization import UI_LABELS
 from resources import font_asset_path, image_asset_path
 from .navigation import MAIN_TAB_HEIGHT, SUB_TABS_DISPLAY_CONTAINER_WIDTH
-from .matte_control_dialog import MatteControlDialog
 from .button_styles import (
     ButtonFamily,
     axis_button_style,
@@ -62,6 +52,7 @@ from .button_styles import (
 )
 from .button_factory import make_display_toggle_button, make_header_button, make_view_tool_button
 from .scrolling_status_label import ScrollingStatusLabel
+from .sticky_actions_bar import build_sticky_actions_bar
 from .status_message_dialog import show_status_message
 from .status_message_dialog_constants import STATUS_MESSAGE_BUTTON_TOOLTIP
 
@@ -332,25 +323,32 @@ class MainWindowLayoutMixin:
     def _sub_tabs_display_button_style(active: bool = False) -> str:
         return display_toggle_button_style(active)
 
-    def _show_matte_control_dialog(self) -> None:
-        if not bool(getattr(self, "matte_enabled", False)):
-            self.matte_enabled = True
-            if getattr(self, "current_mesh", None) is not None:
-                self.apply_render_settings(reset_camera=False)
-        self._refresh_matte_controls()
-        dialog = getattr(self, "matte_control_dialog", None)
-        if dialog is None:
-            dialog = MatteControlDialog(self)
-            self.matte_control_dialog = dialog
-        dialog.sync_from_app()
-        dialog.show()
-        dialog.raise_()
-        dialog.activateWindow()
-
     def _mark_sub_tabs_display_button(self, button: QPushButton) -> None:
         button.setProperty("_gitterburg_sub_tabs_display_button", True)
         set_button_family(button, ButtonFamily.DISPLAY_TOGGLE)
         button.setFixedHeight(25)
+
+    def _make_display_mesh_edges_button(self) -> QPushButton:
+        active = bool(getattr(self, "surface_mesh_edges_enabled", True))
+        button = make_display_toggle_button(
+            DISPLAY_MESH_EDGES_BUTTON_TEXT,
+            active=False,
+            width=DISPLAY_MESH_EDGES_BUTTON_WIDTH,
+            height=DISPLAY_MESH_EDGES_BUTTON_HEIGHT,
+            checked_color=C_BTN_BLUE,
+        )
+        button.setCheckable(True)
+        button.setChecked(active)
+        button.setToolTip(DISPLAY_MESH_EDGES_BUTTON_TOOLTIP)
+        self._register_surface_mesh_edge_button(button)
+        button.toggled.connect(self.on_surface_mesh_edges_toggled)
+        return button
+
+    def _register_surface_mesh_edge_button(self, button: QPushButton) -> None:
+        buttons = list(getattr(self, "surface_mesh_edge_buttons", []) or [])
+        buttons.append(button)
+        self.surface_mesh_edge_buttons = buttons
+        self.sticky_mesh_edges_btn = button
 
     def build_header(self) -> None:
         self.header_frame = _GothicHeaderFrame()
@@ -494,7 +492,7 @@ class MainWindowLayoutMixin:
         layout.addWidget(self.stacked_widget, 0)
         self.left_panel_content_spacer = QSpacerItem(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
         layout.addItem(self.left_panel_content_spacer)
-        self._build_sticky_actions_bar(layout)
+        build_sticky_actions_bar(self, layout)
 
         self.left_panel_default_width = INPUT_PANEL_DEFAULT_WIDTH
         self.left_panel = panel
@@ -572,133 +570,6 @@ class MainWindowLayoutMixin:
             return content.sizeHint().height()
         return page.sizeHint().height()
 
-    def _build_sticky_actions_bar(self, layout: QVBoxLayout) -> None:
-        sticky_actions_width = STICKY_ACTIONS_WIDTH
-        self.sticky_actions_group = QWidget()
-        self.sticky_actions_group.setObjectName("StickyActionsDock")
-        self.sticky_actions_group.setSizePolicy(
-            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed
-        )
-        self.sticky_actions_group.setStyleSheet(
-            "QWidget#StickyActionsDock { "
-            f"background: {STICKY_ACTIONS_BACKGROUND}; "
-            f"border-top: 1px solid {STICKY_ACTIONS_BORDER}; "
-            "}"
-        )
-        outer = QVBoxLayout(self.sticky_actions_group)
-        outer.setContentsMargins(
-            STICKY_ACTIONS_SIDE_GAP, 0, 0, STICKY_ACTIONS_BOTTOM_GAP
-        )
-        outer.setSpacing(0)
-
-        divider = QFrame()
-        divider.setObjectName("StickyActionsDivider")
-        divider.setFixedHeight(STICKY_ACTIONS_DIVIDER_HEIGHT)
-        divider.setStyleSheet(
-            "QFrame#StickyActionsDivider { "
-            f"background: {STICKY_ACTIONS_BORDER}; border: none; "
-            "}"
-        )
-        divider.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        outer.addWidget(divider)
-        outer.addSpacing(STICKY_ACTIONS_TOP_GAP)
-
-        header_widget = QWidget()
-        header_widget.setMinimumWidth(sticky_actions_width)
-        header_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        header_row = QHBoxLayout(header_widget)
-        header_row.setContentsMargins(0, 0, 0, 0)
-        header_row.setSpacing(8)
-
-        self.sticky_mesh_auto_btn = self.page_builder._make_action_button(STICKY_AUTO_MESH_BUTTON_TEXT, C_BTN_GREEN)
-        self.sticky_mesh_auto_btn.setCheckable(True)
-        self.sticky_mesh_auto_btn.setFixedSize(STICKY_AUTO_MESH_BUTTON_WIDTH, 24)
-        self.sticky_mesh_auto_btn.setToolTip("Use size-aware mesh spacing for the active mode.")
-        self.sticky_mesh_auto_btn.toggled.connect(self._on_sticky_mesh_auto_toggled)
-        header_row.addWidget(self.sticky_mesh_auto_btn)
-
-        self.sticky_cad_mesh_btn = self.page_builder._make_action_button("Mesh", C_BTN_BLUE)
-        self.sticky_cad_mesh_btn.setCheckable(True)
-        self.sticky_cad_mesh_btn.setFixedSize(STICKY_CAD_MESH_BUTTON_WIDTH, 24)
-        self.sticky_cad_mesh_btn.setToolTip("Apply mesh spacing to every CAD region.")
-        self.sticky_cad_mesh_btn.setVisible(False)
-        self._style_sticky_cad_mesh_button(False)
-        header_row.addWidget(self.sticky_cad_mesh_btn)
-
-        self.sticky_mesh_label = QLabel("Mesh")
-        self.sticky_mesh_label.setStyleSheet("font-weight: 600; color: #51472F;")
-        header_row.addWidget(self.sticky_mesh_label)
-
-        self.sticky_mesh_input = QDoubleSpinBox()
-        self.sticky_mesh_input.setRange(MESH_INPUT_MIN_POINTS, MESH_INPUT_UI_MAX_POINTS)
-        self.sticky_mesh_input.setDecimals(3)
-        self.sticky_mesh_input.setSingleStep(0.005)
-        self.sticky_mesh_input.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
-        self.sticky_mesh_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.sticky_mesh_input.setFixedWidth(76)
-        self.sticky_mesh_input.setFixedHeight(24)
-        self.sticky_mesh_input.setStyleSheet(
-            "QDoubleSpinBox { background: #FFFFFF; color: #18212F; border: 1px solid #D1D9E6; "
-            "border-radius: 10px; padding: 0px 8px; font-size: 10pt; }"
-            "QDoubleSpinBox:focus { background: #FCFDFF; border: 1px solid #3B82F6; }"
-            "QDoubleSpinBox:disabled { background: #E8E3D8; color: #8B8172; border: 1px solid #C8BEAA; }"
-            "QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 0px; border: none; }"
-        )
-        self.sticky_mesh_input.lineEdit().setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.sticky_mesh_input.lineEdit().setStyleSheet(
-            "QLineEdit { background: transparent; color: #18212F; border: none; padding: 0px; font-size: 10pt; }"
-            "QLineEdit:disabled { color: #8B8172; }"
-        )
-        self.sticky_mesh_input.valueChanged.connect(self._on_sticky_mesh_changed)
-        header_row.addWidget(self.sticky_mesh_input, 0, Qt.AlignmentFlag.AlignRight)
-        self.sticky_mesh_unit_combo = QComboBox()
-        self.sticky_mesh_unit_combo.setProperty(MESH_UNIT_COMBO_COMPACT_PROPERTY, True)
-        self.sticky_mesh_unit_combo.addItems(list(mesh_spacing_unit_items()))
-        self.sticky_mesh_unit_combo.setCurrentText("mm")
-        self.sticky_mesh_unit_combo.setFixedSize(MESH_UNIT_COMBO_WIDTH, 24)
-        self.sticky_mesh_unit_combo.setStyleSheet(
-            "QComboBox { background: #FFFFFF; color: #18212F; border: 1px solid #D1D9E6; "
-            "border-radius: 8px; padding: 0px 0px 0px 2px; font-size: 9pt; }"
-            "QComboBox::drop-down { width: 0px; border: none; background: transparent; }"
-        )
-        self.sticky_mesh_unit_combo.currentTextChanged.connect(self._on_sticky_mesh_unit_changed)
-        header_row.addWidget(self.sticky_mesh_unit_combo, 0, Qt.AlignmentFlag.AlignRight)
-        header_row.addStretch(1)
-        outer.addWidget(header_widget, 0, Qt.AlignmentFlag.AlignLeft)
-        outer.addSpacing(6)
-
-        actions_row = QWidget()
-        actions_row.setMinimumWidth(sticky_actions_width)
-        actions_row.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        actions_layout = QHBoxLayout(actions_row)
-        actions_layout.setContentsMargins(0, 0, 0, 0)
-        actions_layout.setSpacing(5)
-        outer.addWidget(actions_row, 0, Qt.AlignmentFlag.AlignLeft)
-
-        self.sticky_generate_btn = self.page_builder._make_action_button(UI_LABELS["EN"]["generate"], C_BTN_GREEN)
-        self.sticky_preview_btn = self.page_builder._make_action_button(UI_LABELS["EN"]["preview"], C_BTN_BLUE)
-        self.sticky_save_btn = self.page_builder._make_action_button(UI_LABELS["EN"]["save_stl"], C_BTN_BEIGE)
-        self.sticky_stop_btn = self.page_builder._make_action_button(UI_LABELS["EN"]["reset_view"], C_BTN_RED)
-        for button in (
-            self.sticky_generate_btn,
-            self.sticky_preview_btn,
-            self.sticky_save_btn,
-            self.sticky_stop_btn,
-        ):
-            button.setFixedSize(STICKY_ACTION_BUTTON_WIDTH, ACTION_BUTTON_HEIGHT)
-
-        self.sticky_generate_btn.clicked.connect(lambda: self.run_generator(self.current_mode))
-        self.sticky_preview_btn.clicked.connect(lambda: self.run_generator(self.current_mode, preview=True))
-        self.sticky_save_btn.clicked.connect(self.save_current_stl)
-        self.sticky_cad_mesh_btn.clicked.connect(self.apply_sticky_mesh_to_cad_regions)
-        self.sticky_stop_btn.clicked.connect(self.clear_current_model)
-
-        actions_layout.addWidget(self.sticky_generate_btn)
-        actions_layout.addWidget(self.sticky_preview_btn)
-        actions_layout.addWidget(self.sticky_save_btn)
-        actions_layout.addWidget(self.sticky_stop_btn)
-        layout.addWidget(self.sticky_actions_group, 0)
-
     def build_right_panel(self) -> None:
         panel = QFrame()
         panel.setObjectName("PanelFrame")
@@ -746,9 +617,6 @@ class MainWindowLayoutMixin:
 
         self.viewport_view_buttons = {}
 
-        self.appearance_button = make_display_toggle_button(UI_LABELS["EN"]["display_panel"])
-        self._mark_sub_tabs_display_button(self.appearance_button)
-        self.appearance_button.clicked.connect(self.open_appearance_dialog)
         self.sub_tabs_display_container = QWidget()
         self.sub_tabs_display_container.setFixedWidth(SUB_TABS_DISPLAY_CONTAINER_WIDTH)
         self.sub_tabs_display_container.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
@@ -769,37 +637,34 @@ class MainWindowLayoutMixin:
         self.field_view_button.customContextMenuRequested.connect(
             lambda pos, b=self.field_view_button: self._show_scalar_palette_menu(b.mapToGlobal(pos))
         )
-        # --- SubD button (defined first so it can go into the matte group row) ---
+        self.material_color_button = QPushButton(UI_LABELS["EN"]["color"])
+        self.material_color_button.setFixedSize(
+            DISPLAY_MATERIAL_COLOR_BUTTON_WIDTH,
+            DISPLAY_MATERIAL_COLOR_BUTTON_HEIGHT,
+        )
+        set_button_family(self.material_color_button, ButtonFamily.DISPLAY_TOGGLE)
+        self.material_color_button.setToolTip(MATERIAL_COLOR_DISPLAY_BUTTON_TOOLTIP)
+        self.material_color_button.clicked.connect(self.open_appearance_dialog)
+        self._sync_material_color_controls()
+        self.display_mesh_edges_button = self._make_display_mesh_edges_button()
+        # --- Display toggles ---
         self.subd_button = make_display_toggle_button("SubD", checked_color=C_BTN_GREEN)
         self.subd_button.setCheckable(True)
         self._mark_sub_tabs_display_button(self.subd_button)
         self.subd_button.toggled.connect(self.on_subd_toggled)
-        self.designer_render_button = make_display_toggle_button("Designer", width=74)
-        self.designer_render_button.setCheckable(True)
-        self._mark_sub_tabs_display_button(self.designer_render_button)
-        self.designer_render_button.toggled.connect(self.on_designer_render_toggled)
-        # --- Matte button + slider ---
-        self.matte_quick_button = make_display_toggle_button("Matte")
-        self._mark_sub_tabs_display_button(self.matte_quick_button)
-        # Top row: [SubD | Designer | Matte] side by side
-        _subd_matte_row = QWidget()
-        _subd_matte_row.setFixedHeight(25)
-        _subd_matte_row_layout = QHBoxLayout(_subd_matte_row)
-        _subd_matte_row_layout.setContentsMargins(0, 0, 0, 0)
-        _subd_matte_row_layout.setSpacing(4)
-        _subd_matte_row_layout.addWidget(self.subd_button)
-        _subd_matte_row_layout.addWidget(self.designer_render_button)
-        _subd_matte_row_layout.addWidget(self.matte_quick_button)
-        # Group widget: top row buttons + expandable slider panel below
-        self.matte_quick_group = QWidget()
-        self.matte_quick_group.setFixedSize(218, 25)   # 68 + 4 + 74 + 4 + 68
-        matte_quick_layout = QVBoxLayout(self.matte_quick_group)
-        matte_quick_layout.setContentsMargins(0, 0, 0, 0)
-        matte_quick_layout.setSpacing(0)
-        matte_quick_layout.addWidget(_subd_matte_row)
-        self.matte_quick_button.clicked.connect(self._show_matte_control_dialog)
-        sub_tabs_display_layout.addWidget(self.matte_quick_group, 0, Qt.AlignmentFlag.AlignRight)
-        sub_tabs_display_layout.addWidget(self.appearance_button, 0, Qt.AlignmentFlag.AlignRight)
+        self.section_cap_button = make_display_toggle_button(SECTION_CAP_BUTTON_TEXT, checked_color=C_BTN_GREEN)
+        self.section_cap_button.setCheckable(True)
+        self.section_cap_button.setChecked(bool(getattr(self, "section_cap_enabled", True)))
+        self._mark_sub_tabs_display_button(self.section_cap_button)
+        self.section_cap_button.toggled.connect(self._on_section_cap_toggle_changed)
+        display_toggle_row = QWidget()
+        display_toggle_row.setFixedSize(140, 25)
+        display_toggle_row_layout = QHBoxLayout(display_toggle_row)
+        display_toggle_row_layout.setContentsMargins(0, 0, 0, 0)
+        display_toggle_row_layout.setSpacing(4)
+        display_toggle_row_layout.addWidget(self.subd_button)
+        display_toggle_row_layout.addWidget(self.section_cap_button)
+        sub_tabs_display_layout.addWidget(display_toggle_row, 0, Qt.AlignmentFlag.AlignRight)
         self.section_button = make_view_tool_button("Section", width=75)
         self.section_button.clicked.connect(self._on_section_button_toggled)
         self.trap_analysis_button = make_view_tool_button(TRAP_ANALYSIS_BUTTON_TEXT, width=75)
@@ -859,6 +724,7 @@ class MainWindowLayoutMixin:
                 btn.clicked.connect(lambda _, v=axis_name: self.set_camera_view(v))
                 self.axis_view_buttons[axis_name] = btn
                 axes_layout.addWidget(btn, row, column)
+        self.axes_group.setMinimumHeight(self.axes_group.sizeHint().height())
 
         _divider = QFrame()
         _divider.setFrameShape(QFrame.Shape.HLine)
@@ -874,6 +740,7 @@ class MainWindowLayoutMixin:
             btn.setStyleSheet(vedo_button_style())
             btn.clicked.connect(slot)
             view_group_layout.addWidget(btn, alignment=Qt.AlignmentFlag.AlignHCenter)
+        self.view_group.setMinimumHeight(self.view_group.sizeHint().height())
 
         self.display_group = _ClickableGroupBox(
             "Display",
@@ -887,19 +754,39 @@ class MainWindowLayoutMixin:
         gradient_field_layout = QVBoxLayout(gradient_field_group)
         gradient_field_layout.setContentsMargins(0, 0, 0, 0)
         gradient_field_layout.setSpacing(3)
+        material_color_group = QWidget()
+        material_color_group_layout = QVBoxLayout(material_color_group)
+        material_color_group_layout.setContentsMargins(0, 0, 0, 0)
+        material_color_group_layout.setSpacing(3)
+        material_color_group_layout.addWidget(self.material_color_button, alignment=Qt.AlignmentFlag.AlignCenter)
+        material_color_group_layout.addWidget(self.display_mesh_edges_button, alignment=Qt.AlignmentFlag.AlignCenter)
+        gradient_field_layout.addWidget(material_color_group, alignment=Qt.AlignmentFlag.AlignCenter)
         gradient_field_layout.addWidget(self.gradient_button, alignment=Qt.AlignmentFlag.AlignCenter)
         gradient_field_layout.addWidget(self.field_view_button, alignment=Qt.AlignmentFlag.AlignCenter)
         display_layout.addWidget(gradient_field_group, alignment=Qt.AlignmentFlag.AlignCenter)
         display_layout.addWidget(self.trap_analysis_button, alignment=Qt.AlignmentFlag.AlignCenter)
         display_layout.addWidget(self.section_button, alignment=Qt.AlignmentFlag.AlignCenter)
-        self._refresh_matte_controls()
+        self.display_group.setMinimumHeight(self.display_group.sizeHint().height())
         viewer_row.addWidget(self.preview_container, stretch=1)
         cam_col.addWidget(self.export_btn, alignment=Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         cam_col.addWidget(self.view_group, alignment=Qt.AlignmentFlag.AlignTop)
         cam_col.addWidget(self.axes_group, alignment=Qt.AlignmentFlag.AlignTop)
         cam_col.addWidget(self.display_group, alignment=Qt.AlignmentFlag.AlignTop)
         cam_col.addStretch(1)
-        viewer_row.addLayout(cam_col)
+        cam_controls = QWidget()
+        cam_controls.setLayout(cam_col)
+        cam_controls.setMinimumWidth(cam_controls.sizeHint().width())
+        cam_scroll = QScrollArea()
+        cam_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        cam_scroll.setWidgetResizable(True)
+        cam_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        cam_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        cam_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        cam_scroll.viewport().setAutoFillBackground(False)
+        cam_scroll.setWidget(cam_controls)
+        cam_scroll.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
+        cam_scroll.setFixedWidth(cam_controls.sizeHint().width() + cam_scroll.verticalScrollBar().sizeHint().width())
+        viewer_row.addWidget(cam_scroll)
         outer.addLayout(viewer_row, stretch=1)
 
         self.preview_hint = QLabel(UI_LABELS["EN"]["view_empty"])

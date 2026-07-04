@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from mode_catalog import SUB_TABS
+from services.cad_sketch_mode import CAD_SKETCH_MODE
 from services.cad_structure_modes import CAD_STRUCTURE_MODES
 
 
@@ -24,7 +25,7 @@ class CadNavigationLayoutTest(unittest.TestCase):
 
     def test_cad_catalog_keeps_expected_sub_tabs(self) -> None:
         """CAD must keep Region Studio and Contacts while sharing the standard row."""
-        self.assertEqual(["Region Studio", *CAD_STRUCTURE_MODES, "Contacts"], SUB_TABS["regions"])
+        self.assertEqual(["Region Studio", CAD_SKETCH_MODE, *CAD_STRUCTURE_MODES, "Contacts"], SUB_TABS["regions"])
 
 
 if __name__ == "__main__":

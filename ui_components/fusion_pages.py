@@ -4,13 +4,11 @@ from PySide6.QtCore import QEvent, QObject, QLocale, Qt
 from PySide6.QtGui import QColor, QDoubleValidator, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
-    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
-    QDoubleSpinBox,
     QApplication,
     QVBoxLayout,
     QWidget,
@@ -55,12 +53,8 @@ from ui_components.mode_value_collectors import (
     structure_field_thickness,
     structure_thickness_control_mode,
 )
-from ui_components.hybrid_layout_constants import (
-    HYBRID_OPACITY_BUTTON_WIDTH,
-    HYBRID_OPACITY_COLLAPSED_WIDTH,
-    HYBRID_OPACITY_PANEL_WIDTH,
-    HYBRID_REGION_ACTION_GAP,
-)
+from ui_components.hybrid_layout_constants import HYBRID_OPACITY_COLLAPSED_WIDTH, HYBRID_OPACITY_PANEL_WIDTH, HYBRID_OPACITY_ROW_TOP_GAP
+from ui_components.opacity_control import make_opacity_button, make_opacity_panel, make_opacity_wrap
 
 HYBRID_STRUCTURE_COLORS = ["#E53935", "#1E88E5", "#43A047", "#FDD835", "#8E24AA", "#FB8C00", "#00ACC1", "#3949AB"]
 CORE_TOGGLE_WIDTH = 58
@@ -286,7 +280,6 @@ def capture_sequential_state(builder, mode: str) -> tuple[list[dict], list[dict]
     for widget in getattr(builder.app, state["merge_widgets_attr"], []):
         merge_state = {
             "method_display": widget["method"].currentData() or widget["method"].currentText(),
-            "contact_tolerance": widget["tolerance"].value() if widget.get("tolerance") is not None else 0.0,
             "interphase_enabled": widget["interphase_enabled"].isChecked() if widget.get("interphase_enabled") is not None else False,
             "interphase_thickness": widget["interphase_thickness"].value() if widget.get("interphase_thickness") is not None else 0.0,
             "interphase_family": widget["interphase_family"].currentText() if widget.get("interphase_family") is not None else "Solid",
@@ -432,8 +425,6 @@ def rebuild_sequential_regions(builder, mode: str, count: int):
             builder.app.register_live_preview_widget(region["family"], mode)
     for merge in merge_widgets:
         builder.app.register_live_preview_widget(merge["method"], mode)
-        if merge.get("tolerance") is not None:
-            builder.app.register_live_preview_widget(merge["tolerance"], mode)
         if merge.get("boundary_position") is not None:
             builder.app.register_live_preview_widget(merge["boundary_position"], mode)
         if merge.get("interphase_enabled") is not None:
@@ -574,9 +565,6 @@ def update_hybrid_card_opacity(builder, value: int, value_label: QLabel | None =
 def collect_sequential_merge_parameters(builder, merge_widget: dict) -> dict:
     method = merge_method_by_display_name(builder._selected_merge_display_name(merge_widget["method"]))
     parameters = method.default_parameters()
-    tolerance = merge_widget.get("tolerance")
-    if isinstance(tolerance, QDoubleSpinBox):
-        parameters["contact_tolerance"] = float(tolerance.value())
     interphase_enabled = merge_widget.get("interphase_enabled")
     interphase_thickness = merge_widget.get("interphase_thickness")
     if isinstance(interphase_enabled, QPushButton) and hasattr(interphase_thickness, "value"):
@@ -735,6 +723,7 @@ def create_sequential_merge_page(builder, mode: str):
     if mode == "Hybrid" and not hasattr(builder.app, "hybrid_card_alpha"):
         builder.app.hybrid_card_alpha = 62
     count_row = QHBoxLayout()
+    count_row.setContentsMargins(0, 0, 0, 0)
     count_row.setSpacing(5)
     count_lbl = QLabel("Number of Structures")
     count_lbl.setMinimumWidth(132)
@@ -758,10 +747,7 @@ def create_sequential_merge_page(builder, mode: str):
     count_row.addWidget(count_input)
     count_row.addWidget(apply_btn)
     if mode == "Hybrid":
-        opacity_btn = QPushButton("Opacity")
-        opacity_btn.setCheckable(True)
-        opacity_btn.setFixedSize(HYBRID_OPACITY_BUTTON_WIDTH, 25)
-        opacity_btn.setStyleSheet(builder._region_studio_opacity_button_style(False))
+        opacity_btn = make_opacity_button(builder._region_studio_opacity_button_style(False))
         opacity_slider = builder._make_no_scroll_slider(Qt.Orientation.Horizontal) if hasattr(builder, "_make_no_scroll_slider") else None
         if opacity_slider is None:
             from ui_components.custom_widgets import _NoScrollSlider
@@ -773,22 +759,8 @@ def create_sequential_merge_page(builder, mode: str):
         opacity_value.setFixedWidth(25)
         opacity_value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         opacity_value.setProperty("role", "subtle")
-        opacity_panel = QWidget()
-        opacity_panel.setFixedSize(HYBRID_OPACITY_PANEL_WIDTH, 25)
-        opacity_panel_layout = QHBoxLayout(opacity_panel)
-        opacity_panel_layout.setContentsMargins(0, 0, 0, 0)
-        opacity_panel_layout.setSpacing(5)
-        opacity_panel_layout.addWidget(opacity_slider)
-        opacity_panel_layout.addWidget(opacity_value)
-        opacity_panel.hide()
-
-        opacity_wrap = QWidget()
-        opacity_wrap.setFixedSize(HYBRID_OPACITY_COLLAPSED_WIDTH, 25)
-        opacity_wrap_layout = QHBoxLayout(opacity_wrap)
-        opacity_wrap_layout.setContentsMargins(0, 0, 0, 0)
-        opacity_wrap_layout.setSpacing(0)
-        opacity_wrap_layout.addWidget(opacity_btn, 0, Qt.AlignRight)
-        opacity_wrap_layout.addWidget(opacity_panel, 0, Qt.AlignRight)
+        opacity_panel = make_opacity_panel(opacity_slider, opacity_value)
+        opacity_wrap = make_opacity_wrap(opacity_btn, opacity_panel)
 
         def show_opacity_slider(checked: bool) -> None:
             if checked:
@@ -810,11 +782,15 @@ def create_sequential_merge_page(builder, mode: str):
         if app is not None:
             app.installEventFilter(opacity_filter)
         builder.app.hybrid_opacity_filter = opacity_filter
-    if mode == "Hybrid":
-        count_row.addSpacing(HYBRID_REGION_ACTION_GAP)
-        count_row.addWidget(opacity_wrap)
     count_row.addStretch()
     rl.addLayout(count_row)
+    if mode == "Hybrid":
+        opacity_row = QHBoxLayout()
+        opacity_row.setContentsMargins(0, HYBRID_OPACITY_ROW_TOP_GAP, 0, 0)
+        opacity_row.setSpacing(0)
+        opacity_row.addWidget(opacity_wrap)
+        opacity_row.addStretch()
+        rl.addLayout(opacity_row)
 
     debug_label = QLabel("")
     debug_label.setWordWrap(True)
@@ -884,7 +860,6 @@ def create_sequential_merge_page(builder, mode: str):
             live_widgets.append(region["family"])
     for merge in getattr(builder.app, state["merge_widgets_attr"], []):
         live_widgets.append(merge["method"])
-        live_widgets.append(merge["tolerance"])
         if merge.get("boundary_position") is not None:
             live_widgets.append(merge["boundary_position"])
         live_widgets.extend(merge.get("param_widgets", {}).values())

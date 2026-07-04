@@ -13,6 +13,8 @@ from services.region_project_domain import (
 )
 from services.structure_family_visibility import VISIBLE_REGION_FAMILIES
 from services.cad_region_mapping import normalized_preserved_shell_thickness
+from services.merge_method_labels import short_merge_method_label
+from services.merge_methods import MERGE_METHODS
 from services.merge_methods.no_merge_constants import NO_MERGE_DISPLAY_NAME, NO_MERGE_KEY
 from services.mesh_spacing import normalized_mesh_spacing
 from services.model_service_constants import (
@@ -22,6 +24,27 @@ from services.model_service_constants import (
     THICKNESS_CONTROL_MODE,
     THICKNESS_CONTROL_MODE_KEY,
 )
+
+
+_DEFAULT_MERGE_METHOD_DISPLAY_NAME = "Hermite Interpolation / Smoothstep"
+_LEGACY_MERGE_METHOD_ALIASES = {
+    NO_MERGE_KEY: NO_MERGE_DISPLAY_NAME,
+    "no merge": NO_MERGE_DISPLAY_NAME,
+    "smoothstep": _DEFAULT_MERGE_METHOD_DISPLAY_NAME,
+    "sigmoid": _DEFAULT_MERGE_METHOD_DISPLAY_NAME,
+    "r-function": "R-Function Based Merge",
+    "r function": "R-Function Based Merge",
+    "iq smooth min": "Polynomial Smooth Boolean / IQ Smooth Min",
+    "radial": "Gaussian Local Transition",
+    "threshold grading": "Thickness Grading / Threshold Grading",
+    "boolean union": "Voxel Boolean Union",
+    "boolean intersection": "Voxel Boolean Intersection",
+    "boolean difference": "Voxel Boolean Difference",
+    "masking / spatial partition": "Masking / Spatial Partitioning",
+    "raised cosine": "Raised Cosine Transition",
+    "gradient normalized distance": "Gradient-Normalized Distance Blend",
+    "wendland c2": "Wendland C2 Compact Blend",
+}
 
 
 def normalized_region_thickness_mode(value: Any) -> str:
@@ -127,16 +150,18 @@ def region_project_to_dict(project: RegionProject) -> dict[str, Any]:
 
 
 def normalize_merge_method_name(name: str) -> str:
-    aliases = {
-        NO_MERGE_KEY: NO_MERGE_DISPLAY_NAME,
-        NO_MERGE_DISPLAY_NAME.lower(): NO_MERGE_DISPLAY_NAME,
-        "Smoothstep": "Hermite Interpolation / Smoothstep",
-        "Linear": "Linear Interpolation (Lerp)",
-        "Sigmoid": "Hermite Interpolation / Smoothstep",
-        "R-Function": "R-Function Based Merge",
-        "IQ Smooth Min": "Polynomial Smooth Boolean / IQ Smooth Min",
-        "Radial": "Gaussian Local Transition",
-        "Periodic": "Periodic Oscillatory Blend",
-        "Threshold Grading": "Thickness Grading / Threshold Grading",
-    }
-    return aliases.get(name, name)
+    """Return the canonical display name for known merge aliases."""
+    normalized = str(name or "").strip()
+    if not normalized:
+        return _DEFAULT_MERGE_METHOD_DISPLAY_NAME
+    return _merge_method_aliases().get(normalized.lower(), normalized)
+
+
+def _merge_method_aliases() -> dict[str, str]:
+    aliases: dict[str, str] = {}
+    for method in MERGE_METHODS.values():
+        aliases[method.key.lower()] = method.display_name
+        aliases[method.display_name.lower()] = method.display_name
+        aliases[short_merge_method_label(method.display_name).lower()] = method.display_name
+    aliases.update(_LEGACY_MERGE_METHOD_ALIASES)
+    return aliases

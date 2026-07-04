@@ -7,6 +7,15 @@ from services.academic_generation_status import (
     AcademicGenerationStatusInput,
     build_academic_generation_status,
 )
+from services.multiple_design_constants import (
+    MULTIPLE_SAMPLE_DENSITY_KEY,
+    MULTIPLE_SAMPLE_FAMILY_KEY,
+    MULTIPLE_SAMPLE_NAME_KEY,
+    MULTIPLE_SAMPLE_POROSITY_KEY,
+    MULTIPLE_SAMPLE_SOLID_VOLUME_KEY,
+    MULTIPLE_SAMPLE_STRUCTURE_KEY,
+    MULTIPLE_SAMPLE_SURFACE_AREA_KEY,
+)
 from ui_components.main_window_generation_constants import (
     GENERATION_BUDGET_LIMITED_NOTE,
     GENERATION_EMPTY_STATUS_SUFFIX,
@@ -30,9 +39,14 @@ from ui_components.main_window_generation_constants import (
     GENERATION_PROFILE_THICKNESS_KEY,
     GENERATION_PROFILE_TOTAL_KEY,
     GENERATION_PHYSICAL_THICKNESS_TEMPLATE,
+    GENERATION_RATIO_PERCENT_THRESHOLD,
     GENERATION_RESOLUTION_SUMMARY_TEMPLATE,
     GENERATION_TIMING_SUMMARY_TEMPLATE,
     GENERATION_VIEWPORT_UNAVAILABLE_NOTE,
+    MULTIPLE_STATUS_EMPTY_SUFFIX,
+    MULTIPLE_STATUS_PREFIX,
+    MULTIPLE_STATUS_PROFILE_KEY,
+    MULTIPLE_STATUS_SAMPLE_TEMPLATE,
 )
 from ui_components.hybrid_metrics_status_formatter import format_hybrid_metrics
 
@@ -80,12 +94,17 @@ class GenerationStatusFormatter:
         viewport_note: str,
     ) -> str:
         stats = status_input.model.stats
-        return GENERATION_PREVIEW_STATUS_TEMPLATE.format(
-            title=status_input.model.title,
-            density=stats.relative_density * 100,
-            porosity=stats.porosity * 100,
-            total=self._profile_float(profile, GENERATION_PROFILE_TOTAL_KEY),
-        ) + resolution + viewport_note
+        return (
+            GENERATION_PREVIEW_STATUS_TEMPLATE.format(
+                title=status_input.model.title,
+                density=stats.relative_density * 100,
+                porosity=stats.porosity * 100,
+                total=self._profile_float(profile, GENERATION_PROFILE_TOTAL_KEY),
+            )
+            + self._multiple_samples_summary(profile)
+            + resolution
+            + viewport_note
+        )
 
     def _final_status(
         self,
@@ -99,6 +118,7 @@ class GenerationStatusFormatter:
         return (
             metrics_prefix
             + self._stats_status(status_input)
+            + self._multiple_samples_summary(profile)
             + self._physical_thickness_summary(profile)
             + self._timing_summary(profile)
             + resolution
@@ -124,6 +144,25 @@ class GenerationStatusFormatter:
             porosity=stats.porosity * 100,
             area=stats.surface_area,
             volume=stats.solid_volume,
+        )
+
+    def _multiple_samples_summary(self, profile: dict[str, Any]) -> str:
+        samples = profile.get(MULTIPLE_STATUS_PROFILE_KEY)
+        if not isinstance(samples, list) or not samples:
+            return MULTIPLE_STATUS_EMPTY_SUFFIX
+        return MULTIPLE_STATUS_PREFIX + "; ".join(
+            self._multiple_sample_summary(sample) for sample in samples if isinstance(sample, dict)
+        )
+
+    def _multiple_sample_summary(self, sample: dict[str, Any]) -> str:
+        return MULTIPLE_STATUS_SAMPLE_TEMPLATE.format(
+            name=str(sample.get(MULTIPLE_SAMPLE_NAME_KEY, "S?")),
+            family=str(sample.get(MULTIPLE_SAMPLE_FAMILY_KEY, "")),
+            structure=str(sample.get(MULTIPLE_SAMPLE_STRUCTURE_KEY, "")),
+            density=self._sample_percent(sample, MULTIPLE_SAMPLE_DENSITY_KEY),
+            porosity=self._sample_percent(sample, MULTIPLE_SAMPLE_POROSITY_KEY),
+            area=self._sample_float(sample, MULTIPLE_SAMPLE_SURFACE_AREA_KEY),
+            volume=self._sample_float(sample, MULTIPLE_SAMPLE_SOLID_VOLUME_KEY),
         )
 
     def _timing_summary(self, profile: dict[str, Any]) -> str:
@@ -194,4 +233,13 @@ class GenerationStatusFormatter:
 
     def _profile_int(self, profile: dict[str, Any], key: str) -> int:
         return int(round(self._profile_float(profile, key)))
+
+    def _sample_float(self, sample: dict[str, Any], key: str) -> float:
+        return float(sample.get(key, 0.0) or 0.0)
+
+    def _sample_percent(self, sample: dict[str, Any], key: str) -> float:
+        value = self._sample_float(sample, key)
+        if value <= GENERATION_RATIO_PERCENT_THRESHOLD:
+            return value * 100.0
+        return value
 

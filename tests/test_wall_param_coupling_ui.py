@@ -13,7 +13,7 @@ from services.model_service_constants import (
     WALL_LAYERS_MODE,
     WALL_LAYERS_THICKNESS_SUFFIX,
 )
-from services.wall_parameter_solver import CELL, DENSITY, THICKNESS
+from services.wall_parameter_solver import DENSITY, THICKNESS
 from ui_components.mode_page_fields_mixin import ModePageFieldsMixin
 
 

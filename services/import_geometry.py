@@ -11,7 +11,11 @@ from zipfile import ZipFile
 import numpy as np
 import pyvista as pv
 
-from services.import_geometry_constants import IMPORT_GEOMETRY_3MF_EXTENSION
+from services.import_geometry_constants import (
+    IMPORT_GEOMETRY_3MF_EXTENSION,
+    IMPORT_GEOMETRY_IGES_EXTENSIONS,
+    IMPORT_GEOMETRY_STEP_EXTENSIONS,
+)
 
 _log = logging.getLogger(__name__)
 _BOUNDARY_CACHE_LIMIT = 8
@@ -25,10 +29,14 @@ class ImportedGeometry:
     mesh: Any
 
 
-def load_imported_geometry(path: str) -> ImportedGeometry:
-    """Load supported CAD-region mesh files into a cleaned PyVista surface."""
+def load_imported_geometry(path: str, brep_deflection: float | None = None) -> ImportedGeometry:
+    """Load supported CAD-region mesh files into a cleaned PyVista surface.
+
+    ``brep_deflection`` overrides the STEP/IGES tessellation linear deflection
+    (mm); when ``None`` the saved import setting is used.
+    """
     source = Path(path)
-    mesh = _clean_imported_surface(_read_imported_mesh(source))
+    mesh = _clean_imported_surface(_read_imported_mesh(source, brep_deflection))
     return ImportedGeometry(
         path=str(source),
         name=source.name,
@@ -36,10 +44,37 @@ def load_imported_geometry(path: str) -> ImportedGeometry:
     )
 
 
-def _read_imported_mesh(path: Path) -> Any:
-    if path.suffix.lower() == IMPORT_GEOMETRY_3MF_EXTENSION:
+def _read_imported_mesh(path: Path, brep_deflection: float | None = None) -> Any:
+    suffix = path.suffix.lower()
+    if suffix == IMPORT_GEOMETRY_3MF_EXTENSION:
         return _read_3mf_mesh(path)
+    if suffix in IMPORT_GEOMETRY_STEP_EXTENSIONS:
+        return _read_step_mesh(path, brep_deflection)
+    if suffix in IMPORT_GEOMETRY_IGES_EXTENSIONS:
+        return _read_iges_mesh(path, brep_deflection)
     return pv.read(str(path))
+
+
+def _resolve_brep_deflection(brep_deflection: float | None) -> float:
+    if brep_deflection is not None:
+        return brep_deflection
+    from services.brep_import_settings import load_brep_linear_deflection
+
+    return load_brep_linear_deflection()
+
+
+def _read_step_mesh(path: Path, brep_deflection: float | None = None) -> Any:
+    from services.step_geometry_reader import read_step_geometry
+
+    vertices, faces = read_step_geometry(path, _resolve_brep_deflection(brep_deflection))
+    return pv.PolyData(vertices, _pyvista_faces(faces))
+
+
+def _read_iges_mesh(path: Path, brep_deflection: float | None = None) -> Any:
+    from services.iges_geometry_reader import read_iges_geometry
+
+    vertices, faces = read_iges_geometry(path, _resolve_brep_deflection(brep_deflection))
+    return pv.PolyData(vertices, _pyvista_faces(faces))
 
 
 def _read_3mf_mesh(path: Path) -> Any:

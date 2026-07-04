@@ -28,6 +28,9 @@ class CosineMergeMethod(BaseMergeMethod):
     short_description = COSINE_MERGE_DESCRIPTION
     equation_text = COSINE_MERGE_EQUATION
     academic_note = COSINE_MERGE_ACADEMIC_NOTE
+    domain = "Algebraic implicit-field interpolation."
+    exactness = "Smooth sampled-field interpolation approximation."
+    limitations = ("Provides endpoint-smooth weighting, not exact geometric blending.",)
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         """Return controls used by the raised-cosine transition."""
@@ -57,4 +60,3 @@ class CosineMergeMethod(BaseMergeMethod):
         left_values = _as_float_array(left, template)
         right_values = _as_float_array(right, template)
         return ((1.0 - weight) * left_values + weight * right_values).astype(np.float32, copy=False)
-

@@ -29,6 +29,9 @@ class IQSmoothMinMergeMethod(BaseMergeMethod):
     short_description = "Soft Boolean-style fusion between two implicit fields."
     equation_text = "smin(a,b,k) = mix(b,a,h) - k*h*(1-h), with h = clamp(0.5 + 0.5*(b-a)/k, 0, 1)."
     academic_note = "Creates a smooth Boolean union-like interface and reduces hard seams compared with a sharp minimum operator."
+    domain = "Signed implicit-field smooth union."
+    exactness = "Smooth Boolean-style sampled-field approximation."
+    limitations = ("Union-like result is not an exact CAD solid boolean operation.",)
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         return [

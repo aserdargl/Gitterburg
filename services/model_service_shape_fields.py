@@ -7,7 +7,7 @@ from scipy.ndimage import distance_transform_edt
 
 _generation_context = local()
 
-from core.analysis import extract_solid_mesh
+from core.analysis import extract_partitioned_solid_mesh
 from services.model_value_validator import (
     normalized_boundary_layer_sides as _normalized_boundary_layer_sides,
 )
@@ -296,7 +296,7 @@ def _wall_layer_meshes_from_signed_field(
         # Keep the lattice inside the shell band; empty everything else.
         part_signed = np.where(band_mask, signed, _WALL_EMPTY_FILL).astype(np.float32, copy=False)
         try:
-            vertices, faces = extract_solid_mesh(part_signed, real_x, real_y, real_z)
+            vertices, faces = extract_partitioned_solid_mesh(part_signed, real_x, real_y, real_z)
         except Exception:
             continue
         if len(faces):

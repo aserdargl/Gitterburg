@@ -1,17 +1,32 @@
 
 
 import numpy as np
-from PySide6.QtCore import QTimer
+from services.model_service_constants import FUSION_RESULT_MODES
 from services.window_size_state import bind_window_size_state
 
 from services.file_dialog_history import get_save_file_name
 
+from localization import UI_LABELS
+from .button_styles import material_color_button_style
 from .custom_widgets import (
     _compute_display_color,
     _slider_to_azimuth,
     _slider_to_elevation,
     _azimuth_to_slider,
     _elevation_to_slider,
+)
+from .render_lighting import apply_preview_light_intensities, preview_light_positions
+from ui_components.main_window_state_constants import (
+    DEFAULT_CURRENT_LIGHTING,
+    DEFAULT_CURRENT_TONE,
+    DEFAULT_DESIGNER_RENDER_ENABLED,
+    DEFAULT_LIGHT_AZIMUTH_DEGREES,
+    DEFAULT_LIGHT_ELEVATION_DEGREES,
+    DEFAULT_MATERIAL_METALLIC,
+    DEFAULT_MATERIAL_ROUGHNESS,
+    DEFAULT_SECTION_AXIS,
+    DEFAULT_SECTION_CAP_COLOR,
+    DEFAULT_SECTION_SOLID_VIEW_ENABLED,
 )
 from constants import (
     VIEWPORT_EXPORT_DIALOG_CANCEL_BUTTON,
@@ -39,41 +54,8 @@ from constants import (
     VIEWPORT_EXPORT_DIALOG_EXPORT_BUTTON,
     VIEWPORT_EXPORT_REMOVE_BACKGROUND_LABEL,
     VIEWPORT_EXPORT_REMOVE_BACKGROUND_TOOLTIP,
-)
-
-REGION_RENDER_COLORS = [
-    "#E53935",
-    "#1E88E5",
-    "#43A047",
-    "#FDD835",
-    "#8E24AA",
-    "#FB8C00",
-    "#00ACC1",
-    "#3949AB",
-]
-
-SCALAR_BAR_FONT_OPTIONS = (
-    ("times", "Times New Roman", ("times.ttf", "timesnewroman.ttf")),
-    ("cambria", "Cambria", ("cambria.ttc", "cambria.ttf")),
-    ("calibri", "Calibri", ("calibri.ttf",)),
-    ("arial", "Arial", ("arial.ttf",)),
-    ("segoe", "Segoe UI", ("segoeui.ttf",)),
-    ("georgia", "Georgia", ("georgia.ttf",)),
-    ("garamond", "Garamond", ("gara.ttf", "garamond.ttf")),
-    ("palatino", "Palatino Linotype", ("pala.ttf", "palatino.ttf")),
-    ("courier", "Courier New", ("cour.ttf", "courier.ttf")),
-    ("consolas", "Consolas", ("consola.ttf",)),
-)
-
-SCALAR_BAR_TEXT_COLORS = (
-    ("charcoal", "Charcoal", "#2A2A2A"),
-    ("black", "Black", "#000000"),
-    ("slate", "Slate", "#334155"),
-    ("navy", "Navy", "#1E3A5F"),
-    ("graphite", "Graphite", "#4B5563"),
-    ("maroon", "Maroon", "#7F1D1D"),
-    ("forest", "Forest", "#14532D"),
-    ("white", "White", "#FFFFFF"),
+    MATERIAL_COLOR_PICKER_TITLE,
+    MODEL_COLOR,
 )
 
 class RenderExportMixin:
@@ -82,12 +64,7 @@ class RenderExportMixin:
                 return
             az = np.radians(_slider_to_azimuth(self.light_az_slider.value()))
             el = np.radians(_slider_to_elevation(self.light_el_slider.value()))
-            d = 6.0
-            self.key_light.position = (
-                d * np.cos(el) * np.cos(az),
-                d * np.cos(el) * np.sin(az),
-                d * np.sin(el),
-            )
+            self.key_light.position = preview_light_positions(float(az), float(el))[0]
             self.plotter.render()
 
         def _set_light_preset(self, az: float, el: float) -> None:
@@ -95,21 +72,125 @@ class RenderExportMixin:
             self.light_el_slider.setValue(_elevation_to_slider(el))
 
         def select_color(self) -> None:
+            from PySide6.QtGui import QColor
             from PySide6.QtWidgets import QColorDialog
-            selected = QColorDialog.getColor()
+            current = QColor(str(getattr(self, "current_color", "#FFFFFF")))
+            selected = QColorDialog.getColor(current, self, MATERIAL_COLOR_PICKER_TITLE)
             if not selected.isValid():
                 return
             self.current_color = selected.name()
-            self._fast_update_color()
+            self._fast_update_color(update_surface_material=False)
+
+        def reset_material_color_to_default(self) -> None:
+            """Restore the viewport appearance to the initial program defaults."""
+            self._reset_default_material_state()
+            self._sync_default_appearance_controls()
+            self._refresh_default_display_controls()
+            self._render_default_appearance()
+
+        def _reset_default_material_state(self) -> None:
+            self.current_color = MODEL_COLOR
+            self.current_tone = DEFAULT_CURRENT_TONE
+            self.current_lighting = DEFAULT_CURRENT_LIGHTING
+            self.designer_render_enabled = DEFAULT_DESIGNER_RENDER_ENABLED
+            self.gradient_enabled = False
+            self.field_view_enabled = False
+            self.section_enabled = False
+            self.section_axis = DEFAULT_SECTION_AXIS
+            self.section_cap_enabled = DEFAULT_SECTION_SOLID_VIEW_ENABLED
+            self.section_cap_color = DEFAULT_SECTION_CAP_COLOR
+
+        def _sync_default_appearance_controls(self) -> None:
+            self._set_widget_value("tone_slider", DEFAULT_CURRENT_TONE)
+            self._set_widget_value("lighting_slider", DEFAULT_CURRENT_LIGHTING)
+            self._set_widget_value("roughness_slider", DEFAULT_MATERIAL_ROUGHNESS)
+            self._set_widget_value("metallic_slider", DEFAULT_MATERIAL_METALLIC)
+            self._set_widget_value("light_az_slider", _azimuth_to_slider(DEFAULT_LIGHT_AZIMUTH_DEGREES))
+            self._set_widget_value("light_el_slider", _elevation_to_slider(DEFAULT_LIGHT_ELEVATION_DEGREES))
+
+        def _set_widget_value(self, name: str, value: int) -> None:
+            widget = getattr(self, name, None)
+            if widget is None:
+                return
+            widget.blockSignals(True)
+            widget.setValue(int(value))
+            widget.blockSignals(False)
+
+        def _refresh_default_display_controls(self) -> None:
+            self._sync_material_color_controls()
+            if hasattr(self, "_refresh_designer_render_controls"):
+                self._refresh_designer_render_controls()
+            if hasattr(self, "_refresh_section_controls"):
+                self._refresh_section_controls()
+            if hasattr(self, "_set_scalar_overlay_mode"):
+                self._set_scalar_overlay_mode(None)
+
+        def _render_default_appearance(self) -> None:
+            if getattr(self, "current_mesh", None) is not None:
+                self.apply_render_settings(reset_camera=False)
+
+        def _current_material_render_color(self) -> str:
+            return _compute_display_color(self.current_color, self.current_tone)
+
+        def _sync_material_color_controls(self, render_color: str | None = None) -> None:
+            color = render_color or self._current_material_render_color()
+            self._sync_dialog_color_button(color)
+            self._sync_material_color_button(color)
+
+        def _sync_dialog_color_button(self, render_color: str) -> None:
+            button = getattr(self, "color_pick_button", None)
+            if button is None:
+                return
+            labels = UI_LABELS.get(getattr(self, "current_language", "EN"), UI_LABELS["EN"])
+            button.setText(labels.get("color", "Color"))
+            button.setStyleSheet(material_color_button_style(render_color))
+
+        def _sync_material_color_button(self, render_color: str) -> None:
+            button = getattr(self, "material_color_button", None)
+            if button is None:
+                return
+            labels = UI_LABELS.get(getattr(self, "current_language", "EN"), UI_LABELS["EN"])
+            button.setText(labels.get("color", "Color"))
+            button.setStyleSheet(material_color_button_style(render_color))
 
         def on_tone_changed(self, value: int) -> None:
             self.current_tone = value
-            self._fast_update_color()
+            self._fast_update_color(update_surface_material=False)
 
         def on_lighting_changed(self, value: int) -> None:
             self.current_lighting = value
-            if self.current_mesh is not None:
+            if self.current_mesh is None:
+                return
+            if not self._apply_lighting_to_current_scene():
                 self.apply_render_settings(reset_camera=False)
+
+        def _apply_lighting_to_current_scene(self) -> bool:
+            actor_updated = self._apply_lighting_to_current_actors()
+            lights_updated = self._apply_lighting_to_current_lights()
+            if not actor_updated and not lights_updated:
+                return False
+            self.plotter.render()
+            self._refresh_embedded_preview()
+            return True
+
+        def _apply_lighting_to_current_actors(self) -> bool:
+            actors = self._current_lighting_actors()
+            for actor in actors:
+                self._style_main_mesh_actor(actor)
+            return bool(actors)
+
+        def _current_lighting_actors(self) -> list:
+            actors = []
+            actor = getattr(self, "current_mesh_actor", None)
+            if actor is not None:
+                actors.append(actor)
+            actors.extend(actor for actor in getattr(self, "current_region_mesh_actors", []) or [] if actor is not None)
+            return actors
+
+        def _apply_lighting_to_current_lights(self) -> bool:
+            lights = [getattr(self, "key_light", None)]
+            lights.extend(getattr(self, "fill_lights", []) or [])
+            return apply_preview_light_intensities(lights, self.current_lighting)
 
         def _refresh_designer_render_controls(self) -> None:
             button = getattr(self, "designer_render_button", None)
@@ -130,29 +211,9 @@ class RenderExportMixin:
             if self.current_mesh is not None:
                 self.apply_render_settings(reset_camera=False)
 
-        def on_matte_toggled(self, checked: bool) -> None:
-            self.matte_enabled = bool(checked)
-            self._refresh_matte_controls()
-            if self.current_mesh is not None:
-                self.apply_render_settings(reset_camera=False)
-
-        def on_matte_strength_changed(self, value: int) -> None:
-            self.matte_strength = int(value)
-            self._refresh_matte_controls()
-            if self.current_mesh is not None:
-                self._schedule_matte_rerender()
-
-        def _schedule_matte_rerender(self) -> None:
-            timer = getattr(self, "_matte_rerender_timer", None)
-            if timer is None:
-                timer = QTimer(self)
-                timer.setSingleShot(True)
-                timer.timeout.connect(self._apply_matte_rerender)
-                self._matte_rerender_timer = timer
-            timer.stop()
-            timer.start(45)
-
-        def _apply_matte_rerender(self) -> None:
+        def _fast_update_color(self, _=None, update_surface_material: bool = True) -> None:
+            render_color = self._current_material_render_color()
+            self._sync_material_color_controls(render_color)
             if self.current_mesh is None:
                 return
             scalar_overlay_enabled = (
@@ -162,42 +223,8 @@ class RenderExportMixin:
                 self.apply_render_settings(reset_camera=False)
                 return
             if self._region_colored_render_active():
-                self.apply_render_settings(reset_camera=False)
-                return
-            render_color = self._apply_matte_to_hex(_compute_display_color(self.current_color, self.current_tone))
-            if self.current_vedo_mesh is not None:
-                try:
-                    self.current_vedo_mesh.c(render_color)
-                    self.plotter.render()
-                except Exception:
-                    pass
-                return
-            if self.current_mesh_actor is not None:
-                try:
-                    import pyvista as pv
-
-                    rgb = pv.Color(render_color).float_rgb
-                    prop = self.current_mesh_actor.GetProperty()
-                    prop.SetColor(*rgb)
-                    self.plotter.render()
-                except Exception:
-                    pass
-                return
-            self.apply_render_settings(reset_camera=False)
-
-        def _fast_update_color(self, _=None) -> None:
-            render_color = self._apply_matte_to_hex(_compute_display_color(self.current_color, self.current_tone))
-            self.color_preview.setStyleSheet(f"background: {render_color}; border: none;")
-            if self.current_mesh is None:
-                return
-            scalar_overlay_enabled = (
-                getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False)
-            )
-            if scalar_overlay_enabled and self._gradient_data_available():
-                self.apply_render_settings(reset_camera=False)
-                return
-            if self._region_colored_render_active():
-                self.apply_render_settings(reset_camera=False)
+                if update_surface_material:
+                    self._fast_update_material_surface_without_color()
                 return
             if self.current_mesh_actor is None:
                 return
@@ -219,11 +246,46 @@ class RenderExportMixin:
             prop.SetColor(*rgb)
             prop.SetRoughness(roughness)
             prop.SetMetallic(metallic)
+            refresh_section = getattr(self, "_refresh_section_cap_for_material_color", None)
+            if callable(refresh_section):
+                refresh_section(render=False)
             self.plotter.render()
 
+        def _fast_update_material_surface_without_color(self) -> None:
+            actors = self._current_material_surface_actors()
+            if not actors:
+                self.apply_render_settings(reset_camera=False)
+                return
+            roughness = self.roughness_slider.value() / 100.0
+            metallic = self.metallic_slider.value() / 100.0
+            for actor in actors:
+                self._apply_surface_material_without_color(actor, roughness, metallic)
+            self.plotter.render()
+
+        def _current_material_surface_actors(self) -> list:
+            actors = []
+            actor = getattr(self, "current_mesh_actor", None)
+            if actor is not None:
+                actors.append(actor)
+            actors.extend(actor for actor in getattr(self, "current_region_mesh_actors", []) or [] if actor is not None)
+            return actors
+
+        def _apply_surface_material_without_color(self, actor, roughness: float, metallic: float) -> None:
+            prop = actor.GetProperty()
+            try:
+                prop.SetInterpolationToPBR()
+            except Exception:
+                pass
+            prop.SetRoughness(roughness)
+            prop.SetMetallic(metallic)
+
         def _region_colored_render_active(self) -> bool:
-            overlay = getattr(self.current_model, "overlay_info", None)
-            return isinstance(overlay, dict) and overlay.get("mode") == "regions"
+            overlay = getattr(getattr(self, "current_model", None), "overlay_info", None)
+            if not isinstance(overlay, dict):
+                return False
+            if overlay.get("mode") == "regions":
+                return bool(overlay.get("regions"))
+            return overlay.get("mode") in FUSION_RESULT_MODES and bool(overlay.get("structures"))
 
         def export_viewport(self, fmt: str, filepath: str, remove_background: bool = False) -> None:
             """Save the current 3-D viewport to a PNG, JPEG or SVG file."""

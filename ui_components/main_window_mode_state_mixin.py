@@ -37,18 +37,30 @@ from services.model_service_constants import (
     WALL_LAYERS_GAP_SUFFIX,
     WALL_LAYERS_THICKNESS_SUFFIX,
 )
+from services.multiple_design_constants import (
+    MULTIPLE_EMPTY_PREVIEW_MESSAGE,
+    MULTIPLE_GRID_X_KEY,
+    MULTIPLE_GRID_Y_KEY,
+    MULTIPLE_MODE,
+    MULTIPLE_SAMPLE_SPACING_KEY,
+    MULTIPLE_SAMPLE_VALUES_KEY,
+    MULTIPLE_SELECTED_INDEX_KEY,
+)
 
 from constants import (
     C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED, INPUT_PANEL_DEFAULT_WIDTH,
     INPUT_PANEL_HINT_PADDING,
     INPUT_PANEL_MAX_WIDTH,
     INPUT_PANEL_MIN_WIDTH,
+    MODE_INPUT_PANEL_WIDTH_HINTS,
     STICKY_AUTO_MESH_BUTTON_TEXT,
 )
+from localization import UI_LABELS
 from mode_catalog import FUSION_METHOD_DEFAULTS, NON_GENERATIVE_MODES
 from ui_components import (
     _NoScrollComboBox,
 )
+from ui_components.button_styles import tight_action_button_style
 from ui_components.mode_value_collectors import (
     collect_boundary_base_values,
     collect_core_layer_boundary_base_values,
@@ -211,13 +223,13 @@ class MainWindowModeStateMixin:
             if button is None:
                 return
             button.setText(STICKY_AUTO_MESH_BUTTON_TEXT)
-            color = C_BTN_RED if active else C_BTN_GREEN
-            button.setStyleSheet(
-                f"QPushButton {{ background: {color}; color: white; font-weight: 700; "
-                "border-radius: 6px; border: 1px solid #17385C; padding: 0px; font-size: 10px; }}"
-                "QPushButton:hover { border: 1px solid #0F2745; }"
-                "QPushButton:pressed { padding: 0px; }"
-            )
+            button.setStyleSheet(tight_action_button_style(C_BTN_GREEN, self.page_builder._action_button_font_px()))
+
+        def _sync_sticky_generate_all_button(self) -> None:
+            button = getattr(self, "sticky_generate_all_btn", None)
+            if button is None:
+                return
+            button.setVisible(self.current_mode == MULTIPLE_MODE)
 
         def _sandwich_values(self, mode: str) -> dict:
             toggle = self.inputs.get(f"{mode}_sandwich_en")
@@ -345,13 +357,15 @@ class MainWindowModeStateMixin:
                     self.update_radius_state(mode)
 
         def _is_fusion_mode(self, mode: str) -> bool:
-            return mode in FUSION_METHOD_DEFAULTS
+            return mode == "Fusion" or mode in FUSION_METHOD_DEFAULTS
 
         def _sequential_mode_prefix(self, mode: str) -> str:
             if mode == "Hybrid":
                 return "hybrid"
             if mode == CORE_LAYERS_MODE:
                 return "core_layers"
+            if mode == "Fusion":
+                return "fusion"
             if self._is_fusion_mode(mode):
                 slug = "".join(ch.lower() if ch.isalnum() else "_" for ch in mode).strip("_")
                 return f"fusion_{slug}"
@@ -380,6 +394,8 @@ class MainWindowModeStateMixin:
             if mode not in self.page_index_by_mode:
                 return
 
+            self._cleanup_multiple_viewport_selection_if_needed(mode)
+
             # Clean up selection controller if leaving Texture Studio
             if getattr(self, "selection_controller", None) is not None:
                 if mode != "Texture Studio":
@@ -395,12 +411,17 @@ class MainWindowModeStateMixin:
             self._ensure_mode_page(mode)
             self.stacked_widget.setCurrentIndex(self.page_index_by_mode[mode])
             self._sync_sticky_mesh_control()
+            self._sync_empty_preview_hint(mode)
             if hasattr(self, "_sync_left_panel_stack_height"):
                 self._sync_left_panel_stack_height()
             if mode == "Region Studio":
                 self.page_builder._region_studio_refresh_table()
             elif mode == "Contacts":
                 self.page_builder._region_contacts_refresh()
+            elif mode == "Surface Mesh":
+                self.page_builder._refresh_mesh_workspace_summary()
+            elif mode == MULTIPLE_MODE:
+                self._ensure_multiple_viewport_selection_controller()
 
             # Initialize selection controller for Texture Studio
             if mode == "Texture Studio":
@@ -418,6 +439,42 @@ class MainWindowModeStateMixin:
             self._normalize_button_layout()
             self.status.setText(self.tr("ready"))
 
+        def _cleanup_multiple_viewport_selection_if_needed(self, mode: str) -> None:
+            controller = getattr(self, "multiple_viewport_selection_controller", None)
+            if controller is None or mode == MULTIPLE_MODE:
+                return
+            controller.cleanup()
+            self.multiple_viewport_selection_controller = None
+
+        def _ensure_multiple_viewport_selection_controller(self) -> None:
+            if getattr(self, "multiple_viewport_selection_controller", None) is not None:
+                return
+            from services.multiple_viewport_selection import MultipleViewportSelectionController
+            self.multiple_viewport_selection_controller = MultipleViewportSelectionController(
+                self,
+                interactor=getattr(self, "preview_interactor", None),
+            )
+
+        def is_multiple_viewport_selection_active(self) -> bool:
+            """Return whether viewport clicks may select Multiple samples."""
+            return bool(
+                self.current_mode == MULTIPLE_MODE
+                and getattr(self, "current_model", None) is not None
+                and getattr(self, "plotter", None) is not None
+            )
+
+        def select_multiple_sample_from_viewport(self, index: int) -> None:
+            """Select a Multiple sample through the existing workspace owner."""
+            selector = getattr(getattr(self, "page_builder", None), "_select_multiple_sample", None)
+            if selector is not None:
+                selector(index)
+
+        def _sync_empty_preview_hint(self, mode: str) -> None:
+            if self.current_model is not None or not hasattr(self, "preview_hint"):
+                return
+            text = MULTIPLE_EMPTY_PREVIEW_MESSAGE if mode == MULTIPLE_MODE else UI_LABELS[self.current_language]["view_empty"]
+            self.preview_hint.setText(text)
+
         def _apply_mode_panel_width(self, mode: str) -> None:
             if not hasattr(self, "_set_input_panel_width"):
                 return
@@ -432,7 +489,9 @@ class MainWindowModeStateMixin:
             manual = self._manual_input_panel_width_by_mode.get(mode)
             if manual is not None:
                 return manual
-            measured = self._measure_mode_panel_width(mode)
+            measured = MODE_INPUT_PANEL_WIDTH_HINTS.get(mode)
+            if measured is None:
+                measured = self._measure_mode_panel_width(mode)
             return max(
                 INPUT_PANEL_MIN_WIDTH,
                 min(INPUT_PANEL_MAX_WIDTH, measured),
@@ -478,6 +537,7 @@ class MainWindowModeStateMixin:
                 hidden = self.current_mode in NON_GENERATIVE_MODES
                 self.sticky_actions_group.setMaximumHeight(0 if hidden else 16777215)
                 self.sticky_actions_group.setVisible(not hidden)
+                self._sync_sticky_generate_all_button()
                 if hasattr(self, "_sync_left_panel_content_spacer"):
                     self._sync_left_panel_content_spacer()
                 self.left_panel.layout().activate()
@@ -863,6 +923,32 @@ class MainWindowModeStateMixin:
             if self._is_auto_mesh_enabled(f"{self.current_mode}_mesh"):
                 return
             widget.setText(mesh_spacing_text(spacing_mm, self._mesh_unit_for_key(f"{self.current_mode}_mesh")))
+            if self.current_mode == MULTIPLE_MODE:
+                self._store_current_multiple_sample()
+
+        def _store_current_multiple_sample(self) -> None:
+            store = getattr(getattr(self, "page_builder", None), "_store_selected_multiple_sample", None)
+            if store is not None:
+                store()
+
+        def generate_all_current_mode(self) -> None:
+            """Generate the active mode after applying shared Multiple mesh state."""
+            if self.current_mode == MULTIPLE_MODE:
+                self._apply_sticky_mesh_to_multiple_samples()
+            self.run_generator(self.current_mode)
+
+        def _apply_sticky_mesh_to_multiple_samples(self) -> None:
+            spacing_mm = normalized_mesh_spacing(self.sticky_mesh_input.value(), self._sticky_mesh_unit())
+            for sample in getattr(self, "multiple_samples", []) or []:
+                sample["mesh"] = spacing_mm
+            self._sync_multiple_mesh_input(spacing_mm)
+
+        def _sync_multiple_mesh_input(self, spacing_mm: float) -> None:
+            key = f"{MULTIPLE_MODE}_mesh"
+            widget = self.inputs.get(key)
+            if widget is None or not hasattr(widget, "setText"):
+                return
+            widget.setText(mesh_spacing_text(spacing_mm, self._mesh_unit_for_key(key)))
 
         def _style_sticky_cad_mesh_button(self, active: bool) -> None:
             button = getattr(self, "sticky_cad_mesh_btn", None)
@@ -915,6 +1001,8 @@ class MainWindowModeStateMixin:
             self.status.setText(f"CAD mesh spacing: {mesh_value:.4g} mm applied to {len(regions)} region(s).")
 
         def _collect_mode_values(self, mode: str) -> dict:
+            if mode == MULTIPLE_MODE:
+                return self._collect_multiple_values()
             if mode in CAD_STRUCTURE_MODE_DEFINITIONS:
                 return self._collect_cad_structure_values(mode)
             if mode == "Equation":
@@ -1217,6 +1305,19 @@ class MainWindowModeStateMixin:
                 }, "Normal_dens"))
 
             return self._apply_boundary_dimensions(self._with_boundary_layers(mode, self._with_wall_layers(mode, self._with_sandwich(mode, values))))
+
+        def _collect_multiple_values(self) -> dict:
+            if hasattr(self.page_builder, "_prepare_multiple_samples_for_generation"):
+                self.page_builder._prepare_multiple_samples_for_generation()
+            elif hasattr(self.page_builder, "_store_selected_multiple_sample"):
+                self.page_builder._store_selected_multiple_sample()
+            return {
+                MULTIPLE_SAMPLE_VALUES_KEY: list(getattr(self, "multiple_samples", []) or []),
+                MULTIPLE_SAMPLE_SPACING_KEY: self.get_val("Multiple_spacing"),
+                MULTIPLE_GRID_X_KEY: int(getattr(self, "multiple_grid_x", 1)),
+                MULTIPLE_GRID_Y_KEY: int(getattr(self, "multiple_grid_y", 1)),
+                MULTIPLE_SELECTED_INDEX_KEY: int(getattr(self, "multiple_selected_index", 0)),
+            }
 
         def _collect_cad_structure_values(self, mode: str) -> dict:
             definition = cad_structure_mode_definition(mode)

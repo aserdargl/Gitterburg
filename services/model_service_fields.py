@@ -9,6 +9,7 @@ import numpy as np
 _log = logging.getLogger(__name__)
 _stage_lock = threading.Lock()
 _current_stage: str = ""
+_stage_prefix: str = ""
 
 from core.analysis import find_density_threshold
 from core.libraries import auxetic_library, evaluate_custom_equation, lattice_library, parse_custom_parameters, tpms_library
@@ -61,11 +62,31 @@ class GenerationCancelledError(RuntimeError):
 def set_generation_stage(stage: str) -> None:
     global _current_stage
     with _stage_lock:
-        _current_stage = str(stage)
+        _current_stage = _stage_text(stage)
 
 def current_generation_stage() -> str:
     with _stage_lock:
         return _current_stage
+
+def set_generation_stage_prefix(prefix: str) -> None:
+    """Apply a prefix to later generation stage updates."""
+    global _stage_prefix
+    with _stage_lock:
+        _stage_prefix = str(prefix or "").strip()
+
+def clear_generation_stage_prefix() -> None:
+    """Clear the active generation stage prefix."""
+    global _stage_prefix
+    with _stage_lock:
+        _stage_prefix = ""
+
+def _stage_text(stage: str) -> str:
+    stage_text = str(stage)
+    if not _stage_prefix:
+        return stage_text
+    if stage_text.startswith(_stage_prefix):
+        return stage_text
+    return f"{_stage_prefix} | {stage_text}"
 
 def _raise_if_cancelled(cancel_check: Any | None) -> None:
     if cancel_check is not None and bool(cancel_check()):
@@ -307,15 +328,12 @@ def _build_sequential_merge(
         params = method.default_parameters()
         params.update(region_config.get("parameters", {}))
         params.setdefault("blend_width", region_config.get("blend_width", params.get("blend_width", 0.16)))
-        contact_tolerance = 0.0 if mode == "Hybrid" else max(float(region_config.get("contact_tolerance", 0.0) or 0.0), 0.0)
-        tolerance_width = min(contact_tolerance / axis_length, 0.45)
         interphase_enabled = bool(region_config.get("interphase_enabled", params.get("interphase_enabled", False)))
         interphase_thickness = max(float(region_config.get("interphase_thickness", params.get("interphase_thickness", 0.0)) or 0.0), 0.0)
         interphase_width = min(interphase_thickness / axis_length, 0.9) if interphase_enabled else 0.0
         for width_key in ("blend_width", "grading_width", "transition_width"):
             if width_key in params:
-                params[width_key] = max(float(params[width_key]), tolerance_width, interphase_width)
-        params["contact_tolerance"] = contact_tolerance
+                params[width_key] = max(float(params[width_key]), interphase_width)
         params["interphase_enabled"] = interphase_enabled
         params["interphase_thickness"] = interphase_thickness
         params["interphase_width"] = interphase_width
@@ -330,7 +348,6 @@ def _build_sequential_merge(
             boundary_position=boundary_position,
             region_index=index,
             total_regions=len(structure_states) - 1,
-            penetration_shift=float(tolerance_width),
         )
         interphase_family = str(region_config.get("interphase_family", params.get("interphase_family", "solid")) or "solid").lower()
         if interphase_enabled and interphase_width > 0.0 and interphase_family not in {"", "blend"}:

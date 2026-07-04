@@ -5,8 +5,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QStandardPaths
-
 from constants import (
     CUSTOM_EQUATION_CATALOG_FILE,
     LATTICE_ITEMS,
@@ -15,6 +13,7 @@ from constants import (
     TPMS_ITEMS,
     TPMS_LEGACY_ALIASES,
 )
+from services.app_data_paths import app_data_file
 
 CUSTOM_EQUATION_FAMILIES = ("tpms", "lattice", "porous")
 CUSTOM_EQUATION_FAMILY_LABELS = {
@@ -210,7 +209,4 @@ def _item_to_raw(item: CustomEquation) -> dict[str, str]:
 
 
 def _state_file_path() -> Path:
-    base_dir = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
-    app_data_dir = Path(base_dir) if base_dir else Path.home() / ".gitterburg"
-    app_data_dir.mkdir(parents=True, exist_ok=True)
-    return app_data_dir / CUSTOM_EQUATION_CATALOG_FILE
+    return app_data_file(CUSTOM_EQUATION_CATALOG_FILE)

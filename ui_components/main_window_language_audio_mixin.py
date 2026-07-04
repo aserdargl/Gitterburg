@@ -19,6 +19,10 @@ from services.window_size_state import bind_window_size_state
 from constants import (
     C_BG_SOFT, C_BTN_BLUE, C_TEXT_BLUE, ABOUT_DIALOG_INITIAL_SIDE,
     ABOUT_DIALOG_MIN_SIDE,
+    MATERIAL_COLOR_DEFAULT_BUTTON_TEXT,
+    MATERIAL_COLOR_DEFAULT_BUTTON_TEXT_TR,
+    SECTION_CAP_BUTTON_TEXT,
+    SECTION_CAP_BUTTON_TEXT_TR,
     WINDOW_GEOMETRY_KEY_ACADEMICS_DIALOG,
     WINDOW_GEOMETRY_KEY_ABOUT_DIALOG,
 )
@@ -185,18 +189,27 @@ class MainWindowLanguageAudioMixin:
             self.lighting_label.setText(ui["lighting"])
             self.view_group.setTitle(field_labels.get("View", "View"))
             self.display_group.setTitle(ui.get("display_panel", "Display"))
-            self.appearance_button.setText(ui.get("display_panel", "Display"))
             self.gradient_button.setText(ui["gradient_button"])
+            if hasattr(self, "_sync_material_color_controls"):
+                self._sync_material_color_controls()
+            if hasattr(self, "color_default_button"):
+                self.color_default_button.setText(
+                    MATERIAL_COLOR_DEFAULT_BUTTON_TEXT_TR if is_tr else MATERIAL_COLOR_DEFAULT_BUTTON_TEXT
+                )
             if hasattr(self, "_update_scalar_palette_button_state"):
                 self._update_scalar_palette_button_state()
             if hasattr(self, "field_view_button"):
                 self.field_view_button.setText("Field")
             self.section_button.setText("Kesit" if is_tr else "Section")
+            if hasattr(self, "section_cap_button"):
+                self.section_cap_button.setText(SECTION_CAP_BUTTON_TEXT_TR if is_tr else SECTION_CAP_BUTTON_TEXT)
             if hasattr(self, "trap_analysis_button"):
                 self.trap_analysis_button.setText(TRAP_ANALYSIS_BUTTON_TEXT)
             if hasattr(self, "sticky_mesh_label"):
                 self.sticky_mesh_label.setText("Mesh")
                 self.sticky_generate_btn.setText(ui["generate"])
+                for button in getattr(self, "surface_mesh_edge_buttons", []) or []:
+                    button.setText("Mesh")
                 self.sticky_preview_btn.setText(ui["preview"])
                 self.sticky_save_btn.setText(ui["save_stl"])
                 if hasattr(self, "sticky_cad_mesh_btn"):
@@ -215,8 +228,8 @@ class MainWindowLanguageAudioMixin:
             if hasattr(self, "section_group"):
                 self.section_group.setTitle("Kesit" if is_tr else "Section Cut")
                 self.section_toggle.setText("Kesit" if is_tr else "Section")
-                self.section_cap_toggle.setText("Vurgula" if is_tr else "Highlight")
-                self.section_cap_color_button.setText("Renk" if is_tr else "Color")
+                self.section_cap_toggle.setText(SECTION_CAP_BUTTON_TEXT_TR if is_tr else SECTION_CAP_BUTTON_TEXT)
+                self.color_pick_button.setText("Renk" if is_tr else "Color")
                 self.section_controls_button.setText("Hassas ayar" if is_tr else "Fine Controls")
             dialog = getattr(self, "section_control_dialog", None)
             if dialog is not None:

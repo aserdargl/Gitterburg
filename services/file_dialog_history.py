@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QStandardPaths
 from PySide6.QtWidgets import QFileDialog
 
 from constants import (
@@ -13,6 +12,7 @@ from constants import (
     FILE_DIALOG_OPEN_HISTORY_KEY,
     FILE_DIALOG_SAVE_HISTORY_KEY,
 )
+from services.app_data_paths import app_data_file
 
 
 def resolve_dialog_start_path(
@@ -126,13 +126,23 @@ def get_save_file_name(
     return path
 
 
+def get_save_file_name_with_filter(
+    parent: Any,
+    title: str,
+    suggested_path: str = "",
+    filter_spec: str = "All Files (*.*)",
+    *,
+    state_file: Path | None = None,
+) -> tuple[str, str]:
+    """Show a save dialog and return both the path and selected filter."""
+    start = resolve_dialog_start_path(suggested_path, history_key=FILE_DIALOG_SAVE_HISTORY_KEY, state_file=state_file)
+    path, selected_filter = QFileDialog.getSaveFileName(parent, title, start, filter_spec)
+    remember_file_path(path, history_key=FILE_DIALOG_SAVE_HISTORY_KEY, state_file=state_file)
+    return path, selected_filter
+
+
 def _state_file_path() -> Path:
-    base_dir = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
-    if not base_dir:
-        base_dir = str(Path.home() / ".gitterburg")
-    app_data_dir = Path(base_dir)
-    app_data_dir.mkdir(parents=True, exist_ok=True)
-    return app_data_dir / FILE_DIALOG_HISTORY_FILE
+    return app_data_file(FILE_DIALOG_HISTORY_FILE)
 
 
 def _load_history(state_file: Path | None = None) -> dict[str, str]:

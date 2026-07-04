@@ -5,6 +5,7 @@ import unittest
 
 from ui_components.mode_value_collectors import (
     STRUCTURE_DENSITY_PROPERTY,
+    collect_merge_region_values,
     collect_cuboid_base_values,
     collect_core_layer_boundary_base_values,
     collect_dimension_values,
@@ -134,6 +135,15 @@ class ModeValueCollectorsTest(unittest.TestCase):
         self.assertNotIn("_fdm_layer_thickness", source)
         self.assertNotIn("_fdm_nozzle_diameter", source)
 
+    def test_merge_collection_does_not_return_old_tolerance_path(self) -> None:
+        """Fusion merge collection must not revive the removed contact tolerance."""
+        values = collect_merge_region_values(
+            [{"method": _MethodControl(), "tolerance": _ValueControl(0.4), "param_widgets": {}}],
+            lambda control: control.value(),
+        )
+
+        self.assertNotIn("contact_tolerance", values[0])
+
 class _TextControl:
     def __init__(self, text: str) -> None:
         self._text = text
@@ -174,6 +184,14 @@ class _ComboControl:
 
     def currentText(self) -> str:
         return "Gyroid"
+
+
+class _MethodControl:
+    def currentData(self) -> str:
+        return "Hermite Interpolation / Smoothstep"
+
+    def currentText(self) -> str:
+        return "Smoothstep"
 
 
 class _EquationControl:

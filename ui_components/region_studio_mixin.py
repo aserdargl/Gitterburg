@@ -12,6 +12,8 @@ from constants import (
 )
 from services.region_project_domain import RegionProject
 from .custom_widgets import _NoScrollSlider
+from .opacity_control import make_opacity_button, make_opacity_panel, make_opacity_wrap
+from .opacity_control_constants import OPACITY_COLLAPSED_WIDTH, OPACITY_PANEL_WIDTH
 from .region_designer_dialog import (
     REGION_INNER_GAP,
 )
@@ -81,11 +83,8 @@ class RegionStudioMixin(RegionStudioGenerationMixin, RegionStudioContactsMixin, 
         regions_header.setSpacing(5)
         regions_title = QLabel("Regions")
         regions_title.setStyleSheet("font-weight: 400; color: #000000;")
-        opacity_btn = QPushButton("Opacity")
-        opacity_btn.setCheckable(True)
-        opacity_btn.setFixedSize(65, 25)
+        opacity_btn = make_opacity_button(self._region_studio_opacity_button_style(False))
         opacity_btn.setToolTip("Adjust transparent region card background intensity.")
-        opacity_btn.setStyleSheet(self._region_studio_opacity_button_style(False))
         opacity_value = QLabel(f"{int(self.app.region_card_alpha)}")
         opacity_value.setFixedWidth(25)
         opacity_value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -94,31 +93,19 @@ class RegionStudioMixin(RegionStudioGenerationMixin, RegionStudioContactsMixin, 
         opacity_slider.setRange(0, 120)
         opacity_slider.setValue(int(self.app.region_card_alpha))
         opacity_slider.setFixedSize(120, 20)
-        opacity_panel = QWidget()
-        opacity_panel.setFixedSize(150, 25)
-        opacity_panel_layout = QHBoxLayout(opacity_panel)
-        opacity_panel_layout.setContentsMargins(0, 0, 0, 0)
-        opacity_panel_layout.setSpacing(5)
-        opacity_panel_layout.addWidget(opacity_slider)
-        opacity_panel_layout.addWidget(opacity_value)
-        opacity_panel.hide()
-
-        opacity_wrap = QWidget()
-        opacity_wrap.setFixedSize(150, 25)
-        opacity_wrap_layout = QHBoxLayout(opacity_wrap)
-        opacity_wrap_layout.setContentsMargins(0, 0, 0, 0)
-        opacity_wrap_layout.setSpacing(0)
-        opacity_wrap_layout.addWidget(opacity_btn, 0, Qt.AlignmentFlag.AlignRight)
-        opacity_wrap_layout.addWidget(opacity_panel, 0, Qt.AlignmentFlag.AlignRight)
+        opacity_panel = make_opacity_panel(opacity_slider, opacity_value)
+        opacity_wrap = make_opacity_wrap(opacity_btn, opacity_panel)
 
         def show_opacity_slider(checked: bool) -> None:
             if checked:
+                opacity_wrap.setFixedWidth(OPACITY_PANEL_WIDTH)
                 opacity_btn.hide()
                 opacity_panel.show()
                 opacity_slider.setFocus(Qt.FocusReason.MouseFocusReason)
                 opacity_btn.setStyleSheet(self._region_studio_opacity_button_style(True))
             else:
                 opacity_panel.hide()
+                opacity_wrap.setFixedWidth(OPACITY_COLLAPSED_WIDTH)
                 opacity_btn.show()
                 opacity_btn.setStyleSheet(self._region_studio_opacity_button_style(False))
 

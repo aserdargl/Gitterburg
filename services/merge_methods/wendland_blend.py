@@ -29,6 +29,9 @@ class WendlandCompactBlendMethod(BaseMergeMethod):
     short_description = WENDLAND_BLEND_DESCRIPTION
     equation_text = WENDLAND_BLEND_EQUATION
     academic_note = WENDLAND_BLEND_NOTE
+    domain = "Compact-support RBF implicit-field interpolation."
+    exactness = "Endpoint-preserving sampled-field transition approximation."
+    limitations = ("Controls interpolation weights, not exact geometric topology.",)
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         """Return controls for the compact-support transition."""
@@ -75,4 +78,3 @@ def _width(params: Mapping[str, float]) -> float:
 
 def _shift(params: Mapping[str, float]) -> float:
     return float(params.get("center_shift", ADVANCED_CENTER_SHIFT_DEFAULT))
-

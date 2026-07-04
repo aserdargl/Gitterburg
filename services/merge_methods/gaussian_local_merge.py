@@ -22,6 +22,9 @@ class GaussianLocalMergeMethod(BaseMergeMethod):
     short_description = "Localized transition concentrated around a Gaussian center."
     equation_text = "w(x) = smoothstep(t) * strength * exp(-||x-c||^2 / 2σ^2), used to localize the transition band."
     academic_note = "Creates a merge region concentrated around a user-controlled center instead of spreading the transition uniformly over the full cross-section."
+    domain = "Localized implicit-field interpolation."
+    exactness = "Gaussian-weighted sampled-field approximation."
+    limitations = ("Areas outside the Gaussian support can remain mostly unmerged.",)
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         return [

@@ -161,7 +161,8 @@ def _round_structure(color: str, shape: str, diameter: float) -> dict[str, objec
 
 
 class _FakePv:
-    Color = lambda self, value: _FakeColor(value)
+    def Color(self, value):
+        return _FakeColor(value)
 
 
 class _FakeColor:

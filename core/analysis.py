@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Sequence, Union
 
@@ -7,6 +9,7 @@ import numpy as np
 import vtk
 from vtkmodules.util.numpy_support import numpy_to_vtk, vtk_to_numpy
 
+from core.mesh_extraction_constants import PARALLEL_SURFACE_MAX_WORKERS, PARALLEL_SURFACE_MIN_SLAB_CELLS
 from core.rust_backend import RustGridBackend
 
 _RUST_ANALYSIS_BACKEND = RustGridBackend()
@@ -178,6 +181,89 @@ def extract_solid_mesh_region(
     polys = vtk_to_numpy(poly.GetPolys().GetData())
     faces = polys.reshape(-1, 4)[:, 1:4].astype(np.int32, copy=False)
     return vertices, faces
+
+
+def extract_partitioned_solid_mesh(
+    signed_field: np.ndarray,
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    real_z: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Extract a surface mesh through weldable z-partitions when useful."""
+    slab_bounds = _surface_slab_bounds(signed_field.shape[2])
+    if len(slab_bounds) <= 1:
+        return extract_solid_mesh(signed_field, real_x, real_y, real_z)
+    parts = _extract_surface_slab_parts(signed_field, real_x, real_y, real_z, slab_bounds)
+    return _weld_surface_slab_parts(parts)
+
+
+def _surface_slab_bounds(z_points: int) -> list[tuple[int, int]]:
+    z_cells = max(0, int(z_points) - 1)
+    workers = _surface_worker_count(z_cells)
+    if workers <= 1:
+        return []
+    edges = np.linspace(0, z_points - 1, workers + 1, dtype=np.int32)
+    return [(int(edges[index]), int(edges[index + 1]) + 1) for index in range(workers)]
+
+
+def _surface_worker_count(z_cells: int) -> int:
+    if z_cells < PARALLEL_SURFACE_MIN_SLAB_CELLS * 2:
+        return 1
+    cpu_workers = max(1, os.cpu_count() or 1)
+    size_workers = max(1, z_cells // PARALLEL_SURFACE_MIN_SLAB_CELLS)
+    return min(cpu_workers, size_workers, PARALLEL_SURFACE_MAX_WORKERS)
+
+
+def _extract_surface_slab_parts(
+    signed_field: np.ndarray,
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    real_z: np.ndarray,
+    slab_bounds: list[tuple[int, int]],
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    with ThreadPoolExecutor(max_workers=len(slab_bounds)) as executor:
+        return list(executor.map(lambda item: _extract_surface_slab_part(signed_field, real_x, real_y, real_z, item), enumerate(slab_bounds)))
+
+
+def _extract_surface_slab_part(
+    signed_field: np.ndarray,
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    real_z: np.ndarray,
+    indexed_bounds: tuple[int, tuple[int, int]],
+) -> tuple[np.ndarray, np.ndarray]:
+    index, (start, stop) = indexed_bounds
+    return extract_solid_mesh_region(
+        signed_field[:, :, start:stop],
+        real_x[:, :, start:stop],
+        real_y[:, :, start:stop],
+        real_z[:, :, start:stop],
+        seal_zmin=index == 0,
+        seal_zmax=stop == signed_field.shape[2],
+    )
+
+
+def _weld_surface_slab_parts(parts: list[tuple[np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
+    vertices, faces = _stack_surface_slab_parts(parts)
+    return weld_vertices(vertices, faces)
+
+
+def _stack_surface_slab_parts(parts: list[tuple[np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
+    vertices = [part[0] for part in parts if len(part[0]) > 0]
+    faces = _offset_surface_slab_faces(parts)
+    if not vertices:
+        return np.empty((0, 3), dtype=np.float32), np.empty((0, 3), dtype=np.int32)
+    return np.concatenate(vertices, axis=0), faces
+
+
+def _offset_surface_slab_faces(parts: list[tuple[np.ndarray, np.ndarray]]) -> np.ndarray:
+    offset = 0
+    shifted = []
+    for vertices, faces in parts:
+        if len(faces) > 0:
+            shifted.append(faces + offset)
+        offset += len(vertices)
+    return np.concatenate(shifted, axis=0) if shifted else np.empty((0, 3), dtype=np.int32)
 
 
 def weld_vertices(

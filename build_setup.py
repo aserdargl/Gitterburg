@@ -26,11 +26,14 @@ VERSION_FILE = ROOT / "version.txt"
 APP_VERSION_FILE = ROOT / "app_version.py"
 BUILD_SEQUENCE_FILE = ROOT / "build_sequence.txt"
 VERSION_PATTERN = re.compile(r"V?(\d+)(?:\.(\d+))?", re.IGNORECASE)
+UPDATE_SEQUENCE_PATTERN = re.compile(r"APP_UPDATE_SEQUENCE\s*=\s*(\d+)")
 MYDRIVE_DEFAULT_DIR = Path(r"C:\Users\Ahmet Serdar\MyDrive\X-MySoftware\Gitterburg")
-BUILD_DIR = ROOT / "build_release"
-DIST_DIR = ROOT / "dist_release"
 INSTALLER_DIST_DIR = ROOT / "dist_installer"
 SETUP_BUILD_DIR = ROOT / ".build_setup_tmp"
+BUILD_DIR = SETUP_BUILD_DIR / "build_release"
+DIST_DIR = SETUP_BUILD_DIR / "dist_release"
+SETUP_EXE_BUILD_DIR = SETUP_BUILD_DIR / "setup_build"
+SETUP_EXE_DIST_DIR = SETUP_BUILD_DIR / "setup_dist"
 BUILD_LOCK_FILE = ROOT / ".build_setup.lock"
 GITHUB_CLI_CANDIDATES = (
     Path(r"C:\Program Files\GitHub CLI\gh.exe"),
@@ -603,9 +606,17 @@ def write_build_sequence(sequence: int) -> None:
     BUILD_SEQUENCE_FILE.write_text(f"{max(DEFAULT_BUILD_SEQUENCE, int(sequence))}\n", encoding="utf-8")
 
 
+def read_app_update_sequence() -> int:
+    """Read the update sequence embedded into the application source."""
+    if not APP_VERSION_FILE.exists():
+        return DEFAULT_BUILD_SEQUENCE
+    match = UPDATE_SEQUENCE_PATTERN.search(APP_VERSION_FILE.read_text(encoding="utf-8"))
+    return int(match.group(1)) if match else DEFAULT_BUILD_SEQUENCE
+
+
 def next_build_sequence() -> int:
     """Return the next setup sequence number."""
-    return read_build_sequence() + 1
+    return max(read_build_sequence(), read_app_update_sequence()) + 1
 
 
 def write_version(version: str, sequence: int | None = None) -> None:
@@ -644,7 +655,7 @@ def bump_major(version: str) -> str:
 
 def resolve_build_version(
     current_version: str,
-    bump_version: bool,
+    bump_minor_version: bool,
     bump_major_version: bool,
     manual_version: str | None,
 ) -> str:
@@ -653,9 +664,9 @@ def resolve_build_version(
         return normalize_version(manual_version)
     if bump_major_version:
         return bump_major(current_version)
-    if bump_version:
+    if bump_minor_version:
         return bump_minor(current_version)
-    return read_version()
+    return normalize_version(current_version)
 
 
 def setup_name_for_version(version: str) -> str:
@@ -663,8 +674,7 @@ def setup_name_for_version(version: str) -> str:
 
 
 def clean_outputs() -> None:
-    for path in (BUILD_DIR, DIST_DIR, SETUP_BUILD_DIR):
-        remove_path(path)
+    remove_path(SETUP_BUILD_DIR)
     INSTALLER_DIST_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -691,16 +701,18 @@ def write_setup_zip(payload_app_dir: Path) -> Path:
 
 
 def build_setup_exe(version: str, setup_zip: Path) -> Path:
+    SETUP_BUILD_DIR.mkdir(parents=True, exist_ok=True)
     wizard = SETUP_BUILD_DIR / WIZARD_FILE_NAME
     wizard.write_text(SETUP_WIZARD_SOURCE.replace("__APP_VERSION__", version), encoding="utf-8")
     setup_name = setup_name_for_version(version)
     run_setup_pyinstaller(setup_name, setup_zip, wizard)
-    return ROOT / "dist" / f"{setup_name}.exe"
+    return SETUP_EXE_DIST_DIR / f"{setup_name}.exe"
 
 
 def run_setup_pyinstaller(setup_name: str, setup_zip: Path, wizard: Path) -> None:
     run_pyinstaller([
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
+        "--distpath", str(SETUP_EXE_DIST_DIR), "--workpath", str(SETUP_EXE_BUILD_DIR),
         "--uac-admin",
         "--name", setup_name, "--icon", "installer_assets\\gitterburg_icon.ico",
         "--add-data", "installer_assets\\gitterburg_icon.ico;.",
@@ -868,19 +880,19 @@ def installer_size_label(installer: Path) -> str:
 
 def build_without_lock(
     *,
-    bump_version: bool,
+    bump_minor_version: bool,
     bump_major_version: bool,
     manual_version: str | None,
     publish_github: bool,
     delete_old_releases: bool,
 ) -> None:
-    version = resolve_build_version(read_version(), bump_version, bump_major_version, manual_version)
+    version = resolve_build_version(read_version(), bump_minor_version, bump_major_version, manual_version)
     run_build_steps(version, next_build_sequence(), publish_github, delete_old_releases)
 
 
 def build(
     *,
-    bump_version: bool,
+    bump_minor_version: bool,
     bump_major_version: bool,
     manual_version: str | None,
     publish_github: bool,
@@ -889,7 +901,7 @@ def build(
     lock = acquire_build_lock()
     try:
         build_without_lock(
-            bump_version=bump_version,
+            bump_minor_version=bump_minor_version,
             bump_major_version=bump_major_version,
             manual_version=manual_version,
             publish_github=publish_github,
@@ -901,7 +913,7 @@ def build(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build the Gitterburg DataWert-style setup installer.")
-    parser.add_argument("--no-version-increment", "--no-version-bump", action="store_true")
+    parser.add_argument("--bump-minor", action="store_true")
     parser.add_argument("--bump-major", action="store_true")
     parser.add_argument("--version", default=None)
     parser.add_argument("--publish-github", "--publish", action="store_true")
@@ -912,7 +924,7 @@ def parse_args() -> argparse.Namespace:
 if __name__ == "__main__":
     args = parse_args()
     build(
-        bump_version=not args.no_version_increment,
+        bump_minor_version=args.bump_minor,
         bump_major_version=args.bump_major,
         manual_version=args.version,
         publish_github=args.publish_github,

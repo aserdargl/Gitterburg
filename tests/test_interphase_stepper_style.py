@@ -38,6 +38,33 @@ class InterphaseStepperStyleTest(unittest.TestCase):
         self.assertNotIn("def _interphase_style", source)
         self.assertNotIn("class _NoScrollDoubleSpinBox", source)
 
+    def test_interphase_button_stays_below_hybrid_merge_title(self) -> None:
+        """Hybrid Interphase must stay under the merge title, not beside the method."""
+        source = Path("ui_components/fusion_card_builders.py").read_text(encoding="utf-8")
+        self.assertIn("title_column.addWidget(interphase_btn, 0, Qt.AlignLeft)", source)
+        self.assertNotIn("title_row.addWidget(interphase_btn)", source)
+
+    def test_interphase_button_uses_merge_button_font(self) -> None:
+        """Hybrid Interphase must follow compact merge button font sizing."""
+        source = Path("ui_components/fusion_card_builders.py").read_text(encoding="utf-8")
+        self.assertIn("HYBRID_MERGE_BUTTON_FONT_FALLBACK = 11", source)
+        self.assertIn("_merge_button_font_px(builder)", source)
+        self.assertNotIn("builder._input_button_font_px()}px", source)
+
+    def test_hybrid_merge_title_uses_button_font(self) -> None:
+        """Hybrid merge title must match the Interphase button font size."""
+        source = Path("ui_components/fusion_card_builders.py").read_text(encoding="utf-8")
+        self.assertIn("def _merge_title_font_px(builder, mode: str) -> int:", source)
+        self.assertIn("return _merge_button_font_px(builder)", source)
+        self.assertIn("font-size: {_merge_title_font_px(builder, mode)}px", source)
+
+    def test_merge_font_setting_allows_compact_button_text(self) -> None:
+        """Merge button font setting must allow 10-11 px values."""
+        source = Path("ui_components/appearance_theme_mixin.py").read_text(encoding="utf-8")
+        self.assertIn("merge_font_spin.setRange(10, 16)", source)
+        self.assertIn("self.merge_button_font_size = max(10, int(value))", source)
+        self.assertNotIn("merge_font_spin.setRange(12, 16)", source)
+
 
 if __name__ == "__main__":
     unittest.main()

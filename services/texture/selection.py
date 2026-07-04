@@ -7,6 +7,17 @@ import vtk
 import vedo
 from typing import Any, cast
 
+from services.texture.selection_constants import (
+    BRUSH_MODEL_RADIUS_DIVISOR,
+    CELL_PICKER_TOLERANCE,
+    DEFAULT_BRUSH_RADIUS_PX,
+    SELECTION_MODE_PAINT,
+    SELECTION_MODE_SINGLE,
+    VTK_LEFT_BUTTON_PRESS_EVENT,
+    VTK_LEFT_BUTTON_RELEASE_EVENT,
+    VTK_MOUSE_MOVE_EVENT,
+)
+
 class SelectionController:
     """
     VTK vtkCellPicker sistemini kullanarak Vedo/VTK üzerinde
@@ -20,8 +31,8 @@ class SelectionController:
 
         # Seçim durumu
         self.selected_face_indices = set()
-        self.selection_mode = 'single'  # 'single' veya 'paint'
-        self.brush_radius = 10          # UI piksel değeri
+        self.selection_mode = SELECTION_MODE_SINGLE
+        self.brush_radius = DEFAULT_BRUSH_RADIUS_PX
         self.is_painting = False
 
         # Seçilen hücrelerin görsel aktörü ve vedo mesh'i
@@ -37,14 +48,14 @@ class SelectionController:
     def setup_picker(self):
         """vtkCellPicker kurar ve plotter'a bağlar."""
         self.picker = vtk.vtkCellPicker()
-        self.picker.SetTolerance(0.0005)
+        self.picker.SetTolerance(CELL_PICKER_TOLERANCE)
         self.interactor = self._resolve_interactor()
 
         # VTK interaktör olaylarını gözlemle
         if self.interactor:
-            self.observers.append(self.interactor.AddObserver("LeftButtonPressEvent", self.on_left_button_press))
-            self.observers.append(self.interactor.AddObserver("MouseMoveEvent", self.on_mouse_move))
-            self.observers.append(self.interactor.AddObserver("LeftButtonReleaseEvent", self.on_left_button_release))
+            self.observers.append(self.interactor.AddObserver(VTK_LEFT_BUTTON_PRESS_EVENT, self.on_left_button_press))
+            self.observers.append(self.interactor.AddObserver(VTK_MOUSE_MOVE_EVENT, self.on_mouse_move))
+            self.observers.append(self.interactor.AddObserver(VTK_LEFT_BUTTON_RELEASE_EVENT, self.on_left_button_release))
 
     def _resolve_interactor(self):
         """Resolve the active VTK interactor from DI or supported plotter APIs."""
@@ -129,7 +140,7 @@ class SelectionController:
         cell_id = self.picker.GetCellId()
 
         if cell_id >= 0:
-            if self.selection_mode == 'single':
+            if self.selection_mode == SELECTION_MODE_SINGLE:
                 # Tekil mod sürüklerken tetiklenmez
                 if not is_drag:
                     if cell_id in self.selected_face_indices:
@@ -137,7 +148,7 @@ class SelectionController:
                     else:
                         self.selected_face_indices.add(cell_id)
                     self.update_selection_visual()
-            elif self.selection_mode == 'paint':
+            elif self.selection_mode == SELECTION_MODE_PAINT:
                 # Fırça modu: Çarpışma noktası etrafındaki hücreleri seçer
                 hit_pt = np.array(self.picker.GetPickPosition())
                 self.paint_select_world_space(hit_pt)
@@ -152,7 +163,7 @@ class SelectionController:
         max_dim = max(bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4])
 
         # Fırça slider'ından gelen değeri dünya uzayında orantılı bir yarıçapa çevir
-        world_radius = max_dim * (self.brush_radius / 150.0)
+        world_radius = max_dim * (self.brush_radius / BRUSH_MODEL_RADIUS_DIVISOR)
 
         # Çarpışma noktasına olan mesafeleri NumPy ile paralel hesapla
         distances = np.linalg.norm(self.cell_centers - hit_pt, axis=1)
@@ -178,16 +189,34 @@ class SelectionController:
         if not self.mesh or not self.plotter or not self.interactor:
             return
 
+        if self.selection_mode == SELECTION_MODE_PAINT:
+            self.is_painting = False
+            return
+
         self.is_painting = True
         click_pos = self.interactor.GetEventPosition()
-
-        # Fırça sadece tıklamada aktif; sürüklerken boyamıyoruz, bu yüzden
-        # kamera rotasyonunu kilitlemiyoruz (sürükleme normal kamera hareketi olur).
         self.perform_raycast(click_pos, is_drag=False)
 
     def on_mouse_move(self, obj, event):
-        """Fare sürüklendiğinde tetiklenir. Fırça sürüklerken boyama yapmaz."""
-        return
+        """Ctrl basılıyken Paint Brush seçimini hover ile uygular."""
+        if not self._can_paint_on_hover():
+            self.is_painting = False
+            return
+        self.is_painting = True
+        self.perform_raycast(self.interactor.GetEventPosition(), is_drag=True)
+
+    def _can_paint_on_hover(self) -> bool:
+        """Return whether paint mode should react to mouse hover."""
+        return (
+            bool(self.mesh and self.plotter and self.interactor)
+            and self.selection_mode == SELECTION_MODE_PAINT
+            and self._is_ctrl_pressed()
+        )
+
+    def _is_ctrl_pressed(self) -> bool:
+        """Read the VTK Control-key state when the interactor exposes it."""
+        get_control_key = getattr(self.interactor, "GetControlKey", None)
+        return bool(get_control_key()) if get_control_key is not None else False
 
     def on_left_button_release(self, obj, event):
         """Fare sol tuşu bırakıldığında tetiklenir."""

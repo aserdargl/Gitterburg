@@ -37,6 +37,14 @@ GENERATION_RESOLUTION_SUMMARY_TEMPLATE = " | Grid: {x}x{y}x{z} | Spacing: {reque
 GENERATION_STATUS_CANCELLING_TEMPLATE = "{title} generation is cancelling..."
 GENERATION_TIMING_SUMMARY_TEMPLATE = " | Calculation Time: {total:.2f} s (grid {grid:.2f} s, field {field:.2f} s, thickness calculation {thickness:.2f} s, mesh {mesh:.2f} s, stats {stats:.2f} s)"
 GENERATION_VIEWPORT_UNAVAILABLE_NOTE = " | Viewport unavailable; model generated and export is available."
+GENERATION_RATIO_PERCENT_THRESHOLD = 1.0
+MULTIPLE_STATUS_EMPTY_SUFFIX = ""
+MULTIPLE_STATUS_PROFILE_KEY = "multiple_samples"
+MULTIPLE_STATUS_PREFIX = " | Samples: "
+MULTIPLE_STATUS_SAMPLE_TEMPLATE = (
+    "{name}: {family}/{structure} D {density:.2f}% P {porosity:.2f}% "
+    "A {area:.3g} V {volume:.3g}"
+)
 PREVIEW_LABEL = "preview"
 REGION_GENERATION_ERROR_HEADLINE = "Failed to generate Region Studio."
 REGION_GENERATION_ERROR_MODE = "Region Studio"

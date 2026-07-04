@@ -1,5 +1,13 @@
 from __future__ import annotations
 
-IMPORT_GEOMETRY_FILTER = "Mesh files (*.stl *.obj *.ply *.vtp *.3mf);;STL files (*.stl);;All files (*.*)"
+IMPORT_GEOMETRY_FILTER = (
+    "CAD files (*.stl *.obj *.ply *.vtp *.3mf *.step *.stp *.iges *.igs);;"
+    "STL files (*.stl);;"
+    "STEP files (*.step *.stp);;"
+    "IGES files (*.iges *.igs);;"
+    "All files (*.*)"
+)
 IMPORT_GEOMETRY_3MF_EXTENSION = ".3mf"
+IMPORT_GEOMETRY_STEP_EXTENSIONS = (".step", ".stp")
+IMPORT_GEOMETRY_IGES_EXTENSIONS = (".iges", ".igs")
 

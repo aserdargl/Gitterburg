@@ -11,6 +11,11 @@ from PySide6.QtWidgets import (
 )
 from services.window_size_state import bind_window_size_state
 from constants import (
+    VEDO_COMPARE_ACTION_BUTTON_HEIGHT,
+    VEDO_COMPARE_BUTTON_HEIGHT,
+    VEDO_COMPARE_BUTTON_WIDTH,
+    VEDO_COMPARE_VIEW_BUTTON_WIDTH,
+    VEDO_COMPARE_VIEW_GRID_COLUMNS,
     WINDOW_GEOMETRY_KEY_VEDO_COMPARE_WINDOW,
 )
 
@@ -142,12 +147,16 @@ class _VedoCompareWindow(CompareRenderControlsMixin, CompareCameraExportMixin, Q
         view_grid.setContentsMargins(8, 10, 8, 8)
         view_grid.setHorizontalSpacing(5)
         view_grid.setVerticalSpacing(5)
-        for col, (label, view) in enumerate([("Front", "front"), ("Top", "top"), ("Right", "right"), ("Iso", "iso")]):
+        for index, (label, view) in enumerate([("Front", "front"), ("Top", "top"), ("Right", "right"), ("Iso", "iso")]):
             btn = QPushButton(label)
-            btn.setFixedSize(55, 25)
+            btn.setFixedSize(VEDO_COMPARE_VIEW_BUTTON_WIDTH, VEDO_COMPARE_BUTTON_HEIGHT)
             btn.setStyleSheet(self._command_button_style())
             btn.clicked.connect(lambda _, v=view: self._set_view(v))
-            view_grid.addWidget(btn, 0, col)
+            view_grid.addWidget(
+                btn,
+                index // VEDO_COMPARE_VIEW_GRID_COLUMNS,
+                index % VEDO_COMPARE_VIEW_GRID_COLUMNS,
+            )
         lay.addWidget(view_box)
 
         # â”€â”€ Background â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -162,7 +171,7 @@ class _VedoCompareWindow(CompareRenderControlsMixin, CompareCameraExportMixin, Q
             btn = QPushButton(name)
             btn.setCheckable(True)
             btn.setChecked(name == self._bg_preset)
-            btn.setFixedSize(110, 25)
+            btn.setFixedSize(VEDO_COMPARE_BUTTON_WIDTH, VEDO_COMPARE_BUTTON_HEIGHT)
             btn.setStyleSheet(self._bg_btn_style(name == self._bg_preset))
             btn.clicked.connect(lambda _, n=name: self._apply_bg_preset(n))
             self._bg_buttons[name] = btn
@@ -273,12 +282,12 @@ class _VedoCompareWindow(CompareRenderControlsMixin, CompareCameraExportMixin, Q
         bottom_grid.setSpacing(4)
 
         reset_button = QPushButton("Reset")
-        reset_button.setFixedSize(115, 30)
+        reset_button.setFixedSize(VEDO_COMPARE_BUTTON_WIDTH, VEDO_COMPARE_ACTION_BUTTON_HEIGHT)
         reset_button.setStyleSheet(self._solid_button_style("#3B5323", "#4A6329", "#2A3C18", "#F6F1D8"))
         reset_button.clicked.connect(self._reset_defaults)
 
         save_btn = QPushButton("Save PNG")
-        save_btn.setFixedSize(115, 30)
+        save_btn.setFixedSize(VEDO_COMPARE_BUTTON_WIDTH, VEDO_COMPARE_ACTION_BUTTON_HEIGHT)
         save_btn.setStyleSheet(self._solid_button_style("#2C5282", "#3A6DB5", "#1A3A6A", "#FFFFFF"))
         save_btn.clicked.connect(self._save_figure)
 
@@ -350,7 +359,7 @@ class _VedoCompareWindow(CompareRenderControlsMixin, CompareCameraExportMixin, Q
         btn = QPushButton(text)
         btn.setCheckable(True)
         btn.setChecked(checked)
-        btn.setFixedSize(75, 25)
+        btn.setFixedSize(VEDO_COMPARE_BUTTON_WIDTH, VEDO_COMPARE_BUTTON_HEIGHT)
         btn.setStyleSheet(
             "QPushButton { background:#A83A2E; color:white; font-weight:700; "
             "border-radius:5px; border:1px solid #76251D; padding:0px; font-size:10px; }"
@@ -365,7 +374,7 @@ class _VedoCompareWindow(CompareRenderControlsMixin, CompareCameraExportMixin, Q
         btn = QPushButton(text)
         btn.setCheckable(True)
         btn.setChecked(checked)
-        btn.setFixedSize(110, 25)
+        btn.setFixedSize(VEDO_COMPARE_BUTTON_WIDTH, VEDO_COMPARE_BUTTON_HEIGHT)
         btn.setStyleSheet(
             "QPushButton { background:#FAFAFA; color:#1E2E4A; font-weight:700; "
             "border-radius:5px; border:1px solid #B4C2D6; padding:0px; font-size:11px; }"

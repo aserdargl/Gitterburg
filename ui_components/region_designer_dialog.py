@@ -21,7 +21,6 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QScrollArea,
     QSplitter,
-    QSpinBox,
     QSlider,
     QTableWidget,
     QVBoxLayout,

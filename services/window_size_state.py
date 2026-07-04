@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QEvent, QStandardPaths
+from PySide6.QtCore import QObject, QEvent
 from PySide6.QtWidgets import QWidget
 
 from constants import (
@@ -12,6 +12,7 @@ from constants import (
     WINDOW_GEOMETRY_STATE_KEY,
     WINDOW_GEOMETRY_STATE_VERSION,
 )
+from services.app_data_paths import app_data_file
 
 
 class _WindowSizeStateController(QObject):
@@ -74,12 +75,7 @@ def _resolve_key(widget: QWidget, storage_key: str | None) -> str:
 
 
 def _state_file_path() -> Path:
-    base_dir = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
-    if not base_dir:
-        base_dir = str(Path.home() / ".gitterburg")
-    app_data_dir = Path(base_dir)
-    app_data_dir.mkdir(parents=True, exist_ok=True)
-    return app_data_dir / WINDOW_GEOMETRY_STATE_FILE
+    return app_data_file(WINDOW_GEOMETRY_STATE_FILE)
 
 
 def _default_state() -> dict:

@@ -96,9 +96,11 @@ class AdvancedPageMixin:
         self.app.inputs[f"{mode}_implicit_equation"] = equation_bar
         surface = self.app.inputs[f"{mode}_surface"]
         scale = self.app.inputs[f"{mode}_scale"]
-        update = lambda: equation_bar.setPlainText(
-            scaled_implicit_equation(surface.currentText(), self._weierstrass_scale_value(scale))
-        )
+        def update() -> None:
+            equation_bar.setPlainText(
+                scaled_implicit_equation(surface.currentText(), self._weierstrass_scale_value(scale))
+            )
+
         surface.currentTextChanged.connect(lambda _name: update())
         scale.textChanged.connect(lambda _value: update())
         update()

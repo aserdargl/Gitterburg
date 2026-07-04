@@ -18,6 +18,13 @@ from resources import image_asset_path
 from ui_components import (
     _fit_combo_popup_width,
 )
+from ui_components.button_layout import (
+    apply_standard_button_font,
+    should_keep_button_size,
+    standard_button_height,
+    standard_button_min_width,
+)
+from ui_components.button_layout_constants import STANDARD_BUTTON_FONT_PT
 from ui_components.message_dialogs import show_message_box
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
@@ -161,17 +168,10 @@ class MainWindowFormMixin:
                 if frame is not None:
                     navigation_buttons.update(frame.findChildren(QPushButton))
             for button in self.findChildren(QPushButton):
-                if button in navigation_buttons:
+                if self._is_standard_button_layout_exempt(button, navigation_buttons):
                     continue
-                if button.property("_gitterburg_header_button") is True:
-                    continue
-                if button.property("_gitterburg_sub_tabs_display_button") is True:
-                    continue
-                if button.property("_gitterburg_keep_fixed_height") is True:
-                    continue
-                if button.minimumHeight() == button.maximumHeight() and button.minimumHeight() > 20:
-                    continue
-                button.setFixedHeight(20)
+                if not should_keep_button_size(button):
+                    button.setFixedHeight(standard_button_height(button))
             line_edit_style = self._global_line_edit_style()
             for line_edit in self.findChildren(QLineEdit):
                 if hasattr(line_edit, "_apply_label_style") and hasattr(line_edit, "_is_editing"):
@@ -189,52 +189,64 @@ class MainWindowFormMixin:
             self._normalize_button_layout()
 
         def _normalize_button_layout(self) -> None:
-            compact_text = {"", "+", "-", "<", ">", chr(8592), chr(8594), "X", "X'", "Y", "Y'", "Z", "Z'"}
             for button in self.findChildren(QPushButton):
                 self._sync_3d_button_effect(button)
                 is_navigation_button = self._is_navigation_tab_button(button)
                 is_header_button = button.property("_gitterburg_header_button") is True
                 is_sub_tabs_display_button = button.property("_gitterburg_sub_tabs_display_button") is True
-                keep_fixed_height = button.property("_gitterburg_keep_fixed_height") is True
-                if not is_navigation_button and not is_header_button and not is_sub_tabs_display_button and not keep_fixed_height:
-                    if button.minimumHeight() == button.maximumHeight() and button.minimumHeight() > 20:
-                        continue
-                    button.setFixedHeight(20)
-                    font = button.font()
-                    if font.pointSize() != 9:
-                        font.setPointSize(9)
-                        button.setFont(font)
+                is_exempt = is_navigation_button or is_header_button or is_sub_tabs_display_button
+                if not is_exempt and not should_keep_button_size(button):
+                    button.setFixedHeight(standard_button_height(button))
+                    apply_standard_button_font(button)
                 style = button.styleSheet() or ""
-                normalized_style = re.sub(
-                    r"text-align\s*:\s*left\s*;",
-                    "text-align: center;",
-                    style,
-                    flags=re.IGNORECASE,
-                )
-                if not is_navigation_button and not is_header_button and not is_sub_tabs_display_button:
+                normalized_style = self._normalize_button_stylesheet(style)
+                if not is_exempt and not should_keep_button_size(button):
                     normalized_style = re.sub(
                         r"font-size\s*:\s*[^;}]+",
-                        "font-size: 9pt",
+                        f"font-size: {STANDARD_BUTTON_FONT_PT}pt",
                         normalized_style,
                         flags=re.IGNORECASE,
                     )
                     if "font-size" not in normalized_style.lower():
-                        normalized_style = (normalized_style + "\nQPushButton { font-size: 9pt; }").strip()
+                        normalized_style = (
+                            normalized_style + f"\nQPushButton {{ font-size: {STANDARD_BUTTON_FONT_PT}pt; }}"
+                        ).strip()
                 if normalized_style != style:
                     button.setStyleSheet(normalized_style)
 
-                text = button.text().strip()
-                if text in compact_text:
+                target_width = standard_button_min_width(button)
+                if is_exempt or should_keep_button_size(button) or target_width <= 0:
                     continue
-
-                text_width = button.fontMetrics().horizontalAdvance(text) if text else 0
-                target_width = max(60, min(text_width + 12, 140))
                 if button.minimumWidth() < target_width:
                     button.setMinimumWidth(target_width)
                 if button.maximumWidth() < target_width:
                     button.setMaximumWidth(target_width)
                 if button.width() < target_width and button.maximumWidth() == target_width:
                     button.setFixedWidth(target_width)
+
+        def _is_standard_button_layout_exempt(self, button: QPushButton, navigation_buttons: set[QPushButton]) -> bool:
+            if button in navigation_buttons:
+                return True
+            if button.property("_gitterburg_header_button") is True:
+                return True
+            return button.property("_gitterburg_sub_tabs_display_button") is True
+
+        def _normalize_button_stylesheet(self, style: str) -> str:
+            normalized = re.sub(
+                r"\bpadding(?:-(?:left|right|top|bottom))?\s*:\s*[^;}]+;?",
+                "padding: 0px;",
+                style,
+                flags=re.IGNORECASE,
+            )
+            normalized = re.sub(
+                r"text-align\s*:\s*(?:left|right)\s*;?",
+                "text-align: center;",
+                normalized,
+                flags=re.IGNORECASE,
+            )
+            if "text-align" not in normalized.lower():
+                normalized = (normalized + "\nQPushButton { text-align: center; padding: 0px; }").strip()
+            return normalized
 
         def _sync_3d_button_effect(self, button: QPushButton) -> None:
             if bool(button.property("_custom_ui_3d_enabled")):

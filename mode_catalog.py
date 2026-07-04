@@ -1,4 +1,6 @@
+from services.cad_sketch_mode import CAD_SKETCH_MODE
 from services.cad_structure_modes import CAD_STRUCTURE_MODES
+from services.multiple_design_constants import MULTIPLE_MAIN_TAB, MULTIPLE_MODE
 
 
 FUSION_GROUPS = {
@@ -39,9 +41,11 @@ MAIN_TABS = [
     ("lattice", "Lattice"),
     ("tpms", "TPMS"),
     ("porous", "Porous"),
+    (MULTIPLE_MAIN_TAB, MULTIPLE_MODE),
     ("fusion", "Fusion"),
     ("advanced", "Advanced"),
     ("regions", "CAD"),
+    ("mesh", "Mesh"),
     ("texture", "Texture"),
     ("printing", "3D Printing"),
 ]
@@ -54,11 +58,15 @@ SUB_TABS = {
     ],
     "regions": [
         "Region Studio",
+        CAD_SKETCH_MODE,
         *CAD_STRUCTURE_MODES,
         "Contacts",
     ],
     "texture": [
         "Texture Studio",
+    ],
+    "mesh": [
+        "Surface Mesh",
     ],
     "printing": [
         "FDM",
@@ -95,9 +103,11 @@ SUB_TABS = {
         "Stochastic Reconstruction",
         "Spinodal / Cahn-Hilliard",
     ],
+    MULTIPLE_MAIN_TAB: [
+        MULTIPLE_MODE,
+    ],
     "fusion": [
-        *FUSION_GROUPS["Mathematical Blending"],
-        *FUSION_GROUPS["Voxel-Based Boolean"],
+        "Fusion",
     ],
 }
 
@@ -108,13 +118,17 @@ PLACEHOLDER_MODES = {
 
 NON_GENERATIVE_MODES = {
     "FDM",
+    "Surface Mesh",
     "Texture Studio",
+    CAD_SKETCH_MODE,
 }
 
 MODE_TITLES = {
     "Texture Studio": "Texture Studio",
+    "Surface Mesh": "Surface Mesh",
     "FDM": "FDM",
     "Region Studio": "Region Studio",
+    CAD_SKETCH_MODE: "CAD Sketch",
     "Contacts": "Contacts",
     "CAD TPMS": "TPMS",
     "CAD Lattice": "Lattice",
@@ -138,7 +152,9 @@ MODE_TITLES = {
     "Wang Tile": "Wang Tile",
     "Stochastic Reconstruction": "Stochastic Recon",
     "Spinodal / Cahn-Hilliard": "Spinodal / CH",
+    MULTIPLE_MODE: MULTIPLE_MODE,
     "Custom Field": "Custom Field",
+    "Fusion": "Fusion",
     "Linear": "Linear",
     "Sigmoid": "Sigmoid",
     "Radial": "Radial",

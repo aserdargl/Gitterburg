@@ -42,6 +42,8 @@ from services.model_service_constants import (
     THICKNESS_CONTROL_MODE_KEY,
     WALL_LAYERS_MODE,
 )
+from services.multiple_design_constants import MULTIPLE_MODE
+from services.multiple_design_model import generate_multiple_model
 from services.model_slab_pipeline import generate_model_streamed, streaming_supported
 from services.streamed_generation_settings import streamed_generation_enabled
 from services.streaming_policy import requires_streaming
@@ -93,6 +95,15 @@ def generate_model(
         automatically reduced to ``_PREVIEW_MESH_MULTIPLIER × mesh_pts`` for
         fast visual feedback.
     """
+    if mode == MULTIPLE_MODE:
+        return generate_multiple_model(
+            values,
+            generate_model,
+            mesh_pts_override,
+            point_budget,
+            cancel_check,
+            is_preview,
+        )
     if mode == CORE_LAYERS_MODE:
         values = apply_core_layer_dimensions(values)
     set_generation_stage("initialization")
@@ -375,6 +386,7 @@ def generate_model(
         real_z=real_z,
         field_values=field_values,
         hybrid_structure_metrics=hybrid_structure_metrics,
+        solid_signed_field=signed_field,
     ))
 
 

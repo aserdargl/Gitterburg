@@ -9,6 +9,7 @@ import numpy as np
 from mode_catalog import FUSION_METHOD_DEFAULTS, SUB_TABS
 from services.merge_coordinate import build_merge_coordinate
 from services.merge_methods import get_merge_method, merge_method_options
+from services.merge_methods.advanced_blend_constants import WENDLAND_BLEND_DISPLAY_NAME
 from services.merge_methods.no_merge_constants import NO_MERGE_DISPLAY_NAME, NO_MERGE_KEY
 from services.core_layer_geometry import apply_core_layer_dimensions
 from services.model_field_evaluator import FieldEvaluationInput, evaluate_model_field
@@ -23,11 +24,8 @@ from services.model_service_constants import (
     CORE_LAYER_CYLINDRICAL,
     CORE_LAYER_ENABLED_KEY,
     CORE_LAYER_HEIGHT_KEY,
-    CORE_LAYER_HEIGHT_Z_KEY,
     CORE_LAYER_LENGTH_X_KEY,
     CORE_LAYER_PHYSICAL_POINT_BUDGET,
-    CORE_LAYER_RANGE_FROM_KEY,
-    CORE_LAYER_RANGE_TO_KEY,
     CORE_LAYER_SPHERICAL,
     CORE_LAYER_SUBTRACT_CENTER_X_KEY,
     CORE_LAYER_SUBTRACT_CENTER_Y_KEY,
@@ -191,6 +189,14 @@ class CoreLayersTest(unittest.TestCase):
     def test_core_layers_exposes_nothing_merge_method(self) -> None:
         """Core Layers must expose the no-blend merge method."""
         self.assertIn(NO_MERGE_DISPLAY_NAME, merge_method_options())
+
+    def test_merge_options_keep_nothing_last(self) -> None:
+        """No-merge must stay below real merge methods in shared selectors."""
+        options = merge_method_options()
+
+        self.assertEqual(NO_MERGE_DISPLAY_NAME, options[-1])
+        self.assertLess(options.index(WENDLAND_BLEND_DISPLAY_NAME), options.index(NO_MERGE_DISPLAY_NAME))
+        self.assertEqual(1, options.count(NO_MERGE_DISPLAY_NAME))
 
     def test_core_layers_nothing_merge_uses_hard_boundary(self) -> None:
         """Nothing merge must avoid interpolation across the core boundary."""

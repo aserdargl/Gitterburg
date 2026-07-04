@@ -276,7 +276,6 @@ def _merge_region_value(merge: dict[str, Any], parameter_reader: Callable[[Any],
     method_display = merge["method"].currentData() or merge["method"].currentText()
     value = {
         "method": merge_method_key_from_display(str(method_display)),
-        "contact_tolerance": _optional_spin_value(merge, "tolerance", 0.0),
         "interphase_enabled": _optional_checked_value(merge, "interphase_enabled", False),
         "interphase_thickness": _optional_spin_value(merge, "interphase_thickness", 0.0),
         "interphase_family": _optional_combo_text(merge, "interphase_family", DEFAULT_INTERPHASE_FAMILY).lower(),

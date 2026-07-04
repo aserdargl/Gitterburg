@@ -26,6 +26,7 @@ class AdvancedPorousModelBuilderTests(unittest.TestCase):
         self.assertIs(GeneratorAdvancedPorousModel, AdvancedPorousModel)
         self.assertIn("build_advanced_porous_model_from_binary(", source)
         self.assertNotIn("from core.analysis import MeshStats, extract_solid_mesh", source)
+        self.assertNotIn("extract_solid_mesh(", source)
         self.assertNotIn("signed_field = np.where(binary", source)
         self.assertNotIn('profile["mesh_extract"] = perf_counter() - t_mesh', source)
         self.assertNotIn("def _build_model_from_trimesh", source)
@@ -37,7 +38,7 @@ class AdvancedPorousModelBuilderTests(unittest.TestCase):
         input_data = _input_data()
         dependencies = _dependencies(calls)
 
-        with patch.object(builder_module, "extract_solid_mesh", return_value=_mesh()):
+        with patch.object(builder_module, "extract_partitioned_solid_mesh", return_value=_mesh()):
             model = build_advanced_porous_model_from_binary(input_data, dependencies)
 
         self.assertEqual((3, 3, 5), calls[0][0])

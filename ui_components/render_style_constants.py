@@ -1,0 +1,60 @@
+REGION_RENDER_COLORS = [
+    "#E53935",
+    "#1E88E5",
+    "#43A047",
+    "#FDD835",
+    "#8E24AA",
+    "#FB8C00",
+    "#00ACC1",
+    "#3949AB",
+]
+
+SURFACE_MESH_EDGE_COLOR = "#1F2937"
+SURFACE_MESH_EDGE_LINE_WIDTH = 0.7
+
+LIGHTING_SLIDER_MIN = 0
+LIGHTING_SLIDER_MAX = 200
+LIGHTING_SLIDER_DEFAULT = 100
+MAIN_RENDER_AMBIENT_BASE = 0.58
+MAIN_RENDER_DIFFUSE_BASE = 0.58
+MAIN_RENDER_SPECULAR_BASE = 0.02
+MAIN_RENDER_SPECULAR_POWER = 6
+MAIN_RENDER_LIGHTING_MAX_COEFFICIENT = 1.0
+PREVIEW_LIGHT_DISTANCE = 6.0
+PREVIEW_LIGHT_FOCAL_POINT = (0.0, 0.0, 0.0)
+PREVIEW_KEY_LIGHT_COLOR = "white"
+PREVIEW_LIGHT_BASE_INTENSITIES = (1.35, 0.62, 0.42, 0.28)
+PREVIEW_FILL_OPPOSING_XY_FACTOR = -0.6
+PREVIEW_FILL_OPPOSING_Z_FACTOR = 0.4
+PREVIEW_FILL_SIDE_FACTOR = 0.4
+PREVIEW_FILL_SIDE_Z_FACTOR = -0.3
+PREVIEW_BACK_LIGHT_Z_FACTOR = -0.5
+PREVIEW_FILL_LIGHT_COLORS = (
+    (1.0, 1.0, 1.0),
+    (0.92, 0.96, 1.0),
+    (1.0, 0.98, 0.95),
+)
+
+SCALAR_BAR_FONT_OPTIONS = (
+    ("times", "Times New Roman", ("times.ttf", "timesnewroman.ttf")),
+    ("cambria", "Cambria", ("cambria.ttc", "cambria.ttf")),
+    ("calibri", "Calibri", ("calibri.ttf",)),
+    ("arial", "Arial", ("arial.ttf",)),
+    ("segoe", "Segoe UI", ("segoeui.ttf",)),
+    ("georgia", "Georgia", ("georgia.ttf",)),
+    ("garamond", "Garamond", ("gara.ttf", "garamond.ttf")),
+    ("palatino", "Palatino Linotype", ("pala.ttf", "palatino.ttf")),
+    ("courier", "Courier New", ("cour.ttf", "courier.ttf")),
+    ("consolas", "Consolas", ("consola.ttf",)),
+)
+
+SCALAR_BAR_TEXT_COLORS = (
+    ("charcoal", "Charcoal", "#2A2A2A"),
+    ("black", "Black", "#000000"),
+    ("slate", "Slate", "#334155"),
+    ("navy", "Navy", "#1E3A5F"),
+    ("graphite", "Graphite", "#4B5563"),
+    ("maroon", "Maroon", "#7F1D1D"),
+    ("forest", "Forest", "#14532D"),
+    ("white", "White", "#FFFFFF"),
+)

@@ -6,7 +6,7 @@ from typing import Any
 
 import numpy as np
 
-from core.analysis import extract_solid_mesh
+from core.analysis import extract_partitioned_solid_mesh
 from services.fdm_layer_quantizer import quantize_vertices_to_fdm_layers
 from services.cad_region_mapping import preserved_geometry_shell_field
 from services.model_service_fields import _raise_if_cancelled
@@ -53,7 +53,7 @@ class MeshExtractionDependencies:
     outward_sandwich_signed_field: SandwichField
     wall_layer_meshes_from_signed_field: WallLayerSplitter
     apply_twist_to_vertices: VertexTwister
-    extract_solid_mesh: SolidMeshExtractor = extract_solid_mesh
+    extract_solid_mesh: SolidMeshExtractor = extract_partitioned_solid_mesh
 
 
 @dataclass(frozen=True)

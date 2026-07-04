@@ -31,6 +31,9 @@ class GradientNormalizedDistanceBlendMethod(BaseMergeMethod):
     short_description = DISTANCE_BLEND_DESCRIPTION
     equation_text = DISTANCE_BLEND_EQUATION
     academic_note = DISTANCE_BLEND_NOTE
+    domain = "Gradient-normalized implicit-field blending."
+    exactness = "First-order pseudo-distance approximation."
+    limitations = ("Not an exact signed-distance reinitialization or exact solid blend.",)
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         """Return controls for the pseudo-distance transition."""
@@ -73,4 +76,3 @@ def _width(params: Mapping[str, float]) -> float:
 
 def _shift(params: Mapping[str, float]) -> float:
     return float(params.get("center_shift", ADVANCED_CENTER_SHIFT_DEFAULT))
-

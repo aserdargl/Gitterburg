@@ -111,12 +111,23 @@ class BaseMergeMethod:
     short_description = ""
     equation_text = ""
     academic_note = ""
+    domain = "Unspecified merge domain."
+    exactness = "Unspecified numerical behavior."
+    limitations: tuple[str, ...] = ()
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         return []
 
     def default_parameters(self) -> dict[str, Any]:
         return {param.key: param.default for param in self.parameter_definitions()}
+
+    def metadata_lines(self) -> list[str]:
+        """Return shared metadata lines for UI and academic descriptions."""
+        return [
+            f"Domain: {self.domain}",
+            f"Exactness: {self.exactness}",
+            *[f"Limitation: {item}" for item in self.limitations],
+        ]
 
     def apply(
         self,
@@ -134,10 +145,12 @@ class BaseMergeMethod:
         )
         if parameter_summary:
             parameter_summary = f"\nParameters: {parameter_summary}"
+        metadata = "\n".join(self.metadata_lines())
         return (
             f"{region_label} ({left_name} ↔ {right_name})\n"
             f"{self.display_name}\n"
             f"{self.equation_text}\n"
+            f"{metadata}\n"
             f"Academic note: {self.academic_note}"
             f"{parameter_summary}"
         )

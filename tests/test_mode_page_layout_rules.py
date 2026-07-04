@@ -145,22 +145,20 @@ class ModePageLayoutRulesTest(unittest.TestCase):
 
     def test_sticky_actions_bar_is_not_framed_as_inner_group(self) -> None:
         """Actions already lives in its own lower area and must not look double-boxed."""
-        source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
-        block = source.split("def _build_sticky_actions_bar", 1)[1].split("def build_right_panel", 1)[0]
+        block = Path("ui_components/sticky_actions_bar.py").read_text(encoding="utf-8")
 
-        self.assertIn("self.sticky_actions_group = QWidget()", block)
+        self.assertIn("owner.sticky_actions_group = dock", block)
         self.assertNotIn('setObjectName("StickyActionsBar")', block)
         self.assertNotIn("QFrame#StickyActionsBar", block)
 
     def test_sticky_actions_dock_owns_divider_and_color(self) -> None:
         """Sticky actions must not fall back to the plain yellow left-panel area."""
         constants = Path("constants.py").read_text(encoding="utf-8")
-        source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
-        block = source.split("def _build_sticky_actions_bar", 1)[1].split("def build_right_panel", 1)[0]
+        block = Path("ui_components/sticky_actions_bar.py").read_text(encoding="utf-8")
 
         self.assertIn('STICKY_ACTIONS_BACKGROUND = "#E8EEE6"', constants)
         self.assertIn("border-top: 1px solid", block)
-        self.assertIn("StickyActionsDivider", block)
+        self.assertIn("STICKY_DIVIDER_OBJECT_NAME", block)
         self.assertIn("STICKY_ACTIONS_DIVIDER_HEIGHT", block)
         self.assertIn("STICKY_ACTIONS_TOP_GAP", block)
         self.assertNotIn("#C0AE7A", block)
@@ -169,9 +167,9 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         """Unused left-panel height must keep actions anchored near the lower edge."""
         source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
         block = source.split("def build_left_panel", 1)[1].split("def _ensure_mode_page", 1)[0]
-        sticky_block = source.split("def _build_sticky_actions_bar", 1)[1].split("def build_right_panel", 1)[0]
+        sticky_block = Path("ui_components/sticky_actions_bar.py").read_text(encoding="utf-8")
 
-        self.assertLess(block.index("left_panel_content_spacer"), block.index("self._build_sticky_actions_bar(layout)"))
+        self.assertLess(block.index("left_panel_content_spacer"), block.index("build_sticky_actions_bar(self, layout)"))
         self.assertIn("QSizePolicy.Policy.Expanding", block)
         self.assertIn("STICKY_ACTIONS_BOTTOM_GAP", sticky_block)
 
@@ -221,7 +219,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         mode_page_source = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
         helper_source = Path("ui_components/parameter_menu_group.py").read_text(encoding="utf-8")
 
-        self.assertIn('create_parameter_menu_group("Twist")', twist_source)
+        self.assertIn('create_parameter_menu_group("Twist", actions=self._build_twist_header_actions())', twist_source)
         self.assertIn('create_parameter_menu_group("Gradient", expanded=True)', gradient_source)
         self.assertIn("button.setChecked(expanded)", helper_source)
         self.assertIn("button.toggled.connect(content.setVisible)", helper_source)
@@ -275,7 +273,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertIn("live_group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)", source)
         self.assertIn("controls_container.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)", source)
         self.assertIn("def _sync_live_group_height", source)
-        self.assertIn("LIVE_SLIDER_COLLAPSED_HEIGHT", constants_source := Path("constants.py").read_text(encoding="utf-8"))
+        self.assertIn("LIVE_SLIDER_COLLAPSED_HEIGHT", Path("constants.py").read_text(encoding="utf-8"))
         self.assertIn("live_group.setFixedHeight(LIVE_SLIDER_COLLAPSED_HEIGHT)", source)
         self.assertIn("live_group.setMaximumHeight(live_group.sizeHint().height())", source)
         self.assertIn("live_group.updateGeometry()", source)
