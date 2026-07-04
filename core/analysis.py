@@ -113,7 +113,9 @@ def extract_solid_mesh(
         return np.empty((0, 3), dtype=np.float32), np.empty((0, 3), dtype=np.int32)
 
     vertices = vtk_to_numpy(poly.GetPoints().GetData()).astype(np.float32, copy=False)
-    polys = vtk_to_numpy(poly.GetPolys().GetData())
+    legacy_polys = vtk.vtkIdTypeArray()
+    poly.GetPolys().ExportLegacyFormat(legacy_polys)
+    polys = vtk_to_numpy(legacy_polys)
     faces = polys.reshape(-1, 4)[:, 1:4].astype(np.int32, copy=False)
     return vertices, faces
 
@@ -178,7 +180,9 @@ def extract_solid_mesh_region(
         return np.empty((0, 3), dtype=np.float32), np.empty((0, 3), dtype=np.int32)
 
     vertices = vtk_to_numpy(poly.GetPoints().GetData()).astype(np.float32, copy=False)
-    polys = vtk_to_numpy(poly.GetPolys().GetData())
+    legacy_polys = vtk.vtkIdTypeArray()
+    poly.GetPolys().ExportLegacyFormat(legacy_polys)
+    polys = vtk_to_numpy(legacy_polys)
     faces = polys.reshape(-1, 4)[:, 1:4].astype(np.int32, copy=False)
     return vertices, faces
 
