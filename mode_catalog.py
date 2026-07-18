@@ -1,6 +1,7 @@
 from services.cad_sketch_mode import CAD_SKETCH_MODE
 from services.cad_structure_modes import CAD_STRUCTURE_MODES
 from services.multiple_design_constants import MULTIPLE_MAIN_TAB, MULTIPLE_MODE
+from services.texture.surface_style_catalog import SURFACE_FINISH_MODE
 
 
 FUSION_GROUPS = {
@@ -64,6 +65,7 @@ SUB_TABS = {
     ],
     "texture": [
         "Texture Studio",
+        SURFACE_FINISH_MODE,
     ],
     "mesh": [
         "Surface Mesh",
@@ -124,7 +126,8 @@ NON_GENERATIVE_MODES = {
 }
 
 MODE_TITLES = {
-    "Texture Studio": "Texture Studio",
+    "Texture Studio": "Texture",
+    SURFACE_FINISH_MODE: "Surface",
     "Surface Mesh": "Surface Mesh",
     "FDM": "FDM",
     "Region Studio": "Region Studio",
@@ -145,12 +148,12 @@ MODE_TITLES = {
     "Hierarchic": "Hierarchic",
     "Wall Layers": "Wall Layers",
     "Voronoi Cell": "Voronoi",
-    "Advanced Voronoi": "Advanced Voronoi",
-    "Stochastic Foam": "Stochastic Foam",
+    "Advanced Voronoi": "Adv. Voronoi",
+    "Stochastic Foam": "Stochastik F.",
     "Gaussian Random Field": "Gaussian RF",
-    "Reaction-Diffusion": "Reaction-Diffusion",
+    "Reaction-Diffusion": "RD",
     "Wang Tile": "Wang Tile",
-    "Stochastic Reconstruction": "Stochastic Recon",
+    "Stochastic Reconstruction": "Stochastic R.",
     "Spinodal / Cahn-Hilliard": "Spinodal / CH",
     MULTIPLE_MODE: MULTIPLE_MODE,
     "Custom Field": "Custom Field",

@@ -16,6 +16,11 @@ from services.structure_family_visibility import VISIBLE_REGION_FAMILIES
 from services.merge_methods import (
     merge_method_by_display_name,
 )
+from services.merge_parameter_presentation import (
+    compact_merge_parameter_label,
+    merge_parameter_detail,
+    merge_parameter_equation_symbol,
+)
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
 from services.model_service_constants import (
     DEFAULT_FIELD_THICKNESS_MM,
@@ -81,13 +86,13 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
                 label.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 label.setFixedHeight(16)
                 param_layout.addWidget(label)
-                label.setToolTip(f"{parameter.label}\n{RegionDesignerDialog._parameter_range_text(parameter)}")
+                label.setToolTip(self._region_studio_parameter_tooltip(parameter))
 
-                range_label = QLabel(RegionDesignerDialog._parameter_range_text(parameter))
+                range_label = QLabel(merge_parameter_equation_symbol(parameter))
                 range_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 range_label.setProperty("role", "subtle")
                 range_label.setFixedHeight(12)
-                range_label.setToolTip(parameter.label)
+                range_label.setToolTip(self._region_studio_parameter_tooltip(parameter))
                 value = saved.get(parameter.key, parameter.default)
                 if parameter.kind == "choice":
                     widget = _LightPopupComboBox()
@@ -108,6 +113,7 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
                     widget.setValue(float(value))
                     widget.setMinimumHeight(22)
                     widget.setMaximumHeight(22)
+                widget.setToolTip(self._region_studio_parameter_tooltip(parameter))
                 param_layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignHCenter)
                 param_layout.addWidget(range_label)
                 if row_layout is not None:
@@ -352,20 +358,18 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
 
         @staticmethod
         def _region_studio_compact_param_label(key: str, label: str) -> str:
-            mapping = {
-                "blend_width": "Blend W.",
-                "center_shift": "Shift",
-                "profile_power": "Profile",
-                "smoothness": "Smooth",
-                "blend_strength": "Strength",
-                "center_x": "CX",
-                "center_y": "CY",
-                "center_z": "CZ",
-                "anisotropy_x": "Aniso X",
-                "anisotropy_y": "Aniso Y",
-                "anisotropy_z": "Aniso Z",
-            }
-            return mapping.get(key, label)
+            return compact_merge_parameter_label(key, label)
+
+        @staticmethod
+        def _region_studio_parameter_tooltip(parameter) -> str:
+            pieces = [parameter.label]
+            range_text = RegionDesignerDialog._parameter_range_text(parameter)
+            if range_text:
+                pieces.append(f"Min-max: {range_text}")
+            detail = merge_parameter_detail(parameter)
+            if detail:
+                pieces.append(detail)
+            return "\n".join(pieces)
 
         def _region_studio_labeled_spin(
             self,
@@ -417,12 +421,9 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
                 "Target relative density percentage or physical wall thickness.",
             )
             mode_button = self._region_studio_density_thickness_button(is_density)
-            control["box"].layout().removeWidget(control["label"])
-            control["label"].setParent(None)
-            control["box"].layout().insertWidget(0, mode_button)
+            control["box"].layout().addWidget(mode_button)
             control["box"].setFixedWidth(82)
             control["mode"] = mode_button
-            control["label"] = mode_button
             control["density_value"] = float(getattr(recipe, "density", 30.0))
             control[FIELD_THICKNESS_KEY] = float(getattr(recipe, FIELD_THICKNESS_KEY, DEFAULT_FIELD_THICKNESS_MM))
             self._region_studio_set_density_thickness_state(control, is_density)

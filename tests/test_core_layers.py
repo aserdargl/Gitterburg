@@ -280,11 +280,25 @@ class CoreLayersTest(unittest.TestCase):
         form_source = Path("ui_components/main_window_form_mixin.py").read_text(encoding="utf-8")
         styles_source = Path("styles.py").read_text(encoding="utf-8")
 
-        self.assertIn('tooltip_bg = "#FFF7D6"', form_source)
-        self.assertIn('tooltip_text = "#111827"', form_source)
-        self.assertIn("re.sub(r\"QToolTip", form_source)
-        self.assertIn("background: #FFF7D6;", styles_source)
-        self.assertIn("color: #111827;", styles_source)
+        constants_source = Path("constants.py").read_text(encoding="utf-8")
+
+        tooltip_source = Path("tooltip_style.py").read_text(encoding="utf-8")
+        popup_source = Path("ui_components/app_bootstrap_components.py").read_text(encoding="utf-8")
+
+        self.assertIn("merge_tooltip_stylesheet(app.styleSheet() or \"\")", form_source)
+        self.assertIn("apply_tooltip_palette(app.palette())", form_source)
+        self.assertIn("re.sub(r\"QToolTip", tooltip_source)
+        self.assertIn("{tooltip_stylesheet_rule()}", styles_source)
+        self.assertIn("tooltip_popup_stylesheet()", popup_source)
+        self.assertIn("QPalette.ColorRole.ToolTipBase", tooltip_source)
+        self.assertIn("QPalette.ColorRole.ToolTipText", tooltip_source)
+        self.assertIn('TOOLTIP_BACKGROUND = "#FFFFFF"', constants_source)
+        self.assertIn('TOOLTIP_TEXT = "#000000"', constants_source)
+        self.assertNotIn('TOOLTIP_BACKGROUND = "#000000"', constants_source)
+        self.assertNotIn("TOOLTIP_BACKGROUND = C_BG_PANEL", constants_source)
+        self.assertNotIn("TOOLTIP_TEXT = C_TEXT_BLUE", constants_source)
+        self.assertNotIn("#FFF7D6", form_source + styles_source + constants_source)
+        self.assertNotIn("#D6B85A", form_source + styles_source + constants_source)
 
     def test_core_layers_state_does_not_apply_global_z_height(self) -> None:
         """Core Layers state must not write the removed global Z height."""

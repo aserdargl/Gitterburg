@@ -82,13 +82,11 @@ class MeshWorkspacePageMixin:
         return scroll
 
     def _add_mesh_workspace_header(self, layout) -> None:
-        title = QLabel(self.app.mode_titles[MESH_WORKSPACE_MODE])
-        title.setProperty("role", "heading")
-        subtitle = QLabel(self._subtitle_for_mode(MESH_WORKSPACE_MODE))
-        subtitle.setProperty("role", "subtle")
-        subtitle.setWordWrap(True)
-        layout.addWidget(title)
-        layout.addWidget(subtitle)
+        title, subtitle = self._add_mode_page_header(
+            layout,
+            MESH_WORKSPACE_MODE,
+            self._subtitle_for_mode(MESH_WORKSPACE_MODE),
+        )
         self.app.page_meta[MESH_WORKSPACE_MODE] = {"title": title, "subtitle": subtitle, "groups": []}
 
     def _create_mesh_summary_group(self):

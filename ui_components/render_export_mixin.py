@@ -28,6 +28,7 @@ from ui_components.main_window_state_constants import (
     DEFAULT_SECTION_CAP_COLOR,
     DEFAULT_SECTION_SOLID_VIEW_ENABLED,
 )
+from ui_components.render_style_constants import SURFACE_MESH_EDGE_COLOR, SURFACE_MESH_EDGE_OPACITY
 from constants import (
     VIEWPORT_EXPORT_DIALOG_CANCEL_BUTTON,
     VIEWPORT_EXPORT_DIALOG_CHOICE_CARD_OBJECT_NAME,
@@ -94,11 +95,14 @@ class RenderExportMixin:
             self.current_lighting = DEFAULT_CURRENT_LIGHTING
             self.designer_render_enabled = DEFAULT_DESIGNER_RENDER_ENABLED
             self.gradient_enabled = False
+            self.csa_enabled = False
             self.field_view_enabled = False
             self.section_enabled = False
             self.section_axis = DEFAULT_SECTION_AXIS
             self.section_cap_enabled = DEFAULT_SECTION_SOLID_VIEW_ENABLED
             self.section_cap_color = DEFAULT_SECTION_CAP_COLOR
+            self.surface_mesh_edge_color = SURFACE_MESH_EDGE_COLOR
+            self.surface_mesh_edge_opacity = SURFACE_MESH_EDGE_OPACITY
 
         def _sync_default_appearance_controls(self) -> None:
             self._set_widget_value("tone_slider", DEFAULT_CURRENT_TONE)
@@ -216,10 +220,7 @@ class RenderExportMixin:
             self._sync_material_color_controls(render_color)
             if self.current_mesh is None:
                 return
-            scalar_overlay_enabled = (
-                getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False)
-            )
-            if scalar_overlay_enabled and self._gradient_data_available():
+            if self._render_export_scalar_overlay_enabled() and self._gradient_data_available():
                 self.apply_render_settings(reset_camera=False)
                 return
             if self._region_colored_render_active():
@@ -250,6 +251,13 @@ class RenderExportMixin:
             if callable(refresh_section):
                 refresh_section(render=False)
             self.plotter.render()
+
+        def _render_export_scalar_overlay_enabled(self) -> bool:
+            provider = getattr(self, "_scalar_overlay_enabled", None)
+            if callable(provider):
+                return bool(provider())
+            names = ("gradient_enabled", "csa_enabled", "field_view_enabled")
+            return any(bool(getattr(self, name, False)) for name in names)
 
         def _fast_update_material_surface_without_color(self) -> None:
             actors = self._current_material_surface_actors()

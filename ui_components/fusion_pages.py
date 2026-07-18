@@ -4,7 +4,6 @@ from PySide6.QtCore import QEvent, QObject, QLocale, Qt
 from PySide6.QtGui import QColor, QDoubleValidator, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -19,9 +18,11 @@ from constants import AXES_ITEMS, C_BORDER, C_BTN_BLUE
 from core.libraries import get_lattice_equation
 from services.custom_equation_catalog import get_custom_equation
 from localization import PAGE_TITLES
+from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X_LABEL, SAMPLE_WIDTH_Y_LABEL
 from services.merge_coordinate import normalized_merge_axis_label
 from services.merge_methods import merge_method_by_display_name
 from services.structure_family_visibility import VISIBLE_STRUCTURE_FAMILIES
+from .collapsible_group_box import create_collapsible_group_box
 from services.model_service_constants import (
     CORE_LAYER_AXIS_LABEL,
     CORE_LAYER_CARTESIAN,
@@ -186,10 +187,10 @@ def _sync_axis_label(builder, axis_key: str, text: str) -> None:
 
 
 def _sync_coordinate_selector_enabled(builder, mode: str, enabled: bool) -> None:
-    buttons = getattr(builder.app, "coordinate_selector_buttons", {}).get(mode, {})
-    for button in buttons.values():
-        button.setEnabled(enabled)
-        button.setVisible(enabled)
+    combo = getattr(builder.app, "coordinate_selector_combos", {}).get(mode)
+    if combo is not None:
+        combo.setEnabled(enabled)
+        combo.setVisible(enabled)
     note = getattr(builder.app, "_coord_notes", {}).get(mode)
     if note is not None and not enabled:
         note.hide()
@@ -496,20 +497,18 @@ def rebuild_sequential_live_controls(builder, mode: str):
     slider_count = 0
     state = sequential_mode_state(builder, mode)
 
-    density_group = QGroupBox("Structure Sliders")
-    density_layout = QVBoxLayout()
+    density_group = create_collapsible_group_box("Structure Sliders")
+    density_layout = density_group.layout()
     density_layout.setSpacing(4)
-    density_group.setLayout(density_layout)
     for index, structure in enumerate(getattr(builder.app, state["structure_widgets_attr"], []), start=1):
         slider_count += _add_structure_sliders(builder, density_layout, structure, index, mode)
     dynamic_layout.addWidget(density_group)
 
     for index, merge in enumerate(getattr(builder.app, state["merge_widgets_attr"], []), start=1):
         method = merge_method_by_display_name(merge["method"].currentText())
-        method_group = QGroupBox(f"Merge {index} Sliders")
-        method_layout = QVBoxLayout()
+        method_group = create_collapsible_group_box(f"Merge {index} Sliders")
+        method_layout = method_group.layout()
         method_layout.setSpacing(4)
-        method_group.setLayout(method_layout)
         local_count = 0
         for definition in method.parameter_definitions():
             control = merge.get("param_widgets", {}).get(definition.key)
@@ -589,10 +588,80 @@ def collect_sequential_merge_parameters(builder, merge_widget: dict) -> dict:
         if isinstance(control, (QComboBox, _NoScrollComboBox, _ChoiceButtonGroup)):
             parameters[definition.key] = control.currentText()
         elif definition.kind == "int":
-            parameters[definition.key] = int(float(control.text() or definition.default))
+            parameters[definition.key] = int(_merge_parameter_number(control, definition.default))
         else:
-            parameters[definition.key] = float(control.text() or definition.default)
+            parameters[definition.key] = _merge_parameter_number(control, definition.default)
     return parameters
+
+
+def _merge_parameter_number(control, default: float) -> float:
+    text = control.text() if hasattr(control, "text") else ""
+    try:
+        return float(text or default)
+    except (TypeError, ValueError):
+        return float(default)
+
+
+def _merge_definition_block(builder, index: int, structures: list, merge_widget: dict) -> str:
+    method = merge_method_by_display_name(builder._selected_merge_display_name(merge_widget["method"]))
+    params = collect_sequential_merge_parameters(builder, merge_widget)
+    left_name, right_name = _merge_structure_names(index, structures)
+    lines = [_merge_context_line(builder, merge_widget, method.display_name)]
+    lines.append(method.description_block(f"Merge Region {index + 1}", left_name, right_name, params))
+    return "\n".join(line for line in lines if line)
+
+
+def _merge_structure_names(index: int, structures: list) -> tuple[str, str]:
+    left = structures[index]["name"].text().strip() or f"Structure {index + 1}"
+    right = structures[index + 1]["name"].text().strip() or f"Structure {index + 2}"
+    return left, right
+
+
+def _merge_context_line(builder, merge_widget: dict, method_name: str) -> str:
+    parts = [f"Selected merge method: {method_name}", f"Axis: {_current_sequential_axis(builder)}"]
+    boundary = merge_widget.get("boundary_position")
+    if boundary is not None and hasattr(boundary, "value"):
+        parts.append(f"Boundary: {boundary.value():g}")
+    parts.extend(_interphase_definition_parts(merge_widget))
+    return " | ".join(parts)
+
+
+def _current_sequential_axis(builder) -> str:
+    axis = builder.app.inputs.get("hy_axis")
+    return axis.currentText() if axis is not None and hasattr(axis, "currentText") else "Z"
+
+
+def _interphase_definition_parts(merge_widget: dict) -> list[str]:
+    enabled = merge_widget.get("interphase_enabled")
+    if enabled is None or not hasattr(enabled, "isChecked"):
+        return []
+    if not enabled.isChecked():
+        return ["Interphase: off"]
+    return ["Interphase: on", *_active_interphase_parts(merge_widget)]
+
+
+def _active_interphase_parts(merge_widget: dict) -> list[str]:
+    return [
+        f"Type: {_widget_text(merge_widget.get('interphase_family'), 'Solid')}",
+        f"Thickness: {_widget_value(merge_widget.get('interphase_thickness'), 0.0):g} mm",
+        f"Structure: {_widget_text(merge_widget.get('interphase_structure'), 'Solid')}",
+        f"Cell: {_widget_value(merge_widget.get('interphase_cell'), 1.0):g} mm",
+        f"Density: {_widget_value(merge_widget.get('interphase_density'), 30.0):g}%",
+    ]
+
+
+def _widget_text(widget, default: str) -> str:
+    if widget is None:
+        return default
+    data = widget.currentData() if hasattr(widget, "currentData") else None
+    return str(data or widget.currentText()) if hasattr(widget, "currentText") else default
+
+
+def _widget_value(widget, default: float) -> float:
+    if widget is None:
+        return default
+    value = widget.value() if hasattr(widget, "value") else widget.text()
+    return float(value or default)
 
 
 def sequential_equation_text(builder, mode: str):
@@ -616,17 +685,7 @@ def sequential_equation_text(builder, mode: str):
             f"{formula}"
         )
     for index, merge_widget in enumerate(merges):
-        method = merge_method_by_display_name(builder._selected_merge_display_name(merge_widget["method"]))
-        left_name = structures[index]["name"].text().strip() or f"Structure {index + 1}"
-        right_name = structures[index + 1]["name"].text().strip() or f"Structure {index + 2}"
-        blocks.append(
-            method.description_block(
-                f"Merge Region {index + 1}",
-                left_name,
-                right_name,
-                collect_sequential_merge_parameters(builder, merge_widget),
-            )
-        )
+        blocks.append(_merge_definition_block(builder, index, structures, merge_widget))
     return builder._append_twist_note("\n\n".join(blocks), mode)
 
 
@@ -646,19 +705,12 @@ def _structure_density_summary(structure: dict) -> str:
 
 def create_sequential_merge_page(builder, mode: str):
     scroll, _, layout = builder._make_scroll_page()
-    title = QLabel(builder.app.mode_titles[mode])
-    title.setProperty("role", "heading")
-    subtitle = QLabel(builder._subtitle_for_mode(mode))
-    subtitle.setProperty("role", "subtle")
-    title_row = QHBoxLayout()
-    title_row.setContentsMargins(0, 0, 0, 0)
-    title_row.setSpacing(6)
-    title_row.addWidget(title)
-    if mode != CORE_LAYERS_MODE:
-        builder._add_coordinate_selector(title_row, mode)
-    title_row.addStretch()
-    layout.addLayout(title_row)
-    layout.addWidget(subtitle)
+    title, subtitle = builder._add_mode_page_header(
+        layout,
+        mode,
+        builder._subtitle_for_mode(mode),
+        coordinate_selector=mode != CORE_LAYERS_MODE,
+    )
 
     params = builder._make_group(PAGE_TITLES["EN"]["parameters"])
     pl = params.layout()
@@ -708,10 +760,10 @@ def create_sequential_merge_page(builder, mode: str):
     sl = sample.layout()
     builder.add_input(sl, f"{mode}_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
     builder.add_input(sl, f"{mode}_radius", "Radius", 1, "mm")
-    builder.add_input(sl, f"{mode}_lx", "Sample Length (X)", 5, "mm")
-    builder.add_input(sl, f"{mode}_ly", "Sample Width (Y)", 5, "mm")
+    builder.add_input(sl, f"{mode}_lx", SAMPLE_LENGTH_X_LABEL, 5, "mm")
+    builder.add_input(sl, f"{mode}_ly", SAMPLE_WIDTH_Y_LABEL, 5, "mm")
     if mode != CORE_LAYERS_MODE:
-        builder.add_input(sl, f"{mode}_lz", "Sample Height (Z)", 5, "mm")
+        builder.add_input(sl, f"{mode}_lz", SAMPLE_HEIGHT_Z_LABEL, 5, "mm")
     builder.add_input(sl, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
     sl.addWidget(builder._create_sandwich_row(mode, default_thickness=1.0))
     builder.app.inputs[f"{mode}_bound"].currentTextChanged.connect(lambda _, m=mode: builder.app.update_radius_state(m))
@@ -820,7 +872,7 @@ def create_sequential_merge_page(builder, mode: str):
     twist_group = builder._add_twist_fields(mode)
     layout.addWidget(twist_group)
 
-    if mode in getattr(builder.app, "coordinate_selector_buttons", {}):
+    if mode in getattr(builder.app, "coordinate_selector_combos", {}):
         coord_note = QLabel("")
         coord_note.setWordWrap(True)
         coord_note.setVisible(False)
@@ -874,10 +926,9 @@ def create_sequential_merge_page(builder, mode: str):
     if mode != CORE_LAYERS_MODE:
         live_keys.insert(0, cell_key)
     live_group, live_toggle, live_controls_layout = builder._add_live_slider_panel(layout, mode, live_keys, live_widgets)
-    live_dynamic_group = QGroupBox("Hybrid / Fusion Sliders")
-    live_dynamic_layout = QVBoxLayout()
+    live_dynamic_group = create_collapsible_group_box("Hybrid / Fusion Sliders")
+    live_dynamic_layout = live_dynamic_group.layout()
     live_dynamic_layout.setSpacing(6)
-    live_dynamic_group.setLayout(live_dynamic_layout)
     live_controls_layout.addWidget(live_dynamic_group)
     layout.addWidget(live_group)
 

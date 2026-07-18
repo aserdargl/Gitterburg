@@ -22,6 +22,14 @@ from constants import (
 from services.acceleration_settings import (
     set_rust_acceleration_enabled,
 )
+from ui_components.main_window_startup_constants import (
+    INPUT_BUTTON_FONT_SIZE_PROPERTY,
+    INPUT_TEXT_FONT_SIZE_PROPERTY,
+)
+from ui_components.main_window_state_constants import (
+    DEFAULT_INPUT_BUTTON_FONT_SIZE,
+    DEFAULT_INPUT_TEXT_FONT_SIZE,
+)
 from styles import get_global_stylesheet
 from .button_styles import ButtonFamily, set_button_family
 from .custom_widgets import _ChoiceButtonGroup
@@ -208,9 +216,9 @@ class AppearanceThemeMixin:
 
             input_font_label = QLabel("Input Button Font")
             input_font_spin = QSpinBox()
-            input_font_spin.setRange(12, 18)
+            input_font_spin.setRange(DEFAULT_INPUT_BUTTON_FONT_SIZE, 18)
             input_font_spin.setFixedWidth(70)
-            input_font_spin.setValue(max(12, int(self.input_button_font_size)))
+            input_font_spin.setValue(max(DEFAULT_INPUT_BUTTON_FONT_SIZE, int(self.input_button_font_size)))
             input_font_spin.valueChanged.connect(self._on_input_button_font_size_changed)
             self.input_font_spin = input_font_spin
             ui_layout.addWidget(input_font_label, 3, 0)
@@ -218,9 +226,9 @@ class AppearanceThemeMixin:
 
             input_text_font_label = QLabel("Input Text Font")
             input_text_font_spin = QSpinBox()
-            input_text_font_spin.setRange(12, 18)
+            input_text_font_spin.setRange(DEFAULT_INPUT_TEXT_FONT_SIZE, 18)
             input_text_font_spin.setFixedWidth(70)
-            input_text_font_spin.setValue(max(12, int(self.input_text_font_size)))
+            input_text_font_spin.setValue(max(DEFAULT_INPUT_TEXT_FONT_SIZE, int(self.input_text_font_size)))
             input_text_font_spin.valueChanged.connect(self._on_input_text_font_size_changed)
             self.input_text_font_spin = input_text_font_spin
             ui_layout.addWidget(input_text_font_label, 4, 0)
@@ -503,16 +511,19 @@ class AppearanceThemeMixin:
             self._refresh_action_button_styles()
 
         def _on_input_button_font_size_changed(self, value: int) -> None:
-            self.input_button_font_size = max(12, int(value))
+            self.input_button_font_size = max(DEFAULT_INPUT_BUTTON_FONT_SIZE, int(value))
             app = QApplication.instance()
             if app is not None:
-                app.setProperty("input_button_font_size", self.input_button_font_size)
+                app.setProperty(INPUT_BUTTON_FONT_SIZE_PROPERTY, self.input_button_font_size)
             self._refresh_input_button_styles()
             if hasattr(self, "_apply_global_form_control_style"):
                 self._apply_global_form_control_style()
 
         def _on_input_text_font_size_changed(self, value: int) -> None:
-            self.input_text_font_size = max(12, int(value))
+            self.input_text_font_size = max(DEFAULT_INPUT_TEXT_FONT_SIZE, int(value))
+            app = QApplication.instance()
+            if app is not None:
+                app.setProperty(INPUT_TEXT_FONT_SIZE_PROPERTY, self.input_text_font_size)
             self._refresh_input_text_styles()
             if hasattr(self, "_apply_global_form_control_style"):
                 self._apply_global_form_control_style()
@@ -614,12 +625,8 @@ class AppearanceThemeMixin:
 
         def _refresh_input_button_styles(self) -> None:
             self.page_builder.refresh_lattice_family_ui()
-            for mode, buttons in getattr(self, "coordinate_selector_buttons", {}).items():
-                active_system = self.coordinate_systems.get(mode, "cartesian")
-                if mode == "Gradient":
-                    active_system = getattr(self, "_gradient_coord_system", "cartesian")
-                for key, button in buttons.items():
-                    button.setStyleSheet(self.page_builder._gradient_coord_button_style(key == active_system))
+            for combo in getattr(self, "coordinate_selector_combos", {}).values():
+                combo.setStyleSheet(self.page_builder._coordinate_combo_style())
             if hasattr(self, "_gradient_btn_density") and hasattr(self, "_set_gradient_mode"):
                 self.page_builder._set_gradient_coordinate_system(getattr(self, "_gradient_coord_system", "cartesian"))
                 self._set_gradient_mode(getattr(self, "_gradient_mode", "density"))

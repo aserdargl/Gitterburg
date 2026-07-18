@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QDoubleSpinBox, QInputDialog
 
 from services.file_dialog_history import get_open_file_name, get_save_file_name
@@ -40,6 +41,10 @@ from ui_components.mode_value_collectors import (
 )
 from ui_components.export_notification import show_export_notification
 from ui_components.mesh_export_dialog import select_mesh_export_path
+from ui_components.render_style_constants import (
+    SURFACE_MESH_EDGE_COLOR,
+    SURFACE_MESH_EDGE_OPACITY,
+)
 
 APP_VERSION = "1.0"
 try:
@@ -55,6 +60,16 @@ def _section_cap_color_from_project(value, fallback: str) -> str:
     if color.upper() == LEGACY_SECTION_CAP_DEFAULT_COLOR.upper():
         return SECTION_CAP_COLOR
     return color
+
+
+def _mesh_edge_color_from_project(value, fallback: str) -> str:
+    color = str(value or fallback)
+    return color if QColor(color).isValid() else SURFACE_MESH_EDGE_COLOR
+
+
+def _mesh_edge_opacity_from_project(value, fallback: int) -> int:
+    opacity = int(value or fallback)
+    return max(0, min(100, opacity))
 
 
 class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
@@ -159,10 +174,19 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
             self.status.setText("Custom geometry cleared.")
 
         def clear_current_model(self) -> None:
+            if self.stop_active_operations():
+                return
+            self._clear_current_model_state()
+
+        def stop_active_operations(self) -> bool:
+            """Stop any active generation owned by the main window."""
             if self.cancel_active_generation():
-                return
+                return True
             if hasattr(self, "page_builder") and self.page_builder.cancel_region_generation():
-                return
+                return True
+            return False
+
+        def _clear_current_model_state(self) -> None:
             self._close_compare_windows()
             self._hide_visual_preview()
             self.current_model = None
@@ -172,6 +196,7 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
             if hasattr(self, "_set_solid_phase_button_state"):
                 self._set_solid_phase_button_state(False)
             self.gradient_enabled = False
+            self.csa_enabled = False
             self.field_view_enabled = False
             self._update_gradient_button_state()
             if hasattr(self, "_clear_render_scene"):
@@ -188,14 +213,15 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
             if self.current_mode in {"Region Studio", "Contacts"} and getattr(self, "region_studio_project", None) is not None:
                 self.page_builder._region_studio_export()
                 return
-            if self.current_model is None:
+            if self.current_model is None and self.current_mesh is None:
                 self.status.setText(self.tr("save_needed"))
                 return
             mesh_format, filename = select_mesh_export_path(self, MESH_EXPORT_DEFAULT_FILENAME)
             if not mesh_format or not filename:
                 return
             try:
-                export_mesh(filename, self.current_model.vertices, self.current_model.faces, mesh_format)
+                vertices, faces = self._current_export_mesh_arrays()
+                export_mesh(filename, vertices, faces, mesh_format)
                 exported = [filename]
                 wall_parts = getattr(self.current_model, "wall_layer_parts", None) or {}
                 if wall_parts:
@@ -220,6 +246,13 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
                         "STL file could not be saved.",
                         exc,
                     )
+
+        def _current_export_mesh_arrays(self) -> tuple[np.ndarray, np.ndarray]:
+            """Return the current generated or Texture Studio mesh arrays."""
+            if self.current_model is not None:
+                return self.current_model.vertices, self.current_model.faces
+            faces = np.asarray(self.current_mesh.faces, dtype=np.int32).reshape(-1, 4)[:, 1:]
+            return np.asarray(self.current_mesh.points, dtype=np.float32), faces
 
         def _export_wall_layer_parts(self, filename: str, wall_parts: dict, mesh_format: str) -> list[str]:
             exported: list[str] = []
@@ -260,12 +293,81 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
             if getattr(self, "selection_controller", None) is not None:
                 self.selection_controller.clear_selection()
 
+        def import_texture_stl(self) -> None:
+            """Import an STL mesh as the active Texture Studio surface."""
+            filename = get_open_file_name(self, "Import STL", "", "STL files (*.stl)")
+            if not filename:
+                return
+            try:
+                self._load_texture_stl(filename)
+            except Exception as exc:
+                self._report_error(
+                    "STL import failed: {reason}",
+                    "Import Error",
+                    "STL file could not be imported.",
+                    exc,
+                )
+
+        def _load_texture_stl(self, filename: str) -> None:
+            from services.import_geometry import load_imported_geometry
+
+            self.current_mesh = load_imported_geometry(filename).mesh
+            self.texture_history.reset()
+            self.texture_preview_source_mesh = None
+            self.current_model = None
+            self.current_solid_mesh = None
+            self.apply_render_settings(reset_camera=True)
+            if getattr(self, "selection_controller", None) is not None:
+                self.selection_controller.set_mesh(self.current_mesh)
+                self.selection_controller.set_pick_actor(self.current_mesh_actor)
+            self.status.setText(f"STL imported: {Path(filename).name}")
+            self._update_texture_history_controls()
+
+        def undo_texture_geometry(self) -> None:
+            """Restore the mesh before the last committed Texture operation."""
+            self._restore_texture_history_state(self.texture_history.undo, "Geometry undone.")
+
+        def redo_texture_geometry(self) -> None:
+            """Restore the next committed Texture operation."""
+            self._restore_texture_history_state(self.texture_history.redo, "Geometry redone.")
+
+        def _restore_texture_history_state(self, operation, status: str) -> None:
+            self._restore_texture_preview_mesh()
+            controller = getattr(self, "selection_controller", None)
+            if controller is None or self.current_mesh is None:
+                return
+            state = operation(self.current_mesh, controller.selected_face_indices)
+            if state is None:
+                return
+            self.current_mesh = state.mesh
+            self.apply_render_settings(reset_camera=False)
+            controller.set_mesh(self.current_mesh)
+            controller.selected_face_indices = set(state.selected_face_indices)
+            controller.update_selection_visual()
+            self.status.setText(status)
+            self._update_texture_history_controls()
+
+        def _record_texture_history(self, mesh, selected_indices: set[int]) -> None:
+            self.texture_history.record(mesh, selected_indices)
+            self._update_texture_history_controls()
+
+        def _update_texture_history_controls(self) -> None:
+            undo = self.inputs.get("Texture Studio_undo_btn")
+            redo = self.inputs.get("Texture Studio_redo_btn")
+            if undo is not None:
+                undo.setEnabled(self.texture_history.can_undo())
+            if redo is not None:
+                redo.setEnabled(self.texture_history.can_redo())
+
         def on_selection_changed(self, count: int) -> None:
             is_tr = self.current_language == "TR"
             msg = f"SeÃ§ili YÃ¼zey: {count}" if is_tr else f"Selected Faces: {count}"
             self.status.setText(msg)
+            if not self._texture_preview_rendering:
+                self.schedule_texture_live_preview()
 
         def apply_subdivision(self) -> None:
+            self._restore_texture_preview_mesh()
             if getattr(self, "selection_controller", None) is None:
                 return
             selected_indices = self.selection_controller.selected_face_indices
@@ -284,6 +386,7 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
 
             try:
                 new_mesh, new_selected = subdivide_selected_faces(self.current_mesh, selected_indices)
+                self._record_texture_history(self.current_mesh, selected_indices)
                 self.current_mesh = new_mesh
                 self.apply_render_settings(reset_camera=False)
 
@@ -305,8 +408,8 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
                 )
 
         def on_texture_changed(self, index: int) -> None:
-            # Show/hide custom image load button handled dynamically in mode_pages
-            pass
+            """Schedule a live texture refresh after the pattern changes."""
+            self.schedule_texture_live_preview()
 
         def load_image_file(self) -> None:
             filepath = get_open_file_name(
@@ -322,14 +425,90 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
                 btn = self.inputs.get("Texture Studio_load_image")
                 if btn:
                     btn.setText(f"Doku: {filename[:12]}..." if len(filename) > 15 else f"Doku: {filename}")
+                self.schedule_texture_live_preview()
 
         def on_scale_slider_changed(self, val: float) -> None:
-            pass
+            """Schedule a live texture refresh after the scale changes."""
+            self.schedule_texture_live_preview()
 
         def on_strength_slider_changed(self, val: float) -> None:
-            pass
+            """Schedule a live texture refresh after the depth changes."""
+            self.schedule_texture_live_preview()
+
+        def on_texture_projection_changed(self) -> None:
+            """Schedule a live texture refresh after the projection changes."""
+            self.schedule_texture_live_preview()
+
+        def set_texture_live_preview(self, enabled: bool) -> None:
+            """Enable a reversible Texture Studio preview."""
+            if enabled:
+                self.schedule_texture_live_preview()
+                return
+            self._restore_texture_preview_mesh()
+
+        def schedule_texture_live_preview(self) -> None:
+            """Debounce the active Texture Studio preview update."""
+            if self._texture_live_preview_enabled():
+                self.texture_live_preview_timer.start()
+
+        def _texture_live_preview_enabled(self) -> bool:
+            toggle = self.inputs.get("Texture Studio_live_preview")
+            return bool(self.current_mode == "Texture Studio" and toggle and toggle.isChecked())
+
+        def _run_texture_live_preview(self) -> None:
+            if not self._texture_live_preview_enabled() or self.current_mesh is None:
+                return
+            controller = getattr(self, "selection_controller", None)
+            if controller is None:
+                return
+            if self.texture_preview_source_mesh is None:
+                self.texture_preview_source_mesh = self.current_mesh.copy()
+            mesh = self._build_texture_preview_mesh(controller.selected_face_indices)
+            self._replace_texture_preview_mesh(mesh, controller.selected_face_indices)
+
+        def _build_texture_preview_mesh(self, selected_indices):
+            source = self.texture_preview_source_mesh
+            if not selected_indices or not self._texture_preview_is_valid():
+                return source.copy()
+            from services.texture import apply_displacement
+            return apply_displacement(source, selected_indices, **self._texture_displacement_options())
+
+        def _texture_preview_is_valid(self) -> bool:
+            options = self._texture_displacement_options()
+            texture_type, projection = options["texture_type"], options["proj_mode"]
+            return not ((texture_type == "custom" and not getattr(self, "custom_img_path", None)) or (projection == "3d_procedural" and texture_type != "noise"))
+
+        def _texture_displacement_options(self) -> dict:
+            projection = self.inputs.get("Texture Studio_projection")
+            scale = self.inputs.get("Texture Studio_tiling_scale")
+            strength = self.inputs.get("Texture Studio_displacement_depth")
+            modes = {0: "triplanar", 1: "3d_procedural", 2: "z", 3: "y", 4: "x"}
+            return {"texture_type": self._selected_texture_type(), "proj_mode": modes.get(projection.currentIndex() if projection else 0, "triplanar"), "strength": strength.value() if strength else 20, "scale": (scale.value() / 10.0) if scale else 3.0, "custom_img_path": getattr(self, "custom_img_path", None)}
+
+        def _replace_texture_preview_mesh(self, mesh, selected_indices) -> None:
+            self._texture_preview_rendering = True
+            try:
+                self.current_mesh = mesh
+                self.apply_render_settings(reset_camera=False)
+                self.selection_controller.selected_face_indices = set(selected_indices)
+                self.selection_controller.update_selection_visual()
+            finally:
+                self._texture_preview_rendering = False
+
+        def _restore_texture_preview_mesh(self) -> None:
+            source = self.texture_preview_source_mesh
+            if source is None:
+                return
+            selected = set(getattr(self.selection_controller, "selected_face_indices", set()))
+            self._replace_texture_preview_mesh(source, selected)
+            self.texture_preview_source_mesh = None
 
         def apply_displacement(self) -> None:
+            if self.texture_preview_source_mesh is not None:
+                self._record_texture_history(self.texture_preview_source_mesh, self.selection_controller.selected_face_indices)
+                self.texture_preview_source_mesh = None
+                self.status.setText("Live texture preview applied.")
+                return
             if getattr(self, "selection_controller", None) is None:
                 return
             selected_indices = self.selection_controller.selected_face_indices
@@ -343,11 +522,7 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
                 )
                 return
 
-            # Doku tipi ve projeksiyon modu
-            pattern_combo = self.inputs.get("Texture Studio_pattern")
-            combo_tex_idx = pattern_combo.currentIndex() if pattern_combo else 0
-            tex_mapping = {0: 'noise', 1: 'stripes', 2: 'bricks', 3: 'custom'}
-            texture_type = tex_mapping.get(combo_tex_idx, 'noise')
+            texture_type = self._selected_texture_type()
 
             if texture_type == 'custom' and not getattr(self, "custom_img_path", None):
                 is_tr = self.current_language == "TR"
@@ -380,11 +555,7 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
                 )
                 return
 
-            strength_slider = self.inputs.get("Texture Studio_displacement_depth")
-            strength = strength_slider.value() if strength_slider else 20
-
-            scale_slider = self.inputs.get("Texture Studio_tiling_scale")
-            scale = (scale_slider.value() / 10.0) if scale_slider else 3.0
+            strength, scale = self._texture_displacement_parameters()
 
             try:
                 from services.texture import apply_displacement
@@ -398,6 +569,7 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
                     custom_img_path=getattr(self, "custom_img_path", None)
                 )
 
+                self._record_texture_history(self.current_mesh, selected_indices)
                 self.current_mesh = displaced_mesh
                 self.apply_render_settings(reset_camera=False)
 
@@ -414,6 +586,28 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
                     "Displacement mapping failed.",
                     exc
                 )
+
+        def _selected_texture_type(self) -> str:
+            """Return the active Texture Studio or surface-finish texture type."""
+            from services.texture.surface_style_catalog import SURFACE_FINISH_MODE, SURFACE_STYLE_TEXTURE_TYPES
+            if self.current_mode == SURFACE_FINISH_MODE:
+                style = self.inputs.get(f"{SURFACE_FINISH_MODE}_style")
+                return SURFACE_STYLE_TEXTURE_TYPES.get(style.currentText() if style else "", "stone")
+            pattern_combo = self.inputs.get("Texture Studio_pattern")
+            mapping = {0: "noise", 1: "stripes", 2: "bricks", 3: "custom"}
+            return mapping.get(pattern_combo.currentIndex() if pattern_combo else 0, "noise")
+
+        def _texture_displacement_parameters(self) -> tuple[float, float]:
+            """Return the active texture or surface-finish displacement settings."""
+            from services.texture.surface_style_catalog import SURFACE_FINISH_MODE
+            prefix = SURFACE_FINISH_MODE if self.current_mode == SURFACE_FINISH_MODE else "Texture Studio"
+            depth_key = "relief_depth" if prefix == SURFACE_FINISH_MODE else "displacement_depth"
+            size_key = "pattern_size" if prefix == SURFACE_FINISH_MODE else "tiling_scale"
+            strength = self.inputs.get(f"{prefix}_{depth_key}")
+            scale = self.inputs.get(f"{prefix}_{size_key}")
+            if prefix == SURFACE_FINISH_MODE:
+                return (strength.value() * 100.0) if strength else 20.0, scale.value() if scale else 3.0
+            return strength.value() if strength else 20.0, (scale.value() / 10.0) if scale else 3.0
 
         def _collect_merge_parameter_value(self, control):
             if isinstance(control, QDoubleSpinBox):
@@ -519,12 +713,15 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
                     "lighting": self.current_lighting,
                     "designer_render_enabled": self.designer_render_enabled,
                     "gradient_enabled": self.gradient_enabled,
+                    "csa_enabled": self.csa_enabled,
                     "field_view_enabled": self.field_view_enabled,
                     "section_enabled": self.section_enabled,
                     "section_axis": self.section_axis,
                     "section_position": self.section_position,
                     "section_cap_enabled": self.section_cap_enabled,
                     "section_cap_color": self.section_cap_color,
+                    "surface_mesh_edge_color": self.surface_mesh_edge_color,
+                    "surface_mesh_edge_opacity": self.surface_mesh_edge_opacity,
                     "roughness": self.roughness_slider.value(),
                     "metallic": self.metallic_slider.value(),
                     "light_az": self.light_az_slider.value(),
@@ -687,8 +884,12 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
                 self.lighting_slider.setValue(self.current_lighting)
                 self._refresh_designer_render_controls()
                 self.gradient_enabled = bool(appearance.get("gradient_enabled", self.gradient_enabled))
+                self.csa_enabled = bool(appearance.get("csa_enabled", self.csa_enabled))
                 self.field_view_enabled = bool(appearance.get("field_view_enabled", self.field_view_enabled))
-                if self.gradient_enabled and self.field_view_enabled:
+                if self.gradient_enabled:
+                    self.csa_enabled = False
+                    self.field_view_enabled = False
+                elif self.csa_enabled:
                     self.field_view_enabled = False
                 self.section_enabled = bool(appearance.get("section_enabled", self.section_enabled))
                 self.section_axis = str(appearance.get("section_axis", self.section_axis))
@@ -700,6 +901,14 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
                 self.section_cap_color = _section_cap_color_from_project(
                     appearance.get("section_cap_color"),
                     self.section_cap_color,
+                )
+                self.surface_mesh_edge_color = _mesh_edge_color_from_project(
+                    appearance.get("surface_mesh_edge_color"),
+                    self.surface_mesh_edge_color,
+                )
+                self.surface_mesh_edge_opacity = _mesh_edge_opacity_from_project(
+                    appearance.get("surface_mesh_edge_opacity"),
+                    self.surface_mesh_edge_opacity,
                 )
                 self.roughness_slider.setValue(int(appearance.get("roughness", self.roughness_slider.value())))
                 self.metallic_slider.setValue(int(appearance.get("metallic", self.metallic_slider.value())))
@@ -800,5 +1009,6 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
                     )
 
         def closeEvent(self, event) -> None:
+            self.stop_active_operations()
             self._save_left_panel_state()
             super().closeEvent(event)

@@ -12,6 +12,7 @@ from constants import (
 )
 from services.mesh_auto_spacing import auto_mesh_spacing
 from services.mesh_spacing import mesh_spacing_unit_range
+from services.multiple_design_constants import MULTIPLE_SPACING_INPUT_KEY
 from services.model_service_constants import (
     CENTER_GAP_DEFAULT_MM,
     CENTER_GAP_INPUT_SUFFIX,
@@ -41,7 +42,7 @@ from services.wall_parameter_solver import (
 from .custom_widgets import (
     _NoScrollComboBox,
 )
-from .parameter_menu_group import create_parameter_menu_group
+from .collapsible_group_box import create_collapsible_group_box
 
 _SLIDER_MIN = -500   # → -5.00
 _SLIDER_MAX = 500    # →  5.00
@@ -79,8 +80,9 @@ class ModePageFieldsMixin:
                 btn_cell.setStyleSheet(_style_idle)
                 self.app._gradient_btn_density  = btn_dens
                 self.app._gradient_btn_cell     = btn_cell
-                gradient_host, gradient_layout, gradient_button = create_parameter_menu_group("Gradient", expanded=True)
-                self.app._gradient_parameter_button = gradient_button
+                gradient_host = create_collapsible_group_box("Gradient")
+                gradient_layout = gradient_host.layout()
+                self.app._gradient_parameter_button = gradient_host
 
                 # ── Cell Pitch extra input (Relative Density) — hidden by default ──
                 cp_wrap = QWidget()
@@ -96,10 +98,6 @@ class ModePageFieldsMixin:
                 self.add_input(layout, "g_cell", "Unit Cell Size", 1, "mm")
                 self.app._gradient_parameter_host = gradient_host
 
-                helical_wrap = QWidget()
-                helical_wrap_layout = QVBoxLayout(helical_wrap)
-                helical_wrap_layout.setContentsMargins(0, 3, 0, 8)
-                helical_wrap_layout.setSpacing(4)
                 helical_layout = QHBoxLayout()
                 helical_layout.setContentsMargins(0, 0, 0, 0)
                 helical_layout.setSpacing(4)
@@ -108,7 +106,7 @@ class ModePageFieldsMixin:
                 helical_toggle.setFixedSize(56, 24)
                 helical_toggle.setStyleSheet(_style_idle)
                 self.app.inputs["g_helical_en"] = helical_toggle
-                self.app.input_meta["g_helical_en"] = {"label": None, "unit": None, "base_text": "Helical", "row": helical_wrap}
+                self.app.input_meta["g_helical_en"] = {"label": None, "unit": None, "base_text": "Helical", "row": gradient_host}
                 helical_layout.addWidget(helical_toggle)
                 turns_label = QLabel("Helical Turns")
                 turns_label.setFixedWidth(72)
@@ -119,14 +117,14 @@ class ModePageFieldsMixin:
                 turns_field.setFixedWidth(48)
                 turns_field.setEnabled(False)
                 self.app.inputs["g_helical_turns"] = turns_field
-                self.app.input_meta["g_helical_turns"] = {"label": turns_label, "unit": None, "base_text": "Helical Turns", "row": helical_wrap}
+                self.app.input_meta["g_helical_turns"] = {"label": turns_label, "unit": None, "base_text": "Helical Turns", "row": gradient_host}
                 helical_layout.addWidget(turns_label)
                 helical_layout.addWidget(turns_field)
                 helical_layout.addStretch()
                 helical_layout.addWidget(btn_dens)
                 helical_layout.addWidget(btn_cell)
                 helical_layout.addStretch()
-                helical_wrap_layout.addLayout(helical_layout)
+                gradient_layout.addLayout(helical_layout)
 
                 soft_row = QHBoxLayout()
                 soft_row.setContentsMargins(0, 0, 0, 0)
@@ -137,7 +135,7 @@ class ModePageFieldsMixin:
                 soft_toggle.setEnabled(False)
                 soft_toggle.setStyleSheet(_style_idle)
                 self.app.inputs["g_helical_soft"] = soft_toggle
-                self.app.input_meta["g_helical_soft"] = {"label": None, "unit": None, "base_text": "Soft", "row": helical_wrap}
+                self.app.input_meta["g_helical_soft"] = {"label": None, "unit": None, "base_text": "Soft", "row": gradient_host}
                 soft_row.addWidget(soft_toggle)
                 softness_label = QLabel("Softness")
                 softness_label.setFixedWidth(72)
@@ -152,10 +150,10 @@ class ModePageFieldsMixin:
                 softness_field.setFixedWidth(48)
                 softness_field.setEnabled(False)
                 self.app.inputs["g_helical_softness"] = softness_field
-                self.app.input_meta["g_helical_softness"] = {"label": softness_label, "unit": None, "base_text": "Softness", "row": helical_wrap}
+                self.app.input_meta["g_helical_softness"] = {"label": softness_label, "unit": None, "base_text": "Softness", "row": gradient_host}
                 soft_row.addWidget(softness_field)
                 soft_row.addStretch()
-                helical_wrap_layout.addLayout(soft_row)
+                gradient_layout.addLayout(soft_row)
                 self.app._gradient_helical_button = helical_toggle
                 self.app._gradient_soft_button = soft_toggle
 
@@ -172,7 +170,6 @@ class ModePageFieldsMixin:
                 helical_toggle.toggled.connect(_sync_helical_controls)
                 soft_toggle.toggled.connect(lambda _checked: _sync_helical_controls(helical_toggle.isChecked()))
                 _sync_helical_controls(False)
-                gradient_layout.addWidget(helical_wrap)
 
                 # ── Column headers ────────────────────────────────────────────
                 hdr = QHBoxLayout()
@@ -620,9 +617,9 @@ class ModePageFieldsMixin:
             row_widget = QWidget()
             row = QHBoxLayout(row_widget)
             row.setContentsMargins(0, 0, 0, 0)
-            row.setSpacing(1)
+            row.setSpacing(self._form_row_spacing_px())
             label = QLabel(label_text)
-            label.setMinimumWidth(108)
+            label.setMinimumWidth(self._form_label_min_width_px())
 
             if is_dropdown:
                 widget = QComboBox()
@@ -660,10 +657,10 @@ class ModePageFieldsMixin:
             auto_button = self._mesh_auto_button(key, unit_text)
 
             row.addWidget(label)
-            if auto_button is not None:
-                row.addWidget(auto_button)
             row.addWidget(widget)
             row.addWidget(unit_label)
+            if auto_button is not None:
+                row.addWidget(auto_button)
             row.addStretch()
             layout.addWidget(row_widget)
             if auto_button is not None:
@@ -671,8 +668,13 @@ class ModePageFieldsMixin:
                 self._refresh_auto_mesh_value(key)
 
         def _numeric_input_validator(self, key: str, unit_text: str) -> QDoubleValidator:
+            if self._is_multiple_spacing_input(key):
+                return self._signed_numeric_validator()
             if self._is_mesh_spacing_input(key, unit_text):
                 return self._mesh_spacing_validator("mm")
+            return self._signed_numeric_validator()
+
+        def _signed_numeric_validator(self) -> QDoubleValidator:
             validator = QDoubleValidator()
             validator.setLocale(QLocale(QLocale.C))
             return validator
@@ -686,6 +688,10 @@ class ModePageFieldsMixin:
         @staticmethod
         def _is_mesh_spacing_input(key: str, unit_text: str) -> bool:
             return str(key).endswith("_mesh") and unit_text == "mm"
+
+        @staticmethod
+        def _is_multiple_spacing_input(key: str) -> bool:
+            return key == MULTIPLE_SPACING_INPUT_KEY
 
         def _mesh_unit_combo(self, key: str, unit_text: str):
             if not self._is_mesh_spacing_input(key, unit_text):

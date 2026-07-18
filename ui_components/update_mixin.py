@@ -24,6 +24,7 @@ SETUP_DOWNLOAD_TITLE = "Setup Download"
 UPDATE_AVAILABLE_TITLE = "Update Available"
 SETUP_LAUNCH_TITLE = "Setup Launch"
 UNKNOWN_ERROR_MESSAGE = "Unknown error."
+INVALID_UPDATE_PAYLOAD_MESSAGE = "Invalid update payload returned by check service."
 UPDATE_ALERT_FLASH_MS = 650
 
 
@@ -37,6 +38,10 @@ class UpdateMixin:
         self._update_download_thread = None
         self._update_download_worker = None
         self._last_update_info = None
+        self._pending_update_check_result = None
+        self._pending_update_check_error = None
+        self._pending_update_download_path = None
+        self._pending_update_download_error = None
         self._update_check_show_no_update = False
         self._update_download_show_errors = False
         self._update_alert_active = False
@@ -89,19 +94,34 @@ class UpdateMixin:
             self._update_check_thread.deleteLater()
         self._update_check_thread = None
         self._update_check_worker = None
+        self._deliver_pending_update_check_result()
 
     @Slot(str)
     def _handle_update_check_failed(self, reason: str) -> None:
-        """Handle a failed update check operation."""
-        if self._update_check_show_no_update:
-            self._handle_update_error(UPDATE_CHECK_TITLE, reason)
+        """Store a failed update check result until thread cleanup."""
+        self._pending_update_check_error = reason
 
     @Slot(object)
     def _handle_update_check_finished(self, update: UpdateInfo | None) -> None:
-        """Handle update-check success with latest update payload."""
+        """Store update-check success until thread cleanup."""
         if update is not None and not isinstance(update, UpdateInfo):
-            self._handle_update_error(UPDATE_CHECK_TITLE, "Invalid update payload returned by check service.")
+            self._pending_update_check_error = INVALID_UPDATE_PAYLOAD_MESSAGE
             return
+        self._pending_update_check_result = update
+
+    def _deliver_pending_update_check_result(self) -> None:
+        """Show update-check feedback after the worker thread has stopped."""
+        error = self._pending_update_check_error
+        self._pending_update_check_error = None
+        if error is not None:
+            if self._update_check_show_no_update:
+                self._handle_update_error(UPDATE_CHECK_TITLE, error)
+            return
+        self._handle_update_check_result(self._pending_update_check_result)
+        self._pending_update_check_result = None
+
+    def _handle_update_check_result(self, update: UpdateInfo | None) -> None:
+        """Apply update-check result and prompt only after thread cleanup."""
         if update is None:
             self._set_update_alert(None)
             if self._update_check_show_no_update:
@@ -211,18 +231,39 @@ class UpdateMixin:
             self._update_download_thread.deleteLater()
         self._update_download_thread = None
         self._update_download_worker = None
+        self._deliver_pending_update_download_result()
 
     @Slot(str)
     def _handle_update_download_failed(self, reason: str) -> None:
-        """Handle failed installer download."""
+        """Store failed installer download until thread cleanup."""
+        self._pending_update_download_error = reason
+
+    @Slot(str)
+    def _handle_update_download_finished(self, installer_path: str) -> None:
+        """Store downloaded installer path until thread cleanup."""
+        self._pending_update_download_path = installer_path
+
+    def _deliver_pending_update_download_result(self) -> None:
+        """Show download feedback after the worker thread has stopped."""
+        error = self._pending_update_download_error
+        self._pending_update_download_error = None
+        if error is not None:
+            self._handle_update_download_error(error)
+            return
+        path = self._pending_update_download_path
+        self._pending_update_download_path = None
+        if path is not None:
+            self._prompt_update_setup_launch(path)
+
+    def _handle_update_download_error(self, reason: str) -> None:
+        """Apply download failure feedback after thread cleanup."""
         if self._update_download_show_errors:
             self._handle_update_error(SETUP_DOWNLOAD_TITLE, reason)
             return
         self.status.setText(SILENT_DOWNLOAD_FAILED_MESSAGE)
 
-    @Slot(str)
-    def _handle_update_download_finished(self, installer_path: str) -> None:
-        """Prompt user to run downloaded installer."""
+    def _prompt_update_setup_launch(self, installer_path: str) -> None:
+        """Ask whether the downloaded installer should be launched."""
         self.status.setText(SETUP_DOWNLOADED_MESSAGE.format(path=installer_path))
         update = getattr(self, "_last_update_info", None)
         version = update.version if update is not None else self._app_version

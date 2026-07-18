@@ -19,14 +19,17 @@ class _WindowSizeStateController(QObject):
     """Persists widget size updates to a local JSON state file."""
 
     def __init__(self, widget: QWidget, storage_key: str, state_file: Path | None = None):
-        super().__init__(widget)
         self.widget = widget
         self.storage_key = storage_key
         self.state_file = state_file or _state_file_path()
+        super().__init__(widget)
         self._restore()
 
     def eventFilter(self, watched, event) -> bool:
-        if watched is not self.widget:
+        widget = getattr(self, "widget", None)
+        if widget is None:
+            return False
+        if watched is not widget:
             return super().eventFilter(watched, event)
         if event.type() in {QEvent.Type.Resize, QEvent.Type.Close, QEvent.Type.Hide}:
             self._save_current()

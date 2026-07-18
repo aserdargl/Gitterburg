@@ -5,6 +5,7 @@ import unittest
 import numpy as np
 
 from mode_catalog import MAIN_TABS, MODE_TITLES, NON_GENERATIVE_MODES, SUB_TABS
+from services.texture.surface_style_catalog import SURFACE_FINISH_MODE
 from services.model_service import generate_model
 from services.advanced_equation_notes import (
     DEFAULT_ADVANCED_EQUATION,
@@ -32,6 +33,13 @@ class AdvancedEquationPageTest(unittest.TestCase):
         self.assertEqual(["Equation", "Weierstrass Parametric", "Weierstrass Implicit"], SUB_TABS["advanced"])
         self.assertEqual("Equation", MODE_TITLES["Equation"])
         self.assertNotIn("Equation", NON_GENERATIVE_MODES)
+
+    def test_texture_main_tab_keeps_a_compact_texture_sub_tab(self) -> None:
+        """Texture must remain a separate main workspace with its short sub-tab label."""
+        self.assertIn(("texture", "Texture"), MAIN_TABS)
+        self.assertEqual(["Texture Studio", SURFACE_FINISH_MODE], SUB_TABS["texture"])
+        self.assertEqual("Texture", MODE_TITLES["Texture Studio"])
+        self.assertEqual("Surface", MODE_TITLES[SURFACE_FINISH_MODE])
 
     def test_equation_mode_generates_custom_surface_mesh(self) -> None:
         """Equation diagnostics must still generate the entered F=0 surface."""
@@ -153,6 +161,16 @@ class AdvancedEquationPageTest(unittest.TestCase):
         self.assertIn("Equation could not be evaluated", text)
         self.assertFalse(any(check.ok for check in advanced_equation_checks(summary)))
 
+    def test_custom_equation_accepts_compact_function_notation(self) -> None:
+        """Custom equations must accept declaration, [] groups, and implicit products."""
+        x, y, z = _sample_points()
+        compact = _compact_hybrid_equation()
+        explicit = _explicit_hybrid_equation()
+        np.testing.assert_allclose(
+            evaluate_custom_equation(compact, x, y, z),
+            evaluate_custom_equation(explicit, x, y, z),
+        )
+
 
 def _equation_values(equation: str, equation_type: str = "Implicit") -> dict:
     return {
@@ -188,6 +206,35 @@ def _weierstrass_values(mode: str) -> dict:
     if mode == "Weierstrass Implicit":
         values["custom_equation"] = implicit_equation("Enneper")
     return values
+
+
+def _sample_points() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    return (
+        np.array([0.2, 0.7], dtype=np.float64),
+        np.array([0.4, 1.1], dtype=np.float64),
+        np.array([0.6, 1.3], dtype=np.float64),
+    )
+
+
+def _compact_hybrid_equation() -> str:
+    return """
+F_hybrid(x,y,z) =
+-[sin(X)cos(Y)]
+-[sin(Y)cos(Z)]
+-[sin(Z)cos(X)]
++2[sin(X)sin(Y)sin(Z)]
++2[sin(X)cos(Y)cos(Z)]
++2[cos(X)sin(Y)cos(Z)]
++2[cos(X)cos(Y)sin(Z)]
+"""
+
+
+def _explicit_hybrid_equation() -> str:
+    return (
+        "-sin(X)*cos(Y) - sin(Y)*cos(Z) - sin(Z)*cos(X) "
+        "+ 2*sin(X)*sin(Y)*sin(Z) + 2*sin(X)*cos(Y)*cos(Z) "
+        "+ 2*cos(X)*sin(Y)*cos(Z) + 2*cos(X)*cos(Y)*sin(Z)"
+    )
 
 
 if __name__ == "__main__":

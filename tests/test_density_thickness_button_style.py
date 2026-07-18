@@ -20,11 +20,15 @@ class DensityThicknessButtonStyleTest(unittest.TestCase):
     def test_standard_mode_rows_use_shared_density_thickness_style(self) -> None:
         """Normal, Shift, Auxetic, and Custom Field rows use one style helper."""
         source = Path("ui_components/mode_page_core_mixin.py").read_text(encoding="utf-8")
+        row_block = source.split("def _add_density_mode_input", maxsplit=1)[1]
+        row_block = row_block.split("def _fusion_method_specs", maxsplit=1)[0]
 
         self.assertIn("density_thickness_mode_button_style", source)
         self.assertIn("_density_thickness_mode_button_style(is_density)", source)
         self.assertNotIn("thickness_mode_style", source)
         self.assertNotIn("background:{C_BTN_RED}", source)
+        self.assertLess(row_block.index("row.addWidget(field_label)"), row_block.index("row.addWidget(mode_button)"))
+        self.assertLess(row_block.index("row.addWidget(density_input)"), row_block.index("row.addWidget(mode_button)"))
 
     def test_core_structure_cards_use_shared_density_thickness_style(self) -> None:
         """Core structure density/thickness buttons must not use merge styles."""

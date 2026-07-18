@@ -41,9 +41,12 @@ from services.multiple_design_constants import (
     MULTIPLE_EMPTY_PREVIEW_MESSAGE,
     MULTIPLE_GRID_X_KEY,
     MULTIPLE_GRID_Y_KEY,
+    MULTIPLE_GRID_Z_KEY,
     MULTIPLE_MODE,
+    MULTIPLE_SAMPLE_MESH_KEY,
     MULTIPLE_SAMPLE_SPACING_KEY,
     MULTIPLE_SAMPLE_VALUES_KEY,
+    MULTIPLE_SPACING_INPUT_KEY,
     MULTIPLE_SELECTED_INDEX_KEY,
 )
 
@@ -51,6 +54,7 @@ from constants import (
     C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED, INPUT_PANEL_DEFAULT_WIDTH,
     INPUT_PANEL_HINT_PADDING,
     INPUT_PANEL_MAX_WIDTH,
+    MODE_INPUT_PANEL_MAX_WIDTHS,
     INPUT_PANEL_MIN_WIDTH,
     MODE_INPUT_PANEL_WIDTH_HINTS,
     STICKY_AUTO_MESH_BUTTON_TEXT,
@@ -394,11 +398,15 @@ class MainWindowModeStateMixin:
             if mode not in self.page_index_by_mode:
                 return
 
+            if self.current_mode == "Texture Studio" and mode != "Texture Studio":
+                self.set_texture_live_preview(False)
+
             self._cleanup_multiple_viewport_selection_if_needed(mode)
 
             # Clean up selection controller if leaving Texture Studio
             if getattr(self, "selection_controller", None) is not None:
-                if mode != "Texture Studio":
+                from services.texture.surface_style_catalog import TEXTURE_WORKSPACE_MODES
+                if mode not in TEXTURE_WORKSPACE_MODES:
                     self.selection_controller.cleanup()
                     self.selection_controller = None
 
@@ -423,8 +431,9 @@ class MainWindowModeStateMixin:
             elif mode == MULTIPLE_MODE:
                 self._ensure_multiple_viewport_selection_controller()
 
-            # Initialize selection controller for Texture Studio
-            if mode == "Texture Studio":
+            # Initialize one shared selection controller for Texture Studio pages.
+            from services.texture.surface_style_catalog import TEXTURE_WORKSPACE_MODES
+            if mode in TEXTURE_WORKSPACE_MODES and self.selection_controller is None:
                 from services.texture import SelectionController
                 self.selection_controller = SelectionController(
                     self.plotter,
@@ -433,6 +442,7 @@ class MainWindowModeStateMixin:
                 )
                 if self.current_mesh is not None:
                     self.selection_controller.set_mesh(self.current_mesh)
+                    self.selection_controller.set_pick_actor(self.current_mesh_actor)
 
             self.navigation_builder._apply_tab_styles()
             self._apply_mode_panel_width(mode)
@@ -487,14 +497,15 @@ class MainWindowModeStateMixin:
 
         def _resolve_input_panel_width(self, mode: str) -> int:
             manual = self._manual_input_panel_width_by_mode.get(mode)
+            mode_maximum = MODE_INPUT_PANEL_MAX_WIDTHS.get(mode, INPUT_PANEL_MAX_WIDTH)
             if manual is not None:
-                return manual
+                return min(mode_maximum, manual)
             measured = MODE_INPUT_PANEL_WIDTH_HINTS.get(mode)
             if measured is None:
                 measured = self._measure_mode_panel_width(mode)
             return max(
                 INPUT_PANEL_MIN_WIDTH,
-                min(INPUT_PANEL_MAX_WIDTH, measured),
+                min(mode_maximum, measured),
             )
 
         def _measure_mode_panel_width(self, mode: str) -> int:
@@ -820,7 +831,7 @@ class MainWindowModeStateMixin:
             return f"No closed contours found; showing nozzle toolpath mesh: {paths} path(s), {layers} layer(s), nozzle {nozzle:.3g} mm."
 
         def stop_fdm_printing_operation(self) -> None:
-            if self.cancel_active_generation():
+            if self.stop_active_operations():
                 return
             self.clear_current_model()
             self.status.setText("FDM operation stopped.")
@@ -940,7 +951,7 @@ class MainWindowModeStateMixin:
         def _apply_sticky_mesh_to_multiple_samples(self) -> None:
             spacing_mm = normalized_mesh_spacing(self.sticky_mesh_input.value(), self._sticky_mesh_unit())
             for sample in getattr(self, "multiple_samples", []) or []:
-                sample["mesh"] = spacing_mm
+                sample[MULTIPLE_SAMPLE_MESH_KEY] = spacing_mm
             self._sync_multiple_mesh_input(spacing_mm)
 
         def _sync_multiple_mesh_input(self, spacing_mm: float) -> None:
@@ -1313,9 +1324,10 @@ class MainWindowModeStateMixin:
                 self.page_builder._store_selected_multiple_sample()
             return {
                 MULTIPLE_SAMPLE_VALUES_KEY: list(getattr(self, "multiple_samples", []) or []),
-                MULTIPLE_SAMPLE_SPACING_KEY: self.get_val("Multiple_spacing"),
+                MULTIPLE_SAMPLE_SPACING_KEY: self.get_val(MULTIPLE_SPACING_INPUT_KEY),
                 MULTIPLE_GRID_X_KEY: int(getattr(self, "multiple_grid_x", 1)),
                 MULTIPLE_GRID_Y_KEY: int(getattr(self, "multiple_grid_y", 1)),
+                MULTIPLE_GRID_Z_KEY: int(getattr(self, "multiple_grid_z", 1)),
                 MULTIPLE_SELECTED_INDEX_KEY: int(getattr(self, "multiple_selected_index", 0)),
             }
 

@@ -4,10 +4,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QApplication, QWidget
 
 from constants import WINDOW_GEOMETRY_KEY_MAIN_WINDOW
-from services.window_size_state import bind_window_size_state
+from services.window_size_state import _WindowSizeStateController, bind_window_size_state
 
 
 class WindowSizePersistenceTests(unittest.TestCase):
@@ -62,3 +63,11 @@ class WindowSizePersistenceTests(unittest.TestCase):
             legacy_window.resize(333, 444)
             bind_window_size_state(legacy_window, WINDOW_GEOMETRY_KEY_MAIN_WINDOW, state_file)
             self.assertNotEqual((legacy_window.width(), legacy_window.height()), (777, 666))
+
+    def test_event_filter_ignores_events_before_widget_is_ready(self) -> None:
+        """Early Qt events must not fail before controller initialization finishes."""
+        controller = _WindowSizeStateController.__new__(_WindowSizeStateController)
+        watched = QWidget()
+        event = QEvent(QEvent.Type.Resize)
+
+        self.assertFalse(controller.eventFilter(watched, event))

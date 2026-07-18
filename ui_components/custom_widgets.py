@@ -13,6 +13,8 @@ from constants import (
     EQUATION_TEXT_USER_MAX_HEIGHT,
     MODEL_COLOR,
 )
+from ui_components.main_window_startup_constants import INPUT_TEXT_FONT_SIZE_PROPERTY
+from ui_components.main_window_state_constants import DEFAULT_INPUT_TEXT_FONT_SIZE
 
 
 class _EditableLabel(QLineEdit):
@@ -40,8 +42,11 @@ class _EditableLabel(QLineEdit):
     def _font_px(self) -> int:
         app = QApplication.instance()
         if app is None:
-            return 12
-        return max(12, int(app.property("input_text_font_size") or 12))
+            return DEFAULT_INPUT_TEXT_FONT_SIZE
+        return max(
+            DEFAULT_INPUT_TEXT_FONT_SIZE,
+            int(app.property(INPUT_TEXT_FONT_SIZE_PROPERTY) or DEFAULT_INPUT_TEXT_FONT_SIZE),
+        )
 
     def _apply_label_style(self):
         self.setFrame(False)

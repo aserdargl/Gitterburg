@@ -16,6 +16,13 @@ class CosineMergeMethodTests(unittest.TestCase):
         """Hybrid and Fusion selectors must receive the method from the shared registry."""
         self.assertIn(COSINE_MERGE_DISPLAY_NAME, merge_method_options())
 
+    def test_cosine_is_listed_below_iq_min(self) -> None:
+        """Hybrid merge selectors must keep Cosine directly under IQ Min."""
+        options = merge_method_options()
+        iq_min = "Polynomial Smooth Boolean / IQ Smooth Min"
+        self.assertLess(options.index(iq_min), options.index(COSINE_MERGE_DISPLAY_NAME))
+        self.assertEqual(COSINE_MERGE_DISPLAY_NAME, options[options.index(iq_min) + 1])
+
     def test_cosine_method_has_expected_endpoints_and_midpoint(self) -> None:
         """Raised-cosine interpolation must be monotonic across its corridor."""
         result = get_merge_method(COSINE_MERGE_KEY).apply(_state(0.0), _state(10.0), _context(), {})

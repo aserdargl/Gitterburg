@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from constants import (
+    C_BG_PANEL,
     C_BTN_BEIGE,
     C_BTN_BLUE,
     C_BTN_GREEN,
@@ -43,7 +44,9 @@ from resources import font_asset_path, image_asset_path
 from .navigation import MAIN_TAB_HEIGHT, SUB_TABS_DISPLAY_CONTAINER_WIDTH
 from .button_styles import (
     ButtonFamily,
+    DISPLAY_CONTROL_FONT_SIZE,
     axis_button_style,
+    display_control_group_style,
     display_toggle_button_style,
     header_button_style,
     set_button_family,
@@ -52,9 +55,29 @@ from .button_styles import (
 )
 from .button_factory import make_display_toggle_button, make_header_button, make_view_tool_button
 from .scrolling_status_label import ScrollingStatusLabel
+from .render_camera_constants import CAMERA_VIEW_BUTTON_NAMES
+from .scalar_bar_title_editor import ScalarBarTitleEditFilter
 from .sticky_actions_bar import build_sticky_actions_bar
 from .status_message_dialog import show_status_message
 from .status_message_dialog_constants import STATUS_MESSAGE_BUTTON_TOOLTIP
+
+RIGHT_TOOLBAR_CONTROLS_OBJECT_NAME = "rightToolbarControls"
+RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN = 6
+RIGHT_TOOLBAR_SCROLL_OBJECT_NAME = "rightToolbarScroll"
+
+
+def _right_toolbar_background_style() -> str:
+    return (
+        f"QScrollArea#{RIGHT_TOOLBAR_SCROLL_OBJECT_NAME} {{ "
+        f"background: {C_BG_PANEL}; border: none; "
+        "}"
+        f"QScrollArea#{RIGHT_TOOLBAR_SCROLL_OBJECT_NAME} > QWidget {{ "
+        f"background: {C_BG_PANEL}; "
+        "}"
+        f"QWidget#{RIGHT_TOOLBAR_CONTROLS_OBJECT_NAME} {{ "
+        f"background: {C_BG_PANEL}; "
+        "}"
+    )
 
 
 class _ClickableGroupBox(QGroupBox):
@@ -164,7 +187,7 @@ class _CameraViewButton(QPushButton):
         super().__init__(view_name)
         self._owner = owner
         self._view_name = view_name
-        if view_name in {"Front", "Side", "Top"}:
+        if view_name in {"Front", "R-Side", "Top"}:
             self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             self.customContextMenuRequested.connect(self._show_default_menu)
 
@@ -172,18 +195,28 @@ class _CameraViewButton(QPushButton):
         self._owner.show_camera_default_menu(self._view_name, self, pos)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
-        if self._view_name in {"Front", "Side", "Top"} and event.button() == Qt.MouseButton.RightButton:
+        if self._view_name in {"Front", "R-Side", "Top"} and event.button() == Qt.MouseButton.RightButton:
             self._owner.show_camera_default_menu(self._view_name, self, event.pos())
             event.accept()
             return
         super().mousePressEvent(event)
 
     def contextMenuEvent(self, event) -> None:
-        if self._view_name in {"Front", "Side", "Top"}:
+        if self._view_name in {"Front", "R-Side", "Top"}:
             self._owner.show_camera_default_menu(self._view_name, self, event.pos())
             event.accept()
             return
         super().contextMenuEvent(event)
+
+
+def _fit_group_box_to_contents(group: QGroupBox) -> None:
+    """Keep a toolbar group at its content height."""
+    group.ensurePolished()
+    group.layout().activate()
+    height = group.sizeHint().height()
+    group.setMinimumHeight(height)
+    group.setMaximumHeight(height)
+    group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
 
 
 class MainWindowLayoutMixin:
@@ -198,6 +231,10 @@ class MainWindowLayoutMixin:
         cls._gitterburg_title_font_family = families[0] if families else "Segoe UI"
         return cls._gitterburg_title_font_family
 
+    def _fit_right_toolbar_groups_to_contents(self) -> None:
+        for group in (self.view_group, self.axes_group, self.display_group):
+            _fit_group_box_to_contents(group)
+
     def _initialize_preview_viewport(self) -> None:
         if getattr(self, "preview_vtk_widget", None) is not None:
             return
@@ -210,6 +247,8 @@ class MainWindowLayoutMixin:
 
             self._ensure_vedo_version_string(vedo)
             self.preview_vtk_widget = QVTKRenderWindowInteractor(self.preview_container)
+            self._scalar_bar_title_edit_filter = ScalarBarTitleEditFilter(self)
+            self.preview_vtk_widget.installEventFilter(self._scalar_bar_title_edit_filter)
             self.plotter = vedo.Plotter(qt_widget=self.preview_vtk_widget, bg="white", interactive=False)
             self.preview_layout.addWidget(self.preview_vtk_widget, 0, 0)
 
@@ -293,7 +332,7 @@ class MainWindowLayoutMixin:
         self._scale_bar = None
 
     def _apply_display_group_style(self) -> None:
-        self.display_group.setStyleSheet("")
+        self.display_group.setStyleSheet(display_control_group_style())
 
     @staticmethod
     def _modern_side_button_style(primary: bool = False) -> str:
@@ -443,7 +482,7 @@ class MainWindowLayoutMixin:
         return QIcon(pixmap)
 
     @staticmethod
-    def _header_button_style(color: str, font_size: int = 14, font_weight: int = 400) -> str:
+    def _header_button_style(color: str, font_size: int | str = 14, font_weight: int = 400) -> str:
         return header_button_style(color, font_size, font_weight)
 
     def build_tabs(self) -> None:
@@ -603,7 +642,7 @@ class MainWindowLayoutMixin:
         self.export_btn = QPushButton("Export", self.preview_container)
         self.export_btn.setParent(None)
         self.export_btn.setFixedSize(74, 28)
-        self.export_btn.setStyleSheet(self._header_button_style(C_BTN_BLUE, font_size=10, font_weight=400))
+        self.export_btn.setStyleSheet(self._header_button_style(C_BTN_BLUE, font_size=DISPLAY_CONTROL_FONT_SIZE, font_weight=400))
         self.export_btn.clicked.connect(self.open_export_dialog)
 
         self.preview_image_label = QLabel(self.preview_container)
@@ -630,6 +669,13 @@ class MainWindowLayoutMixin:
         self.gradient_button.customContextMenuRequested.connect(
             lambda pos, b=self.gradient_button: self._show_scalar_palette_menu(b.mapToGlobal(pos))
         )
+        self.csa_button = make_view_tool_button("CSA", width=75)
+        self.csa_button.setEnabled(False)
+        self.csa_button.clicked.connect(self.toggle_csa_overlay)
+        self.csa_button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.csa_button.customContextMenuRequested.connect(
+            lambda pos, b=self.csa_button: self._show_scalar_palette_menu(b.mapToGlobal(pos))
+        )
         self.field_view_button = make_view_tool_button("Field", width=75)
         self.field_view_button.setEnabled(False)
         self.field_view_button.clicked.connect(self.toggle_field_view_overlay)
@@ -654,7 +700,7 @@ class MainWindowLayoutMixin:
         self.subd_button.toggled.connect(self.on_subd_toggled)
         self.section_cap_button = make_display_toggle_button(SECTION_CAP_BUTTON_TEXT, checked_color=C_BTN_GREEN)
         self.section_cap_button.setCheckable(True)
-        self.section_cap_button.setChecked(bool(getattr(self, "section_cap_enabled", True)))
+        self.section_cap_button.setChecked(bool(getattr(self, "section_cap_enabled", False)))
         self._mark_sub_tabs_display_button(self.section_cap_button)
         self.section_cap_button.toggled.connect(self._on_section_cap_toggle_changed)
         display_toggle_row = QWidget()
@@ -675,8 +721,9 @@ class MainWindowLayoutMixin:
         cam_col.setContentsMargins(0, 0, 0, 0)
 
         self.view_group = QGroupBox("View")
+        self.view_group.setStyleSheet(display_control_group_style())
         view_group_layout = QVBoxLayout(self.view_group)
-        view_group_layout.setContentsMargins(5, 10, 5, 6)
+        view_group_layout.setContentsMargins(5, 10, 5, RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN)
         view_group_layout.setSpacing(3)
         view_group_layout.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         rotate_wrap = QWidget()
@@ -694,13 +741,13 @@ class MainWindowLayoutMixin:
             btn.setToolTip(tooltip)
             btn.setStyleSheet(
                 self._modern_view_button_style()
-                + "QPushButton { font-size: 15px; font-weight: 900; padding: 0px; }"
+                + f"QPushButton {{ font-size: {DISPLAY_CONTROL_FONT_SIZE}; font-weight: 900; padding: 0px; }}"
             )
             btn.clicked.connect(lambda _checked=False, a=angle: self.rotate_camera_roll(a))
             rotate_row.addWidget(btn)
         view_group_layout.addWidget(rotate_wrap, alignment=Qt.AlignmentFlag.AlignHCenter)
         self.view_buttons = {}
-        for name in ["Front", "Side", "Top", "Iso"]:
+        for name in CAMERA_VIEW_BUTTON_NAMES:
             btn = _CameraViewButton(self, name)
             btn.setCheckable(True)
             btn.setFixedSize(65, 30)
@@ -710,6 +757,7 @@ class MainWindowLayoutMixin:
             view_group_layout.addWidget(btn, alignment=Qt.AlignmentFlag.AlignHCenter)
 
         self.axes_group = QGroupBox("Axes")
+        self.axes_group.setStyleSheet(display_control_group_style())
         axes_layout = QGridLayout(self.axes_group)
         axes_layout.setContentsMargins(5, 11, 5, 8)
         axes_layout.setSpacing(3)
@@ -720,11 +768,11 @@ class MainWindowLayoutMixin:
                 btn.setCheckable(True)
                 btn.setFixedSize(30, 25)
                 set_button_family(btn, ButtonFamily.AXIS)
-                btn.setStyleSheet(axis_button_style(checked=False, font_px=10, radius=8, font_weight=400))
+                btn.setStyleSheet(axis_button_style(checked=False, radius=8, font_weight=400))
                 btn.clicked.connect(lambda _, v=axis_name: self.set_camera_view(v))
                 self.axis_view_buttons[axis_name] = btn
                 axes_layout.addWidget(btn, row, column)
-        self.axes_group.setMinimumHeight(self.axes_group.sizeHint().height())
+        _fit_group_box_to_contents(self.axes_group)
 
         _divider = QFrame()
         _divider.setFrameShape(QFrame.Shape.HLine)
@@ -740,15 +788,15 @@ class MainWindowLayoutMixin:
             btn.setStyleSheet(vedo_button_style())
             btn.clicked.connect(slot)
             view_group_layout.addWidget(btn, alignment=Qt.AlignmentFlag.AlignHCenter)
-        self.view_group.setMinimumHeight(self.view_group.sizeHint().height())
+        _fit_group_box_to_contents(self.view_group)
 
         self.display_group = _ClickableGroupBox(
-            "Display",
+            "Display >",
             lambda global_pos: self._show_display_scalar_settings_menu(global_pos),
         )
         self._apply_display_group_style()
         display_layout = QVBoxLayout(self.display_group)
-        display_layout.setContentsMargins(5, 10, 5, 6)
+        display_layout.setContentsMargins(5, 10, 5, RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN)
         display_layout.setSpacing(3)
         gradient_field_group = QWidget()
         gradient_field_layout = QVBoxLayout(gradient_field_group)
@@ -762,27 +810,30 @@ class MainWindowLayoutMixin:
         material_color_group_layout.addWidget(self.display_mesh_edges_button, alignment=Qt.AlignmentFlag.AlignCenter)
         gradient_field_layout.addWidget(material_color_group, alignment=Qt.AlignmentFlag.AlignCenter)
         gradient_field_layout.addWidget(self.gradient_button, alignment=Qt.AlignmentFlag.AlignCenter)
+        gradient_field_layout.addWidget(self.csa_button, alignment=Qt.AlignmentFlag.AlignCenter)
         gradient_field_layout.addWidget(self.field_view_button, alignment=Qt.AlignmentFlag.AlignCenter)
         display_layout.addWidget(gradient_field_group, alignment=Qt.AlignmentFlag.AlignCenter)
         display_layout.addWidget(self.trap_analysis_button, alignment=Qt.AlignmentFlag.AlignCenter)
         display_layout.addWidget(self.section_button, alignment=Qt.AlignmentFlag.AlignCenter)
-        self.display_group.setMinimumHeight(self.display_group.sizeHint().height())
+        _fit_group_box_to_contents(self.display_group)
         viewer_row.addWidget(self.preview_container, stretch=1)
         cam_col.addWidget(self.export_btn, alignment=Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         cam_col.addWidget(self.view_group, alignment=Qt.AlignmentFlag.AlignTop)
         cam_col.addWidget(self.axes_group, alignment=Qt.AlignmentFlag.AlignTop)
         cam_col.addWidget(self.display_group, alignment=Qt.AlignmentFlag.AlignTop)
+        QTimer.singleShot(0, self._fit_right_toolbar_groups_to_contents)
         cam_col.addStretch(1)
         cam_controls = QWidget()
+        cam_controls.setObjectName(RIGHT_TOOLBAR_CONTROLS_OBJECT_NAME)
         cam_controls.setLayout(cam_col)
         cam_controls.setMinimumWidth(cam_controls.sizeHint().width())
         cam_scroll = QScrollArea()
+        cam_scroll.setObjectName(RIGHT_TOOLBAR_SCROLL_OBJECT_NAME)
         cam_scroll.setFrameShape(QFrame.Shape.NoFrame)
         cam_scroll.setWidgetResizable(True)
         cam_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         cam_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        cam_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-        cam_scroll.viewport().setAutoFillBackground(False)
+        cam_scroll.setStyleSheet(_right_toolbar_background_style())
         cam_scroll.setWidget(cam_controls)
         cam_scroll.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
         cam_scroll.setFixedWidth(cam_controls.sizeHint().width() + cam_scroll.verticalScrollBar().sizeHint().width())

@@ -26,6 +26,7 @@ from constants import (
     SECTION_RENDER_DEBOUNCE_MS,
     APPEARANCE_DIALOG_HEIGHT,
     APPEARANCE_DIALOG_WIDTH,
+    APPEARANCE_FIELD_LABEL_FONT_WEIGHT,
     WINDOW_GEOMETRY_KEY_APPEARANCE_DIALOG,
     WINDOW_GEOMETRY_KEY_SECTION_ADVANCED_DIALOG,
     WINDOW_GEOMETRY_KEY_SECTION_CONTROL_DIALOG,
@@ -45,6 +46,15 @@ from .button_styles import ButtonFamily, axis_button_style, display_toggle_butto
 from .custom_widgets import _NoScrollSlider, _azimuth_to_slider, _elevation_to_slider
 from .render_style_constants import LIGHTING_SLIDER_DEFAULT, LIGHTING_SLIDER_MAX, LIGHTING_SLIDER_MIN
 from .section_control_dialog import SectionAdvancedDialog, SectionControlDialog
+from services.multiple_design_constants import (
+    MULTIPLE_MODE,
+    MULTIPLE_OVERLAY_MODE,
+    MULTIPLE_OVERLAY_MODE_KEY,
+    MULTIPLE_OVERLAY_REGIONS_KEY,
+    MULTIPLE_REGION_END_KEY,
+    MULTIPLE_REGION_START_KEY,
+    MULTIPLE_SAMPLE_NAME_KEY,
+)
 
 
 class _SectionProfileWorker(QObject):
@@ -55,7 +65,16 @@ class _SectionProfileWorker(QObject):
     failed = Signal(int, str)
     finished = Signal(int)
 
-    def __init__(self, app, axis: str, start_percent: int, end_percent: int, steps: int, run_id: int) -> None:
+    def __init__(
+        self,
+        app,
+        axis: str,
+        start_percent: int,
+        end_percent: int,
+        steps: int,
+        run_id: int,
+        sample_index: int | None = None,
+    ) -> None:
         super().__init__()
         self.app = app
         self.axis = axis if axis in SECTION_AXIS_ITEMS else "Z"
@@ -63,6 +82,7 @@ class _SectionProfileWorker(QObject):
         self.end_percent = max(0.0, min(100.0, float(end_percent)))
         self.steps = max(2, int(steps))
         self.run_id = run_id
+        self.sample_index = sample_index
         self._cancel_requested = False
 
     @Slot()
@@ -80,8 +100,10 @@ class _SectionProfileWorker(QObject):
                 return
             position = self._profile_position(index)
             ratio = position / 100.0
-            normal, origin = self.app._section_profile_origin(self.axis, ratio)
-            cap_mesh, area_is_exact = self.app._section_cap_mesh_with_quality(normal, origin)
+            normal, origin = self.app._section_profile_origin(self.axis, ratio, self.sample_index)
+            cap_mesh, area_is_exact = self.app._section_profile_cap_mesh_with_quality(
+                normal, origin, self.sample_index
+            )
             area = self._area_value(cap_mesh, area_is_exact)
             profile.append((position, area))
             self.progress.emit(self.run_id, index + 1, self.steps)
@@ -132,7 +154,8 @@ class AppearanceSectionMixin:
                 "margin-top: 7px; font-size: 11px; font-weight: 800; color: #2A3C18; }"
                 "QGroupBox#AppearanceControlsGroup::title, QGroupBox#AppearanceSectionGroup::title { "
                 "subcontrol-origin: margin; left: 10px; padding: 0 4px; background: #FFFCF3; }"
-                "QLabel#AppearanceFieldLabel { color: #283549; font-size: 10px; font-weight: 700; }"
+                f"QLabel#AppearanceFieldLabel {{ color: #283549; font-size: 10px; "
+                f"font-weight: {APPEARANCE_FIELD_LABEL_FONT_WEIGHT}; }}"
             )
             bind_window_size_state(self.appearance_dialog, WINDOW_GEOMETRY_KEY_APPEARANCE_DIALOG)
 
@@ -380,9 +403,9 @@ class AppearanceSectionMixin:
             self._refresh_section_controls()
             if checked:
                 self.open_section_control_dialog()
-            if self.current_mesh is not None:
-                if not self._apply_fast_section_plane():
-                    self.apply_render_settings(reset_camera=False)
+                self._schedule_section_render()
+                return
+            self._apply_section_plane_now()
 
         def _on_section_toggle_changed(self, checked: bool) -> None:
             self.section_enabled = checked
@@ -438,13 +461,16 @@ class AppearanceSectionMixin:
             if timer is None:
                 timer = QTimer(self)
                 timer.setSingleShot(True)
-                timer.timeout.connect(self._apply_fast_section_plane)
+                timer.timeout.connect(self._render_section_from_timer)
                 self._section_render_timer = timer
             timer.stop()
             timer.start(SECTION_RENDER_DEBOUNCE_MS)
 
         def _render_section_from_timer(self) -> None:
-            if self.section_enabled and self.current_mesh is not None:
+            self._apply_section_plane_now()
+
+        def _apply_section_plane_now(self) -> None:
+            if self.current_mesh is not None:
                 if not self._apply_fast_section_plane():
                     self.apply_render_settings(reset_camera=False)
 
@@ -468,12 +494,13 @@ class AppearanceSectionMixin:
                 if not self._apply_fast_section_plane():
                     self.apply_render_settings(reset_camera=False)
 
-        def _section_profile_origin(self, axis: str, normalized_position: float) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
-            mesh = getattr(self, "current_mesh", None)
-            if mesh is None:
-                raise ValueError("No mesh available")
-            bounds_provider = getattr(self, "_section_bounds", None)
-            bounds = bounds_provider() if callable(bounds_provider) else mesh.bounds
+        def _section_profile_origin(
+            self,
+            axis: str,
+            normalized_position: float,
+            sample_index: int | None = None,
+        ) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+            bounds = self._section_profile_bounds(sample_index)
             if bounds is None:
                 raise ValueError("No section bounds available")
             centers = (
@@ -497,11 +524,55 @@ class AppearanceSectionMixin:
             )
             return normal, origin
 
+        def _section_profile_bounds(self, sample_index: int | None = None):
+            mesh = self._section_profile_mesh(sample_index)
+            if mesh is None:
+                return None
+            if sample_index is not None:
+                return tuple(float(value) for value in mesh.bounds)
+            bounds_provider = getattr(self, "_section_bounds", None)
+            return bounds_provider() if callable(bounds_provider) else mesh.bounds
+
+        def _section_profile_cap_mesh_with_quality(self, normal, origin, sample_index: int | None = None):
+            if sample_index is None:
+                return self._section_cap_mesh_with_quality(normal, origin)
+            mesh = self._section_profile_mesh(sample_index)
+            if mesh is None or mesh.n_points == 0:
+                return None, False
+            return self._section_profile_mesh_cap_with_quality(mesh, normal, origin)
+
+        def _section_profile_mesh_cap_with_quality(self, mesh, normal, origin):
+            section_lines = self._section_cap_lines(mesh, normal, origin)
+            cap_mesh = self._section_fill_polygon_mesh(section_lines, normal) if section_lines is not None else None
+            if cap_mesh is not None and cap_mesh.n_cells > 0:
+                return cap_mesh, True
+            if self._section_should_cap_solid():
+                return self._section_fill_slab_mesh(mesh, normal, origin), False
+            return None, False
+
+        def _section_profile_mesh(self, sample_index: int | None = None):
+            mesh = getattr(self, "current_mesh", None)
+            if sample_index is None:
+                return mesh
+            region = self._multiple_section_profile_region(sample_index)
+            if mesh is None or region is None:
+                return None
+            return self._extract_section_profile_region_mesh(mesh, region)
+
+        def _extract_section_profile_region_mesh(self, mesh, region: dict):
+            try:
+                start = int(region.get(MULTIPLE_REGION_START_KEY, 0))
+                end = int(region.get(MULTIPLE_REGION_END_KEY, start))
+                return mesh.extract_cells(range(start, end)).extract_surface().triangulate().clean()
+            except Exception:
+                return None
+
         def open_section_advanced_dialog(self) -> None:
             """Open Section Advanced without starting profile calculation."""
             if not self._section_profile_mesh_available():
                 return
             dialog = self._ensure_section_advanced_dialog()
+            self._sync_section_advanced_sample_options(dialog)
             dialog.set_status(SECTION_ADVANCED_READY_STATUS, ready=True)
             self._show_section_advanced_dialog(dialog)
 
@@ -510,6 +581,7 @@ class AppearanceSectionMixin:
             if not self._section_profile_mesh_available():
                 return
             dialog = self._ensure_section_advanced_dialog()
+            self._sync_section_advanced_sample_options(dialog)
             self._close_section_profile_worker()
             dialog.set_profile([])
             dialog.set_progress(0)
@@ -559,6 +631,7 @@ class AppearanceSectionMixin:
                 dialog.profile_end_percent(),
                 dialog.profile_sample_count(),
                 run_id,
+                dialog.selected_sample_index(),
             )
             thread = QThread(self)
             worker.moveToThread(thread)
@@ -613,6 +686,42 @@ class AppearanceSectionMixin:
                 thread.wait(10)
             self._section_profile_thread = None
             self._section_profile_worker = None
+
+        def _sync_section_advanced_sample_options(self, dialog) -> None:
+            dialog.set_sample_options(
+                self._section_advanced_sample_options(),
+                self._section_advanced_selected_sample_index(dialog),
+            )
+
+        def _section_advanced_selected_sample_index(self, dialog) -> int:
+            selected = dialog.selected_sample_index()
+            if selected is not None:
+                return int(selected)
+            return int(getattr(self, "multiple_selected_index", 0))
+
+        def _section_advanced_sample_options(self) -> list[tuple[int, str]]:
+            if getattr(self, "current_mode", "") != MULTIPLE_MODE:
+                return []
+            regions = self._multiple_section_profile_regions()
+            return [(index, self._multiple_section_sample_label(index, region)) for index, region in enumerate(regions)]
+
+        def _multiple_section_sample_label(self, index: int, region: dict) -> str:
+            samples = getattr(self, "multiple_samples", []) or []
+            if index < len(samples):
+                return str(samples[index].get(MULTIPLE_SAMPLE_NAME_KEY, "") or f"S{index + 1}")
+            return str(region.get("name", "") or f"S{index + 1}")
+
+        def _multiple_section_profile_region(self, sample_index: int) -> dict | None:
+            regions = self._multiple_section_profile_regions()
+            if 0 <= int(sample_index) < len(regions):
+                return regions[int(sample_index)]
+            return None
+
+        def _multiple_section_profile_regions(self) -> list[dict]:
+            overlay = getattr(getattr(self, "current_model", None), "overlay_info", None)
+            if not isinstance(overlay, dict) or overlay.get(MULTIPLE_OVERLAY_MODE_KEY) != MULTIPLE_OVERLAY_MODE:
+                return []
+            return [region for region in overlay.get(MULTIPLE_OVERLAY_REGIONS_KEY, []) if isinstance(region, dict)]
 
         def _on_section_advanced_dialog_finished(self, _result: int) -> None:
             self._close_section_profile_worker()

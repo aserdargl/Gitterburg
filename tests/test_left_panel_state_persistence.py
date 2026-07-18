@@ -22,9 +22,12 @@ from services.model_service_constants import (
 from services.multiple_design_constants import (
     MULTIPLE_GRID_X_KEY,
     MULTIPLE_GRID_Y_KEY,
+    MULTIPLE_GRID_Z_KEY,
     MULTIPLE_MODE,
+    MULTIPLE_SAMPLE_SPACING_KEY,
     MULTIPLE_SAMPLE_VALUES_KEY,
     MULTIPLE_SELECTED_INDEX_KEY,
+    MULTIPLE_SPACING_INPUT_KEY,
 )
 
 
@@ -56,6 +59,7 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         app.input_events = events
         app._serialize_widget_value = lambda widget: widget["value"]
         app._apply_widget_value = lambda widget, value: widget.__setitem__("value", str(value))
+        app.get_val = lambda key: float(app.inputs[key].text()) if hasattr(app.inputs[key], "text") else float(app.inputs[key]["value"])
         app._mesh_percent_to_points_v2 = lambda percent: int(percent)
         app._mesh_percent_to_points = lambda percent: int(percent)
         app.switch_main_tab = lambda main_tab_id: events["tabs"].__setitem__("main", main_tab_id)
@@ -285,8 +289,10 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         app, _ = self._stub_app()
         app.current_mode = MULTIPLE_MODE
         app.inputs["Multiple_density"] = {"value": "99"}
+        app.inputs[MULTIPLE_SPACING_INPUT_KEY] = _FakeLineEdit("2.75")
         app.multiple_grid_x = 2
         app.multiple_grid_y = 1
+        app.multiple_grid_z = 3
         app.multiple_selected_index = 0
         app.multiple_samples = [{"name": "S1", "density": 11}]
         app.page_builder = _FakeMultipleStatePage(app, {"density": 22})
@@ -294,8 +300,11 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         state = app._collect_left_panel_state()
 
         self.assertNotIn("Multiple_density", state["inputs"])
+        self.assertNotIn(MULTIPLE_SPACING_INPUT_KEY, state["inputs"])
         multiple_state = state["multiple_state"]
         self.assertEqual(2, multiple_state[MULTIPLE_GRID_X_KEY])
+        self.assertEqual(3, multiple_state[MULTIPLE_GRID_Z_KEY])
+        self.assertEqual(2.75, multiple_state[MULTIPLE_SAMPLE_SPACING_KEY])
         self.assertEqual(22, multiple_state[MULTIPLE_SAMPLE_VALUES_KEY][0]["density"])
 
     def test_multiple_state_is_restored_from_single_state_source(self) -> None:
@@ -304,15 +313,20 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         app.multiple_samples = [{"name": "Default"}]
         app.multiple_grid_x = 1
         app.multiple_grid_y = 1
+        app.multiple_grid_z = 1
         app.multiple_selected_index = 0
         app.multiple_grid_x_spin = _FakeSpin()
         app.multiple_grid_y_spin = _FakeSpin()
+        app.multiple_grid_z_spin = _FakeSpin()
+        app.inputs[MULTIPLE_SPACING_INPUT_KEY] = _FakeLineEdit()
         app.page_builder = _FakeMultipleStatePage(app)
         app._remember_left_panel_state({
             "multiple_state": {
                 MULTIPLE_GRID_X_KEY: 2,
                 MULTIPLE_GRID_Y_KEY: 2,
+                MULTIPLE_GRID_Z_KEY: 3,
                 MULTIPLE_SELECTED_INDEX_KEY: 1,
+                MULTIPLE_SAMPLE_SPACING_KEY: 3.5,
                 MULTIPLE_SAMPLE_VALUES_KEY: [{"name": "A"}, {"name": "B", "density": 55}],
             },
         })
@@ -322,6 +336,8 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         self.assertEqual("B", app.multiple_samples[1]["name"])
         self.assertEqual(2, app.multiple_grid_x_spin.value)
         self.assertEqual(2, app.multiple_grid_y_spin.value)
+        self.assertEqual(3, app.multiple_grid_z_spin.value)
+        self.assertEqual("3.5", app.inputs[MULTIPLE_SPACING_INPUT_KEY].text())
         self.assertEqual([1], app.page_builder.loaded_indices)
 
 
@@ -344,6 +360,17 @@ class _FakeSpin:
 
     def setValue(self, value: int) -> None:
         self.value = int(value)
+
+
+class _FakeLineEdit:
+    def __init__(self, value: str = "") -> None:
+        self.value = value
+
+    def text(self) -> str:
+        return self.value
+
+    def setText(self, value: str) -> None:
+        self.value = str(value)
 
 
 if __name__ == "__main__":

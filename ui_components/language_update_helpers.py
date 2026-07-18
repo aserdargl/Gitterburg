@@ -7,12 +7,16 @@ from services.model_service_constants import CORE_LAYERS_MODE
 
 TEXTURE_STUDIO_MODE = "Texture Studio"
 TEXTURE_STUDIO_BUTTON_LABELS = {
-    "mode_single": ("Single Selection", "Tekil Secim"),
-    "mode_paint": ("Paint Brush", "Firca Boyama"),
-    "select_all_btn": ("Select All", "Tumunu Sec"),
-    "clear_btn": ("Clear Selection", "Secimi Temizle"),
-    "subdivide_btn": ("Subdivide Selected (Subd)", "Secili Yuzeyleri Detaylandir (Subd)"),
-    "load_image": ("Load Custom Image...", "Ozel Doku Gorseli Yukle..."),
+    "mode_single": ("Single", "Tekil"),
+    "mode_brush": ("Brush", "Fircasi"),
+    "mode_surface": ("Surface", "Yuzey"),
+    "mode_solid": ("Solid", "Kati"),
+    "import_btn": ("Import", "Ice Aktar"),
+    "undo_btn": ("Undo", "Geri Al"),
+    "redo_btn": ("Redo", "Yinele"),
+    "clear_btn": ("Clear", "Temizle"),
+    "subdivide_btn": ("Subdivide", "Subdivide"),
+    "load_image": ("Load Image", "Gorsel Yukle"),
 }
 TEXTURE_STUDIO_PATTERN_ITEMS = {
     False: ["Perlin Noise", "Striped Wave", "Brick Pattern", "Custom Image..."],
@@ -118,9 +122,15 @@ def _apply_single_mode_page_language(app: Any, mode: str, ui: dict[str, str], se
     meta = app.page_meta.get(mode)
     if meta is None:
         return
-    meta["subtitle"].setText(app.page_builder._subtitle_for_mode(mode))
+    _apply_mode_subtitle_language(app, mode, meta)
     _apply_custom_editor_language(meta, ui)
     _apply_section_title_language(meta, section_titles)
+
+
+def _apply_mode_subtitle_language(app: Any, mode: str, meta: dict[str, Any]) -> None:
+    subtitle = meta.get("subtitle")
+    if subtitle is not None:
+        subtitle.setText(app.page_builder._subtitle_for_mode(mode))
 
 
 def _apply_custom_editor_language(meta: dict[str, Any], ui: dict[str, str]) -> None:
@@ -131,6 +141,6 @@ def _apply_custom_editor_language(meta: dict[str, Any], ui: dict[str, str]) -> N
 
 
 def _apply_section_title_language(meta: dict[str, Any], section_titles: dict[str, str]) -> None:
-    for section_key, group in meta["section_titles"].items():
+    for section_key, group in meta.get("section_titles", {}).items():
         if group is not None and section_key in section_titles and hasattr(group, "setTitle"):
             group.setTitle(section_titles[section_key])

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 
 from ui_components.main_window_language_audio_mixin import MainWindowLanguageAudioMixin
+from ui_components.mode_pages import ModePageBuilder
 
 
 class ModePageLayoutRulesTest(unittest.TestCase):
@@ -39,6 +41,102 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertIn("QScrollArea#ModePageScroll QScrollBar:vertical", source)
         self.assertIn("background: transparent;", source)
 
+    def test_mode_pages_use_shared_sub_tab_header(self) -> None:
+        """Every left-panel sub-tab page should start with the selected sub-tab name."""
+        core_source = Path("ui_components/mode_page_core_mixin.py").read_text(encoding="utf-8")
+        page_sources = "\n".join(
+            Path(file_name).read_text(encoding="utf-8")
+            for file_name in [
+                "ui_components/advanced_pages.py",
+                "ui_components/cad_sketch_page.py",
+                "ui_components/custom_pages.py",
+                "ui_components/fdm_printing_page.py",
+                "ui_components/fusion_pages.py",
+                "ui_components/mesh_workspace_page.py",
+                "ui_components/mode_pages.py",
+                "ui_components/multiple_page.py",
+                "ui_components/plate_pages.py",
+                "ui_components/porous_pages.py",
+                "ui_components/texture_studio_mixin.py",
+            ]
+        )
+
+        self.assertIn("def _add_mode_page_header", core_source)
+        self.assertIn("QLabel(self._mode_page_title_text(mode))", core_source)
+        self.assertNotIn("QLabel(self.app.mode_titles[mode])", page_sources)
+        self.assertNotIn("QLabel(builder.app.mode_titles[mode])", page_sources)
+        self.assertNotIn('QLabel("Multiple")', page_sources)
+
+    def test_mode_page_title_and_negative_fonts_are_centralized(self) -> None:
+        """Normal and coordinate-enabled pages must not drift in header fonts."""
+        core_source = Path("ui_components/mode_page_core_mixin.py").read_text(encoding="utf-8")
+        mode_source = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
+
+        self.assertIn("MODE_PAGE_TITLE_FONT_PX", core_source)
+        self.assertIn("font.setPixelSize(MODE_PAGE_TITLE_FONT_PX)", core_source)
+        self.assertIn("title.setStyleSheet(MODE_PAGE_TITLE_STYLE)", core_source)
+        self.assertIn("def _configure_negative_toggle", mode_source)
+        self.assertIn("font.setPixelSize(NEGATIVE_TOGGLE_FONT_PX)", mode_source)
+        self.assertIn("NEGATIVE_TOGGLE_COLUMN_MIN_WIDTH", mode_source)
+        self.assertIn("toggle.setStyleSheet(NEGATIVE_TOGGLE_STYLE)", mode_source)
+        self.assertNotIn("toggle.setFixedHeight(18)", mode_source)
+
+    def test_mode_input_font_size_does_not_restore_large_settings_floor(self) -> None:
+        """Input text and input buttons must keep the shared compact font floor."""
+        theme_source = Path("ui_components/appearance_theme_mixin.py").read_text(encoding="utf-8")
+        core_source = Path("ui_components/mode_page_core_mixin.py").read_text(encoding="utf-8")
+        widget_source = Path("ui_components/custom_widgets.py").read_text(encoding="utf-8")
+        main_source = Path("main_ui.py").read_text(encoding="utf-8")
+
+        self.assertIn("DEFAULT_INPUT_TEXT_FONT_SIZE", theme_source)
+        self.assertIn("DEFAULT_INPUT_BUTTON_FONT_SIZE", theme_source)
+        self.assertIn("DEFAULT_INPUT_TEXT_FONT_SIZE", core_source)
+        self.assertIn("INPUT_TEXT_FONT_SIZE_PROPERTY", main_source)
+        self.assertIn("INPUT_TEXT_FONT_SIZE_PROPERTY", widget_source)
+        self.assertNotIn("self.input_text_font_size = max(12", theme_source)
+        self.assertNotIn("self.input_button_font_size = max(12", theme_source)
+        self.assertNotIn("input_text_font_size\") or 12", widget_source)
+
+    def test_coordinate_dropdown_is_inline_below_mode_title(self) -> None:
+        """Coordinate selector should be a single dropdown below the mode title."""
+        source = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
+        selector = source.split("def _add_coordinate_selector", 1)[1].split("def _create_negative_toggle", 1)[0]
+        core_source = Path("ui_components/mode_page_core_mixin.py").read_text(encoding="utf-8")
+        header = core_source.split("def _add_mode_page_header", 1)[1].split("def _configure_mode_page_title", 1)[0]
+
+        self.assertIn("layout.addLayout(title_row)", header)
+        self.assertLess(header.index("layout.addLayout(title_row)"), header.index("self._add_coordinate_selector(layout, mode)"))
+        self.assertIn("selector_row_layout = QHBoxLayout(selector_row)", selector)
+        self.assertIn("selector_layout = QHBoxLayout(selector)", selector)
+        self.assertIn("combo = self._create_coordinate_selector_combo(mode, active_system)", selector)
+        self.assertIn("selector_layout.addWidget(combo)", selector)
+        self.assertNotIn("coordinate_selector_buttons", source)
+        self.assertNotIn("selector_layout = QVBoxLayout(selector)", selector)
+
+    def test_coordinate_dropdown_aligns_with_lattice_dropdown(self) -> None:
+        """Coordinate and lattice dropdown rows must share the same left edge."""
+        source = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
+        fields_source = Path("ui_components/mode_page_fields_mixin.py").read_text(encoding="utf-8")
+
+        self.assertIn("NEGATIVE_TOGGLE_COLUMN_MIN_WIDTH = FORM_LABEL_MIN_WIDTH", source)
+        self.assertIn("COORDINATE_SELECTOR_ROW_SPACING = FORM_ROW_SPACING", source)
+        self.assertIn("label.setMinimumWidth(self._form_label_min_width_px())", fields_source)
+        self.assertIn("row.setSpacing(self._form_row_spacing_px())", fields_source)
+
+    def test_coordinate_selector_language_stays_english_when_en_active(self) -> None:
+        """Coordinate selectors and mismatch notes must not restore Turkish labels in EN."""
+        builder = ModePageBuilder.__new__(ModePageBuilder)
+        builder.app = _CoordinateLanguageApp()
+        builder._coordinate_system_for_mode = lambda _mode: "cylindrical"
+
+        builder._refresh_coordinate_selector_texts()
+        builder._update_coord_note("Gradient")
+
+        combo = builder.app.coordinate_selector_combos["Gradient"]
+        self.assertEqual(["Cartesian", "Cylindrical", "Spherical"], combo.texts)
+        self.assertIn("Coordinate system (Cylindrical)", builder.app._coord_notes["Gradient"].text)
+        self.assertNotIn("Koordinat", builder.app._coord_notes["Gradient"].text)
+
     def test_wall_layers_page_matches_normal_with_one_gap_input(self) -> None:
         """Wall Layers must expose standard TPMS controls plus only the centered Gap input."""
         source = Path("ui_components/mode_page_fields_mixin.py").read_text(encoding="utf-8")
@@ -67,6 +165,13 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertIn("widget.setEnabled(not checked)", source)
         self.assertIn("return self._auto_mesh_spacing_for_key(key)", state_source)
         self.assertIn("auto_mesh_spacing(*values)", state_source)
+
+    def test_mesh_spacing_rows_put_auto_after_input(self) -> None:
+        """Shared mesh rows must not regress to Auto before the input."""
+        source = Path("ui_components/mode_page_fields_mixin.py").read_text(encoding="utf-8")
+        block = source.split("auto_button = self._mesh_auto_button(key, unit_text)", 1)[1].split("layout.addWidget(row_widget)", 1)[0]
+
+        self.assertLess(block.index("row.addWidget(widget)"), block.index("row.addWidget(auto_button)"))
 
     def test_old_send_3d_panel_is_removed_from_mode_pages(self) -> None:
         """Mode pages must not keep the old Send 3D activation panel."""
@@ -212,25 +317,32 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertIn('metadata.version("vedo")', source)
         self.assertIn('vedo_module.__version__ = str(version or "0.0.0")', source)
 
-    def test_twist_and_gradient_parameters_use_collapsible_buttons(self) -> None:
-        """Dense secondary parameters must stay behind compact inline buttons."""
+    def test_twist_and_gradient_parameters_use_standard_collapsible_groups(self) -> None:
+        """Gradient controls must use the same lined group title as Dimensions."""
         twist_source = Path("ui_components/mode_page_variant_mixin.py").read_text(encoding="utf-8")
         gradient_source = Path("ui_components/mode_page_fields_mixin.py").read_text(encoding="utf-8")
         mode_page_source = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
         helper_source = Path("ui_components/parameter_menu_group.py").read_text(encoding="utf-8")
 
         self.assertIn('create_parameter_menu_group("Twist", actions=self._build_twist_header_actions())', twist_source)
-        self.assertIn('create_parameter_menu_group("Gradient", expanded=True)', gradient_source)
+        self.assertIn('create_collapsible_group_box("Gradient")', gradient_source)
+        self.assertNotIn("title_as_header", gradient_source)
         self.assertIn("button.setChecked(expanded)", helper_source)
         self.assertIn("button.toggled.connect(content.setVisible)", helper_source)
+        self.assertIn("button.toggled.connect(lambda checked", helper_source)
+        self.assertIn('button.setText(f"{title} {marker}")', helper_source)
+        self.assertNotIn("_header_style", helper_source)
         self.assertIn("self.app._gradient_parameter_host = gradient_host", gradient_source)
         self.assertIn('layout.addWidget(self.app._gradient_parameter_host)', mode_page_source)
         gradient_block = gradient_source.split('elif mode == "Gradient":', 1)[1].split('elif mode == "Anisotropic":', 1)[0]
-        self.assertIn("gradient_layout.addWidget(helical_wrap)", gradient_block)
+        self.assertNotIn('"Helical / Soft"', gradient_block)
+        self.assertNotIn("helical_wrap", gradient_block)
+        self.assertIn("gradient_layout.addLayout(helical_layout)", gradient_block)
+        self.assertIn("gradient_layout.addLayout(soft_row)", gradient_block)
         self.assertIn("gradient_layout.addLayout(hdr)", gradient_block)
+        self.assertIn("gradient_layout.addWidget(row_widget)", gradient_block)
         gradient_lines = {line.strip() for line in gradient_block.splitlines()}
         self.assertNotIn("layout.addWidget(gradient_host)", gradient_lines)
-        self.assertNotIn("layout.addWidget(helical_wrap)", gradient_lines)
         self.assertNotIn("layout.addLayout(hdr)", gradient_lines)
 
     def test_equation_blocks_do_not_keep_fixed_blank_space(self) -> None:
@@ -294,7 +406,7 @@ class _RadiusStateProbe(MainWindowLanguageAudioMixin):
     def __init__(self, mode: str) -> None:
         self.current_language = "EN"
         self.imported_geometry = None
-        self.coordinate_selector_buttons = {}
+        self.coordinate_selector_combos = {}
         self.inputs = {
             f"{mode}_bound": _TextControl("Cuboid"),
             f"{mode}_radius": _StateControl(),
@@ -338,6 +450,43 @@ class _LabelProbe:
 
     def setText(self, text: str) -> None:
         self.text = str(text)
+
+    def setVisible(self, visible: bool) -> None:
+        self.visible = bool(visible)
+
+
+class _ComboProbe:
+    def __init__(self) -> None:
+        self.texts = []
+        self.values = []
+        self.index = 0
+
+    def blockSignals(self, _blocked: bool) -> None:
+        return
+
+    def clear(self) -> None:
+        self.texts.clear()
+        self.values.clear()
+
+    def addItem(self, text: str, value: str) -> None:
+        self.texts.append(str(text))
+        self.values.append(str(value))
+
+    def findData(self, value: str, _role=None) -> int:
+        return self.values.index(value) if value in self.values else -1
+
+    def setCurrentIndex(self, index: int) -> None:
+        self.index = int(index)
+
+
+class _CoordinateLanguageApp(SimpleNamespace):
+    def __init__(self) -> None:
+        super().__init__(
+            current_language="EN",
+            coordinate_selector_combos={"Gradient": _ComboProbe()},
+            _coord_notes={"Gradient": _LabelProbe()},
+            inputs={"Gradient_bound": _TextControl("Cuboid")},
+        )
 
 
 def _meta() -> dict:

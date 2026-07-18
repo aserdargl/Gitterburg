@@ -438,16 +438,35 @@ def _canonical_surface_name(name: str) -> str:
 
 _COORD_VARS = {"x": "X", "y": "Y", "z": "Z"}
 _FUNC_NAMES = sorted(ALLOWED_CUSTOM_GLOBALS, key=len, reverse=True)  # longest first to avoid partial matches
+_DECLARATION_PATTERN = re.compile(r"^\s*[A-Za-z_]\w*(?:\s*\([^=<>!]*\))?\s*=(?!=)")
+_MULTIPLIER_TOKEN = r"(\)|\b(?:X|Y|Z|pi|e)\b|(?:\d+(?:\.\d*)?|\.\d+))"
+_CALLABLE_TOKEN = "|".join(re.escape(name) for name in _FUNC_NAMES)
+_FUNCTION_LOOKAHEAD = rf"(?=\b(?:{_CALLABLE_TOKEN})\s*\()"
+_VALUE_LOOKAHEAD = r"(?=\b(?:X|Y|Z|pi|e)\b)"
 
 
 def _normalize_expression(expr: str) -> str:
     """Normalize case: x/y/z → X/Y/Z and function names → lowercase."""
+    expr = _strip_expression_declaration(expr)
+    expr = expr.replace("[", "(").replace("]", ")").replace("\n", " ")
     for lower, upper in _COORD_VARS.items():
         expr = re.sub(rf"\b{lower}\b", upper, expr, flags=re.IGNORECASE)
     for name in _FUNC_NAMES:
         expr = re.sub(rf"\b{re.escape(name)}\b", name, expr, flags=re.IGNORECASE)
     expr = re.sub(r"\bpi\b", "pi", expr, flags=re.IGNORECASE)
-    return expr
+    return _insert_implicit_multiplication(expr)
+
+
+def _strip_expression_declaration(expr: str) -> str:
+    """Remove a leading F(X,Y,Z)= style declaration from a custom equation."""
+    return _DECLARATION_PATTERN.sub("", expr, count=1).strip()
+
+
+def _insert_implicit_multiplication(expr: str) -> str:
+    """Insert missing multiplication operators between adjacent math terms."""
+    expr = re.sub(rf"{_MULTIPLIER_TOKEN}\s*{_FUNCTION_LOOKAHEAD}", r"\1*", expr)
+    expr = re.sub(rf"{_MULTIPLIER_TOKEN}\s*(?=\()", r"\1*", expr)
+    return re.sub(rf"{_MULTIPLIER_TOKEN}\s*{_VALUE_LOOKAHEAD}", r"\1*", expr)
 
 
 def extract_equation_parameters(expression: str) -> list[str]:

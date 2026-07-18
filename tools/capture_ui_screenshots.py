@@ -35,6 +35,8 @@ SCENARIOS = [
     Scenario("tpms_wall_layers", "tpms", "Wall Layers"),
     Scenario("porous_stochastic_foam", "porous", "Stochastic Foam"),
     Scenario("multiple", "multiple", "Multiple"),
+    Scenario("texture_studio", "texture", "Texture Studio"),
+    Scenario("surface_finishes", "texture", "Surface Finishes"),
     Scenario("fusion", "fusion", "Fusion"),
     Scenario("advanced_equation", "advanced", "Equation"),
     Scenario("cad_region_studio", "regions", "Region Studio"),

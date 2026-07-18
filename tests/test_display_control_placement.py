@@ -55,12 +55,48 @@ class DisplayControlPlacementTest(unittest.TestCase):
     def test_right_toolbar_groups_keep_their_content_height(self) -> None:
         """Right toolbar groups must not collapse over their child buttons."""
         source = LAYOUT_PATH.read_text(encoding="utf-8")
-        self.assertIn("self.view_group.setMinimumHeight(self.view_group.sizeHint().height())", source)
-        self.assertIn("self.axes_group.setMinimumHeight(self.axes_group.sizeHint().height())", source)
-        self.assertIn("self.display_group.setMinimumHeight(self.display_group.sizeHint().height())", source)
+        self.assertIn("def _fit_group_box_to_contents(group: QGroupBox) -> None:", source)
+        self.assertIn("group.setMaximumHeight(height)", source)
+        self.assertIn("_fit_group_box_to_contents(self.view_group)", source)
+        self.assertIn("_fit_group_box_to_contents(self.axes_group)", source)
+        self.assertIn("_fit_group_box_to_contents(self.display_group)", source)
+        self.assertIn("QTimer.singleShot(0, self._fit_right_toolbar_groups_to_contents)", source)
+        self.assertNotIn("self.view_group.setMinimumHeight(self.view_group.sizeHint().height())", source)
+        self.assertIn("RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN = 6", source)
+        self.assertIn(
+            "view_group_layout.setContentsMargins(5, 10, 5, RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN)",
+            source,
+        )
+        self.assertIn("display_layout.setContentsMargins(5, 10, 5, RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN)", source)
+        self.assertNotIn("view_group_layout.setContentsMargins(5, 10, 5, 0)", source)
         self.assertIn("cam_scroll = QScrollArea()", source)
         self.assertIn("cam_scroll.setWidget(cam_controls)", source)
         self.assertNotIn("viewer_row.addLayout(cam_col)", source)
+
+    def test_right_toolbar_titles_use_panel_background_chip(self) -> None:
+        """View, Axes, and Display title backgrounds must match the panel."""
+        style_source = (ROOT / "ui_components" / "button_styles.py").read_text(encoding="utf-8")
+        layout_source = LAYOUT_PATH.read_text(encoding="utf-8")
+        self.assertIn("QGroupBox::title", style_source)
+        self.assertIn("C_BG_PANEL", style_source)
+        self.assertIn("background: {C_BG_PANEL}", style_source)
+        self.assertNotIn("background: transparent", style_source)
+        self.assertIn(
+            "view_group_layout.setContentsMargins(5, 10, 5, RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN)",
+            layout_source,
+        )
+
+    def test_right_toolbar_background_matches_group_interior(self) -> None:
+        """Right toolbar background must use the same panel color as View controls."""
+        source = LAYOUT_PATH.read_text(encoding="utf-8")
+        self.assertIn("C_BG_PANEL", source)
+        self.assertIn("RIGHT_TOOLBAR_CONTROLS_OBJECT_NAME", source)
+        self.assertIn("RIGHT_TOOLBAR_SCROLL_OBJECT_NAME", source)
+        self.assertIn("cam_controls.setObjectName(RIGHT_TOOLBAR_CONTROLS_OBJECT_NAME)", source)
+        self.assertIn("cam_scroll.setObjectName(RIGHT_TOOLBAR_SCROLL_OBJECT_NAME)", source)
+        self.assertIn("cam_scroll.setStyleSheet(_right_toolbar_background_style())", source)
+        self.assertNotIn("cam_scroll.setStyleSheet(\"QScrollArea { background: transparent; border: none; }\")", source)
+        self.assertNotIn("cam_scroll.viewport().setAutoFillBackground(False)", source)
 
 
 if __name__ == "__main__":

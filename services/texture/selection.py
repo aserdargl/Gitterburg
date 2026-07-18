@@ -13,6 +13,7 @@ from services.texture.selection_constants import (
     DEFAULT_BRUSH_RADIUS_PX,
     SELECTION_MODE_PAINT,
     SELECTION_MODE_SINGLE,
+    SELECTION_MODE_SURFACE,
     VTK_LEFT_BUTTON_PRESS_EVENT,
     VTK_LEFT_BUTTON_RELEASE_EVENT,
     VTK_MOUSE_MOVE_EVENT,
@@ -38,6 +39,7 @@ class SelectionController:
         # Seçilen hücrelerin görsel aktörü ve vedo mesh'i
         self.selection_vedo_mesh = None
         self.selection_actor = None
+        self.pick_actor = None
 
         # VTK Observers listesi (temizlemek için saklanır)
         self.observers = []
@@ -77,6 +79,8 @@ class SelectionController:
 
     def set_mesh(self, mesh):
         """Üzerinde seçim yapılacak aktif mesh'i ayarlar."""
+        if mesh is self.mesh:
+            return
         self.mesh = mesh
         self.selected_face_indices.clear()
         self.remove_selection_visual()
@@ -104,6 +108,8 @@ class SelectionController:
         self.remove_selection_visual()
 
         if not self.mesh or len(self.selected_face_indices) == 0:
+            if self.plotter:
+                self.plotter.render()
             if self.on_selection_changed_cb:
                 self.on_selection_changed_cb(len(self.selected_face_indices))
             return
@@ -143,11 +149,11 @@ class SelectionController:
             if self.selection_mode == SELECTION_MODE_SINGLE:
                 # Tekil mod sürüklerken tetiklenmez
                 if not is_drag:
-                    if cell_id in self.selected_face_indices:
-                        self.selected_face_indices.remove(cell_id)
-                    else:
-                        self.selected_face_indices.add(cell_id)
+                    self.selected_face_indices = {cell_id}
                     self.update_selection_visual()
+            elif self.selection_mode == SELECTION_MODE_SURFACE:
+                if not is_drag:
+                    self.select_connected_surface(cell_id)
             elif self.selection_mode == SELECTION_MODE_PAINT:
                 # Fırça modu: Çarpışma noktası etrafındaki hücreleri seçer
                 hit_pt = np.array(self.picker.GetPickPosition())
@@ -179,6 +185,26 @@ class SelectionController:
 
         if changed:
             self.update_selection_visual()
+
+    def select_connected_surface(self, cell_id):
+        """Select the connected surface containing the picked face."""
+        if not self.mesh:
+            return
+        connected_mesh = self.mesh.connectivity()
+        region_ids = connected_mesh.cell_data["RegionId"]
+        selected_region = region_ids[cell_id]
+        self.selected_face_indices = set(np.where(region_ids == selected_region)[0])
+        self.update_selection_visual()
+
+    def set_pick_actor(self, actor):
+        """Restrict cell picking to the rendered editable mesh actor."""
+        self.pick_actor = actor
+        self.picker.InitializePickList()
+        if actor is None:
+            self.picker.PickFromListOff()
+            return
+        self.picker.PickFromListOn()
+        self.picker.AddPickList(actor)
 
     # ==========================================================================
     # VTK OBSERVERS (FARE ETKİLEŞİMLERİ)

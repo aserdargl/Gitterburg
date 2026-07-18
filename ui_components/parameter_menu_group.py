@@ -6,7 +6,11 @@ from collections.abc import Sequence
 
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
-from constants import C_BTN_BLUE
+from constants import (
+    C_BTN_BLUE,
+    COLLAPSIBLE_GROUP_COLLAPSED_TITLE_PREFIX,
+    COLLAPSIBLE_GROUP_EXPANDED_TITLE_PREFIX,
+)
 from .button_styles import ButtonFamily, set_button_family
 
 PARAMETER_MENU_BUTTON_HEIGHT = 26
@@ -26,6 +30,7 @@ def create_parameter_menu_group(
     content = _content_frame(expanded)
     button = _menu_button(title)
     button.toggled.connect(content.setVisible)
+    button.toggled.connect(lambda checked, item=button, value=title: _sync_menu_button_text(item, value, checked))
     button.setChecked(expanded)
     host.layout().addWidget(_button_row(button, actions or ()))
     host.layout().addWidget(content)
@@ -66,12 +71,17 @@ def _content_frame(expanded: bool) -> QFrame:
 
 def _menu_button(title: str) -> QToolButton:
     button = QToolButton()
-    button.setText(title)
+    _sync_menu_button_text(button, title, False)
     button.setCheckable(True)
-    button.setFixedSize(PARAMETER_MENU_BUTTON_WIDTH, PARAMETER_MENU_BUTTON_HEIGHT)
     set_button_family(button, ButtonFamily.COMPACT_TOGGLE)
+    button.setFixedSize(PARAMETER_MENU_BUTTON_WIDTH, PARAMETER_MENU_BUTTON_HEIGHT)
     button.setStyleSheet(_button_style())
     return button
+
+
+def _sync_menu_button_text(button: QToolButton, title: str, expanded: bool) -> None:
+    marker = COLLAPSIBLE_GROUP_EXPANDED_TITLE_PREFIX if expanded else COLLAPSIBLE_GROUP_COLLAPSED_TITLE_PREFIX
+    button.setText(f"{title} {marker}")
 
 
 def _button_style() -> str:

@@ -8,6 +8,7 @@ from services.advanced_equation_notes import (
     advanced_equation_text,
 )
 from services.equation_templates import template_body, templates_for_equation_type
+from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X_LABEL, SAMPLE_WIDTH_Y_LABEL
 from services.weierstrass_surfaces import (
     DEFAULT_WEIERSTRASS_SURFACE,
     WEIERSTRASS_IMPLICIT_MODE,
@@ -32,10 +33,7 @@ _IMPLICIT_BAR_HEIGHT = 58
 class AdvancedPageMixin:
     def _create_weierstrass_page(self, mode: str):
         scroll, _, layout = self._make_scroll_page()
-        title = QLabel(mode)
-        title.setProperty("role", "heading")
-        layout.addWidget(title)
-        layout.addWidget(QLabel(self._weierstrass_subtitle(mode)))
+        title, _subtitle = self._add_mode_page_header(layout, mode, self._weierstrass_subtitle(mode))
         dimensions = self._make_group("Surface Parameters")
         self._add_weierstrass_controls(dimensions.layout(), mode)
         layout.addWidget(dimensions)
@@ -66,9 +64,9 @@ class AdvancedPageMixin:
         self._add_weierstrass_repeat_controls(layout, mode)
         self.add_input(layout, f"{mode}_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
         self.add_input(layout, f"{mode}_radius", "Radius", 1, "mm")
-        self.add_input(layout, f"{mode}_lx", "Sample Length (X)", 5, "mm")
-        self.add_input(layout, f"{mode}_ly", "Sample Width (Y)", 5, "mm")
-        self.add_input(layout, f"{mode}_lz", "Sample Height (Z)", 5, "mm")
+        self.add_input(layout, f"{mode}_lx", SAMPLE_LENGTH_X_LABEL, 5, "mm")
+        self.add_input(layout, f"{mode}_ly", SAMPLE_WIDTH_Y_LABEL, 5, "mm")
+        self.add_input(layout, f"{mode}_lz", SAMPLE_HEIGHT_Z_LABEL, 5, "mm")
         self.add_input(layout, f"{mode}_mesh", "Mesh Spacing", 0.08, "mm")
         self.app.inputs[f"{mode}_bound"].currentTextChanged.connect(lambda _text: self.app.update_radius_state(mode))
 
@@ -122,12 +120,11 @@ class AdvancedPageMixin:
 
     def _create_advanced_equation_page(self):
         scroll, _, layout = self._make_scroll_page()
-        title = QLabel("Equation")
-        title.setProperty("role", "heading")
-        subtitle = QLabel("TPMS surface equation and H diagnostics.")
-        subtitle.setProperty("role", "subtle")
-        layout.addWidget(title)
-        layout.addWidget(subtitle)
+        title, subtitle = self._add_mode_page_header(
+            layout,
+            "Equation",
+            "TPMS surface equation and H diagnostics.",
+        )
 
         dimensions = self._make_group("Dimensions")
         dimensions_layout = dimensions.layout()
@@ -165,9 +162,9 @@ class AdvancedPageMixin:
     def _advanced_equation_dimensions(self, layout) -> None:
         self.add_input(layout, "Equation_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
         self.add_input(layout, "Equation_radius", "Radius", 1, "mm")
-        self.add_input(layout, "Equation_lx", "Sample Length (X)", 5, "mm")
-        self.add_input(layout, "Equation_ly", "Sample Width (Y)", 5, "mm")
-        self.add_input(layout, "Equation_lz", "Sample Height (Z)", 5, "mm")
+        self.add_input(layout, "Equation_lx", SAMPLE_LENGTH_X_LABEL, 5, "mm")
+        self.add_input(layout, "Equation_ly", SAMPLE_WIDTH_Y_LABEL, 5, "mm")
+        self.add_input(layout, "Equation_lz", SAMPLE_HEIGHT_Z_LABEL, 5, "mm")
         self.add_input(layout, "Equation_mesh", "Mesh Spacing", 0.08, "mm")
         boundary_widget = self.app.inputs["Equation_bound"]
         boundary_widget.currentTextChanged.connect(lambda _text: self.app.update_radius_state("Equation"))

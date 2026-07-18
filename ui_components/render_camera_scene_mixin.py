@@ -10,18 +10,23 @@ from constants import (
     RENDER_AXIS_TEXT_SCALE,
     RENDER_AXIS_LABEL_SIZE,
     RENDER_AXIS_TICK_LENGTH,
+    RENDER_AXIS_TITLE_ITALIC,
     RENDER_AXIS_TITLE_SIZE,
     RENDER_CAMERA_CENTER_EPSILON,
 )
 from ui_components.render_camera_constants import (
+    CAMERA_VIEW_AXIS_NAMES,
     ISO_CAMERA_VIEW,
 )
 from ui_components.render_style_constants import (
+    SCALAR_BAR_LABEL_FORMAT,
     SURFACE_MESH_EDGE_COLOR,
+    SURFACE_MESH_EDGE_OPACITY,
     SURFACE_MESH_EDGE_LINE_WIDTH,
 )
 from ui_components.render_lighting import main_material_lighting
 from ui_components.scalar_overlay_policy_constants import SCALAR_OVERLAY_NO_FIELD_TOOLTIP
+from ui_components.scalar_bar_title_editor import scalar_bar_title
 
 class RenderCameraSceneMixin:
         @staticmethod
@@ -51,14 +56,11 @@ class RenderCameraSceneMixin:
                     button.setChecked(name == view_name)
                     button.blockSignals(False)
             axis_active = {
-                "Right": "X",
-                "Side": "X",
-                "X": "X",
-                "X'": "X'",
-                "Front": "Y",
+                "Right": "X", "Side": "X", "X": "X", "X'": "X'",
+                "Front": "Y", "Back": "Y'",
                 "Y": "Y",
                 "Y'": "Y'",
-                "Top": "Z",
+                "R-Side": "X", "L-Side": "X'", "Top": "Z",
                 "Z": "Z",
                 "Bottom": "Z'",
                 "Z'": "Z'",
@@ -68,6 +70,23 @@ class RenderCameraSceneMixin:
                     button.blockSignals(True)
                     button.setChecked(name == axis_active)
                     button.blockSignals(False)
+
+        @staticmethod
+        def _camera_view_alias(view_name: str) -> str:
+            return CAMERA_VIEW_AXIS_NAMES.get(view_name, view_name)
+
+        def _custom_camera_vectors(self, view_name: str):
+            axis_name = self._camera_view_alias(view_name)
+            base_name = {"X": "Side", "X'": "Side", "Y": "Front", "Y'": "Front", "Z": "Top", "Z'": "Top"}.get(axis_name)
+            base = getattr(self, "custom_camera_views", {}).get(base_name)
+            if base is None:
+                return None
+            normal, up = base
+            if axis_name in {"X'", "Y'", "Z'"}:
+                normal = -normal
+            if axis_name == "Z'":
+                up = -up
+            return normal, up
 
         def _camera_parallel_scale(self, bounds: tuple[float, ...], view_name: str) -> float:
             spans = (
@@ -136,14 +155,14 @@ class RenderCameraSceneMixin:
             self.status.setText(f"{view_name} view default updated.")
 
         def show_camera_default_menu(self, view_name: str, button, pos) -> None:
-            if view_name not in {"Front", "Side", "Top"}:
+            if view_name not in {"Front", "R-Side", "Top"}:
                 return
 
             menu = QMenu(button)
             action = menu.addAction(f"Default goruntu yap: {view_name}")
             chosen = menu.exec(button.mapToGlobal(pos))
             if chosen is action:
-                self._set_custom_camera_default(view_name)
+                self._set_custom_camera_default("Side" if view_name == "R-Side" else view_name)
 
         def rotate_camera_roll(self, angle: float) -> None:
             if self.plotter is None or self.current_mesh is None:
@@ -251,6 +270,9 @@ class RenderCameraSceneMixin:
                 xtitle_size=RENDER_AXIS_TITLE_SIZE,
                 ytitle_size=RENDER_AXIS_TITLE_SIZE,
                 ztitle_size=RENDER_AXIS_TITLE_SIZE,
+                xtitle_italic=RENDER_AXIS_TITLE_ITALIC,
+                ytitle_italic=RENDER_AXIS_TITLE_ITALIC,
+                ztitle_italic=RENDER_AXIS_TITLE_ITALIC,
                 xlabel_color="#20242A",
                 ylabel_color="#20242A",
                 zlabel_color="#20242A",
@@ -280,28 +302,29 @@ class RenderCameraSceneMixin:
             cam = self.plotter.renderer.GetActiveCamera()
             cam.SetWindowCenter(0.0, 0.0)
             cam.SetFocalPoint(*center)
-            custom = getattr(self, "custom_camera_views", {}).get(view_name)
+            axis_view_name = self._camera_view_alias(view_name)
+            custom = self._custom_camera_vectors(view_name)
             if custom is not None:
                 normal, up = custom
                 position = np.asarray(center, dtype=float) + self._unit_vector(normal) * dist
                 cam.SetPosition(float(position[0]), float(position[1]), float(position[2]))
                 cam.SetViewUp(*self._unit_vector(up))
-            elif view_name in {"Front", "Y"}:
+            elif axis_view_name == "Y":
                 cam.SetPosition(center[0], center[1] + dist, center[2])
                 cam.SetViewUp(0, 0, 1)
-            elif view_name in {"Y'"}:
+            elif axis_view_name == "Y'":
                 cam.SetPosition(center[0], center[1] - dist, center[2])
                 cam.SetViewUp(0, 0, 1)
-            elif view_name in {"Top", "Z"}:
+            elif axis_view_name == "Z":
                 cam.SetPosition(center[0], center[1], center[2] + dist)
                 cam.SetViewUp(0, -1, 0)
-            elif view_name in {"Bottom", "Z'"}:
+            elif axis_view_name == "Z'":
                 cam.SetPosition(center[0], center[1], center[2] - dist)
                 cam.SetViewUp(0, 1, 0)
-            elif view_name in {"Right", "Side", "X"}:
+            elif axis_view_name == "X":
                 cam.SetPosition(center[0] + dist, center[1], center[2])
                 cam.SetViewUp(0, 0, 1)
-            elif view_name in {"X'"}:
+            elif axis_view_name == "X'":
                 cam.SetPosition(center[0] - dist, center[1], center[2])
                 cam.SetViewUp(0, 0, 1)
             else:
@@ -382,7 +405,7 @@ class RenderCameraSceneMixin:
                 return False
             if getattr(self, "_rendered_display_mesh_id", None) != id(display_mesh):
                 return False
-            if getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False):
+            if self._scalar_overlay_enabled():
                 return False
             if getattr(self, "designer_render_enabled", False) or getattr(self, "section_enabled", False):
                 return False
@@ -402,9 +425,19 @@ class RenderCameraSceneMixin:
             except Exception:
                 return False
 
+        def _ensure_render_viewport(self) -> None:
+            if getattr(self, "plotter", None) is not None:
+                return
+            initializer = getattr(self, "_initialize_preview_viewport", None)
+            if callable(initializer):
+                initializer()
+            if getattr(self, "plotter", None) is None:
+                raise RuntimeError("3D preview viewport is unavailable.")
+
         def apply_render_settings(self, reset_camera: bool) -> None:
             if self.current_mesh is None:
                 return
+            self._ensure_render_viewport()
             render_color = self._current_material_render_color()
             self._sync_material_color_controls(render_color)
             self.preview_hint.hide()
@@ -435,9 +468,7 @@ class RenderCameraSceneMixin:
                 self.current_axes_actor = None
                 self._finish_render_view(reset_camera, tuple(float(v) for v in solid_display.bounds))
                 return
-            scalar_overlay_enabled = (
-                getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False)
-            ) and not self._physical_core_material_overlay_active()
+            scalar_overlay_enabled = self._scalar_overlay_enabled() and not self._physical_core_material_overlay_active()
             if scalar_overlay_enabled:
                 if self._add_scalar_actor_direct(display_mesh):
                     self.current_vedo_mesh = None
@@ -446,8 +477,9 @@ class RenderCameraSceneMixin:
                     self._finish_render_view(reset_camera, tuple(float(v) for v in display_mesh.bounds))
                     return
                 self.gradient_enabled = False
+                self.csa_enabled = False
                 self.field_view_enabled = False
-                for button_name in ("gradient_button", "field_view_button"):
+                for button_name in ("gradient_button", "csa_button", "field_view_button"):
                     button = getattr(self, button_name, None)
                     if button is not None:
                         button.blockSignals(True)
@@ -494,8 +526,18 @@ class RenderCameraSceneMixin:
 
             self._finish_render_view(reset_camera, tuple(float(v) for v in display_mesh.bounds))
 
-            if getattr(self, "current_mode", None) == "Texture Studio" and getattr(self, "selection_controller", None) is not None:
-                self.selection_controller.set_mesh(self.current_mesh)
+            self._sync_texture_selection_target()
+
+        def _sync_texture_selection_target(self) -> None:
+            """Bind Texture Studio picking to the current editable mesh actor."""
+            from services.texture.surface_style_catalog import TEXTURE_WORKSPACE_MODES
+
+            controller = getattr(self, "selection_controller", None)
+            if getattr(self, "current_mode", None) not in TEXTURE_WORKSPACE_MODES or controller is None:
+                return
+            controller.set_mesh(self.current_mesh)
+            controller.set_pick_actor(self.current_mesh_actor)
+            controller.update_selection_visual()
 
         def _solid_volume_for_display(self):
             solid = getattr(self, "current_solid_mesh", None)
@@ -548,10 +590,18 @@ class RenderCameraSceneMixin:
                 import pyvista as pv
 
                 prop.EdgeVisibilityOn()
-                prop.SetEdgeColor(*pv.Color(SURFACE_MESH_EDGE_COLOR).float_rgb)
+                prop.SetEdgeColor(*self._surface_mesh_edge_render_color(pv))
+                prop.SetEdgeOpacity(self._surface_mesh_edge_opacity_ratio())
                 prop.SetLineWidth(float(SURFACE_MESH_EDGE_LINE_WIDTH))
             except Exception:
                 pass
+
+        def _surface_mesh_edge_render_color(self, pv) -> tuple[float, float, float]:
+            return pv.Color(str(getattr(self, "surface_mesh_edge_color", SURFACE_MESH_EDGE_COLOR) or SURFACE_MESH_EDGE_COLOR)).float_rgb
+
+        def _surface_mesh_edge_opacity_ratio(self) -> float:
+            value = float(getattr(self, "surface_mesh_edge_opacity", SURFACE_MESH_EDGE_OPACITY))
+            return max(0.0, min(1.0, value / 100.0))
 
         def _add_wall_layer_actor_meshes(self) -> bool:
             model = getattr(self, "current_model", None)
@@ -560,7 +610,7 @@ class RenderCameraSceneMixin:
                 return False
             if self._physical_core_material_overlay_active():
                 return False
-            if getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False):
+            if self._scalar_overlay_enabled():
                 return False
             try:
                 import pyvista as pv
@@ -658,8 +708,7 @@ class RenderCameraSceneMixin:
                 self.plotter.renderer.AddActor(actor)
                 self.current_mesh_actor = actor
                 self.current_scalar_actor = actor
-                _field, label = self._active_scalar_field()
-                self.current_scalarbar_actor = self._add_vtk_scalarbar(lut, label, vmin, vmax)
+                self.current_scalarbar_actor = self._add_vtk_scalarbar(lut, vmin, vmax)
                 return True
             except Exception as exc:
                 self.status.setText(f"Scalar render failed: {exc}")
@@ -691,14 +740,12 @@ class RenderCameraSceneMixin:
             lut.Build()
             return lut
 
-        def _add_vtk_scalarbar(
-            self, lut, title: str | None, vmin: float = 0.0, vmax: float = 1.0
-        ):
+        def _add_vtk_scalarbar(self, lut, vmin: float = 0.0, vmax: float = 1.0):
             import vtk
 
             scalarbar = vtk.vtkScalarBarActor()
             scalarbar.SetLookupTable(lut)
-            scalarbar.SetTitle(str(title or ("Field" if getattr(self, "field_view_enabled", False) else "Gradient")))
+            scalarbar.SetTitle(scalar_bar_title(self))
             scalarbar.SetNumberOfLabels(6)
             scalarbar.SetLabelFormat(self._scalar_bar_label_format(vmin, vmax))
             try:
@@ -733,17 +780,4 @@ class RenderCameraSceneMixin:
 
         @staticmethod
         def _scalar_bar_label_format(vmin: float, vmax: float) -> str:
-            span = abs(float(vmax) - float(vmin))
-            if span == 0.0 or not np.isfinite(span):
-                return "%.2f"
-            if span < 0.001:
-                return "%.5f"
-            if span < 0.01:
-                return "%.4f"
-            if span < 0.1:
-                return "%.3f"
-            if span < 10.0:
-                return "%.2f"
-            if span < 100.0:
-                return "%.1f"
-            return "%.0f"
+            return SCALAR_BAR_LABEL_FORMAT

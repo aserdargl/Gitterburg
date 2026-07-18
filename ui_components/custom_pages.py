@@ -1,13 +1,11 @@
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -18,7 +16,9 @@ from services.custom_equation_catalog import (
     CUSTOM_EQUATION_FAMILY_LABELS,
     save_custom_equation,
 )
+from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X_LABEL, SAMPLE_WIDTH_Y_LABEL
 from .custom_widgets import _NoScrollComboBox, _NoScrollSlider
+from .collapsible_group_box import create_collapsible_group_box
 from .equation_editor_factory import create_custom_equation_editor
 
 _SLIDER_MIN = -500
@@ -29,12 +29,11 @@ _SLIDER_SCALE = 100
 class CustomPageMixin:
     def _create_placeholder_page(self, mode):
         scroll, _, layout = self._make_scroll_page()
-        title = QLabel(self.app.mode_titles[mode])
-        title.setProperty("role", "heading")
-        subtitle = QLabel("This module is prepared for the next expansion stage.")
-        subtitle.setProperty("role", "subtle")
-        layout.addWidget(title)
-        layout.addWidget(subtitle)
+        title, subtitle = self._add_mode_page_header(
+            layout,
+            mode,
+            "This module is prepared for the next expansion stage.",
+        )
 
         intro = self._make_group("Coming Soon")
         intro_label = QLabel(
@@ -66,18 +65,12 @@ class CustomPageMixin:
     def _create_custom_field_page(self):
         scroll, _, layout = self._make_scroll_page()
         mode = "Custom Field"
-        title = QLabel(self.app.mode_titles[mode])
-        title.setProperty("role", "heading")
-        subtitle = QLabel("Build scalar-field geometry from your own implicit equation and parameters.")
-        subtitle.setProperty("role", "subtle")
-        title_row = QHBoxLayout()
-        title_row.setContentsMargins(0, 0, 0, 0)
-        title_row.setSpacing(6)
-        title_row.addWidget(title)
-        self._add_coordinate_selector(title_row, mode)
-        title_row.addStretch()
-        layout.addLayout(title_row)
-        layout.addWidget(subtitle)
+        title, subtitle = self._add_mode_page_header(
+            layout,
+            mode,
+            "Build scalar-field geometry from your own implicit equation and parameters.",
+            coordinate_selector=True,
+        )
 
         equation_group = self._make_group("Equation Studio")
         eq_layout = equation_group.layout()
@@ -110,10 +103,9 @@ class CustomPageMixin:
         eq_layout.addWidget(params_editor)
         self._add_custom_equation_save_row(eq_layout, name_input, equation_editor, params_editor)
 
-        sliders_group = QGroupBox("Parameter Sliders")
-        sliders_inner = QVBoxLayout()
+        sliders_group = create_collapsible_group_box("Parameter Sliders")
+        sliders_inner = sliders_group.layout()
         sliders_inner.setSpacing(3)
-        sliders_group.setLayout(sliders_inner)
         sliders_group.setVisible(False)
         eq_layout.addWidget(sliders_group)
 
@@ -221,9 +213,9 @@ class CustomPageMixin:
         sample_layout = sample.layout()
         self.add_input(sample_layout, "Custom Field_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
         self.add_input(sample_layout, "Custom Field_radius", "Radius", 1, "mm")
-        self.add_input(sample_layout, "Custom Field_lx", "Sample Length (X)", 5, "mm")
-        self.add_input(sample_layout, "Custom Field_ly", "Sample Width (Y)", 5, "mm")
-        self.add_input(sample_layout, "Custom Field_lz", "Sample Height (Z)", 5, "mm")
+        self.add_input(sample_layout, "Custom Field_lx", SAMPLE_LENGTH_X_LABEL, 5, "mm")
+        self.add_input(sample_layout, "Custom Field_ly", SAMPLE_WIDTH_Y_LABEL, 5, "mm")
+        self.add_input(sample_layout, "Custom Field_lz", SAMPLE_HEIGHT_Z_LABEL, 5, "mm")
         self.add_input(sample_layout, "Custom Field_mesh", "Mesh Spacing", 0.05, "mm")
         sample_layout.addWidget(self._create_sandwich_row(mode, default_thickness=1.0))
         self.app.inputs["Custom Field_bound"].currentTextChanged.connect(

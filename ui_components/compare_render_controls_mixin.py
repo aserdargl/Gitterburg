@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
 
 # â”€â”€ Lazy rendering imports â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 from .compare_rendering_dependencies import vedo_module
+from .render_style_constants import SCALAR_BAR_DEFAULT_TITLE, VEDO_SCALAR_BAR_LABEL_FORMAT
 
 
 # â”€â”€ Background gradient presets â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -244,9 +245,9 @@ class CompareRenderControlsMixin:
                 )
                 if int(len(self._faces)) <= 160_000:
                     self._vedo_mesh.add_scalarbar(
-                        title=str(self._visualization_label or "Field"),
+                        title=SCALAR_BAR_DEFAULT_TITLE,
                         nlabels=6,
-                        label_format=":6.4g",
+                        label_format=VEDO_SCALAR_BAR_LABEL_FORMAT,
                     )
                 return True
             except Exception:

@@ -34,9 +34,17 @@ class RegionStudioDensityThicknessTest(unittest.TestCase):
         spin_block = source.split("def _region_studio_labeled_spin", maxsplit=1)[1]
         spin_block = spin_block.split("def _region_studio_density_thickness_control", maxsplit=1)[0]
         self.assertLess(spin_block.index("box_layout.addWidget(spin)"), spin_block.index("box_layout.addWidget(range_label)"))
-        self.assertNotIn('control["box"].layout().itemAt', source)
-        self.assertIn('control["box"].layout().removeWidget(control["label"])', source)
         self.assertIn("button.setFixedSize(82, 16)", source)
+
+    def test_cad_density_button_stays_after_input_stack(self) -> None:
+        """CAD density/thickness button must not push the spinbox below other inputs."""
+        source = (ROOT / "ui_components" / "region_studio_controls_mixin.py").read_text(encoding="utf-8")
+
+        block = source.split("def _region_studio_density_thickness_control", maxsplit=1)[1]
+        block = block.split("def _region_studio_density_thickness_button", maxsplit=1)[0]
+        self.assertIn('control["box"].layout().addWidget(mode_button)', block)
+        self.assertNotIn('control["box"].layout().insertWidget(0, mode_button)', block)
+        self.assertNotIn('control["box"].layout().removeWidget(control["label"])', block)
 
     def test_cad_wall_control_stays_on_basic_input_row(self) -> None:
         """CAD Cell, density/thickness, Mesh, and Wall inputs must share one row."""

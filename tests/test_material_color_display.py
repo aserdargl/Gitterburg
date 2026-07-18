@@ -18,6 +18,7 @@ from ui_components.main_window_state_constants import (
     DEFAULT_SECTION_CAP_COLOR,
     DEFAULT_SECTION_SOLID_VIEW_ENABLED,
 )
+from ui_components.render_style_constants import SURFACE_MESH_EDGE_COLOR, SURFACE_MESH_EDGE_OPACITY
 from ui_components.render_export_mixin import RenderExportMixin
 
 
@@ -55,6 +56,16 @@ class MaterialColorDisplayTest(unittest.TestCase):
         self.assertNotIn("MATERIAL_COLOR_PICK_BUTTON_TEXT", constants_source)
         self.assertNotIn("_sync_color_preview", render_source)
 
+    def test_display_dialog_field_labels_are_not_bold(self) -> None:
+        """Display dialog field labels must not return to the old bold style."""
+        source = APPEARANCE_PATH.read_text(encoding="utf-8")
+        constants_source = (ROOT / "constants.py").read_text(encoding="utf-8")
+        label_block = source.split("QLabel#AppearanceFieldLabel", maxsplit=1)[1]
+        label_block = label_block.split("bind_window_size_state", maxsplit=1)[0]
+        self.assertIn("APPEARANCE_FIELD_LABEL_FONT_WEIGHT = 400", constants_source)
+        self.assertIn("font-weight: {APPEARANCE_FIELD_LABEL_FONT_WEIGHT}", label_block)
+        self.assertNotIn("font-weight: 700", label_block)
+
     def test_material_color_controls_share_sync_path(self) -> None:
         """Display and dialog color controls must update from the same render color."""
         probe = _ProbeRender()
@@ -63,6 +74,8 @@ class MaterialColorDisplayTest(unittest.TestCase):
         self.assertEqual("Color", probe.color_pick_button.text)
         self.assertIn("background: #123456", probe.material_color_button.style)
         self.assertIn("background: #123456", probe.color_pick_button.style)
+        self.assertIn("font-weight: 400", probe.material_color_button.style)
+        self.assertNotIn("font-weight: 700", probe.material_color_button.style)
 
     def test_default_button_restores_initial_display_appearance(self) -> None:
         """Default must restore the initial material and display state."""
@@ -78,6 +91,8 @@ class MaterialColorDisplayTest(unittest.TestCase):
         self.assertEqual(DEFAULT_SECTION_AXIS, probe.section_axis)
         self.assertEqual(DEFAULT_SECTION_SOLID_VIEW_ENABLED, probe.section_cap_enabled)
         self.assertEqual(DEFAULT_SECTION_CAP_COLOR, probe.section_cap_color)
+        self.assertEqual(SURFACE_MESH_EDGE_COLOR, probe.surface_mesh_edge_color)
+        self.assertEqual(SURFACE_MESH_EDGE_OPACITY, probe.surface_mesh_edge_opacity)
         self.assertEqual(DEFAULT_MATERIAL_ROUGHNESS, probe.roughness_slider.value)
         self.assertEqual(DEFAULT_MATERIAL_METALLIC, probe.metallic_slider.value)
         self.assertEqual(_azimuth_to_slider(DEFAULT_LIGHT_AZIMUTH_DEGREES), probe.light_az_slider.value)

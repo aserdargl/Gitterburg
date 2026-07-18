@@ -20,6 +20,7 @@ from services.multiple_design_constants import (
     MULTIPLE_DEFAULT_FEATURE_MM,
     MULTIPLE_DEFAULT_GRADIENT_END,
     MULTIPLE_DEFAULT_GRADIENT_START,
+    MULTIPLE_DEFAULT_GRID_Z,
     MULTIPLE_DEFAULT_HEIGHT_MM,
     MULTIPLE_DEFAULT_HIERARCHIC_BLEND,
     MULTIPLE_DEFAULT_HYBRID_BLEND_WIDTH,
@@ -33,6 +34,8 @@ from services.multiple_design_constants import (
     MULTIPLE_DEFAULT_WIDTH_MM,
     MULTIPLE_GRID_X_KEY,
     MULTIPLE_GRID_Y_KEY,
+    MULTIPLE_GRID_Z_KEY,
+    MULTIPLE_CHAIN_GRADIENT_THICKNESS_KEY,
     MULTIPLE_FAMILY_LATTICE,
     MULTIPLE_FAMILY_POROUS,
     MULTIPLE_OVERLAY_MODE,
@@ -58,8 +61,11 @@ from services.multiple_design_constants import (
     MULTIPLE_SAMPLE_HYBRID_AXIS_KEY,
     MULTIPLE_SAMPLE_HYBRID_BLEND_KEY,
     MULTIPLE_SAMPLE_HYBRID_SECONDARY_STRUCTURE_KEY,
+    MULTIPLE_SAMPLE_MESH_KEY,
     MULTIPLE_SAMPLE_MODE_VALUES_KEY,
     MULTIPLE_SAMPLE_NAME_KEY,
+    MULTIPLE_SAMPLE_OPERATION_CHAIN_KEY,
+    MULTIPLE_SAMPLE_OPERATION_CHAIN_VALUES_KEY,
     MULTIPLE_SAMPLE_ORIGIN_AUTO,
     MULTIPLE_SAMPLE_ORIGIN_MODE_KEY,
     MULTIPLE_SAMPLE_ORIGIN_X_KEY,
@@ -104,8 +110,9 @@ def generate_multiple_model(
     spacing = float(values.get(MULTIPLE_SAMPLE_SPACING_KEY, MULTIPLE_DEFAULT_SPACING_MM))
     grid_x = max(int(values.get(MULTIPLE_GRID_X_KEY, len(samples)) or len(samples)), 1)
     grid_y = max(int(values.get(MULTIPLE_GRID_Y_KEY, 1) or 1), 1)
+    grid_z = max(int(values.get(MULTIPLE_GRID_Z_KEY, MULTIPLE_DEFAULT_GRID_Z) or 1), 1)
     set_generation_stage("multiple assembly")
-    return _assemble_multiple_model(parts, samples, spacing, grid_x, grid_y)
+    return _assemble_multiple_model(parts, samples, spacing, grid_x, grid_y, grid_z)
 
 
 def _generate_sample_parts(
@@ -183,15 +190,21 @@ def _generate_sample(
 def _mode_for_sample(sample: dict[str, Any]) -> str:
     if _family(sample) == MULTIPLE_FAMILY_POROUS:
         return str(sample.get(MULTIPLE_SAMPLE_STRUCTURE_KEY, "Stochastic Foam"))
+    chain_mode = _mode_for_chain(sample)
+    if chain_mode != MULTIPLE_SAMPLE_VARIANT_NORMAL:
+        return chain_mode
     variant = _sample_variant(sample)
     return variant if variant in MULTIPLE_SAMPLE_VARIANTS else "Normal"
 
 
 def _values_for_sample(sample: dict[str, Any]) -> dict[str, Any]:
+    values = _base_values(sample)
+    chain = _sample_chain(sample)
+    if chain:
+        return _values_for_chain(sample, values, chain)
     mode_values = _stored_mode_values(sample)
     if mode_values is not None:
-        return mode_values
-    values = _base_values(sample)
+        return _merge_stored_mode_values(values, mode_values)
     if _family(sample) == MULTIPLE_FAMILY_POROUS:
         values.update(_porous_values(sample))
     elif _sample_variant(sample) == "Gradient":
@@ -205,12 +218,67 @@ def _values_for_sample(sample: dict[str, Any]) -> dict[str, Any]:
     return values
 
 
+def _values_for_chain(sample: dict[str, Any], values: dict[str, Any], chain: list[str]) -> dict[str, Any]:
+    for mode in chain:
+        values = _values_for_chain_step(sample, values, mode)
+    if "Gradient" in chain and _mode_for_chain(sample) != "Gradient":
+        values[MULTIPLE_CHAIN_GRADIENT_THICKNESS_KEY] = True
+    return values
+
+
+def _values_for_chain_step(sample: dict[str, Any], values: dict[str, Any], mode: str) -> dict[str, Any]:
+    stored = _stored_chain_mode_values(sample, mode)
+    if stored is not None:
+        return _merge_stored_mode_values(values, stored)
+    return _fallback_mode_values(sample, values, mode)
+
+
+def _fallback_mode_values(sample: dict[str, Any], values: dict[str, Any], mode: str) -> dict[str, Any]:
+    if mode == "Gradient":
+        values.update(_gradient_values(sample))
+    elif mode == "Hybrid":
+        values.update(_hybrid_values(sample, values))
+    elif mode == "Anisotropic":
+        values.update(_anisotropic_values(sample))
+    elif mode == "Hierarchic":
+        values.update(_hierarchic_values(sample))
+    return values
+
+
+def _merge_stored_mode_values(base_values: dict[str, Any], mode_values: dict[str, Any]) -> dict[str, Any]:
+    values = dict(mode_values)
+    values.update(base_values)
+    return values
+
+
 def _stored_mode_values(sample: dict[str, Any]) -> dict[str, Any] | None:
     variant = _sample_variant(sample)
     values = sample.get(MULTIPLE_SAMPLE_MODE_VALUES_KEY)
     if variant == MULTIPLE_SAMPLE_VARIANT_NORMAL or not isinstance(values, dict):
         return None
     return dict(values)
+
+
+def _stored_chain_mode_values(sample: dict[str, Any], mode: str) -> dict[str, Any] | None:
+    values = sample.get(MULTIPLE_SAMPLE_OPERATION_CHAIN_VALUES_KEY)
+    if not isinstance(values, dict) or not isinstance(values.get(mode), dict):
+        return None
+    return dict(values[mode])
+
+
+def _mode_for_chain(sample: dict[str, Any]) -> str:
+    chain = _sample_chain(sample)
+    structural = [mode for mode in chain if mode != "Gradient"]
+    if structural:
+        return structural[-1]
+    return chain[-1] if chain else MULTIPLE_SAMPLE_VARIANT_NORMAL
+
+
+def _sample_chain(sample: dict[str, Any]) -> list[str]:
+    chain = sample.get(MULTIPLE_SAMPLE_OPERATION_CHAIN_KEY)
+    if not isinstance(chain, list):
+        return []
+    return [str(mode) for mode in chain if str(mode) in MULTIPLE_SAMPLE_VARIANTS]
 
 
 def _sample_variant(sample: dict[str, Any]) -> str:
@@ -291,7 +359,7 @@ def _base_values(sample: dict[str, Any]) -> dict[str, Any]:
         "length": _float(sample, "length", MULTIPLE_DEFAULT_LENGTH_MM),
         "width": _float(sample, "width", MULTIPLE_DEFAULT_WIDTH_MM),
         "height": _float(sample, "height", MULTIPLE_DEFAULT_HEIGHT_MM),
-        "mesh": _float(sample, "mesh", MULTIPLE_DEFAULT_MESH_MM),
+        MULTIPLE_SAMPLE_MESH_KEY: _float(sample, MULTIPLE_SAMPLE_MESH_KEY, MULTIPLE_DEFAULT_MESH_MM),
         "boundary": "Cuboid",
         "radius": 0.0,
         "density": _float(sample, "density", MULTIPLE_DEFAULT_DENSITY),
@@ -317,8 +385,9 @@ def _assemble_multiple_model(
     spacing: float,
     grid_x: int,
     grid_y: int,
+    grid_z: int,
 ) -> GeneratedModel:
-    vertices, faces, bounds, ranges = _combined_mesh(parts, samples, spacing, grid_x)
+    vertices, faces, bounds, ranges = _combined_mesh(parts, samples, spacing, grid_x, grid_y)
     return GeneratedModel(
         vertices=vertices,
         faces=faces,
@@ -328,7 +397,7 @@ def _assemble_multiple_model(
         visualization_label="Multiple Samples",
         title="Multiple",
         description=_description(samples),
-        profile=_profile(samples, parts, bounds, grid_x, grid_y),
+        profile=_profile(samples, parts, bounds, grid_x, grid_y, grid_z),
         grid_min=tuple(bounds[0]),
         grid_max=tuple(bounds[1]),
         grid_shape=(len(parts), 1, 1),
@@ -341,11 +410,12 @@ def _combined_mesh(
     samples: list[dict[str, Any]],
     spacing: float,
     grid_x: int,
+    grid_y: int,
 ) -> tuple[np.ndarray, np.ndarray, tuple[np.ndarray, np.ndarray], list[dict[str, Any]]]:
     vertices, faces, ranges, offset, face_offset = [], [], [], 0, 0
     cell = _grid_cell_size(parts, spacing)
     for index, part in enumerate(parts):
-        shifted = _shifted_vertices(part, _sample_origin(samples[index], index, grid_x, cell))
+        shifted = _shifted_vertices(part, _sample_origin(samples[index], index, grid_x, grid_y, cell))
         vertices.append(shifted)
         faces.append(part.faces + offset)
         ranges.append(_face_range(samples[index], part, face_offset))
@@ -366,20 +436,22 @@ def _shifted_vertices(part: MultipleSamplePart, origin: tuple[float, float, floa
 def _grid_cell_size(parts: list[MultipleSamplePart], spacing: float) -> tuple[float, float, float]:
     extents = [part.bounds[1] - part.bounds[0] for part in parts]
     maximum = np.max(np.asarray(extents, dtype=np.float32), axis=0)
-    return tuple(float(value + max(spacing, 0.0)) for value in maximum)
+    return tuple(float(value + spacing) for value in maximum)
 
 
 def _sample_origin(
     sample: dict[str, Any],
     index: int,
     grid_x: int,
+    grid_y: int,
     cell: tuple[float, float, float],
 ) -> tuple[float, float, float]:
     if _has_manual_origin(sample):
         return _manual_origin(sample)
     column = index % max(grid_x, 1)
-    row = index // max(grid_x, 1)
-    return float(column * cell[0]), float(row * cell[1]), 0.0
+    row = (index // max(grid_x, 1)) % max(grid_y, 1)
+    layer = index // (max(grid_x, 1) * max(grid_y, 1))
+    return float(column * cell[0]), float(row * cell[1]), float(layer * cell[2])
 
 
 def _has_manual_origin(sample: dict[str, Any]) -> bool:
@@ -475,11 +547,13 @@ def _profile(
     bounds: tuple[np.ndarray, np.ndarray],
     grid_x: int,
     grid_y: int,
+    grid_z: int,
 ) -> dict[str, Any]:
     return {
         "multiple_sample_count": len(samples),
         "multiple_grid_x": int(grid_x),
         "multiple_grid_y": int(grid_y),
+        "multiple_grid_z": int(grid_z),
         "multiple_samples": [_sample_summary(sample, parts[index]) for index, sample in enumerate(samples)],
         "multiple_bounds": [bounds[0].tolist(), bounds[1].tolist()],
     }
@@ -544,4 +618,5 @@ def _default_sample(index: int) -> dict[str, Any]:
         MULTIPLE_SAMPLE_FAMILY_KEY: "tpms",
         MULTIPLE_SAMPLE_STRUCTURE_KEY: "Gyroid",
         MULTIPLE_SAMPLE_VARIANT_KEY: MULTIPLE_SAMPLE_VARIANT_NORMAL,
+        MULTIPLE_SAMPLE_OPERATION_CHAIN_KEY: [],
     }

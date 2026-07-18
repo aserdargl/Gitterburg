@@ -139,12 +139,7 @@ class BaseMergeMethod:
         raise NotImplementedError
 
     def description_block(self, region_label: str, left_name: str, right_name: str, params: Mapping[str, Any]) -> str:
-        parameter_summary = ", ".join(
-            f"{definition.label}={params.get(definition.key, definition.default)}"
-            for definition in self.parameter_definitions()
-        )
-        if parameter_summary:
-            parameter_summary = f"\nParameters: {parameter_summary}"
+        parameter_summary = self._parameter_description_lines(params)
         metadata = "\n".join(self.metadata_lines())
         return (
             f"{region_label} ({left_name} ↔ {right_name})\n"
@@ -154,3 +149,15 @@ class BaseMergeMethod:
             f"Academic note: {self.academic_note}"
             f"{parameter_summary}"
         )
+
+    def _parameter_description_lines(self, params: Mapping[str, Any]) -> str:
+        from services.merge_parameter_presentation import merge_parameter_definition_line
+
+        definitions = self.parameter_definitions()
+        if not definitions:
+            return ""
+        lines = ["", "Parameters:"]
+        for definition in definitions:
+            value = params.get(definition.key, definition.default)
+            lines.append(merge_parameter_definition_line(definition, value))
+        return "\n".join(lines)

@@ -3,8 +3,9 @@ import importlib
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QMenu
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QAction, QColor
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QWidget, QWidgetAction
 
 from services.core_layer_geometry import core_layer_volume_priority_items
 from services.merge_coordinate import build_merge_coordinate, normalized_merge_axis_label
@@ -33,10 +34,14 @@ from services.multiple_design_constants import (
     MULTIPLE_REGION_FACE_INDICES_KEY,
     MULTIPLE_REGION_SUBREGIONS_KEY,
 )
+from services.multiple_selection_highlight import apply_selected_region_highlight, selected_region_highlight_color
 from ui_components.render_style_constants import (
     REGION_RENDER_COLORS,
     SCALAR_BAR_FONT_OPTIONS,
     SCALAR_BAR_TEXT_COLORS,
+    SURFACE_MESH_EDGE_COLOR,
+    SURFACE_MESH_EDGE_COLOR_SWATCHES,
+    SURFACE_MESH_EDGE_OPACITY,
 )
 
 OPAQUE_ALPHA = 255
@@ -295,6 +300,17 @@ class RenderScalarMixin:
                 return self._field_view_cmap()
             return self._engineering_gradient_cmap()
 
+        def _active_scalar_overlay_mode(self) -> str:
+            if bool(getattr(self, "field_view_enabled", False)):
+                return "field"
+            if bool(getattr(self, "csa_enabled", False)):
+                return "csa"
+            return "gradient"
+
+        def _active_scalar_overlay_label(self) -> str:
+            labels = {"field": "Field", "csa": "CSA", "gradient": "Gradient"}
+            return labels.get(self._active_scalar_overlay_mode(), "Gradient")
+
         @staticmethod
         def _interpolated_palette(colors: list[str], count: int) -> list[str]:
             if count <= len(colors):
@@ -330,6 +346,8 @@ class RenderScalarMixin:
 
         def _show_display_scalar_settings_menu(self, global_pos) -> None:
             menu = QMenu(getattr(self, "display_group", None))
+            self._add_surface_mesh_edge_actions(menu)
+            menu.addSeparator()
             self._add_scalar_palette_actions(menu)
             menu.addSeparator()
             font_menu = menu.addMenu("Font")
@@ -368,6 +386,65 @@ class RenderScalarMixin:
             italic_action.triggered.connect(lambda checked: self._set_scalar_bar_text_italic(bool(checked)))
             menu.addAction(italic_action)
             menu.exec(global_pos)
+
+        def _add_surface_mesh_edge_actions(self, menu: QMenu) -> None:
+            action = QWidgetAction(menu)
+            action.setDefaultWidget(self._surface_mesh_edge_color_widget(menu))
+            menu.addAction(action)
+            self._add_surface_mesh_edge_opacity_slider(menu)
+
+        def _surface_mesh_edge_color_widget(self, menu: QMenu) -> QWidget:
+            widget = QWidget()
+            layout = QGridLayout(widget)
+            layout.setContentsMargins(12, 6, 12, 4)
+            layout.setHorizontalSpacing(6)
+            layout.setVerticalSpacing(5)
+            layout.addWidget(QLabel("Mesh Line Color"), 0, 0, 1, 4)
+            self._add_surface_mesh_edge_color_swatches(layout, menu)
+            return widget
+
+        def _add_surface_mesh_edge_color_swatches(self, layout: QGridLayout, menu: QMenu) -> None:
+            for index, color in enumerate(SURFACE_MESH_EDGE_COLOR_SWATCHES):
+                button = QPushButton()
+                button.setFixedSize(22, 18)
+                button.setStyleSheet(self._surface_mesh_edge_swatch_style(color))
+                button.clicked.connect(lambda _checked=False, value=color: self._choose_surface_mesh_edge_swatch(value, menu))
+                layout.addWidget(button, 1 + index // 4, index % 4)
+
+        def _surface_mesh_edge_swatch_style(self, color: str) -> str:
+            border = "#111827" if color == str(getattr(self, "surface_mesh_edge_color", "")) else "#CBD5E1"
+            return f"QPushButton {{ background: {color}; border: 1px solid {border}; border-radius: 4px; }}"
+
+        def _choose_surface_mesh_edge_swatch(self, color: str, menu: QMenu) -> None:
+            self._set_surface_mesh_edge_color(color)
+            menu.close()
+
+        def _add_surface_mesh_edge_opacity_slider(self, menu: QMenu) -> None:
+            action = QWidgetAction(menu)
+            widget = self._surface_mesh_edge_opacity_widget()
+            action.setDefaultWidget(widget)
+            menu.addAction(action)
+
+        def _surface_mesh_edge_opacity_widget(self) -> QWidget:
+            widget = QWidget()
+            layout = QHBoxLayout(widget)
+            layout.setContentsMargins(12, 4, 12, 4)
+            layout.addWidget(QLabel("Mesh Line Opacity"))
+            slider = QSlider(Qt.Orientation.Horizontal)
+            slider.setRange(0, 100)
+            slider.setValue(int(getattr(self, "surface_mesh_edge_opacity", SURFACE_MESH_EDGE_OPACITY)))
+            slider.valueChanged.connect(self._set_surface_mesh_edge_opacity)
+            layout.addWidget(slider)
+            return widget
+
+        def _set_surface_mesh_edge_color(self, color: str) -> None:
+            selected = QColor(str(color))
+            self.surface_mesh_edge_color = selected.name() if selected.isValid() else SURFACE_MESH_EDGE_COLOR
+            self._style_current_surface_mesh_actors()
+
+        def _set_surface_mesh_edge_opacity(self, opacity: int) -> None:
+            self.surface_mesh_edge_opacity = max(0, min(100, int(opacity)))
+            self._style_current_surface_mesh_actors()
 
         def _add_scalar_palette_actions(self, menu: QMenu) -> None:
             options = [
@@ -414,11 +491,17 @@ class RenderScalarMixin:
             self._refresh_scalar_overlay_after_settings_change()
 
         def _refresh_scalar_overlay_after_settings_change(self) -> None:
-            if getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False):
+            if self._scalar_overlay_enabled():
                 self._scalar_field_cached_key = None
                 self._scalar_cell_color_cache_key = None
                 if not self._try_fast_scalar_overlay_update():
                     self.apply_render_settings(reset_camera=False)
+
+        def _scalar_overlay_enabled(self) -> bool:
+            return any(
+                bool(getattr(self, name, False))
+                for name in ("gradient_enabled", "csa_enabled", "field_view_enabled")
+            )
 
         def _update_scalar_palette_button_state(self) -> None:
             button = getattr(self, "gradient_palette_button", None)
@@ -531,10 +614,7 @@ class RenderScalarMixin:
                 return False
 
         def _try_fast_scalar_overlay_update(self) -> bool:
-            scalar_overlay_enabled = (
-                getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False)
-            )
-            if not scalar_overlay_enabled or not self._gradient_data_available():
+            if not self._scalar_overlay_enabled() or not self._gradient_data_available():
                 return False
             if self.current_mesh is None or self.current_vedo_mesh is None:
                 return False
@@ -601,15 +681,13 @@ class RenderScalarMixin:
             self.current_region_mesh_actors = []
             overlay = self._region_overlay_for_display()
             designer_render = bool(getattr(self, "designer_render_enabled", False))
-            scalar_overlay_enabled = (
-                getattr(self, "gradient_enabled", False) or getattr(self, "field_view_enabled", False)
-            )
-            if overlay is None or scalar_overlay_enabled:
+            if overlay is None or self._scalar_overlay_enabled():
                 return False
             regions = overlay.get("regions", [])
             if not designer_render and not any(self._region_invisibility(region) > 0 for region in regions):
                 return False
             try:
+                import pyvista as pv
                 import vedo
                 face_count = int(display_mesh.n_cells)
                 any_added = False
@@ -627,6 +705,7 @@ class RenderScalarMixin:
                     part = display_mesh.extract_cells(cells).extract_surface(algorithm="dataset_surface").triangulate().clean()
                     if part.n_points <= 0 or part.n_cells <= 0:
                         continue
+                    color = selected_region_highlight_color(color, index, self, pv)
                     region_mesh = vedo.Mesh(part, c=color, alpha=opacity)
                     self._style_main_mesh_actor(region_mesh.actor)
                     prop = region_mesh.actor.GetProperty()
@@ -667,6 +746,7 @@ class RenderScalarMixin:
                     invisibility = self._region_invisibility(region)
                     colors[start:end, 3] = int(round(255.0 * (100 - invisibility) / 100.0))
                     self._apply_region_subregion_cell_colors(colors, region, face_count, pv)
+                    apply_selected_region_highlight(colors, start, end, index, self)
                 self._set_direct_cell_rgba_colors(mesh, colors)
                 return True
             except Exception:
@@ -823,7 +903,9 @@ class RenderScalarMixin:
         def _gradient_data_available(self, mode: str | None = None) -> bool:
             if self.current_model is None:
                 return False
-            active_mode = mode or ("field" if getattr(self, "field_view_enabled", False) else "gradient")
+            active_mode = mode or self._active_scalar_overlay_mode()
+            if active_mode == "csa":
+                return self._csa_data_available()
             field, _label = self._active_scalar_field(active_mode)
             if field is None and self._cad_region_scalar_fallback_available(active_mode):
                 return True
@@ -861,9 +943,11 @@ class RenderScalarMixin:
             return float(np.max(finite) - np.min(finite)) > eps
 
         def _active_scalar_field(self, mode: str | None = None):
-            active_mode = mode or ("field" if getattr(self, "field_view_enabled", False) else "gradient")
+            active_mode = mode or self._active_scalar_overlay_mode()
             if self.current_model is None:
                 return None, None
+            if active_mode == "csa":
+                return None, "Cross-Sectional Area"
             if active_mode == "field":
                 field = getattr(self.current_model, "field_view_field", None)
                 label = getattr(self.current_model, "field_view_label", None)
@@ -949,5 +1033,5 @@ class RenderScalarMixin:
                 id(overlay),
                 id(display_mesh),
                 int(getattr(display_mesh, "n_points", 0) or 0),
-                "field" if getattr(self, "field_view_enabled", False) else "gradient",
+                self._active_scalar_overlay_mode(),
             )

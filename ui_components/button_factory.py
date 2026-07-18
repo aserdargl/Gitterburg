@@ -4,7 +4,15 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QPushButton, QSizePolicy
 
-from constants import ACTION_BUTTON_HEIGHT
+from constants import (
+    ACTION_BUTTON_HEIGHT,
+    MULTIPLE_SAMPLE_BUTTON_HEIGHT,
+    MULTIPLE_SAMPLE_BUTTON_WIDTH,
+    MULTIPLE_TOOL_BUTTON_HEIGHT,
+    MULTIPLE_TOOL_BUTTON_WIDTH,
+    MULTIPLE_VARIANT_BUTTON_HEIGHT,
+    MULTIPLE_VARIANT_BUTTON_WIDTHS,
+)
 from .button_styles import (
     ButtonFamily,
     action_button_style,
@@ -15,6 +23,9 @@ from .button_styles import (
     family_for_action_color,
     header_button_style,
     merge_method_button_style,
+    multiple_sample_button_style,
+    multiple_tool_button_style,
+    multiple_variant_button_style,
     set_button_family,
     view_tool_button_style,
 )
@@ -119,4 +130,33 @@ def make_equation_toggle_button(text: str, active: bool, font_px: int = 11) -> Q
     button.setProperty("_gitterburg_equation_toggle", True)
     _set_button_family(button, ButtonFamily.EQUATION_TOGGLE)
     _apply_stylesheet(button, equation_toggle_button_style(active, font_px))
+    return button
+
+
+def make_multiple_sample_button(text: str, active: bool = False) -> QPushButton:
+    """Build a Multiple sample selector button."""
+    button = QPushButton(text)
+    button.setCheckable(True)
+    button.setFixedSize(MULTIPLE_SAMPLE_BUTTON_WIDTH, MULTIPLE_SAMPLE_BUTTON_HEIGHT)
+    _set_button_family(button, ButtonFamily.MULTIPLE_SAMPLE)
+    _apply_stylesheet(button, multiple_sample_button_style(active))
+    return button
+
+
+def make_multiple_tool_button(text: str, color: str) -> QPushButton:
+    """Build a Multiple compact command button."""
+    button = QPushButton(text)
+    button.setFixedSize(MULTIPLE_TOOL_BUTTON_WIDTH, MULTIPLE_TOOL_BUTTON_HEIGHT)
+    _set_button_family(button, ButtonFamily.MULTIPLE_TOOL)
+    _apply_stylesheet(button, multiple_tool_button_style(color))
+    return button
+
+
+def make_multiple_variant_button(text: str, active: bool = False) -> QPushButton:
+    """Build a Multiple embedded variant selector button."""
+    button = QPushButton(text)
+    button.setCheckable(True)
+    button.setFixedSize(MULTIPLE_VARIANT_BUTTON_WIDTHS.get(text, 82), MULTIPLE_VARIANT_BUTTON_HEIGHT)
+    _set_button_family(button, ButtonFamily.MULTIPLE_VARIANT)
+    _apply_stylesheet(button, multiple_variant_button_style(active, font_px=9))
     return button

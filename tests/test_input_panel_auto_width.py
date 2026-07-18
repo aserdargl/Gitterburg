@@ -65,6 +65,12 @@ class InputPanelWidthAutoAdjustTest(unittest.TestCase):
 
         self.assertEqual(app._resolve_input_panel_width("Hybrid"), 612)
 
+    def test_texture_studio_stays_within_its_compact_width(self) -> None:
+        app = self._stub_app()
+        app._manual_input_panel_width_by_mode = {"Texture Studio": 520}
+
+        self.assertEqual(app._resolve_input_panel_width("Texture Studio"), 360)
+
     def test_programmatic_width_is_not_saved_as_manual_override(self) -> None:
         app = self._stub_app()
         app.current_mode = "Normal"

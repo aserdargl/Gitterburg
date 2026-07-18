@@ -1,7 +1,7 @@
 from PySide6.QtCore import QLocale, Qt
-from PySide6.QtGui import QDoubleValidator
+from PySide6.QtGui import QDoubleValidator, QFont
 from PySide6.QtWidgets import (
-    QCheckBox, QGroupBox, QHBoxLayout, QLabel,
+    QCheckBox, QHBoxLayout, QLabel,
     QButtonGroup, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
@@ -11,12 +11,19 @@ from constants import (
 from localization import PAGE_TITLES, UI_LABELS
 from mode_catalog import FUSION_GROUPS, FUSION_METHOD_DEFAULTS
 from services.model_service_constants import CORE_LAYERS_MODE, DEFAULT_FIELD_THICKNESS_MM
+from ui_components.main_window_state_constants import (
+    DEFAULT_ACTION_BUTTON_FONT_SIZE,
+    DEFAULT_INPUT_BUTTON_FONT_SIZE,
+    DEFAULT_INPUT_TEXT_FONT_SIZE,
+    DEFAULT_MERGE_BUTTON_FONT_SIZE,
+)
 from services.merge_method_labels import short_merge_method_label
 from services.sandwich_axis import DEFAULT_SANDWICH_AXIS, SANDWICH_AXES
 from services.structure_item_catalog import lattice_items, structure_items_for_family
 from .custom_widgets import (
     _DragScrollArea,
 )
+from .collapsible_group_box import create_collapsible_group_box
 from .button_styles import (
     density_thickness_mode_button_style,
     equation_toggle_button_style,
@@ -35,18 +42,33 @@ _SLIDER_MIN = -500   # → -5.00
 _SLIDER_MAX = 500    # →  5.00
 _SLIDER_SCALE = 100  # integer / scale = float value
 
+MODE_PAGE_HEADER_SPACING = 6
+MODE_PAGE_TITLE_FONT_PX = 19
+MODE_PAGE_TITLE_WEIGHT = 700
+MODE_PAGE_TITLE_MIN_HEIGHT = 24
+MODE_PAGE_TITLE_STYLE = "QLabel { color: #0F172A; font-size: 19px; font-weight: 700; letter-spacing: 0px; }"
+FORM_LABEL_MIN_WIDTH = 108
+FORM_ROW_SPACING = 1
+
+
 class ModePageCoreMixin:
         def _input_button_font_px(self) -> int:
-            return int(getattr(self.app, "input_button_font_size", 12))
+            return int(getattr(self.app, "input_button_font_size", DEFAULT_INPUT_BUTTON_FONT_SIZE))
 
         def _action_button_font_px(self) -> int:
-            return int(getattr(self.app, "action_button_font_size", 12))
+            return int(getattr(self.app, "action_button_font_size", DEFAULT_ACTION_BUTTON_FONT_SIZE))
 
         def _input_text_font_px(self) -> int:
-            return int(getattr(self.app, "input_text_font_size", 12))
+            return int(getattr(self.app, "input_text_font_size", DEFAULT_INPUT_TEXT_FONT_SIZE))
 
         def _combo_width_px(self) -> int:
             return 108
+
+        def _form_label_min_width_px(self) -> int:
+            return FORM_LABEL_MIN_WIDTH
+
+        def _form_row_spacing_px(self) -> int:
+            return FORM_ROW_SPACING
 
         def _numeric_input_width_px(self) -> int:
             return 46
@@ -82,23 +104,23 @@ class ModePageCoreMixin:
             return combo.currentText()
 
         def _merge_method_button_style(self, active: bool) -> str:
-            font_px = int(getattr(self.app, "merge_button_font_size", 11))
+            font_px = int(getattr(self.app, "merge_button_font_size", DEFAULT_MERGE_BUTTON_FONT_SIZE))
             return merge_method_button_style(active, font_px)
 
         def _density_thickness_mode_button_style(self, is_density: bool) -> str:
-            font_px = int(getattr(self.app, "merge_button_font_size", 11))
+            font_px = int(getattr(self.app, "merge_button_font_size", DEFAULT_MERGE_BUTTON_FONT_SIZE))
             return density_thickness_mode_button_style(is_density, font_px)
 
         def _equation_toggle_button_style(self, active: bool) -> str:
-            font_px = int(getattr(self.app, "merge_button_font_size", 11))
+            font_px = int(getattr(self.app, "merge_button_font_size", DEFAULT_MERGE_BUTTON_FONT_SIZE))
             return equation_toggle_button_style(active, font_px)
 
         def _merge_group_button_style(self, active: bool) -> str:
-            font_px = int(getattr(self.app, "merge_button_font_size", 11))
+            font_px = int(getattr(self.app, "merge_button_font_size", DEFAULT_MERGE_BUTTON_FONT_SIZE))
             return merge_group_button_style(active, font_px)
 
         def _merge_method_unavailable_style(self) -> str:
-            font_px = int(getattr(self.app, "merge_button_font_size", 11))
+            font_px = int(getattr(self.app, "merge_button_font_size", DEFAULT_MERGE_BUTTON_FONT_SIZE))
             return unavailable_merge_button_style(font_px)
 
         def _create_sandwich_row(self, mode: str, default_thickness: float = 1.0) -> QWidget:
@@ -190,7 +212,7 @@ class ModePageCoreMixin:
             row_widget = QWidget()
             row = QHBoxLayout(row_widget)
             row.setContentsMargins(0, 0, 0, 0)
-            row.setSpacing(1)
+            row.setSpacing(FORM_ROW_SPACING)
 
             mode_button = QPushButton("Density")
             mode_button.setCheckable(True)
@@ -199,7 +221,7 @@ class ModePageCoreMixin:
             mode_button.setStyleSheet(self._density_thickness_mode_button_style(True))
 
             field_label = QLabel(label_text)
-            field_label.setMinimumWidth(108)
+            field_label.setMinimumWidth(FORM_LABEL_MIN_WIDTH)
 
             density_input = QLineEdit(f"{density_default}")
             density_input.setAlignment(Qt.AlignLeft)
@@ -254,10 +276,10 @@ class ModePageCoreMixin:
             mode_button.toggled.connect(lambda checked: _sync_mode(checked))
             _sync_mode(True, remember_previous=False)
 
-            row.addWidget(mode_button)
             row.addWidget(field_label)
             row.addWidget(density_input)
             row.addWidget(unit)
+            row.addWidget(mode_button)
             row.addStretch()
             layout.addWidget(row_widget)
 
@@ -368,16 +390,14 @@ class ModePageCoreMixin:
             controls_layout.setSpacing(6)
             live_layout.addWidget(controls_container)
 
-            sliders_group = QGroupBox("Parameter Sliders")
-            sliders_layout = QVBoxLayout()
+            sliders_group = create_collapsible_group_box("Parameter Sliders")
+            sliders_layout = sliders_group.layout()
             sliders_layout.setSpacing(4)
-            sliders_group.setLayout(sliders_layout)
             controls_layout.addWidget(sliders_group)
 
-            dimensions_group = QGroupBox(PAGE_TITLES["EN"]["dimensions"])
-            dimensions_layout = QVBoxLayout()
+            dimensions_group = create_collapsible_group_box(PAGE_TITLES["EN"]["dimensions"])
+            dimensions_layout = dimensions_group.layout()
             dimensions_layout.setSpacing(4)
-            dimensions_group.setLayout(dimensions_layout)
             controls_layout.addWidget(dimensions_group)
 
             dimension_suffixes = ("_lx", "_ly", "_lz")
@@ -500,6 +520,56 @@ class ModePageCoreMixin:
             layout.setSpacing(8)
             scroll.setWidget(container)
             return scroll, container, layout
+
+        def _mode_page_title_text(self, mode: str) -> str:
+            """Return the visible sub-tab title for a mode page."""
+            return self.app.mode_titles.get(mode, mode)
+
+        def _add_mode_page_header(
+            self,
+            layout,
+            mode: str,
+            subtitle_text: str | None = None,
+            coordinate_selector: bool = False,
+            post_title_widgets: tuple[QWidget, ...] = (),
+            trailing_title_widgets: tuple[QWidget, ...] = (),
+        ) -> tuple[QLabel, QLabel | None]:
+            """Add the selected sub-tab name before all page content."""
+            title = QLabel(self._mode_page_title_text(mode))
+            self._configure_mode_page_title(title)
+            title_row = QHBoxLayout()
+            title_row.setContentsMargins(0, 0, 0, 0)
+            title_row.setSpacing(MODE_PAGE_HEADER_SPACING)
+            title_row.addWidget(title)
+            for widget in post_title_widgets:
+                title_row.addWidget(widget)
+            title_row.addStretch()
+            for widget in trailing_title_widgets:
+                title_row.addWidget(widget)
+            layout.addLayout(title_row)
+            if coordinate_selector:
+                self._add_coordinate_selector(layout, mode)
+            return title, self._add_mode_page_subtitle(layout, subtitle_text)
+
+        def _configure_mode_page_title(self, title: QLabel) -> None:
+            """Apply one title font to every left-panel mode page."""
+            font = title.font()
+            font.setPixelSize(MODE_PAGE_TITLE_FONT_PX)
+            font.setWeight(QFont.Weight(MODE_PAGE_TITLE_WEIGHT))
+            title.setFont(font)
+            title.setProperty("role", "heading")
+            title.setStyleSheet(MODE_PAGE_TITLE_STYLE)
+            title.setMinimumHeight(MODE_PAGE_TITLE_MIN_HEIGHT)
+
+        def _add_mode_page_subtitle(self, layout, subtitle_text: str | None) -> QLabel | None:
+            """Add optional mode subtitle after the mode title."""
+            if subtitle_text is None:
+                return None
+            subtitle = QLabel(subtitle_text)
+            subtitle.setProperty("role", "subtle")
+            subtitle.setWordWrap(True)
+            layout.addWidget(subtitle)
+            return subtitle
 
         def _attach_mode_equation_toggle(self, mode: str) -> QPushButton | None:
             type_meta = self.app.input_meta.get(f"{mode}_type", {})

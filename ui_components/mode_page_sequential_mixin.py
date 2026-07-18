@@ -10,6 +10,11 @@ from constants import (
     C_BTN_BLUE, C_BTN_GREEN,
 )
 from services.merge_methods import merge_method_by_display_name
+from services.merge_parameter_presentation import (
+    compact_merge_parameter_label,
+    merge_parameter_detail,
+    merge_parameter_equation_symbol,
+)
 from .custom_widgets import (
     _ChoiceButtonGroup,
 )
@@ -54,35 +59,16 @@ class ModePageSequentialMixin:
             return _make_structure_card_helper(self, mode, index, preserved)
 
         def _compact_merge_parameter_caption(self, parameter_key: str, fallback: str) -> str:
-            mapping = {
-                "blend_width": "Blend W.",
-                "center_shift": "T.Center S.",
-                "profile_power": "S.Profile.",
-                "smoothing_k": "S. Fact.",
-                "grading_width": "Grade W.",
-                "start_scale": "Start Th.",
-                "end_scale": "End Th.",
-                "center_x": "Center X",
-                "center_y": "Center Y",
-                "center_z": "Center Z",
-                "sigma": "Sigma",
-                "strength": "Strength",
-                "anisotropy_x": "Aniso X",
-                "anisotropy_y": "Aniso Y",
-                "anisotropy_z": "Aniso Z",
-                "operator_type": "Operator",
-                "sharpness": "Sharpness",
-                "boundary_emphasis": "B.Emph.",
-            }
-            return mapping.get(parameter_key, fallback)
+            return compact_merge_parameter_label(parameter_key, fallback)
 
         def _merge_parameter_tooltip(self, parameter) -> str:
             pieces = [parameter.label]
             range_text = RegionDesignerDialog._parameter_range_text(parameter)
             if range_text:
                 pieces.append(f"Min-max: {range_text}")
-            if parameter.tooltip:
-                pieces.append(parameter.tooltip)
+            detail = merge_parameter_detail(parameter)
+            if detail:
+                pieces.append(detail)
             return "\n".join(pieces)
 
         def _merge_parameter_slider_spec(self, parameter) -> tuple[float, float, int, bool] | None:
@@ -185,7 +171,7 @@ class ModePageSequentialMixin:
                     merge_widget["param_widgets"][parameter.key] = control
                     col_layout.addWidget(label)
                     col_layout.addWidget(control)
-                    unit = QLabel(parameter.unit if parameter.unit else "")
+                    unit = QLabel(merge_parameter_equation_symbol(parameter))
                     unit.setAlignment(Qt.AlignCenter)
                     unit.setFixedHeight(unit_height)
                     unit.setStyleSheet("font-size: 9px; color: #7A6E52; border: none; background: transparent;")
@@ -212,12 +198,10 @@ class ModePageSequentialMixin:
 
         def _toggle_hybrid_field_view(self, button: QPushButton, checked: bool) -> None:
             self.app.field_view_enabled = bool(checked)
-            if checked and getattr(self.app, "gradient_enabled", False):
+            if checked and (getattr(self.app, "gradient_enabled", False) or getattr(self.app, "csa_enabled", False)):
                 self.app.gradient_enabled = False
-                if hasattr(self.app, "gradient_button"):
-                    self.app.gradient_button.blockSignals(True)
-                    self.app.gradient_button.setChecked(False)
-                    self.app.gradient_button.blockSignals(False)
+                self.app.csa_enabled = False
+                self._uncheck_scalar_buttons(("gradient_button", "csa_button"))
             if hasattr(self.app, "field_view_button"):
                 self.app.field_view_button.blockSignals(True)
                 self.app.field_view_button.setChecked(bool(checked))
@@ -225,6 +209,15 @@ class ModePageSequentialMixin:
             button.setStyleSheet(self._action_button_style(C_BTN_GREEN if checked else C_BTN_BLUE))
             if getattr(self.app, "current_model", None) is not None:
                 self.app.apply_render_settings(reset_camera=False)
+
+        def _uncheck_scalar_buttons(self, button_names: tuple[str, ...]) -> None:
+            for button_name in button_names:
+                button = getattr(self.app, button_name, None)
+                if button is None:
+                    continue
+                button.blockSignals(True)
+                button.setChecked(False)
+                button.blockSignals(False)
 
         def _collect_sequential_merge_parameters(self, merge_widget: dict) -> dict:
             return _collect_sequential_merge_parameters_helper(self, merge_widget)

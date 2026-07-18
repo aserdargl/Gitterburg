@@ -51,6 +51,8 @@ from constants import (
     SECTION_ADVANCED_PRECISION_SPINBOX_WIDTH,
     SECTION_ADVANCED_PRECISION_LABEL,
     SECTION_ADVANCED_READY_STATUS,
+    SECTION_ADVANCED_SAMPLE_COMBO_WIDTH,
+    SECTION_ADVANCED_SAMPLE_LABEL,
     SECTION_ADVANCED_START_LABEL,
     SECTION_ANALYSIS_SAMPLE_COUNT,
     SECTION_ANALYSIS_SAMPLE_MAX,
@@ -115,18 +117,14 @@ class SectionControlDialog(QDialog):
         row = QHBoxLayout()
         row.setSpacing(10)
         self.section_toggle_button = QPushButton("Section")
-        self.solid_toggle_button = QPushButton("Solid")
         self.advanced_button = QPushButton("Advanced")
         self.section_toggle_button.setCheckable(True)
-        self.solid_toggle_button.setCheckable(True)
-        for button in (self.section_toggle_button, self.solid_toggle_button, self.advanced_button):
+        for button in (self.section_toggle_button, self.advanced_button):
             button.setFixedHeight(28)
             button.setMinimumWidth(92)
         self.section_toggle_button.clicked.connect(self._on_section_toggle_clicked)
-        self.solid_toggle_button.clicked.connect(self._on_solid_toggle_clicked)
         self.advanced_button.clicked.connect(self.app.open_section_advanced_dialog)
         row.addWidget(self.section_toggle_button)
-        row.addWidget(self.solid_toggle_button)
         row.addWidget(self.advanced_button)
         row.addStretch(1)
         return row
@@ -211,9 +209,6 @@ class SectionControlDialog(QDialog):
     def _on_section_toggle_clicked(self) -> None:
         self.app._on_section_toggle_changed(self.section_toggle_button.isChecked())
 
-    def _on_solid_toggle_clicked(self) -> None:
-        self.app._on_section_cap_toggle_changed(self.solid_toggle_button.isChecked())
-
     def _on_spin_changed(self, value: float) -> None:
         self.app._on_section_slider_changed(round(value))
 
@@ -247,18 +242,13 @@ class SectionControlDialog(QDialog):
 
     def _sync_toggles(self) -> None:
         section_enabled = bool(self.app.section_enabled)
-        solid_enabled = bool(self.app.section_cap_enabled)
         mesh_ready = getattr(self.app, "current_mesh", None) is not None
         self.section_toggle_button.blockSignals(True)
-        self.solid_toggle_button.blockSignals(True)
         self.section_toggle_button.setChecked(section_enabled)
-        self.solid_toggle_button.setChecked(solid_enabled)
         self._apply_toggle_style(self.section_toggle_button, section_enabled)
-        self._apply_toggle_style(self.solid_toggle_button, solid_enabled)
         self.advanced_button.setEnabled(mesh_ready)
         self._apply_toggle_style(self.advanced_button, self._is_advanced_dialog_visible())
         self.section_toggle_button.blockSignals(False)
-        self.solid_toggle_button.blockSignals(False)
 
     def _is_advanced_dialog_visible(self) -> bool:
         dialog = getattr(self.app, "section_advanced_dialog", None)
@@ -486,6 +476,7 @@ class SectionAdvancedDialog(QDialog):
     def _build_settings_row(self) -> QHBoxLayout:
         row = QHBoxLayout()
         row.setSpacing(8)
+        self._add_sample_control(row)
         self._add_axis_control(row)
         self._add_percent_control(row, SECTION_ADVANCED_START_LABEL, "start_percent_spin", SECTION_POSITION_MIN)
         self._add_percent_control(row, SECTION_ADVANCED_END_LABEL, "end_percent_spin", SECTION_POSITION_MAX)
@@ -497,6 +488,30 @@ class SectionAdvancedDialog(QDialog):
         row.addWidget(self._aligned_button_control(self.export_button))
         row.addStretch(1)
         return row
+
+    def _add_sample_control(self, row: QHBoxLayout) -> None:
+        self.sample_combo = QComboBox()
+        self.sample_combo.setObjectName("sectionAdvancedSampleCombo")
+        self.sample_combo.setFixedWidth(SECTION_ADVANCED_SAMPLE_COMBO_WIDTH)
+        row.addWidget(self._labeled_control(SECTION_ADVANCED_SAMPLE_LABEL, self.sample_combo))
+        self.sample_combo.parentWidget().setVisible(False)
+
+    def set_sample_options(self, options: list[tuple[int, str]], selected_index: int) -> None:
+        """Set the Multiple sample choices shown by this dialog."""
+        self.sample_combo.blockSignals(True)
+        self.sample_combo.clear()
+        for index, label in options:
+            self.sample_combo.addItem(label, int(index))
+        self._select_sample_index(selected_index)
+        self.sample_combo.blockSignals(False)
+        self.sample_combo.parentWidget().setVisible(bool(options))
+
+    def _select_sample_index(self, selected_index: int) -> None:
+        index = self.sample_combo.findData(int(selected_index))
+        if index >= 0:
+            self.sample_combo.setCurrentIndex(index)
+        elif self.sample_combo.count():
+            self.sample_combo.setCurrentIndex(0)
 
     def _add_axis_control(self, row: QHBoxLayout) -> None:
         self.axis_button = QToolButton()
@@ -608,6 +623,13 @@ class SectionAdvancedDialog(QDialog):
     def profile_sample_count(self) -> int:
         """Return the requested section profile sample count."""
         return int(self.precision_spin.value())
+
+    def selected_sample_index(self) -> int | None:
+        """Return the selected Multiple sample index, when the selector is visible."""
+        if self.sample_combo.parentWidget().isHidden():
+            return None
+        data = self.sample_combo.currentData()
+        return int(data) if data is not None else None
 
     def analysis_axis(self) -> str:
         """Return the selected section profile axis."""

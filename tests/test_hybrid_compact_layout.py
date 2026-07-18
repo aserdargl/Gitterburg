@@ -23,13 +23,20 @@ class HybridCompactLayoutTest(unittest.TestCase):
 
     def test_collapsed_opacity_wrapper_keeps_right_border_visible(self) -> None:
         """The wrapper must leave paint room for the Opacity button border."""
-        self.assertGreaterEqual(HYBRID_OPACITY_COLLAPSED_WIDTH, HYBRID_OPACITY_BUTTON_WIDTH + OPACITY_BORDER_GUTTER)
+        self.assertEqual(HYBRID_OPACITY_COLLAPSED_WIDTH, HYBRID_OPACITY_BUTTON_WIDTH + OPACITY_BORDER_GUTTER)
+        self.assertGreaterEqual(OPACITY_BORDER_GUTTER, 8)
 
     def test_old_manual_opacity_wrapper_path_does_not_return(self) -> None:
         """Opacity controls must use the shared wrapper instead of local layout copies."""
         combined = _source("ui_components/fusion_pages.py") + _source("ui_components/region_studio_mixin.py")
         self.assertNotIn("opacity_wrap_layout = QHBoxLayout(opacity_wrap)", combined)
         self.assertGreaterEqual(combined.count("make_opacity_wrap(opacity_btn, opacity_panel)"), 2)
+
+    def test_opacity_button_keeps_shared_fixed_size(self) -> None:
+        """Global button normalization must not resize the shared Opacity button."""
+        source = _source("ui_components/opacity_control.py")
+        self.assertIn('button.setProperty("_gitterburg_keep_button_size", True)', source)
+        self.assertIn("button.setFixedSize(OPACITY_BUTTON_WIDTH, OPACITY_BUTTON_HEIGHT)", source)
 
 
 def _source(relative_path: str) -> str:

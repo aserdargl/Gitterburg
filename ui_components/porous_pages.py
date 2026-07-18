@@ -2,15 +2,17 @@ from PySide6.QtWidgets import QCheckBox, QGridLayout, QLabel
 
 from localization import PAGE_TITLES
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
+from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X_LABEL, SAMPLE_WIDTH_Y_LABEL
+from .collapsible_group_box import create_collapsible_group_box
 
 
 class PorousPageMixin:
     def _create_boundary_layers_group(self, mode: str):
-        from PySide6.QtWidgets import QGroupBox, QVBoxLayout, QHBoxLayout, QLabel, QCheckBox, QComboBox, QLineEdit
+        from PySide6.QtWidgets import QHBoxLayout, QLabel, QCheckBox, QComboBox, QLineEdit
         from PySide6.QtGui import QDoubleValidator, QLocale
 
-        group = QGroupBox("Boundary Layers")
-        layout = QVBoxLayout(group)
+        group = create_collapsible_group_box("Boundary Layers")
+        layout = group.layout()
 
         enable_layout = QHBoxLayout()
         enable_cb = QCheckBox("Enable Boundary Layers")
@@ -86,12 +88,7 @@ class PorousPageMixin:
     def _create_advanced_porous_page(self, mode):
         generator = get_advanced_porous_generator(mode)
         scroll, _, layout = self._make_scroll_page()
-        title = QLabel(self.app.mode_titles[mode])
-        title.setProperty("role", "heading")
-        subtitle = QLabel(self._subtitle_for_mode(mode))
-        subtitle.setProperty("role", "subtle")
-        layout.addWidget(title)
-        layout.addWidget(subtitle)
+        title, subtitle = self._add_mode_page_header(layout, mode, self._subtitle_for_mode(mode))
 
         parameters = self._make_group(PAGE_TITLES["EN"]["parameters"])
         params_layout = parameters.layout()
@@ -110,9 +107,9 @@ class PorousPageMixin:
         sample_layout = sample.layout()
         self.add_input(sample_layout, f"{mode}_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
         self.add_input(sample_layout, f"{mode}_radius", "Radius", 1, "mm")
-        self.add_input(sample_layout, f"{mode}_lx", "Sample Length (X)", 10, "mm")
-        self.add_input(sample_layout, f"{mode}_ly", "Sample Width (Y)", 10, "mm")
-        self.add_input(sample_layout, f"{mode}_lz", "Sample Height (Z)", 10, "mm")
+        self.add_input(sample_layout, f"{mode}_lx", SAMPLE_LENGTH_X_LABEL, 10, "mm")
+        self.add_input(sample_layout, f"{mode}_ly", SAMPLE_WIDTH_Y_LABEL, 10, "mm")
+        self.add_input(sample_layout, f"{mode}_lz", SAMPLE_HEIGHT_Z_LABEL, 10, "mm")
         self.add_input(sample_layout, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
         sample_layout.addWidget(self._create_sandwich_row(mode, default_thickness=1.0))
         self.app.inputs[f"{mode}_bound"].currentTextChanged.connect(lambda _, m=mode: self.app.update_radius_state(m))
@@ -176,12 +173,7 @@ class PorousPageMixin:
 
     def _create_porous_page(self, mode):
         scroll, _, layout = self._make_scroll_page()
-        title = QLabel(self.app.mode_titles[mode])
-        title.setProperty("role", "heading")
-        subtitle = QLabel(self._subtitle_for_mode(mode))
-        subtitle.setProperty("role", "subtle")
-        layout.addWidget(title)
-        layout.addWidget(subtitle)
+        title, subtitle = self._add_mode_page_header(layout, mode, self._subtitle_for_mode(mode))
 
         parameters = self._make_group(PAGE_TITLES["EN"]["parameters"])
         pl = parameters.layout()
@@ -212,9 +204,9 @@ class PorousPageMixin:
         sl = sample.layout()
         self.add_input(sl, f"{mode}_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
         self.add_input(sl, f"{mode}_radius", "Radius", 1, "mm")
-        self.add_input(sl, f"{mode}_lx", "Sample Length (X)", 5, "mm")
-        self.add_input(sl, f"{mode}_ly", "Sample Width (Y)", 5, "mm")
-        self.add_input(sl, f"{mode}_lz", "Sample Height (Z)", 5, "mm")
+        self.add_input(sl, f"{mode}_lx", SAMPLE_LENGTH_X_LABEL, 5, "mm")
+        self.add_input(sl, f"{mode}_ly", SAMPLE_WIDTH_Y_LABEL, 5, "mm")
+        self.add_input(sl, f"{mode}_lz", SAMPLE_HEIGHT_Z_LABEL, 5, "mm")
         self.add_input(sl, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
         sl.addWidget(self._create_sandwich_row(mode, default_thickness=1.0))
         self.app.inputs[f"{mode}_bound"].currentTextChanged.connect(lambda _, m=mode: self.app.update_radius_state(m))

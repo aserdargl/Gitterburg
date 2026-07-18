@@ -42,11 +42,17 @@ from services.model_service_constants import (
     CORE_LAYERS_MODE,
 )
 from services.multiple_design_constants import (
+    MULTIPLE_DEFAULT_SPACING_MM,
     MULTIPLE_GRID_X_KEY,
     MULTIPLE_GRID_Y_KEY,
+    MULTIPLE_GRID_Z_KEY,
     MULTIPLE_MODE,
+    MULTIPLE_SELECTION_HIGHLIGHT_ENABLED_KEY,
+    MULTIPLE_SHARED_GEOMETRY_KEY,
+    MULTIPLE_SAMPLE_SPACING_KEY,
     MULTIPLE_SAMPLE_VALUES_KEY,
     MULTIPLE_SELECTED_INDEX_KEY,
+    MULTIPLE_SPACING_INPUT_KEY,
 )
 from ui_components import _NoScrollComboBox
 
@@ -227,8 +233,26 @@ class LeftPanelStateMixin:
             MULTIPLE_SAMPLE_VALUES_KEY: [dict(sample) for sample in samples if isinstance(sample, dict)],
             MULTIPLE_GRID_X_KEY: int(getattr(self, "multiple_grid_x", 1)),
             MULTIPLE_GRID_Y_KEY: int(getattr(self, "multiple_grid_y", 1)),
+            MULTIPLE_GRID_Z_KEY: int(getattr(self, "multiple_grid_z", 1)),
             MULTIPLE_SELECTED_INDEX_KEY: int(getattr(self, "multiple_selected_index", 0)),
+            MULTIPLE_SHARED_GEOMETRY_KEY: bool(getattr(self, "multiple_shared_geometry_enabled", False)),
+            MULTIPLE_SELECTION_HIGHLIGHT_ENABLED_KEY: bool(getattr(self, "multiple_selection_highlight_enabled", True)),
+            MULTIPLE_SAMPLE_SPACING_KEY: self._left_panel_multiple_spacing_value(),
         }
+
+    def _left_panel_multiple_spacing_value(self) -> float:
+        if MULTIPLE_SPACING_INPUT_KEY not in getattr(self, "inputs", {}):
+            return self._left_panel_current_multiple_spacing()
+        try:
+            return float(self.get_val(MULTIPLE_SPACING_INPUT_KEY))
+        except (TypeError, ValueError):
+            return self._left_panel_current_multiple_spacing()
+
+    def _left_panel_current_multiple_spacing(self) -> float:
+        try:
+            return float(getattr(self, "multiple_sample_spacing", MULTIPLE_DEFAULT_SPACING_MM))
+        except (TypeError, ValueError):
+            return float(MULTIPLE_DEFAULT_SPACING_MM)
 
     def _store_left_panel_multiple_sample(self) -> None:
         if getattr(self, "current_mode", "") != MULTIPLE_MODE:
@@ -521,8 +545,18 @@ class LeftPanelStateMixin:
             self.multiple_samples = [dict(sample) for sample in samples if isinstance(sample, dict)]
         self.multiple_grid_x = self._left_panel_multiple_int(state, MULTIPLE_GRID_X_KEY, "multiple_grid_x")
         self.multiple_grid_y = self._left_panel_multiple_int(state, MULTIPLE_GRID_Y_KEY, "multiple_grid_y")
+        self.multiple_grid_z = self._left_panel_multiple_int(state, MULTIPLE_GRID_Z_KEY, "multiple_grid_z")
         self.multiple_selected_index = self._left_panel_multiple_selected_index(state)
+        self.multiple_shared_geometry_enabled = bool(state.get(MULTIPLE_SHARED_GEOMETRY_KEY, False))
+        self.multiple_selection_highlight_enabled = bool(state.get(MULTIPLE_SELECTION_HIGHLIGHT_ENABLED_KEY, True))
+        self.multiple_sample_spacing = self._left_panel_multiple_spacing(state)
         self._sync_left_panel_multiple_widgets()
+
+    def _left_panel_multiple_spacing(self, state: dict) -> float:
+        try:
+            return float(state.get(MULTIPLE_SAMPLE_SPACING_KEY, getattr(self, "multiple_sample_spacing", MULTIPLE_DEFAULT_SPACING_MM)))
+        except (TypeError, ValueError):
+            return float(MULTIPLE_DEFAULT_SPACING_MM)
 
     def _left_panel_multiple_int(self, state: dict, key: str, attr: str) -> int:
         try:
@@ -544,10 +578,20 @@ class LeftPanelStateMixin:
         for attr, value in (
             ("multiple_grid_x_spin", self.multiple_grid_x),
             ("multiple_grid_y_spin", self.multiple_grid_y),
+            ("multiple_grid_z_spin", self.multiple_grid_z),
         ):
             spin = getattr(self, attr, None)
             if spin is not None and hasattr(spin, "setValue"):
                 spin.setValue(value)
+        check = getattr(self, "multiple_shared_geometry_check", None)
+        if check is not None and hasattr(check, "setChecked"):
+            check.setChecked(bool(getattr(self, "multiple_shared_geometry_enabled", False)))
+        highlight = getattr(self, "multiple_selection_highlight_check", None)
+        if highlight is not None and hasattr(highlight, "setChecked"):
+            highlight.setChecked(bool(getattr(self, "multiple_selection_highlight_enabled", True)))
+        spacing = self.inputs.get(MULTIPLE_SPACING_INPUT_KEY)
+        if spacing is not None and hasattr(spacing, "setText"):
+            spacing.setText(str(getattr(self, "multiple_sample_spacing", MULTIPLE_DEFAULT_SPACING_MM)))
 
     def _apply_pending_left_panel_sequential_state(self, mode: str) -> None:
         states = getattr(self, LEFT_PANEL_RESTORED_SEQUENTIAL_ATTR, {})

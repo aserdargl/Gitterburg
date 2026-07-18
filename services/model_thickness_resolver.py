@@ -14,6 +14,7 @@ from services.model_service_constants import (
     THICKNESS_CONTROL_MODE,
     THICKNESS_CONTROL_MODE_KEY,
 )
+from services.multiple_design_constants import MULTIPLE_CHAIN_GRADIENT_THICKNESS_KEY
 from services.model_threshold_description import density_threshold_description
 
 
@@ -87,6 +88,8 @@ def _base_thickness(input_data: ThicknessInput, dependencies: ThicknessDependenc
     if input_data.mode == "Gradient" and input_data.values.get("gradient_mode") == "cell_pitch":
         return _cell_pitch_thickness(input_data, dependencies)
     if input_data.mode == "Gradient":
+        return _gradient_thickness(input_data, dependencies)
+    if input_data.values.get(MULTIPLE_CHAIN_GRADIENT_THICKNESS_KEY):
         return _gradient_thickness(input_data, dependencies)
     if input_data.mode == "Hybrid" or input_data.mode in {"Fusion", "Fusion Studio"} or input_data.existing_thickness_field is not None:
         return _existing_thickness(input_data)

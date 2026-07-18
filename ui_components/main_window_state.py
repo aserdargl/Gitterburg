@@ -36,6 +36,11 @@ from ui_components.main_window_state_constants import (
     DEFAULT_SECTION_SOLID_VIEW_ENABLED,
     DEFAULT_SUB_TAB_FONT_SIZE,
 )
+from ui_components.render_style_constants import (
+    SCALAR_BAR_DEFAULT_TITLE,
+    SURFACE_MESH_EDGE_COLOR,
+    SURFACE_MESH_EDGE_OPACITY,
+)
 
 
 @dataclass(frozen=True)
@@ -98,12 +103,18 @@ def _apply_input_collections(window: Any) -> None:
 
 
 def _apply_model_state(window: Any, state: MainWindowInitialState) -> None:
+    from services.texture.history import TextureGeometryHistory
+
     window.current_model = None
     window.current_mesh = None
     window.current_mesh_actor = None
     window.current_vedo_mesh = None
     window.current_axes_actor = None
     window.current_trap_overlay_actor = None
+    window.selection_controller = None
+    window.texture_history = TextureGeometryHistory()
+    window.texture_preview_source_mesh = None
+    window._texture_preview_rendering = False
     window.current_color = state.current_color
 
 
@@ -117,7 +128,12 @@ def _apply_render_state(window: Any, state: MainWindowInitialState) -> None:
     window.section_cap_enabled = state.section_solid_view_enabled
     window.section_cap_color = state.section_cap_color
     window.gradient_enabled = False
+    window.csa_enabled = False
     window.field_view_enabled = False
+    window.scalar_bar_title = SCALAR_BAR_DEFAULT_TITLE
+    window.surface_mesh_edges_enabled = True
+    window.surface_mesh_edge_color = SURFACE_MESH_EDGE_COLOR
+    window.surface_mesh_edge_opacity = SURFACE_MESH_EDGE_OPACITY
 
 
 def _apply_project_state(window: Any) -> None:

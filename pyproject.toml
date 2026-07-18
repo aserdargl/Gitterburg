@@ -49,6 +49,10 @@ extend-exclude = [
     "vendor",
 ]
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = [".git", ".venv", "artifacts", "build", "dist", "dist_installer", "dist_release", "vendor"]
+
 [tool.ruff.lint]
 select = ["E", "F"]
 ignore = ["E402", "E501", "F403", "F405"]

@@ -13,10 +13,25 @@ class FakeThread:
 
     def __init__(self) -> None:
         self.interrupted = False
+        self.quit_requested = False
+        self.terminated = False
+        self.wait_results = [True]
 
     def requestInterruption(self) -> None:
         """Record that interruption was requested."""
         self.interrupted = True
+
+    def quit(self) -> None:
+        """Record that graceful quit was requested."""
+        self.quit_requested = True
+
+    def terminate(self) -> None:
+        """Record that forced termination was requested."""
+        self.terminated = True
+
+    def wait(self, _msecs: int) -> bool:
+        """Return the next configured wait result."""
+        return self.wait_results.pop(0) if self.wait_results else True
 
 
 class FakeWorker:
@@ -58,8 +73,21 @@ class GenerationLifecycleTest(unittest.TestCase):
 
         self.assertEqual(1, cancellation.generation_id)
         self.assertTrue(thread.interrupted)
+        self.assertTrue(thread.quit_requested)
+        self.assertFalse(thread.terminated)
         self.assertTrue(worker.cancelled)
         self.assertTrue(lifecycle.should_ignore_result(1))
+
+    def test_cancel_terminates_thread_when_graceful_stop_fails(self) -> None:
+        """Cancellation must force-stop a thread that ignores graceful stop."""
+        lifecycle = GenerationLifecycle()
+        thread = FakeThread()
+        thread.wait_results = [False, True]
+        lifecycle.start(make_request(1), thread, FakeWorker())
+
+        lifecycle.cancel()
+
+        self.assertTrue(thread.terminated)
 
     def test_finish_thread_returns_queued_request(self) -> None:
         """A pending request must be returned after active cleanup."""

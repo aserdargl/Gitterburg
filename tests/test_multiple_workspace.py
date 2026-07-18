@@ -4,16 +4,26 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+import shiboken6
+from PySide6.QtWidgets import QApplication, QCheckBox
 
 from core.analysis import MeshStats
 from mode_catalog import MAIN_TABS, MODE_TITLES, NON_GENERATIVE_MODES, PLACEHOLDER_MODES, SUB_TABS
 from services.model_entities import GeneratedModel
 from services.model_service import GenerationCancelledError
+from services.model_service_constants import (
+    DENSITY_CONTROL_MODE,
+    FIELD_THICKNESS_KEY,
+    THICKNESS_CONTROL_MODE_KEY,
+)
 from services.model_service_fields import current_generation_stage, set_generation_stage
 from services.multiple_design_constants import (
+    MULTIPLE_EMBEDDED_SEQUENTIAL_STATE_KEY,
+    MULTIPLE_CHAIN_GRADIENT_THICKNESS_KEY,
     MULTIPLE_MAIN_TAB,
     MULTIPLE_GRID_X_KEY,
     MULTIPLE_GRID_Y_KEY,
+    MULTIPLE_GRID_Z_KEY,
     MULTIPLE_MODE,
     MULTIPLE_OVERLAY_MODE,
     MULTIPLE_OVERLAY_MODE_KEY,
@@ -31,19 +41,30 @@ from services.multiple_design_constants import (
     MULTIPLE_SAMPLE_ORIGIN_Y_KEY,
     MULTIPLE_SAMPLE_ORIGIN_Z_KEY,
     MULTIPLE_SAMPLE_POROSITY_KEY,
+    MULTIPLE_SELECTION_HIGHLIGHT_INPUT_KEY,
     MULTIPLE_SAMPLE_SPACING_KEY,
     MULTIPLE_SAMPLE_SOLID_VOLUME_KEY,
     MULTIPLE_SAMPLE_SURFACE_AREA_KEY,
     MULTIPLE_SAMPLE_STRUCTURE_KEY,
+    MULTIPLE_SAMPLE_MESH_KEY,
+    MULTIPLE_SAMPLE_MODE_INPUTS_KEY,
     MULTIPLE_SAMPLE_MODE_VALUES_KEY,
+    MULTIPLE_SAMPLE_OPERATION_CHAIN_KEY,
+    MULTIPLE_SAMPLE_OPERATION_CHAIN_VALUES_KEY,
     MULTIPLE_SAMPLE_VARIANT_KEY,
+    MULTIPLE_SAMPLE_VARIANT_NORMAL,
     MULTIPLE_SAMPLE_VALUES_KEY,
+    MULTIPLE_SPACING_INPUT_KEY,
+    MULTIPLE_VARIANT_HIDDEN_SECTIONS,
 )
+from services.merge_methods.no_merge_constants import NO_MERGE_DISPLAY_NAME
 from services.multiple_design_model import generate_multiple_model
 from services.multiple_sample_selection import multiple_sample_index_for_face
 from services.multiple_viewport_selection import MultipleViewportSelectionController
 from ui_components.main_window_mode_state_mixin import MainWindowModeStateMixin
-from ui_components.multiple_page import MultiplePageMixin
+from ui_components.left_panel_state_mixin import LeftPanelStateMixin
+from ui_components.mode_value_collectors import STRUCTURE_DENSITY_PROPERTY
+from ui_components.multiple_page import MultiplePageMixin, _MultipleEmbeddedModeApp
 
 
 class MultipleWorkspaceTest(unittest.TestCase):
@@ -67,9 +88,11 @@ class MultipleWorkspaceTest(unittest.TestCase):
         self.assertIn("_refresh_multiple_tools_bar", navigation)
 
     def test_multiple_grid_tools_use_shared_compact_stepper(self) -> None:
-        """Multiple toolbar X/Y controls must not return to the wide QSpinBox path."""
+        """Multiple toolbar X/Y/Z controls must not return to the wide QSpinBox path."""
         source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
+        toolbar_block = source.split("def _build_multiple_tools_bar", 1)[1].split("def _add_grid_tool", 1)[0]
         grid_block = source.split("def _add_grid_tool", 1)[1].split("def _add_multiple_toolbar_combo", 1)[0]
+        self.assertIn('"Z", "multiple_grid_z_spin"', toolbar_block)
         self.assertIn("from ui_components.numeric_stepper import NumericStepper", source)
         self.assertIn("NumericStepper(1, maximum", grid_block)
         self.assertIn("MULTIPLE_GRID_STEPPER_WIDTH", grid_block)
@@ -87,12 +110,19 @@ class MultipleWorkspaceTest(unittest.TestCase):
             '"Multiple_origin_x", "Position X"',
             '"Multiple_origin_y", "Position Y"',
             '"Multiple_origin_z", "Position Z"',
-            '"Multiple_spacing", "Spacing Between"',
+            'MULTIPLE_SPACING_INPUT_KEY, "Spacing Between"',
         )
         positions = [geometry_block.index(item) for item in expected_order]
         self.assertEqual(sorted(positions), positions)
         self.assertNotIn('"Multiple_lx"', sample_block)
         self.assertNotIn('"Multiple_spacing"', sample_block)
+
+    def test_multiple_spacing_uses_signed_validator_path(self) -> None:
+        """Multiple spacing must not fall back to the positive mesh-spacing validator."""
+        source = Path("ui_components/mode_page_fields_mixin.py").read_text(encoding="utf-8")
+        validator_block = source.split("def _numeric_input_validator", 1)[1].split("def _signed_numeric_validator", 1)[0]
+        self.assertIn("self._is_multiple_spacing_input(key)", validator_block)
+        self.assertLess(validator_block.index("_is_multiple_spacing_input"), validator_block.index("_is_mesh_spacing_input"))
 
     def test_family_and_cell_definition_only_live_in_multiple(self) -> None:
         """Structure family and cell definition controls must not return to shared pages."""
@@ -128,7 +158,8 @@ class MultipleWorkspaceTest(unittest.TestCase):
         self.assertLess(create_block.index("_add_multiple_variant_content"), create_block.index("_add_multiple_equation_group"))
         self.assertNotIn('"Sample Variant"', source)
         constants = Path("services/multiple_design_constants.py").read_text(encoding="utf-8")
-        self.assertIn('MULTIPLE_SAMPLE_VARIANTS = ("Gradient", "Hybrid", "Anisotropic", "Hierarchic")', constants)
+        self.assertIn('MULTIPLE_SAMPLE_VARIANT_HYBRID = "Hybrid"', constants)
+        self.assertIn('MULTIPLE_SAMPLE_VARIANTS = ("Gradient", MULTIPLE_SAMPLE_VARIANT_HYBRID, "Anisotropic", "Hierarchic")', constants)
 
     def test_multiple_variant_content_reuses_mode_pages(self) -> None:
         """Multiple variant settings must come from the real sub-tab builders."""
@@ -156,6 +187,39 @@ class MultipleWorkspaceTest(unittest.TestCase):
         self.assertEqual(1.5, calls[2][1]["cell_x"])
         self.assertEqual("Schwarz P", calls[3][1]["tpms_secondary"])
 
+    def test_multiple_chain_keeps_hybrid_mode_with_gradient_modifier(self) -> None:
+        """Hybrid then Gradient must not fall back to generating only Gradient."""
+        sample = _sample("tpms", "Gyroid") | {
+            MULTIPLE_SAMPLE_OPERATION_CHAIN_KEY: ["Hybrid", "Gradient"],
+            MULTIPLE_SAMPLE_OPERATION_CHAIN_VALUES_KEY: {
+                "Hybrid": {"merge_axis": "X", "structures": [{"name": "A"}], "merge_regions": []},
+                "Gradient": {"gradient_mode": "density", "grad_x": True, "x_start": 80.0, "x_end": 20.0},
+            },
+        }
+        calls = []
+        generate_multiple_model({MULTIPLE_SAMPLE_VALUES_KEY: [sample]}, _fake_generator(calls))
+
+        self.assertEqual("Hybrid", calls[0][0])
+        self.assertTrue(calls[0][1]["grad_x"])
+        self.assertEqual("X", calls[0][1]["merge_axis"])
+        self.assertTrue(calls[0][1][MULTIPLE_CHAIN_GRADIENT_THICKNESS_KEY])
+
+    def test_multiple_chain_values_store_real_embedded_mode_values(self) -> None:
+        """Chain state must not restore the old single selected variant payload."""
+        page = _multiple_page_probe()
+        page.app.multiple_operation_chain = ["Hybrid", "Gradient"]
+        page.app.multiple_variant_contexts = {
+            "Hybrid": {"app": _FakeEmbeddedVariant({"hy_cell": "2.6"})},
+            "Gradient": {"app": _FakeEmbeddedVariant({"g_cell": "1.8"})},
+        }
+        page._embedded_mode_values = lambda mode: {"mode": mode}
+
+        values = page._multiple_variant_values()
+
+        self.assertEqual(["Hybrid", "Gradient"], values[MULTIPLE_SAMPLE_OPERATION_CHAIN_KEY])
+        self.assertEqual({"mode": "Hybrid"}, values[MULTIPLE_SAMPLE_OPERATION_CHAIN_VALUES_KEY]["Hybrid"])
+        self.assertEqual({"mode": "Gradient"}, values[MULTIPLE_SAMPLE_OPERATION_CHAIN_VALUES_KEY]["Gradient"])
+
     def test_multiple_hybrid_overlay_uses_hybrid_colors_over_sample_color(self) -> None:
         """Multiple Hybrid regions must not fall back to the sample swatch color."""
         sample = _sample("tpms", "Gyroid", "#00FF00") | {MULTIPLE_SAMPLE_VARIANT_KEY: "Hybrid"}
@@ -176,16 +240,198 @@ class MultipleWorkspaceTest(unittest.TestCase):
         }
         calls = []
         generate_multiple_model({MULTIPLE_SAMPLE_VALUES_KEY: [sample]}, _fake_generator(calls))
-        self.assertEqual({"cell_x": 2.2, "cell_y": 2.3, "cell_z": 2.4}, calls[0][1])
+        self.assertEqual(2.2, calls[0][1]["cell_x"])
+        self.assertEqual(2.3, calls[0][1]["cell_y"])
+        self.assertEqual(2.4, calls[0][1]["cell_z"])
+        self.assertEqual(0.5, calls[0][1][MULTIPLE_SAMPLE_MESH_KEY])
 
-    def test_multiple_variant_selection_shows_only_selected_panel(self) -> None:
-        """Variant buttons must reveal only the selected sample editor."""
+    def test_multiple_variant_keeps_selected_sample_mesh_over_stored_mode_mesh(self) -> None:
+        """Hybrid-like stored values must not restore an old embedded mesh value."""
+        sample = _sample("tpms", "Gyroid") | {
+            MULTIPLE_SAMPLE_VARIANT_KEY: "Hybrid",
+            MULTIPLE_SAMPLE_MESH_KEY: 0.12,
+            MULTIPLE_SAMPLE_MODE_VALUES_KEY: {MULTIPLE_SAMPLE_MESH_KEY: 0.9, "merge_axis": "X", "structures": []},
+        }
+        calls = []
+        generate_multiple_model({MULTIPLE_SAMPLE_VALUES_KEY: [sample]}, _fake_generator(calls))
+        self.assertEqual(0.12, calls[0][1][MULTIPLE_SAMPLE_MESH_KEY])
+
+    def test_multiple_variant_selection_opens_inline_group(self) -> None:
+        """Variant buttons must open the shared left-column collapsible editor."""
         page = _multiple_page_probe()
         page.app.multiple_variant_buttons = {"Gradient": _FakeButton(), "Hybrid": _FakeButton()}
-        page.app.multiple_variant_panels = {"Gradient": _FakePanel(), "Hybrid": _FakePanel()}
+        page.app.multiple_variant_groups = {"Gradient": _FakeGroup(), "Hybrid": _FakeGroup()}
         page._set_multiple_variant("Hybrid")
-        self.assertFalse(page.app.multiple_variant_panels["Gradient"].visible)
-        self.assertTrue(page.app.multiple_variant_panels["Hybrid"].visible)
+        self.assertFalse(page.app.multiple_variant_groups["Gradient"].checked)
+        self.assertFalse(page.app.multiple_variant_groups["Gradient"].visible)
+        self.assertTrue(page.app.multiple_variant_groups["Hybrid"].checked)
+        self.assertTrue(page.app.multiple_variant_groups["Hybrid"].visible)
+
+    def test_multiple_variant_content_is_available_when_surface_is_visible(self) -> None:
+        """Multiple must keep collapsible variant editors available in the left column."""
+        page = _multiple_page_probe()
+        page.app.multiple_variant_button_row = _FakePanel()
+        page.app.multiple_variant_content = _FakePanel()
+
+        page._set_multiple_variant_surface_visible(True)
+
+        self.assertTrue(page.app.multiple_variant_button_row.visible)
+        self.assertTrue(page.app.multiple_variant_content.visible)
+
+    def test_multiple_variant_button_selects_inline_group(self) -> None:
+        """Variant button clicks must select the variant without opening a dialog."""
+        page = _multiple_page_probe()
+        page.app.multiple_variant_buttons = {"Gradient": _FakeButton(), "Hybrid": _FakeButton()}
+        page.app.multiple_variant_groups = {"Gradient": _FakeGroup(), "Hybrid": _FakeGroup()}
+        page.app.multiple_variant_contexts = {"Hybrid": {"app": _FakeEmbeddedVariant({"hy_cell": "2.6"})}}
+
+        page._on_multiple_variant_button_clicked("Hybrid")
+
+        self.assertEqual("Hybrid", page.app.multiple_selected_variant)
+        self.assertTrue(page.app.multiple_variant_buttons["Hybrid"].checked)
+        self.assertTrue(page.app.multiple_variant_groups["Hybrid"].checked)
+        self.assertEqual("Hybrid", page.app.multiple_samples[0][MULTIPLE_SAMPLE_VARIANT_KEY])
+        self.assertEqual("2.6", page.app.multiple_samples[0][MULTIPLE_SAMPLE_MODE_INPUTS_KEY]["Hybrid"]["hy_cell"])
+
+    def test_multiple_variant_button_is_active_when_inline_group_opens(self) -> None:
+        """Opening a Multiple variant group must color the selected button immediately."""
+        page = _multiple_page_probe()
+        page.app.multiple_variant_buttons = {"Hybrid": _FakeButton()}
+        page.app.multiple_variant_groups = {"Hybrid": _FakeGroup()}
+
+        page._on_multiple_variant_button_clicked("Hybrid")
+
+        self.assertTrue(page.app.multiple_variant_buttons["Hybrid"].checked)
+        self.assertTrue(page.app.multiple_variant_groups["Hybrid"].checked)
+
+    def test_multiple_active_variant_button_toggles_inline_group(self) -> None:
+        """Clicking an active variant button must collapse the inline settings without clearing selection."""
+        page = _multiple_page_probe()
+        page.app.multiple_variant_buttons = {"Hybrid": _FakeButton()}
+        page.app.multiple_variant_groups = {"Hybrid": _FakeGroup()}
+        page._set_multiple_variant("Hybrid")
+
+        page._on_multiple_variant_button_clicked("Hybrid")
+
+        self.assertEqual("Hybrid", page.app.multiple_selected_variant)
+        self.assertTrue(page.app.multiple_variant_buttons["Hybrid"].checked)
+        self.assertFalse(page.app.multiple_variant_groups["Hybrid"].checked)
+
+    def test_multiple_variant_dialog_path_is_removed(self) -> None:
+        """Variant settings must not restore the separate dialog/window path."""
+        source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
+        constants = Path("services/multiple_design_constants.py").read_text(encoding="utf-8")
+
+        self.assertNotIn("_exec_multiple_variant_dialog", source)
+        self.assertNotIn("_create_multiple_variant_dialog", source)
+        self.assertNotIn("_multiple_variant_dialog_scroll", source)
+        self.assertNotIn("_return_multiple_variant_panel", source)
+        self.assertNotIn("_multiple_variant_dialog_sample_selector", source)
+        self.assertNotIn("_multiple_variant_dialog_sample_combo", source)
+        self.assertNotIn("_on_multiple_variant_dialog_sample_changed", source)
+        self.assertNotIn("_multiple_variant_dialog_allows_sample_selection", source)
+        self.assertNotIn("MULTIPLE_DIALOG_SAMPLE_LABEL", constants)
+        self.assertNotIn("MULTIPLE_DIALOG_SAMPLE_WIDTH", constants)
+
+    def test_multiple_variant_inline_group_omits_shared_geometry_groups(self) -> None:
+        """Embedded shared geometry groups must not return to Multiple variant editors."""
+        page = _multiple_page_probe()
+        unit_cell_group = object()
+        sample_group = object()
+        live_group = object()
+        equation_group = object()
+        parameters = object()
+        proxy = type(
+            "Proxy",
+            (),
+            {
+                "page_meta": {
+                    "Anisotropic": {
+                        "section_titles": {
+                            "unit_cell": unit_cell_group,
+                            "sample": sample_group,
+                            "live": live_group,
+                            "equation": equation_group,
+                        },
+                        "groups": [unit_cell_group, sample_group, parameters, live_group, equation_group],
+                    }
+                }
+            },
+        )()
+
+        self.assertEqual([parameters], page._embedded_mode_groups(proxy, "Anisotropic"))
+
+    def test_multiple_variant_hidden_sections_lock_dimensions_out(self) -> None:
+        """Multiple variant hidden sections must include the old Dimensions path."""
+        self.assertEqual({"sample", "unit_cell", "live", "equation"}, set(MULTIPLE_VARIANT_HIDDEN_SECTIONS))
+
+    def test_gradient_multiple_variant_keeps_gradient_controls(self) -> None:
+        """Gradient variant must keep its Multiple-specific control host."""
+        page = _multiple_page_probe()
+        host = object()
+        proxy = type("Proxy", (), {"_gradient_parameter_host": host})()
+
+        self.assertEqual([host], page._embedded_mode_extra_widgets(proxy, "Gradient"))
+
+    def test_gradient_multiple_variant_renames_gradient_host(self) -> None:
+        """Gradient host must not keep the generic sub-tab title in Multiple."""
+        page = _multiple_page_probe()
+        host = _FakeTitleGroup()
+        proxy = type("Proxy", (), {"_gradient_parameter_host": host})()
+
+        page._apply_multiple_variant_extra_titles(proxy, "Gradient")
+
+        self.assertEqual("Gradient Axes", host.title)
+
+    def test_multiple_variant_pages_are_lazy_loaded(self) -> None:
+        """Multiple must not build every embedded variant editor during page open."""
+        source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
+        add_block = source.split("def _add_embedded_variant_page", 1)[1].split(
+            "def _ensure_multiple_variant_loaded", 1
+        )[0]
+        ensure_block = source.split("def _ensure_multiple_variant_loaded", 1)[1].split(
+            "def _variant_settings_widget", 1
+        )[0]
+
+        self.assertNotIn("builder.create_mode_page(mode)", add_block)
+        self.assertIn("builder.create_mode_page(mode)", ensure_block)
+        self.assertIn("multiple_variant_pending_inputs", source)
+
+    def test_unloaded_multiple_variant_inputs_are_kept_pending(self) -> None:
+        """Stored variant values must survive until the lazy editor is opened."""
+        page = _multiple_page_probe()
+        page.app.multiple_variant_contexts = {"Hybrid": {"loaded": False}}
+        page.app.multiple_variant_pending_inputs = {}
+
+        page._write_embedded_inputs("Hybrid", {"hy_cell": "2.6"})
+
+        self.assertEqual({"hy_cell": "2.6"}, page._embedded_mode_inputs("Hybrid"))
+        self.assertEqual({"hy_cell": "2.6"}, page.app.multiple_variant_pending_inputs["Hybrid"])
+
+    def test_multiple_variant_second_click_does_not_clear_selection(self) -> None:
+        """Clicking the active variant again must only collapse the inline group."""
+        page = _multiple_page_probe()
+        page.app.multiple_variant_buttons = {"Gradient": _FakeButton(), "Hybrid": _FakeButton()}
+        page.app.multiple_variant_groups = {"Gradient": _FakeGroup(), "Hybrid": _FakeGroup()}
+        page._set_multiple_variant("Gradient")
+        page._on_multiple_variant_button_clicked("Gradient")
+        self.assertEqual("Gradient", page.app.multiple_selected_variant)
+        self.assertTrue(page.app.multiple_variant_buttons["Gradient"].checked)
+        self.assertFalse(page.app.multiple_variant_groups["Gradient"].checked)
+
+    def test_multiple_variant_deactivate_returns_selection_to_normal(self) -> None:
+        """Right-click Deactivate path must be the only variant clearing path."""
+        page = _multiple_page_probe()
+        page.app.multiple_variant_buttons = {"Gradient": _FakeButton(), "Hybrid": _FakeButton()}
+        page.app.multiple_variant_groups = {"Gradient": _FakeGroup(), "Hybrid": _FakeGroup()}
+        page._set_multiple_variant("Gradient")
+
+        page._deactivate_multiple_variant("Gradient")
+
+        self.assertEqual(MULTIPLE_SAMPLE_VARIANT_NORMAL, page.app.multiple_selected_variant)
+        self.assertFalse(page.app.multiple_variant_buttons["Gradient"].checked)
+        self.assertFalse(page.app.multiple_variant_groups["Gradient"].checked)
+        self.assertEqual(MULTIPLE_SAMPLE_VARIANT_NORMAL, page.app.multiple_samples[0][MULTIPLE_SAMPLE_VARIANT_KEY])
 
     def test_multiple_toolbar_does_not_restore_duplicate_or_clear(self) -> None:
         """Multiple controls must not restore removed Duplicate or Clear buttons."""
@@ -195,16 +441,46 @@ class MultipleWorkspaceTest(unittest.TestCase):
         self.assertNotIn("_duplicate_multiple_sample", source)
         self.assertNotIn("_clear_selected_multiple_sample", source)
 
+    def test_multiple_toolbar_chain_lives_between_color_and_add(self) -> None:
+        """Chain must stay in the shared Multiple toolbar instead of a local variant patch."""
+        source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
+        toolbar = source.split("def _build_multiple_tools_bar", 1)[1].split("def _add_grid_tool", 1)[0]
+
+        self.assertLess(toolbar.index("_add_multiple_color_tool"), toolbar.index("_add_multiple_chain_tool"))
+        self.assertLess(toolbar.index("_add_multiple_chain_tool"), toolbar.index("_add_multiple_add_tool"))
+        self.assertIn("material_color_button_style(C_BTN_GREEN)", source)
+
     def test_multiple_grid_values_update_grid_size_and_preview(self) -> None:
-        """X/Y grid controls must resize samples without a separate apply button."""
+        """X/Y/Z grid controls must resize samples without a separate apply button."""
         page = _multiple_page_probe()
         page.app.multiple_grid_x_spin = _FakeSpin(2)
         page.app.multiple_grid_y_spin = _FakeSpin(2)
+        page.app.multiple_grid_z_spin = _FakeSpin(2)
         page._on_multiple_grid_value_changed()
         self.assertEqual(2, page.app.multiple_grid_x)
         self.assertEqual(2, page.app.multiple_grid_y)
-        self.assertEqual(4, len(page.app.multiple_samples))
+        self.assertEqual(2, page.app.multiple_grid_z)
+        self.assertEqual(8, len(page.app.multiple_samples))
         self.assertEqual([(MULTIPLE_MODE, True)], page.app.run_generator_calls)
+
+    def test_z_grid_added_samples_reuse_last_selected_parameters(self) -> None:
+        """Z-added samples must not fall back to default sample parameters."""
+        page = _multiple_page_probe()
+        _set_multiple_controls(page, "S1", "Schwarz P", "44", "2.5", "0.21")
+        page.app.inputs["Multiple_lx"].setText("7")
+        page.app.inputs["Multiple_ly"].setText("8")
+        page.app.inputs["Multiple_lz"].setText("9")
+        page.app.multiple_grid_x_spin = _FakeSpin(1)
+        page.app.multiple_grid_y_spin = _FakeSpin(1)
+        page.app.multiple_grid_z_spin = _FakeSpin(3)
+
+        page._on_multiple_grid_value_changed()
+
+        added = page.app.multiple_samples[2]
+        self.assertEqual("Schwarz P", added[MULTIPLE_SAMPLE_STRUCTURE_KEY])
+        self.assertEqual((44.0, 2.5, 0.21), (added["density"], added["cell"], added[MULTIPLE_SAMPLE_MESH_KEY]))
+        self.assertEqual((7.0, 8.0, 9.0), (added["length"], added["width"], added["height"]))
+        self.assertEqual(MULTIPLE_SAMPLE_ORIGIN_AUTO, added[MULTIPLE_SAMPLE_ORIGIN_MODE_KEY])
 
     def test_multiple_toolbar_does_not_restore_apply_grid(self) -> None:
         """Multiple toolbar must not restore the old Apply Grid button path."""
@@ -272,6 +548,19 @@ class MultipleWorkspaceTest(unittest.TestCase):
         self.assertEqual(2, model.profile["multiple_grid_x"])
         self.assertGreaterEqual(float(model.vertices[6:, 1].min()), 2.0)
 
+    def test_multiple_model_uses_grid_layers(self) -> None:
+        """Grid Z settings must not fall back to the old single-layer layout."""
+        values = {
+            MULTIPLE_GRID_X_KEY: 1,
+            MULTIPLE_GRID_Y_KEY: 1,
+            MULTIPLE_GRID_Z_KEY: 2,
+            MULTIPLE_SAMPLE_SPACING_KEY: 1.0,
+            MULTIPLE_SAMPLE_VALUES_KEY: [_sample("tpms", "Gyroid"), _sample("tpms", "Schwarz P")],
+        }
+        model = generate_multiple_model(values, _fake_generator([]))
+        self.assertEqual(2, model.profile["multiple_grid_z"])
+        self.assertGreaterEqual(float(model.vertices[3:, 2].min()), 1.0)
+
     def test_multiple_manual_origin_overrides_grid_offset(self) -> None:
         """Manual sample coordinates must not be replaced by the old grid path."""
         placed = _sample("tpms", "Schwarz P") | {
@@ -297,12 +586,54 @@ class MultipleWorkspaceTest(unittest.TestCase):
         model = generate_multiple_model(values, _fake_generator([]))
         self.assertEqual(1.25, float(model.vertices[3:, 0].min()))
 
+    def test_multiple_negative_spacing_overlaps_automatic_samples(self) -> None:
+        """Negative Multiple spacing must not fall back to the old zero-clamp path."""
+        values = {
+            MULTIPLE_SAMPLE_SPACING_KEY: -0.25,
+            MULTIPLE_SAMPLE_VALUES_KEY: [_sample("tpms", "Gyroid"), _sample("tpms", "Schwarz P")],
+        }
+        model = generate_multiple_model(values, _fake_generator([]))
+        self.assertEqual(0.75, float(model.vertices[3:, 0].min()))
+
     def test_spacing_change_recomputes_automatic_multiple_origins(self) -> None:
         """Spacing edits must not leave the old default origin path active."""
         page = _multiple_page_probe()
-        page.app.inputs["Multiple_spacing"].setText("0.25")
+        page.app.inputs[MULTIPLE_SPACING_INPUT_KEY].setText("0.25")
         page._prepare_multiple_samples_for_generation()
         self.assertEqual(1.25, page.app.multiple_samples[1][MULTIPLE_SAMPLE_ORIGIN_X_KEY])
+
+    def test_restored_zero_spacing_is_initial_multiple_spacing_source(self) -> None:
+        """Restored zero spacing must not fall back to the old 1 mm input default."""
+        page = _multiple_page_probe()
+        page.app.multiple_sample_spacing = 0.0
+        page.app.inputs[MULTIPLE_SPACING_INPUT_KEY].setText("1")
+
+        self.assertEqual(0.0, page._initial_multiple_spacing_value())
+
+    def test_pending_multiple_spacing_seeds_page_before_input_default(self) -> None:
+        """Pending restored spacing must be used before the page writes 1 mm."""
+        page = _multiple_page_probe()
+        page.app._left_panel_restored_multiple_state = {MULTIPLE_SAMPLE_SPACING_KEY: 2.75}
+        page.app.multiple_sample_spacing = 1.0
+
+        page._ensure_multiple_state()
+
+        self.assertEqual(2.75, page.app.multiple_sample_spacing)
+
+    def test_spacing_text_change_updates_saved_multiple_spacing(self) -> None:
+        """Spacing edits must update the central value before focus leaves the field."""
+        page = _multiple_page_probe()
+
+        page._on_multiple_spacing_text_changed("2.75")
+
+        self.assertEqual(2.75, page.app.multiple_sample_spacing)
+
+    def test_multiple_spacing_save_uses_restored_value_without_widget(self) -> None:
+        """Spacing persistence must not restore the old default when the widget is absent."""
+        app = _LeftPanelMultipleSpacingProbe()
+        app.multiple_sample_spacing = 0.25
+
+        self.assertEqual(0.25, app._left_panel_multiple_spacing_value())
 
     def test_multiple_generation_keeps_only_mesh_parts_before_assembly(self) -> None:
         """Multiple must not keep full GeneratedModel objects until final assembly."""
@@ -360,6 +691,157 @@ class MultipleWorkspaceTest(unittest.TestCase):
         page._select_multiple_sample(1)
         self.assertEqual(("S2", "Gyroid", "48.0", "2.4", "0.32"), _multiple_control_values(page))
 
+    def test_shared_multiple_geometry_applies_selected_dimensions_to_all_samples(self) -> None:
+        """Same for all must apply selected geometry without changing sample identity."""
+        page = _multiple_page_probe()
+        page.app.multiple_shared_geometry_enabled = True
+        _set_multiple_controls(page, "S1", "Schwarz P", "22", "1.7", "0.11")
+        page.app.inputs["Multiple_lx"].setText("7")
+        page.app.inputs["Multiple_ly"].setText("8")
+        page.app.inputs["Multiple_lz"].setText("9")
+
+        page._prepare_multiple_samples_for_generation()
+
+        for sample in page.app.multiple_samples:
+            self.assertEqual((22.0, 1.7, 7.0, 8.0, 9.0, 0.11), _sample_geometry(sample))
+        self.assertEqual("S2", page.app.multiple_samples[1][MULTIPLE_SAMPLE_NAME_KEY])
+
+    def test_disabled_shared_multiple_geometry_keeps_per_sample_dimensions(self) -> None:
+        """Same for all OFF must not restore the old shared-geometry path."""
+        page = _multiple_page_probe()
+        page.app.multiple_shared_geometry_enabled = False
+        _set_multiple_controls(page, "S1", "Gyroid", "22", "1.7", "0.11")
+        page._prepare_multiple_samples_for_generation()
+        page._select_multiple_sample(1)
+        _set_multiple_controls(page, "S2", "Schwarz P", "48", "2.4", "0.32")
+
+        page._prepare_multiple_samples_for_generation()
+
+        self.assertNotEqual(
+            _sample_geometry(page.app.multiple_samples[0]),
+            _sample_geometry(page.app.multiple_samples[1]),
+        )
+
+    def test_shared_multiple_geometry_edits_do_not_generate_preview(self) -> None:
+        """Same for all changes must wait for explicit Preview or Generate."""
+        page = _multiple_page_probe()
+
+        page._on_multiple_shared_geometry_toggled(True)
+        page.app.inputs["Multiple_lx"].setText("7")
+        page._on_multiple_shared_geometry_changed()
+
+        self.assertEqual([], page.app.run_generator_calls)
+
+    def test_multiple_rebuild_ignores_deleted_toggle_widgets(self) -> None:
+        """Multiple page rebuild must not read deleted checkbox objects."""
+        QApplication.instance() or QApplication([])
+        page = _multiple_page_probe()
+        page.app.multiple_shared_geometry_enabled = True
+        page.app.multiple_selection_highlight_enabled = False
+        page.app.multiple_shared_geometry_check = _deleted_checkbox(False)
+        page.app.multiple_selection_highlight_check = _deleted_checkbox(True)
+
+        self.assertTrue(page._is_shared_multiple_geometry_enabled())
+        self.assertFalse(page._is_multiple_selection_highlight_enabled())
+
+    def test_all_multiple_variant_inputs_are_saved_per_sample(self) -> None:
+        """Hidden Multiple variant panels must not fall back to the last selected variant."""
+        page = _multiple_page_probe()
+        page.app.multiple_variant_contexts = {
+            "Gradient": {"app": _FakeEmbeddedVariant({"g_cell": "1.8"})},
+            "Hybrid": {"app": _FakeEmbeddedVariant({"hy_cell": "2.6"})},
+        }
+        page.app.multiple_selected_variant = "Hybrid"
+
+        values = page._multiple_variant_values()
+
+        self.assertEqual("2.6", values[MULTIPLE_SAMPLE_MODE_INPUTS_KEY]["Hybrid"]["hy_cell"])
+        self.assertEqual("1.8", values[MULTIPLE_SAMPLE_MODE_INPUTS_KEY]["Gradient"]["g_cell"])
+
+    def test_multiple_variant_restore_writes_each_variant_inputs(self) -> None:
+        """Stored Multiple variant inputs must restore through the shared variant map."""
+        page = _multiple_page_probe()
+        gradient = _FakeEmbeddedVariant({})
+        hybrid = _FakeEmbeddedVariant({})
+        page.app.multiple_variant_contexts = {
+            "Gradient": {"app": gradient},
+            "Hybrid": {"app": hybrid},
+        }
+        page.app.multiple_selected_variant = "Hybrid"
+        sample = {
+            MULTIPLE_SAMPLE_VARIANT_KEY: "Hybrid",
+            MULTIPLE_SAMPLE_MODE_INPUTS_KEY: {
+                "Gradient": {"g_cell": "1.8"},
+                "Hybrid": {"hy_cell": "2.6"},
+            },
+        }
+
+        page._load_multiple_variant_values(sample)
+
+        self.assertEqual("1.8", gradient.written["g_cell"])
+        self.assertEqual("2.6", hybrid.written["hy_cell"])
+
+    def test_multiple_gradient_does_not_store_empty_sequential_state(self) -> None:
+        """Gradient variant inputs must not restore the old sequential layout path."""
+        page = _multiple_page_probe()
+        gradient = _FakeEmbeddedVariant({"g_cell": "1.8"})
+        page.app.multiple_variant_contexts = {
+            "Gradient": {"app": gradient, "builder": _FailingSequentialCaptureBuilder()},
+        }
+
+        values = page._embedded_mode_inputs("Gradient")
+
+        self.assertNotIn(MULTIPLE_EMBEDDED_SEQUENTIAL_STATE_KEY, values)
+        self.assertEqual("1.8", values["g_cell"])
+
+    def test_multiple_gradient_ignores_legacy_sequential_state(self) -> None:
+        """Legacy Gradient state must not rebuild a missing gradient sequence layout."""
+        page = _multiple_page_probe()
+        gradient = _FakeEmbeddedVariant({})
+        builder = _FailingSequentialRebuildBuilder()
+        page.app.multiple_variant_contexts = {"Gradient": {"app": gradient, "builder": builder}}
+
+        page._write_embedded_inputs(
+            "Gradient",
+            {MULTIPLE_EMBEDDED_SEQUENTIAL_STATE_KEY: {"region_count": 2, "regions": [], "merge_regions": []}},
+        )
+
+        self.assertFalse(builder.rebuild_requested)
+
+    def test_multiple_hybrid_sample_selection_restores_dynamic_cards(self) -> None:
+        """Selecting S1 must rebuild its Hybrid cards instead of keeping S2 cards."""
+        page = _multiple_page_probe()
+        proxy = _MultipleEmbeddedModeApp(page.app, "Hybrid")
+        builder = _FakeSequentialBuilder(proxy)
+        context = {"app": proxy, "builder": builder}
+        page.app.multiple_variant_contexts = {"Hybrid": context}
+
+        page._write_embedded_inputs("Hybrid", _hybrid_mode_inputs("S2", 3, "55", "Smoothstep"))
+        page._write_embedded_inputs("Hybrid", _hybrid_mode_inputs("S1", 2, "40", NO_MERGE_DISPLAY_NAME))
+
+        self.assertEqual(2, builder.rebuilt_count)
+        self.assertEqual("2", proxy.hybrid_count_input.text())
+        self.assertEqual("40", proxy.hybrid_region_widgets[0]["density"].text())
+        self.assertEqual(NO_MERGE_DISPLAY_NAME, proxy.hybrid_merge_widgets[0]["method"].currentData())
+
+    def test_multiple_hybrid_restore_keeps_density_mode_after_generate(self) -> None:
+        """Multiple Hybrid restore must not turn density cards back into thickness."""
+        page = _multiple_page_probe()
+        proxy = _MultipleEmbeddedModeApp(page.app, "Hybrid")
+        widget = _fake_hybrid_region()
+        state = {
+            "density": 42.0,
+            FIELD_THICKNESS_KEY: 0.9,
+            THICKNESS_CONTROL_MODE_KEY: DENSITY_CONTROL_MODE,
+        }
+
+        page._apply_embedded_structure_state(proxy, widget, state, 0)
+
+        self.assertTrue(widget["density_mode"].isChecked())
+        self.assertEqual("42.0", widget["density"].text())
+        self.assertEqual("42.0", widget["density"].property(STRUCTURE_DENSITY_PROPERTY))
+        self.assertEqual("0.9", widget["density"].property(FIELD_THICKNESS_KEY))
+
     def test_sticky_mesh_change_stores_selected_multiple_sample(self) -> None:
         """Sticky mesh edits must update the selected sample before Generate."""
         source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
@@ -372,7 +854,7 @@ class MultipleWorkspaceTest(unittest.TestCase):
         app = _MultipleGenerateAllProbe()
         app.generate_all_current_mode()
         self.assertEqual([(MULTIPLE_MODE, False)], app.run_generator_calls)
-        self.assertEqual([0.25, 0.25], [sample["mesh"] for sample in app.multiple_samples])
+        self.assertEqual([0.25, 0.25], [sample[MULTIPLE_SAMPLE_MESH_KEY] for sample in app.multiple_samples])
         self.assertEqual("0.25", app.inputs["Multiple_mesh"].text())
 
     def test_add_sample_refreshes_multiple_preview(self) -> None:
@@ -423,6 +905,51 @@ class MultipleWorkspaceTest(unittest.TestCase):
 
         self.assertEqual([], owner.page_builder.selected_indices)
 
+    def test_multiple_selection_highlight_tool_lives_before_color(self) -> None:
+        """Multiple active-sample highlight must not return to an always-on render path."""
+        source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
+        toolbar = source.split("def _build_multiple_tools_bar", 1)[1].split("def _add_grid_tool", 1)[0]
+        self.assertLess(
+            toolbar.index("_add_multiple_selection_highlight_tool"),
+            toolbar.index("_add_multiple_color_tool"),
+        )
+        self.assertIn("multiple_selection_highlight_enabled = True", source)
+        self.assertIn("check.toggled.connect(self._on_multiple_selection_highlight_toggled)", source)
+
+    def test_multiple_selected_region_highlight_is_centralized(self) -> None:
+        """Selected Multiple region colors must use the shared highlight helper."""
+        from services.multiple_selection_highlight import apply_selected_region_highlight
+
+        colors = np.array([[100, 120, 140, 255], [50, 60, 70, 255]], dtype=np.uint8)
+        owner = type("Owner", (), {"multiple_selected_index": 0, "multiple_selection_highlight_enabled": True})()
+        apply_selected_region_highlight(colors, 0, 1, 0, owner)
+        self.assertEqual([159, 171, 184], colors[0, :3].tolist())
+        self.assertEqual([50, 60, 70], colors[1, :3].tolist())
+
+    def test_multiple_selected_region_highlight_can_be_disabled(self) -> None:
+        """Disabled toolbar tick must leave the old sample color unchanged."""
+        from services.multiple_selection_highlight import apply_selected_region_highlight
+
+        colors = np.array([[100, 120, 140, 255]], dtype=np.uint8)
+        owner = type("Owner", (), {"multiple_selected_index": 0, "multiple_selection_highlight_enabled": False})()
+        apply_selected_region_highlight(colors, 0, 1, 0, owner)
+        self.assertEqual([100, 120, 140], colors[0, :3].tolist())
+
+    def test_multiple_sample_selection_refreshes_active_highlight(self) -> None:
+        """Selecting a sample must not wait for Generate to update the active highlight."""
+        page = _multiple_page_probe()
+        page.app.current_model = object()
+        page._select_multiple_sample(1)
+        self.assertEqual([False], page.app.render_settings_calls)
+
+    def test_multiple_actor_region_highlight_uses_same_helper(self) -> None:
+        """Actor region colors must not bypass the selected-sample highlight path."""
+        from services.multiple_selection_highlight import selected_region_highlight_color
+
+        owner = type("Owner", (), {"multiple_selected_index": 1, "multiple_selection_highlight_enabled": True})()
+        color = selected_region_highlight_color("#6496C8", 1, owner, _FakePv)
+        self.assertEqual("#9FBEDD", color)
+
 
 def _sample(family: str, structure: str, color: str = "#3A6DB5") -> dict:
     return {
@@ -432,7 +959,7 @@ def _sample(family: str, structure: str, color: str = "#3A6DB5") -> dict:
         "length": 1.0,
         "width": 1.0,
         "height": 1.0,
-        "mesh": 0.5,
+        MULTIPLE_SAMPLE_MESH_KEY: 0.5,
     }
 
 
@@ -523,14 +1050,35 @@ def _multiple_control_values(page: MultiplePageMixin) -> tuple[str, str, str, st
     )
 
 
+def _sample_geometry(sample: dict) -> tuple:
+    return (
+        sample.get("density"),
+        sample.get("cell"),
+        sample.get("length"),
+        sample.get("width"),
+        sample.get("height"),
+        sample.get(MULTIPLE_SAMPLE_MESH_KEY),
+    )
+
+
+def _deleted_checkbox(checked: bool) -> QCheckBox:
+    checkbox = QCheckBox()
+    checkbox.setChecked(checked)
+    shiboken6.delete(checkbox)
+    return checkbox
+
+
 class _FakeMultipleApp:
     def __init__(self) -> None:
         self.sync_sticky_mesh_calls = 0
         self.run_generator_calls = []
         self.current_mode = MULTIPLE_MODE
         self.multiple_selected_index = 0
+        self.multiple_shared_geometry_enabled = False
+        self.multiple_selection_highlight_enabled = True
         self.multiple_grid_x = 3
         self.multiple_grid_y = 1
+        self.multiple_grid_z = 1
         self.multiple_samples = [_named_sample("S1"), _named_sample("S2") | {"structure": "Schwarz P", "mesh": 0.42}]
         self.inputs = {
             "Multiple_name": _FakeLineEdit("S1"),
@@ -545,15 +1093,18 @@ class _FakeMultipleApp:
             "Multiple_origin_x": _FakeLineEdit("0"),
             "Multiple_origin_y": _FakeLineEdit("0"),
             "Multiple_origin_z": _FakeLineEdit("0"),
-            "Multiple_spacing": _FakeLineEdit("1"),
+            MULTIPLE_SPACING_INPUT_KEY: _FakeLineEdit("1"),
             "Multiple_seed_count": _FakeLineEdit("24"),
             "Multiple_random_seed": _FakeLineEdit("42"),
             "Multiple_smoothing_sigma": _FakeLineEdit("1.6"),
+            MULTIPLE_SELECTION_HIGHLIGHT_INPUT_KEY: _FakeButton(),
         }
         self.input_meta = {}
         self.multiple_sample_buttons = []
         self.multiple_variant_buttons = {}
         self.multiple_variant_panels = {}
+        self.current_model = None
+        self.render_settings_calls = []
 
     def get_val(self, key: str) -> float:
         return float(self.inputs[key].text())
@@ -563,6 +1114,12 @@ class _FakeMultipleApp:
 
     def run_generator(self, mode: str, preview: bool = False) -> None:
         self.run_generator_calls.append((mode, preview))
+
+    def _collect_mode_values(self, mode: str) -> dict:
+        return {"mode": mode}
+
+    def apply_render_settings(self, reset_camera: bool) -> None:
+        self.render_settings_calls.append(reset_camera)
 
 
 class _MultipleGenerateAllProbe(MainWindowModeStateMixin):
@@ -577,6 +1134,15 @@ class _MultipleGenerateAllProbe(MainWindowModeStateMixin):
 
     def run_generator(self, mode: str, preview: bool = False) -> None:
         self.run_generator_calls.append((mode, preview))
+
+
+class _LeftPanelMultipleSpacingProbe(LeftPanelStateMixin):
+    def __init__(self) -> None:
+        self.inputs = {}
+        self.multiple_sample_spacing = 1.0
+
+    def get_val(self, _key: str) -> float:
+        raise AssertionError("Spacing widget should not be required.")
 
 
 class _FakeMultipleViewportOwner:
@@ -639,15 +1205,34 @@ class _FakePicker:
         return self.cell_id
 
 
+class _FakePv:
+    @staticmethod
+    def Color(value: str) -> "_FakePvColor":
+        """Create the color adapter expected by selection highlighting."""
+        return _FakePvColor(value)
+
+
+class _FakePvColor:
+    def __init__(self, value: str) -> None:
+        self.int_rgb = tuple(int(value[index:index + 2], 16) for index in (1, 3, 5))
+
+
 class _FakeLineEdit:
     def __init__(self, value: str) -> None:
         self._value = value
+        self._properties = {}
 
     def setText(self, value: str) -> None:
         self._value = str(value)
 
     def text(self) -> str:
         return self._value
+
+    def setProperty(self, key: str, value: object) -> None:
+        self._properties[key] = value
+
+    def property(self, key: str) -> object:
+        return self._properties.get(key)
 
 
 class _FakeCombo(_FakeLineEdit):
@@ -685,6 +1270,145 @@ class _FakeSpin:
         return self._value
 
 
+class _FakeEmbeddedVariant:
+    def __init__(self, values: dict) -> None:
+        self.values = dict(values)
+        self.written = {}
+
+    def snapshot_inputs(self) -> dict:
+        return dict(self.values)
+
+    def write_inputs(self, values: dict) -> None:
+        self.values.update(values)
+        self.written.update(values)
+
+
+def _mutate_embedded_variant(variant: _FakeEmbeddedVariant, value: str, result: bool) -> bool:
+    variant.values["hy_cell"] = value
+    return result
+
+
+def _hybrid_mode_inputs(name: str, count: int, density: str, method: str) -> dict:
+    regions = [{"name": name, "family": "tpms", "tpms": "Gyroid", "density": density}]
+    regions.extend({"name": f"{name}-{index}", "family": "tpms", "tpms": "Schwarz P", "density": density} for index in range(2, count + 1))
+    return {
+        MULTIPLE_EMBEDDED_SEQUENTIAL_STATE_KEY: {
+            "region_count": count,
+            "regions": regions,
+            "merge_regions": [{"method_display": method}],
+        },
+    }
+
+
+class _FakeSequentialBuilder:
+    def __init__(self, app) -> None:
+        self.app = app
+        self.rebuilt_count = 0
+
+    def _sequential_mode_state(self, _mode: str) -> dict:
+        return {
+            "count_input_attr": "hybrid_count_input",
+            "structure_widgets_attr": "hybrid_region_widgets",
+            "merge_widgets_attr": "hybrid_merge_widgets",
+        }
+
+    def _rebuild_sequential_regions(self, _mode: str, count: int) -> None:
+        self.rebuilt_count = int(count)
+        self.app.hybrid_count_input = _FakeLineEdit(str(count))
+        self.app.hybrid_region_widgets = [_fake_hybrid_region() for _index in range(count)]
+        self.app.hybrid_merge_widgets = [_fake_hybrid_merge() for _index in range(max(count - 1, 0))]
+
+    def _refresh_sequential_ui(self, _mode: str) -> None:
+        return None
+
+
+class _FailingSequentialCaptureBuilder:
+    def _capture_sequential_state(self, _mode: str):
+        raise AssertionError("Gradient should not capture sequential state")
+
+    def _is_fusion_mode(self, _mode: str) -> bool:
+        return False
+
+
+class _FailingSequentialRebuildBuilder:
+    def __init__(self) -> None:
+        self.rebuild_requested = False
+
+    def _rebuild_sequential_regions(self, _mode: str, _count: int) -> None:
+        self.rebuild_requested = True
+        raise AssertionError("Gradient should not rebuild sequential state")
+
+    def _is_fusion_mode(self, _mode: str) -> bool:
+        return False
+
+
+def _fake_hybrid_region() -> dict:
+    return {
+        "name": _FakeLineEdit(""),
+        "family": _FakeCombo("TPMS"),
+        "tpms": _FakeCombo("Gyroid"),
+        "custom": _FakeButton(),
+        "eq": _FakePlainText(),
+        "density": _FakeLineEdit("30"),
+        "cell": _FakeLineEdit("1"),
+        "density_mode": _FakeButton(),
+        "color_chip": _FakeColorChip(),
+        "color_chip_style": lambda color: color,
+    }
+
+
+def _fake_hybrid_merge() -> dict:
+    return {
+        "method": _FakeDataCombo("Smoothstep"),
+        "boundary_position": None,
+        "interphase_enabled": None,
+        "interphase_thickness": None,
+        "interphase_family": None,
+        "interphase_structure": None,
+        "interphase_cell": None,
+        "interphase_density": None,
+        "param_widgets": {},
+    }
+
+
+class _FakePlainText:
+    def __init__(self) -> None:
+        self.value = ""
+
+    def setPlainText(self, value: str) -> None:
+        self.value = str(value)
+
+    def toPlainText(self) -> str:
+        return self.value
+
+
+class _FakeColorChip:
+    def __init__(self) -> None:
+        self.properties = {}
+        self.style = ""
+
+    def setProperty(self, key: str, value: str) -> None:
+        self.properties[key] = value
+
+    def setStyleSheet(self, style: str) -> None:
+        self.style = style
+
+
+class _FakeDataCombo(_FakeCombo):
+    def __init__(self, value: str) -> None:
+        super().__init__(value)
+        self._data = [value, NO_MERGE_DISPLAY_NAME]
+
+    def currentData(self):
+        return self._value
+
+    def findData(self, value: str) -> int:
+        return self._data.index(value) if value in self._data else -1
+
+    def setCurrentIndex(self, index: int) -> None:
+        self._value = self._data[index]
+
+
 class _FakeButton:
     def __init__(self) -> None:
         self.checked = False
@@ -693,6 +1417,9 @@ class _FakeButton:
     def setChecked(self, checked: bool) -> None:
         self.checked = checked
 
+    def isChecked(self) -> bool:
+        return self.checked
+
     def setStyleSheet(self, style: str) -> None:
         self.style = style
 
@@ -700,6 +1427,29 @@ class _FakeButton:
 class _FakePanel:
     def __init__(self) -> None:
         self.visible = False
+
+    def setVisible(self, visible: bool) -> None:
+        self.visible = visible
+
+
+class _FakeTitleGroup:
+    def __init__(self) -> None:
+        self.title = ""
+
+    def setTitle(self, title: str) -> None:
+        self.title = title
+
+
+class _FakeGroup:
+    def __init__(self) -> None:
+        self.checked = False
+        self.visible = False
+
+    def setChecked(self, checked: bool) -> None:
+        self.checked = checked
+
+    def isChecked(self) -> bool:
+        return self.checked
 
     def setVisible(self, visible: bool) -> None:
         self.visible = visible

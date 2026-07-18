@@ -4,7 +4,8 @@ import importlib
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QUrl, Qt
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap, QMouseEvent, QResizeEvent, QDesktopServices
-from PySide6.QtWidgets import QLabel, QDialog, QSizePolicy
+from PySide6.QtWidgets import QLabel, QDialog, QSizePolicy, QWidget
+from tooltip_style import tooltip_popup_stylesheet
 
 try:
     from shiboken6 import isValid as _is_valid_qt_object
@@ -117,7 +118,7 @@ def centered_square_crop_rect(source_width: int, source_height: int) -> QRect:
 
 
 class ReadableToolTipFilter(QObject):
-    """Reusable tooltip filter that converts multiline tooltip text to HTML tooltip."""
+    """Reusable tooltip filter that renders every widget tooltip with readable colors."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -128,20 +129,12 @@ class ReadableToolTipFilter(QObject):
         self._popup.setWordWrap(True)
         self._popup.setMargin(0)
         self._popup.hide()
-        self.update_style("#FFFDF7", "#D5DFEA", "#1F2937")
+        self.update_style()
 
-    def update_style(self, background: str, border: str, text: str) -> None:
+    def update_style(self) -> None:
         """Apply tooltip popup colors."""
-        self._popup.setStyleSheet(
-            "QLabel {"
-            f"background: {background}; "
-            f"color: {text}; "
-            f"border: 1px solid {border}; "
-            "border-radius: 8px; "
-            "padding: 0px; "
-            "font-size: 10pt; "
-            "}"
-        )
+        self._popup.setAutoFillBackground(True)
+        self._popup.setStyleSheet(tooltip_popup_stylesheet())
 
     def hide_tooltip(self) -> None:
         """Hide the currently shown tooltip popup."""
@@ -154,14 +147,10 @@ class ReadableToolTipFilter(QObject):
             return False
         if is_qt_object_deleted(obj):
             return super().eventFilter(obj, event)
-        if event.type() == QEvent.Type.ToolTip and isinstance(obj, QLabel):
+        if event.type() == QEvent.Type.ToolTip and isinstance(obj, QWidget):
             text = obj.toolTip()
             if text:
-                self._popup.setText(text.replace("\n", "<br>"))
-                self._popup.adjustSize()
-                global_pos = event.globalPos() if hasattr(event, "globalPos") else obj.mapToGlobal(QPoint(0, obj.height()))
-                self._popup.move(global_pos + QPoint(14, 18))
-                self._popup.show()
+                self._show_tooltip(obj, event, text)
                 return True
             if not is_qt_object_deleted(self._popup):
                 self._popup.hide()
@@ -175,6 +164,13 @@ class ReadableToolTipFilter(QObject):
             if not is_qt_object_deleted(self._popup):
                 self._popup.hide()
         return super().eventFilter(obj, event)
+
+    def _show_tooltip(self, obj: QWidget, event, text: str) -> None:
+        self._popup.setText(text.replace("\n", "<br>"))
+        self._popup.adjustSize()
+        global_pos = event.globalPos() if hasattr(event, "globalPos") else obj.mapToGlobal(QPoint(0, obj.height()))
+        self._popup.move(global_pos + QPoint(14, 18))
+        self._popup.show()
 
 
 class AspectRatioPixmapLabel(QLabel):

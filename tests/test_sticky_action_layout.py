@@ -106,8 +106,8 @@ class StickyActionLayoutTest(unittest.TestCase):
         self.assertNotIn("General Mesh ON", block)
         self.assertNotIn("General Mesh OFF", block)
 
-    def test_sticky_header_starts_with_auto_mesh_without_actions_label(self) -> None:
-        """Auto Mesh must align with Generate at the left edge of the sticky bar."""
+    def test_sticky_header_puts_auto_mesh_after_mesh_input(self) -> None:
+        """Auto Mesh must stay after the mesh input instead of returning before it."""
         source = _source("ui_components/sticky_actions_bar.py")
         block = source.split("def _add_header_row", 1)[1].split("def _row_widget", 1)[0]
 
@@ -121,7 +121,8 @@ class StickyActionLayoutTest(unittest.TestCase):
         self.assertIn("tight_action_button_style(C_BTN_GREEN, owner.page_builder._action_button_font_px())", source)
         self.assertIn("_set_sticky_action_button_size(button, STICKY_ACTION_BUTTON_WIDTH)", source)
         self.assertIn('button.setProperty("_gitterburg_keep_button_size", True)', source)
-        self.assertLess(block.index("_make_auto_mesh_button"), block.index("_make_cad_mesh_button"))
+        self.assertLess(block.index("_make_mesh_input"), block.index("_make_auto_mesh_button"))
+        self.assertLess(block.index("_make_mesh_unit_combo"), block.index("_make_auto_mesh_button"))
         self.assertLess(block.index("_make_auto_mesh_button"), block.index("header_row.addStretch(1)"))
         self.assertGreaterEqual(STICKY_ACTIONS_SIDE_GAP, 12)
         self.assertIn("STICKY_ACTIONS_SIDE_GAP", source)
@@ -212,6 +213,26 @@ class StickyActionLayoutTest(unittest.TestCase):
         self.assertIn("self.display_mesh_edges_button = self._make_display_mesh_edges_button()", layout_source)
         self.assertIn("button.toggled.connect(self.on_surface_mesh_edges_toggled)", layout_source)
         self.assertLess(color_index, mesh_index)
+
+    def test_display_menu_owns_mesh_line_settings(self) -> None:
+        """Display menu must expose mesh-line settings without the old fixed-color path."""
+        scalar_source = _source("ui_components/render_scalar_mixin.py")
+        camera_source = _source("ui_components/render_camera_scene_mixin.py")
+        layout_source = _source("ui_components/main_window_layout.py")
+        language_source = _source("ui_components/main_window_language_audio_mixin.py")
+
+        self.assertIn('"Display >"', layout_source)
+        self.assertIn("ui.get('display_panel', 'Display')} >", language_source)
+        self.assertIn("self._add_surface_mesh_edge_actions(menu)", scalar_source)
+        self.assertIn("_surface_mesh_edge_color_widget", scalar_source)
+        self.assertIn("SURFACE_MESH_EDGE_COLOR_SWATCHES", scalar_source)
+        self.assertIn('QSlider(Qt.Orientation.Horizontal)', scalar_source)
+        self.assertNotIn('QColorDialog.getColor', scalar_source)
+        self.assertNotIn('menu.addMenu("Mesh Line Color")', scalar_source)
+        self.assertNotIn('menu.addMenu("Mesh Line Opacity")', scalar_source)
+        self.assertIn("self._surface_mesh_edge_render_color", camera_source)
+        self.assertIn("prop.SetEdgeOpacity(self._surface_mesh_edge_opacity_ratio())", camera_source)
+        self.assertNotIn("prop.SetEdgeColor(*pv.Color(SURFACE_MESH_EDGE_COLOR).float_rgb)", camera_source)
 
     def test_display_mesh_edges_toggle_is_blue_only_when_checked(self) -> None:
         """Mesh-line toggle must not keep a colored base style after it is unchecked."""

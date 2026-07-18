@@ -3,6 +3,7 @@ from __future__ import annotations
 from PySide6.QtWidgets import QLabel, QSizePolicy
 
 from localization import PAGE_TITLES
+from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X_LABEL, SAMPLE_WIDTH_Y_LABEL
 
 
 def plate_equation_text(builder, mode: str) -> str:
@@ -32,12 +33,7 @@ def plate_equation_text(builder, mode: str) -> str:
 
 def create_plate_page(builder, mode):
     scroll, _, layout = builder._make_scroll_page()
-    title = QLabel(builder.app.mode_titles[mode])
-    title.setProperty("role", "heading")
-    subtitle = QLabel(builder._subtitle_for_mode(mode))
-    subtitle.setProperty("role", "subtle")
-    layout.addWidget(title)
-    layout.addWidget(subtitle)
+    title, subtitle = builder._add_mode_page_header(layout, mode, builder._subtitle_for_mode(mode))
 
     parameters = builder._make_group(PAGE_TITLES["EN"]["parameters"])
     parameters_layout = parameters.layout()
@@ -60,9 +56,9 @@ def create_plate_page(builder, mode):
 
     sample = builder._make_group(PAGE_TITLES["EN"]["dimensions"])
     sample_layout = sample.layout()
-    builder.add_input(sample_layout, f"{mode}_lx", "Sample Length (X)", 600, "mm")
-    builder.add_input(sample_layout, f"{mode}_ly", "Sample Width (Y)", 600, "mm")
-    builder.add_input(sample_layout, f"{mode}_lz", "Sample Height (Z)", 120, "mm")
+    builder.add_input(sample_layout, f"{mode}_lx", SAMPLE_LENGTH_X_LABEL, 600, "mm")
+    builder.add_input(sample_layout, f"{mode}_ly", SAMPLE_WIDTH_Y_LABEL, 600, "mm")
+    builder.add_input(sample_layout, f"{mode}_lz", SAMPLE_HEIGHT_Z_LABEL, 120, "mm")
     builder.add_input(sample_layout, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
     sample_layout.addWidget(builder._create_sandwich_row(mode, default_thickness=8.0))
     layout.addWidget(sample)

@@ -364,8 +364,14 @@ class UiEditInspectorMixin:
                 return super().eventFilter(obj, event)
 
             if event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.RightButton:
+                page_builder = getattr(self, "page_builder", None)
+                override = getattr(page_builder, "_handle_ui_edit_context_menu_override", None)
+                override = getattr(self, "_handle_ui_edit_context_menu_override", override)
+                global_pos = event.globalPosition().toPoint()
+                if callable(override) and override(obj, global_pos):
+                    return True
                 additive = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
-                self._show_ui_edit_context_menu(obj, event.globalPosition().toPoint(), additive=additive)
+                self._show_ui_edit_context_menu(obj, global_pos, additive=additive)
                 return True
 
             if not getattr(self, "ui_edit_mode_enabled", False):

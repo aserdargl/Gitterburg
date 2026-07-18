@@ -5,12 +5,14 @@ from enum import Enum
 from PySide6.QtWidgets import QPushButton
 
 from constants import (
+    C_BG_PANEL,
     C_BTN_BEIGE,
     C_BTN_BLUE,
     C_BTN_GREEN,
     C_BTN_RED,
     MATERIAL_COLOR_BUTTON_BORDER,
     MATERIAL_COLOR_BUTTON_DARK_TEXT,
+    MATERIAL_COLOR_BUTTON_FONT_WEIGHT,
     MATERIAL_COLOR_BUTTON_HOVER_BORDER,
     MATERIAL_COLOR_BUTTON_LIGHT_TEXT,
     MATERIAL_COLOR_BUTTON_PRESSED_BORDER,
@@ -24,6 +26,7 @@ from constants import (
 
 
 BUTTON_FAMILY_PROPERTY = "_gitterburg_button_family"
+DISPLAY_CONTROL_FONT_SIZE = "10pt"
 
 
 class ButtonFamily(str, Enum):
@@ -46,6 +49,9 @@ class ButtonFamily(str, Enum):
     TEXTURE_SELECTION = "texture_selection"
     AXIS = "axis"
     EQUATION_TOGGLE = "equation_toggle"
+    MULTIPLE_SAMPLE = "multiple_sample"
+    MULTIPLE_TOOL = "multiple_tool"
+    MULTIPLE_VARIANT = "multiple_variant"
 
 
 ACTION_COLOR_TO_FAMILY = {
@@ -76,11 +82,11 @@ def tight_action_button_style(color: str, font_px: int) -> str:
     return action_button_style(color, font_px)
 
 
-def header_button_style(color: str, font_px: int, font_weight: int) -> str:
+def header_button_style(color: str, font_px: int | str, font_weight: int) -> str:
     """Return the shared header command button style."""
     return (
         f"QPushButton {{ background: {color}; color: white; font-weight: {font_weight}; "
-        f"font-size: {font_px}px; border-radius: 6px; border: 1.2px solid rgba(255,255,255,0.24); "
+        f"font-size: {_font_size(font_px)}; border-radius: 6px; border: 1.2px solid rgba(255,255,255,0.24); "
         "padding: 0px; text-align: center; }}"
         "QPushButton:hover { border: 1.6px solid rgba(255,255,255,0.50); }"
         "QPushButton:pressed { border: 1px solid rgba(0,0,0,0.25); padding: 0px; }"
@@ -116,7 +122,7 @@ def coordinate_button_style(active: bool, font_px: int) -> str:
 def axis_button_style(
     active: bool = False,
     checked: bool | None = None,
-    font_px: int = 10,
+    font_px: int | str = DISPLAY_CONTROL_FONT_SIZE,
     radius: int = 8,
     font_weight: int = 400,
     inactive_bg: str = "#FFFFFF",
@@ -128,17 +134,18 @@ def axis_button_style(
 ) -> str:
     """Return shared axis-like toggle styles."""
     is_active = active if checked is None else checked
+    font_size = _font_size(font_px)
     if is_active:
         return (
             f"QPushButton {{ background: {active_bg}; color: {active_text}; font-weight: {font_weight}; "
             f"border-radius: {radius}px; border: 1px solid {active_border}; padding: 0px; "
-            f"text-align: center; font-size: {font_px}px; }}"
+            f"text-align: center; font-size: {font_size}; }}"
             "QPushButton:hover { background: #EEF2F7; border: 1px solid #64748B; padding: 0px; }"
         )
     return (
         f"QPushButton {{ background: {inactive_bg}; color: {inactive_text}; font-weight: {font_weight}; "
         f"border-radius: {radius}px; border: 1px solid {inactive_border}; padding: 0px; "
-        f"text-align: center; font-size: {font_px}px; }}"
+        f"text-align: center; font-size: {font_size}; }}"
         "QPushButton:hover { background: #F8FAFC; border: 1px solid #94A3B8; padding: 0px; }"
         "QPushButton:pressed { background: #EEF2F7; border: 1px solid #64748B; padding: 0px; }"
     )
@@ -147,6 +154,26 @@ def axis_button_style(
 def equation_toggle_button_style(active: bool, font_px: int = 11) -> str:
     """Return shared style for equation-toggling buttons."""
     return merge_method_button_style(active, font_px)
+
+
+def multiple_sample_button_style(active: bool, font_px: int = 10) -> str:
+    """Return the Multiple sample selector style."""
+    if active:
+        return _choice_style(C_BTN_GREEN, "white", "#2F5E2B", font_px, 6)
+    return _choice_style("#FFFFFF", "#122033", "#B8C7D9", font_px, 6, "#F8FAFC")
+
+
+def multiple_tool_button_style(color: str = C_BTN_GREEN, font_px: int = 10) -> str:
+    """Return the Multiple compact command button style."""
+    text_color = "#352E18" if color == C_BTN_BEIGE else "white"
+    return _filled_button_style(color, text_color, font_px, radius=6, border="rgba(0,0,0,0.10)")
+
+
+def multiple_variant_button_style(active: bool, font_px: int = 10) -> str:
+    """Return the Multiple embedded variant selector style."""
+    if active:
+        return _choice_style(C_BTN_BLUE, "white", "#1C3555", font_px, 5)
+    return _choice_style("#FFFFFF", "#122033", "#B8C7D9", font_px, 5, "#F8FAFC")
 
 
 def density_thickness_mode_button_style(is_density: bool, font_px: int = 11) -> str:
@@ -186,7 +213,7 @@ def view_tool_button_style(active: bool = False) -> str:
     return _toolbar_style("#FFFFFF", "#18212F", "#CBD5E1")
 
 
-def display_toggle_button_style(active: bool = False, font_px: str = "10pt", checked_color: str | None = None) -> str:
+def display_toggle_button_style(active: bool = False, font_px: str = DISPLAY_CONTROL_FONT_SIZE, checked_color: str | None = None) -> str:
     """Return the shared display toggle button style."""
     checked_bg = checked_color or "#6C735B"
     checked_border = checked_color or "#565D48"
@@ -195,13 +222,26 @@ def display_toggle_button_style(active: bool = False, font_px: str = "10pt", che
     return _toggle_style("#FFFFFF", "#18212F", "#CBD5E1", font_px, checked_bg, checked_border)
 
 
-def material_color_button_style(color: str, font_px: int = 10) -> str:
+def display_control_group_style() -> str:
+    """Return the shared group title font for right-side display controls."""
+    return (
+        "QGroupBox { "
+        f"font-size: {DISPLAY_CONTROL_FONT_SIZE}; font-weight: 400; "
+        "}"
+        "QGroupBox::title { "
+        f"background: {C_BG_PANEL}; padding: 0px 4px; "
+        "}"
+    )
+
+
+def material_color_button_style(color: str, font_px: int | str = DISPLAY_CONTROL_FONT_SIZE) -> str:
     """Return the shared material-color swatch button style."""
     background = _normalized_hex_color(color)
     text_color = _contrast_text_color(background)
     return (
         f"QPushButton {{ background: {background}; color: {text_color}; border: 1px solid {MATERIAL_COLOR_BUTTON_BORDER}; "
-        f"border-radius: 8px; padding: 0px; text-align: center; font-size: {font_px}px; font-weight: 700; }}"
+        f"border-radius: 8px; padding: 0px; text-align: center; font-size: {_font_size(font_px)}; "
+        f"font-weight: {MATERIAL_COLOR_BUTTON_FONT_WEIGHT}; }}"
         f"QPushButton:hover {{ border: 1px solid {MATERIAL_COLOR_BUTTON_HOVER_BORDER}; }}"
         f"QPushButton:pressed {{ border: 1px solid {MATERIAL_COLOR_BUTTON_PRESSED_BORDER}; padding: 0px; }}"
     )
@@ -304,7 +344,7 @@ def _compact_panel_button_style(bg: str, fg: str, border: str, font_px: int) -> 
 def _toolbar_style(bg: str, fg: str, border: str) -> str:
     return (
         f"QPushButton {{ background: {bg}; color: {fg}; font-weight: 400; "
-        f"border-radius: 8px; border: 1px solid {border}; font-size: 10px; padding: 0px; text-align: center; }}"
+        f"border-radius: 8px; border: 1px solid {border}; font-size: {DISPLAY_CONTROL_FONT_SIZE}; padding: 0px; text-align: center; }}"
         "QPushButton:hover { background: #F8FAFC; border: 1px solid #94A3B8; }"
         "QPushButton:checked { background: #6C735B; color: #FFFFFF; border: 1px solid #565D48; }"
         "QPushButton:pressed { background: #5C634D; color: #FFFFFF; border: 1px solid #4D5440; }"
@@ -319,6 +359,12 @@ def _toggle_style(bg: str, fg: str, border: str, font_px: str, checked_bg: str, 
         f"QPushButton:checked {{ background: {checked_bg}; color: #FFFFFF; border: 1px solid {checked_border}; }}"
         "QPushButton:pressed { background: #EEF2F7; border: 1px solid #64748B; padding: 0px; }"
     )
+
+
+def _font_size(value: int | str) -> str:
+    if isinstance(value, int):
+        return f"{value}px"
+    return str(value)
 
 
 def _normalized_hex_color(color: str) -> str:

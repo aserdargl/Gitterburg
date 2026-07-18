@@ -102,14 +102,23 @@ class FdmPrintingNavigationTest(unittest.TestCase):
     def test_fdm_actions_match_sticky_button_row(self) -> None:
         """FDM action buttons must use the same row sizing as other tabs."""
         source = FDM_PAGE_PATH.read_text(encoding="utf-8")
-        action_block = source.split("def _create_fdm_actions_group", 1)[1].split("def _add_fdm_layer_thickness", 1)[0]
+        action_block = source.split("def _create_fdm_actions_group", 1)[1].split("def _make_fdm_action_button", 1)[0]
 
         self.assertIn("QHBoxLayout(group)", action_block)
         self.assertIn("FDM_ACTION_BUTTON_WIDTH = STICKY_ACTION_BUTTON_WIDTH", source)
         self.assertIn("FDM_ACTION_BUTTON_HEIGHT = ACTION_BUTTON_HEIGHT", source)
-        self.assertLess(action_block.index('"Import"'), action_block.index('"Generate"'))
+        self.assertNotIn('"Import"', action_block)
         self.assertLess(action_block.index('"Generate"'), action_block.index('"Export"'))
         self.assertLess(action_block.index('"Export"'), action_block.index('"Stop"'))
+
+    def test_fdm_import_uses_the_shared_header_trailing_slot(self) -> None:
+        """FDM Import must sit beside the FDM title, like Texture Import."""
+        source = FDM_PAGE_PATH.read_text(encoding="utf-8")
+
+        header_block = source.split("def _add_fdm_header", 1)[1].split("def _create_fdm_target_group", 1)[0]
+        self.assertIn("import_button = self._make_fdm_import_button()", header_block)
+        self.assertIn("trailing_title_widgets=(import_button,)", header_block)
+        self.assertIn("self.app.printing_import_gcode_button = import_button", header_block)
 
     def test_send_3d_button_path_is_removed(self) -> None:
         """Mode pages must not expose the old Send 3D path."""
@@ -398,6 +407,9 @@ class _FdmApplyWindow(MainWindowModeStateMixin):
 
     def cancel_active_generation(self) -> bool:
         return False
+
+    def stop_active_operations(self) -> bool:
+        return self.cancel_active_generation()
 
     def clear_current_model(self) -> None:
         self.clear_called = True

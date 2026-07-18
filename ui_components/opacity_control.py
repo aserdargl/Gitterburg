@@ -17,6 +17,7 @@ def make_opacity_button(style: str) -> QPushButton:
     """Build the shared collapsed opacity button."""
     button = QPushButton(OPACITY_BUTTON_TEXT)
     button.setCheckable(True)
+    button.setProperty("_gitterburg_keep_button_size", True)
     button.setFixedSize(OPACITY_BUTTON_WIDTH, OPACITY_BUTTON_HEIGHT)
     button.setStyleSheet(style)
     return button
@@ -45,4 +46,3 @@ def make_opacity_wrap(button: QPushButton, panel: QWidget) -> QWidget:
     layout.addWidget(button, 0, Qt.AlignmentFlag.AlignRight)
     layout.addWidget(panel, 0, Qt.AlignmentFlag.AlignRight)
     return wrapper
-

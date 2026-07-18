@@ -5,6 +5,7 @@ from constants import (
     SECTION_ADVANCED_AXIS_MENU_BUTTON_WIDTH,
 )
 from resources import image_asset_path
+from tooltip_style import tooltip_stylesheet_rule
 
 
 def get_global_stylesheet(theme: dict | None = None) -> str:
@@ -303,13 +304,7 @@ def get_global_stylesheet(theme: dict | None = None) -> str:
             border-radius: 3px;
         }}
 
-        QToolTip {{
-            background: #FFF7D6;
-            color: #111827;
-            border: 1px solid #D6B85A;
-            padding: 5px 8px;
-            border-radius: 10px;
-        }}
+        {tooltip_stylesheet_rule()}
         """
 
 
@@ -604,7 +599,8 @@ def get_section_advanced_stylesheet(theme: dict | None = None) -> str:
             margin: 0px;
         }}
         QSpinBox#sectionAdvancedPrecisionSpin,
-        QSpinBox#sectionAdvancedRangeSpin {{
+        QSpinBox#sectionAdvancedRangeSpin,
+        QComboBox#sectionAdvancedSampleCombo {{
             background: #E5E7EB;
             color: #111827;
             border: 1px solid {field_border};
@@ -621,6 +617,11 @@ def get_section_advanced_stylesheet(theme: dict | None = None) -> str:
         QSpinBox#sectionAdvancedRangeSpin QLineEdit {{
             padding: 0px;
             margin: 0px;
+        }}
+        QComboBox#sectionAdvancedSampleCombo {{
+            min-height: 25px;
+            max-height: 25px;
+            padding: 0px 6px;
         }}
         QToolButton#sectionAdvancedAxisButton {{
             background: #F8FAFC;
@@ -679,13 +680,15 @@ def get_section_advanced_stylesheet(theme: dict | None = None) -> str:
             background: #DBEAFE;
         }}
         QSpinBox#sectionAdvancedPrecisionSpin:hover,
-        QSpinBox#sectionAdvancedRangeSpin:hover {{
+        QSpinBox#sectionAdvancedRangeSpin:hover,
+        QComboBox#sectionAdvancedSampleCombo:hover {{
             background: #ECEFF1;
             border-color: #6B7280;
         }}
         QToolButton#sectionAdvancedAxisButton:focus,
         QSpinBox#sectionAdvancedPrecisionSpin:focus,
-        QSpinBox#sectionAdvancedRangeSpin:focus {{
+        QSpinBox#sectionAdvancedRangeSpin:focus,
+        QComboBox#sectionAdvancedSampleCombo:focus {{
             border: 1px solid {c_btn_blue};
             background: #FCFDFF;
         }}

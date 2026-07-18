@@ -4,6 +4,10 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from services.generation_request import GenerationRequest
+from services.generation_lifecycle_constants import (
+    GENERATION_THREAD_GRACEFUL_STOP_MS,
+    GENERATION_THREAD_TERMINATE_WAIT_MS,
+)
 
 
 class CancellableGenerationWorker(Protocol):
@@ -19,6 +23,18 @@ class InterruptibleGenerationThread(Protocol):
 
     def requestInterruption(self) -> None:
         """Request interruption of the running thread."""
+        ...
+
+    def quit(self) -> None:
+        """Request the thread event loop to quit."""
+        ...
+
+    def terminate(self) -> None:
+        """Force the running thread to terminate."""
+        ...
+
+    def wait(self, msecs: int) -> bool:
+        """Wait for the thread to stop."""
         ...
 
 
@@ -117,7 +133,18 @@ class GenerationLifecycle:
         if self.active_worker is not None:
             self.active_worker.cancel()
         if self.active_thread is not None:
-            self.active_thread.requestInterruption()
+            self._stop_active_thread()
+
+    def _stop_active_thread(self) -> None:
+        thread = self.active_thread
+        if thread is None:
+            return
+        thread.requestInterruption()
+        thread.quit()
+        if thread.wait(GENERATION_THREAD_GRACEFUL_STOP_MS):
+            return
+        thread.terminate()
+        thread.wait(GENERATION_THREAD_TERMINATE_WAIT_MS)
 
     def _clear_active_handles(self) -> None:
         self.active_thread = None

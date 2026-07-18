@@ -22,6 +22,10 @@ from .button_styles import BUTTON_FAMILY_PROPERTY, ButtonFamily
 FIXED_TOOL_FAMILIES = {
     ButtonFamily.AXIS.value,
     ButtonFamily.DISPLAY_TOGGLE.value,
+    ButtonFamily.MULTIPLE_SAMPLE.value,
+    ButtonFamily.MULTIPLE_TOOL.value,
+    ButtonFamily.MULTIPLE_VARIANT.value,
+    ButtonFamily.TEXTURE_SELECTION.value,
     ButtonFamily.VIEW_TOOL.value,
 }
 
@@ -83,4 +87,3 @@ def _width_bucket(width: int) -> int:
     if width <= STANDARD_BUTTON_MEDIUM_WIDTH:
         return STANDARD_BUTTON_MEDIUM_WIDTH
     return min(max(width, STANDARD_BUTTON_WIDE_WIDTH), STANDARD_BUTTON_MAX_WIDTH)
-

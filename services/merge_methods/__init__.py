@@ -25,8 +25,8 @@ MERGE_METHODS: dict[str, BaseMergeMethod] = {
     for method in [
         LerpMergeMethod(),
         SmoothstepMergeMethod(),
-        CosineMergeMethod(),
         IQSmoothMinMergeMethod(),
+        CosineMergeMethod(),
         ThresholdGradingMergeMethod(),
         GaussianLocalMergeMethod(),
         PeriodicMergeMethod(),

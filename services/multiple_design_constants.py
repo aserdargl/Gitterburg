@@ -4,9 +4,11 @@ MULTIPLE_MAIN_TAB = "multiple"
 MULTIPLE_DEFAULT_SAMPLE_COUNT = 3
 MULTIPLE_DEFAULT_GRID_X = 3
 MULTIPLE_DEFAULT_GRID_Y = 1
+MULTIPLE_DEFAULT_GRID_Z = 1
 MULTIPLE_MAX_GRID_X = 6
 MULTIPLE_MAX_GRID_Y = 6
-MULTIPLE_MAX_SAMPLE_COUNT = MULTIPLE_MAX_GRID_X * MULTIPLE_MAX_GRID_Y
+MULTIPLE_MAX_GRID_Z = 6
+MULTIPLE_MAX_SAMPLE_COUNT = MULTIPLE_MAX_GRID_X * MULTIPLE_MAX_GRID_Y * MULTIPLE_MAX_GRID_Z
 MULTIPLE_DEFAULT_SPACING_MM = 1.0
 MULTIPLE_DEFAULT_LENGTH_MM = 5.0
 MULTIPLE_DEFAULT_WIDTH_MM = 5.0
@@ -37,8 +39,43 @@ MULTIPLE_SAMPLE_STRUCTURE_KEY = "structure"
 MULTIPLE_SAMPLE_VARIANT_KEY = "variant"
 MULTIPLE_SAMPLE_MODE_VALUES_KEY = "mode_values"
 MULTIPLE_SAMPLE_MODE_INPUTS_KEY = "mode_inputs"
+MULTIPLE_SAMPLE_OPERATION_CHAIN_KEY = "operation_chain"
+MULTIPLE_SAMPLE_OPERATION_CHAIN_VALUES_KEY = "operation_chain_values"
+MULTIPLE_CHAIN_GRADIENT_THICKNESS_KEY = "multiple_chain_gradient_thickness"
+MULTIPLE_EMBEDDED_SEQUENTIAL_STATE_KEY = "sequential_state"
 MULTIPLE_SAMPLE_VARIANT_NORMAL = "Normal"
-MULTIPLE_SAMPLE_VARIANTS = ("Gradient", "Hybrid", "Anisotropic", "Hierarchic")
+MULTIPLE_SAMPLE_VARIANT_HYBRID = "Hybrid"
+MULTIPLE_SAMPLE_VARIANTS = ("Gradient", MULTIPLE_SAMPLE_VARIANT_HYBRID, "Anisotropic", "Hierarchic")
+MULTIPLE_VARIANT_DEACTIVATE_LABEL = "Deactivate"
+MULTIPLE_VARIANT_HIDDEN_SECTIONS = frozenset({"sample", "unit_cell", "live", "equation"})
+MULTIPLE_VARIANT_EXTRA_WIDGET_ATTRS = {
+    "Gradient": ("_gradient_parameter_host",),
+}
+MULTIPLE_VARIANT_EXTRA_WIDGET_TITLES = {
+    "_gradient_parameter_host": "Gradient Axes",
+}
+MULTIPLE_VARIANT_SECTION_TITLES = {
+    "Gradient": {
+        "parameters": "Sample Gradient",
+        "custom": "Sample Equation",
+        "twist": "Sample Twist",
+    },
+    "Hybrid": {
+        "parameters": "Sample Blend",
+        "regions": "Blend Regions",
+        "twist": "Sample Twist",
+    },
+    "Anisotropic": {
+        "parameters": "Directional Cells",
+        "custom": "Sample Equation",
+        "twist": "Sample Twist",
+    },
+    "Hierarchic": {
+        "parameters": "Hierarchy",
+        "custom": "Sample Equation",
+        "twist": "Sample Twist",
+    },
+}
 MULTIPLE_SAMPLE_GRADIENT_AXIS_KEY = "gradient_axis"
 MULTIPLE_SAMPLE_GRADIENT_START_KEY = "gradient_start"
 MULTIPLE_SAMPLE_GRADIENT_END_KEY = "gradient_end"
@@ -57,6 +94,7 @@ MULTIPLE_SAMPLE_DENSITY_KEY = "density"
 MULTIPLE_SAMPLE_POROSITY_KEY = "porosity"
 MULTIPLE_SAMPLE_SURFACE_AREA_KEY = "surface_area"
 MULTIPLE_SAMPLE_SOLID_VOLUME_KEY = "solid_volume"
+MULTIPLE_SAMPLE_MESH_KEY = "mesh"
 MULTIPLE_SAMPLE_ORIGIN_X_KEY = "origin_x"
 MULTIPLE_SAMPLE_ORIGIN_Y_KEY = "origin_y"
 MULTIPLE_SAMPLE_ORIGIN_Z_KEY = "origin_z"
@@ -66,8 +104,14 @@ MULTIPLE_SAMPLE_ORIGIN_MANUAL = "manual"
 MULTIPLE_ORIGIN_MATCH_TOLERANCE = 1e-6
 MULTIPLE_SAMPLE_VALUES_KEY = "samples"
 MULTIPLE_SAMPLE_SPACING_KEY = "sample_spacing"
+MULTIPLE_SHARED_GEOMETRY_KEY = "shared_geometry"
+MULTIPLE_SHARED_GEOMETRY_INPUT_KEY = "Multiple_shared_geometry"
+MULTIPLE_SHARED_GEOMETRY_LABEL = "Same for all"
+MULTIPLE_SHARED_GEOMETRY_TOOLTIP = "Apply selected sample dimensions to every Multiple sample."
+MULTIPLE_SPACING_INPUT_KEY = "Multiple_spacing"
 MULTIPLE_GRID_X_KEY = "grid_x"
 MULTIPLE_GRID_Y_KEY = "grid_y"
+MULTIPLE_GRID_Z_KEY = "grid_z"
 MULTIPLE_SELECTED_INDEX_KEY = "selected_sample_index"
 MULTIPLE_OVERLAY_MODE_KEY = "mode"
 MULTIPLE_OVERLAY_MODE = "regions"
@@ -79,6 +123,10 @@ MULTIPLE_REGION_END_KEY = "end"
 MULTIPLE_PICK_MOVE_TOLERANCE_PX = 3
 MULTIPLE_PICK_LEFT_BUTTON_PRESS_EVENT = "LeftButtonPressEvent"
 MULTIPLE_PICK_LEFT_BUTTON_RELEASE_EVENT = "LeftButtonReleaseEvent"
+MULTIPLE_SELECTION_HIGHLIGHT_ENABLED_KEY = "selection_highlight_enabled"
+MULTIPLE_SELECTION_HIGHLIGHT_INPUT_KEY = "Multiple_selection_highlight"
+MULTIPLE_SELECTION_HIGHLIGHT_TOOLTIP = "Brighten the active Multiple sample in the preview."
+MULTIPLE_SELECTION_HIGHLIGHT_MIX = 0.38
 
 MULTIPLE_FAMILY_TPMS = "tpms"
 MULTIPLE_FAMILY_LATTICE = "lattice"
@@ -97,6 +145,7 @@ MULTIPLE_DEFAULT_COLORS = (
 )
 
 MULTIPLE_TOOL_ADD_LABEL = "Add"
+MULTIPLE_TOOL_CHAIN_LABEL = "Chain"
 MULTIPLE_TOOL_COLOR_LABEL = "Color"
 MULTIPLE_TOOL_DELETE_LABEL = "Delete"
 MULTIPLE_GRID_STEPPER_DECIMALS = 0

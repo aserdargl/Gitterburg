@@ -45,6 +45,7 @@ from ui_components.scalar_overlay_policy import (
     ScalarOverlayModeInput,
 )
 from ui_components.scalar_overlay_policy_constants import (
+    SCALAR_OVERLAY_MODE_CSA,
     SCALAR_OVERLAY_MODE_FIELD,
     SCALAR_OVERLAY_MODE_GRADIENT,
 )
@@ -263,8 +264,10 @@ class MainWindowGenerationMixin:
         def _update_gradient_button_state(self) -> None:
             decision = self.scalar_overlay_policy.button_state(self._scalar_overlay_button_input())
             self.gradient_enabled = decision.gradient_enabled
+            self.csa_enabled = decision.csa_enabled
             self.field_view_enabled = decision.field_view_enabled
             self._apply_scalar_button_state(getattr(self, "gradient_button", None), decision.gradient_button)
+            self._apply_scalar_button_state(getattr(self, "csa_button", None), decision.csa_button)
             self._apply_scalar_button_state(getattr(self, "field_view_button", None), decision.field_button)
 
         def _scalar_overlay_button_input(self) -> ScalarOverlayButtonInput:
@@ -272,8 +275,10 @@ class MainWindowGenerationMixin:
                 current_model_exists=self.current_model is not None,
                 visual_preview_active=self.visual_preview_active,
                 gradient_data_available=self._scalar_button_data_available(SCALAR_OVERLAY_MODE_GRADIENT),
+                csa_data_available=self._scalar_button_data_available(SCALAR_OVERLAY_MODE_CSA),
                 field_data_available=self._scalar_button_data_available(SCALAR_OVERLAY_MODE_FIELD),
                 gradient_enabled=self.gradient_enabled,
+                csa_enabled=self.csa_enabled,
                 field_view_enabled=self.field_view_enabled,
             )
 
@@ -294,15 +299,22 @@ class MainWindowGenerationMixin:
         def toggle_gradient_overlay(self, checked: bool) -> None:
             self._set_scalar_overlay_mode(SCALAR_OVERLAY_MODE_GRADIENT if checked else None)
 
+        def toggle_csa_overlay(self, checked: bool) -> None:
+            self._set_scalar_overlay_mode(SCALAR_OVERLAY_MODE_CSA if checked else None)
+
         def toggle_field_view_overlay(self, checked: bool) -> None:
             self._set_scalar_overlay_mode(SCALAR_OVERLAY_MODE_FIELD if checked else None)
 
         def _set_scalar_overlay_mode(self, mode: str | None) -> None:
             decision = self.scalar_overlay_policy.mode_state(self._scalar_overlay_mode_input(mode))
             self.gradient_enabled = decision.gradient_enabled
+            self.csa_enabled = decision.csa_enabled
             self.field_view_enabled = decision.field_view_enabled
             self._apply_scalar_button_checked(
                 getattr(self, "gradient_button", None), self.gradient_enabled, decision.gradient_button_enabled
+            )
+            self._apply_scalar_button_checked(
+                getattr(self, "csa_button", None), self.csa_enabled, decision.csa_button_enabled
             )
             self._apply_scalar_button_checked(
                 getattr(self, "field_view_button", None), self.field_view_enabled, decision.field_button_enabled
@@ -315,6 +327,7 @@ class MainWindowGenerationMixin:
                 requested_mode=mode,
                 current_model_exists=self.current_model is not None,
                 gradient_data_available=self._scalar_mode_data_available(SCALAR_OVERLAY_MODE_GRADIENT),
+                csa_data_available=self._scalar_mode_data_available(SCALAR_OVERLAY_MODE_CSA),
                 field_data_available=self._scalar_mode_data_available(SCALAR_OVERLAY_MODE_FIELD),
             )
 
@@ -344,14 +357,14 @@ class MainWindowGenerationMixin:
             QTimer.singleShot(0, render_later)
 
         def _set_scalar_overlay_status(self) -> None:
-            if not (self.gradient_enabled or self.field_view_enabled) or self.current_mesh is None:
+            if not (self.gradient_enabled or self.csa_enabled or self.field_view_enabled) or self.current_mesh is None:
                 self.status.setText(self.tr("ready"))
                 return
             try:
                 values, vmin, vmax = self._cached_gradient_values_for_vertices(self.current_mesh)
                 _field, label = self._active_scalar_field()
                 label = label or "Scalar field"
-                mode = "Field" if self.field_view_enabled else "Gradient"
+                mode = self._active_scalar_overlay_label()
                 if values.size and float(np.ptp(values)) <= 1e-9:
                     self.status.setText(f"{mode}: {label} is constant ({float(values[0]):.4g}); visible color change is limited.")
                 else:
@@ -505,10 +518,13 @@ class MainWindowGenerationMixin:
                 return
             if self.gradient_enabled and not self._gradient_data_available("gradient"):
                 self.gradient_enabled = False
+            if self.csa_enabled and not self._gradient_data_available("csa"):
+                self.csa_enabled = False
             if self.field_view_enabled and not self._gradient_data_available("field"):
                 self.field_view_enabled = False
-            if not self._gradient_data_available("gradient") and not self._gradient_data_available("field"):
+            if not any(self._gradient_data_available(mode) for mode in ("gradient", "csa", "field")):
                 self.gradient_enabled = False
+                self.csa_enabled = False
                 self.field_view_enabled = False
 
         def _apply_current_render_settings(self, reset_camera: bool) -> RenderResult:

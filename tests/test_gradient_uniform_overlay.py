@@ -14,9 +14,14 @@ class _RenderMixinHarness(RenderMixin):
         self.current_main_tab = "lattice"
         self.current_mode = "Normal"
         self.field_view_enabled = False
+        self.csa_enabled = False
         self.gradient_enabled = True
         self._scalar_field_cached_key = None
         self._scalar_field_cached_value = None
+        self.current_mesh = SimpleNamespace(n_points=len(model.vertices), bounds=(0.0, 1.0, 0.0, 1.0, 0.0, 1.0))
+
+    def _section_cap_mesh_with_quality(self, _normal, origin):
+        return SimpleNamespace(area=float(origin[2]) + 1.0, n_cells=1), True
 
 
 class GradientUniformOverlayTests(unittest.TestCase):
@@ -67,6 +72,28 @@ class GradientUniformOverlayTests(unittest.TestCase):
         self.assertAlmostEqual(float(cast(float, field)), 35.0, places=6)
         self.assertTrue(np.allclose(values, 35.0))
         self.assertTrue(app._gradient_data_available("gradient"))
+
+    def test_csa_mode_uses_section_area_profile_not_gradient_or_field(self) -> None:
+        model = self._build_model(
+            vertices_count=4,
+            stats_relative_density=0.5,
+            visualization_field=np.full(4, 12.5, dtype=np.float32),
+            field_view_field=np.full(4, 99.0, dtype=np.float32),
+        )
+        model.vertices[:, 2] = np.linspace(0.0, 1.0, 4, dtype=np.float32)
+        app = _RenderMixinHarness(model)
+        app.gradient_enabled = False
+        app.csa_enabled = True
+
+        field, label = app._active_scalar_field("csa")
+        values, vmin, vmax = app._csa_values_for_vertices(SimpleNamespace(points=model.vertices, bounds=app.current_mesh.bounds))
+
+        self.assertIsNone(field)
+        self.assertEqual(label, "Cross-Sectional Area")
+        self.assertTrue(app._gradient_data_available("csa"))
+        np.testing.assert_allclose(values, np.linspace(1.0, 2.0, 4, dtype=np.float32), rtol=1e-5)
+        self.assertAlmostEqual(vmin, 1.0, places=5)
+        self.assertAlmostEqual(vmax, 2.0, places=5)
 
     @staticmethod
     def _build_model(

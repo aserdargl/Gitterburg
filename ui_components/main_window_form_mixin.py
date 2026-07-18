@@ -1,6 +1,6 @@
 import re
 
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 from constants import MESH_UNIT_COMBO_COMPACT_PROPERTY
 
 from resources import image_asset_path
+from tooltip_style import apply_tooltip_palette, merge_tooltip_stylesheet
 from ui_components import (
     _fit_combo_popup_width,
 )
@@ -40,39 +41,12 @@ class MainWindowFormMixin:
             app = QApplication.instance()
             if app is None:
                 return
-            tooltip_bg = "#FFF7D6"
-            tooltip_border = "#D6B85A"
-            tooltip_text = "#111827"
-            tooltip_rule = (
-                "QToolTip {"
-                f"background-color: {tooltip_bg}; "
-                f"background: {tooltip_bg}; "
-                f"color: {tooltip_text}; "
-                f"border: 1px solid {tooltip_border}; "
-                "padding: 5px 8px; "
-                "border-radius: 8px; "
-                "opacity: 255; "
-                "}"
-            )
-            app_style = app.styleSheet() or ""
-            if "QToolTip" in app_style:
-                app_style = re.sub(r"QToolTip\s*\{[^}]*\}", tooltip_rule, app_style)
-            else:
-                app_style = (app_style + "\n" + tooltip_rule).strip()
-            app.setStyleSheet(app_style)
-            tooltip_palette = app.palette()
-            for group in (
-                QPalette.ColorGroup.Active,
-                QPalette.ColorGroup.Inactive,
-                QPalette.ColorGroup.Disabled,
-            ):
-                tooltip_palette.setColor(group, QPalette.ColorRole.ToolTipBase, QColor(tooltip_bg))
-                tooltip_palette.setColor(group, QPalette.ColorRole.ToolTipText, QColor(tooltip_text))
-                tooltip_palette.setColor(group, QPalette.ColorRole.Window, QColor(tooltip_bg))
-                tooltip_palette.setColor(group, QPalette.ColorRole.WindowText, QColor(tooltip_text))
+            app.setStyleSheet(merge_tooltip_stylesheet(app.styleSheet() or ""))
+            tooltip_palette = apply_tooltip_palette(app.palette())
+            app.setPalette(tooltip_palette)
             QToolTip.setPalette(tooltip_palette)
             if hasattr(self, "_readable_tooltip_filter"):
-                self._readable_tooltip_filter.update_style(tooltip_bg, tooltip_border, tooltip_text)
+                self._readable_tooltip_filter.update_style()
 
         def _split_error_message(self, error: object) -> tuple[str, str | None]:
             fallback = "Bilinmeyen hata." if self.current_language == "TR" else "Unknown error."

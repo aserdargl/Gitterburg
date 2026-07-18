@@ -1,6 +1,8 @@
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QCheckBox, QHBoxLayout, QLabel,
-    QPushButton, QVBoxLayout, QWidget,
+    QCheckBox, QLabel,
+    QComboBox, QHBoxLayout, QPushButton, QVBoxLayout, QWidget,
 )
 
 from constants import C_BTN_GREEN, CUSTOM_STRUT_EDIT_BUTTON_TEXT, CUSTOM_STRUT_ITEM
@@ -16,7 +18,9 @@ from services.cad_structure_modes import (
 )
 from services.cad_sketch_mode import CAD_SKETCH_MODE
 from services.model_service_constants import CORE_LAYERS_MODE
+from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X_LABEL, SAMPLE_WIDTH_Y_LABEL
 from services.multiple_design_constants import MULTIPLE_MODE
+from services.texture.surface_style_catalog import SURFACE_FINISH_MODE
 from services.negative_geometry_constants import NEGATIVE_BUTTON_LABEL
 from services.structure_item_catalog import structure_items_for_family
 from .advanced_pages import AdvancedPageMixin
@@ -30,11 +34,8 @@ from .fdm_printing_page import FdmPrintingPageMixin
 from .mesh_workspace_page import MeshWorkspacePageMixin
 from .multiple_page import MultiplePageMixin
 from .button_styles import (
-    ButtonFamily,
     action_button_style,
-    coordinate_button_style,
     header_button_style,
-    set_button_family,
 )
 from .button_factory import make_equation_toggle_button
 from .cad_sketch_page import CadSketchPageMixin
@@ -46,13 +47,53 @@ _SLIDER_MAX = 500    # →  5.00
 _SLIDER_SCALE = 100  # integer / scale = float value
 
 
-from .mode_page_core_mixin import ModePageCoreMixin
+from .mode_page_core_mixin import FORM_LABEL_MIN_WIDTH, FORM_ROW_SPACING, ModePageCoreMixin
 from .mode_page_sequential_mixin import ModePageSequentialMixin
 from .mode_page_equation_mixin import ModePageEquationMixin
 
 from .mode_page_variant_mixin import ModePageVariantMixin
 
 from .mode_page_fields_mixin import ModePageFieldsMixin
+
+NEGATIVE_TOGGLE_FONT_PX = 12
+NEGATIVE_TOGGLE_HEIGHT = 20
+NEGATIVE_TOGGLE_COLUMN_MIN_WIDTH = FORM_LABEL_MIN_WIDTH
+NEGATIVE_TOGGLE_STYLE = "QCheckBox { color: #18212F; font-size: 12px; font-weight: 400; spacing: 6px; }"
+COORDINATE_SELECTOR_WIDTH = 116
+COORDINATE_SELECTOR_HEIGHT = 22
+COORDINATE_SELECTOR_FONT_PX = 10
+COORDINATE_SELECTOR_SPACING = 2
+COORDINATE_SELECTOR_ROW_SPACING = FORM_ROW_SPACING
+DEFAULT_UI_LANGUAGE = "EN"
+COORDINATE_SYSTEM_LABELS = {
+    "EN": {
+        "cartesian": "Cartesian",
+        "cylindrical": "Cylindrical",
+        "spherical": "Spherical",
+    },
+    "TR": {
+        "cartesian": "Kartezyen",
+        "cylindrical": "Silindirik",
+        "spherical": "Kuresel",
+    },
+}
+BOUNDARY_SHAPE_LABELS = {
+    "EN": {
+        "Cuboid": "Cuboid",
+        "Cylindrical": "Cylindrical",
+        "Spherical": "Spherical",
+    },
+    "TR": {
+        "Cuboid": "Kuboid",
+        "Cylindrical": "Silindirik",
+        "Spherical": "Kuresel",
+    },
+}
+COORDINATE_NOTE_TEMPLATES = {
+    "EN": "Info: Coordinate system ({coord}) and boundary shape ({bound}) were selected independently.",
+    "TR": "Bilgi: Koordinat sistemi ({coord}) ile sinir sekli ({bound}) bagimsiz secildi.",
+}
+
 
 class ModePageBuilder(
     AdvancedPageMixin,
@@ -77,6 +118,8 @@ class ModePageBuilder(
     def create_mode_page(self, mode):
         if mode == "Texture Studio":
             return self._create_texture_studio_page()
+        if mode == SURFACE_FINISH_MODE:
+            return self._create_surface_finish_page()
         if mode == "FDM":
             return self._create_fdm_printing_page()
         if mode == "Surface Mesh":
@@ -112,18 +155,12 @@ class ModePageBuilder(
         if mode == "Hybrid":
             return self._create_hybrid_page()
         scroll, _, layout = self._make_scroll_page()
-        title = QLabel(self.app.mode_titles[mode])
-        title.setProperty("role", "heading")
-        subtitle = QLabel(self._subtitle_for_mode(mode))
-        subtitle.setProperty("role", "subtle")
-        title_row = QHBoxLayout()
-        title_row.setContentsMargins(0, 0, 0, 0)
-        title_row.setSpacing(6)
-        title_row.addWidget(title)
-        self._add_coordinate_selector(title_row, mode)
-        title_row.addStretch()
-        layout.addLayout(title_row)
-        layout.addWidget(subtitle)
+        title, subtitle = self._add_mode_page_header(
+            layout,
+            mode,
+            self._subtitle_for_mode(mode),
+            coordinate_selector=True,
+        )
 
         type_items = self._items_for_mode(mode)
         selector_row = QWidget()
@@ -167,14 +204,14 @@ class ModePageBuilder(
         sample_layout = sample.layout()
         self.add_input(sample_layout, f"{mode}_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
         self.add_input(sample_layout, f"{mode}_radius", "Radius", 1, "mm")
-        self.add_input(sample_layout, f"{mode}_lx", "Sample Length (X)", 5, "mm")
-        self.add_input(sample_layout, f"{mode}_ly", "Sample Width (Y)", 5, "mm")
-        self.add_input(sample_layout, f"{mode}_lz", "Sample Height (Z)", 5, "mm")
+        self.add_input(sample_layout, f"{mode}_lx", SAMPLE_LENGTH_X_LABEL, 5, "mm")
+        self.add_input(sample_layout, f"{mode}_ly", SAMPLE_WIDTH_Y_LABEL, 5, "mm")
+        self.add_input(sample_layout, f"{mode}_lz", SAMPLE_HEIGHT_Z_LABEL, 5, "mm")
         self.add_input(sample_layout, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
         sample_layout.addWidget(self._create_sandwich_row(mode, default_thickness=1.0))
         boundary_widget = self.app.inputs[f"{mode}_bound"]
         boundary_widget.currentTextChanged.connect(lambda _, m=mode: self.app.update_radius_state(m))
-        if mode in getattr(self.app, "coordinate_selector_buttons", {}):
+        if mode in getattr(self.app, "coordinate_selector_combos", {}):
             coord_note = QLabel("")
             coord_note.setWordWrap(True)
             coord_note.setVisible(False)
@@ -235,7 +272,7 @@ class ModePageBuilder(
         if mode == "Gradient" and hasattr(self.app, "_gradient_parameter_host"):
             layout.addWidget(self.app._gradient_parameter_host)
         layout.addWidget(sample)
-        if mode in getattr(self.app, "coordinate_selector_buttons", {}):
+        if mode in getattr(self.app, "coordinate_selector_combos", {}):
             layout.addWidget(coord_note)
         layout.addWidget(custom_group)
         twist_group = self._add_twist_fields(mode)
@@ -363,21 +400,14 @@ class ModePageBuilder(
 
     def _add_cad_structure_header(self, layout, mode: str) -> None:
         definition = cad_structure_mode_definition(mode)
-        header_row = QHBoxLayout()
-        header_row.setContentsMargins(0, 0, 0, 0)
-        header_row.setSpacing(5)
-        title = QLabel(definition.title)
-        title.setProperty("role", "heading")
         import_btn = self._region_studio_button("Import", C_BTN_GREEN, 80)
         import_btn.clicked.connect(lambda _checked=False, m=mode: self._cad_structure_import(m))
-        header_row.addWidget(title)
-        header_row.addSpacing(5)
-        header_row.addWidget(import_btn)
-        header_row.addStretch(1)
-        subtitle = QLabel(f"Apply {definition.title} settings to imported CAD regions.")
-        subtitle.setProperty("role", "subtle")
-        layout.addLayout(header_row)
-        layout.addWidget(subtitle)
+        self._add_mode_page_header(
+            layout,
+            mode,
+            f"Apply {definition.title} settings to imported CAD regions.",
+            post_title_widgets=(import_btn,),
+        )
 
     def _cad_structure_import(self, mode: str) -> None:
         self._ensure_cad_region_studio_state()
@@ -425,10 +455,8 @@ class ModePageBuilder(
         return header_button_style(color, font_size, font_weight)
 
     def _add_coordinate_selector(self, layout, mode):
-        self._place_negative_toggle_under_title(layout, mode)
-        if not hasattr(self.app, "coordinate_selector_buttons"):
-            self.app.coordinate_selector_buttons = {}
-        self.app.coordinate_selector_buttons[mode] = {}
+        if not hasattr(self.app, "coordinate_selector_combos"):
+            self.app.coordinate_selector_combos = {}
         if not hasattr(self.app, "coordinate_systems"):
             self.app.coordinate_systems = {}
 
@@ -440,39 +468,65 @@ class ModePageBuilder(
             active_system = self.app.coordinate_systems.get(mode, default_system)
             self.app.coordinate_systems[mode] = active_system
 
-        layout.addStretch()
-        for key, text in [
-            ("cartesian", "Kartezyen"),
-            ("cylindrical", "Silindirik"),
-            ("spherical", "Kuresel"),
-        ]:
-            button = QPushButton(text)
-            button.setFixedHeight(24)
-            button.setMaximumWidth(76)
-            set_button_family(button, ButtonFamily.COORDINATE_OPTION)
-            button.setStyleSheet(self._gradient_coord_button_style(key == active_system))
-            button.clicked.connect(
-                lambda _checked=False, system=key, current_mode=mode: self._on_coordinate_selector_clicked(current_mode, system)
-            )
-            self.app.coordinate_selector_buttons[mode][key] = button
-            if mode == "Gradient":
-                self.app._gradient_coord_buttons = self.app.coordinate_selector_buttons[mode]
-            layout.addWidget(button)
-    def _place_negative_toggle_under_title(self, layout, mode: str) -> None:
-        """Place the negative checkbox directly below the page title."""
-        title = layout.itemAt(0).widget()
-        layout.removeWidget(title)
-        title_column = QVBoxLayout()
-        title_column.setContentsMargins(0, 0, 0, 0)
-        title_column.setSpacing(1)
-        title_column.addWidget(title)
+        selector_row = QWidget()
+        selector_row_layout = QHBoxLayout(selector_row)
+        selector_row_layout.setContentsMargins(0, 0, 0, 0)
+        selector_row_layout.setSpacing(COORDINATE_SELECTOR_ROW_SPACING)
+        selector_row_layout.addWidget(self._create_negative_toggle(mode))
+        selector = QWidget()
+        selector_layout = QHBoxLayout(selector)
+        selector_layout.setContentsMargins(0, 0, 0, 0)
+        selector_layout.setSpacing(COORDINATE_SELECTOR_SPACING)
+        combo = self._create_coordinate_selector_combo(mode, active_system)
+        self.app.coordinate_selector_combos[mode] = combo
+        if mode == "Gradient":
+            self.app._gradient_coord_combo = combo
+        selector_layout.addWidget(combo)
+        selector_row_layout.addWidget(selector)
+        selector_row_layout.addStretch()
+        layout.addWidget(selector_row)
+
+    def _create_coordinate_selector_combo(self, mode: str, active_system: str) -> QComboBox:
+        """Create the shared coordinate-system dropdown for mode headers."""
+        combo = QComboBox()
+        self._populate_coordinate_selector_combo(combo, active_system)
+        combo.setFixedSize(COORDINATE_SELECTOR_WIDTH, COORDINATE_SELECTOR_HEIGHT)
+        combo.setStyleSheet(self._coordinate_combo_style())
+        combo.currentIndexChanged.connect(lambda _index, m=mode, c=combo: self._on_coordinate_selector_changed(m, c))
+        return combo
+
+    def _populate_coordinate_selector_combo(self, combo: QComboBox, active_system: str) -> None:
+        """Load localized coordinate-system choices without abbreviations."""
+        combo.blockSignals(True)
+        combo.clear()
+        for key in COORDINATE_SYSTEM_LABELS[DEFAULT_UI_LANGUAGE]:
+            combo.addItem(self._coordinate_system_label(key), key)
+        combo.setCurrentIndex(max(0, combo.findData(active_system, Qt.UserRole)))
+        combo.blockSignals(False)
+
+    def _create_negative_toggle(self, mode: str) -> QCheckBox:
+        """Create the compact Negative checkbox for coordinate-enabled pages."""
         toggle = QCheckBox(NEGATIVE_BUTTON_LABEL)
-        toggle.setFixedHeight(18)
-        title_column.addWidget(toggle)
+        self._configure_negative_toggle(toggle)
         if not hasattr(self.app, "negative_generation_buttons"):
             self.app.negative_generation_buttons = {}
         self.app.negative_generation_buttons[mode] = toggle
-        layout.insertLayout(0, title_column)
+        return toggle
+
+    @staticmethod
+    def _configure_negative_toggle(toggle: QCheckBox) -> None:
+        """Apply the shared compact font for the Negative title-row checkbox."""
+        font = toggle.font()
+        font.setPixelSize(NEGATIVE_TOGGLE_FONT_PX)
+        font.setWeight(QFont.Weight.Normal)
+        toggle.setFont(font)
+        toggle.setMinimumWidth(NEGATIVE_TOGGLE_COLUMN_MIN_WIDTH)
+        toggle.setFixedHeight(NEGATIVE_TOGGLE_HEIGHT)
+        toggle.setStyleSheet(NEGATIVE_TOGGLE_STYLE)
+
+    def _on_coordinate_selector_changed(self, mode: str, combo: QComboBox) -> None:
+        """Apply the coordinate-system value selected in the dropdown."""
+        self._on_coordinate_selector_clicked(mode, str(combo.currentData(Qt.UserRole)))
 
     def _on_coordinate_selector_clicked(self, mode, system):
         if mode == "Gradient":
@@ -481,8 +535,6 @@ class ModePageBuilder(
             if not hasattr(self.app, "coordinate_systems"):
                 self.app.coordinate_systems = {}
             self.app.coordinate_systems[mode] = system
-            for key, button in getattr(self.app, "coordinate_selector_buttons", {}).get(mode, {}).items():
-                button.setStyleSheet(self._gradient_coord_button_style(key == system))
             if hasattr(self.app, "_update_twist_ui_for_mode"):
                 self._update_twist_ui_for_mode(mode)
         self._update_coord_note(mode)
@@ -497,12 +549,7 @@ class ModePageBuilder(
         boundary = boundary_widget.currentText() if boundary_widget else "Cuboid"
         natural = {"cartesian": "Cuboid", "cylindrical": "Cylindrical", "spherical": "Spherical"}
         if natural.get(coord_system) != boundary:
-            coord_labels = {"cartesian": "Kartezyen", "cylindrical": "Silindirik", "spherical": "Küresel"}
-            bound_labels = {"Cuboid": "Küboid", "Cylindrical": "Silindirik", "Spherical": "Küresel"}
-            note.setText(
-                f"\u2139\ufe0f Koordinat sistemi ({coord_labels.get(coord_system, coord_system)}) "
-                f"ile sınır şekli ({bound_labels.get(boundary, boundary)}) bağımsız seçildi."
-            )
+            note.setText(self._coordinate_note_text(coord_system, boundary))
             note.setVisible(True)
         else:
             note.setVisible(False)
@@ -510,14 +557,49 @@ class ModePageBuilder(
     def _update_gradient_coord_note(self):
         self._update_coord_note("Gradient")
 
-    def _gradient_coord_button_style(self, active):
-        font_px = self._input_button_font_px()
-        return coordinate_button_style(active, font_px)
+    def _coordinate_combo_style(self) -> str:
+        """Return the compact shared style for coordinate dropdowns."""
+        return self._combo_style().replace(
+            f"font-size: {self._input_text_font_px()}px;",
+            f"font-size: {COORDINATE_SELECTOR_FONT_PX}px;",
+        )
+
+    def _language_key(self) -> str:
+        """Return the active UI language key with a stable English fallback."""
+        language = getattr(self.app, "current_language", DEFAULT_UI_LANGUAGE)
+        return language if language in COORDINATE_SYSTEM_LABELS else DEFAULT_UI_LANGUAGE
+
+    def _coordinate_system_label(self, key: str) -> str:
+        """Return the visible coordinate-system label for the active language."""
+        labels = COORDINATE_SYSTEM_LABELS[self._language_key()]
+        return labels.get(key, key)
+
+    def _boundary_shape_label(self, key: str) -> str:
+        """Return the visible boundary-shape label for the active language."""
+        labels = BOUNDARY_SHAPE_LABELS[self._language_key()]
+        return labels.get(key, key)
+
+    def _coordinate_note_text(self, coord_system: str, boundary: str) -> str:
+        """Return the coordinate/boundary mismatch note for the active language."""
+        template = COORDINATE_NOTE_TEMPLATES[self._language_key()]
+        return template.format(
+            coord=self._coordinate_system_label(coord_system),
+            bound=self._boundary_shape_label(boundary),
+        )
+
+    def _refresh_coordinate_selector_texts(self) -> None:
+        """Refresh all coordinate selector labels from the active language."""
+        for mode, combo in getattr(self.app, "coordinate_selector_combos", {}).items():
+            active = self._coordinate_system_for_mode(mode)
+            self._populate_coordinate_selector_combo(combo, active)
 
     def _set_gradient_coordinate_system(self, system):
         self.app._gradient_coord_system = system
-        for key, button in getattr(self.app, "_gradient_coord_buttons", {}).items():
-            button.setStyleSheet(self._gradient_coord_button_style(key == system))
+        combo = getattr(self.app, "_gradient_coord_combo", None)
+        if combo is not None:
+            combo.blockSignals(True)
+            combo.setCurrentIndex(max(0, combo.findData(system, Qt.UserRole)))
+            combo.blockSignals(False)
 
         specs = {
             "cartesian": [

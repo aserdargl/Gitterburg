@@ -15,6 +15,9 @@ from .render_lighting import preview_light_intensities, preview_light_positions
 from .render_style_constants import PREVIEW_FILL_LIGHT_COLORS, PREVIEW_KEY_LIGHT_COLOR, PREVIEW_LIGHT_FOCAL_POINT
 from ui_components.main_window_state_constants import DEFAULT_LIGHT_AZIMUTH_DEGREES, DEFAULT_LIGHT_ELEVATION_DEGREES
 from constants import (
+    CSA_PROFILE_AXIS,
+    CSA_PROFILE_MIN_RANGE_EPSILON,
+    CSA_PROFILE_SAMPLE_COUNT,
     MODEL_COLOR,
     SECTION_CAP_COLOR,
     SECTION_CAP_DUAL_FILL_ALPHA,
@@ -35,7 +38,10 @@ class RenderSectionMixin:
             cached_value = getattr(self, "_scalar_field_cached_value", None)
             if cached_key == cache_key and cached_value is not None:
                 return cached_value
-            if getattr(self, "field_view_enabled", False):
+            active_mode = self._active_scalar_overlay_mode()
+            if active_mode == "csa":
+                values = self._csa_values_for_vertices(display_mesh)
+            elif active_mode == "field":
                 field, _label = self._active_scalar_field("field")
                 if field is None and self._region_invisibility_field_available():
                     values = self._region_index_values_for_vertices(display_mesh)
@@ -50,6 +56,57 @@ class RenderSectionMixin:
             self._scalar_field_cached_key = cache_key
             self._scalar_field_cached_value = values
             return values
+
+        def _csa_data_available(self) -> bool:
+            mesh = getattr(self, "current_mesh", None)
+            return bool(mesh is not None and getattr(mesh, "n_points", 0) > 0)
+
+        def _csa_values_for_vertices(self, display_mesh) -> tuple[np.ndarray, float, float]:
+            vertices = np.asarray(getattr(display_mesh, "points", []), dtype=np.float32)
+            if vertices.size == 0:
+                return np.asarray([], dtype=np.float32), 0.0, 1.0
+            profile = self._csa_profile_values(display_mesh)
+            values = self._interpolate_csa_profile(vertices[:, self._csa_axis_index()], profile)
+            return self._bounded_scalar_range(values)
+
+        def _csa_profile_values(self, display_mesh) -> tuple[np.ndarray, np.ndarray]:
+            bounds = tuple(float(value) for value in getattr(display_mesh, "bounds", (0, 0, 0, 0, 0, 0)))
+            axis_index = self._csa_axis_index()
+            start, end = bounds[axis_index * 2], bounds[axis_index * 2 + 1]
+            positions = np.linspace(start, end, CSA_PROFILE_SAMPLE_COUNT, dtype=np.float32)
+            areas = np.asarray([self._csa_area_at_z(float(value)) for value in positions], dtype=np.float32)
+            return positions, areas
+
+        @staticmethod
+        def _csa_axis_index() -> int:
+            return {"X": 0, "Y": 1, "Z": 2}.get(CSA_PROFILE_AXIS, 2)
+
+        def _csa_area_at_z(self, z_value: float) -> float:
+            normal = np.asarray((0.0, 0.0, 1.0), dtype=np.float32)
+            origin = self._csa_origin(z_value)
+            cap_mesh, area_is_exact = self._section_cap_mesh_with_quality(normal, origin)
+            return self._section_cap_area(cap_mesh) if area_is_exact else 0.0
+
+        def _csa_origin(self, z_value: float) -> tuple[float, float, float]:
+            bounds = tuple(float(value) for value in getattr(self.current_mesh, "bounds", (0, 0, 0, 0, 0, 0)))
+            return ((bounds[0] + bounds[1]) * 0.5, (bounds[2] + bounds[3]) * 0.5, float(z_value))
+
+        def _interpolate_csa_profile(self, z_values: np.ndarray, profile: tuple[np.ndarray, np.ndarray]) -> np.ndarray:
+            positions, areas = profile
+            if positions.size == 0 or areas.size == 0:
+                return np.zeros(len(z_values), dtype=np.float32)
+            return np.interp(z_values, positions, areas, left=float(areas[0]), right=float(areas[-1])).astype(np.float32)
+
+        @staticmethod
+        def _bounded_scalar_range(values: np.ndarray) -> tuple[np.ndarray, float, float]:
+            clean = np.nan_to_num(np.asarray(values, dtype=np.float32), nan=0.0, posinf=0.0, neginf=0.0)
+            if clean.size == 0:
+                return clean, 0.0, 1.0
+            vmin, vmax = float(np.min(clean)), float(np.max(clean))
+            if abs(vmax - vmin) <= CSA_PROFILE_MIN_RANGE_EPSILON:
+                eps = max(abs(vmax) * CSA_PROFILE_MIN_RANGE_EPSILON, CSA_PROFILE_MIN_RANGE_EPSILON)
+                vmin, vmax = vmin - eps, vmax + eps
+            return clean, vmin, vmax
 
         def _region_index_values_for_vertices(self, display_mesh) -> tuple[np.ndarray, float, float]:
             overlay = self._region_overlay_for_display()
@@ -679,7 +736,8 @@ class RenderSectionMixin:
                 eps = max(abs(scalar) * 1e-6, 1e-6)
                 vmin = scalar - eps
                 vmax = scalar + eps
-            values = self._apply_sandwich_panel_scalar_override(values, vertices)
+            if self._active_scalar_overlay_mode() != "csa":
+                values = self._apply_sandwich_panel_scalar_override(values, vertices)
             if abs(vmax - vmin) <= 1e-9:
                 eps = max(abs(vmax) * 1e-6, 1e-6)
                 vmin -= eps

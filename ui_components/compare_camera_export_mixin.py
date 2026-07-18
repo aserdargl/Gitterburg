@@ -3,6 +3,7 @@ from constants import (
     COMPARE_AXIS_LABEL_SIZE,
     COMPARE_AXIS_TEXT_SCALE,
     COMPARE_AXIS_TICK_LENGTH,
+    COMPARE_AXIS_TITLE_ITALIC,
     COMPARE_AXIS_TITLE_SIZE,
 )
 
@@ -84,6 +85,9 @@ class CompareCameraExportMixin:
                 xtitle_size=COMPARE_AXIS_TITLE_SIZE,
                 ytitle_size=COMPARE_AXIS_TITLE_SIZE,
                 ztitle_size=COMPARE_AXIS_TITLE_SIZE,
+                xtitle_italic=COMPARE_AXIS_TITLE_ITALIC,
+                ytitle_italic=COMPARE_AXIS_TITLE_ITALIC,
+                ztitle_italic=COMPARE_AXIS_TITLE_ITALIC,
                 xlabel_color="#20242A", ylabel_color="#20242A", zlabel_color="#20242A",
                 xtitle_color="#111827", ytitle_color="#111827", ztitle_color="#111827",
                 xline_color="#BD2D2D", yline_color="#2D7A3E", zline_color="#285A9B",

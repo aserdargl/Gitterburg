@@ -107,6 +107,18 @@ def get_height_procedural_bricks(u, v, scale):
     h = np.clip(dist_to_edge / transition_width, 0.15, 0.85)
     return h
 
+def get_height_procedural_stone(u, v, scale):
+    """Return a multi-scale rough-stone height field."""
+    coarse = noise_engine.noise(u * scale, v * scale, 0.25)
+    fine = noise_engine.noise(u * scale * 4.0, v * scale * 4.0, 0.75)
+    return np.clip(coarse * 0.75 + fine * 0.25, 0.0, 1.0)
+
+def get_height_procedural_fur(u, v, scale):
+    """Return a directional high-frequency fiber-relief height field."""
+    fibers = 0.5 + 0.5 * np.sin((u + v * 0.15) * scale * np.pi * 18.0)
+    variation = noise_engine.noise(u * scale * 3.0, v * scale * 3.0, 0.5)
+    return np.clip(fibers * 0.7 + variation * 0.3, 0.0, 1.0)
+
 def get_height_from_image(u, v, img_array, scale):
     """Pillow görsel matrisinden bilinear enterpolasyonla yükseklik okuma (Vektörize)."""
     h_dim, w_dim = img_array.shape[:2]
@@ -272,6 +284,22 @@ def apply_displacement(mesh, selected_face_indices, texture_type='noise',
                     heights = weights[:, 0] * hx + weights[:, 1] * hy + weights[:, 2] * hz
                 else:
                     heights = get_height_procedural_bricks(u, v, scale)
+            elif texture_type == 'stone':
+                if proj_mode == 'triplanar':
+                    hx = get_height_procedural_stone(ux, vx, scale)
+                    hy = get_height_procedural_stone(uy, vy, scale)
+                    hz = get_height_procedural_stone(uz, vz, scale)
+                    heights = weights[:, 0] * hx + weights[:, 1] * hy + weights[:, 2] * hz
+                else:
+                    heights = get_height_procedural_stone(u, v, scale)
+            elif texture_type == 'fur':
+                if proj_mode == 'triplanar':
+                    hx = get_height_procedural_fur(ux, vx, scale)
+                    hy = get_height_procedural_fur(uy, vy, scale)
+                    hz = get_height_procedural_fur(uz, vz, scale)
+                    heights = weights[:, 0] * hx + weights[:, 1] * hy + weights[:, 2] * hz
+                else:
+                    heights = get_height_procedural_fur(u, v, scale)
 
     # 3. KÖŞE ÖTELEME (DISPLACEMENT)
     max_dim = max(x_range, y_range, z_range)

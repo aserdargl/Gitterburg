@@ -187,6 +187,7 @@ class RegionStudioGenerationMixin:
                 getattr(self.app, "sticky_preview_btn", None),
             ]
             gradient_requested = bool(getattr(self.app, "gradient_enabled", False))
+            csa_requested = bool(getattr(self.app, "csa_enabled", False))
             field_requested = bool(getattr(self.app, "field_view_enabled", False))
             for button in busy_buttons:
                 if button is not None:
@@ -221,6 +222,7 @@ class RegionStudioGenerationMixin:
             self.app._region_generation_output_path = output_path
             self.app._region_generation_preview = bool(preview)
             self.app._region_generation_gradient_requested = gradient_requested
+            self.app._region_generation_csa_requested = csa_requested
             self.app._region_generation_field_requested = field_requested
             self.app._region_generation_cancelled = False
             self.app._region_generation_handled = False
@@ -260,6 +262,7 @@ class RegionStudioGenerationMixin:
             self.app.current_region_vedo_meshes = []
             self.app.current_region_mesh_actors = []
             self.app.gradient_enabled = False
+            self.app.csa_enabled = False
             self.app.field_view_enabled = False
             self.app._update_gradient_button_state()
             try:
@@ -339,12 +342,19 @@ class RegionStudioGenerationMixin:
                 model = load_generated_model_npz(output_path)
                 self.app.current_model = model
                 gradient_available = self.app._gradient_data_available("gradient")
+                csa_available = self.app._gradient_data_available("csa")
                 field_available = self.app._gradient_data_available("field")
                 self.app.gradient_enabled = bool(
                     getattr(self.app, "_region_generation_gradient_requested", False) and gradient_available
                 )
+                self.app.csa_enabled = bool(
+                    not self.app.gradient_enabled
+                    and getattr(self.app, "_region_generation_csa_requested", False)
+                    and csa_available
+                )
                 self.app.field_view_enabled = bool(
                     not self.app.gradient_enabled
+                    and not self.app.csa_enabled
                     and getattr(self.app, "_region_generation_field_requested", False)
                     and field_available
                 )
@@ -408,6 +418,7 @@ class RegionStudioGenerationMixin:
                 return
             cache = getattr(self.app, "region_studio_region_model_cache", {})
             gradient_requested = bool(getattr(self.app, "gradient_enabled", False))
+            csa_requested = bool(getattr(self.app, "csa_enabled", False))
             field_requested = bool(getattr(self.app, "field_view_enabled", False))
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
             try:
@@ -419,9 +430,13 @@ class RegionStudioGenerationMixin:
                 model = generate_region_project_from_region_models(project, cache, preview=preview)
                 self.app.current_model = model
                 gradient_available = self.app._gradient_data_available("gradient")
+                csa_available = self.app._gradient_data_available("csa")
                 field_available = self.app._gradient_data_available("field")
                 self.app.gradient_enabled = bool(gradient_requested and gradient_available)
-                self.app.field_view_enabled = bool((not self.app.gradient_enabled) and field_requested and field_available)
+                self.app.csa_enabled = bool((not self.app.gradient_enabled) and csa_requested and csa_available)
+                self.app.field_view_enabled = bool(
+                    (not self.app.gradient_enabled) and (not self.app.csa_enabled) and field_requested and field_available
+                )
                 self.app._render_current_model("Region Studio", preview=preview)
                 self._region_studio_set_status(self._region_studio_model_status("Merge update", model))
                 self._region_studio_show_generation_warnings(model)

@@ -10,6 +10,7 @@ from ui_components.scalar_overlay_policy import (
 )
 from ui_components.scalar_overlay_policy_constants import (
     SCALAR_OVERLAY_GRADIENT_UNAVAILABLE_KEY,
+    SCALAR_OVERLAY_MODE_CSA,
     SCALAR_OVERLAY_MODE_FIELD,
     SCALAR_OVERLAY_MODE_GRADIENT,
     SCALAR_OVERLAY_NO_FIELD_TOOLTIP,
@@ -22,8 +23,10 @@ def button_input(**overrides) -> ScalarOverlayButtonInput:
         current_model_exists=True,
         visual_preview_active=False,
         gradient_data_available=True,
+        csa_data_available=True,
         field_data_available=True,
         gradient_enabled=False,
+        csa_enabled=False,
         field_view_enabled=False,
     )
     defaults.update(overrides)
@@ -39,12 +42,21 @@ class ScalarOverlayPolicyTest(unittest.TestCase):
             button_input(gradient_enabled=True, field_view_enabled=True)
         )
         self.assertTrue(decision.gradient_enabled)
+        self.assertFalse(decision.csa_enabled)
+        self.assertFalse(decision.field_view_enabled)
+
+    def test_csa_wins_over_field_when_enabled_without_gradient(self) -> None:
+        """CSA and Field must not remain checked at the same time."""
+        decision = ScalarOverlayPolicy().button_state(button_input(csa_enabled=True, field_view_enabled=True))
+        self.assertFalse(decision.gradient_enabled)
+        self.assertTrue(decision.csa_enabled)
         self.assertFalse(decision.field_view_enabled)
 
     def test_visual_preview_disables_overlay_buttons(self) -> None:
         """Visual preview mode must disable scalar overlay controls."""
         decision = ScalarOverlayPolicy().button_state(button_input(visual_preview_active=True))
         self.assertFalse(decision.gradient_button.is_enabled)
+        self.assertFalse(decision.csa_button.is_enabled)
         self.assertFalse(decision.field_button.is_enabled)
         self.assertEqual(SCALAR_OVERLAY_GRADIENT_UNAVAILABLE_KEY, decision.gradient_button.tooltip)
         self.assertEqual(SCALAR_OVERLAY_NO_FIELD_TOOLTIP, decision.field_button.tooltip)
@@ -52,19 +64,30 @@ class ScalarOverlayPolicyTest(unittest.TestCase):
     def test_unavailable_requested_mode_is_cleared(self) -> None:
         """Requested overlay mode must clear when its data is unavailable."""
         decision = ScalarOverlayPolicy().mode_state(
-            ScalarOverlayModeInput(SCALAR_OVERLAY_MODE_GRADIENT, True, False, True)
+            ScalarOverlayModeInput(SCALAR_OVERLAY_MODE_GRADIENT, True, False, True, True)
         )
         self.assertFalse(decision.gradient_enabled)
+        self.assertFalse(decision.csa_enabled)
         self.assertFalse(decision.field_view_enabled)
 
     def test_available_field_mode_is_selected(self) -> None:
         """Available Field mode must become the active overlay."""
         decision = ScalarOverlayPolicy().mode_state(
-            ScalarOverlayModeInput(SCALAR_OVERLAY_MODE_FIELD, True, True, True)
+            ScalarOverlayModeInput(SCALAR_OVERLAY_MODE_FIELD, True, True, True, True)
         )
         self.assertFalse(decision.gradient_enabled)
+        self.assertFalse(decision.csa_enabled)
         self.assertTrue(decision.field_view_enabled)
         self.assertTrue(decision.should_render)
+
+    def test_available_csa_mode_is_selected_without_falling_back_to_gradient(self) -> None:
+        """Available CSA mode must become the active overlay."""
+        decision = ScalarOverlayPolicy().mode_state(
+            ScalarOverlayModeInput(SCALAR_OVERLAY_MODE_CSA, True, True, True, True)
+        )
+        self.assertFalse(decision.gradient_enabled)
+        self.assertTrue(decision.csa_enabled)
+        self.assertFalse(decision.field_view_enabled)
 
     def test_main_window_delegates_scalar_overlay_decisions(self) -> None:
         """Main window mixin must not own scalar overlay button strings."""

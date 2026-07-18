@@ -20,6 +20,11 @@ from PySide6.QtWidgets import (
 from services.region_project_domain import CAD_BOUNDARY_PADDING_MM
 from services.merge_methods import merge_method_options
 from services.merge_methods import merge_method_by_display_name
+from services.merge_parameter_presentation import (
+    compact_merge_parameter_label,
+    merge_parameter_detail,
+    merge_parameter_equation_symbol,
+)
 from constants import (
     C_BG_PANEL,
     C_BORDER,
@@ -614,8 +619,9 @@ class RegionDesignerMergeMixin:
                     widget.setMinimumHeight(22)
                     widget.setMaximumHeight(22)
                 param_layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignHCenter)
-                if parameter.unit:
-                    unit = QLabel(parameter.unit)
+                symbol = merge_parameter_equation_symbol(parameter)
+                if symbol:
+                    unit = QLabel(symbol)
                     unit.setAlignment(Qt.AlignmentFlag.AlignCenter)
                     unit.setProperty("role", "subtle")
                     unit.setFixedHeight(12)
@@ -631,31 +637,11 @@ class RegionDesignerMergeMixin:
 
         @staticmethod
         def _parameter_tooltip(parameter) -> str:
-            descriptions = {
-                "blend_width": "Geçiş bölgesinin genişliğini ayarlar. Büyük değer iki yapı arasındaki karışımı daha uzun ve yumuşak yapar.",
-                "center_shift": "Geçiş merkezini sol veya sağ bölgeye kaydırır. Negatif değer geçişi ilk region tarafına, pozitif değer ikinci region tarafına taşır.",
-                "profile_power": "Geçiş eğrisinin sertliğini ayarlar. Büyük değer geçiş profilini daha belirgin hale getirir.",
-                "smoothness": "Boolean merge yumuşaklığını ayarlar. Büyük değer kesişim bölgesini daha yumuşak yapar.",
-                "blend_strength": "Karışım etkisinin gücünü ayarlar. 0 etkiyi azaltır, 1 tam geçiş uygular.",
-                "center_x": "Lokal geçiş merkezinin X konumunu normalize eksende belirler.",
-                "center_y": "Lokal geçiş merkezinin Y konumunu normalize eksende belirler.",
-                "center_z": "Lokal geçiş merkezinin Z konumunu normalize eksende belirler.",
-                "sigma": "Lokal geçişin yayılımını ayarlar. Büyük değer etki alanını genişletir.",
-                "strength": "Lokal geçişin toplam etkisini ayarlar.",
-                "anisotropy_x": "Lokal geçiş yayılımını X yönünde ölçekler.",
-                "anisotropy_y": "Lokal geçiş yayılımını Y yönünde ölçekler.",
-                "anisotropy_z": "Lokal geçiş yayılımını Z yönünde ölçekler.",
-                "periods": "Geçiş bölgesindeki dalga tekrar sayısını ayarlar.",
-                "amplitude": "Periyodik geçiş dalgasının genliğini ayarlar.",
-                "threshold": "Grading veya boolean eşik değerini ayarlar.",
-                "start_scale": "Geçiş başlangıcındaki ölçek/density etkisini ayarlar.",
-                "end_scale": "Geçiş sonundaki ölçek/density etkisini ayarlar.",
-            }
-            details = descriptions.get(parameter.key, parameter.tooltip or "")
             range_text = RegionDesignerMergeMixin._parameter_range_text(parameter)
             pieces = [parameter.label]
             if range_text:
-                pieces.append(f"Aralık: {range_text}")
+                pieces.append(f"Aralik: {range_text}")
+            details = merge_parameter_detail(parameter)
             if details:
                 pieces.append(details)
             return "\n".join(pieces)
@@ -684,25 +670,4 @@ class RegionDesignerMergeMixin:
 
         @staticmethod
         def _compact_param_label(key: str, label: str) -> str:
-            mapping = {
-                "blend_width": "Blend W.",
-                "center_shift": "Shift",
-                "profile_power": "Profile",
-                "smoothness": "Smooth",
-                "blend_strength": "Strength",
-                "grading_width": "Grade W.",
-                "start_scale": "Start",
-                "end_scale": "End",
-                "center_x": "Center X",
-                "center_y": "Center Y",
-                "center_z": "Center Z",
-                "sigma": "Sigma",
-                "smoothing_k": "S. Fact.",
-                "operator_type": "Operator",
-                "sharpness": "Sharp.",
-                "boundary_emphasis": "B.Emph.",
-                "anisotropy_x": "Aniso X",
-                "anisotropy_y": "Aniso Y",
-                "anisotropy_z": "Aniso Z",
-            }
-            return mapping.get(key, label)
+            return compact_merge_parameter_label(key, label)

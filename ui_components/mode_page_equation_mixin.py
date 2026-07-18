@@ -1,6 +1,4 @@
-from PySide6.QtWidgets import (
-    QGroupBox, QSizePolicy, QVBoxLayout,
-)
+from PySide6.QtWidgets import QSizePolicy
 
 from constants import (
     EQUATION_TEXT_MAX_HEIGHT,
@@ -12,11 +10,13 @@ from core.libraries import get_lattice_equation
 from localization import MODE_SUBTITLES
 from services.custom_equation_catalog import get_custom_equation
 from services.equation_box_height_state import load_equation_box_height, save_equation_box_height
+from services.mode_definition_notes import mode_definition_note
 from services.model_service_constants import CORE_LAYERS_MODE
 from services.transformation_equation_notes import mode_equation_note
 from .custom_widgets import (
     _ResizableDragScrollPlainTextEdit,
 )
+from .collapsible_group_box import create_collapsible_group_box
 from .fusion_pages import (
     create_sequential_merge_page as _create_sequential_merge_page_helper,
     on_sequential_apply as _on_sequential_apply_helper,
@@ -51,11 +51,7 @@ class ModePageEquationMixin:
             return self._sequential_equation_text("Fusion")
 
         def _make_group(self, title):
-            group = QGroupBox(title)
-            group.setLayout(QVBoxLayout())
-            group.layout().setContentsMargins(8, 11, 8, 8)
-            group.layout().setSpacing(5)
-            return group
+            return create_collapsible_group_box(title)
 
         def _create_equation_group(self):
             group = self._make_group("Definitions and Equations")
@@ -108,6 +104,11 @@ class ModePageEquationMixin:
             operation_note = mode_equation_note(mode)
             if operation_note:
                 text = f"{text}\n\n{operation_note}"
+            definition_note = mode_definition_note(mode)
+            if definition_note:
+                text = f"{text}\n\n{definition_note}"
+            if mode == "Gradient":
+                text = f"{text}\n\n{self._gradient_definition_text()}"
             return self._append_twist_note(text, mode)
 
         def _display_equation(self, name: str, family: str) -> str:
@@ -125,6 +126,8 @@ class ModePageEquationMixin:
                 self._set_equation_text(box, self._mode_equation_text(mode))
 
             self.app.inputs[f"{mode}_type"].currentTextChanged.connect(lambda _text: _update())
+            if mode == "Gradient":
+                self._bind_gradient_equation_controls(_update)
             twist_toggle = self.app.inputs.get(f"{mode}_twist_enabled")
             generated_toggle = self.app.inputs.get(f"{mode}_twist_after_generated")
             if twist_toggle is not None:
@@ -135,6 +138,106 @@ class ModePageEquationMixin:
                 self.app.inputs["hi_family2"].currentTextChanged.connect(lambda _text: _update())
                 self.app.inputs["hi_type2"].currentTextChanged.connect(lambda _text: _update())
             _update()
+
+        def _bind_gradient_equation_controls(self, update) -> None:
+            for key in self._gradient_equation_input_keys():
+                widget = self.app.inputs.get(key)
+                if hasattr(widget, "textChanged"):
+                    widget.textChanged.connect(lambda _text: update())
+                if hasattr(widget, "toggled"):
+                    widget.toggled.connect(lambda _checked: update())
+            combo = getattr(self.app, "_gradient_coord_combo", None)
+            if combo is not None:
+                combo.currentTextChanged.connect(lambda _text: update())
+            for key in ("_gradient_btn_density", "_gradient_btn_cell"):
+                button = getattr(self.app, key, None)
+                if button is not None:
+                    button.clicked.connect(lambda _checked=False: update())
+
+        @staticmethod
+        def _gradient_equation_input_keys() -> tuple[str, ...]:
+            return (
+                "g_cell", "g_cp_dens", "g_helical_en", "g_helical_turns",
+                "g_helical_soft", "g_helical_softness", "g_x_en", "g_x_s",
+                "g_x_e", "g_y_en", "g_y_s", "g_y_e", "g_z_en", "g_z_s", "g_z_e",
+            )
+
+        def _gradient_definition_text(self) -> str:
+            mode = self._active_gradient_mode()
+            lines = ["Gradient method", f"Mode: {self._gradient_mode_label(mode)}"]
+            lines.extend(self._gradient_equation_lines(mode))
+            lines.append(f"Coordinate system: {getattr(self.app, '_gradient_coord_system', 'cartesian')}")
+            lines.append(f"Base cell size: {self._gradient_input_text('g_cell', '1')} mm")
+            if mode == "cell_pitch":
+                lines.append(f"Fixed density for cell-pitch gradient: {self._gradient_input_text('g_cp_dens', '30')}%")
+            lines.extend(self._gradient_axis_lines(mode))
+            lines.extend(self._gradient_helical_lines())
+            return "\n".join(lines)
+
+        @staticmethod
+        def _gradient_equation_lines(mode: str) -> list[str]:
+            common = [
+                "For each enabled coordinate q_i:",
+                "u_i = (q_i - q_i,min) / (q_i,max - q_i,min)",
+            ]
+            if mode == "cell_pitch":
+                return [
+                    *common,
+                    "N_i(u_i) = (1-u_i) N_i,start + u_i N_i,end",
+                    "a_i(u_i) = L_i / N_i(u_i), with density rho fixed by cp_density.",
+                    "If multiple coordinates are enabled, their local cell-pitch effects are combined in the sampled field.",
+                ]
+            return [
+                *common,
+                "rho_i(u_i) = (1-u_i) rho_i,start + u_i rho_i,end",
+                "T_i(u_i) = T(rho_i(u_i))",
+                "T(x) = mean_i T_i(u_i) across enabled coordinates.",
+            ]
+
+        def _active_gradient_mode(self) -> str:
+            if hasattr(self.app, "_is_gradient_parameter_menu_active") and not self.app._is_gradient_parameter_menu_active():
+                return "density"
+            return getattr(self.app, "_gradient_mode", "density")
+
+        @staticmethod
+        def _gradient_mode_label(mode: str) -> str:
+            if mode == "cell_pitch":
+                return "Cell-pitch gradient; n(u) changes across enabled coordinates."
+            return "Density gradient; rho(u) changes across enabled coordinates."
+
+        def _gradient_axis_lines(self, mode: str) -> list[str]:
+            unit = "n" if mode == "cell_pitch" else "%"
+            lines = ["Active coordinates:"]
+            for key in ("x", "y", "z"):
+                lines.append(self._gradient_axis_line(key, unit))
+            return lines
+
+        def _gradient_axis_line(self, key: str, unit: str) -> str:
+            label = self._gradient_axis_label(key)
+            enabled = "on" if self._input_checked(f"g_{key}_en") else "off"
+            start = self._gradient_input_text(f"g_{key}_s", "0")
+            end = self._gradient_input_text(f"g_{key}_e", "0")
+            return f"- {label}: {enabled}, start={start}{unit}, end={end}{unit}"
+
+        def _gradient_axis_label(self, key: str) -> str:
+            label = getattr(self.app, "_gradient_axis_labels", {}).get(key)
+            return label.text() if hasattr(label, "text") else key.upper()
+
+        def _gradient_helical_lines(self) -> list[str]:
+            if not self._input_checked("g_helical_en"):
+                return ["Helical modulation: off"]
+            lines = [f"Helical modulation: on, turns={self._gradient_input_text('g_helical_turns', '1.0')}"]
+            if self._input_checked("g_helical_soft"):
+                lines.append(f"Helical softness: {self._gradient_input_text('g_helical_softness', '1.1')}")
+            return lines
+
+        def _gradient_input_text(self, key: str, default: str) -> str:
+            widget = self.app.inputs.get(key)
+            return widget.text() if hasattr(widget, "text") else default
+
+        def _input_checked(self, key: str) -> bool:
+            widget = self.app.inputs.get(key)
+            return bool(widget.isChecked()) if hasattr(widget, "isChecked") else False
 
         def _hybrid_equation_text(self):
             return self._sequential_equation_text("Hybrid")

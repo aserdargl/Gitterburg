@@ -13,7 +13,6 @@ def test_custom_strut_editor_is_not_exposed_from_settings() -> None:
 
 def test_custom_strut_editor_is_owned_by_lattice_selector() -> None:
     """The Lattice selector must own the contextual editor action."""
-    source = (ROOT / "ui_components" / "mode_pages.py").read_text()
+    source = (ROOT / "ui_components" / "mode_pages.py").read_text(encoding="utf-8")
     assert "self._add_custom_strut_editor_button(selector_layout, mode)" in source
     assert "text == CUSTOM_STRUT_ITEM" in source
-

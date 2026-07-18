@@ -16,11 +16,12 @@ class NegativeButtonPlacementTests(unittest.TestCase):
     def test_negative_checkbox_is_placed_below_page_title(self) -> None:
         """Every coordinate-enabled page must place Negative under its title."""
         source = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
+        header_source = Path("ui_components/mode_page_core_mixin.py").read_text(encoding="utf-8")
+        header = header_source.split("def _add_mode_page_header", 1)[1]
         selector = source.split("def _add_coordinate_selector", 1)[1]
-        self.assertIn("self._place_negative_toggle_under_title(layout, mode)", selector)
+        self.assertIn("self._add_coordinate_selector(layout, mode)", header)
+        self.assertIn("selector_row_layout.addWidget(self._create_negative_toggle(mode))", selector)
         self.assertIn("toggle = QCheckBox(NEGATIVE_BUTTON_LABEL)", selector)
-        self.assertIn("title_column.addWidget(title)", selector)
-        self.assertIn("title_column.addWidget(toggle)", selector)
 
     def test_generate_reads_negative_checkbox_state(self) -> None:
         """Generate and Preview must consume the checked state centrally."""

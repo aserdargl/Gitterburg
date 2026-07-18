@@ -321,4 +321,4 @@ def _optional_combo_data_or_text(merge: dict[str, Any], key: str, default: str) 
 
 def _optional_line_float(merge: dict[str, Any], key: str, default: float) -> float:
     control = merge.get(key)
-    return float(control.text() or default) if control is not None else default
+    return _control_float(control, default) if control is not None else default

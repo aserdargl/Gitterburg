@@ -48,7 +48,9 @@ from ui_components.main_window_dependencies import MainWindowDependencies
 from ui_components.main_window_startup_constants import (
     APP_ICON_FILENAME,
     INPUT_BUTTON_FONT_SIZE_PROPERTY,
+    INPUT_TEXT_FONT_SIZE_PROPERTY,
     LIVE_PREVIEW_INTERVAL_MS,
+    TEXTURE_LIVE_PREVIEW_INTERVAL_MS,
     MAIN_WINDOW_DEFAULT_HEIGHT,
     MAIN_WINDOW_DEFAULT_WIDTH,
     MAIN_WINDOW_LAYOUT_MARGIN,
@@ -145,6 +147,7 @@ class GitterburgApp(
         app = QApplication.instance()
         if app is not None:
             app.setProperty(INPUT_BUTTON_FONT_SIZE_PROPERTY, int(self.input_button_font_size))
+            app.setProperty(INPUT_TEXT_FONT_SIZE_PROPERTY, int(self.input_text_font_size))
         self.theme_dialog = None
 
     def _initialize_builders(self) -> None:
@@ -180,6 +183,11 @@ class GitterburgApp(
         self.slider_preview_timer.setSingleShot(True)
         self.slider_preview_timer.setInterval(SLIDER_PREVIEW_INTERVAL_MS)
         self.slider_preview_timer.timeout.connect(self._run_slider_preview)
+
+        self.texture_live_preview_timer = QTimer(self)
+        self.texture_live_preview_timer.setSingleShot(True)
+        self.texture_live_preview_timer.setInterval(TEXTURE_LIVE_PREVIEW_INTERVAL_MS)
+        self.texture_live_preview_timer.timeout.connect(self._run_texture_live_preview)
 
     def _configure_window_shell(self) -> None:
         self.setWindowTitle(app_version_title())

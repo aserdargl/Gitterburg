@@ -15,6 +15,10 @@ from services.model_service_constants import (
 )
 from services.merge_methods.base_merge_method import BaseMergeMethod, MergeMethodParameter
 from services.merge_methods import merge_method_by_display_name, merge_method_options
+from services.merge_parameter_presentation import (
+    merge_parameter_detail,
+    merge_parameter_symbol_caption,
+)
 
 
 CORE_ACADEMIC_NOTE_LINES = (
@@ -195,8 +199,10 @@ def _build_parameter_lines(parameters: list[MergeMethodParameter]) -> list[str]:
 def _format_parameter_line(parameter: MergeMethodParameter) -> str:
     span = _format_parameter_span(parameter)
     unit = f" {parameter.unit}" if parameter.unit else ""
-    tooltip = f" - {parameter.tooltip}" if parameter.tooltip else ""
-    return f"    {parameter.label} ({parameter.key}) default={parameter.default}{unit}{span}{tooltip}"
+    caption = merge_parameter_symbol_caption(parameter)
+    detail = merge_parameter_detail(parameter)
+    suffix = f" - {caption}{detail}" if caption or detail else ""
+    return f"    {parameter.label} ({parameter.key}) default={parameter.default}{unit}{span}{suffix}"
 
 
 def _format_parameter_span(parameter: MergeMethodParameter) -> str:

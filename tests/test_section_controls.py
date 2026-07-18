@@ -58,22 +58,27 @@ class SectionControlsTest(unittest.TestCase):
         self.assertLess(layout_source.index("addWidget(self.subd_button)"), layout_source.index("addWidget(self.section_cap_button)"))
         self.assertNotIn("addWidget(self.designer_render_button)", layout_source)
 
-    def test_solid_section_view_defaults_on(self) -> None:
-        """New projects must show capped section cuts by default."""
+    def test_solid_section_view_defaults_off(self) -> None:
+        """New projects must not select Solid section cuts by default."""
         state_source = STATE_PATH.read_text(encoding="utf-8")
         constants_source = STATE_CONSTANTS_PATH.read_text(encoding="utf-8")
-        self.assertIn("DEFAULT_SECTION_SOLID_VIEW_ENABLED = True", constants_source)
+        layout_source = LAYOUT_PATH.read_text(encoding="utf-8")
+        self.assertIn("DEFAULT_SECTION_SOLID_VIEW_ENABLED = False", constants_source)
         self.assertIn("section_solid_view_enabled: bool = DEFAULT_SECTION_SOLID_VIEW_ENABLED", state_source)
         self.assertIn("window.section_cap_enabled = state.section_solid_view_enabled", state_source)
-        self.assertNotIn("window.section_cap_enabled = False", state_source)
+        self.assertIn('getattr(self, "section_cap_enabled", False)', layout_source)
+        self.assertNotIn('getattr(self, "section_cap_enabled", True)', layout_source)
 
-    def test_old_highlight_section_toggle_path_does_not_return(self) -> None:
-        """The old Highlight UI path must stay replaced by Solid section view."""
+    def test_old_highlight_and_solid_dialog_paths_do_not_return(self) -> None:
+        """The dialog must not restore old Highlight or misleading Solid controls."""
         dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
         appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
         self.assertNotIn("Highlight", dialog_source)
         self.assertNotIn("highlight_toggle_button", dialog_source)
         self.assertNotIn("_on_highlight_toggle_clicked", dialog_source)
+        self.assertNotIn('QPushButton("Solid")', dialog_source)
+        self.assertNotIn("solid_toggle_button", dialog_source)
+        self.assertNotIn("_on_solid_toggle_clicked", dialog_source)
         self.assertNotIn("Highlight", appearance_source)
 
     def test_display_dialog_section_cut_controls_stay_inline(self) -> None:
@@ -351,6 +356,8 @@ class SectionControlsTest(unittest.TestCase):
         self.assertIn("_set_section_cap_color", dialog_source)
         self.assertIn("section_cap_color", render_source)
         self.assertIn('"section_cap_color": self.section_cap_color', project_source)
+        self.assertIn('"surface_mesh_edge_color": self.surface_mesh_edge_color', project_source)
+        self.assertIn('"surface_mesh_edge_opacity": self.surface_mesh_edge_opacity', project_source)
 
     def test_default_section_cap_follows_material_color(self) -> None:
         """Section cap must not switch away from material color by default."""
@@ -418,6 +425,16 @@ class SectionControlsTest(unittest.TestCase):
         self.assertIn("self._refresh_section_controls()", close_block)
         self.assertIn("self._apply_fast_section_plane()", close_block)
 
+    def test_section_button_opens_dialog_before_rendering(self) -> None:
+        """Main Section click must not block dialog opening on immediate render."""
+        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
+        button_block = appearance_source.split("def _on_section_button_toggled", maxsplit=1)[1]
+        button_block = button_block.split("def _on_section_toggle_changed", maxsplit=1)[0]
+        self.assertIn("self.open_section_control_dialog()", button_block)
+        self.assertIn("self._schedule_section_render()", button_block)
+        self.assertNotIn("self._apply_fast_section_plane()", button_block)
+        self.assertIn("timer.timeout.connect(self._render_section_from_timer)", appearance_source)
+
     def test_section_profile_keeps_sub_percent_positions(self) -> None:
         """Precision samples should keep intermediate positions instead of rounding to whole percents."""
         appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
@@ -458,6 +475,26 @@ class SectionControlsTest(unittest.TestCase):
         self.assertIn("dialog.analysis_axis()", appearance_source)
         self.assertIn("dialog.profile_start_percent()", appearance_source)
         self.assertIn("dialog.profile_end_percent()", appearance_source)
+
+    def test_section_advanced_sample_selector_is_multiple_only(self) -> None:
+        """Advanced sample choices must only appear for Multiple section profiles."""
+        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
+        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
+        self.assertIn("self.sample_combo = QComboBox()", dialog_source)
+        self.assertIn('self.sample_combo.setObjectName("sectionAdvancedSampleCombo")', dialog_source)
+        self.assertIn("def selected_sample_index(self) -> int | None:", dialog_source)
+        self.assertIn("getattr(self, \"current_mode\", \"\") != MULTIPLE_MODE", appearance_source)
+        self.assertIn("dialog.selected_sample_index()", appearance_source)
+        self.assertIn("def _section_advanced_selected_sample_index", appearance_source)
+
+    def test_multiple_section_profile_uses_selected_region_mesh(self) -> None:
+        """Multiple section profile must not fall back to the combined model mesh."""
+        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
+        self.assertIn("def _multiple_section_profile_region", appearance_source)
+        self.assertIn("mesh.extract_cells(range(start, end))", appearance_source)
+        self.assertIn("self.app._section_profile_cap_mesh_with_quality(", appearance_source)
+        self.assertIn("normal, origin, self.sample_index", appearance_source)
+        self.assertIn("if sample_index is None:", appearance_source)
 
     def test_section_profile_worker_uses_selected_percent_range(self) -> None:
         """Worker positions should stay inside the selected percent interval."""

@@ -41,6 +41,16 @@ from ui_components.language_update_helpers import (
     apply_texture_studio_language,
 )
 from services.model_service_constants import CORE_LAYERS_MODE, CORE_LAYER_HEIGHT_Z_KEY
+from services.dimension_label_text import (
+    CYLINDER_HEIGHT_Z_LABEL,
+    GEOMETRY_HEIGHT_Z_LABEL,
+    GEOMETRY_LENGTH_X_LABEL,
+    GEOMETRY_WIDTH_Y_LABEL,
+    SAMPLE_HEIGHT_Z_LABEL,
+    SAMPLE_LENGTH_X_LABEL,
+    SAMPLE_WIDTH_Y_LABEL,
+    translated_dimension_label,
+)
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
@@ -97,13 +107,21 @@ class MainWindowLanguageAudioMixin:
                 width_meta["row"].setVisible(True)
                 self._set_optional_height_visible(height_meta, True)
                 if self.imported_geometry is not None and boundary == self.imported_geometry.name:
-                    length_meta["label"].setText("Geometri Uzunlugu" if is_tr else "Geometry Length")
-                    width_meta["label"].setText("Geometri Genisligi" if is_tr else "Geometry Width")
-                    self._set_optional_height_label(height_meta, "Geometri Yuksekligi" if is_tr else "Geometry Height", height_key)
+                    length_meta["label"].setText(translated_dimension_label(GEOMETRY_LENGTH_X_LABEL, is_tr))
+                    width_meta["label"].setText(translated_dimension_label(GEOMETRY_WIDTH_Y_LABEL, is_tr))
+                    self._set_optional_height_label(
+                        height_meta,
+                        translated_dimension_label(GEOMETRY_HEIGHT_Z_LABEL, is_tr),
+                        height_key,
+                    )
                 else:
-                    length_meta["label"].setText("Numune Uzunlugu" if is_tr else "Sample Length")
-                    width_meta["label"].setText("Numune Genisligi" if is_tr else "Sample Width")
-                    self._set_optional_height_label(height_meta, "Numune Yuksekligi" if is_tr else "Sample Height", height_key)
+                    length_meta["label"].setText(translated_dimension_label(SAMPLE_LENGTH_X_LABEL, is_tr))
+                    width_meta["label"].setText(translated_dimension_label(SAMPLE_WIDTH_Y_LABEL, is_tr))
+                    self._set_optional_height_label(
+                        height_meta,
+                        translated_dimension_label(SAMPLE_HEIGHT_Z_LABEL, is_tr),
+                        height_key,
+                    )
                 radius_meta["label"].setText("Yaricap" if is_tr else "Radius")
             elif boundary == "Cylindrical":
                 radius_widget.setEnabled(True)
@@ -115,7 +133,11 @@ class MainWindowLanguageAudioMixin:
                 width_meta["row"].setVisible(False)
                 self._set_optional_height_visible(height_meta, True)
                 radius_meta["label"].setText("Silindir Yaricapi" if is_tr else "Cylinder Radius")
-                self._set_optional_height_label(height_meta, "Silindir Yuksekligi" if is_tr else "Cylinder Height", height_key)
+                self._set_optional_height_label(
+                    height_meta,
+                    translated_dimension_label(CYLINDER_HEIGHT_Z_LABEL, is_tr),
+                    height_key,
+                )
             else:
                 radius_widget.setEnabled(True)
                 length_widget.setEnabled(False)
@@ -128,15 +150,6 @@ class MainWindowLanguageAudioMixin:
                 radius_meta["label"].setText("Kure Yaricapi" if is_tr else "Sphere Radius")
             if height_meta is not None and height_widget is not None:
                 self._sync_global_height_row(height_meta, height_widget, height_key)
-
-            selector_groups = getattr(self, "coordinate_selector_buttons", {})
-            if mode in selector_groups:
-                if mode == "Gradient":
-                    active_system = getattr(self, "_gradient_coord_system", "cartesian")
-                else:
-                    active_system = getattr(self, "coordinate_systems", {}).get(mode, "cartesian")
-                for key, button in selector_groups[mode].items():
-                    button.setStyleSheet(self.page_builder._gradient_coord_button_style(key == active_system))
 
             page_builder = getattr(self, "page_builder", None)
             if hasattr(page_builder, "_update_coord_note"):
@@ -188,7 +201,7 @@ class MainWindowLanguageAudioMixin:
             self.tone_label.setText(ui["tone"])
             self.lighting_label.setText(ui["lighting"])
             self.view_group.setTitle(field_labels.get("View", "View"))
-            self.display_group.setTitle(ui.get("display_panel", "Display"))
+            self.display_group.setTitle(f"{ui.get('display_panel', 'Display')} >")
             self.gradient_button.setText(ui["gradient_button"])
             if hasattr(self, "_sync_material_color_controls"):
                 self._sync_material_color_controls()
@@ -198,6 +211,8 @@ class MainWindowLanguageAudioMixin:
                 )
             if hasattr(self, "_update_scalar_palette_button_state"):
                 self._update_scalar_palette_button_state()
+            if hasattr(self, "csa_button"):
+                self.csa_button.setText("CSA")
             if hasattr(self, "field_view_button"):
                 self.field_view_button.setText("Field")
             self.section_button.setText("Kesit" if is_tr else "Section")
@@ -249,10 +264,8 @@ class MainWindowLanguageAudioMixin:
                 self.hybrid_count_label.setText(field_labels.get("Number of Regions", "Number of Regions"))
             if hasattr(self, "hybrid_apply_btn"):
                 self.hybrid_apply_btn.setText("Uygula" if self.current_language == "TR" else "Apply")
-            for selector_buttons in getattr(self, "coordinate_selector_buttons", {}).values():
-                selector_buttons["cartesian"].setText("Kartezyen" if is_tr else "Cartesian")
-                selector_buttons["cylindrical"].setText("Silindirik" if is_tr else "Cylindrical")
-                selector_buttons["spherical"].setText("Kuresel" if is_tr else "Spherical")
+            if hasattr(self.page_builder, "_refresh_coordinate_selector_texts"):
+                self.page_builder._refresh_coordinate_selector_texts()
             if hasattr(self, "graded_mode_buttons"):
                 self.graded_mode_buttons["mm"].setText("Milimetre" if self.current_language == "TR" else "Millimeters")
                 self.graded_mode_buttons["count"].setText("Unit Cell")

@@ -5,6 +5,7 @@ from PySide6.QtGui import QDoubleValidator
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QWidget
 
 from constants import ACTION_BUTTON_HEIGHT, C_BTN_BEIGE, C_BTN_GREEN, C_BTN_RED, STICKY_ACTION_BUTTON_WIDTH
+from ui_components.button_styles import ButtonFamily, set_button_family
 
 
 FDM_MODE = "FDM"
@@ -25,6 +26,8 @@ FDM_OVERRIDE_BUTTON_HEIGHT = 22
 FDM_ACTIONS_SPACING = 5
 FDM_ACTION_BUTTON_WIDTH = STICKY_ACTION_BUTTON_WIDTH
 FDM_ACTION_BUTTON_HEIGHT = ACTION_BUTTON_HEIGHT
+FDM_IMPORT_BUTTON_WIDTH = 58
+FDM_IMPORT_BUTTON_HEIGHT = 22
 
 
 class FdmPrintingPageMixin:
@@ -41,15 +44,16 @@ class FdmPrintingPageMixin:
         return scroll
 
     def _add_fdm_header(self, layout) -> None:
-        title = QLabel(self.app.mode_titles[FDM_MODE])
-        title.setProperty("role", "heading")
+        import_button = self._make_fdm_import_button()
+        title, subtitle = self._add_mode_page_header(
+            layout,
+            FDM_MODE,
+            self._subtitle_for_mode(FDM_MODE),
+            trailing_title_widgets=(import_button,),
+        )
         self._keep_fdm_widget_compact(title)
-        subtitle = QLabel(self._subtitle_for_mode(FDM_MODE))
-        subtitle.setProperty("role", "subtle")
-        subtitle.setWordWrap(True)
         self._keep_fdm_widget_compact(subtitle)
-        layout.addWidget(title)
-        layout.addWidget(subtitle)
+        self.app.printing_import_gcode_button = import_button
         self.app.page_meta[FDM_MODE] = {"title": title, "subtitle": subtitle, "groups": []}
 
     def _create_fdm_target_group(self):
@@ -76,9 +80,6 @@ class FdmPrintingPageMixin:
         layout = QHBoxLayout(group)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(FDM_ACTIONS_SPACING)
-        import_button = self._make_fdm_action_button("Import", C_BTN_GREEN)
-        import_button.setToolTip("Import G-Code")
-        import_button.clicked.connect(self.app.import_gcode_for_fdm)
         generate_button = self._make_fdm_action_button("Generate", C_BTN_GREEN)
         generate_button.clicked.connect(self.app.apply_fdm_printing_settings)
         export_button = self._make_fdm_action_button("Export", C_BTN_BEIGE)
@@ -86,12 +87,10 @@ class FdmPrintingPageMixin:
         export_button.clicked.connect(self.app.save_current_stl)
         stop_button = self._make_fdm_action_button("Stop", C_BTN_RED)
         stop_button.clicked.connect(self.app.stop_fdm_printing_operation)
-        layout.addWidget(import_button)
         layout.addWidget(generate_button)
         layout.addWidget(export_button)
         layout.addWidget(stop_button)
         layout.addStretch()
-        self.app.printing_import_gcode_button = import_button
         self.app.printing_generate_button = generate_button
         self.app.printing_export_stl_button = export_button
         self.app.printing_stop_button = stop_button
@@ -100,6 +99,17 @@ class FdmPrintingPageMixin:
     def _make_fdm_action_button(self, text: str, color: str):
         button = self._make_action_button(text, color)
         button.setFixedSize(FDM_ACTION_BUTTON_WIDTH, FDM_ACTION_BUTTON_HEIGHT)
+        return button
+
+    def _make_fdm_import_button(self) -> QPushButton:
+        """Create the compact G-Code import action beside the FDM title."""
+        button = QPushButton("Import")
+        button.setFixedSize(FDM_IMPORT_BUTTON_WIDTH, FDM_IMPORT_BUTTON_HEIGHT)
+        button.setProperty("_gitterburg_keep_button_size", True)
+        button.setToolTip("Import G-Code")
+        set_button_family(button, ButtonFamily.DANGER_ACTION)
+        button.setStyleSheet(self._header_button_style(C_BTN_RED, font_size=9, font_weight=700))
+        button.clicked.connect(self.app.import_gcode_for_fdm)
         return button
 
     def _add_fdm_layer_thickness(self, layout) -> None:
