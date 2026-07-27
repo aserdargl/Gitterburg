@@ -51,6 +51,10 @@ class CollapsibleGroupBox(QGroupBox):
         super().setLayout(layout)
         self._sync_collapsed_state(self.isChecked())
 
+    def sync_collapsed_state(self) -> None:
+        """Apply the current expanded state to newly added layout items."""
+        self._sync_collapsed_state(self.isChecked())
+
     def mousePressEvent(self, event) -> None:
         """Toggle the group when the title area is clicked."""
         if event.position().y() <= COLLAPSIBLE_GROUP_TITLE_CLICK_HEIGHT:

@@ -2,14 +2,13 @@ from __future__ import annotations
 
 from typing import Mapping
 
-import numpy as np
-
 from .base_merge_method import (
     BaseMergeMethod,
     MergeContext,
     MergeFieldState,
     MergeMethodParameter,
     _as_float_array,
+    interpolated_merge_state,
     smoothstep,
     transition_coordinate,
 )
@@ -33,21 +32,16 @@ class ThresholdGradingMergeMethod(BaseMergeMethod):
         ]
 
     def apply(
-        self,
-        left: MergeFieldState,
-        right: MergeFieldState,
-        context: MergeContext,
+        self, left: MergeFieldState, right: MergeFieldState, context: MergeContext,
         params: Mapping[str, float],
     ) -> MergeFieldState:
         weight = smoothstep(transition_coordinate(context, float(params.get("grading_width", 0.2)), 0.0))
-        left_threshold = _as_float_array(left.threshold, left.raw_field) * float(params.get("start_scale", 1.0))
-        right_threshold = _as_float_array(right.threshold, right.raw_field) * float(params.get("end_scale", 1.0))
-        threshold = (1.0 - weight) * left_threshold + weight * right_threshold
-        raw_field = (1.0 - weight) * left.raw_field + weight * right.raw_field
-        return MergeFieldState(
-            name=right.name,
-            family=right.family,
-            raw_field=raw_field.astype(np.float32, copy=False),
-            threshold=threshold.astype(np.float32, copy=False),
-            signed_field=np.abs(raw_field) - threshold,
+        left_base = _as_float_array(left.threshold, left.raw_field)
+        right_base = _as_float_array(right.threshold, right.raw_field)
+        left_threshold = left_base * float(params.get("start_scale", 1.0))
+        right_threshold = right_base * float(params.get("end_scale", 1.0))
+        return interpolated_merge_state(
+            left, right, weight, left_threshold, right_threshold,
+            left.as_signed() - (left_threshold - left_base),
+            right.as_signed() - (right_threshold - right_base),
         )

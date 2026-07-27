@@ -11,6 +11,8 @@ from tkinter import BooleanVar, IntVar, StringVar, Tk, messagebox, ttk
 
 APP_NAME = "Gitterburg"
 BUILDER_NAME = "SetUpMaker"
+BUILD_OUTPUT_ENCODING = "utf-8"
+BUILD_OUTPUT_ERRORS = "replace"
 SETUP_NAME_PREFIX = "SetUp_Gitterburg"
 SETUP_PAYLOAD_DIR = "GitterburgSetUpFiles"
 VERSION_PATTERN = re.compile(r"V?(\d+)(?:\.(\d+))?", re.IGNORECASE)
@@ -49,6 +51,15 @@ def load_publish_config(root: Path) -> dict:
 
 def setup_name_for_version(version: str) -> str:
     return f"V{version} {SETUP_NAME_PREFIX}.exe"
+
+
+def start_build_process(command: list[str], root: Path) -> subprocess.Popen:
+    """Start the setup build with deterministic UTF-8 output decoding."""
+    return subprocess.Popen(
+        command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, encoding=BUILD_OUTPUT_ENCODING, errors=BUILD_OUTPUT_ERRORS,
+        bufsize=1,
+    )
 
 
 def version_parts(version: str) -> tuple[int, int]:
@@ -190,7 +201,7 @@ class SetupBuilderWindow:
 
     def run_build(self) -> None:
         try:
-            process = subprocess.Popen(self.build_command(), cwd=self.root_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+            process = start_build_process(self.build_command(), self.root_dir)
             tail: list[str] = []
             assert process.stdout is not None
             for line in process.stdout:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 
 import numpy as np
@@ -15,6 +16,11 @@ class NamedPath:
 
     path: str
     name: str
+
+
+def _array_model(size: int):
+    """Return a model double retaining a NumPy payload."""
+    return SimpleNamespace(values=np.zeros(size, dtype=np.float32))
 
 
 class ModelCacheTest(unittest.TestCase):
@@ -55,6 +61,24 @@ class ModelCacheTest(unittest.TestCase):
         self.assertIsNone(cache.get("second"))
         self.assertIsNotNone(cache.get("third"))
 
+    def test_preview_cache_uses_bytes_without_evicting_generate(self) -> None:
+        """Preview byte pressure must evict Preview entries before Generate."""
+        cache = ModelCache(limit=5)
+        generated = object()
+        cache.store("generate", generated)
+        cache.store_preview("preview-one", _array_model(16), 80)
+        cache.store_preview("preview-two", _array_model(16), 80)
+
+        self.assertIs(cache.get("generate"), generated)
+        self.assertIsNone(cache.get("preview-one"))
+        self.assertIsNotNone(cache.get("preview-two"))
+
+    def test_oversized_preview_is_not_retained(self) -> None:
+        """A Preview larger than its byte budget must not return from cache."""
+        cache = ModelCache()
+        cache.store_preview("preview", _array_model(32), 16)
+        self.assertIsNone(cache.get("preview"))
+
     def test_main_window_does_not_own_cache_key_construction(self) -> None:
         """The old inline cache builder must not return to the UI mixin."""
         mixin_source = Path("ui_components/main_window_generation_mixin.py").read_text(encoding="utf-8")
@@ -70,8 +94,9 @@ class ModelCacheTest(unittest.TestCase):
         """Request preparation must keep cache capacity tied to the performance profile."""
         mixin_source = Path("ui_components/main_window_generation_mixin.py").read_text(encoding="utf-8")
 
-        self.assertIn("settings_for_profile(self.performance_profile).cache_limit", mixin_source)
+        self.assertIn("settings = settings_for_profile(self.performance_profile)", mixin_source)
         self.assertIn("cache.set_limit(", mixin_source)
+        self.assertIn("cache.set_byte_limit(settings.cache_byte_limit)", mixin_source)
 
 
 if __name__ == "__main__":

@@ -57,6 +57,15 @@ class CollapsibleModeGroupsTest(unittest.TestCase):
         self.assertIn("self._make_group(PAGE_TITLES[\"EN\"][\"parameters\"])", geometry_block)
         self.assertNotIn("QGroupBox", geometry_block)
 
+    def test_fusion_does_not_restore_geometry_parameters_group(self) -> None:
+        """Fusion must retain mesh state without recreating the empty parameter card."""
+        source = (ROOT / "ui_components" / "fusion_pages.py").read_text(encoding="utf-8")
+        page_block = source.split("def create_sequential_merge_page", 1)[1]
+
+        self.assertIn("params = None if is_fusion else builder._make_group", page_block)
+        self.assertIn("mesh_state_host = QWidget() if is_fusion else None", page_block)
+        self.assertIn("if params is not None:", page_block)
+
     def test_make_group_has_no_legacy_fixed_layout_path(self) -> None:
         """The old plain QGroupBox layout path must not return."""
         source = (ROOT / "ui_components" / "mode_page_equation_mixin.py").read_text(encoding="utf-8")
@@ -65,6 +74,19 @@ class CollapsibleModeGroupsTest(unittest.TestCase):
         self.assertIn("create_collapsible_group_box(title)", make_group_block)
         self.assertNotIn("QGroupBox(title)", make_group_block)
         self.assertNotIn("setContentsMargins(8, 11, 8, 8)", make_group_block)
+
+    def test_unit_cell_geometry_is_a_standalone_parameter_group(self) -> None:
+        """Metric inputs must not reintroduce a group nested in Geometry Parameters."""
+        controls = (ROOT / "ui_components" / "unit_cell_geometry_controls.py").read_text(encoding="utf-8")
+        pages = (ROOT / "ui_components" / "mode_pages.py").read_text(encoding="utf-8")
+        fields = (ROOT / "ui_components" / "mode_page_fields_mixin.py").read_text(encoding="utf-8")
+
+        self.assertIn('UNIT_CELL_GROUP_TITLE = "Unit Cell Geometry Parameters"', controls)
+        self.assertIn("create_unit_cell_geometry_group(self, mode)", fields)
+        self.assertIn("self._sync_unit_cell_geometry_group(mode)", pages)
+        self.assertNotIn("create_unit_cell_geometry_group", pages)
+        self.assertNotIn("add_unit_cell_geometry_controls", pages)
+        self.assertNotIn("layout.addWidget(group)", controls)
 
     def test_mode_tab_groups_do_not_restore_direct_group_boxes(self) -> None:
         """Mode-tab clusters must stay wired to the shared collapsible group owner."""

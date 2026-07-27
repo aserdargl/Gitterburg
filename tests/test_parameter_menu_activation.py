@@ -4,6 +4,12 @@ from typing import Any, cast
 import unittest
 
 from main_ui import GitterburgApp
+from services.unit_cell_metric import (
+    UNIT_CELL_B_OVER_A_KEY,
+    UNIT_CELL_C_OVER_A_KEY,
+    UNIT_CELL_CUBIC,
+    UNIT_CELL_SYSTEM_KEY,
+)
 
 
 class _Text:
@@ -140,6 +146,9 @@ class ParameterMenuActivationTests(unittest.TestCase):
             f"{mode}_mesh": _Text("0.5"),
             f"{mode}_bound": _Combo("Cuboid"),
             f"{mode}_radius": _Text("5"),
+            f"{mode}_{UNIT_CELL_SYSTEM_KEY}": _Combo(UNIT_CELL_CUBIC),
+            f"{mode}_{UNIT_CELL_B_OVER_A_KEY}": _Text("1"),
+            f"{mode}_{UNIT_CELL_C_OVER_A_KEY}": _Text("1"),
         }
 
 

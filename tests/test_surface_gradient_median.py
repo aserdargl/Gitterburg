@@ -6,6 +6,10 @@ import unittest
 import numpy as np
 
 import services.model_physical_thickness as mpt
+from core.acceleration_settings import (
+    current_acceleration_settings,
+    set_rust_acceleration_enabled,
+)
 from core.rust_backend import GRADIENT_UNAVAILABLE, RustGridBackend
 
 
@@ -36,7 +40,12 @@ def _sphere_field() -> tuple[np.ndarray, np.ndarray, tuple[np.ndarray, ...]]:
 class SurfaceGradientMedianTests(unittest.TestCase):
     def test_wrapper_returns_sentinel_when_rust_disabled(self) -> None:
         field, mask, axes = _sphere_field()
-        result = RustGridBackend().surface_gradient_median(field, mask, *axes)
+        was_enabled = current_acceleration_settings().rust_enabled
+        set_rust_acceleration_enabled(False)
+        try:
+            result = RustGridBackend().surface_gradient_median(field, mask, *axes)
+        finally:
+            set_rust_acceleration_enabled(was_enabled)
         self.assertIs(result, GRADIENT_UNAVAILABLE)
 
     def test_numpy_fallback_produces_finite_gradient(self) -> None:

@@ -534,7 +534,7 @@ def get_export_dialog_stylesheet(theme: dict | None = None) -> str:
         QCheckBox#viewportExportBackgroundCheckbox:disabled {{
             color: {text_secondary};
         }}
-        QDialog#viewportExportDialog QPushButton {{
+        QDialog#viewportExportDialog QPushButton, QDialog#meshExportDialog QPushButton {{
             min-width: 90px;
             min-height: 28px;
             max-height: 28px;
@@ -544,24 +544,24 @@ def get_export_dialog_stylesheet(theme: dict | None = None) -> str:
             font-size: 11px;
             font-weight: 600;
         }}
-        QPushButton#viewportExportPrimaryButton {{
+        QPushButton#viewportExportPrimaryButton, QPushButton#meshExportPrimaryButton {{
             background: {c_btn_blue};
             color: #FFFFFF;
             border: 1px solid {c_btn_blue};
         }}
-        QPushButton#viewportExportPrimaryButton:hover {{
+        QPushButton#viewportExportPrimaryButton:hover, QPushButton#meshExportPrimaryButton:hover {{
             background: #245aa2;
             border-color: #245aa2;
         }}
-        QPushButton#viewportExportPrimaryButton:pressed {{
+        QPushButton#viewportExportPrimaryButton:pressed, QPushButton#meshExportPrimaryButton:pressed {{
             background: #1d4a8b;
         }}
-        QPushButton#viewportExportSecondaryButton {{
+        QPushButton#viewportExportSecondaryButton, QPushButton#meshExportSecondaryButton {{
             background: #FFFFFF;
             color: {text_primary};
             border: 1px solid {field_border};
         }}
-        QPushButton#viewportExportSecondaryButton:hover {{
+        QPushButton#viewportExportSecondaryButton:hover, QPushButton#meshExportSecondaryButton:hover {{
             background: {c_bg_soft};
             border-color: {c_btn_beige};
         }}

@@ -78,11 +78,13 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
             self.app.status.setText(self.app.region_studio_status.text())
 
         def _region_studio_clear(self) -> None:
+            self.app.stop_active_operations()
+            self.app.region_live_preview_scheduler.cancel_all()
             self.app.region_studio_project = RegionProject()
             self._region_studio_refresh_table()
             self._region_contacts_refresh()
             if getattr(self.app, "current_mode", "") == "Region Studio":
-                self.app.clear_current_model()
+                self.app._clear_current_model_state()
             self.app.region_studio_status.setText("No geometry imported.")
             self.app.status.setText("No geometry imported.")
 

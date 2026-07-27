@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from copy import deepcopy
-from types import MethodType
 
 import shiboken6
 
@@ -11,8 +9,6 @@ from PySide6.QtWidgets import (
     QColorDialog,
     QCheckBox,
     QComboBox,
-    QDialog,
-    QDialogButtonBox,
     QHBoxLayout,
     QLabel,
     QMenu,
@@ -38,7 +34,6 @@ from ui_components.button_styles import (
 )
 from ui_components.numeric_stepper import NumericStepper
 from services.multiple_design_constants import (
-    MULTIPLE_DEFAULT_COLORS,
     MULTIPLE_DEFAULT_CELL_MM,
     MULTIPLE_DEFAULT_DENSITY,
     MULTIPLE_DEFAULT_FEATURE_MM,
@@ -60,7 +55,6 @@ from services.multiple_design_constants import (
     MULTIPLE_FAMILY_LABELS,
     MULTIPLE_FAMILY_LATTICE,
     MULTIPLE_FAMILY_POROUS,
-    MULTIPLE_FAMILY_TPMS,
     MULTIPLE_GRID_STEPPER_DECIMALS,
     MULTIPLE_GRID_STEPPER_HEIGHT,
     MULTIPLE_GRID_STEPPER_STEP,
@@ -77,8 +71,6 @@ from services.multiple_design_constants import (
     MULTIPLE_SAMPLE_FAMILY_KEY,
     MULTIPLE_SAMPLE_NAME_KEY,
     MULTIPLE_SAMPLE_ORIGIN_AUTO,
-    MULTIPLE_SAMPLE_ORIGIN_MANUAL,
-    MULTIPLE_ORIGIN_MATCH_TOLERANCE,
     MULTIPLE_SAMPLE_ORIGIN_MODE_KEY,
     MULTIPLE_SAMPLE_ORIGIN_X_KEY,
     MULTIPLE_SAMPLE_ORIGIN_Y_KEY,
@@ -89,7 +81,6 @@ from services.multiple_design_constants import (
     MULTIPLE_SELECTION_HIGHLIGHT_TOOLTIP,
     MULTIPLE_SAMPLE_MODE_VALUES_KEY,
     MULTIPLE_SAMPLE_MODE_INPUTS_KEY,
-    MULTIPLE_EMBEDDED_SEQUENTIAL_STATE_KEY,
     MULTIPLE_SAMPLE_MESH_KEY,
     MULTIPLE_SHARED_GEOMETRY_INPUT_KEY,
     MULTIPLE_SHARED_GEOMETRY_LABEL,
@@ -108,9 +99,15 @@ from services.multiple_design_constants import (
     MULTIPLE_TOOL_COLOR_LABEL,
     MULTIPLE_TOOL_DELETE_LABEL,
 )
-from services.model_service_constants import DENSITY_CONTROL_MODE, FIELD_THICKNESS_KEY, THICKNESS_CONTROL_MODE_KEY
-from ui_components.mode_value_collectors import STRUCTURE_DENSITY_PROPERTY
-from services.structure_item_catalog import structure_items_for_family
+from services.multiple_workspace_state import (
+    sample_template,
+)
+from ui_components.multiple_embedded_mode_app import _MultipleEmbeddedModeApp
+from ui_components.multiple_embedded_state_mixin import MultipleEmbeddedStateMixin
+from ui_components.multiple_grid_state_mixin import MultipleGridStateMixin
+from ui_components.multiple_chain_dialog_mixin import MultipleChainDialogMixin
+from services.structure_item_catalog import canonical_structure_item, structure_items_for_family
+from ui_components.structure_combo_tooltips import apply_structure_item_tooltips
 
 
 _LEFT_PANEL_RESTORED_MULTIPLE_ATTR = "_left_panel_restored_multiple_state"
@@ -122,7 +119,7 @@ def _is_live_qt_widget(widget: object) -> bool:
     return bool(shiboken6.isValid(widget))
 
 
-class MultiplePageMixin:
+class MultiplePageMixin(MultipleEmbeddedStateMixin, MultipleGridStateMixin, MultipleChainDialogMixin):
     def _create_multiple_page(self):
         """Create the single Multiple workspace page."""
         self._ensure_multiple_state()
@@ -555,6 +552,10 @@ class MultiplePageMixin:
         if self._is_shared_multiple_geometry_enabled():
             self._apply_shared_multiple_geometry(sample)
 
+    def store_selected_multiple_sample(self) -> None:
+        """Persist the visible Multiple controls into the active sample."""
+        self._store_selected_multiple_sample()
+
     def _collect_multiple_sample_from_controls(self, index: int) -> dict:
         family = self._family_key(self._multiple_family_combo().currentText())
         existing = self.app.multiple_samples[index] if index < len(self.app.multiple_samples) else {}
@@ -724,10 +725,12 @@ class MultiplePageMixin:
 
     def _multiple_sample_template(self, index: int) -> dict:
         samples = getattr(self.app, "multiple_samples", []) or []
-        source_index = max(0, min(int(getattr(self.app, "multiple_selected_index", 0)), len(samples) - 1))
-        if samples and isinstance(samples[source_index], dict):
-            return deepcopy(samples[source_index])
-        return self._default_multiple_sample(index)
+        return sample_template(
+            samples,
+            getattr(self.app, "multiple_selected_index", 0),
+            index,
+            self._default_multiple_sample(index),
+        )
 
     def _grid_spin_value(self, attr: str) -> int:
         spin = getattr(self.app, attr, None)
@@ -863,96 +866,12 @@ class MultiplePageMixin:
             return
         self._accept_multiple_variant_inline(variant)
 
-    def _on_multiple_chain_clicked(self) -> None:
-        previous_variant = self._selected_multiple_variant()
-        previous_chain = self._selected_multiple_chain()
-        previous_inputs = self._embedded_mode_inputs_by_variant()
-        if self._exec_multiple_chain_dialog():
-            self._accept_multiple_chain_dialog()
-            return
-        self._restore_multiple_embedded_inputs(previous_inputs)
-        self.app.multiple_selected_variant = previous_variant
-        self.app.multiple_operation_chain = previous_chain
-        self._sync_multiple_variant_panels()
-
-    def _accept_multiple_chain_dialog(self) -> None:
-        chain = self._selected_multiple_chain()
-        self.app.multiple_selected_variant = chain[-1] if chain else MULTIPLE_SAMPLE_VARIANT_NORMAL
-        self._sync_multiple_variant_panels()
-        self._store_selected_multiple_sample()
-        self._schedule_multiple_state_save()
-
-    def _exec_multiple_chain_dialog(self) -> bool:
-        dialog = self._create_multiple_chain_dialog()
-        return dialog.exec() == QDialog.DialogCode.Accepted
-
-    def _create_multiple_chain_dialog(self) -> QDialog:
-        dialog = QDialog(self.app)
-        dialog.setWindowTitle("Chain")
-        dialog.resize(420, 180)
-        layout = QVBoxLayout(dialog)
-        layout.setContentsMargins(10, 10, 10, 10)
-        layout.setSpacing(8)
-        self._add_multiple_chain_rows(layout)
-        layout.addWidget(self._multiple_dialog_buttons(dialog))
-        return dialog
-
-    def _add_multiple_chain_rows(self, layout) -> None:
-        chain = self._selected_multiple_chain()
-        self.app.multiple_chain_combos = []
-        for index in range(2):
-            layout.addLayout(self._multiple_chain_row(index, chain))
-        self._sync_multiple_chain_from_dialog()
-
-    def _multiple_chain_row(self, index: int, chain: list[str]) -> QHBoxLayout:
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        label = QLabel(str(index + 1))
-        combo = self._multiple_chain_combo(index, chain)
-        edit = QPushButton("Settings")
-        edit.clicked.connect(lambda _checked=False, source=combo: self._edit_multiple_chain_step(source))
-        row.addWidget(label)
-        row.addWidget(combo)
-        row.addWidget(edit)
-        return row
-
-    def _multiple_chain_combo(self, index: int, chain: list[str]) -> QComboBox:
-        combo = QComboBox()
-        combo.addItems((MULTIPLE_SAMPLE_VARIANT_NORMAL, *MULTIPLE_SAMPLE_VARIANTS))
-        combo.setCurrentText(chain[index] if index < len(chain) else MULTIPLE_SAMPLE_VARIANT_NORMAL)
-        combo.currentTextChanged.connect(lambda _text: self._sync_multiple_chain_from_dialog())
-        self.app.multiple_chain_combos.append(combo)
-        return combo
-
-    def _edit_multiple_chain_step(self, combo: QComboBox) -> None:
-        variant = combo.currentText()
-        if variant not in MULTIPLE_SAMPLE_VARIANTS:
-            return
-        self._accept_multiple_variant_inline(variant)
-
-    def _sync_multiple_chain_from_dialog(self) -> None:
-        self.app.multiple_operation_chain = self._chain_from_dialog()
-
-    def _chain_from_dialog(self) -> list[str]:
-        return [
-            combo.currentText()
-            for combo in getattr(self.app, "multiple_chain_combos", [])
-            if combo.currentText() in MULTIPLE_SAMPLE_VARIANTS
-        ]
-
     def _accept_multiple_variant_inline(self, variant: str) -> None:
         self.app.multiple_selected_variant = variant
         self.app.multiple_operation_chain = [variant]
         self._sync_multiple_variant_panels()
         self._store_selected_multiple_sample()
         self._schedule_multiple_state_save()
-
-    def _multiple_dialog_buttons(self, dialog: QDialog) -> QDialogButtonBox:
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, dialog)
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Apply")
-        buttons.accepted.connect(dialog.accept)
-        buttons.rejected.connect(dialog.reject)
-        return buttons
 
     def _set_multiple_variant_surface_visible(self, visible: bool) -> None:
         row = getattr(self.app, "multiple_variant_button_row", None)
@@ -968,200 +887,6 @@ class MultiplePageMixin:
             return variant
         return MULTIPLE_SAMPLE_VARIANT_NORMAL
 
-    def _selected_multiple_chain(self) -> list[str]:
-        chain = getattr(self.app, "multiple_operation_chain", [])
-        if not isinstance(chain, list):
-            return []
-        return [str(item) for item in chain if str(item) in MULTIPLE_SAMPLE_VARIANTS]
-
-    def _load_multiple_variant_values(self, sample: dict) -> None:
-        self.app.multiple_selected_variant = str(sample.get(MULTIPLE_SAMPLE_VARIANT_KEY, MULTIPLE_SAMPLE_VARIANT_NORMAL))
-        self.app.multiple_operation_chain = self._sample_operation_chain(sample)
-        self._restore_embedded_mode_values(sample)
-        self._sync_multiple_variant_panels()
-
-    def _sample_operation_chain(self, sample: dict) -> list[str]:
-        chain = sample.get(MULTIPLE_SAMPLE_OPERATION_CHAIN_KEY)
-        if isinstance(chain, list):
-            return [str(item) for item in chain if str(item) in MULTIPLE_SAMPLE_VARIANTS]
-        variant = str(sample.get(MULTIPLE_SAMPLE_VARIANT_KEY, MULTIPLE_SAMPLE_VARIANT_NORMAL))
-        return [variant] if variant in MULTIPLE_SAMPLE_VARIANTS else []
-
-    def _restore_embedded_mode_values(self, sample: dict) -> None:
-        variant = self._selected_multiple_variant()
-        values = sample.get(MULTIPLE_SAMPLE_MODE_INPUTS_KEY, {})
-        if not isinstance(values, dict):
-            return
-        for mode in MULTIPLE_SAMPLE_VARIANTS:
-            inputs = self._embedded_inputs_for_variant(values, mode, variant)
-            if inputs:
-                self._write_embedded_inputs(mode, inputs)
-
-    def _embedded_mode_values(self, mode: str) -> dict:
-        self._ensure_multiple_variant_loaded(mode)
-        context = getattr(self.app, "multiple_variant_contexts", {}).get(mode, {})
-        proxy = context.get("app")
-        if proxy is None:
-            return {}
-        collector = getattr(type(self.app), "_collect_mode_values")
-        return dict(collector(proxy, mode))
-
-    def _embedded_mode_values_by_chain(self, chain: list[str]) -> dict:
-        return {mode: self._embedded_mode_values(mode) for mode in chain if mode in MULTIPLE_SAMPLE_VARIANTS}
-
-    def _embedded_mode_inputs(self, mode: str) -> dict:
-        context = getattr(self.app, "multiple_variant_contexts", {}).get(mode, {})
-        if not self._multiple_variant_context_loaded(context):
-            pending = getattr(self.app, "multiple_variant_pending_inputs", {}).get(mode, {})
-            return deepcopy(pending) if isinstance(pending, dict) else {}
-        proxy = context.get("app")
-        if proxy is None:
-            return {}
-        values = proxy.snapshot_inputs()
-        state = self._embedded_sequential_state(context, mode)
-        if state:
-            values[MULTIPLE_EMBEDDED_SEQUENTIAL_STATE_KEY] = state
-        return values
-
-    def _embedded_sequential_state(self, context: dict, mode: str) -> dict:
-        if not self._is_embedded_sequential_mode(context, mode):
-            return {}
-        builder = context.get("builder")
-        capture = getattr(builder, "_capture_sequential_state", None)
-        if capture is None:
-            return {}
-        structures, merges = capture(mode)
-        if not structures and not merges:
-            return {}
-        return {"region_count": len(structures), "regions": structures, "merge_regions": merges}
-
-    def _is_embedded_sequential_mode(self, context: dict, mode: str) -> bool:
-        if mode == "Hybrid":
-            return True
-        builder = context.get("builder")
-        is_fusion = getattr(builder, "_is_fusion_mode", None)
-        return bool(callable(is_fusion) and is_fusion(mode))
-
-    def _embedded_mode_inputs_by_variant(self) -> dict:
-        return {
-            mode: self._embedded_mode_inputs(mode)
-            for mode in MULTIPLE_SAMPLE_VARIANTS
-            if mode in getattr(self.app, "multiple_variant_contexts", {})
-        }
-
-    def _restore_multiple_embedded_inputs(self, values: dict) -> None:
-        for mode, inputs in values.items():
-            if isinstance(inputs, dict):
-                self._write_embedded_inputs(mode, inputs)
-
-    def _embedded_inputs_for_variant(self, values: dict, mode: str, selected: str) -> dict:
-        mode_values = values.get(mode)
-        if isinstance(mode_values, dict):
-            return mode_values
-        if mode == selected and self._looks_like_legacy_embedded_inputs(values):
-            return values
-        return {}
-
-    @staticmethod
-    def _looks_like_legacy_embedded_inputs(values: dict) -> bool:
-        return not any(key in MULTIPLE_SAMPLE_VARIANTS for key in values)
-
-    def _write_embedded_inputs(self, mode: str, values: dict) -> None:
-        context = getattr(self.app, "multiple_variant_contexts", {}).get(mode, {})
-        if not self._multiple_variant_context_loaded(context):
-            pending = getattr(self.app, "multiple_variant_pending_inputs", None)
-            if isinstance(pending, dict):
-                pending[mode] = deepcopy(values)
-            return
-        proxy = context.get("app")
-        if proxy is not None:
-            proxy.write_inputs(values)
-            self._restore_embedded_sequential_state(context, mode, values)
-
-    def _restore_embedded_sequential_state(self, context: dict, mode: str, values: dict) -> None:
-        if not self._is_embedded_sequential_mode(context, mode):
-            return
-        state = values.get(MULTIPLE_EMBEDDED_SEQUENTIAL_STATE_KEY)
-        if not isinstance(state, dict):
-            return
-        builder = context.get("builder")
-        proxy = context.get("app")
-        if builder is None or proxy is None:
-            return
-        self._rebuild_embedded_sequential_widgets(builder, proxy, mode, state)
-        self._apply_embedded_sequential_widgets(builder, mode, state)
-
-    def _rebuild_embedded_sequential_widgets(self, builder, proxy, mode: str, state: dict) -> None:
-        count = self._embedded_sequential_count(state)
-        builder._rebuild_sequential_regions(mode, count)
-        count_attr = builder._sequential_mode_state(mode)["count_input_attr"]
-        count_input = getattr(proxy, count_attr, None)
-        if count_input is not None:
-            proxy._write_widget(count_input, count)
-
-    @staticmethod
-    def _embedded_sequential_count(state: dict) -> int:
-        regions = state.get("regions", [])
-        return max(2, int(state.get("region_count", len(regions) or 3)))
-
-    def _apply_embedded_sequential_widgets(self, builder, mode: str, state: dict) -> None:
-        attrs = builder._sequential_mode_state(mode)
-        structures = getattr(builder.app, attrs["structure_widgets_attr"], [])
-        merges = getattr(builder.app, attrs["merge_widgets_attr"], [])
-        self._apply_embedded_structure_states(builder.app, structures, state)
-        self._apply_embedded_merge_states(builder.app, merges, state)
-        builder._refresh_sequential_ui(mode)
-
-    def _apply_embedded_structure_states(self, proxy, widgets: list, state: dict) -> None:
-        for index, region_state in enumerate(state.get("regions", [])):
-            if index < len(widgets):
-                self._apply_embedded_structure_state(proxy, widgets[index], region_state, index)
-
-    def _apply_embedded_merge_states(self, proxy, widgets: list, state: dict) -> None:
-        for index, merge_state in enumerate(state.get("merge_regions", [])):
-            if index < len(widgets):
-                self._apply_embedded_merge_state(proxy, widgets[index], merge_state)
-
-    def _apply_embedded_structure_state(self, proxy, widget: dict, state: dict, index: int) -> None:
-        proxy._write_widget(widget["name"], state.get("name", f"S{index + 1}"))
-        proxy._write_widget(widget["family"], self._family_label(state.get("family", "tpms")))
-        proxy._write_widget(widget["tpms"], state.get("tpms"))
-        proxy._write_widget(widget["custom"], state.get("custom_enabled"))
-        proxy._write_widget(widget["eq"], state.get("custom_equation", ""))
-        self._apply_embedded_structure_density_state(proxy, widget, state)
-        proxy._write_widget(widget.get("cell"), state.get("cell"))
-        self._apply_embedded_structure_color(widget, state)
-
-    def _apply_embedded_structure_density_state(self, proxy, widget: dict, state: dict) -> None:
-        field = widget.get("density")
-        use_density = str(state.get(THICKNESS_CONTROL_MODE_KEY, DENSITY_CONTROL_MODE)) == DENSITY_CONTROL_MODE
-        density = state.get("density", MULTIPLE_DEFAULT_DENSITY)
-        thickness = state.get(FIELD_THICKNESS_KEY)
-        if field is not None:
-            field.setProperty(STRUCTURE_DENSITY_PROPERTY, str(density))
-            field.setProperty(FIELD_THICKNESS_KEY, "" if thickness is None else str(thickness))
-        proxy._write_widget(widget.get("density_mode"), use_density)
-        proxy._write_widget(field, density if use_density else thickness)
-
-    def _apply_embedded_structure_color(self, widget: dict, state: dict) -> None:
-        color = state.get("color")
-        chip = widget.get("color_chip")
-        styler = widget.get("color_chip_style")
-        if isinstance(color, str) and chip is not None and styler is not None:
-            chip.setProperty("structure_color", color)
-            chip.setStyleSheet(styler(color))
-
-    def _apply_embedded_merge_state(self, proxy, widget: dict, state: dict) -> None:
-        proxy._write_widget(widget["method"], state.get("method_display", state.get("method")))
-        proxy._write_widget(widget.get("boundary_position"), state.get("boundary_position"))
-        proxy._write_widget(widget.get("interphase_enabled"), state.get("interphase_enabled"))
-        proxy._write_widget(widget.get("interphase_thickness"), state.get("interphase_thickness"))
-        proxy._write_widget(widget.get("interphase_family"), state.get("interphase_family"))
-        proxy._write_widget(widget.get("interphase_structure"), state.get("interphase_structure"))
-        proxy._write_widget(widget.get("interphase_cell"), state.get("interphase_cell"))
-        proxy._write_widget(widget.get("interphase_density"), state.get("interphase_density"))
-        for key, value in state.get("parameters", {}).items():
-            proxy._write_widget(widget.get("param_widgets", {}).get(key), value)
 
     def _sync_multiple_variant_panels(self) -> None:
         variant = self._selected_multiple_variant()
@@ -1198,10 +923,11 @@ class MultiplePageMixin:
         return multiple_variant_button_style(active, font_px=9)
 
     def _replace_multiple_combo_items(self, combo: QComboBox, items: list[str]) -> None:
-        current = combo.currentText()
+        current = canonical_structure_item(combo.currentText())
         combo.blockSignals(True)
         combo.clear()
         combo.addItems(items)
+        apply_structure_item_tooltips(combo)
         combo.setCurrentText(current if current in items else items[0])
         combo.blockSignals(False)
 
@@ -1213,10 +939,11 @@ class MultiplePageMixin:
 
     def _refresh_multiple_structure_items(self, family: str) -> None:
         combo = self._multiple_structure_combo()
-        current = combo.currentText()
+        current = canonical_structure_item(combo.currentText())
         combo.blockSignals(True)
         combo.clear()
         combo.addItems(self._structure_items_for_multiple_family(family))
+        apply_structure_item_tooltips(combo)
         combo.setCurrentText(current if current in [combo.itemText(i) for i in range(combo.count())] else combo.itemText(0))
         combo.blockSignals(False)
 
@@ -1238,279 +965,3 @@ class MultiplePageMixin:
 
     def _set_multiple_combo(self, key: str, value: str) -> None:
         self.app.inputs[key].setCurrentText(str(value))
-
-    def _default_multiple_sample(self, index: int) -> dict:
-        return {
-            MULTIPLE_SAMPLE_NAME_KEY: f"S{index + 1}",
-            MULTIPLE_SAMPLE_FAMILY_KEY: MULTIPLE_FAMILY_TPMS,
-            MULTIPLE_SAMPLE_STRUCTURE_KEY: "Gyroid",
-            MULTIPLE_SAMPLE_VARIANT_KEY: MULTIPLE_SAMPLE_VARIANT_NORMAL,
-            MULTIPLE_SAMPLE_OPERATION_CHAIN_KEY: [],
-            MULTIPLE_SAMPLE_COLOR_KEY: self._default_color(index),
-            MULTIPLE_SAMPLE_ORIGIN_MODE_KEY: MULTIPLE_SAMPLE_ORIGIN_AUTO,
-            "density": MULTIPLE_DEFAULT_DENSITY,
-            "cell": MULTIPLE_DEFAULT_CELL_MM,
-            "length": MULTIPLE_DEFAULT_LENGTH_MM,
-            "width": MULTIPLE_DEFAULT_WIDTH_MM,
-            "height": MULTIPLE_DEFAULT_HEIGHT_MM,
-            **self._default_multiple_origin(index),
-            MULTIPLE_SAMPLE_MESH_KEY: MULTIPLE_DEFAULT_MESH_MM,
-            "seed_count": MULTIPLE_DEFAULT_SEED_COUNT,
-            "random_seed": MULTIPLE_DEFAULT_RANDOM_SEED + index,
-            "smoothing_sigma": MULTIPLE_DEFAULT_SMOOTHING_SIGMA,
-        }
-
-    def _default_color(self, index: int) -> str:
-        return MULTIPLE_DEFAULT_COLORS[index % len(MULTIPLE_DEFAULT_COLORS)]
-
-    def _apply_default_multiple_origins(self) -> None:
-        for index, sample in enumerate(self.app.multiple_samples):
-            if self._is_auto_multiple_origin(sample):
-                sample.update(self._default_multiple_origin(index))
-
-    def _default_multiple_origin(self, index: int) -> dict[str, float]:
-        column, row, layer = self._multiple_grid_position(index)
-        cell_x, cell_y, cell_z = self._multiple_origin_cell()
-        return {
-            MULTIPLE_SAMPLE_ORIGIN_X_KEY: column * cell_x,
-            MULTIPLE_SAMPLE_ORIGIN_Y_KEY: row * cell_y,
-            MULTIPLE_SAMPLE_ORIGIN_Z_KEY: layer * cell_z,
-        }
-
-    def _multiple_grid_position(self, index: int) -> tuple[int, int, int]:
-        grid_x = max(int(getattr(self.app, "multiple_grid_x", 1)), 1)
-        grid_y = max(int(getattr(self.app, "multiple_grid_y", 1)), 1)
-        return index % grid_x, (index // grid_x) % grid_y, index // (grid_x * grid_y)
-
-    def _multiple_origin_cell(self) -> tuple[float, float, float]:
-        samples = getattr(self.app, "multiple_samples", []) or []
-        lengths = [self._sample_float(sample, "length", MULTIPLE_DEFAULT_LENGTH_MM) for sample in samples]
-        widths = [self._sample_float(sample, "width", MULTIPLE_DEFAULT_WIDTH_MM) for sample in samples]
-        heights = [self._sample_float(sample, "height", MULTIPLE_DEFAULT_HEIGHT_MM) for sample in samples]
-        spacing = self._multiple_spacing_value()
-        return (
-            max(lengths or [MULTIPLE_DEFAULT_LENGTH_MM]) + spacing,
-            max(widths or [MULTIPLE_DEFAULT_WIDTH_MM]) + spacing,
-            max(heights or [MULTIPLE_DEFAULT_HEIGHT_MM]) + spacing,
-        )
-
-    def _multiple_spacing_value(self) -> float:
-        if MULTIPLE_SPACING_INPUT_KEY in getattr(self.app, "inputs", {}):
-            spacing = float(self.app.get_val(MULTIPLE_SPACING_INPUT_KEY))
-            self.app.multiple_sample_spacing = spacing
-            return spacing
-        return self._initial_multiple_spacing_value()
-
-    def _initial_multiple_spacing_value(self) -> float:
-        try:
-            return float(getattr(self.app, "multiple_sample_spacing", MULTIPLE_DEFAULT_SPACING_MM))
-        except (TypeError, ValueError):
-            return float(MULTIPLE_DEFAULT_SPACING_MM)
-
-    def _connect_multiple_origin_controls(self) -> None:
-        for key in ("Multiple_origin_x", "Multiple_origin_y", "Multiple_origin_z"):
-            widget = self.app.inputs.get(key)
-            if widget is not None and hasattr(widget, "editingFinished"):
-                widget.editingFinished.connect(self._mark_multiple_origin_manual)
-
-    def _connect_multiple_spacing_control(self) -> None:
-        widget = self.app.inputs.get(MULTIPLE_SPACING_INPUT_KEY)
-        if widget is not None and hasattr(widget, "textChanged"):
-            widget.textChanged.connect(self._on_multiple_spacing_text_changed)
-        if widget is not None and hasattr(widget, "editingFinished"):
-            widget.editingFinished.connect(self._on_multiple_spacing_changed)
-
-    def _connect_multiple_shared_geometry_controls(self, keys: tuple[str, ...] | None = None) -> None:
-        for key in keys or self._shared_multiple_geometry_input_keys():
-            widget = self.app.inputs.get(key)
-            if widget is not None and hasattr(widget, "editingFinished"):
-                widget.editingFinished.connect(self._on_multiple_shared_geometry_changed)
-
-    def _mark_multiple_origin_manual(self) -> None:
-        sample = self.app.multiple_samples[self.app.multiple_selected_index]
-        sample[MULTIPLE_SAMPLE_ORIGIN_MODE_KEY] = MULTIPLE_SAMPLE_ORIGIN_MANUAL
-
-    def _on_multiple_spacing_changed(self) -> None:
-        self._store_selected_multiple_sample()
-        self.app.multiple_sample_spacing = self._multiple_spacing_value()
-        self._apply_default_multiple_origins()
-        self._load_multiple_sample(self.app.multiple_selected_index)
-        self._refresh_multiple_preview()
-        self._schedule_multiple_state_save()
-
-    def _on_multiple_spacing_text_changed(self, text: str) -> None:
-        try:
-            self.app.multiple_sample_spacing = float(text)
-        except (TypeError, ValueError):
-            return
-        self._schedule_multiple_state_save()
-
-    def _selected_origin_mode(self, existing: dict) -> str:
-        return str(existing.get(MULTIPLE_SAMPLE_ORIGIN_MODE_KEY, MULTIPLE_SAMPLE_ORIGIN_AUTO))
-
-    def _is_auto_multiple_origin(self, sample: dict) -> bool:
-        return sample.get(MULTIPLE_SAMPLE_ORIGIN_MODE_KEY) == MULTIPLE_SAMPLE_ORIGIN_AUTO
-
-    def _normalize_multiple_origin_modes(self) -> None:
-        for index, sample in enumerate(getattr(self.app, "multiple_samples", []) or []):
-            if MULTIPLE_SAMPLE_ORIGIN_MODE_KEY in sample:
-                continue
-            sample[MULTIPLE_SAMPLE_ORIGIN_MODE_KEY] = self._inferred_origin_mode(sample, index)
-
-    def _inferred_origin_mode(self, sample: dict, index: int) -> str:
-        expected = self._default_multiple_origin(index)
-        if self._origin_matches(sample, expected):
-            return MULTIPLE_SAMPLE_ORIGIN_AUTO
-        return MULTIPLE_SAMPLE_ORIGIN_MANUAL
-
-    def _origin_matches(self, sample: dict, expected: dict[str, float]) -> bool:
-        for key, expected_value in expected.items():
-            delta = abs(self._sample_float(sample, key, expected_value) - expected_value)
-            if delta > MULTIPLE_ORIGIN_MATCH_TOLERANCE:
-                return False
-        return True
-
-    def _sample_float(self, sample: dict, key: str, default: float) -> float:
-        return float(sample.get(key, default) or default)
-
-    def _multiple_numeric_keys(self) -> dict[str, str]:
-        return {
-            "Multiple_density": "density",
-            "Multiple_cell": "cell",
-            "Multiple_lx": "length",
-            "Multiple_ly": "width",
-            "Multiple_lz": "height",
-            "Multiple_origin_x": MULTIPLE_SAMPLE_ORIGIN_X_KEY,
-            "Multiple_origin_y": MULTIPLE_SAMPLE_ORIGIN_Y_KEY,
-            "Multiple_origin_z": MULTIPLE_SAMPLE_ORIGIN_Z_KEY,
-            "Multiple_mesh": MULTIPLE_SAMPLE_MESH_KEY,
-            "Multiple_seed_count": "seed_count",
-            "Multiple_random_seed": "random_seed",
-            "Multiple_smoothing_sigma": "smoothing_sigma",
-        }
-
-    @staticmethod
-    def _shared_multiple_geometry_input_keys() -> tuple[str, ...]:
-        return (
-            "Multiple_density",
-            "Multiple_cell",
-            "Multiple_lx",
-            "Multiple_ly",
-            "Multiple_lz",
-        )
-
-    def _family_key(self, label: str) -> str:
-        if label == "Lattice":
-            return MULTIPLE_FAMILY_LATTICE
-        if label == "Porous":
-            return MULTIPLE_FAMILY_POROUS
-        return MULTIPLE_FAMILY_TPMS
-
-    def _family_label(self, key: str) -> str:
-        if key == MULTIPLE_FAMILY_LATTICE:
-            return "Lattice"
-        if key == MULTIPLE_FAMILY_POROUS:
-            return "Porous"
-        return "TPMS"
-
-    def _main_tab_for_multiple_family(self) -> str:
-        family = self._family_key(self._multiple_family_combo().currentText())
-        if family == MULTIPLE_FAMILY_LATTICE:
-            return "lattice"
-        return "tpms"
-
-    def _bind_multiple_state_save_widgets(self, widgets) -> None:
-        binder = getattr(self.app, "_bind_left_panel_state_save_widget", None)
-        if binder is None:
-            return
-        for widget in widgets:
-            binder(widget)
-
-    def _schedule_multiple_state_save(self) -> None:
-        scheduler = getattr(self.app, "_schedule_left_panel_state_save", None)
-        if scheduler is not None:
-            scheduler()
-
-
-class _MultipleEmbeddedModeApp:
-    """Local app facade for embedding mode pages inside Multiple."""
-
-    def __init__(self, main_app, mode: str) -> None:
-        self._main_app = main_app
-        self.current_mode = mode
-        self.current_main_tab = getattr(main_app, "current_main_tab", "tpms")
-        self.current_language = getattr(main_app, "current_language", "EN")
-        self.inputs = {}
-        self.input_meta = {}
-        self.page_meta = {}
-        self.live_preview_widgets = {}
-
-    def __getattr__(self, name: str):
-        owner_attr = getattr(type(self._main_app), name, None)
-        if callable(owner_attr):
-            return MethodType(owner_attr, self)
-        return getattr(self._main_app, name)
-
-    def get_val(self, key: str) -> float:
-        widget = self.inputs[key]
-        return float(widget.text()) if hasattr(widget, "text") else float(widget.value())
-
-    def register_live_preview_widget(self, widget, mode: str) -> None:
-        self.live_preview_widgets.setdefault(mode, []).append(widget)
-
-    def schedule_live_preview(self, _mode: str) -> None:
-        return None
-
-    def snapshot_inputs(self) -> dict:
-        return {key: self._read_widget(widget) for key, widget in self.inputs.items()}
-
-    def write_mode_values(self, _mode: str, values: dict) -> None:
-        for key, value in values.items():
-            widget = self.inputs.get(key)
-            if widget is not None:
-                self._write_widget(widget, value)
-
-    def write_inputs(self, values: dict) -> None:
-        for key, value in values.items():
-            widget = self.inputs.get(key)
-            if widget is not None:
-                self._write_widget(widget, value)
-
-    def _read_widget(self, widget):
-        if hasattr(widget, "toPlainText"):
-            return widget.toPlainText()
-        if hasattr(widget, "isChecked"):
-            return widget.isChecked()
-        if hasattr(widget, "currentText"):
-            return widget.currentText()
-        return widget.text() if hasattr(widget, "text") else None
-
-    def _write_widget(self, widget, value) -> None:
-        if widget is None or value is None:
-            return
-        if hasattr(widget, "setPlainText"):
-            widget.setPlainText(str(value))
-        elif hasattr(widget, "setChecked") and isinstance(value, bool):
-            widget.setChecked(value)
-        elif hasattr(widget, "setValue"):
-            self._write_numeric_widget(widget, value)
-        elif hasattr(widget, "setCurrentText"):
-            self._write_combo_widget(widget, value)
-        elif hasattr(widget, "setText"):
-            widget.setText(str(value))
-
-    def _write_numeric_widget(self, widget, value) -> None:
-        try:
-            widget.setValue(float(value))
-        except (TypeError, ValueError):
-            return
-
-    def _write_combo_widget(self, widget, value) -> None:
-        text = str(value)
-        finder = getattr(widget, "findData", None)
-        if callable(finder):
-            index = finder(text)
-            if index >= 0:
-                widget.setCurrentIndex(index)
-                return
-        widget.setCurrentText(text)

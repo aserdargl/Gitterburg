@@ -20,12 +20,19 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from services.application_edition_policy import is_main_tab_available
+from services.fusion_mode_constants import FUSION_NESTED_MODE, FUSION_STANDARD_MODE
+from services.tpms_morphology import TPMS_PHASE_A, TPMS_SOLID
+
 
 @dataclass(frozen=True)
 class Scenario:
     name: str
     main_tab: str
     mode: str
+    texture_operation: str | None = None
+    tpms_morphology: str | None = None
+    scroll_y: int = 0
 
 
 SCENARIOS = [
@@ -33,11 +40,18 @@ SCENARIOS = [
     Scenario("lattice_hybrid", "lattice", "Hybrid"),
     Scenario("tpms_custom_field", "tpms", "Custom Field"),
     Scenario("tpms_wall_layers", "tpms", "Wall Layers"),
+    Scenario("tpms_solid_phase", "tpms", "Normal", tpms_morphology=TPMS_SOLID),
+    Scenario("auxetic", "auxetic", "Auxetic"),
     Scenario("porous_stochastic_foam", "porous", "Stochastic Foam"),
+    Scenario("porous_spinodal_ch", "porous", "Spinodal / Cahn-Hilliard"),
     Scenario("multiple", "multiple", "Multiple"),
-    Scenario("texture_studio", "texture", "Texture Studio"),
-    Scenario("surface_finishes", "texture", "Surface Finishes"),
-    Scenario("fusion", "fusion", "Fusion"),
+    Scenario("pattern", "texture", "Pattern"),
+    Scenario("texture_relief", "texture", "Texture Studio", "relief"),
+    Scenario("texture_roughness", "texture", "Texture Studio", "roughness"),
+    Scenario("texture_equation", "texture", "Texture Studio", "equation"),
+    Scenario("fusion", "fusion", FUSION_STANDARD_MODE),
+    Scenario("fusion_stack", "fusion", FUSION_STANDARD_MODE, scroll_y=280),
+    Scenario("fusion_nested", "fusion", FUSION_NESTED_MODE),
     Scenario("advanced_equation", "advanced", "Equation"),
     Scenario("cad_region_studio", "regions", "Region Studio"),
     Scenario("cad_contacts", "regions", "Contacts"),
@@ -102,13 +116,14 @@ def _grab_component(window, component: str):
 
 
 def _parse_scenarios(value: str) -> list[Scenario]:
+    available_scenarios = [scenario for scenario in SCENARIOS if is_main_tab_available(scenario.main_tab)]
     if value == "all":
-        return list(SCENARIOS)
+        return available_scenarios
     wanted = {_slug(item) for item in value.split(",") if item.strip()}
-    selected = [scenario for scenario in SCENARIOS if scenario.name in wanted]
+    selected = [scenario for scenario in available_scenarios if scenario.name in wanted]
     missing = sorted(wanted - {scenario.name for scenario in selected})
     if missing:
-        names = ", ".join(scenario.name for scenario in SCENARIOS)
+        names = ", ".join(scenario.name for scenario in available_scenarios)
         raise SystemExit(f"Unknown scenario(s): {', '.join(missing)}. Available: {names}")
     return selected
 
@@ -150,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
     components = _parse_components(args.components)
 
     from PySide6.QtGui import QSurfaceFormat
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QScrollArea
 
     fmt = QSurfaceFormat()
     fmt.setDepthBufferSize(24)
@@ -164,51 +179,20 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication.instance() or QApplication([sys.argv[0], "--ui-screenshot"])
 
     import main_ui
-    from services.default_worker_factory import build_default_worker_factory
-    from services.generation_dispatcher import GenerationDispatcher
-    from services.generation_lifecycle import GenerationLifecycle
-    from services.generation_request_builder import GenerationRequestBuilder
-    from services.model_cache import ModelCache
-    from services.region_model_cache_loader import RegionModelCacheLoader
+    from application_composition import build_default_main_window_dependencies
     from services.region_project import (
         generate_region_model,
         generate_region_project,
         replace_region_in_project_model,
     )
-    from services.region_single_model_builder import RegionSingleModelBuilder
-    from ui_components.generation_status_formatter import GenerationStatusFormatter
-    from ui_components.live_preview_policy import LivePreviewPolicy
-    from ui_components.live_preview_signal_binder import LivePreviewSignalBinder
-    from ui_components.main_window_dependencies import MainWindowDependencies
     from ui_components.main_window_state import MainWindowInitialState
-    from ui_components.region_generation_cleanup import RegionGenerationCleanup
-    from ui_components.region_live_preview_scheduler import RegionLivePreviewScheduler
-    from ui_components.region_studio_status_formatter import RegionStudioStatusFormatter
-    from ui_components.scalar_overlay_policy import ScalarOverlayPolicy
 
     main_ui.GitterburgApp.check_for_updates_silent = lambda self: None
-    model_cache = ModelCache()
-
     window = main_ui.GitterburgApp(
-        MainWindowDependencies(
-            build_default_worker_factory(),
-            model_cache,
-            GenerationLifecycle(),
-            GenerationDispatcher(),
-            GenerationStatusFormatter(),
-            GenerationRequestBuilder(model_cache.build_key),
-            LivePreviewPolicy(),
-            LivePreviewSignalBinder(),
-            RegionGenerationCleanup(),
-            RegionLivePreviewScheduler(),
-            RegionModelCacheLoader(),
-            RegionSingleModelBuilder(
-                generate_region_model,
-                generate_region_project,
-                replace_region_in_project_model,
-            ),
-            RegionStudioStatusFormatter(),
-            ScalarOverlayPolicy(),
+        build_default_main_window_dependencies(
+            generate_region_model,
+            generate_region_project,
+            replace_region_in_project_model,
         ),
         MainWindowInitialState(),
     )
@@ -227,6 +211,18 @@ def main(argv: list[str] | None = None) -> int:
     for scenario in scenarios:
         window.switch_main_tab(scenario.main_tab)
         window.switch_sub_tab(scenario.mode)
+        if scenario.tpms_morphology:
+            window._set_tpms_morphology(scenario.tpms_morphology, TPMS_PHASE_A)
+        if scenario.texture_operation:
+            window.page_builder._activate_texture_operation(
+                scenario.texture_operation,
+                window.texture_operation_buttons,
+                window.texture_operation_groups,
+            )
+        if scenario.scroll_y:
+            for area in window.left_panel.findChildren(QScrollArea):
+                if area.isVisible():
+                    area.verticalScrollBar().setValue(scenario.scroll_y)
         _settle(app, args.delay)
         for component in components:
             pixmap = _grab_component(window, component)

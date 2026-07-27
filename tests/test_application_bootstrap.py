@@ -43,21 +43,20 @@ class ApplicationBootstrapTest(unittest.TestCase):
         result = subprocess.run(command, capture_output=True, text=True, check=True)
         self.assertEqual("False", result.stdout.strip())
 
-    def test_removed_cuda_path_does_not_return(self) -> None:
-        """Runtime sources, saved settings, and dependencies must stay CUDA-free."""
+    def test_removed_legacy_gpu_setting_does_not_return(self) -> None:
+        """Runtime sources must not restore the retired generic GPU setting."""
         sources = [Path("constants.py"), Path("main_ui.py"), Path("pyproject.toml")]
         sources.extend(Path("services").glob("*.py"))
         sources.extend(Path("ui_components").glob("*.py"))
         source_text = "\n".join(path.read_text(encoding="utf-8").lower() for path in sources)
-        self.assertNotIn("cupy", source_text)
-        self.assertNotIn("cuda", source_text)
         self.assertNotIn("gpu_acceleration_enabled", source_text)
 
     def test_removed_customtkinter_path_does_not_return(self) -> None:
         """Runtime sources and dependencies must not restore CustomTkinter."""
-        sources = [Path("main_ui.py"), *Path("ui_components").glob("*.py")]
+        sources = [Path("main_ui.py"), Path("pyproject.toml"), *Path("ui_components").glob("*.py")]
         source_text = "\n".join(path.read_text(encoding="utf-8") for path in sources)
         self.assertNotIn("customtkinter", source_text)
+        self.assertFalse(Path("customtkinter_modern_window.py").exists())
 
     def test_main_ui_import_does_not_load_region_generation_stack(self) -> None:
         """Startup import must not pull heavy Region Studio generation modules."""

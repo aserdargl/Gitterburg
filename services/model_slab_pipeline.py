@@ -1,12 +1,12 @@
 """Memory-bounded *streamed* model generation.
 
-The default generator materialises the whole N³ volume (six coordinate arrays
+The default generator materialises the whole NÂ³ volume (six coordinate arrays
 plus the scalar/signed fields) at once, so peak RAM grows with the cube of the
-resolution.  This module evaluates the volume one z-slab at a time and only
-ever keeps a single thin slab plus the accumulating *surface* mesh (which is
-~N²), so peak RAM is dominated by one slab regardless of total resolution.
+resolution. This module evaluates the volume through bounded XYZ bricks and
+keeps one brick plus the accumulating surface mesh at a time (approximately
+surface-sized), keeping peak RAM bounded even when a full XY plane is too large.
 
-v1 scope (everything else falls back to the full pipeline — see
+v1 scope (everything else falls back to the full pipeline â€” see
 :func:`streaming_supported`): uniform grid, plain lattice/TPMS/Auxetic field,
 density-control thickness, no sandwich / boundary layers / wall layers /
 imported geometry / twist.
@@ -14,16 +14,47 @@ imported geometry / twist.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
+from threading import local
+from contextlib import nullcontext
+from dataclasses import dataclass, replace
 from time import perf_counter
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 
-from core.analysis import MeshStats, extract_solid_mesh_region, weld_vertices
-from core.grid import _coerce_cell_size, _meshgrid_from_axes, get_boundary, uniform_axes_mm, uniform_point_counts
+from core.mesh_extraction_constants import (
+    STREAMED_EXPORT_VERTEX_DECIMALS,
+)
 from services.cad_region_mapping import preserved_geometry_shell_field
+from services.compute_backend_constants import (
+    CPU_STREAMED_COMPUTE_BACKEND,
+    RUST_STREAMED_COMPUTE_BACKEND,
+)
+from constants import MODEL_FIELD_BACKEND_CPU, MODEL_FIELD_BACKEND_RUST
+from services.field_compute_backend import FieldComputeBackend
+from services.field_compute_composition import DEFAULT_FIELD_COMPUTE_SELECTOR
 from services.fdm_layer_quantizer import quantize_vertices_to_fdm_layers
+from services.generation_phase_profiler import GenerationPhaseProfiler
+from services.grid_partitioning import GridPartition
+from services.gradient_density_field import (
+    CartesianGradientParameters,
+    GradientAxis,
+    StreamedGradientThreshold,
+    build_cartesian_gradient_signed_field,
+    create_streamed_gradient_threshold,
+    gradient_coordinate_bounds,
+    merge_gradient_coordinate_bounds,
+    resolve_gradient_axes,
+    streamed_cartesian_gradient_parameters,
+    streamed_gradient_field,
+)
+from services.gradient_parallel_policy import (
+    gradient_parallel_workers,
+    gradient_parallel_runtime,
+    gradient_partition_target,
+    record_parallel_workers,
+)
 from services.negative_geometry_constants import NEGATIVE_GEOMETRY_KEY
 from services.negative_geometry_field import complement_signed_field
 from services.model_evaluation_grid import build_evaluation_grid
@@ -31,9 +62,15 @@ from services.model_field_evaluator import FieldEvaluationInput, evaluate_model_
 from services.model_generation_context import ModelGenerationContext
 from services.model_grid_builder import ModelGrid
 from services.model_lattice_evaluator import resolve_lattice_evaluator
+from services.mesh_chunk import MeshChunk
+from services.mesh_chunk_constants import MESH_CHUNK_VECTOR_SIZE
+from services.mesh_chunk_progress import MeshChunkProgress
+from services.mesh_edge_manifold import has_nonmanifold_edges
+from services.preview_generation_policy import memory_optimized_preview_requested
 from services.model_threshold_description import density_threshold_description
 from services.model_result_assembler import ModelAssemblyInput, assemble_generated_model
 from services.model_physical_thickness import physical_thickness_for_threshold, threshold_for_physical_thickness
+from services.model_service_shape_fields import _gradient_coordinates
 from services.model_service_constants import (
     CENTER_GAP_ENABLED_KEY,
     CENTER_GAP_MM_KEY,
@@ -41,37 +78,111 @@ from services.model_service_constants import (
     FIELD_THICKNESS_KEY,
     PHYSICAL_THICKNESS_APPROXIMATE_PROFILE_KEY,
     PHYSICAL_THICKNESS_PROFILE_KEY,
+    RETAIN_MESH_CHUNKS_KEY,
 )
 from services.model_service_constants import THICKNESS_CONTROL_MODE, THICKNESS_CONTROL_MODE_KEY
 from services.model_service_fields import _raise_if_cancelled
+from services.model_partition_plan import (
+    ModelPartitionPlan as _PartitionPlan,
+    build_model_partition_plan,
+)
+from services.streamed_mesh_geometry import (
+    combine_mesh_chunks as _combine_mesh_chunks,
+    mesh_stats as _stats,
+    offset_chunk_faces as _offset_chunk_faces,
+    surface_area as _surface_area,
+)
+from services.streamed_partition_geometry import (
+    empty_field_view as _empty_field_view,
+    owned_partition_slices as _owned_partition_slices,
+    partition_model_grid as _partition_model_grid,
+    partition_view_indices as _partition_view_indices,
+    plan_bounds as _plan_bounds,
+    threshold_partition_slices as _threshold_partition_slices,
+)
+from services.streamed_pipeline_models import (
+    ChunkAccumulator as _ChunkAccumulator,
+    ChunkedPartition as _ChunkedPartition,
+    FullMeshAccumulator as _FullMeshAccumulator,
+    FullPartitionResult as _FullPartitionResult,
+    GradientSampleAccumulator as _GradientSampleAccumulator,
+    GradientSamples as _GradientSamples,
+    MeshAccumulation as _MeshAccumulation,
+)
+from services.partition_mesh_extractor import (
+    crop_partition_surface,
+    extract_partition_surface,
+)
+from services.reported_physical_thickness import representative_threshold
+from services.streamed_mesh_stitcher import stitch_streamed_mesh
+from services.surface_compute_backend import SurfaceComputeBackend
+from services.surface_compute_request import SurfaceComputeRequest
+from services.streamed_field_cache import CachedStreamedField, StreamedFieldCache
+from services.streamed_field_cache_key import streamed_field_cache_namespace
+from services.streamed_field_cache_policy import streamed_field_cache_limit_bytes
+from services.streamed_generation_profile_constants import (
+    GRADIENT_FIELD_SECONDS_KEY,
+    GRADIENT_MESH_EXTRACT_SECONDS_KEY,
+    GRADIENT_MESH_STITCH_SECONDS_KEY,
+    GRADIENT_PROFILE_SECONDS_KEYS,
+    GRADIENT_PROFILE_COUNTER_KEYS,
+    GRADIENT_SAMPLE_CACHE_BYTES_KEY,
+    GRADIENT_SAMPLE_CACHE_HITS_KEY,
+    GRADIENT_SAMPLE_CACHE_MISSES_KEY,
+    GRADIENT_SIGNED_SECONDS_KEY,
+    GRADIENT_THRESHOLD_SECONDS_KEY,
+    GRADIENT_VIEW_SECONDS_KEY,
+    STREAM_FINALIZATION_SECONDS_KEY,
+    STREAM_FIELD_CACHE_BYTES_KEY,
+    STREAM_FIELD_CACHE_HITS_KEY,
+    STREAM_FIELD_CACHE_MISSES_KEY,
+    STREAM_PERSISTENT_CACHE_BYTES_KEY,
+    STREAM_PERSISTENT_CACHE_HITS_KEY,
+    STREAM_PERSISTENT_CACHE_MISSES_KEY,
+    STREAM_MESH_SECONDS_KEY,
+    STREAM_PLAN_SECONDS_KEY,
+    STREAM_THRESHOLD_SECONDS_KEY,
+    STREAM_TOTAL_SECONDS_KEY,
+)
+from services.persistent_gradient_sample_cache import (
+    PersistentGradientSamples,
+    load_gradient_samples,
+    store_gradient_samples,
+)
+from services.persistent_streamed_field_store import (
+    PERSISTENT_STREAMED_FIELD_STORE,
+)
+from services.tpms_morphology import (
+    is_zero_thickness_tpms_surface,
+    morphology_density_threshold,
+    morphology_signed_field,
+    normalized_tpms_morphology,
+    normalized_tpms_solid_phase,
+)
 
 # Modes whose scalar field is a pure per-voxel function and therefore safe to
-# evaluate slab-by-slab without global context.
-_STREAMABLE_MODES = {"Normal", "TPMS", "Auxetic", "Lattice", "Wall Layers"}
+# evaluate partition-by-partition without global context.
+_STREAMABLE_MODES = {"Normal", "TPMS", "Auxetic", "Lattice", "Wall Layers", "Gradient"}
+_DENSITY_GRADIENT_MODE = "density"
+_PARTITION_FIELD_STATE = local()
 
 # Approximate sample budget for the global density-threshold pass.
 _THRESHOLD_SAMPLE_BUDGET = 5_000_000
 
-# Returned field-view ceiling: above this many voxels the full field is too big
-# to return, so it is decimated to a coarse grid (keeps the result bounded).
-_FIELD_VIEW_VOXEL_CEILING = 64_000_000  # ~256 MB float32
+MeshChunkHandler = Callable[[np.ndarray, np.ndarray], None]
+StreamedThreshold = float | StreamedGradientThreshold
+MeshChunkProgressReporter = Callable[[MeshChunkProgress], None]
 
 
-@dataclass(frozen=True)
-class _SlabPlan:
-    cell_size: np.ndarray
-    dims: np.ndarray
-    point_counts: np.ndarray
-    lengths: list[float]
-    x_mm: np.ndarray
-    y_mm: np.ndarray
-    z_mm: np.ndarray
-    cuts: list[int]
-    view_stride: int
+def warm_field_compute_backends() -> tuple[str, ...]:
+    """Warm optional GPU backends without disabling the CPU fallback."""
+    return DEFAULT_FIELD_COMPUTE_SELECTOR.warmup()
 
 
 def streaming_supported(mode: str, values: dict[str, Any]) -> bool:
     """Return True when *mode*/*values* are handled by the streamed engine."""
+    if is_zero_thickness_tpms_surface(values):
+        return False
     if mode not in _STREAMABLE_MODES:
         return False
     if values.get("custom_enabled"):
@@ -87,10 +198,23 @@ def streaming_supported(mode: str, values: dict[str, Any]) -> bool:
             return False
     if values.get("imported_geometry") is not None:
         return False
+    if mode == "Gradient":
+        return _gradient_streaming_supported(values)
     control_mode = str(values.get(THICKNESS_CONTROL_MODE_KEY, "density"))
     if control_mode == THICKNESS_CONTROL_MODE:
         return mode == "Wall Layers" and FIELD_THICKNESS_KEY in values
     return "density" in values
+
+
+def _gradient_streaming_supported(values: dict[str, Any]) -> bool:
+    if str(values.get("gradient_mode", _DENSITY_GRADIENT_MODE)) != _DENSITY_GRADIENT_MODE:
+        return False
+    if values.get(CENTER_GAP_ENABLED_KEY):
+        return False
+    return not (
+        values.get("gradient_helical_enabled")
+        and values.get("gradient_helical_soft")
+    )
 
 
 def generate_model_streamed(
@@ -102,39 +226,81 @@ def generate_model_streamed(
     is_preview: bool,
     *,
     slab_target_voxels: int = 8_000_000,
+    stage_reporter: Callable[[str], None] | None = None,
+    mesh_chunk_reporter: MeshChunkProgressReporter | None = None,
 ) -> Any:
-    """Generate a model slab-by-slab.  Caller must ensure ``streaming_supported``."""
+    """Generate a model through bounded XYZ grid partitions."""
     t_total = perf_counter()
-    plan = _build_plan(values, context, resolution, slab_target_voxels)
+    profiler = GenerationPhaseProfiler()
+    _initialize_gradient_profile(mode, profiler)
+    stage_started = perf_counter()
+    plan = _build_generation_plan(
+        mode, values, context, resolution, slab_target_voxels, is_preview,
+    )
+    plan_seconds = perf_counter() - stage_started
     lattice_family = str(values.get("lattice_family", "tpms"))
     lattice_eval = resolve_lattice_evaluator(lattice_family)
+    compute_backend = DEFAULT_FIELD_COMPUTE_SELECTOR.select(
+        mode, values, lattice_family,
+    ).backend
+    field_cache = _generation_field_cache(mode, values, plan)
 
+    stage_started = perf_counter()
     density_pct = float(values.get("density", 0.0) or 0.0)
     threshold = _streamed_outer_threshold(
-        mode, values, lattice_family, lattice_eval, context, plan, density_pct, cancel_check
+        mode, values, lattice_family, lattice_eval, context, plan, density_pct,
+        cancel_check, stage_reporter, compute_backend, field_cache, profiler,
     )
     physical_thickness = _streamed_outer_thickness(
-        mode, values, lattice_family, lattice_eval, context, plan, threshold
+        mode, values, lattice_family, lattice_eval, context, plan, threshold,
+        compute_backend, field_cache, profiler,
     )
     gap_threshold = _streamed_gap_threshold(values, threshold, physical_thickness)
     if gap_threshold is not None:
         values[CENTER_GAP_THRESHOLD_KEY] = gap_threshold
 
-    mesh = _stream_mesh(mode, values, lattice_family, lattice_eval, context, plan, threshold, gap_threshold, cancel_check)
+    threshold_seconds = perf_counter() - stage_started
+    stage_started = perf_counter()
+    if _retain_mesh_chunks(values):
+        mesh = _stream_chunked_mesh(
+            mode, values, lattice_family, lattice_eval, context, plan, threshold,
+            gap_threshold, cancel_check, stage_reporter, compute_backend,
+            mesh_chunk_reporter, include_surface_area=not is_preview,
+            field_cache=field_cache, profiler=profiler,
+        )
+    else:
+        mesh = _stream_mesh(
+            mode, values, lattice_family, lattice_eval, context, plan, threshold,
+            gap_threshold, cancel_check, stage_reporter, compute_backend,
+            field_cache, profiler,
+        )
+    mesh_seconds = perf_counter() - stage_started
+    _report_stage(stage_reporter, "stream finalization")
+    finalization_started = perf_counter()
     timings = {
-        "total": perf_counter() - t_total,
-        "field_backend": "cpu-streamed",
+        STREAM_TOTAL_SECONDS_KEY: perf_counter() - t_total,
+        STREAM_PLAN_SECONDS_KEY: plan_seconds,
+        STREAM_THRESHOLD_SECONDS_KEY: threshold_seconds,
+        STREAM_MESH_SECONDS_KEY: mesh_seconds,
+        STREAM_FIELD_CACHE_BYTES_KEY: field_cache.stored_bytes,
+        STREAM_FIELD_CACHE_HITS_KEY: field_cache.hits,
+        STREAM_FIELD_CACHE_MISSES_KEY: field_cache.misses,
+        STREAM_PERSISTENT_CACHE_HITS_KEY: field_cache.persistent_hits,
+        STREAM_PERSISTENT_CACHE_MISSES_KEY: field_cache.persistent_misses,
+        STREAM_PERSISTENT_CACHE_BYTES_KEY: PERSISTENT_STREAMED_FIELD_STORE.stored_bytes,
+        "field_backend": mesh.compute_backend,
         PHYSICAL_THICKNESS_PROFILE_KEY: physical_thickness,
         PHYSICAL_THICKNESS_APPROXIMATE_PROFILE_KEY: True,
     }
+    timings.update(profiler.snapshot())
 
-    return assemble_generated_model(ModelAssemblyInput(
+    model = assemble_generated_model(ModelAssemblyInput(
         mode=mode,
         values=values,
         vertices=mesh.vertices,
         faces=mesh.faces,
         stats=mesh.stats,
-        thickness_field=float(threshold),
+        thickness_field=_assembled_thickness_field(threshold, mesh.field_view),
         visualization_field=mesh.field_view,
         visualization_label="Density Gradient",
         description=_streamed_description(values, density_pct, threshold, lattice_family),
@@ -152,44 +318,221 @@ def generate_model_streamed(
         real_y=plan.y_mm,
         real_z=plan.z_mm,
         field_values=mesh.field_view,
+        mesh_chunks=mesh.mesh_chunks,
     ))
+    _finalize_stream_profile(model, t_total, finalization_started)
+    _report_stage(stage_reporter, "completed")
+    return model
+
+
+def _finalize_stream_profile(model, total_started, finalization_started) -> None:
+    model.profile[STREAM_FINALIZATION_SECONDS_KEY] = (
+        perf_counter() - finalization_started
+    )
+    model.profile[STREAM_TOTAL_SECONDS_KEY] = perf_counter() - total_started
+
+
+def _initialize_gradient_profile(
+    mode: str,
+    profiler: GenerationPhaseProfiler,
+) -> None:
+    if mode != "Gradient":
+        return
+    for key in GRADIENT_PROFILE_SECONDS_KEYS:
+        profiler.set(key, 0.0)
+    for key in GRADIENT_PROFILE_COUNTER_KEYS:
+        profiler.set(key, 0.0)
+
+
+def _assembled_thickness_field(
+    threshold: StreamedThreshold,
+    field_view: np.ndarray,
+) -> float | np.ndarray:
+    if isinstance(threshold, StreamedGradientThreshold):
+        return field_view
+    return float(threshold)
+
+
+def stream_model_mesh_chunks(
+    mode: str,
+    values: dict[str, Any],
+    context: ModelGenerationContext,
+    resolution: Any,
+    chunk_handler: MeshChunkHandler,
+    cancel_check: Any | None,
+    *,
+    slab_target_voxels: int = 8_000_000,
+    stage_reporter: Callable[[str], None] | None = None,
+) -> int:
+    """Emit an exact surface mesh one XYZ partition row at a time."""
+    plan = _build_plan(values, context, resolution, slab_target_voxels)
+    state = _stream_state(mode, values, context, plan, cancel_check, stage_reporter)
+    return _emit_mesh_chunks(
+        mode, values, context, plan, state, chunk_handler,
+        cancel_check, stage_reporter,
+    )
+
+
+@dataclass(frozen=True)
+class _StreamState:
+    family: str
+    evaluator: Any
+    threshold: StreamedThreshold
+    gap_threshold: float | None
+    compute_backend: FieldComputeBackend | None
+
+
+def _stream_state(
+    mode, values, context, plan, cancel_check, stage_reporter,
+) -> _StreamState:
+    family = str(values.get("lattice_family", "tpms"))
+    evaluator = resolve_lattice_evaluator(family)
+    compute_backend = DEFAULT_FIELD_COMPUTE_SELECTOR.select(
+        mode, values, family,
+    ).backend
+    threshold = _streamed_outer_threshold(
+        mode, values, family, evaluator, context, plan,
+        float(values.get("density", 0.0) or 0.0), cancel_check,
+        stage_reporter, compute_backend,
+    )
+    thickness = _streamed_outer_thickness(
+        mode, values, family, evaluator, context, plan, threshold,
+    )
+    gap = _streamed_gap_threshold(values, threshold, thickness)
+    return _StreamState(family, evaluator, threshold, gap, compute_backend)
+
+
+def _emit_mesh_chunks(
+    mode, values, context, plan, state, handler, cancel_check, stage_reporter,
+) -> int:
+    face_count = 0
+    for partition in plan.partitions:
+        _report_stage(stage_reporter, _partition_stage("stream export brick", partition))
+        vertices, faces = _export_partition(
+            mode, values, context, plan, state, partition,
+        )
+        _raise_if_cancelled(cancel_check)
+        if len(faces):
+            handler(vertices, faces)
+            face_count += len(faces)
+    _report_stage(stage_reporter, "completed")
+    return face_count
+
+
+def _export_partition(
+    mode, values, context, plan, state, partition,
+) -> tuple[np.ndarray, np.ndarray]:
+    grid = _partition_model_grid(plan, context, partition)
+    _, signed, _ = _accelerated_signed_field(
+        mode, values, state.family, state.evaluator, context, grid,
+        state.threshold, state.gap_threshold, state.compute_backend,
+    )
+    vertices, faces = extract_partition_surface(
+        signed, grid, _plan_axes(plan), partition,
+    )
+    vertices = quantize_vertices_to_fdm_layers(vertices, values)
+    vertices = np.round(vertices, STREAMED_EXPORT_VERTEX_DECIMALS)
+    return vertices.astype(np.float32, copy=False), faces[:, (0, 2, 1)]
+
+
+def _plan_axes(plan):
+    return plan.x_mm, plan.y_mm, plan.z_mm
+
+
+def _partition_stage(prefix: str, partition: GridPartition) -> str:
+    return f"{prefix} {partition.index + 1}/{partition.total}"
 
 
 def _streamed_outer_threshold(
     mode: str, values: dict[str, Any], family: str, evaluator: Any,
-    context: ModelGenerationContext, plan: _SlabPlan, density: float, cancel_check: Any,
-) -> float:
+    context: ModelGenerationContext, plan: _PartitionPlan, density: float, cancel_check: Any,
+    stage_reporter: Callable[[str], None] | None = None,
+    compute_backend: FieldComputeBackend | None = None,
+    field_cache: StreamedFieldCache | None = None,
+    profiler: GenerationPhaseProfiler | None = None,
+) -> StreamedThreshold:
+    if mode == "Gradient":
+        return _streamed_gradient_threshold(
+            mode, values, family, evaluator, context, plan,
+            cancel_check, stage_reporter, compute_backend, field_cache,
+            profiler,
+        )
     if str(values.get(THICKNESS_CONTROL_MODE_KEY, "density")) != THICKNESS_CONTROL_MODE:
-        return _global_density_threshold(mode, values, family, evaluator, context, plan, density, cancel_check)
-    center = max((len(plan.cuts) - 2) // 2, 0)
-    grid = _slab_model_grid(plan, context, plan.cuts[center], plan.cuts[center + 1])
-    field = _slab_field(mode, values, family, evaluator, context, grid)
+        return _global_density_threshold(
+            mode, values, family, evaluator, context, plan, density,
+            cancel_check, stage_reporter, compute_backend, field_cache,
+            profiler,
+        )
+    partition = _central_partition(plan)
+    grid = _partition_model_grid(plan, context, partition)
+    field, used_accelerator = _accelerated_field(
+        mode, values, family, evaluator, context, grid, compute_backend,
+    )
+    _cache_field(field_cache, partition, grid, field, used_accelerator)
     target = float(values.get(FIELD_THICKNESS_KEY, 0.0) or 0.0)
     return threshold_for_physical_thickness(field, grid.mask, grid.real_x, grid.real_y, grid.real_z, target)
 
 
 def _streamed_outer_thickness(
     mode: str, values: dict[str, Any], family: str, evaluator: Any,
-    context: ModelGenerationContext, plan: _SlabPlan, threshold: float,
+    context: ModelGenerationContext, plan: _PartitionPlan, threshold: StreamedThreshold,
+    compute_backend: FieldComputeBackend | None = None,
+    field_cache: StreamedFieldCache | None = None,
+    profiler: GenerationPhaseProfiler | None = None,
 ) -> float:
-    center = max((len(plan.cuts) - 2) // 2, 0)
-    grid = _slab_model_grid(plan, context, plan.cuts[center], plan.cuts[center + 1])
-    field = _slab_field(mode, values, family, evaluator, context, grid)
+    partition = _central_partition(plan)
+    cached = (
+        field_cache.peek(partition.index)
+        if field_cache is not None else None
+    )
+    grid = _cached_or_new_grid(cached, plan, context, partition)
+    field = (
+        cached.values if cached is not None
+        else _partition_field(mode, values, family, evaluator, context, grid)
+    )
+    threshold_value = _representative_streamed_threshold(threshold, values, grid, context)
     return physical_thickness_for_threshold(
-        field, grid.mask, grid.real_x, grid.real_y, grid.real_z, threshold
+        field, grid.mask, grid.real_x, grid.real_y, grid.real_z, threshold_value
     )
 
 
-def _streamed_gap_threshold(values: dict[str, Any], threshold: float, thickness: float) -> float | None:
+def _representative_streamed_threshold(
+    threshold: StreamedThreshold,
+    values: dict[str, Any],
+    grid: ModelGrid,
+    context: ModelGenerationContext,
+) -> float:
+    resolved = _resolved_threshold(threshold, values, grid, context)
+    return representative_threshold(resolved, grid.mask)
+
+
+def _central_partition(plan: _PartitionPlan) -> GridPartition:
+    target = tuple(max((count - 1) // 2, 0) for count in plan.partitions[0].counts)
+    return next(
+        partition for partition in plan.partitions
+        if partition.position == target
+    )
+
+
+def _streamed_gap_threshold(values: dict[str, Any], threshold: StreamedThreshold, thickness: float) -> float | None:
     if not values.get(CENTER_GAP_ENABLED_KEY):
         return None
+    if isinstance(threshold, StreamedGradientThreshold):
+        raise ValueError("Centered gap is not supported by streamed Gradient generation.")
     gap = max(float(values.get(CENTER_GAP_MM_KEY, 0.0) or 0.0), 0.0)
     if gap >= thickness:
         raise ValueError(f"Gap ({gap:.3g} mm) must be smaller than TPMS thickness ({thickness:.3g} mm).")
     return threshold * gap / max(thickness, 1e-9)
 
 
-def _streamed_description(values: dict[str, Any], density: float, threshold: float, family: str) -> str:
+def _streamed_description(
+    values: dict[str, Any],
+    density: float,
+    threshold: StreamedThreshold,
+    family: str,
+) -> str:
+    if isinstance(threshold, StreamedGradientThreshold):
+        return threshold.description
     if str(values.get(THICKNESS_CONTROL_MODE_KEY, "density")) == THICKNESS_CONTROL_MODE:
         base = f"thickness~{float(values.get(FIELD_THICKNESS_KEY, 0.0) or 0.0):.3g} mm"
     else:
@@ -198,50 +541,49 @@ def _streamed_description(values: dict[str, Any], density: float, threshold: flo
     return f"{base} | centered gap={gap:.3g} mm" if values.get(CENTER_GAP_ENABLED_KEY) else base
 
 
-@dataclass(frozen=True)
-class _MeshAccumulation:
-    vertices: np.ndarray
-    faces: np.ndarray
-    stats: MeshStats
-    field_view: np.ndarray
+def _build_plan(values: dict[str, Any], context: ModelGenerationContext, resolution: Any, slab_target_voxels: int) -> _PartitionPlan:
+    return build_model_partition_plan(
+        values, context, resolution, slab_target_voxels,
+    )
 
 
-def _build_plan(values: dict[str, Any], context: ModelGenerationContext, resolution: Any, slab_target_voxels: int) -> _SlabPlan:
-    cell_size = _coerce_cell_size(values["cell"])
-    grid_lengths = context.grid_lengths
-    dims = np.array([length / cell_size[i] for i, length in enumerate(grid_lengths)], dtype=float)
-    # No max_total_points cap: resolution is bounded by slabbing, not clamped.
-    point_counts = uniform_point_counts(cell_size, dims, resolution.mesh_points, resolution.mesh_spacing_mm, None)
-    x_mm, y_mm, z_mm = uniform_axes_mm(cell_size, dims, point_counts)
-
-    nx, ny, nz = (int(point_counts[0]), int(point_counts[1]), int(point_counts[2]))
-    planes_per_slab = max(2, int(slab_target_voxels // max(nx * ny, 1)))
-    cuts = _slab_cuts(nz, planes_per_slab)
-    total_voxels = nx * ny * nz
-    view_stride = 1 if total_voxels <= _FIELD_VIEW_VOXEL_CEILING else int(np.ceil((total_voxels / _FIELD_VIEW_VOXEL_CEILING) ** (1.0 / 3.0)))
-    return _SlabPlan(cell_size, dims, point_counts, list(context.lengths), x_mm, y_mm, z_mm, cuts, view_stride)
+def _build_generation_plan(
+    mode, values, context, resolution, target_voxels, is_preview,
+) -> _PartitionPlan:
+    initial = _build_plan(values, context, resolution, target_voxels)
+    total_voxels = int(np.prod(initial.point_counts))
+    target = gradient_partition_target(
+        mode, target_voxels, total_voxels, is_preview,
+    )
+    if target == int(target_voxels):
+        return initial
+    return _build_plan(values, context, resolution, target)
 
 
-def _slab_cuts(nz: int, planes_per_slab: int) -> list[int]:
-    """Return shared-plane cut indices: slab i spans planes [cuts[i], cuts[i+1]]."""
-    if nz <= planes_per_slab:
-        return [0, nz - 1]
-    cuts = list(range(0, nz - 1, planes_per_slab - 1))
-    if cuts[-1] != nz - 1:
-        cuts.append(nz - 1)
-    return cuts
+def _generation_field_cache(
+    mode: str,
+    values: dict[str, Any],
+    plan: _PartitionPlan,
+) -> StreamedFieldCache:
+    namespace = streamed_field_cache_namespace(
+        mode,
+        values,
+        _plan_axes(plan),
+        (partition.bounds for partition in plan.partitions),
+    )
+    return StreamedFieldCache(
+        streamed_field_cache_limit_bytes(), namespace,
+    )
 
 
-def _slab_model_grid(plan: _SlabPlan, context: ModelGenerationContext, z0: int, z1: int) -> ModelGrid:
-    """Build a ModelGrid for global z-plane range [z0, z1] (inclusive)."""
-    z_slice = plan.z_mm[z0 : z1 + 1]
-    x_grid, y_grid, z_grid, real_x, real_y, real_z = _meshgrid_from_axes(plan.cell_size, plan.x_mm, plan.y_mm, z_slice)
-    boundary_field = get_boundary(real_x, real_y, real_z, np.array(plan.lengths, dtype=float), context.boundary_type, context.radius_value)
-    mask = boundary_field <= 0
-    return ModelGrid(x_grid, y_grid, z_grid, real_x, real_y, real_z, mask, boundary_field, plan.point_counts, cell_size=plan.cell_size, dims=plan.dims)
+def _retain_mesh_chunks(values: dict[str, Any]) -> bool:
+    return bool(
+        memory_optimized_preview_requested(values)
+        or values.get(RETAIN_MESH_CHUNKS_KEY)
+    )
 
 
-def _slab_field(mode: str, values: dict[str, Any], lattice_family: str, lattice_eval: Any, context: ModelGenerationContext, grid: ModelGrid) -> np.ndarray:
+def _partition_field(mode: str, values: dict[str, Any], lattice_family: str, lattice_eval: Any, context: ModelGenerationContext, grid: ModelGrid) -> np.ndarray:
     evaluation_grid = build_evaluation_grid(values, context, grid, _no_twist)
     result = evaluate_model_field(FieldEvaluationInput(
         mode=mode,
@@ -260,89 +602,822 @@ def _slab_field(mode: str, values: dict[str, Any], lattice_family: str, lattice_
         lengths=list(context.lengths),
         mask=grid.mask,
     ))
+    _PARTITION_FIELD_STATE.backend = result.backend
     return np.asarray(result.field_values, dtype=np.float32)
+
+
+def _partition_field_with_backend(
+    mode, values, family, evaluator, context, grid,
+) -> tuple[np.ndarray, bool]:
+    _PARTITION_FIELD_STATE.backend = MODEL_FIELD_BACKEND_CPU
+    field = _partition_field(mode, values, family, evaluator, context, grid)
+    used_rust = _PARTITION_FIELD_STATE.backend == MODEL_FIELD_BACKEND_RUST
+    return field, used_rust
 
 
 def _no_twist(*_args: Any, **_kwargs: Any) -> Any:  # pragma: no cover - unreachable (twist unsupported)
     raise RuntimeError("twist is not supported by the streamed pipeline")
 
 
-def _global_density_threshold(mode, values, lattice_family, lattice_eval, context, plan, density_pct, cancel_check) -> float:
-    """Approximate the global |field| percentile threshold from sampled slabs."""
+def _streamed_gradient_threshold(
+    mode, values, family, evaluator, context, plan,
+    cancel_check, stage_reporter, compute_backend, field_cache=None,
+    profiler=None,
+) -> StreamedGradientThreshold:
+    sampled = _sample_streamed_gradient(
+        mode, values, family, evaluator, context, plan,
+        cancel_check, stage_reporter, compute_backend, field_cache, profiler,
+    )
+    with _profile_measure(profiler, GRADIENT_THRESHOLD_SECONDS_KEY):
+        return create_streamed_gradient_threshold(
+            values, sampled.axes, sampled.values, sampled.bounds,
+            normalized_tpms_morphology(values), normalized_tpms_solid_phase(values),
+        )
+
+
+def _sample_streamed_gradient(
+    mode, values, family, evaluator, context, plan,
+    cancel_check, stage_reporter, compute_backend, field_cache=None,
+    profiler=None,
+) -> _GradientSamples:
+    cached = load_gradient_samples(
+        field_cache.namespace if field_cache is not None else None,
+        values,
+    )
+    if cached is not None:
+        _record_gradient_sample_cache(profiler, cached, True)
+        axes = _cached_gradient_axes(values, context, plan, field_cache)
+        return _GradientSamples(cached.values, axes, cached.bounds)
+    _record_gradient_sample_cache(profiler, None, False)
+    budget = max(1, _THRESHOLD_SAMPLE_BUDGET // max(len(plan.partitions), 1))
+    accumulator = _GradientSampleAccumulator([], {})
+    for partition in plan.partitions:
+        _append_gradient_sample(
+            accumulator, mode, values, family, evaluator, context, plan,
+            cancel_check, stage_reporter, compute_backend,
+            partition, budget, field_cache, profiler,
+        )
+    result = _GradientSamples(
+        _pooled_samples(accumulator.samples), accumulator.axes, accumulator.bounds,
+    )
+    store_gradient_samples(
+        field_cache.namespace if field_cache is not None else None,
+        values,
+        PersistentGradientSamples(result.values, result.bounds),
+    )
+    return result
+
+
+def _cached_gradient_axes(
+    values, context, plan, field_cache,
+) -> tuple[GradientAxis, ...]:
+    partition = _central_partition(plan)
+    cached = (
+        field_cache.peek(partition.index)
+        if field_cache is not None else None
+    )
+    grid = _cached_or_new_grid(cached, plan, context, partition)
+    return resolve_gradient_axes(
+        values, grid.real_x, grid.real_y, grid.real_z,
+        plan.lengths, _gradient_coordinates,
+    )
+
+
+def _record_gradient_sample_cache(
+    profiler: GenerationPhaseProfiler | None,
+    cached: PersistentGradientSamples | None,
+    hit: bool,
+) -> None:
+    if profiler is None:
+        return
+    profiler.add(
+        GRADIENT_SAMPLE_CACHE_HITS_KEY if hit
+        else GRADIENT_SAMPLE_CACHE_MISSES_KEY,
+        1.0,
+    )
+    profiler.set(
+        GRADIENT_SAMPLE_CACHE_BYTES_KEY,
+        float(cached.values.nbytes) if cached is not None else 0.0,
+    )
+
+
+def _append_gradient_sample(
+    accumulator, mode, values, family, evaluator, context, plan,
+    cancel_check, stage_reporter, compute_backend,
+    partition, budget, field_cache=None, profiler=None,
+) -> None:
+    _report_stage(stage_reporter, _partition_stage("stream gradient brick", partition))
+    _raise_if_cancelled(cancel_check)
+    grid, field = _threshold_partition_field(
+        mode, values, family, evaluator, context, plan, partition,
+        compute_backend, field_cache, profiler,
+    )
+    axes = resolve_gradient_axes(
+        values, grid.real_x, grid.real_y, grid.real_z,
+        plan.lengths, _gradient_coordinates,
+    )
+    accumulator.axes = axes
+    accumulator.bounds = merge_gradient_coordinate_bounds(
+        accumulator.bounds, gradient_coordinate_bounds(axes),
+    )
+    accumulator.samples.append(
+        _owned_field_sample(field, grid.mask, plan, partition, budget),
+    )
+
+
+def _threshold_partition_field(
+    mode, values, family, evaluator, context, plan, partition,
+    compute_backend, field_cache, profiler,
+) -> tuple[ModelGrid, np.ndarray]:
+    cached = _take_cached_field(field_cache, partition)
+    grid = _cached_or_new_grid(cached, plan, context, partition)
+    if cached is not None:
+        return grid, cached.values
+    active_profiler = profiler if mode == "Gradient" else None
+    with _profile_measure(active_profiler, GRADIENT_FIELD_SECONDS_KEY):
+        field, accelerated = _accelerated_field(
+            mode, values, family, evaluator, context, grid, compute_backend,
+        )
+    _cache_field(field_cache, partition, grid, field, accelerated)
+    return grid, field
+
+
+def _profile_measure(
+    profiler: GenerationPhaseProfiler | None,
+    key: str,
+):
+    return nullcontext() if profiler is None else profiler.measure(key)
+
+
+def _owned_field_sample(
+    field: np.ndarray,
+    mask: np.ndarray,
+    plan: _PartitionPlan,
+    partition: GridPartition,
+    budget: int,
+) -> np.ndarray:
+    owned = _owned_partition_slices(plan, partition)
+    valid = field[owned][mask[owned]]
+    stride = max(1, valid.size // max(int(budget), 1))
+    return valid[::stride].astype(np.float32, copy=False)
+
+
+def _pooled_samples(samples: list[np.ndarray]) -> np.ndarray:
+    populated = [sample for sample in samples if sample.size]
+    if not populated:
+        raise ValueError("Boundary mask contains no valid voxels.")
+    return np.concatenate(populated)
+
+
+def _global_density_threshold(
+    mode, values, lattice_family, lattice_eval, context, plan, density_pct,
+    cancel_check, stage_reporter=None, compute_backend=None, field_cache=None,
+    profiler=None,
+) -> float:
+    """Approximate the global |field| percentile from sampled partitions."""
     if density_pct <= 0 or density_pct >= 100:
         raise ValueError("Relative density must be between 0 and 100.")
     samples: list[np.ndarray] = []
-    per_slab_budget = max(1, _THRESHOLD_SAMPLE_BUDGET // max(len(plan.cuts) - 1, 1))
-    for z0, z1 in zip(plan.cuts[:-1], plan.cuts[1:]):
+    partition_budget = max(1, _THRESHOLD_SAMPLE_BUDGET // max(len(plan.partitions), 1))
+    for partition in plan.partitions:
+        _report_stage(stage_reporter, _partition_stage("stream threshold brick", partition))
         _raise_if_cancelled(cancel_check)
-        grid = _slab_model_grid(plan, context, z0, z1)
-        field = _slab_field(mode, values, lattice_family, lattice_eval, context, grid)
-        valid = np.abs(field[grid.mask])
+        grid, field = _threshold_partition_field(
+            mode, values, lattice_family, lattice_eval, context, plan,
+            partition, compute_backend, field_cache, profiler,
+        )
+        core = _threshold_partition_slices(plan, partition)
+        valid = field[core][grid.mask[core]]
         if valid.size == 0:
             continue
-        stride = max(1, valid.size // per_slab_budget)
+        stride = max(1, valid.size // partition_budget)
         samples.append(valid[::stride].astype(np.float32, copy=False))
     if not samples:
         raise ValueError("Boundary mask contains no valid voxels.")
     pooled = np.concatenate(samples)
-    target_index = min(max(int(np.ceil((density_pct / 100.0) * pooled.size)) - 1, 0), pooled.size - 1)
-    return float(np.partition(pooled, target_index)[target_index])
+    mask = np.ones(pooled.shape, dtype=bool)
+    return morphology_density_threshold(
+        pooled,
+        mask,
+        density_pct,
+        normalized_tpms_morphology(values),
+        normalized_tpms_solid_phase(values),
+    )
 
 
-def _stream_mesh(mode, values, lattice_family, lattice_eval, context, plan, threshold, gap_threshold, cancel_check) -> _MeshAccumulation:
-    vert_chunks: list[np.ndarray] = []
-    face_chunks: list[np.ndarray] = []
-    vert_offset = 0
-    solid_count = 0
-    total_valid = 0
-    surface_area = 0.0
-    field_view = _empty_field_view(plan)
-
-    cuts = plan.cuts
-    last_index = len(cuts) - 2
-    for slab_index, (z0, z1) in enumerate(zip(cuts[:-1], cuts[1:])):
+def _stream_mesh(
+    mode, values, lattice_family, lattice_eval, context, plan, threshold,
+    gap_threshold, cancel_check, stage_reporter=None, compute_backend=None,
+    field_cache=None, profiler=None,
+) -> _MeshAccumulation:
+    profiler = profiler if mode == "Gradient" else None
+    workers = gradient_parallel_workers(mode, len(plan.partitions))
+    record_parallel_workers(profiler, workers)
+    results = _full_partition_results(
+        mode, values, lattice_family, lattice_eval, context, plan, threshold,
+        gap_threshold, compute_backend, field_cache, profiler, workers,
+    )
+    accumulator = _FullMeshAccumulator([], [], _empty_field_view(plan))
+    for partition, result in zip(plan.partitions, results):
+        _report_stage(stage_reporter, _partition_stage("stream mesh brick", partition))
         _raise_if_cancelled(cancel_check)
-        grid = _slab_model_grid(plan, context, z0, z1)
-        field = _slab_field(mode, values, lattice_family, lattice_eval, context, grid)
+        _accumulate_full_partition(accumulator, result, plan, partition)
+    return _finalize_full_mesh(
+        accumulator, threshold, values, plan, context,
+        compute_backend, profiler,
+    )
 
-        signed = _signed_field(field, threshold, gap_threshold, grid, values)
-        verts, faces = extract_solid_mesh_region(
-            signed, grid.real_x, grid.real_y, grid.real_z,
-            seal_zmin=(slab_index == 0),
-            seal_zmax=(slab_index == last_index),
+
+def _full_partition_results(
+    mode, values, family, evaluator, context, plan, threshold,
+    gap_threshold, compute_backend, field_cache, profiler, workers,
+) -> tuple[_FullPartitionResult, ...]:
+    def generate(partition):
+        return _full_partition(
+            mode, values, family, evaluator, context, plan, threshold,
+            gap_threshold, compute_backend, partition, field_cache, profiler,
         )
-        if len(verts):
-            vert_chunks.append(verts)
-            face_chunks.append(faces + vert_offset)
-            vert_offset += len(verts)
 
-        is_last = slab_index == last_index
-        owned = slice(0, field.shape[2] if is_last else field.shape[2] - 1)
-        owned_mask = grid.mask[:, :, owned]
-        owned_absolute = np.abs(field[:, :, owned])
-        owned_solid = (owned_absolute <= threshold) & owned_mask
-        if gap_threshold is not None:
-            owned_solid &= owned_absolute >= gap_threshold
-        if values.get(NEGATIVE_GEOMETRY_KEY):
-            owned_solid = owned_mask & ~owned_solid
-        solid_count += int(np.count_nonzero(owned_solid))
-        total_valid += int(np.count_nonzero(owned_mask))
-        _accumulate_field_view(field_view, field, plan, z0, z1, is_last)
+    results = _ordered_parallel_map(generate, plan.partitions, workers)
+    if not _surface_batch_fell_back(compute_backend, results, plan):
+        return results
+    fallback = _ordered_parallel_map(
+        lambda partition: _full_partition(
+            mode, values, family, evaluator, context, plan, threshold,
+            gap_threshold, None, partition, field_cache, profiler,
+        ),
+        plan.partitions,
+        workers,
+    )
+    return _force_cpu_results(fallback)
 
-    vertices = np.concatenate(vert_chunks) if vert_chunks else np.empty((0, 3), dtype=np.float32)
-    faces = np.concatenate(face_chunks) if face_chunks else np.empty((0, 3), dtype=np.int32)
-    vertices, faces = weld_vertices(vertices, faces)
+
+def _full_partition(
+    mode, values, family, evaluator, context, plan, threshold,
+    gap_threshold, compute_backend, partition, field_cache, profiler,
+) -> _FullPartitionResult:
+    cached = _take_cached_field(field_cache, partition)
+    grid = _cached_or_new_grid(cached, plan, context, partition)
+    gpu_result = _gpu_chunked_partition(
+        compute_backend, grid, plan, values, partition,
+        threshold, gap_threshold, profiler,
+    )
+    if gpu_result is not None:
+        return _full_result_from_gpu(gpu_result)
+    surface_fallback = isinstance(compute_backend, SurfaceComputeBackend)
+    field, signed, accelerated = _accelerated_signed_field(
+        mode, values, family, evaluator, context, grid, threshold,
+        gap_threshold, None if surface_fallback else compute_backend,
+        cached, profiler,
+    )
+    accelerated = accelerated and not surface_fallback
+    with _profile_measure(profiler, GRADIENT_MESH_EXTRACT_SECONDS_KEY):
+        vertices, faces = extract_partition_surface(
+            signed, grid, _plan_axes(plan), partition,
+        )
+    chunk = MeshChunk(vertices, faces) if len(faces) else None
+    cpu_result = _cpu_chunked_result(
+        chunk, _partition_view_field(field, threshold), signed,
+        grid.mask, plan, partition, accelerated,
+    )
+    return _full_result_from_gpu(cpu_result)
+
+
+def _full_result_from_gpu(result: _ChunkedPartition) -> _FullPartitionResult:
+    vertices = (
+        result.chunk.vertices if result.chunk is not None
+        else np.empty((0, 3), dtype=np.float32)
+    )
+    faces = (
+        result.chunk.faces if result.chunk is not None
+        else np.empty((0, 3), dtype=np.int32)
+    )
+    return _FullPartitionResult(
+        vertices, faces, result.field_sample, result.output_indices,
+        result.solid_count, result.total_valid, result.used_accelerator,
+    )
+
+
+def _accumulate_full_partition(
+    accumulator, result, plan, partition,
+) -> None:
+    if len(result.vertices):
+        accumulator.vertices.append(result.vertices)
+        accumulator.faces.append(result.faces + accumulator.vertex_offset)
+        accumulator.vertex_offset += len(result.vertices)
+    accumulator.solid_count += result.solid_count
+    accumulator.total_valid += result.total_valid
+    accumulator.accelerator_fallback |= not result.used_accelerator
+    if result.field_sample is not None:
+        accumulator.field_view[np.ix_(*result.output_indices)] = (
+            result.field_sample
+        )
+
+
+def _finalize_full_mesh(
+    accumulator, threshold, values, plan, context,
+    compute_backend, profiler,
+) -> _MeshAccumulation:
+    vertices, faces = _combined_full_mesh(accumulator)
+    with _profile_measure(profiler, GRADIENT_MESH_STITCH_SECONDS_KEY):
+        vertices, faces = stitch_streamed_mesh(
+            vertices, faces, _minimum_plan_spacing(plan),
+        )
     vertices = quantize_vertices_to_fdm_layers(vertices, values)
-    if len(faces):
-        surface_area = _surface_area(vertices, faces)
+    area = _surface_area(vertices, faces) if len(faces) else 0.0
+    stats = _stats(
+        accumulator.solid_count, accumulator.total_valid, area, plan,
+    )
+    view = _final_field_view(
+        accumulator.field_view, threshold, values, plan, context, profiler,
+    )
+    label = _compute_label(compute_backend)
+    if accumulator.accelerator_fallback:
+        label = CPU_STREAMED_COMPUTE_BACKEND
+    return _MeshAccumulation(vertices, faces, stats, view, label, ())
 
-    stats = _stats(solid_count, total_valid, surface_area, plan)
-    return _MeshAccumulation(vertices, faces, stats, field_view)
+
+def _combined_full_mesh(accumulator) -> tuple[np.ndarray, np.ndarray]:
+    vertices = (
+        np.concatenate(accumulator.vertices)
+        if accumulator.vertices else np.empty((0, 3), dtype=np.float32)
+    )
+    faces = (
+        np.concatenate(accumulator.faces)
+        if accumulator.faces else np.empty((0, 3), dtype=np.int32)
+    )
+    return vertices, faces
 
 
-def _signed_field(field: np.ndarray, threshold: float, gap_threshold: float | None, grid: ModelGrid, values: dict[str, Any]) -> np.ndarray:
-    signed = np.abs(field).astype(np.float32, copy=True)
-    signed -= np.float32(threshold)
+def _stream_chunked_mesh(
+    mode, values, family, evaluator, context, plan, threshold,
+    gap_threshold, cancel_check, stage_reporter=None, compute_backend=None,
+    mesh_chunk_reporter=None,
+    include_surface_area=True,
+    field_cache=None,
+    profiler=None,
+) -> _MeshAccumulation:
+    profiler = profiler if mode == "Gradient" else None
+    accumulator = _ChunkAccumulator(
+        [], [], _empty_field_view(plan),
+    )
+    workers = gradient_parallel_workers(mode, len(plan.partitions))
+    record_parallel_workers(profiler, workers)
+    results = _chunked_partition_results(
+        mode, values, family, evaluator, context, plan, threshold,
+        gap_threshold, compute_backend, field_cache, profiler, workers,
+    )
+    for partition, result in zip(plan.partitions, results):
+        _report_stage(stage_reporter, _partition_stage("stream mesh brick", partition))
+        _raise_if_cancelled(cancel_check)
+        _accumulate_chunked_partition(
+            accumulator, result, plan, partition, include_surface_area,
+        )
+        _report_mesh_chunk(mesh_chunk_reporter, result.chunk, plan, partition)
+    accumulator.field_view = _final_field_view(
+        accumulator.field_view, threshold, values, plan, context, profiler,
+    )
+    return _chunked_accumulation_result(
+        accumulator, plan, compute_backend, values,
+    )
+
+
+def _chunked_partition_results(
+    mode, values, family, evaluator, context, plan, threshold,
+    gap_threshold, compute_backend, field_cache, profiler, workers,
+) -> tuple[_ChunkedPartition, ...]:
+    def generate(partition):
+        return _chunked_partition(
+            mode, values, family, evaluator, context, plan, threshold,
+            gap_threshold, compute_backend, partition, field_cache, profiler,
+        )
+
+    results = _ordered_parallel_map(generate, plan.partitions, workers)
+    if not _surface_batch_fell_back(compute_backend, results, plan):
+        return results
+    fallback = _ordered_parallel_map(
+        lambda partition: _chunked_partition(
+            mode, values, family, evaluator, context, plan, threshold,
+            gap_threshold, None, partition, field_cache, profiler,
+        ),
+        plan.partitions,
+        workers,
+    )
+    return _force_cpu_results(fallback)
+
+
+def _surface_batch_fell_back(backend, results, plan) -> bool:
+    return (
+        isinstance(backend, SurfaceComputeBackend)
+        and (
+            any(not result.used_accelerator for result in results)
+            or _gpu_batch_is_nonmanifold(results, plan)
+        )
+    )
+
+
+def _gpu_batch_is_nonmanifold(results, plan) -> bool:
+    if len(results) < 2:
+        return False
+    chunks = tuple(_result_chunk(result) for result in results)
+    populated = tuple(chunk for chunk in chunks if chunk is not None)
+    if not populated:
+        return False
+    vertices = np.concatenate(tuple(chunk.vertices for chunk in populated))
+    faces = _offset_chunk_faces(list(populated))
+    vertices, faces = stitch_streamed_mesh(
+        vertices, faces, _minimum_plan_spacing(plan),
+    )
+    return has_nonmanifold_edges(faces)
+
+
+def _result_chunk(result) -> MeshChunk | None:
+    if hasattr(result, "chunk"):
+        return result.chunk
+    if len(result.faces) == 0:
+        return None
+    return MeshChunk(result.vertices, result.faces)
+
+
+def _force_cpu_results(results):
+    return tuple(
+        replace(result, used_accelerator=False)
+        for result in results
+    )
+
+
+def _ordered_parallel_map(
+    function: Callable[[Any], Any],
+    items: tuple[Any, ...],
+    worker_count: int,
+) -> tuple[Any, ...]:
+    if worker_count <= 1:
+        return tuple(map(function, items))
+    with gradient_parallel_runtime(worker_count):
+        with ThreadPoolExecutor(
+            max_workers=worker_count,
+            thread_name_prefix="gradient-mesh",
+        ) as executor:
+            return tuple(executor.map(function, items))
+
+
+def _chunked_partition(
+    mode, values, family, evaluator, context, plan, threshold,
+    gap_threshold, compute_backend, partition, field_cache=None,
+    profiler=None,
+) -> _ChunkedPartition:
+    cached = _take_cached_field(field_cache, partition)
+    grid = _cached_or_new_grid(cached, plan, context, partition)
+    gpu_result = _gpu_chunked_partition(
+        compute_backend, grid, plan, values, partition,
+        threshold, gap_threshold, profiler,
+    )
+    if gpu_result is not None:
+        return gpu_result
+    surface_fallback = isinstance(compute_backend, SurfaceComputeBackend)
+    field, signed, used_accelerator = _accelerated_signed_field(
+        mode, values, family, evaluator, context, grid,
+        threshold, gap_threshold,
+        None if surface_fallback else compute_backend, cached, profiler,
+    )
+    used_accelerator = used_accelerator and not surface_fallback
+    chunk = _extract_partition_chunk(
+        signed, grid, plan, values, partition, profiler,
+    )
+    view = _partition_view_field(field, threshold)
+    return _cpu_chunked_result(
+        chunk, view, signed, grid.mask, plan, partition, used_accelerator,
+    )
+
+
+def _gpu_chunked_partition(
+    backend, grid, plan, values, partition, threshold, gap_threshold, profiler,
+) -> _ChunkedPartition | None:
+    if not isinstance(backend, SurfaceComputeBackend):
+        return None
+    local, output = _partition_view_indices(plan, partition)
+    request = SurfaceComputeRequest(
+        grid, values, threshold, gap_threshold, partition.seal_flags(),
+        _owned_partition_slices(plan, partition), local,
+    )
+    with _profile_measure(profiler, GRADIENT_MESH_EXTRACT_SECONDS_KEY):
+        result = backend.evaluate_surface(request)
+    if not result.is_success or result.value is None:
+        return None
+    vertices, faces = crop_partition_surface(
+        result.value.vertices, result.value.faces, _plan_axes(plan), partition,
+    )
+    vertices = quantize_vertices_to_fdm_layers(vertices, values)
+    chunk = MeshChunk(vertices, faces) if len(faces) else None
+    return _ChunkedPartition(
+        chunk, result.value.field_sample, output,
+        result.value.solid_count, result.value.total_valid, True,
+    )
+
+
+def _cpu_chunked_result(
+    chunk, field, signed, mask, plan, partition, used_accelerator,
+) -> _ChunkedPartition:
+    local, output = _partition_view_indices(plan, partition)
+    sample = None if field is None else field[np.ix_(*local)]
+    owned = _owned_partition_slices(plan, partition)
+    owned_mask = mask[owned]
+    solid = int(np.count_nonzero((signed[owned] <= 0.0) & owned_mask))
+    return _ChunkedPartition(
+        chunk, sample, output, solid,
+        int(np.count_nonzero(owned_mask)), used_accelerator,
+    )
+
+
+def _extract_partition_chunk(
+    signed: np.ndarray, grid: ModelGrid, plan: _PartitionPlan,
+    values: dict[str, Any],
+    partition: GridPartition,
+    profiler: GenerationPhaseProfiler | None = None,
+) -> MeshChunk | None:
+    with _profile_measure(profiler, GRADIENT_MESH_EXTRACT_SECONDS_KEY):
+        vertices, faces = extract_partition_surface(
+            signed, grid, _plan_axes(plan), partition,
+        )
+    vertices = quantize_vertices_to_fdm_layers(vertices, values)
+    return MeshChunk(vertices, faces) if len(faces) else None
+
+
+def _accumulate_chunked_partition(
+    accumulator: _ChunkAccumulator,
+    result: _ChunkedPartition,
+    plan: _PartitionPlan,
+    partition: GridPartition,
+    include_surface_area: bool = True,
+) -> MeshChunk | None:
+    completed = _accumulate_partition_geometry(
+        accumulator, result.chunk, partition, include_surface_area,
+    )
+    accumulator.solid_count += result.solid_count
+    accumulator.total_valid += result.total_valid
+    accumulator.accelerator_fallback |= not result.used_accelerator
+    if result.field_sample is not None:
+        output = np.ix_(*result.output_indices)
+        accumulator.field_view[output] = result.field_sample
+    return completed
+
+
+def _accumulate_partition_geometry(
+    accumulator: _ChunkAccumulator,
+    chunk: MeshChunk | None,
+    partition: GridPartition,
+    include_surface_area: bool = True,
+) -> MeshChunk | None:
+    if chunk is not None:
+        accumulator.pending_chunks.append(chunk)
+        if include_surface_area:
+            accumulator.surface_area += _surface_area(chunk.vertices, chunk.faces)
+    if partition.position[0] != partition.counts[0] - 1:
+        return None
+    completed = _combine_mesh_chunks(accumulator.pending_chunks)
+    accumulator.pending_chunks.clear()
+    if completed is not None:
+        accumulator.chunks.append(completed)
+    return completed
+
+
+def _report_mesh_chunk(reporter, chunk, plan, partition) -> None:
+    if reporter is None or chunk is None:
+        return
+    reporter(MeshChunkProgress(
+        partition.index + 1,
+        partition.total,
+        chunk,
+        _plan_bounds(plan),
+    ))
+
+
+def _chunked_accumulation_result(
+    accumulator: _ChunkAccumulator,
+    plan: _PartitionPlan,
+    compute_backend: FieldComputeBackend | None,
+    values: dict[str, Any],
+) -> _MeshAccumulation:
+    stats = _stats(
+        accumulator.solid_count, accumulator.total_valid,
+        accumulator.surface_area, plan,
+    )
+    backend = _compute_label(compute_backend)
+    if accumulator.accelerator_fallback:
+        backend = CPU_STREAMED_COMPUTE_BACKEND
+    empty_vertices = np.empty((0, MESH_CHUNK_VECTOR_SIZE), dtype=np.float32)
+    empty_faces = np.empty((0, MESH_CHUNK_VECTOR_SIZE), dtype=np.int32)
+    return _MeshAccumulation(
+        empty_vertices, empty_faces, stats, accumulator.field_view,
+        backend, tuple(accumulator.chunks),
+    )
+
+
+def _accelerated_field(
+    mode, values, family, evaluator, context, grid, compute_backend,
+) -> tuple[np.ndarray, bool]:
+    if compute_backend is not None:
+        result = compute_backend.evaluate_field(grid, values)
+        if result.is_success and result.value is not None:
+            return result.value, True
+    return _partition_field_with_backend(
+        mode, values, family, evaluator, context, grid,
+    )
+
+
+def _compute_label(compute_backend: FieldComputeBackend | None) -> str:
+    return (
+        compute_backend.label
+        if compute_backend is not None
+        else RUST_STREAMED_COMPUTE_BACKEND
+    )
+
+
+def _accelerated_signed_field(
+    mode, values, family, evaluator, context, grid, threshold, gap_threshold,
+    compute_backend, cached: CachedStreamedField | None = None,
+    profiler: GenerationPhaseProfiler | None = None,
+) -> tuple[np.ndarray, np.ndarray, bool]:
+    profiler = profiler if mode == "Gradient" else None
+    parameters = _gradient_parameters(
+        threshold, values, grid, context,
+    )
+    if cached is not None:
+        signed = _gradient_or_standard_signed(
+            cached.values, grid, values, threshold, gap_threshold,
+            context, parameters, profiler,
+        )
+        return cached.values, signed, cached.used_accelerator
+    if compute_backend is not None:
+        result = _backend_signed_result(
+            compute_backend, grid, values, threshold, gap_threshold,
+            context, parameters, profiler,
+        )
+        if result.is_success and result.value is not None:
+            return *result.value, True
+    with _profile_measure(profiler, GRADIENT_FIELD_SECONDS_KEY):
+        field, used_rust = _partition_field_with_backend(
+            mode, values, family, evaluator, context, grid,
+        )
+    signed = _gradient_or_standard_signed(
+        field, grid, values, threshold, gap_threshold,
+        context, parameters, profiler,
+    )
+    return field, signed, used_rust
+
+
+def _gradient_parameters(
+    threshold, values, grid, context,
+) -> CartesianGradientParameters | None:
+    if not isinstance(threshold, StreamedGradientThreshold):
+        return None
+    return streamed_cartesian_gradient_parameters(
+        threshold, values, grid.real_x, grid.real_y, grid.real_z,
+        list(context.lengths), _gradient_coordinates,
+    )
+
+
+def _gradient_or_standard_signed(
+    field, grid, values, threshold, gap_threshold,
+    context, parameters, profiler,
+) -> np.ndarray:
+    with _profile_measure(profiler, GRADIENT_SIGNED_SECONDS_KEY):
+        fused = _fused_cpu_gradient_signed(
+            field, grid, values, gap_threshold, parameters,
+        )
+        if fused is not None:
+            return fused
+        resolved = _resolved_threshold(threshold, values, grid, context)
+        return _signed_field(field, resolved, gap_threshold, grid, values)
+
+
+def _fused_cpu_gradient_signed(
+    field, grid, values, gap_threshold, parameters,
+) -> np.ndarray | None:
+    if parameters is None or gap_threshold is not None:
+        return None
+    if values.get(NEGATIVE_GEOMETRY_KEY) or values.get("cad_preserve_shell_thickness"):
+        return None
+    return build_cartesian_gradient_signed_field(
+        field, grid.boundary_field, parameters,
+        normalized_tpms_morphology(values),
+        normalized_tpms_solid_phase(values),
+    )
+
+
+def _backend_signed_result(
+    backend, grid, values, threshold, gap_threshold,
+    context, parameters, profiler,
+):
+    with _profile_measure(profiler, GRADIENT_SIGNED_SECONDS_KEY):
+        gradient_call = getattr(
+            backend, "evaluate_cartesian_gradient_signed_field", None,
+        )
+        if gradient_call is not None and parameters is not None:
+            return gradient_call(grid, values, parameters)
+        resolved = _resolved_threshold(threshold, values, grid, context)
+        return backend.evaluate_signed_field(
+            grid, values, resolved, gap_threshold,
+        )
+
+
+def _cache_field(cache, partition, grid, field, used_accelerator) -> None:
+    if cache is not None:
+        cache.store(partition.index, field, used_accelerator, grid)
+
+
+def _take_cached_field(cache, partition) -> CachedStreamedField | None:
+    if cache is None:
+        return None
+    return cache.take(partition.index)
+
+
+def _cached_or_new_grid(cached, plan, context, partition) -> ModelGrid:
+    if cached is not None and cached.grid is not None:
+        return cached.grid
+    return _partition_model_grid(plan, context, partition)
+
+
+def _resolved_threshold(
+    threshold: StreamedThreshold,
+    values: dict[str, Any],
+    grid: ModelGrid,
+    context: ModelGenerationContext,
+) -> float | np.ndarray:
+    if not isinstance(threshold, StreamedGradientThreshold):
+        return float(threshold)
+    return streamed_gradient_field(
+        threshold, values, grid.real_x, grid.real_y, grid.real_z,
+        list(context.lengths), _gradient_coordinates,
+    )
+
+
+def _streamed_view_field(
+    field: np.ndarray,
+    threshold: StreamedThreshold,
+    values: dict[str, Any],
+    grid: ModelGrid,
+    context: ModelGenerationContext,
+) -> np.ndarray:
+    if not isinstance(threshold, StreamedGradientThreshold):
+        return field
+    resolved = _resolved_threshold(threshold, values, grid, context)
+    return np.asarray(resolved, dtype=np.float32)
+
+
+def _partition_view_field(
+    field: np.ndarray,
+    threshold: StreamedThreshold,
+) -> np.ndarray | None:
+    if isinstance(threshold, StreamedGradientThreshold):
+        return None
+    return field
+
+
+def _final_field_view(
+    current: np.ndarray,
+    threshold: StreamedThreshold,
+    values: dict[str, Any],
+    plan: _PartitionPlan,
+    context: ModelGenerationContext,
+    profiler: GenerationPhaseProfiler | None,
+) -> np.ndarray:
+    if not isinstance(threshold, StreamedGradientThreshold):
+        return current
+    with _profile_measure(profiler, GRADIENT_VIEW_SECONDS_KEY):
+        real_x, real_y, real_z = np.meshgrid(
+            plan.x_mm[::plan.view_stride],
+            plan.y_mm[::plan.view_stride],
+            plan.z_mm[::plan.view_stride],
+            indexing="ij",
+        )
+        return streamed_gradient_field(
+            threshold, values, real_x, real_y, real_z,
+            list(context.lengths), _gradient_coordinates,
+        )
+
+
+def _minimum_plan_spacing(plan: _PartitionPlan) -> float:
+    spacings = (
+        abs(float(axis[1] - axis[0]))
+        for axis in (plan.x_mm, plan.y_mm, plan.z_mm)
+        if len(axis) > 1
+    )
+    return min(spacings, default=1.0)
+
+
+def _report_stage(reporter: Callable[[str], None] | None, stage: str) -> None:
+    if reporter is not None:
+        reporter(stage)
+
+
+def _signed_field(field: np.ndarray, threshold: float | np.ndarray, gap_threshold: float | None, grid: ModelGrid, values: dict[str, Any]) -> np.ndarray:
+    signed = morphology_signed_field(
+        field,
+        threshold,
+        normalized_tpms_morphology(values),
+        normalized_tpms_solid_phase(values),
+    )
     if gap_threshold is not None:
         np.maximum(signed, np.float32(gap_threshold) - np.abs(field), out=signed)
     np.maximum(signed, grid.boundary_field, out=signed)
@@ -352,45 +1427,3 @@ def _signed_field(field: np.ndarray, threshold: float, gap_threshold: float | No
     if values.get(NEGATIVE_GEOMETRY_KEY):
         return complement_signed_field(signed, grid.boundary_field)
     return signed
-
-
-def _empty_field_view(plan: _SlabPlan) -> np.ndarray:
-    s = plan.view_stride
-    shape = (len(plan.x_mm[::s]), len(plan.y_mm[::s]), len(plan.z_mm[::s]))
-    return np.empty(shape, dtype=np.float32)
-
-
-def _accumulate_field_view(field_view: np.ndarray, field: np.ndarray, plan: _SlabPlan, z0: int, z1: int, is_last: bool) -> None:
-    s = plan.view_stride
-    z_hi = z1 + 1 if is_last else z1  # owned global planes
-    global_planes = np.arange(z0, z_hi)
-    keep = global_planes[global_planes % s == 0]
-    if keep.size == 0:
-        return
-    local = keep - z0
-    out_z = keep // s
-    field_view[:, :, out_z] = field[::s, ::s, :][:, :, local]
-
-
-def _surface_area(vertices: np.ndarray, faces: np.ndarray) -> float:
-    a = vertices[faces[:, 1]] - vertices[faces[:, 0]]
-    b = vertices[faces[:, 2]] - vertices[faces[:, 0]]
-    cross = np.cross(a, b)
-    return float(np.sum(0.5 * np.sqrt(np.sum(cross.astype(np.float64) ** 2, axis=1))))
-
-
-def _stats(solid_count: int, total_valid: int, surface_area: float, plan: _SlabPlan) -> MeshStats:
-    porosity = 1.0 - (solid_count / total_valid) if total_valid else 1.0
-    relative_density = 1.0 - porosity
-    cs = plan.cell_size
-    voxel_volume = (
-        (cs[0] * plan.dims[0] / plan.point_counts[0])
-        * (cs[1] * plan.dims[1] / plan.point_counts[1])
-        * (cs[2] * plan.dims[2] / plan.point_counts[2])
-    )
-    return MeshStats(
-        relative_density=relative_density,
-        porosity=porosity,
-        solid_volume=solid_count * voxel_volume,
-        surface_area=surface_area,
-    )

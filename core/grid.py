@@ -6,7 +6,7 @@ import numpy as np
 from scipy.integrate import cumulative_trapezoid
 
 from core.rust_backend import RustGridBackend
-from services.acceleration_settings import current_acceleration_settings
+from core.acceleration_settings import current_acceleration_settings
 
 # ── Grid result cache ──────────────────────────────────────────────────────────
 # Grid construction is pure (same inputs → same outputs) and can be expensive
@@ -16,6 +16,23 @@ _GRID_CACHE: dict = {}
 _GRADED_GRID_CACHE: dict = {}
 _GRID_CACHE_MAX = 6  # cap keeps memory bounded; LRU-style (FIFO eviction)
 _RUST_GRID_BACKEND = RustGridBackend()
+
+
+def trim_grid_caches(max_bytes: int) -> None:
+    """Evict oldest cached grids until their retained arrays fit *max_bytes*."""
+    limit = max(0, int(max_bytes))
+    for cache in (_GRID_CACHE, _GRADED_GRID_CACHE):
+        _trim_cache_bytes(cache, limit)
+
+
+def _trim_cache_bytes(cache: dict, limit: int) -> None:
+    while cache and _cache_nbytes(cache) > limit:
+        del cache[next(iter(cache))]
+
+
+def _cache_nbytes(cache: dict) -> int:
+    arrays = (item for result in cache.values() for item in result if isinstance(item, np.ndarray))
+    return sum(int(array.nbytes) for array in arrays)
 
 
 def _evict_if_full(cache: dict) -> None:

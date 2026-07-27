@@ -83,6 +83,35 @@ class HybridDensityThicknessTest(unittest.TestCase):
         self.assertIn("mode == HYBRID_MODE or _core_structure_controls_enabled", source)
         self.assertIn("hybrid_row.addWidget(density_mode)", source)
 
+    def test_fusion_structure_rows_identify_density_and_cell_controls(self) -> None:
+        """Fusion must place density by its title and Equation after its selectors."""
+        source = Path("ui_components/fusion_card_builders.py").read_text(encoding="utf-8")
+        block = source.split("def _add_fusion_structure_header_controls", 1)[1].split("def make_structure_card", 1)[0]
+
+        self.assertLess(block.index("header_row.addWidget(density_mode)"), block.index("header_row.addWidget(density_input)"))
+        self.assertLess(block.index('header_row.addWidget(field_label("Cell"'), block.index("header_row.addWidget(cell_input)"))
+        self.assertNotIn("equation", block)
+        self.assertIn("fields.addWidget(custom_check, 1, equation_col)", source)
+
+    def test_fusion_equation_toggle_disables_structure_selectors(self) -> None:
+        """Active custom equations must own the field instead of a dropdown."""
+        source = Path("ui_components/fusion_card_builders.py").read_text(encoding="utf-8")
+
+        self.assertIn("custom_check = make_equation_toggle_button(", source)
+        self.assertNotIn('QCheckBox("Custom Eq.")', source)
+        self.assertIn("family_combo.setEnabled(not checked)", source)
+        self.assertIn("type_combo.setEnabled(not checked)", source)
+        self.assertIn("custom_check.setFixedSize(FUSION_HEADER_MODE_WIDTH, STRUCTURE_CONTROL_HEIGHT)", source)
+
+    def test_standard_mode_equation_toggle_disables_lattice_selector(self) -> None:
+        """Normal mode pages must share the Equation-to-lattice exclusion rule."""
+        core_source = Path("ui_components/mode_page_core_mixin.py").read_text(encoding="utf-8")
+        pages_source = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
+
+        self.assertIn("def _bind_equation_structure_selector", core_source)
+        self.assertIn("widget.setEnabled(not checked)", core_source)
+        self.assertIn("self._bind_equation_structure_selector(mode, custom_toggle)", pages_source)
+
     def test_fusion_ignores_removed_contact_tolerance_value(self) -> None:
         """Old Fusion contact_tolerance data must not change generated fields."""
         x_grid, y_grid, z_grid = _regular_grids()

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable, Sequence
+from multiprocessing import freeze_support
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon, QPixmap, QSurfaceFormat
@@ -10,6 +11,8 @@ from PySide6.QtWidgets import QApplication, QMainWindow, QSplashScreen
 from constants import WINDOW_GEOMETRY_KEY_REGION_DESIGNER_DIALOG
 from resources import image_asset_path
 from services.window_size_state import bind_window_size_state
+from services.application_edition_constants import PUBLIC_RELEASE_CAD_MAIN_TAB_ID
+from services.application_edition_policy import is_main_tab_available
 
 
 SPLASH_WIDTH = 820
@@ -26,12 +29,13 @@ INVALID_WORKER_ARGUMENT_EXIT_CODE = 2
 
 def run_application(arguments: Sequence[str], main_window_factory: Callable[[], QMainWindow], app_version: str) -> int:
     """Run the application entrypoint and return the process exit code."""
+    freeze_support()
     worker_exit_code = run_worker_command(arguments)
     if worker_exit_code is not None:
         return worker_exit_code
     app = build_application(arguments)
     region_project_path = find_option_value(arguments, REGION_PROJECT_FLAG)
-    if region_project_path:
+    if region_project_path and is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID):
         return run_region_designer(app, region_project_path)
     return run_main_window(app, main_window_factory, app_version)
 
@@ -40,6 +44,7 @@ def run_main_window(app: QApplication, main_window_factory: Callable[[], QMainWi
     """Show the main window and return the Qt event loop exit code."""
     splash = show_splash_screen(app, app_version)
     window = main_window_factory()
+    app.aboutToQuit.connect(window.texture_history.close)
     window.show()
     if splash is not None:
         splash.finish(window)

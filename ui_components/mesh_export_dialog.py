@@ -10,12 +10,16 @@ from services.file_dialog_history import get_save_file_name
 from services.mesh_export_constants import (
     MESH_EXPORT_DEFAULT_FILENAME,
     MESH_EXPORT_DIALOG_FORMATS,
+    MESH_EXPORT_DIALOG_OBJECT_NAME,
+    MESH_EXPORT_DIALOG_PRIMARY_BUTTON_OBJECT_NAME,
+    MESH_EXPORT_DIALOG_SECONDARY_BUTTON_OBJECT_NAME,
     MESH_EXPORT_DIALOG_SUBTITLE,
     MESH_EXPORT_DIALOG_TITLE,
     MESH_EXPORT_EXTENSION_BY_FORMAT,
     MESH_EXPORT_FILTER_BY_FORMAT,
 )
 from services.mesh_exporter import export_mesh_path
+from styles import get_export_dialog_stylesheet
 
 
 def select_mesh_export_path(parent, default_filename: str = MESH_EXPORT_DEFAULT_FILENAME) -> tuple[str, str]:
@@ -29,11 +33,13 @@ def select_mesh_export_path(parent, default_filename: str = MESH_EXPORT_DEFAULT_
 
 def _choose_mesh_export_format(parent) -> str:
     dialog = QDialog(parent)
+    dialog.setObjectName(MESH_EXPORT_DIALOG_OBJECT_NAME)
     dialog.setWindowTitle(MESH_EXPORT_DIALOG_TITLE)
     layout = QVBoxLayout(dialog)
     layout.addWidget(QLabel(MESH_EXPORT_DIALOG_SUBTITLE, dialog))
     buttons = _add_mesh_export_options(dialog, layout)
     _add_mesh_export_actions(dialog, layout)
+    dialog.setStyleSheet(get_export_dialog_stylesheet(getattr(parent, "ui_theme", None)))
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return ""
     return buttons.checkedButton().text()
@@ -49,11 +55,15 @@ def _add_mesh_export_options(dialog: QDialog, layout: QVBoxLayout) -> QButtonGro
     return buttons
 
 
-def _add_mesh_export_actions(dialog: QDialog, layout: QVBoxLayout) -> None:
+def _add_mesh_export_actions(dialog: QDialog, layout: QVBoxLayout) -> QDialogButtonBox:
+    """Add the format dialog's styled confirm and cancel actions."""
     box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, dialog)
+    box.button(QDialogButtonBox.StandardButton.Ok).setObjectName(MESH_EXPORT_DIALOG_PRIMARY_BUTTON_OBJECT_NAME)
+    box.button(QDialogButtonBox.StandardButton.Cancel).setObjectName(MESH_EXPORT_DIALOG_SECONDARY_BUTTON_OBJECT_NAME)
     box.accepted.connect(dialog.accept)
     box.rejected.connect(dialog.reject)
     layout.addWidget(box)
+    return box
 
 
 def _choose_mesh_export_file(parent, default_filename: str, mesh_format: str) -> str:

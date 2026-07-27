@@ -12,6 +12,8 @@ from services.generation_request_constants import (
     GENERATION_POINT_BUDGET_VALUE_KEY,
     GENERATION_PREVIEW_VALUE_KEY,
 )
+from services.preview_generation_policy import with_memory_optimized_preview
+from services.model_service_constants import RETAIN_MESH_CHUNKS_KEY
 
 CacheKeyBuilder = Callable[[str, dict[str, Any], int | None, object | None], str]
 
@@ -52,11 +54,12 @@ class GenerationRequestBuilder:
 
     def _request_values(self, input_data: GenerationRequestBuildInput) -> dict[str, Any]:
         values = dict(input_data.values)
+        values[RETAIN_MESH_CHUNKS_KEY] = True
         values[GENERATION_PREVIEW_VALUE_KEY] = input_data.preview
         if self._should_attach_imported_geometry(values, input_data.imported_geometry):
             values[GENERATION_IMPORTED_GEOMETRY_VALUE_KEY] = input_data.imported_geometry
         values[GENERATION_POINT_BUDGET_VALUE_KEY] = input_data.point_budget
-        return values
+        return with_memory_optimized_preview(values) if input_data.preview else values
 
     def _should_attach_imported_geometry(self, values: dict[str, Any], imported_geometry: object | None) -> bool:
         if imported_geometry is None:

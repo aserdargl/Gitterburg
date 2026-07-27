@@ -10,6 +10,8 @@ from trimesh.voxel import ops as voxel_ops
 from scipy.ndimage import gaussian_filter
 from scipy.spatial import cKDTree
 
+from core.advanced_voronoi_field import build_advanced_voronoi_field
+
 _log = logging.getLogger(__name__)
 
 _VENDOR_DIR = Path(__file__).resolve().parent.parent / "vendor"
@@ -96,61 +98,13 @@ def advanced_voronoi_field(
     weighted: bool = True,
     centroidal: bool = True,
 ) -> np.ndarray:
-    rng = np.random.default_rng(int(rng_seed))
-    lengths_arr = np.asarray(lengths, dtype=np.float32)
-    seeds = rng.random((int(seed_count), 3), dtype=np.float32) * lengths_arr
-    weights = rng.uniform(0.0, max(float(weight_scale), 0.0), size=int(seed_count)).astype(np.float32)
-
-    coords = np.column_stack((real_x.ravel(), real_y.ravel(), real_z.ravel())).astype(np.float32, copy=False)
-
-    # ── Centroidal / weighted Lloyd relaxation ────────────────────────────────
-    if centroidal:
-        sample_step = max(1, len(coords) // 60_000)
-        sample = coords[::sample_step]
-        for _ in range(max(int(centroidal_iterations), 0)):
-            # Use cKDTree instead of cdist for O(S log S) nearest-seed lookup.
-            tree_c = cKDTree(seeds)
-            try:
-                _, labels = tree_c.query(sample, k=1, workers=-1)
-            except TypeError:
-                _, labels = tree_c.query(sample, k=1)
-            if weighted:
-                # Power-diagram correction: subtract per-seed weight offset.
-                # Re-query with adjusted distances via brute-force only on the
-                # small sample for correctness when weights are non-trivial.
-                from scipy.spatial.distance import cdist  # local import
-                power_dist = cdist(sample, seeds, metric="sqeuclidean").astype(np.float32, copy=False)
-                power_dist -= weights[np.newaxis, :]
-                labels = np.argmin(power_dist, axis=1)
-            for idx in range(len(seeds)):
-                region_pts = sample[labels == idx]
-                if len(region_pts):
-                    seeds[idx] = region_pts.mean(axis=0)
-
-    # ── Final distance field via cKDTree ──────────────────────────────────────
-    original_shape = real_x.shape
-    tree_f = cKDTree(seeds)
-    try:
-        distances, _ = tree_f.query(coords, k=2, workers=-1)
-    except TypeError:
-        distances, _ = tree_f.query(coords, k=2)
-
-    distances = np.asarray(distances, dtype=np.float32)
-    d1 = distances[:, 0].reshape(original_shape).astype(np.float32, copy=False)
-    d2 = distances[:, 1].reshape(original_shape).astype(np.float32, copy=False)
-
-    if weighted:
-        # Apply power-diagram weight correction to final nearest distances.
-        w_arr = weights.astype(np.float32, copy=False)
-        nearest_idx = np.asarray(tree_f.query(coords, k=1)[1], dtype=np.intp)
-        nearest_w = w_arr[nearest_idx].reshape(original_shape)
-        d1 = (d1 ** 2 - nearest_w).astype(np.float32, copy=False)
-        second_idx = np.asarray(tree_f.query(coords, k=2)[1], dtype=np.intp)[:, 1]
-        second_w = w_arr[second_idx].reshape(original_shape)
-        d2 = (d2 ** 2 - second_w).astype(np.float32, copy=False)
-
-    # Voronoi walls sit exactly where the two closest metrics are equal.
-    return (d2 - d1).astype(np.float32, copy=False)
+    """Return an exact weighted or ordinary Advanced Voronoi field."""
+    return build_advanced_voronoi_field(
+        (real_x, real_y, real_z),
+        tuple(float(value) for value in lengths),
+        seed_count, rng_seed, weight_scale, centroidal_iterations,
+        weighted, centroidal,
+    )
 
 
 def _validate_boolean_porous_inputs(

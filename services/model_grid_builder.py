@@ -9,7 +9,7 @@ from core.grid import build_graded_grid, build_grid
 from services.core_layer_cell_size import core_layer_grid_cell_size
 from services.core_layer_geometry import core_layer_structures_have_volumes, core_layer_volume_bounds
 from services.model_generation_context import ModelGenerationContext
-from services.model_service_constants import CORE_LAYERS_MODE
+from services.model_service_constants import CORE_LAYER_ENABLED_KEY, CORE_LAYERS_MODE
 
 
 POROUS_GRID_MODES = {"Voronoi Cell", "Advanced Voronoi", "Stochastic Foam"}
@@ -57,7 +57,7 @@ def build_model_grid(
         return _graded_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
     if mode == "Gradient" and values.get("gradient_mode") == CELL_PITCH_MODE:
         return _cell_pitch_gradient_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
-    if mode == CORE_LAYERS_MODE:
+    if mode == CORE_LAYERS_MODE or values.get(CORE_LAYER_ENABLED_KEY):
         return _core_layers_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
     return _uniform_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
 

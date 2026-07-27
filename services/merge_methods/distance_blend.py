@@ -57,7 +57,7 @@ class GradientNormalizedDistanceBlendMethod(BaseMergeMethod):
         left_distance = _pseudo_distance(left.as_signed(), context.lengths, floor)
         right_distance = _pseudo_distance(right.as_signed(), context.lengths, floor)
         signed = ((1.0 - weight) * left_distance + weight * right_distance).astype(np.float32, copy=False)
-        return MergeFieldState(right.name, right.family, signed, np.zeros_like(signed), signed)
+        return MergeFieldState(right.name, right.family, signed, np.zeros_like(signed), signed, signed_field_authoritative=True)
 
 
 def _pseudo_distance(field: np.ndarray, lengths: tuple[float, float, float], floor: float) -> np.ndarray:

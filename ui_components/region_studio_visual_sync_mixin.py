@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (
@@ -26,6 +27,15 @@ from .region_designer_dialog import (
     C_BG_PANEL,
     REGION_COLORS,
 )
+
+
+def _export_region_project(project, path: str, mesh_format: str) -> str:
+    """Generate and write a Region Studio mesh outside the UI thread."""
+    from services.region_project_generation import generate_region_project
+
+    model = generate_region_project(project, preview=False)
+    export_mesh(path, model.vertices, model.faces, mesh_format)
+    return path
 
 
 class RegionStudioVisualSyncMixin:
@@ -390,11 +400,26 @@ class RegionStudioVisualSyncMixin:
                 mesh_format, path = select_mesh_export_path(self.app, "region_studio_output.stl")
                 if not mesh_format or not path:
                     return
-                from services.region_project_generation import generate_region_project
+                project = copy.deepcopy(self.app.region_studio_project)
+                self.app._start_background_task(
+                    "region-studio-mesh-export",
+                    "Exporting Region Studio mesh...",
+                    lambda: _export_region_project(project, path, mesh_format),
+                    self._handle_region_studio_exported,
+                    self._handle_region_studio_export_failed,
+                )
 
-                model = generate_region_project(self.app.region_studio_project, preview=False)
-                export_mesh(path, model.vertices, model.faces, mesh_format)
+            def _handle_region_studio_exported(self, path: object) -> None:
+                """Show completed Region Studio export feedback in the UI thread."""
                 self.app.status.setText(f"Region mesh exported: {path}")
                 if hasattr(self.app, "_show_export_notification"):
-                    self.app._show_export_notification(path)
+                    self.app._show_export_notification(str(path))
 
+            def _handle_region_studio_export_failed(self, reason: str) -> None:
+                """Show Region Studio export errors after worker cleanup."""
+                self.app._report_error(
+                    "Region mesh export failed: {reason}",
+                    "Region Studio Export",
+                    "Region mesh could not be exported.",
+                    reason,
+                )

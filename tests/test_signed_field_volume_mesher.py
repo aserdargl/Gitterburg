@@ -1,14 +1,22 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
+import pytest
 
+from services.model_service_fields import GenerationCancelledError
 from services.signed_field_volume_mesher import (
     SignedFieldVolumeInput,
     tetrahedralize_signed_field,
 )
 from services.solid_volume_constants import VTK_TETRA_CELL_TYPE
+from services.volume_mesh_constants import (
+    VOLUME_MESH_BACKEND_ATTRIBUTE,
+    VOLUME_MESH_WORKERS_PROFILE_KEY,
+)
 
 
 class SignedFieldVolumeMesherTest(unittest.TestCase):
@@ -30,6 +38,60 @@ class SignedFieldVolumeMesherTest(unittest.TestCase):
         self.assertTrue(result.is_success, result.error)
         self.assertLess(abs(result.value.volume - expected_volume) / expected_volume, 0.08)
 
+    def test_cancelled_volume_filter_raises_generation_cancellation(self) -> None:
+        """Native volume generation must observe cancellation before starting."""
+        with pytest.raises(GenerationCancelledError):
+            tetrahedralize_signed_field(_torus_input(), lambda: True)
+
+    def test_parallel_volume_workers_can_be_cancelled(self) -> None:
+        """Parallel workers must stop when cancellation arrives after startup."""
+        checks = iter((False, True))
+
+        with pytest.raises(GenerationCancelledError):
+            tetrahedralize_signed_field(
+                _torus_input(),
+                lambda: next(checks, True),
+                worker_count=2,
+            )
+
+    def test_old_serial_two_filter_path_cannot_return(self) -> None:
+        """Volume generation must use the direct tetrahedral image clipper."""
+        source = Path("services/vtk_volume_clipper.py").read_text(
+            encoding="utf-8",
+        )
+        self.assertIn("vtk.vtkClipVolume()", source)
+        self.assertNotIn("vtk.vtkClipDataSet()", source)
+        self.assertNotIn("vtk.vtkDataSetTriangleFilter()", source)
+
+    def test_parallel_slabs_match_direct_volume_mesh(self) -> None:
+        """Merged worker slabs must retain the exact direct volume result."""
+        direct = tetrahedralize_signed_field(_torus_input(), worker_count=1)
+        parallel = tetrahedralize_signed_field(_torus_input(), worker_count=2)
+
+        self.assertTrue(direct.is_success, direct.error)
+        self.assertTrue(parallel.is_success, parallel.error)
+        self.assertEqual(direct.value.n_cells, parallel.value.n_cells)
+        self.assertEqual(direct.value.n_points, parallel.value.n_points)
+        self.assertAlmostEqual(direct.value.volume, parallel.value.volume, places=10)
+        direct_surface = direct.value.extract_surface(algorithm="dataset_surface")
+        parallel_surface = parallel.value.extract_surface(algorithm="dataset_surface")
+        self.assertEqual(direct_surface.n_cells, parallel_surface.n_cells)
+        self.assertAlmostEqual(direct_surface.area, parallel_surface.area, places=10)
+        profile = getattr(parallel.value, VOLUME_MESH_BACKEND_ATTRIBUTE)
+        self.assertEqual(2.0, profile[VOLUME_MESH_WORKERS_PROFILE_KEY])
+
+    def test_parallel_failure_falls_back_to_direct_cpu(self) -> None:
+        """A worker failure must retain the exact direct CPU path."""
+        with patch(
+            "services.signed_field_volume_mesher.parallel_tetrahedralize",
+            side_effect=RuntimeError("worker unavailable"),
+        ):
+            result = tetrahedralize_signed_field(_torus_input(), worker_count=2)
+
+        self.assertTrue(result.is_success, result.error)
+        profile = getattr(result.value, VOLUME_MESH_BACKEND_ATTRIBUTE)
+        self.assertEqual(1.0, profile[VOLUME_MESH_WORKERS_PROFILE_KEY])
+
 
 def _torus_input() -> SignedFieldVolumeInput:
     axis = np.linspace(-1.4, 1.4, 28, dtype=np.float32)
@@ -42,4 +104,3 @@ def _torus_input() -> SignedFieldVolumeInput:
 
 if __name__ == "__main__":
     unittest.main()
-

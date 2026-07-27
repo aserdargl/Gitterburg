@@ -6,13 +6,23 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
-from services.model_service_constants import CORE_LAYER_DISTANCE_MAX_MM, CORE_LAYER_HEIGHT_Z_KEY
+from services.model_service_constants import (
+    CORE_LAYER_CENTER_X_KEY,
+    CORE_LAYER_DISTANCE_MAX_MM,
+    CORE_LAYER_HEIGHT_KEY,
+    CORE_LAYER_HEIGHT_Z_KEY,
+    CORE_LAYER_LENGTH_X_KEY,
+    CORE_LAYER_RANGE_FROM_KEY,
+    CORE_LAYER_VOLUME_SHAPE_KEY,
+)
 from ui_components.core_layer_range_controls import (
     CoreBoundaryInput,
     attach_core_structure_range_controls,
     core_structure_range_bounds,
 )
-from ui_components.core_layer_volume_controls import CoreVolumeInput
+from ui_components.core_layer_volume_controls import CoreVolumeInput, attach_core_structure_volume_controls
+from services.fusion_mode_constants import nested_volume_default_size
+from services.nested_fusion_constants import NESTED_FUSION_VOLUME_SHAPES
 
 
 def _ensure_app() -> QApplication:
@@ -30,22 +40,24 @@ class CoreLayerRangeControlsTest(unittest.TestCase):
 
         self.assertEqual([(0.0, 10.0), (10.0, 20.0), (20.0, 30.0)], ranges)
 
-    def test_fusion_core_range_controls_use_existing_boundary_source(self) -> None:
-        """Fusion Core ranges must keep using the existing boundary source."""
+    def test_fusion_uses_only_per_structure_size_controls(self) -> None:
+        """Fusion must not restore manual coordinates, toggles, or boundary positions."""
         fusion_source = Path("ui_components/fusion_pages.py").read_text(encoding="utf-8")
         card_source = Path("ui_components/fusion_card_builders.py").read_text(encoding="utf-8")
 
-        self.assertIn("elif fusion_core_layers_enabled(builder, mode):", fusion_source)
-        self.assertIn("attach_core_structure_range_controls(structure_widgets, merge_widgets, mode != CORE_LAYERS_MODE)", fusion_source)
-        self.assertIn('"boundary_position": boundary_position', card_source)
-        self.assertNotIn("boundary_row.addWidget(boundary_position)", card_source)
+        self.assertIn("attach_fusion_structure_size_controls(structure_widgets)", fusion_source)
+        self.assertNotIn("fusion_coordinates_enabled", fusion_source)
+        self.assertNotIn("add_fusion_core_toggle", fusion_source)
+        self.assertNotIn("attach_core_structure_range_controls(structure_widgets, merge_widgets)", fusion_source)
+        self.assertNotIn('"boundary_position": boundary_position', card_source)
+        self.assertNotIn("_make_boundary_position_spin", card_source)
 
     def test_core_layers_use_volume_controls_not_range_controls(self) -> None:
         """Core Layers page must not reattach the old From/To range controls."""
         fusion_source = Path("ui_components/fusion_pages.py").read_text(encoding="utf-8")
 
         self.assertIn("attach_core_structure_volume_controls(structure_widgets)", fusion_source)
-        self.assertIn("elif fusion_core_layers_enabled(builder, mode):", fusion_source)
+        self.assertIn("attach_fusion_structure_size_controls(structure_widgets)", fusion_source)
 
     def test_boundary_input_displays_and_returns_millimeters(self) -> None:
         """Boundary input must keep physical millimeter values."""
@@ -76,14 +88,12 @@ class CoreLayerRangeControlsTest(unittest.TestCase):
         self.assertTrue(field.hasAcceptableInput())
         self.assertAlmostEqual(field.value(), -5.0)
 
-    def test_core_boundary_source_is_plain_input_not_stepper(self) -> None:
-        """Core boundary source must be the shared line-edit input."""
-        range_source = Path("ui_components/core_layer_range_controls.py").read_text(encoding="utf-8")
+    def test_fusion_cards_do_not_restore_manual_boundary_inputs(self) -> None:
+        """Fusion cards must derive contacts from cumulative Z heights only."""
         card_source = Path("ui_components/fusion_card_builders.py").read_text(encoding="utf-8")
 
-        self.assertIn("class CoreBoundaryInput(QLineEdit)", range_source)
-        self.assertIn("CoreBoundaryInput(value, CORE_LAYER_DISTANCE_MIN_MM, CORE_LAYER_DISTANCE_MAX_MM)", card_source)
-        self.assertNotIn("QDoubleSpinBox()", card_source[card_source.index("def _make_boundary_position_spin"):])
+        self.assertNotIn("CoreBoundaryInput", card_source)
+        self.assertNotIn("_make_boundary_position_spin", card_source)
 
     def test_boundary_inputs_chain_to_next_structure_from_field(self) -> None:
         """Each editable To boundary must drive the next read-only From field."""
@@ -134,6 +144,50 @@ class CoreLayerRangeControlsTest(unittest.TestCase):
         attach_core_structure_range_controls(structures, merges, include_height_input=False)
 
         self.assertNotIn(CORE_LAYER_HEIGHT_Z_KEY, structures[0])
+
+    def test_coordinate_off_uses_size_controls_without_old_ranges(self) -> None:
+        """Coordinate Off must expose size-only volumes and omit the old From path."""
+        structures = _structure_widgets(2)
+
+        attach_core_structure_volume_controls(structures, False, False, False)
+
+        self.assertEqual(0.0, structures[0][CORE_LAYER_CENTER_X_KEY].value())
+        self.assertEqual(10.0, structures[0][CORE_LAYER_LENGTH_X_KEY].value())
+        self.assertFalse(structures[0][CORE_LAYER_CENTER_X_KEY].isVisible())
+        self.assertNotIn(CORE_LAYER_RANGE_FROM_KEY, structures[0])
+
+    def test_nested_controls_start_with_distinct_inner_to_outer_sizes(self) -> None:
+        """Nested cards must start with a core and incremental outer layer sizes."""
+        structures = _structure_widgets(3)
+
+        attach_core_structure_volume_controls(
+            structures, False, True, False, nested_volume_default_size,
+        )
+
+        sizes = [structure[CORE_LAYER_LENGTH_X_KEY].value() for structure in structures]
+        self.assertEqual([10.0, 5.0, 5.0], sizes)
+
+    def test_nested_controls_expose_each_z_height_and_xy_shapes(self) -> None:
+        """Nested UI must expose one height for every XY-nested object."""
+        structures = _structure_widgets(3)
+
+        attach_core_structure_volume_controls(
+            structures, False, True, False, nested_volume_default_size,
+            NESTED_FUSION_VOLUME_SHAPES,
+        )
+
+        self.assertFalse(structures[0][CORE_LAYER_HEIGHT_KEY].isHidden())
+        self.assertFalse(structures[1][CORE_LAYER_HEIGHT_KEY].isHidden())
+        self.assertFalse(structures[2][CORE_LAYER_HEIGHT_KEY].isHidden())
+        self.assertEqual(list(NESTED_FUSION_VOLUME_SHAPES), [structures[0][CORE_LAYER_VOLUME_SHAPE_KEY].itemText(index) for index in range(2)])
+
+    def test_range_labels_keep_one_pixel_before_inputs(self) -> None:
+        """From, To, and Z labels must keep a minimal readable gap."""
+        source = Path("ui_components/core_layer_range_controls.py").read_text(encoding="utf-8")
+
+        self.assertIn("row.setSpacing(1)", source)
+        self.assertNotIn("CORE_RANGE_LABEL_WIDTH", source)
+        self.assertNotIn("label.setFixedWidth", source[source.index("def _range_label"):])
 
 
 def _structure_widgets(count: int) -> list[dict[str, object]]:

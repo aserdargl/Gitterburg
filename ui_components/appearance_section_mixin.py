@@ -1,25 +1,25 @@
 import re
 
 from PySide6.QtCore import QEvent, QObject, QThread, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QColorDialog, QDialog, QGridLayout, QGroupBox,
+    QDialog, QGridLayout, QGroupBox,
     QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
 )
 from services.window_size_state import bind_window_size_state
+from .compact_button_tooltips import set_axis_selection_purpose, set_color_swatch_purpose
 
 from constants import (
     APPEARANCE_SECTION_AXIS_BUTTON_SIZE,
     APPEARANCE_SECTION_AXIS_GROUP_WIDTH,
     APPEARANCE_SECTION_AXIS_SPACING,
     APPEARANCE_SECTION_BUTTON_HEIGHT,
-    APPEARANCE_SECTION_CAP_BUTTON_WIDTH,
     APPEARANCE_SECTION_FINE_BUTTON_WIDTH,
     APPEARANCE_SECTION_GROUP_HEIGHT,
     APPEARANCE_SECTION_ROW_SPACING,
     APPEARANCE_SECTION_TOGGLE_BUTTON_WIDTH,
     DISPLAY_TONE_SLIDER_ABS_MAX,
-    SECTION_AXIS_ITEMS, SECTION_CAP_BUTTON_TEXT, SECTION_CAP_COLOR, SECTION_POSITION_MAX, SECTION_POSITION_MIN,
+    SECTION_AXIS_ITEMS, SECTION_POSITION_MAX, SECTION_POSITION_MIN,
     SECTION_ADVANCED_CALCULATING_STATUS,
     SECTION_ADVANCED_DONE_STATUS,
     SECTION_ADVANCED_READY_STATUS,
@@ -32,6 +32,8 @@ from constants import (
     WINDOW_GEOMETRY_KEY_SECTION_CONTROL_DIALOG,
     MATERIAL_COLOR_DEFAULT_BUTTON_TEXT,
     MATERIAL_COLOR_DEFAULT_BUTTON_TOOLTIP,
+    MATERIAL_COLOR_SWATCHES,
+    MATERIAL_COLOR_SWATCH_SIZE,
 )
 from localization import UI_LABELS
 from ui_components.main_window_state_constants import (
@@ -55,6 +57,15 @@ from services.multiple_design_constants import (
     MULTIPLE_REGION_START_KEY,
     MULTIPLE_SAMPLE_NAME_KEY,
 )
+from services.responsiveness_constants import SECTION_AREA_STATUS, SECTION_AREA_TASK_ID
+from services.ui_performance_constants import (
+    UI_ACTION_SECTION_AREA,
+    UI_ACTION_SECTION_RENDER,
+    UI_STEP_RENDER_SCENE_REBUILT,
+    UI_STEP_SECTION_AREA_COMPLETED,
+    UI_STEP_SECTION_CLIPPING_APPLIED,
+)
+from services.ui_performance_log import begin_ui_performance, finish_ui_performance
 
 
 class _SectionProfileWorker(QObject):
@@ -101,10 +112,10 @@ class _SectionProfileWorker(QObject):
             position = self._profile_position(index)
             ratio = position / 100.0
             normal, origin = self.app._section_profile_origin(self.axis, ratio, self.sample_index)
-            cap_mesh, area_is_exact = self.app._section_profile_cap_mesh_with_quality(
+            section_mesh, area_is_exact = self.app._section_profile_mesh_with_quality(
                 normal, origin, self.sample_index
             )
-            area = self._area_value(cap_mesh, area_is_exact)
+            area = self._area_value(section_mesh, area_is_exact)
             profile.append((position, area))
             self.progress.emit(self.run_id, index + 1, self.steps)
         self.profile_ready.emit(self.run_id, profile)
@@ -113,10 +124,10 @@ class _SectionProfileWorker(QObject):
     def request_cancel(self) -> None:
         self._cancel_requested = True
 
-    def _area_value(self, cap_mesh, area_is_exact: bool) -> float | None:
-        if not area_is_exact or cap_mesh is None:
+    def _area_value(self, section_mesh, area_is_exact: bool) -> float | None:
+        if not area_is_exact or section_mesh is None:
             return None
-        return self.app._section_cap_area(cap_mesh)
+        return self.app._cross_section_area(section_mesh)
 
     def _profile_position(self, index: int) -> float:
         if self.steps <= 1:
@@ -189,6 +200,7 @@ class AppearanceSectionMixin:
             color_row.setSpacing(6)
             color_row.addWidget(self.color_pick_button)
             color_row.addWidget(self.color_default_button)
+            self._add_material_color_swatches(color_row)
             color_row.addStretch()
             color_widget = QWidget()
             color_widget.setLayout(color_row)
@@ -315,16 +327,6 @@ class AppearanceSectionMixin:
             self.section_toggle.setStyleSheet(axis_button_style(False, font_px=10, radius=6))
             self.section_toggle.toggled.connect(self._on_section_toggle_changed)
             section_layout.addWidget(self.section_toggle)
-            self.section_cap_toggle = QPushButton(SECTION_CAP_BUTTON_TEXT)
-            self.section_cap_toggle.setCheckable(True)
-            self.section_cap_toggle.setFixedSize(
-                APPEARANCE_SECTION_CAP_BUTTON_WIDTH,
-                APPEARANCE_SECTION_BUTTON_HEIGHT,
-            )
-            self.section_cap_toggle.setStyleSheet(axis_button_style(False, font_px=10, radius=6))
-            self.section_cap_toggle.toggled.connect(self._on_section_cap_toggle_changed)
-            section_layout.addWidget(self.section_cap_toggle)
-
             self.section_axis_widget = QWidget()
             self.section_axis_widget.setFixedSize(
                 APPEARANCE_SECTION_AXIS_GROUP_WIDTH,
@@ -336,6 +338,7 @@ class AppearanceSectionMixin:
             self.section_axis_buttons = {}
             for axis in SECTION_AXIS_ITEMS:
                 btn = QPushButton(axis)
+                set_axis_selection_purpose(btn, axis)
                 btn.setCheckable(True)
                 btn.setFixedSize(
                     APPEARANCE_SECTION_AXIS_BUTTON_SIZE,
@@ -361,6 +364,40 @@ class AppearanceSectionMixin:
                 widget.setFont(QFont("Arial", 9))
             self._refresh_section_controls()
 
+        def _add_material_color_swatches(self, layout: QHBoxLayout) -> None:
+            """Add the shared basic material colors to the Display dialog."""
+            self.material_color_swatch_buttons = {}
+            for name, color in MATERIAL_COLOR_SWATCHES:
+                button = self._create_material_color_swatch(name, color)
+                self.material_color_swatch_buttons[color] = button
+                layout.addWidget(button)
+
+        def _create_material_color_swatch(self, name: str, color: str) -> QPushButton:
+            """Create one compact material-color preset button."""
+            button = QPushButton()
+            button.setFixedSize(MATERIAL_COLOR_SWATCH_SIZE, MATERIAL_COLOR_SWATCH_SIZE)
+            set_color_swatch_purpose(button, "material", name)
+            button.setStyleSheet(self._material_color_swatch_style(color, False))
+            button.clicked.connect(lambda _checked=False, value=color: self._select_material_color(value))
+            return button
+
+        def _select_material_color(self, color: str) -> None:
+            """Apply a basic color through the canonical material render path."""
+            self.current_color = color
+            self._fast_update_color(update_surface_material=False)
+
+        def _sync_material_color_swatches(self) -> None:
+            """Show which basic material color is currently selected."""
+            selected = str(getattr(self, "current_color", "")).upper()
+            for color, button in getattr(self, "material_color_swatch_buttons", {}).items():
+                button.setStyleSheet(self._material_color_swatch_style(color, color.upper() == selected))
+
+        def _material_color_swatch_style(self, color: str, selected: bool) -> str:
+            """Return the compact material-color swatch style."""
+            border = "#111827" if selected else "#94A3B8"
+            width = 2 if selected else 1
+            return f"QPushButton {{ background: {color}; border: {width}px solid {border}; border-radius: 3px; }}"
+
         def _refresh_section_controls(self) -> None:
             if hasattr(self, "section_button"):
                 self.section_button.blockSignals(True)
@@ -373,16 +410,6 @@ class AppearanceSectionMixin:
                 self.section_toggle.setEnabled(True)
                 self.section_toggle.setStyleSheet(axis_button_style(self.section_enabled, font_px=10, radius=6))
                 self.section_toggle.blockSignals(False)
-            if hasattr(self, "section_cap_toggle"):
-                self.section_cap_toggle.blockSignals(True)
-                self.section_cap_toggle.setChecked(self.section_cap_enabled)
-                self.section_cap_toggle.setEnabled(bool(self.section_enabled))
-                self.section_cap_toggle.setStyleSheet(axis_button_style(self.section_cap_enabled, font_px=10, radius=6))
-                self.section_cap_toggle.blockSignals(False)
-            if hasattr(self, "section_cap_button"):
-                self.section_cap_button.blockSignals(True)
-                self.section_cap_button.setChecked(self.section_cap_enabled)
-                self.section_cap_button.blockSignals(False)
             if hasattr(self, "section_axis_widget"):
                 self.section_axis_widget.setVisible(self.section_enabled)
             if hasattr(self, "section_controls_button"):
@@ -403,7 +430,7 @@ class AppearanceSectionMixin:
             self._refresh_section_controls()
             if checked:
                 self.open_section_control_dialog()
-                self._schedule_section_render()
+                QTimer.singleShot(0, self._apply_section_plane_now)
                 return
             self._apply_section_plane_now()
 
@@ -411,26 +438,6 @@ class AppearanceSectionMixin:
             self.section_enabled = checked
             self._refresh_section_controls()
             if self.current_mesh is not None:
-                if not self._apply_fast_section_plane():
-                    self.apply_render_settings(reset_camera=False)
-
-        def _on_section_cap_toggle_changed(self, checked: bool) -> None:
-            self.section_cap_enabled = bool(checked)
-            self._refresh_section_controls()
-            if self.current_mesh is not None:
-                if not self._apply_fast_section_plane():
-                    self.apply_render_settings(reset_camera=False)
-
-        def _choose_section_cap_color(self) -> None:
-            current = QColor(str(getattr(self, "_section_cap_render_color", lambda: SECTION_CAP_COLOR)()))
-            selected = QColorDialog.getColor(current, self, "Section cut color")
-            if selected.isValid():
-                self._set_section_cap_color(selected.name())
-
-        def _set_section_cap_color(self, color: str) -> None:
-            self.section_cap_color = str(color)
-            self._refresh_section_controls()
-            if self.section_enabled and self.section_cap_enabled and self.current_mesh is not None:
                 if not self._apply_fast_section_plane():
                     self.apply_render_settings(reset_camera=False)
 
@@ -448,6 +455,17 @@ class AppearanceSectionMixin:
             self._refresh_section_controls()
             self._schedule_section_render()
 
+        def _on_section_slider_pressed(self) -> None:
+            self._pending_section_area_request = None
+            self._section_interaction_active = True
+
+        def _on_section_slider_released(self) -> None:
+            self._section_interaction_active = False
+            timer = getattr(self, "_section_render_timer", None)
+            if timer is not None:
+                timer.stop()
+            self._apply_section_plane_now()
+
         def _nudge_section_position(self, delta: int) -> None:
             next_value = int(self.section_position) + int(delta)
             self.section_position = int(max(SECTION_POSITION_MIN, min(SECTION_POSITION_MAX, next_value)))
@@ -463,16 +481,76 @@ class AppearanceSectionMixin:
                 timer.setSingleShot(True)
                 timer.timeout.connect(self._render_section_from_timer)
                 self._section_render_timer = timer
-            timer.stop()
-            timer.start(SECTION_RENDER_DEBOUNCE_MS)
+            if not timer.isActive():
+                timer.start(SECTION_RENDER_DEBOUNCE_MS)
 
         def _render_section_from_timer(self) -> None:
             self._apply_section_plane_now()
 
         def _apply_section_plane_now(self) -> None:
-            if self.current_mesh is not None:
-                if not self._apply_fast_section_plane():
-                    self.apply_render_settings(reset_camera=False)
+            if self.current_mesh is None:
+                return
+            target = f"{self.section_axis}:{self.section_position}"
+            session = begin_ui_performance(UI_ACTION_SECTION_RENDER, target)
+            fast_applied = self._apply_fast_section_plane()
+            if not fast_applied:
+                self.apply_render_settings(reset_camera=False)
+            step = UI_STEP_SECTION_CLIPPING_APPLIED if fast_applied else UI_STEP_RENDER_SCENE_REBUILT
+            session.record_step(step)
+            finish_ui_performance(session)
+
+        def _schedule_section_area_update(self, normal, origin) -> None:
+            request = self._section_area_request(normal, origin)
+            self._pending_section_area_request = request
+            started = self._start_background_task(
+                SECTION_AREA_TASK_ID,
+                SECTION_AREA_STATUS,
+                lambda: self._calculate_section_area(request),
+                self._commit_section_area,
+                self._handle_section_area_failure,
+            )
+            if started:
+                self.section_area_is_exact = False
+                self._section_area_performance = begin_ui_performance(UI_ACTION_SECTION_AREA, str(request[2]))
+
+        def _section_area_request(self, normal, origin) -> tuple:
+            return id(self.current_model), tuple(float(value) for value in normal), tuple(float(value) for value in origin)
+
+        def _calculate_section_area(self, request: tuple) -> tuple:
+            area, is_exact = self._cross_section_area_with_quality(request[1], request[2])
+            return request, area, bool(is_exact)
+
+        def _commit_section_area(self, result) -> None:
+            request, area, is_exact = result
+            self._finish_section_area_performance()
+            if self._section_area_result_current(request):
+                self.section_area = area
+                self.section_area_is_exact = is_exact
+                self._refresh_section_controls()
+                return
+            self._restart_pending_section_area()
+
+        def _section_area_result_current(self, request: tuple) -> bool:
+            pending = getattr(self, "_pending_section_area_request", None)
+            return bool(self.section_enabled and request[0] == id(self.current_model) and request == pending)
+
+        def _restart_pending_section_area(self) -> None:
+            request = getattr(self, "_pending_section_area_request", None)
+            if request is not None and request[0] == id(self.current_model):
+                self._schedule_section_area_update(request[1], request[2])
+
+        def _handle_section_area_failure(self, _reason: str) -> None:
+            self.section_area_is_exact = False
+            self._finish_section_area_performance(RuntimeError(_reason))
+
+        def _finish_section_area_performance(self, error: BaseException | None = None) -> None:
+            session = getattr(self, "_section_area_performance", None)
+            if session is None:
+                return
+            if error is None:
+                session.record_step(UI_STEP_SECTION_AREA_COMPLETED)
+            finish_ui_performance(session, error)
+            self._section_area_performance = None
 
         def open_section_control_dialog(self) -> None:
             """Open the floating fine controls for section cutting."""
@@ -533,21 +611,19 @@ class AppearanceSectionMixin:
             bounds_provider = getattr(self, "_section_bounds", None)
             return bounds_provider() if callable(bounds_provider) else mesh.bounds
 
-        def _section_profile_cap_mesh_with_quality(self, normal, origin, sample_index: int | None = None):
+        def _section_profile_mesh_with_quality(self, normal, origin, sample_index: int | None = None):
             if sample_index is None:
-                return self._section_cap_mesh_with_quality(normal, origin)
+                return self._cross_section_mesh_with_quality(normal, origin)
             mesh = self._section_profile_mesh(sample_index)
             if mesh is None or mesh.n_points == 0:
                 return None, False
-            return self._section_profile_mesh_cap_with_quality(mesh, normal, origin)
+            return self._profile_cross_section_mesh_with_quality(mesh, normal, origin)
 
-        def _section_profile_mesh_cap_with_quality(self, mesh, normal, origin):
-            section_lines = self._section_cap_lines(mesh, normal, origin)
-            cap_mesh = self._section_fill_polygon_mesh(section_lines, normal) if section_lines is not None else None
-            if cap_mesh is not None and cap_mesh.n_cells > 0:
-                return cap_mesh, True
-            if self._section_should_cap_solid():
-                return self._section_fill_slab_mesh(mesh, normal, origin), False
+        def _profile_cross_section_mesh_with_quality(self, mesh, normal, origin):
+            section_lines = self._cross_section_lines(mesh, normal, origin)
+            section_mesh = self._section_fill_polygon_mesh(section_lines, normal) if section_lines is not None else None
+            if section_mesh is not None and section_mesh.n_cells > 0:
+                return section_mesh, True
             return None, False
 
         def _section_profile_mesh(self, sample_index: int | None = None):

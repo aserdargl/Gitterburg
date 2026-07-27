@@ -3,10 +3,7 @@ import importlib
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFrame, QLineEdit, QMenu,
-    QPushButton, QWidget,
-)
+from PySide6.QtWidgets import QApplication, QComboBox, QFrame, QLineEdit, QPushButton, QWidget
 
 try:
     from shiboken6 import isValid as _is_valid_qt_object
@@ -672,39 +669,3 @@ class UiEditMixin(UiEditInspectorMixin):
             self._record_ui_edit_change(target)
         if hasattr(self, "ui_edit_status_label"):
             self.ui_edit_status_label.setText(f"Text changed ({len(targets)} selected)")
-
-    def _show_ui_edit_context_menu(self, widget: QWidget, global_pos: QPoint, additive: bool = False) -> None:
-        self._select_ui_edit_widget(widget, additive=additive)
-        menu = QMenu(self)
-        view_name = str(getattr(widget, "_view_name", ""))
-        default_view_action = None
-        if view_name in {"Front", "Side", "Top"} and hasattr(self, "_set_custom_camera_default"):
-            default_view_action = menu.addAction(f"Default görüntü yap: {view_name}")
-            menu.addSeparator()
-        edit_action = menu.addAction("Quick Edit")
-        advanced_edit_action = menu.addAction("Advanced Edit")
-        menu.addSeparator()
-        export_action = menu.addAction("Export All UI Changes")
-        action = menu.exec(global_pos)
-        if default_view_action is not None and action is default_view_action:
-            self._set_custom_camera_default(view_name)
-        elif action is edit_action:
-            self._open_ui_edit_inspector(widget)
-        elif action is advanced_edit_action:
-            self._open_ui_edit_advanced(widget)
-        elif action is export_action:
-            self.export_ui_edit_changes()
-
-    def _open_ui_edit_advanced(self, widget: QWidget) -> None:
-        if widget is None:
-            return
-        self._set_ui_edit_mode(True)
-        if hasattr(self, "ui_edit_toggle"):
-            self.ui_edit_toggle.blockSignals(True)
-            self.ui_edit_toggle.setChecked(True)
-            self.ui_edit_toggle.blockSignals(False)
-        self._select_ui_edit_widget(widget)
-        if hasattr(self, "open_theme_dialog"):
-            self.open_theme_dialog()
-        if hasattr(self, "ui_edit_status_label"):
-            self.ui_edit_status_label.setText(f"Advanced edit ready: {self._widget_edit_id(widget)}")

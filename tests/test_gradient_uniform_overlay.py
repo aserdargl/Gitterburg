@@ -20,7 +20,7 @@ class _RenderMixinHarness(RenderMixin):
         self._scalar_field_cached_value = None
         self.current_mesh = SimpleNamespace(n_points=len(model.vertices), bounds=(0.0, 1.0, 0.0, 1.0, 0.0, 1.0))
 
-    def _section_cap_mesh_with_quality(self, _normal, origin):
+    def _cross_section_mesh_with_quality(self, _normal, origin):
         return SimpleNamespace(area=float(origin[2]) + 1.0, n_cells=1), True
 
 

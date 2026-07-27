@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from functools import partial
 from time import perf_counter
 from threading import local
 
@@ -9,14 +10,29 @@ import numpy as np
 _log = logging.getLogger(__name__)
 _generation_context = local()
 
-from core.analysis import MeshStats, calculate_mesh_stats, find_density_threshold
+from core.analysis import MeshStats, calculate_mesh_stats
+from core.surface_extraction_policy import surface_extraction_profile
+from services.tpms_morphology import (
+    TPMS_SHEET,
+    is_zero_thickness_tpms_surface,
+    morphology_density_threshold,
+    normalized_tpms_morphology,
+    normalized_tpms_solid_phase,
+)
+from services.tpms_surface_stats import calculate_tpms_surface_stats
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
 from services.import_geometry import build_imported_boundary
 from services.hybrid_structure_metrics import HybridMetricsInput, calculate_hybrid_structure_metrics
 from services.core_layer_geometry import apply_core_layer_dimensions
+from services.core_layer_z_stack import apply_core_layer_z_stack
 from services.model_entities import GeneratedModel
 from services.model_generation_settings import (
     resolve_generation_resolution,
+)
+from services.model_generation_registry import (
+    ModelGenerationCommand,
+    ModelGenerationRegistry,
+    ModelGenerationRoute,
 )
 from services.model_generation_context import build_model_generation_context
 from services.model_evaluation_grid import build_evaluation_grid
@@ -31,9 +47,9 @@ from services.model_thickness_resolver import ThicknessDependencies, ThicknessIn
 from services.reported_physical_thickness import representative_threshold, reported_physical_thickness
 from services.model_service_constants import (
     CENTER_GAP_THRESHOLD_KEY,
+    CORE_LAYER_ENABLED_KEY,
     CORE_LAYERS_MODE,
     FUSION_RESULT_MODES,
-    GENERATION_COMPLETED_STAGE,
     HYBRID_MODE,
     PLATE_MODES,
     PHYSICAL_THICKNESS_APPROXIMATE_PROFILE_KEY,
@@ -42,17 +58,27 @@ from services.model_service_constants import (
     THICKNESS_CONTROL_MODE_KEY,
     WALL_LAYERS_MODE,
 )
+from services.preview_generation_policy import memory_optimized_preview_requested
 from services.multiple_design_constants import MULTIPLE_MODE
 from services.multiple_design_model import generate_multiple_model
 from services.model_slab_pipeline import generate_model_streamed, streaming_supported
-from services.streamed_generation_settings import streamed_generation_enabled
-from services.streaming_policy import requires_streaming
-from constants import STREAMED_GENERATION_SLAB_TARGET_VOXELS
+from services.streamed_generation_settings import (
+    streamed_generation_enabled,
+    streamed_generation_requested,
+)
+from services.streaming_policy import requires_streaming, streamed_partition_fits
+from constants import (
+    PREVIEW_STREAMED_GENERATION_SLAB_TARGET_VOXELS,
+    STREAMED_GENERATION_SLAB_TARGET_VOXELS,
+)
 from services.model_value_validator import (
     normalized_boundary_layer_sides as _normalized_boundary_layer_sides,
     validate_model_values as _validate_values,
 )
+from collections.abc import Callable
 from typing import Any, Union, cast
+
+from services.mesh_chunk_progress import MeshChunkProgress
 
 
 # Preview mode reduces the grid resolution to give fast visual feedback.
@@ -65,6 +91,7 @@ from services.model_service_fields import (
     current_generation_stage as current_generation_stage,
     set_generation_stage,
 )
+from services.performance_runtime import current_generation_target_voxels
 from services.model_physical_thickness import threshold_for_physical_thickness
 from services.negative_geometry_constants import NEGATIVE_GEOMETRY_KEY
 from services.model_service_shape_fields import (
@@ -78,6 +105,44 @@ from services.model_service_shape_fields import (
     _wall_layer_meshes_from_signed_field,
 )
 
+
+def _generate_multiple(command: ModelGenerationCommand) -> GeneratedModel:
+    return generate_multiple_model(
+        command.values,
+        command.generator,
+        command.mesh_pts_override,
+        command.point_budget,
+        command.cancel_check,
+        command.is_preview,
+    )
+
+
+def _generate_advanced_porous(
+    command: ModelGenerationCommand,
+) -> GeneratedModel:
+    set_generation_stage("input validation")
+    _validate_values(command.mode, command.values)
+    set_generation_stage("advanced porous generator")
+    generator = get_advanced_porous_generator(command.mode)
+    return cast(GeneratedModel, generator.generate(
+        command.values,
+        command.cancel_check,
+        set_generation_stage,
+    ))
+
+
+DEFAULT_MODEL_GENERATION_REGISTRY = ModelGenerationRegistry((
+    ModelGenerationRoute(
+        lambda command: command.mode == MULTIPLE_MODE,
+        _generate_multiple,
+    ),
+    ModelGenerationRoute(
+        lambda command: command.mode in ADVANCED_POROUS_MODES,
+        _generate_advanced_porous,
+    ),
+))
+
+
 def generate_model(
     mode: str,
     values: dict[str, Any],
@@ -85,6 +150,8 @@ def generate_model(
     point_budget: int | None = None,
     cancel_check: Any | None = None,
     is_preview: bool = False,
+    mesh_chunk_reporter: Callable[[MeshChunkProgress], None] | None = None,
+    route_registry: ModelGenerationRegistry = DEFAULT_MODEL_GENERATION_REGISTRY,
 ) -> GeneratedModel:
     """Generate a lattice/TPMS/porous model.
 
@@ -95,24 +162,23 @@ def generate_model(
         automatically reduced to ``_PREVIEW_MESH_MULTIPLIER × mesh_pts`` for
         fast visual feedback.
     """
-    if mode == MULTIPLE_MODE:
-        return generate_multiple_model(
-            values,
-            generate_model,
-            mesh_pts_override,
-            point_budget,
-            cancel_check,
-            is_preview,
-        )
-    if mode == CORE_LAYERS_MODE:
+    command = ModelGenerationCommand(
+        mode=mode,
+        values=values,
+        generator=partial(generate_model, route_registry=route_registry),
+        mesh_pts_override=mesh_pts_override,
+        point_budget=point_budget,
+        cancel_check=cancel_check,
+        is_preview=is_preview,
+        mesh_chunk_reporter=mesh_chunk_reporter,
+    )
+    specialized = route_registry.resolve(command)
+    if specialized.matched and specialized.model is not None:
+        return specialized.model
+    values = apply_core_layer_z_stack(values)
+    if mode == CORE_LAYERS_MODE or values.get(CORE_LAYER_ENABLED_KEY):
         values = apply_core_layer_dimensions(values)
     set_generation_stage("initialization")
-    if mode in ADVANCED_POROUS_MODES:
-        set_generation_stage("input validation")
-        _validate_values(mode, values)
-        set_generation_stage("advanced porous generator")
-        return cast(GeneratedModel, get_advanced_porous_generator(mode).generate(values))
-
     t_total = perf_counter()
     timings: dict[str, float] = {}
     set_generation_stage("input validation")
@@ -136,15 +202,22 @@ def generate_model(
     if mode in PLATE_MODES:
         return generate_plate_model(mode, values, context, mesh_pts, point_budget, cancel_check, set_generation_stage, t_total, mesh_spacing_mm)
 
+    slab_target_voxels = _slab_target_voxels(values)
     wall_streaming = mode == WALL_LAYERS_MODE and requires_streaming(
-        values, mesh_spacing_mm, STREAMED_GENERATION_SLAB_TARGET_VOXELS
+        values, mesh_spacing_mm, slab_target_voxels
     )
-    use_streaming = wall_streaming or streamed_generation_enabled()
+    requested_streaming = _requested_streaming(
+        values, mesh_spacing_mm, point_budget, slab_target_voxels,
+        is_preview=is_preview,
+    )
+    use_streaming = wall_streaming or requested_streaming or streamed_generation_enabled()
     if use_streaming and streaming_supported(mode, values):
         set_generation_stage("streamed generation")
         return cast(GeneratedModel, generate_model_streamed(
             mode, values, context, resolution, cancel_check, is_preview,
-            slab_target_voxels=STREAMED_GENERATION_SLAB_TARGET_VOXELS,
+            slab_target_voxels=slab_target_voxels,
+            stage_reporter=set_generation_stage,
+            mesh_chunk_reporter=mesh_chunk_reporter,
         ))
 
     imported_geometry = values.get("imported_geometry")
@@ -224,6 +297,7 @@ def generate_model(
         )
     )
     timings["field_backend"] = field_result.backend
+    timings.update(field_result.profile)
     del eval_x_grid, eval_y_grid, eval_z_grid
     field_values = field_result.field_values
     if field_result.visualization_field is not None:
@@ -241,7 +315,10 @@ def generate_model(
     def threshold_for_density(density_pct: float) -> float:
         key = round(float(density_pct), 6)
         if key not in threshold_cache:
-            threshold_cache[key] = find_density_threshold(field_values, mask, float(density_pct))
+            threshold_cache[key] = morphology_density_threshold(
+                field_values, mask, float(density_pct),
+                normalized_tpms_morphology(values), normalized_tpms_solid_phase(values),
+            )
         return threshold_cache[key]
 
     # ── Compute thickness field ─────────────────────────────────────────────
@@ -331,11 +408,16 @@ def generate_model(
     faces = mesh_result.faces
     wall_layer_parts = mesh_result.wall_layer_parts
     timings["mesh_extract"] = perf_counter() - t0
+    if not is_zero_thickness_tpms_surface(values):
+        timings.update(surface_extraction_profile(signed_field.shape[2]))
     del object_real_x, object_real_y, object_real_z
     _raise_if_cancelled(cancel_check)
     set_generation_stage("mesh statistics")
     t0 = perf_counter()
-    stats = calculate_mesh_stats(
+    zero_thickness_surface = is_zero_thickness_tpms_surface(values)
+    stats = calculate_tpms_surface_stats(
+        vertices, faces, not is_preview,
+    ) if zero_thickness_surface else calculate_mesh_stats(
         field_values,
         thickness_field,
         mask,
@@ -345,12 +427,17 @@ def generate_model(
         faces,
         vertices,
         signed_field_override=signed_field
-        if signed_field_override is not None or wall_layer_parts or values.get(NEGATIVE_GEOMETRY_KEY)
+        if (
+            signed_field_override is not None
+            or wall_layer_parts
+            or values.get(NEGATIVE_GEOMETRY_KEY)
+            or normalized_tpms_morphology(values) != TPMS_SHEET
+        )
         else None,
         include_surface_area=not is_preview,
     )
     timings["stats"] = perf_counter() - t0
-    if mode not in FUSION_RESULT_MODES:
+    if mode not in FUSION_RESULT_MODES and not is_preview:
         timings[PHYSICAL_THICKNESS_PROFILE_KEY] = reported_physical_thickness(
             values, field_values, thickness_field, mask, real_x, real_y, real_z
         )
@@ -358,9 +445,11 @@ def generate_model(
             str(values.get(THICKNESS_CONTROL_MODE_KEY, "density")) != THICKNESS_CONTROL_MODE
         )
     timings["total"] = perf_counter() - t_total
-    hybrid_structure_metrics = _hybrid_metrics(mode, values, signed_field, mask, real_x, real_y, real_z, vertices, faces, stats, field_result.structure_thicknesses)
+    hybrid_structure_metrics = [] if is_preview else _hybrid_metrics(
+        mode, values, signed_field, mask, real_x, real_y, real_z,
+        vertices, faces, stats, field_result.structure_thicknesses,
+    )
 
-    set_generation_stage(GENERATION_COMPLETED_STAGE)
     return assemble_generated_model(ModelAssemblyInput(
         mode=mode,
         values=values,
@@ -386,8 +475,39 @@ def generate_model(
         real_z=real_z,
         field_values=field_values,
         hybrid_structure_metrics=hybrid_structure_metrics,
-        solid_signed_field=signed_field,
+        solid_signed_field=None if zero_thickness_surface else signed_field,
     ))
+
+
+def _requested_streaming(
+    values: dict[str, Any],
+    spacing_mm: float | None,
+    point_budget: int | None,
+    slab_target_voxels: int = STREAMED_GENERATION_SLAB_TARGET_VOXELS,
+    *,
+    is_preview: bool = False,
+) -> bool:
+    if (
+        is_preview
+        or memory_optimized_preview_requested(values)
+    ):
+        return True
+    if spacing_mm is None:
+        return False
+    limit = point_budget or slab_target_voxels
+    needs_streaming = (
+        streamed_generation_requested(values)
+        or requires_streaming(values, spacing_mm, limit)
+    )
+    return needs_streaming and streamed_partition_fits(
+        values, spacing_mm, slab_target_voxels,
+    )
+
+
+def _slab_target_voxels(values: dict[str, Any]) -> int:
+    if memory_optimized_preview_requested(values):
+        return PREVIEW_STREAMED_GENERATION_SLAB_TARGET_VOXELS
+    return current_generation_target_voxels()
 
 
 def _hybrid_metrics(

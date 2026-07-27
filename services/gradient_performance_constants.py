@@ -1,0 +1,6 @@
+"""Constants for exact Gradient parallel generation."""
+
+GRADIENT_PARALLEL_MAX_WORKERS = 4
+GRADIENT_PARALLEL_CPUS_PER_WORKER = 8
+GRADIENT_PARALLEL_MIN_VOXELS = 1_000_000
+GRADIENT_PARALLEL_WORKERS_PROFILE_KEY = "gradient_parallel_workers"

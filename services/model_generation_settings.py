@@ -9,7 +9,10 @@ from services.core_layer_geometry import (
     core_layer_structures_have_volumes,
 )
 from services.mesh_spacing import normalized_mesh_spacing
-from services.model_service_constants import CORE_LAYER_PHYSICAL_POINT_BUDGET
+from services.model_service_constants import (
+    CORE_LAYER_COORDINATES_ENABLED_KEY,
+    CORE_LAYER_PHYSICAL_POINT_BUDGET,
+)
 
 
 WALL_LAYER_POINT_BUDGET = 900_000
@@ -38,7 +41,7 @@ def resolve_generation_resolution(
 def point_budget_for_memory_sensitive_features(values: dict[str, Any], point_budget: int | None) -> int | None:
     """Cap the point budget when memory-sensitive features are enabled."""
     budget = point_budget
-    if _has_physical_core_layers(values):
+    if _should_cap_physical_core_layers(values):
         budget = _capped_point_budget(budget, CORE_LAYER_PHYSICAL_POINT_BUDGET)
     if bool(values.get("wall_layers_enabled")):
         budget = _capped_point_budget(budget, WALL_LAYER_POINT_BUDGET)
@@ -54,7 +57,7 @@ def _resolve_mesh_points(
     if mesh_pts_override is not None:
         return mesh_pts_override, None, point_budget
     if is_preview:
-        return _legacy_mesh_points(values), _preview_mesh_spacing(values), point_budget
+        return _legacy_mesh_points(values), preview_mesh_spacing(values), point_budget
     return _legacy_mesh_points(values), _mesh_spacing(values), point_budget
 
 
@@ -67,8 +70,10 @@ def _mesh_spacing(values: dict[str, Any]) -> float:
     return normalized_mesh_spacing(values["mesh"])
 
 
-def _preview_mesh_spacing(values: dict[str, Any]) -> float:
-    return _mesh_spacing(values) / max(float(MODEL_PREVIEW_MESH_MULTIPLIER), 1e-9)
+def preview_mesh_spacing(values: dict[str, Any]) -> float:
+    """Return the coarser millimeter spacing used by interactive previews."""
+    spacing = _mesh_spacing(values)
+    return spacing / max(float(MODEL_PREVIEW_MESH_MULTIPLIER), 1e-9)
 
 
 def _has_physical_core_layers(values: dict[str, Any]) -> bool:
@@ -76,6 +81,14 @@ def _has_physical_core_layers(values: dict[str, Any]) -> bool:
     if not isinstance(structures, list):
         return False
     return core_layer_structures_have_volumes(structures) or core_layer_structures_have_physical_ranges(structures)
+
+
+def _should_cap_physical_core_layers(values: dict[str, Any]) -> bool:
+    """Keep the Core Layers guard without degrading Fusion/Nested output."""
+    return (
+        values.get(CORE_LAYER_COORDINATES_ENABLED_KEY) is not False
+        and _has_physical_core_layers(values)
+    )
 
 
 def _capped_point_budget(point_budget: int | None, cap: int) -> int:

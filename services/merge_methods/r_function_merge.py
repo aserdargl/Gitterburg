@@ -11,25 +11,48 @@ from .base_merge_method import (
     MergeMethodParameter,
     transition_coordinate,
 )
+from .r_function_constants import (
+    R_FUNCTION_BLEND_WIDTH_DEFAULT,
+    R_FUNCTION_BLEND_WIDTH_MAXIMUM,
+    R_FUNCTION_BLEND_WIDTH_MINIMUM,
+    R_FUNCTION_EMPHASIS_DEFAULT,
+    R_FUNCTION_EMPHASIS_MAXIMUM,
+    R_FUNCTION_EMPHASIS_MINIMUM,
+    R_FUNCTION_EQUATION,
+    R_FUNCTION_SHARPNESS_DEFAULT,
+    R_FUNCTION_SHARPNESS_MAXIMUM,
+    R_FUNCTION_SHARPNESS_MINIMUM,
+)
 
 
 def _r_union(a: np.ndarray, b: np.ndarray, sharpness: float, emphasis: float) -> np.ndarray:
-    p = max(float(sharpness), 1.0)
-    radial = np.power(np.abs(a) ** p + np.abs(b) ** p, 1.0 / p)
-    return a + b - emphasis * radial
+    smooth = a + b - _stable_lp_radius(a, b, sharpness)
+    return _emphasized_boolean(np.minimum(a, b), smooth, emphasis)
 
 
 def _r_intersection(a: np.ndarray, b: np.ndarray, sharpness: float, emphasis: float) -> np.ndarray:
-    p = max(float(sharpness), 1.0)
-    radial = np.power(np.abs(a) ** p + np.abs(b) ** p, 1.0 / p)
-    return a + b + emphasis * radial
+    smooth = a + b + _stable_lp_radius(a, b, sharpness)
+    return _emphasized_boolean(np.maximum(a, b), smooth, emphasis)
+
+
+def _stable_lp_radius(a: np.ndarray, b: np.ndarray, sharpness: float) -> np.ndarray:
+    power = max(float(sharpness), R_FUNCTION_SHARPNESS_MINIMUM)
+    scale = np.maximum(np.abs(a), np.abs(b))
+    safe_scale = np.maximum(scale, np.finfo(np.float32).tiny)
+    normalized = np.power(np.abs(a) / safe_scale, power) + np.power(np.abs(b) / safe_scale, power)
+    return np.where(scale > 0.0, safe_scale * np.power(normalized, 1.0 / power), 0.0)
+
+
+def _emphasized_boolean(exact: np.ndarray, smooth: np.ndarray, emphasis: float) -> np.ndarray:
+    weight = np.clip(float(emphasis), R_FUNCTION_EMPHASIS_MINIMUM, R_FUNCTION_EMPHASIS_MAXIMUM)
+    return exact + weight * (smooth - exact)
 
 
 class RFunctionMergeMethod(BaseMergeMethod):
     key = "r_function"
     display_name = "R-Function Based Merge"
     short_description = "Sharp or mathematically controlled implicit combination."
-    equation_text = "R(a,b) = a + b ± λ (|a|^p + |b|^p)^(1/p), evaluated locally around the transition interface."
+    equation_text = R_FUNCTION_EQUATION
     academic_note = "R-functions offer a mathematically controlled implicit composition framework and can preserve sharper interfaces than polynomial field interpolation."
     domain = "Implicit R-function composition."
     exactness = "Analytical implicit-field operator evaluated on a sampled grid."
@@ -38,9 +61,9 @@ class RFunctionMergeMethod(BaseMergeMethod):
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         return [
             MergeMethodParameter("operator_type", "Operator Type", "Union", kind="choice", options=("Union", "Intersection")),
-            MergeMethodParameter("sharpness", "Sharpness", 2.0, minimum=1.0, maximum=64.0),
-            MergeMethodParameter("boundary_emphasis", "Boundary Emphasis", 1.0, minimum=0.0, maximum=6.0),
-            MergeMethodParameter("blend_width", "Local Blend Width", 0.14, minimum=0.001, maximum=2.0, unit="norm"),
+            MergeMethodParameter("sharpness", "Sharpness", R_FUNCTION_SHARPNESS_DEFAULT, minimum=R_FUNCTION_SHARPNESS_MINIMUM, maximum=R_FUNCTION_SHARPNESS_MAXIMUM),
+            MergeMethodParameter("boundary_emphasis", "Boundary Emphasis", R_FUNCTION_EMPHASIS_DEFAULT, minimum=R_FUNCTION_EMPHASIS_MINIMUM, maximum=R_FUNCTION_EMPHASIS_MAXIMUM),
+            MergeMethodParameter("blend_width", "Local Blend Width", R_FUNCTION_BLEND_WIDTH_DEFAULT, minimum=R_FUNCTION_BLEND_WIDTH_MINIMUM, maximum=R_FUNCTION_BLEND_WIDTH_MAXIMUM, unit="norm"),
         ]
 
     def apply(
@@ -50,22 +73,27 @@ class RFunctionMergeMethod(BaseMergeMethod):
         context: MergeContext,
         params: Mapping[str, float | str],
     ) -> MergeFieldState:
-        t = transition_coordinate(context, float(params.get("blend_width", 0.14)), 0.0)
+        """Return a sign-preserving local R-function composition."""
+        t = transition_coordinate(context, float(params.get("blend_width", R_FUNCTION_BLEND_WIDTH_DEFAULT)), 0.0)
         left_signed = left.as_signed()
         right_signed = right.as_signed()
-        if str(params.get("operator_type", "Union")) == "Intersection":
-            fused = _r_intersection(left_signed, right_signed, float(params.get("sharpness", 2.0)), float(params.get("boundary_emphasis", 1.0)))
-        else:
-            fused = _r_union(left_signed, right_signed, float(params.get("sharpness", 2.0)), float(params.get("boundary_emphasis", 1.0)))
-        signed = np.where(
-            t <= 0.0,
-            left_signed,
-            np.where(t >= 1.0, right_signed, fused),
-        ).astype(np.float32, copy=False)
-        return MergeFieldState(
-            name=right.name,
-            family=right.family,
-            raw_field=signed,
-            threshold=np.zeros_like(signed, dtype=np.float32),
-            signed_field=signed,
-        )
+        fused = _selected_r_function(left_signed, right_signed, params)
+        signed = np.where(t <= 0.0, left_signed, np.where(t >= 1.0, right_signed, fused))
+        return _signed_state(right, signed.astype(np.float32, copy=False))
+
+
+def _selected_r_function(
+    left: np.ndarray, right: np.ndarray, params: Mapping[str, float | str],
+) -> np.ndarray:
+    sharpness = float(params.get("sharpness", R_FUNCTION_SHARPNESS_DEFAULT))
+    emphasis = float(params.get("boundary_emphasis", R_FUNCTION_EMPHASIS_DEFAULT))
+    if str(params.get("operator_type", "Union")) == "Intersection":
+        return _r_intersection(left, right, sharpness, emphasis)
+    return _r_union(left, right, sharpness, emphasis)
+
+
+def _signed_state(right: MergeFieldState, signed: np.ndarray) -> MergeFieldState:
+    return MergeFieldState(
+        right.name, right.family, signed, np.zeros_like(signed, dtype=np.float32),
+        signed, signed_field_authoritative=True,
+    )

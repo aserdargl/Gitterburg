@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from services.signed_field_hex_mesher import hexahedralize_signed_field
-from services.signed_field_volume_mesher import tetrahedralize_signed_field
+from services.model_volume_mesh import generate_tetrahedral_model_mesh
 from services.result import Result
 from services.solid_volume_source import solid_volume_input_from_model
 from services.solid_volume_transform import apply_solid_volume_transform
@@ -81,7 +81,7 @@ def prepare_solid_mesh(mesh: object | None, model: object | None = None) -> Soli
     surface = prepare_surface_mesh(mesh)
     if not surface.ok:
         return SolidMeshResult(False, surface.message)
-    volume_result = _tet_volume_mesh(model)
+    volume_result = generate_tetrahedral_model_mesh(model)
     if not volume_result.is_success or volume_result.value is None:
         return SolidMeshResult(False, str(volume_result.error))
     stats = solid_mesh_stats(volume_result.value)
@@ -133,10 +133,6 @@ def _prepare_mesh(mesh: object) -> object:
     triangulated = _call_if_present(surface, "triangulate")
     _remove_invalid_cell_data(triangulated)
     return _call_if_present(triangulated, "clean")
-
-
-def _tet_volume_mesh(model: object | None):
-    return _volume_mesh(model, tetrahedralize_signed_field)
 
 
 def _hex_volume_mesh(model: object | None):

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import unittest
 from unittest.mock import patch
 
@@ -7,8 +8,8 @@ import numpy as np
 
 import core.grid as grid
 from core.rust_backend import RustGridBackend
-from services.acceleration_settings import current_acceleration_settings, set_rust_acceleration_enabled
-from services.acceleration_warning_state import pop_rust_acceleration_warning
+from core.acceleration_settings import current_acceleration_settings, set_rust_acceleration_enabled
+from core.acceleration_warning_state import pop_rust_acceleration_warning
 
 
 class _FakeRustGridBackend:
@@ -50,7 +51,7 @@ class RustAccelerationGridTests(unittest.TestCase):
         self.assertIsNone(pop_rust_acceleration_warning())
 
     def test_missing_rust_module_keeps_setting_disabled(self) -> None:
-        with patch("services.acceleration_settings.importlib.util.find_spec", return_value=None):
+        with patch("core.acceleration_settings.importlib.util.find_spec", return_value=None):
             set_rust_acceleration_enabled(True)
 
         self.assertFalse(current_acceleration_settings().rust_enabled)
@@ -59,7 +60,7 @@ class RustAccelerationGridTests(unittest.TestCase):
         expected = grid.build_grid(2.0, [1.0, 1.0, 1.0], 8)
         grid._GRID_CACHE.clear()
         grid._RUST_GRID_BACKEND = _FakeRustGridBackend()
-        with patch("services.acceleration_settings.importlib.util.find_spec", return_value=object()):
+        with patch("core.acceleration_settings.importlib.util.find_spec", return_value=object()):
             set_rust_acceleration_enabled(True)
 
         actual = grid.build_grid(2.0, [1.0, 1.0, 1.0], 8)
@@ -67,12 +68,30 @@ class RustAccelerationGridTests(unittest.TestCase):
         for left, right in zip(expected[:6], actual[:6]):
             np.testing.assert_allclose(left, right)
 
+    def test_native_grid_preserves_exact_python_coordinates(self) -> None:
+        """Native coordinates must not move topology-sensitive isosurfaces."""
+        try:
+            module = importlib.import_module("gitterburg_accel")
+        except ImportError:
+            self.skipTest("Rust acceleration module is not installed.")
+        with patch("core.acceleration_settings.importlib.util.find_spec", return_value=object()):
+            set_rust_acceleration_enabled(True)
+        expected = grid._build_numpy_uniform_arrays(
+            np.full(3, 2.0), np.full(3, 2.0), np.full(3, 31, dtype=np.int32),
+        )
+        actual = RustGridBackend(module).build_uniform_grid(
+            np.full(3, 2.0), np.full(3, 2.0), np.full(3, 31, dtype=np.int32),
+        )
+        self.assertIsNotNone(actual)
+        for left, right in zip(expected, actual[:6]):
+            np.testing.assert_array_equal(left, right)
+
     def test_rust_backend_failure_reports_warning_and_falls_back(self) -> None:
         class BrokenModule:
             def build_uniform_grid(self, *_args):
                 raise RuntimeError("native crash")
 
-        with patch("services.acceleration_settings.importlib.util.find_spec", return_value=object()):
+        with patch("core.acceleration_settings.importlib.util.find_spec", return_value=object()):
             set_rust_acceleration_enabled(True)
         backend = RustGridBackend(BrokenModule())
 

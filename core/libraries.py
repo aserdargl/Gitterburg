@@ -7,8 +7,17 @@ from typing import Callable
 import numpy as np
 from core.research_lattice_fields import RESEARCH_LATTICE_FUNCTIONS
 
-from constants import EXPERIMENTAL_REFERENCE_SUFFIX, TPMS_LEGACY_ALIASES
+from constants import (
+    EXPERIMENTAL_REFERENCE_SUFFIX,
+    MODEL_FIELD_BACKEND_CPU,
+    MODEL_FIELD_BACKEND_RUST,
+    SCHWARZ_DIAMOND_NAME,
+    SCHWARZ_DIAMOND_SURFACE_NAME,
+    SCHWARZ_PRIMITIVE_NAME,
+    TPMS_LEGACY_ALIASES,
+)
 from core.auxetic_reentrant import reentrant_honeycomb_field
+from core.rust_backend import RustGridBackend
 # NOTE: Numba @vectorize was benchmarked against NumPy's SVML-backed trig ufuncs
 # and found to be consistently 30-70 % slower across all practical grid sizes
 # (30^3 – 160^3 elements).  The JIT path is therefore disabled; jit_kernels.py
@@ -52,17 +61,18 @@ def _to_ne(eq: str) -> str:
 #   constructions for periodic strut centerline families; source verification is
 #   still needed for the exact implementation constants.
 SOURCE_NEEDED_MARKER = "[SOURCE NEEDED]"
+_RUST_FIELD_BACKEND = RustGridBackend()
 
 # TPMS implicit-surface functions mapped by display name.
 TPMS_FUNCTIONS: dict[str, Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray]] = {
     "Gyroid": lambda x, y, z: (
         np.sin(x) * np.cos(y) + np.sin(y) * np.cos(z) + np.sin(z) * np.cos(x)
     ),
-    "Schwarz P": lambda x, y, z: np.cos(x) + np.cos(y) + np.cos(z),
-    "Schwarz D": lambda x, y, z: (
+    SCHWARZ_PRIMITIVE_NAME: lambda x, y, z: np.cos(x) + np.cos(y) + np.cos(z),
+    SCHWARZ_DIAMOND_SURFACE_NAME: lambda x, y, z: (
         np.cos(x) * np.cos(y) * np.cos(z) - np.sin(x) * np.sin(y) * np.sin(z)
     ),
-    "Diamond": lambda x, y, z: (
+    SCHWARZ_DIAMOND_NAME: lambda x, y, z: (
         np.sin(x) * np.sin(y) * np.sin(z)
         + np.sin(x) * np.cos(y) * np.cos(z)
         + np.cos(x) * np.sin(y) * np.cos(z)
@@ -169,9 +179,9 @@ TPMS_FUNCTIONS: dict[str, Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndar
 
 TPMS_EQUATIONS: dict[str, str] = {
     "Gyroid": "sin(X)*cos(Y) + sin(Y)*cos(Z) + sin(Z)*cos(X)",
-    "Schwarz P": "cos(X) + cos(Y) + cos(Z)",
-    "Schwarz D": "cos(X)*cos(Y)*cos(Z) - sin(X)*sin(Y)*sin(Z)",
-    "Diamond": "sin(X)*sin(Y)*sin(Z) + sin(X)*cos(Y)*cos(Z) + cos(X)*sin(Y)*cos(Z) + cos(X)*cos(Y)*sin(Z)",
+    SCHWARZ_PRIMITIVE_NAME: "cos(X) + cos(Y) + cos(Z)",
+    SCHWARZ_DIAMOND_SURFACE_NAME: "cos(X)*cos(Y)*cos(Z) - sin(X)*sin(Y)*sin(Z)",
+    SCHWARZ_DIAMOND_NAME: "sin(X)*sin(Y)*sin(Z) + sin(X)*cos(Y)*cos(Z) + cos(X)*sin(Y)*cos(Z) + cos(X)*cos(Y)*sin(Z)",
     "Neovius": "3*(cos(X) + cos(Y) + cos(Z)) + 4*cos(X)*cos(Y)*cos(Z)",
     "Lidinoid": "sin(X)*sin(2*Y)*cos(Z) + sin(2*X)*cos(Y)*sin(Z) + cos(X)*sin(Y)*sin(2*Z) - cos(2*X)*cos(2*Y) - cos(2*X)*cos(2*Z) - cos(2*Y)*cos(2*Z) + 0.3",
     "IWP": "2*(cos(X)*cos(Y) + cos(Y)*cos(Z) + cos(Z)*cos(X)) - (cos(2*X) + cos(2*Y) + cos(2*Z))",
@@ -359,10 +369,29 @@ def tpms_library(
 ) -> np.ndarray:
     """Evaluate a TPMS nodal/level-set approximation on phase-space grids.
 
-    Uses numexpr for multi-core evaluation when available (2-10× faster for
-    large grids). Falls back to NumPy lambdas otherwise.
+    Uses the shared Rust core when available. Falls back to numexpr and then
+    NumPy when the optional native module is disabled or unavailable.
     """
+    return tpms_library_with_backend(name, x_grid, y_grid, z_grid)[0]
+
+
+def tpms_library_with_backend(
+    name: str,
+    x_grid: np.ndarray,
+    y_grid: np.ndarray,
+    z_grid: np.ndarray,
+) -> tuple[np.ndarray, str]:
+    """Evaluate a TPMS field and return its actual compute backend."""
     lookup_name = _tpms_lookup_name(name)
+    rust_field = _RUST_FIELD_BACKEND.evaluate_tpms_field(
+        lookup_name, x_grid, y_grid, z_grid,
+    )
+    if rust_field is not None:
+        return rust_field, MODEL_FIELD_BACKEND_RUST
+    return _fallback_tpms_field(lookup_name, x_grid, y_grid, z_grid), MODEL_FIELD_BACKEND_CPU
+
+
+def _fallback_tpms_field(lookup_name, x_grid, y_grid, z_grid) -> np.ndarray:
     ne_expr = _TPMS_NE.get(lookup_name)
     if ne_expr:
         result = _ne_eval(ne_expr, x_grid, y_grid, z_grid)
@@ -391,10 +420,28 @@ def lattice_library(
 ) -> np.ndarray:
     """Evaluate a lattice implicit function or distance field.
 
-    Strut variants (BCC/FCC/Cubic Strut) use periodic distance fields and
-    fall back to NumPy.
+    Supported strut variants use the shared Rust core and fall back to NumPy.
     """
+    return lattice_library_with_backend(name, x_grid, y_grid, z_grid)[0]
+
+
+def lattice_library_with_backend(
+    name: str,
+    x_grid: np.ndarray,
+    y_grid: np.ndarray,
+    z_grid: np.ndarray,
+) -> tuple[np.ndarray, str]:
+    """Evaluate a lattice field and return its actual compute backend."""
     canonical = _canonical_surface_name(name)
+    rust_field = _RUST_FIELD_BACKEND.evaluate_lattice_field(
+        canonical, x_grid, y_grid, z_grid,
+    )
+    if rust_field is not None:
+        return rust_field, MODEL_FIELD_BACKEND_RUST
+    return _fallback_lattice_field(canonical, x_grid, y_grid, z_grid), MODEL_FIELD_BACKEND_CPU
+
+
+def _fallback_lattice_field(canonical, x_grid, y_grid, z_grid) -> np.ndarray:
     ne_expr = _LATTICE_NE.get(canonical)
     if ne_expr:
         result = _ne_eval(ne_expr, x_grid, y_grid, z_grid)

@@ -1,17 +1,39 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 
 from constants import MODEL_FIELD_BACKEND_CPU
 from core.auxetic_reentrant import reentrant_honeycomb_field
-from core.libraries import evaluate_custom_equation, parse_custom_parameters
-from core.porous import stochastic_foam_field, voronoi_distance_field
+from core.libraries import (
+    evaluate_custom_equation,
+    lattice_library,
+    lattice_library_with_backend,
+    parse_custom_parameters,
+    tpms_library,
+    tpms_library_with_backend,
+)
 from services.custom_equation_evaluator import evaluate_saved_custom_equation
-from services.model_service_constants import FUSION_SEQUENTIAL_MODES
+from constants import CUSTOM_STRUT_ITEM
+from services.custom_strut_graph import load_custom_strut_edges
+from core.research_lattice_fields import periodic_graph_distance
+from services.model_service_constants import CORE_LAYER_COORDINATES_ENABLED_KEY, FUSION_SEQUENTIAL_MODES
+from services.lattice_variant import apply_lattice_variant
+from services.lattice_variant_constants import LATTICE_VARIANT_KEY
+from services.porous_field_compute_composition import (
+    DEFAULT_POROUS_FIELD_COMPUTE_SERVICE,
+)
+from services.porous_field_request import PorousFieldRequest
+from services.fusion_mode_constants import FUSION_ARRANGEMENT_KEY
+from services.fusion_field_compute_constants import FUSION_BACKEND_SEPARATOR
+from services.generation_phase_profiler import GenerationPhaseProfiler
+from services.compute_backend_constants import (
+    COMPUTE_BACKEND_AUTO,
+    COMPUTE_BACKEND_PREFERENCE_KEY,
+)
 from services.model_service_fields import (
     _build_porous_custom_globals,
     _build_sequential_merge,
@@ -20,6 +42,7 @@ from services.model_service_fields import (
     _evaluate_structure_field,
 )
 from services.rbf_equation_field import evaluate_default_rbf_field
+from services.unit_cell_metric import transform_lattice_phase_coordinates
 from services.weierstrass_surfaces import (
     WEIERSTRASS_IMPLICIT_MODE,
     WEIERSTRASS_PARAMETRIC_MODE,
@@ -43,6 +66,7 @@ class FieldEvaluationResult:
     description: str | None = None
     backend: str = MODEL_FIELD_BACKEND_CPU
     structure_thicknesses: tuple[float, ...] = ()
+    profile: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -204,46 +228,110 @@ def _lattice_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
         angle = float(input_data.values.get("auxetic_angle", 60.0))
         field = reentrant_honeycomb_field(input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid, angle)
         return FieldEvaluationResult(field, description=f"Re-entrant honeycomb | angle={angle:g} deg")
-    custom_field = _saved_custom_field(input_data, input_data.values["tpms"])
+    x_grid, y_grid, z_grid = _lattice_phase_coordinates(input_data)
+    custom_field = _saved_custom_field(input_data, input_data.values["tpms"], x_grid, y_grid, z_grid)
     if custom_field is not None:
-        return FieldEvaluationResult(custom_field)
-    field = input_data.lattice_eval(input_data.values["tpms"], input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid)
-    return FieldEvaluationResult(field)
+        return FieldEvaluationResult(_with_lattice_variant(input_data, custom_field))
+    if input_data.values["tpms"] == CUSTOM_STRUT_ITEM:
+        field = periodic_graph_distance(x_grid, y_grid, z_grid, load_custom_strut_edges())
+        return FieldEvaluationResult(_with_lattice_variant(input_data, field))
+    field, backend = _standard_lattice_field(input_data, x_grid, y_grid, z_grid)
+    return FieldEvaluationResult(
+        _with_lattice_variant(input_data, field), backend=backend,
+    )
 
 
-def _saved_custom_field(input_data: FieldEvaluationInput, name: str) -> np.ndarray | None:
+def _standard_lattice_field(input_data, x_grid, y_grid, z_grid):
+    if input_data.lattice_eval is lattice_library:
+        evaluator = lattice_library_with_backend
+    elif input_data.lattice_eval is tpms_library:
+        evaluator = tpms_library_with_backend
+    else:
+        field = input_data.lattice_eval(
+            input_data.values["tpms"], x_grid, y_grid, z_grid,
+        )
+        return field, MODEL_FIELD_BACKEND_CPU
+    return evaluator(input_data.values["tpms"], x_grid, y_grid, z_grid)
+
+
+def _with_lattice_variant(input_data: FieldEvaluationInput, field: np.ndarray) -> np.ndarray:
+    if input_data.lattice_family != "lattice":
+        return field
+    return apply_lattice_variant(field, input_data.values.get(LATTICE_VARIANT_KEY))
+
+
+def _lattice_phase_coordinates(input_data: FieldEvaluationInput) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    if input_data.lattice_family != "lattice":
+        return input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid
+    return transform_lattice_phase_coordinates(
+        input_data.values, input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid,
+    )
+
+
+def _saved_custom_field(
+    input_data: FieldEvaluationInput,
+    name: str,
+    x_grid: np.ndarray | None = None,
+    y_grid: np.ndarray | None = None,
+    z_grid: np.ndarray | None = None,
+) -> np.ndarray | None:
     return evaluate_saved_custom_equation(
         input_data.lattice_family,
         name,
-        input_data.eval_x_grid,
-        input_data.eval_y_grid,
-        input_data.eval_z_grid,
+        input_data.eval_x_grid if x_grid is None else x_grid,
+        input_data.eval_y_grid if y_grid is None else y_grid,
+        input_data.eval_z_grid if z_grid is None else z_grid,
     )
 
 
 def _voronoi_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
-    field = voronoi_distance_field(input_data.eval_real_x, input_data.eval_real_y, input_data.eval_real_z, input_data.lengths, input_data.values.get("seed_count", 24), input_data.values.get("random_seed", 42))
-    return FieldEvaluationResult(field, visualization_field=field, visualization_label="Voronoi Metric")
+    result = DEFAULT_POROUS_FIELD_COMPUTE_SERVICE.evaluate(PorousFieldRequest(
+        mode=input_data.mode,
+        values=input_data.values,
+        shape=input_data.eval_x_grid.shape,
+        real_coordinates=(
+            input_data.eval_real_x, input_data.eval_real_y, input_data.eval_real_z,
+        ),
+        lengths=tuple(input_data.lengths),
+    ))
+    return FieldEvaluationResult(
+        result.field, result.field, "Voronoi Metric", backend=result.backend,
+    )
 
 
 def _stochastic_foam_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
-    field = stochastic_foam_field(input_data.eval_x_grid.shape, input_data.values.get("foam_sigma", 1.6), input_data.values.get("random_seed", 42))
-    return FieldEvaluationResult(field, visualization_field=field, visualization_label="Foam Field")
+    result = DEFAULT_POROUS_FIELD_COMPUTE_SERVICE.evaluate(PorousFieldRequest(
+        input_data.mode, input_data.values, input_data.eval_x_grid.shape,
+    ))
+    return FieldEvaluationResult(
+        result.field, result.field, "Foam Field", backend=result.backend,
+    )
 
 
 def _advanced_voronoi_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
     values = input_data.values
-    field, label = _evaluate_porous_field(input_data.mode, input_data.eval_real_x, input_data.eval_real_y, input_data.eval_real_z, input_data.lengths, input_data.eval_x_grid.shape, seed_count=int(values.get("seed_count", 24)), random_seed=int(values.get("random_seed", 42)), foam_sigma=float(values.get("foam_sigma", 1.6)), scale=float(values.get("cell", 1.0)), weight_scale=float(values.get("weight_scale", 0.35)), centroidal_iterations=int(values.get("centroidal_iterations", 2)), weighted_voronoi=bool(values.get("weighted_voronoi", True)), centroidal_voronoi=bool(values.get("centroidal_voronoi", True)))
-    return FieldEvaluationResult(field, visualization_field=field, visualization_label=label or input_data.mode)
+    field, label, backend = _evaluate_porous_field(input_data.mode, input_data.eval_real_x, input_data.eval_real_y, input_data.eval_real_z, input_data.lengths, input_data.eval_x_grid.shape, seed_count=int(values.get("seed_count", 24)), random_seed=int(values.get("random_seed", 42)), foam_sigma=float(values.get("foam_sigma", 1.6)), scale=float(values.get("cell", 1.0)), weight_scale=float(values.get("weight_scale", 0.35)), centroidal_iterations=int(values.get("centroidal_iterations", 2)), weighted_voronoi=bool(values.get("weighted_voronoi", True)), centroidal_voronoi=bool(values.get("centroidal_voronoi", True)))
+    return FieldEvaluationResult(field, visualization_field=field, visualization_label=label or input_data.mode, backend=backend)
 
 
 def _sequential_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
     axis_key = "blend_axis" if input_data.mode == "Hybrid" else "fusion_axis"
     fallback_axis = input_data.values.get(axis_key, "Z")
     axis = input_data.values.get("merge_axis", fallback_axis)
-    field, thickness, signed, desc, _merge_equations, structure_thicknesses = _build_sequential_merge(input_data.mode, input_data.values.get("structures", []), input_data.values.get("merge_regions", []), axis, input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid, input_data.eval_real_x, input_data.eval_real_y, input_data.eval_real_z, input_data.lengths, input_data.mask)
+    coordinates_enabled = input_data.values.get(CORE_LAYER_COORDINATES_ENABLED_KEY)
+    arrangement = input_data.values.get(FUSION_ARRANGEMENT_KEY)
+    backends: list[str] = []
+    profiler = GenerationPhaseProfiler()
+    field, thickness, signed, desc, _merge_equations, structure_thicknesses = _build_sequential_merge(input_data.mode, input_data.values.get("structures", []), input_data.values.get("merge_regions", []), axis, input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid, input_data.eval_real_x, input_data.eval_real_y, input_data.eval_real_z, input_data.lengths, input_data.mask, coordinates_enabled, arrangement, str(input_data.values.get(COMPUTE_BACKEND_PREFERENCE_KEY, COMPUTE_BACKEND_AUTO)), backends.append, profiler)
     label = "Hybrid Merge" if input_data.mode == "Hybrid" else "Fusion Merge"
-    return FieldEvaluationResult(field, visualization_field=thickness, visualization_label=label, thickness_field=thickness, signed_field_override=signed, description=desc, structure_thicknesses=structure_thicknesses)
+    return FieldEvaluationResult(field, visualization_field=thickness, visualization_label=label, thickness_field=thickness, signed_field_override=signed, description=desc, backend=_combined_backend(backends), structure_thicknesses=structure_thicknesses, profile=profiler.snapshot())
+
+
+def _combined_backend(backends: list[str]) -> str:
+    unique = tuple(dict.fromkeys(backends))
+    if not unique:
+        return MODEL_FIELD_BACKEND_CPU
+    return FUSION_BACKEND_SEPARATOR.join(unique)
 
 
 def _shift_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
@@ -271,7 +359,8 @@ def _family_field(
 ) -> np.ndarray:
     name = input_data.values["tpms"]
     custom = evaluate_saved_custom_equation(input_data.lattice_family, name, x_grid, y_grid, z_grid)
-    return custom if custom is not None else input_data.lattice_eval(name, x_grid, y_grid, z_grid)
+    field = custom if custom is not None else input_data.lattice_eval(name, x_grid, y_grid, z_grid)
+    return _with_lattice_variant(input_data, field)
 
 
 def _hierarchic_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
@@ -288,5 +377,8 @@ def _secondary_hierarchic_field(input_data: FieldEvaluationInput, ratio: float) 
     if family == "porous":
         return _evaluate_structure_field({"family": "porous", "name": input_data.values["tpms_secondary"], "scale": ratio}, input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid, input_data.eval_real_x, input_data.eval_real_y, input_data.eval_real_z, input_data.lengths)
     field = _evaluate_family_field(family, input_data.values["tpms_secondary"], input_data.eval_x_grid * ratio, input_data.eval_y_grid * ratio, input_data.eval_z_grid * ratio)
+    if family == "lattice":
+        variant = input_data.values.get("secondary_lattice_variant")
+        field = apply_lattice_variant(field, variant)
     return field, None
 

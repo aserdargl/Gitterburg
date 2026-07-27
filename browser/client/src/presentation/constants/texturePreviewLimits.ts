@@ -1,0 +1,3 @@
+export const DEFAULT_TEXTURE_INTENSITY_MM = 0.08;
+export const MAX_TEXTURE_INTENSITY_MM = 0.2;
+

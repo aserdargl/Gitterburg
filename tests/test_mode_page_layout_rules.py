@@ -5,25 +5,25 @@ from types import SimpleNamespace
 import unittest
 
 from ui_components.main_window_language_audio_mixin import MainWindowLanguageAudioMixin
+from ui_components.main_window_layout import MainWindowLayoutMixin
 from ui_components.mode_pages import ModePageBuilder
 
 
 class ModePageLayoutRulesTest(unittest.TestCase):
     """Regression checks for shared mode-page layout placement."""
 
-    def test_lattice_sheet_selector_is_removed_from_mode_pages(self) -> None:
-        """Lattice mode pages must not recreate the removed sheet selector."""
+    def test_lattice_form_selector_is_shared_by_mode_pages(self) -> None:
+        """Every family mode page must expose the centralized lattice form selector."""
         source = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
 
-        self.assertNotIn("_add_lattice_variant_selector", source)
-        self.assertNotIn("parameters_layout.itemAt(0)", source)
+        self.assertIn('f"{mode}_{LATTICE_VARIANT_KEY}"', source)
+        self.assertIn("combo_items=list(LATTICE_VARIANTS)", source)
 
-    def test_lattice_sheet_selector_helpers_are_removed(self) -> None:
-        """Legacy selector helpers must not restore the sheet option."""
-        source = Path("ui_components/mode_page_core_mixin.py").read_text(encoding="utf-8")
+    def test_lattice_form_visibility_uses_the_family_source(self) -> None:
+        """The selector must hide outside lattice without a page-local fallback."""
+        source = Path("ui_components/mode_page_fields_mixin.py").read_text(encoding="utf-8")
 
-        self.assertNotIn("_attach_lattice_variant_buttons_to_row", source)
-        self.assertNotIn("lattice_variant", source)
+        self.assertIn('variant_row.setVisible(self._family_for_mode(mode) == "lattice")', source)
 
     def test_mode_pages_do_not_show_horizontal_scrollbars(self) -> None:
         """Mode forms must not fall back to nested horizontal scrolling."""
@@ -97,8 +97,33 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertNotIn("self.input_button_font_size = max(12", theme_source)
         self.assertNotIn("input_text_font_size\") or 12", widget_source)
 
-    def test_coordinate_dropdown_is_inline_below_mode_title(self) -> None:
-        """Coordinate selector should be a single dropdown below the mode title."""
+    def test_structure_selector_uses_family_specific_label(self) -> None:
+        """TPMS selectors must not fall back to the Truss Lattice label."""
+        constants_source = Path("constants.py").read_text(encoding="utf-8")
+        core_source = Path("ui_components/mode_page_core_mixin.py").read_text(encoding="utf-8")
+        mode_source = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
+
+        self.assertIn('LATTICE_LABEL = "Lattice"', constants_source)
+        self.assertIn("def _structure_selector_label", core_source)
+        self.assertIn("return TRUSS_LATTICE_LABEL", core_source)
+        self.assertIn("return LATTICE_LABEL", core_source)
+        self.assertIn("self._structure_selector_label(mode)", mode_source)
+
+    def test_unit_cell_geometry_is_removed_outside_truss_lattice(self) -> None:
+        """Metric controls must be removed when the active family is not lattice."""
+        fields_source = Path("ui_components/mode_page_fields_mixin.py").read_text(encoding="utf-8")
+        mode_source = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
+
+        self.assertIn("def _sync_unit_cell_geometry_group", fields_source)
+        self.assertNotIn("create_unit_cell_geometry_group", mode_source)
+        self.assertIn("self._sync_unit_cell_geometry_group(mode)", mode_source)
+        self.assertIn('self._family_for_mode(mode) == "lattice"', fields_source)
+        self.assertIn("def _remove_unit_cell_geometry_group", fields_source)
+        self.assertIn("removeWidget(group)", fields_source)
+        self.assertIn("unit_cell_metric_input_keys(mode)", fields_source)
+
+    def test_coordinate_icons_are_inline_below_mode_title(self) -> None:
+        """Coordinate selector should be a compact icon strip below the mode title."""
         source = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
         selector = source.split("def _add_coordinate_selector", 1)[1].split("def _create_negative_toggle", 1)[0]
         core_source = Path("ui_components/mode_page_core_mixin.py").read_text(encoding="utf-8")
@@ -107,11 +132,10 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertIn("layout.addLayout(title_row)", header)
         self.assertLess(header.index("layout.addLayout(title_row)"), header.index("self._add_coordinate_selector(layout, mode)"))
         self.assertIn("selector_row_layout = QHBoxLayout(selector_row)", selector)
-        self.assertIn("selector_layout = QHBoxLayout(selector)", selector)
-        self.assertIn("combo = self._create_coordinate_selector_combo(mode, active_system)", selector)
-        self.assertIn("selector_layout.addWidget(combo)", selector)
-        self.assertNotIn("coordinate_selector_buttons", source)
-        self.assertNotIn("selector_layout = QVBoxLayout(selector)", selector)
+        self.assertIn("selector = self._create_coordinate_system_selector(mode, active_system)", selector)
+        self.assertIn("selector_row_layout.addWidget(selector)", selector)
+        self.assertIn("coordinate_system_selectors", source)
+        self.assertNotIn("_create_coordinate_selector_combo", source)
 
     def test_coordinate_dropdown_aligns_with_lattice_dropdown(self) -> None:
         """Coordinate and lattice dropdown rows must share the same left edge."""
@@ -132,8 +156,8 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         builder._refresh_coordinate_selector_texts()
         builder._update_coord_note("Gradient")
 
-        combo = builder.app.coordinate_selector_combos["Gradient"]
-        self.assertEqual(["Cartesian", "Cylindrical", "Spherical"], combo.texts)
+        selector = builder.app.coordinate_system_selectors["Gradient"]
+        self.assertEqual("Cylindrical", selector.labels["cylindrical"])
         self.assertIn("Coordinate system (Cylindrical)", builder.app._coord_notes["Gradient"].text)
         self.assertNotIn("Koordinat", builder.app._coord_notes["Gradient"].text)
 
@@ -164,7 +188,8 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertIn("C_BTN_RED if checked else C_BTN_GREEN", source)
         self.assertIn("widget.setEnabled(not checked)", source)
         self.assertIn("return self._auto_mesh_spacing_for_key(key)", state_source)
-        self.assertIn("auto_mesh_spacing(*values)", state_source)
+        self.assertIn("auto_mesh_resolution(", state_source)
+        self.assertIn("self.app._auto_mesh_spacing_for_key(key)", source)
 
     def test_mesh_spacing_rows_put_auto_after_input(self) -> None:
         """Shared mesh rows must not regress to Auto before the input."""
@@ -240,13 +265,15 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertIn("self._visible_sticky_actions_height()", source)
         self.assertIn("def _target_stack_height", source)
 
-    def test_fdm_stack_uses_available_height_for_bottom_actions(self) -> None:
-        """FDM page must fill the stack so its action row can sit at the bottom."""
-        source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
-        block = source.split("def _target_stack_height", 1)[1].split("def _visible_sticky_actions_height", 1)[0]
+    def test_fdm_and_fusion_stacks_use_all_available_height(self) -> None:
+        """Long FDM and Fusion forms must not leave a spacer over their lower inputs."""
+        layout = object.__new__(MainWindowLayoutMixin)
 
-        self.assertIn('getattr(self, "current_mode", "") == "FDM"', block)
-        self.assertIn("return available_height", block)
+        for mode in ("FDM", "Fusion", "Nested"):
+            layout.current_mode = mode
+            self.assertEqual(500, layout._target_stack_height(420, 500))
+        layout.current_mode = "Normal"
+        self.assertEqual(420, layout._target_stack_height(420, 500))
 
     def test_sticky_actions_bar_is_not_framed_as_inner_group(self) -> None:
         """Actions already lives in its own lower area and must not look double-boxed."""
@@ -278,14 +305,14 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertIn("QSizePolicy.Policy.Expanding", block)
         self.assertIn("STICKY_ACTIONS_BOTTOM_GAP", sticky_block)
 
-    def test_fdm_mode_disables_left_panel_spacer(self) -> None:
-        """FDM must not keep the removed FDM/FFF toggle blank space alive."""
+    def test_full_height_modes_disable_left_panel_spacer(self) -> None:
+        """FDM and Fusion must not keep blank space between form and sticky actions."""
         layout_source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
         state_source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
         spacer_block = layout_source.split("def _sync_left_panel_content_spacer", 1)[1].split("def _visible_sticky_actions_height", 1)[0]
         sticky_block = state_source.split("def _sync_sticky_mesh_control", 1)[1].split("def _refresh_fdm_target_summary", 1)[0]
 
-        self.assertIn('getattr(self, "current_mode", "") == "FDM"', spacer_block)
+        self.assertIn("self._mode_page_fills_available_height()", spacer_block)
         self.assertIn("QSizePolicy.Policy.Fixed", spacer_block)
         self.assertIn("QSizePolicy.Policy.Expanding", spacer_block)
         self.assertIn("self._sync_left_panel_content_spacer()", sticky_block)
@@ -324,7 +351,8 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         mode_page_source = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
         helper_source = Path("ui_components/parameter_menu_group.py").read_text(encoding="utf-8")
 
-        self.assertIn('create_parameter_menu_group("Twist", actions=self._build_twist_header_actions())', twist_source)
+        self.assertIn('create_parameter_menu_group("Twist")', twist_source)
+        self.assertNotIn("_build_twist_header_actions", twist_source)
         self.assertIn('create_collapsible_group_box("Gradient")', gradient_source)
         self.assertNotIn("title_as_header", gradient_source)
         self.assertIn("button.setChecked(expanded)", helper_source)
@@ -406,7 +434,7 @@ class _RadiusStateProbe(MainWindowLanguageAudioMixin):
     def __init__(self, mode: str) -> None:
         self.current_language = "EN"
         self.imported_geometry = None
-        self.coordinate_selector_combos = {}
+        self.coordinate_system_selectors = {}
         self.inputs = {
             f"{mode}_bound": _TextControl("Cuboid"),
             f"{mode}_radius": _StateControl(),
@@ -455,35 +483,19 @@ class _LabelProbe:
         self.visible = bool(visible)
 
 
-class _ComboProbe:
+class _CoordinateSelectorProbe:
     def __init__(self) -> None:
-        self.texts = []
-        self.values = []
-        self.index = 0
+        self.labels = {}
 
-    def blockSignals(self, _blocked: bool) -> None:
-        return
-
-    def clear(self) -> None:
-        self.texts.clear()
-        self.values.clear()
-
-    def addItem(self, text: str, value: str) -> None:
-        self.texts.append(str(text))
-        self.values.append(str(value))
-
-    def findData(self, value: str, _role=None) -> int:
-        return self.values.index(value) if value in self.values else -1
-
-    def setCurrentIndex(self, index: int) -> None:
-        self.index = int(index)
+    def refresh_labels(self, labels: dict[str, str]) -> None:
+        self.labels = dict(labels)
 
 
 class _CoordinateLanguageApp(SimpleNamespace):
     def __init__(self) -> None:
         super().__init__(
             current_language="EN",
-            coordinate_selector_combos={"Gradient": _ComboProbe()},
+            coordinate_system_selectors={"Gradient": _CoordinateSelectorProbe()},
             _coord_notes={"Gradient": _LabelProbe()},
             inputs={"Gradient_bound": _TextControl("Cuboid")},
         )

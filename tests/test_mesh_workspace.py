@@ -21,7 +21,6 @@ from services.mesh_workspace_options import (
     MESH_WORKSPACE_MESH_OPTIONS,
     MESH_WORKSPACE_OPTION_FAST_HEX,
     MESH_WORKSPACE_OPTION_SOLID_TET,
-    MESH_WORKSPACE_OPTION_SURFACE,
 )
 from services.regional_surface_mesh import RegionalSurfaceMeshSettings, apply_regional_surface_density
 from ui_components.mesh_workspace_page import MeshWorkspacePageMixin
@@ -38,26 +37,25 @@ MESH_PAGE_PATH = ROOT / "ui_components" / "mesh_workspace_page.py"
 class MeshWorkspaceTest(unittest.TestCase):
     """Regression coverage for the Mesh workspace."""
 
-    def test_mesh_tab_is_registered(self) -> None:
-        """Mesh must be a dedicated main tab with one surface mesh page."""
-        tab_ids = [tab_id for tab_id, _label in MAIN_TABS]
-        self.assertEqual("regions", tab_ids[tab_ids.index("mesh") - 1])
-        self.assertEqual(["Surface Mesh"], SUB_TABS["mesh"])
-        self.assertEqual("Surface Mesh", MODE_TITLES["Surface Mesh"])
-
-    def test_surface_mesh_hides_shared_generate_bar(self) -> None:
-        """Mesh workspace must not expose the old geometry Generate bar."""
-        self.assertIn("Surface Mesh", NON_GENERATIVE_MODES)
-        source = MODE_STATE_PATH.read_text(encoding="utf-8")
-        self.assertIn('elif mode == "Surface Mesh"', source)
-        self.assertIn("self.current_mode in NON_GENERATIVE_MODES", source)
-
-    def test_surface_mesh_page_has_focused_builder(self) -> None:
-        """ModePageBuilder must route Mesh to the focused mesh page mixin."""
+    def test_mesh_export_has_no_navigation_fallback(self) -> None:
+        """Mesh preparation must only be opened from the shared export action."""
+        tab_ids = {tab_id for tab_id, _label in MAIN_TABS}
+        self.assertNotIn("mesh", tab_ids)
+        self.assertNotIn("mesh", SUB_TABS)
+        self.assertNotIn("Surface Mesh", MODE_TITLES)
+        self.assertNotIn("Surface Mesh", NON_GENERATIVE_MODES)
         source = MODE_PAGES_PATH.read_text(encoding="utf-8")
         self.assertIn("MeshWorkspacePageMixin", source)
-        self.assertIn('if mode == "Surface Mesh"', source)
-        self.assertIn("return self._create_mesh_workspace_page()", source)
+        self.assertNotIn('if mode == "Surface Mesh"', source)
+
+    def test_fem_mesh_dialog_reuses_workspace_controls(self) -> None:
+        """FEM Mesh must open the existing volume-mesh settings surface."""
+        source = MESH_PAGE_PATH.read_text(encoding="utf-8")
+        sticky_source = (ROOT / "ui_components" / "sticky_actions_bar.py").read_text(encoding="utf-8")
+        self.assertIn("def open_fem_mesh_dialog", source)
+        self.assertIn("self._create_mesh_workspace_page()", source)
+        self.assertIn("owner.open_fem_mesh_dialog", sticky_source)
+        self.assertIn('MESH_WORKSPACE_MODE = "FEM Mesh"', source)
 
     def test_prepare_surface_mesh_uses_surface_triangle_clean_path(self) -> None:
         """Surface preparation must not fall back to a passive summary only."""
@@ -131,26 +129,39 @@ class MeshWorkspaceTest(unittest.TestCase):
 
     def test_solid_export_offers_solver_volume_formats(self) -> None:
         """Volume export must expose Abaqus and Ansys solid mesh formats."""
-        source = MESH_PAGE_PATH.read_text(encoding="utf-8")
+        source = (ROOT / "ui_components" / "solid_mesh_export_dialog.py").read_text(encoding="utf-8")
+        source += (ROOT / "ui_components" / "solid_mesh_export_constants.py").read_text(encoding="utf-8")
         self.assertIn("Abaqus Solid Mesh (*.inp)", source)
         self.assertIn("Ansys Solid Mesh (*.cdb)", source)
         self.assertIn("export_abaqus_volume_inp", source)
         self.assertIn("export_ansys_volume_cdb", source)
 
+    def test_solver_export_is_only_available_in_the_fem_workspace(self) -> None:
+        """Solver output must not retain a separate sticky Solid Export path."""
+        sticky = (ROOT / "ui_components" / "sticky_actions_bar.py").read_text(encoding="utf-8")
+        workspace = MESH_PAGE_PATH.read_text(encoding="utf-8")
+        self.assertIn("Solver Export", workspace)
+        self.assertIn("_export_current_solid_mesh", workspace)
+        self.assertNotIn("Solid Export", sticky)
+
     def test_mesh_workspace_has_mesh_type_dropdown(self) -> None:
         """Mesh operations must be selected through one dropdown-backed Apply path."""
         values = {option.value for option in MESH_WORKSPACE_MESH_OPTIONS}
-        self.assertEqual({MESH_WORKSPACE_OPTION_SURFACE, MESH_WORKSPACE_OPTION_SOLID_TET, MESH_WORKSPACE_OPTION_FAST_HEX}, values)
+        self.assertEqual({MESH_WORKSPACE_OPTION_SOLID_TET, MESH_WORKSPACE_OPTION_FAST_HEX}, values)
         source = MESH_PAGE_PATH.read_text(encoding="utf-8")
         self.assertIn("_mesh_workspace_type_combo", source)
         self.assertIn("_apply_selected_mesh_workspace_operation", source)
 
-    def test_mesh_options_live_inside_region_density_group(self) -> None:
-        """Mesh options must not return to the old bottom action row."""
-        group_source = _function_source("_create_region_density_group", "_region_density_grid")
+    def test_local_refinement_is_closed_and_separate_from_preparation(self) -> None:
+        """Local FEM refinement must not obscure the basic mesh export flow."""
+        group_source = _function_source("_create_mesh_preparation_group", "_create_local_refinement_group")
+        refinement_source = _function_source("_create_local_refinement_group", "_region_density_grid")
         action_source = _function_source("_mesh_workspace_buttons", "_mesh_workspace_type_combo")
 
         self.assertIn("_add_mesh_workspace_options", group_source)
+        self.assertIn("create_collapsible_group_box", refinement_source)
+        self.assertIn("collapsed=True", refinement_source)
+        self.assertIn("_add_region_density_controls", refinement_source)
         self.assertNotIn("_mesh_workspace_type_combo()", action_source)
         self.assertNotIn("MESH_REGION_MESH_APPLY_TEXT", action_source)
 
@@ -195,6 +206,23 @@ class MeshWorkspaceTest(unittest.TestCase):
 
         self.assertIn("Points: 0", page.app.mesh_workspace_summary_label.text)
 
+    def test_closed_mesh_export_dialog_clears_summary_widget_references(self) -> None:
+        """Solid refresh must not target labels deleted with the export dialog."""
+        page = MeshWorkspacePageMixin()
+        page.app = SimpleNamespace(
+            page_meta={"FEM Mesh": {}},
+            mesh_workspace_summary_label=_FakeLabel(),
+            solid_mesh_summary_label=_FakeLabel(),
+            mesh_workspace_readiness_label=_FakeLabel(),
+        )
+
+        page._clear_mesh_export_dialog_state()
+
+        self.assertNotIn("FEM Mesh", page.app.page_meta)
+        self.assertIsNone(page.app.mesh_workspace_summary_label)
+        self.assertIsNone(page.app.solid_mesh_summary_label)
+        self.assertIsNone(page.app.mesh_workspace_readiness_label)
+
     def test_region_density_subdivides_selected_surface_band(self) -> None:
         """Regional density must refine only the selected surface band."""
         mesh = _pyvista_square_mesh()
@@ -204,10 +232,11 @@ class MeshWorkspaceTest(unittest.TestCase):
         self.assertEqual(1, result.selected_cells)
         self.assertEqual(5, result.stats.cells)
 
-    def test_mesh_workspace_exposes_region_density_controls(self) -> None:
-        """Mesh tab must not regress to summary-only surface preparation."""
+    def test_mesh_workspace_keeps_local_refinement_in_advanced_controls(self) -> None:
+        """Local refinement must remain available without dominating mesh export."""
         source = MESH_PAGE_PATH.read_text(encoding="utf-8")
-        self.assertIn("_create_region_density_group", source)
+        self.assertIn("_create_local_refinement_group", source)
+        self.assertIn("MESH_LOCAL_REFINEMENT_TITLE", source)
         self.assertIn("_apply_region_density_to_current_mesh", source)
         self.assertIn("apply_regional_surface_density", source)
 

@@ -21,17 +21,16 @@ from PySide6.QtWidgets import (
 )
 from services.file_dialog_history import get_save_file_name
 from services.window_size_state import bind_window_size_state
+from .compact_button_tooltip_constants import DECREASE_VALUE_TOOLTIP, INCREASE_VALUE_TOOLTIP
+from .compact_button_tooltips import set_axis_selection_purpose, set_button_purpose
 
 from constants import (
     SECTION_AXIS_ITEMS,
-    SECTION_CAP_COLOR,
-    SECTION_CAP_COLOR_OPTIONS,
     SECTION_COARSE_STEP,
     SECTION_PROFILE_AXIS_COLOR,
     SECTION_PROFILE_BACKGROUND_COLOR,
     SECTION_DIALOG_WIDTH,
     SECTION_FINE_STEP,
-    SECTION_CAP_COLOR_PICKER_TITLE,
     SECTION_AREA_DISABLED_TEXT,
     SECTION_AREA_UNAVAILABLE_TEXT,
     SECTION_AREA_LABEL,
@@ -108,7 +107,6 @@ class SectionControlDialog(QDialog):
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(8)
         layout.addLayout(self._build_toggle_row())
-        layout.addLayout(self._build_color_row())
         layout.addLayout(self._build_axis_row())
         layout.addLayout(self._build_position_row())
         layout.addWidget(self._build_area_bar())
@@ -129,25 +127,6 @@ class SectionControlDialog(QDialog):
         row.addStretch(1)
         return row
 
-    def _build_color_row(self) -> QHBoxLayout:
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        title = QLabel("Cut color")
-        title.setObjectName("sectionHeader")
-        row.addWidget(title)
-        self.color_preview = QPushButton()
-        self.color_preview.setFixedSize(26, 24)
-        self.color_preview.setObjectName("sectionColorPreview")
-        self.color_preview.clicked.connect(self._on_color_pick)
-        self.color_preview.setToolTip(SECTION_CAP_COLOR_PICKER_TITLE)
-        row.addWidget(self.color_preview)
-        self.color_combo = QComboBox()
-        for label, color in SECTION_CAP_COLOR_OPTIONS:
-            self.color_combo.addItem(label, color)
-        self.color_combo.currentIndexChanged.connect(self._on_color_changed)
-        row.addWidget(self.color_combo, 1)
-        return row
-
     def _build_axis_row(self) -> QHBoxLayout:
         row = QHBoxLayout()
         row.setSpacing(8)
@@ -156,6 +135,7 @@ class SectionControlDialog(QDialog):
         row.addWidget(title)
         for axis in SECTION_AXIS_ITEMS:
             button = QPushButton(axis)
+            set_axis_selection_purpose(button, axis)
             button.setObjectName("sectionAxisButton")
             button.setCheckable(True)
             button.setFixedSize(34, 26)
@@ -183,6 +163,8 @@ class SectionControlDialog(QDialog):
     def _create_position_widgets(self) -> None:
         self.minus_button = QPushButton("-")
         self.plus_button = QPushButton("+")
+        set_button_purpose(self.minus_button, DECREASE_VALUE_TOOLTIP)
+        set_button_purpose(self.plus_button, INCREASE_VALUE_TOOLTIP)
         self.minus_button.setObjectName("sectionStepButton")
         self.plus_button.setObjectName("sectionStepButton")
         self.minus_button.setFixedSize(30, 24)
@@ -204,6 +186,8 @@ class SectionControlDialog(QDialog):
         self.minus_button.clicked.connect(lambda: self.app._nudge_section_position(-SECTION_COARSE_STEP))
         self.plus_button.clicked.connect(lambda: self.app._nudge_section_position(SECTION_COARSE_STEP))
         self.slider.valueChanged.connect(self.app._on_section_slider_changed)
+        self.slider.sliderPressed.connect(self.app._on_section_slider_pressed)
+        self.slider.sliderReleased.connect(self.app._on_section_slider_released)
         self.spin.valueChanged.connect(self._on_spin_changed)
 
     def _on_section_toggle_clicked(self) -> None:
@@ -212,18 +196,9 @@ class SectionControlDialog(QDialog):
     def _on_spin_changed(self, value: float) -> None:
         self.app._on_section_slider_changed(round(value))
 
-    def _on_color_pick(self) -> None:
-        self.app._choose_section_cap_color()
-
-    def _on_color_changed(self) -> None:
-        color = self.color_combo.currentData()
-        if color:
-            self.app._set_section_cap_color(str(color))
-
     def sync_from_app(self) -> None:
         """Refresh dialog widgets from the main application section state."""
         self._sync_toggles()
-        self._sync_color()
         self._sync_position()
         self._sync_axis_buttons()
         self._sync_area_value()
@@ -258,20 +233,6 @@ class SectionControlDialog(QDialog):
         color = C_BTN_GREEN if active else C_BTN_BEIGE
         set_button_family(button, family_for_action_color(color))
         button.setStyleSheet(action_button_style(color, 11))
-
-    def _sync_color(self) -> None:
-        configured_color = str(getattr(self.app, "section_cap_color", SECTION_CAP_COLOR))
-        color = str(getattr(self.app, "_section_cap_render_color", lambda: configured_color)())
-        self.color_preview.setStyleSheet(
-            f"background: {color}; border: 1px solid #0f172a; border-radius: 6px;"
-        )
-        self.color_preview.setEnabled(bool(self.app.section_enabled and self.app.section_cap_enabled))
-        index = self.color_combo.findData(configured_color)
-        self.color_combo.setEnabled(bool(self.app.section_enabled and self.app.section_cap_enabled))
-        if index >= 0:
-            self.color_combo.blockSignals(True)
-            self.color_combo.setCurrentIndex(index)
-            self.color_combo.blockSignals(False)
 
     def _sync_position(self) -> None:
         value = int(self.app.section_position)
@@ -530,6 +491,7 @@ class SectionAdvancedDialog(QDialog):
             action = QWidgetAction(menu)
             action.setText(axis)
             button = QPushButton(axis)
+            set_axis_selection_purpose(button, axis)
             button.setObjectName("sectionAdvancedAxisMenuItem")
             button.setFixedSize(36, 24)
             button.clicked.connect(lambda _checked=False, value=axis, menu_ref=menu: self._choose_axis(value, menu_ref))
@@ -544,6 +506,7 @@ class SectionAdvancedDialog(QDialog):
     def _set_axis_button_text(self, axis: str) -> None:
         axis = axis if axis in SECTION_AXIS_ITEMS else "Z"
         self.axis_button.setText(axis)
+        set_axis_selection_purpose(self.axis_button, axis)
 
     def _add_percent_control(self, row: QHBoxLayout, label: str, attr_name: str, value: int) -> None:
         spin = QSpinBox()
@@ -552,7 +515,7 @@ class SectionAdvancedDialog(QDialog):
         spin.setSuffix("%")
         spin.setValue(value)
         spin.setFixedWidth(SECTION_PERCENT_SPINBOX_WIDTH)
-        self._apply_datawert_stepper_runtime(spin)
+        self._apply_compact_stepper_runtime(spin)
         setattr(self, attr_name, spin)
         row.addWidget(self._labeled_control(label, spin))
 
@@ -607,11 +570,11 @@ class SectionAdvancedDialog(QDialog):
         self.precision_spin.setSingleStep(SECTION_ANALYSIS_SAMPLE_STEP)
         self.precision_spin.setValue(SECTION_ANALYSIS_SAMPLE_COUNT)
         self.precision_spin.setFixedWidth(SECTION_ADVANCED_PRECISION_SPINBOX_WIDTH)
-        self._apply_datawert_stepper_runtime(self.precision_spin)
+        self._apply_compact_stepper_runtime(self.precision_spin)
 
     @staticmethod
-    def _apply_datawert_stepper_runtime(spin: QSpinBox) -> None:
-        spin.setProperty("stepperFamily", "DataWertStepper")
+    def _apply_compact_stepper_runtime(spin: QSpinBox) -> None:
+        spin.setProperty("stepperFamily", "GitterburgCompactStepper")
         spin.setKeyboardTracking(False)
         spin.setAccelerated(True)
         spin.setButtonSymbols(QSpinBox.ButtonSymbols.UpDownArrows)

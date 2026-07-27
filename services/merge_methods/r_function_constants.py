@@ -1,0 +1,17 @@
+from __future__ import annotations
+
+
+R_FUNCTION_BLEND_WIDTH_DEFAULT = 0.14
+R_FUNCTION_BLEND_WIDTH_MAXIMUM = 2.0
+R_FUNCTION_BLEND_WIDTH_MINIMUM = 0.001
+R_FUNCTION_EMPHASIS_DEFAULT = 1.0
+R_FUNCTION_EMPHASIS_MAXIMUM = 1.0
+R_FUNCTION_EMPHASIS_MINIMUM = 0.0
+R_FUNCTION_EQUATION = (
+    "R_lambda = (1-lambda)B_exact + lambda[a+b +/- (|a|^p+|b|^p)^(1/p)], "
+    "where B_exact is min for union and max for intersection."
+)
+R_FUNCTION_SHARPNESS_DEFAULT = 2.0
+R_FUNCTION_SHARPNESS_MAXIMUM = 64.0
+R_FUNCTION_SHARPNESS_MINIMUM = 1.0
+

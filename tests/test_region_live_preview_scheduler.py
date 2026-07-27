@@ -31,6 +31,7 @@ class FakeTimer:
         self.interval = 0
         self.single_shot = False
         self.start_count = 0
+        self.stop_count = 0
 
     def setSingleShot(self, value: bool) -> None:
         """Record single-shot state."""
@@ -43,6 +44,10 @@ class FakeTimer:
     def start(self) -> None:
         """Record timer start calls."""
         self.start_count += 1
+
+    def stop(self) -> None:
+        """Record timer cancellation calls."""
+        self.stop_count += 1
 
 
 class TimerFactory:
@@ -102,6 +107,17 @@ class RegionLivePreviewSchedulerTest(unittest.TestCase):
         source = Path("ui_components/region_studio_generation_mixin.py").read_text(encoding="utf-8")
         self.assertIn("self.app.region_live_preview_scheduler.schedule", source)
         self.assertNotIn("region_studio_region_live_timers", source)
+
+    def test_cancel_all_stops_queued_previews(self) -> None:
+        """Stop and Clear must cancel every queued local preview."""
+        factory = TimerFactory()
+        scheduler = RegionLivePreviewScheduler(factory)
+        control = {REGION_LOCAL_LIVE_KEY: LiveButton(True)}
+        scheduler.schedule("parent", control, REGION_LIVE_PREVIEW_MODE, lambda: None)
+
+        self.assertTrue(scheduler.cancel_all())
+        self.assertEqual(1, factory.timers[0].stop_count)
+        self.assertFalse(scheduler.cancel_all())
 
 
 if __name__ == "__main__":

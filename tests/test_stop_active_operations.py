@@ -15,7 +15,9 @@ class StopActiveOperationsTest(unittest.TestCase):
         source = (ROOT / "ui_components" / "main_window_geometry_project_mixin.py").read_text(encoding="utf-8")
 
         self.assertIn("def stop_active_operations(self) -> bool:", source)
-        self.assertIn("if self.stop_active_operations():", source)
+        self.assertIn("self.cancel_active_background_tasks()", source)
+        self.assertIn("self.stop_active_operations()", source)
+        self.assertNotIn("if self.stop_active_operations():", source)
         self.assertIn("def closeEvent(self, event) -> None:", source)
         self.assertIn("self.stop_active_operations()", source)
 
@@ -27,11 +29,20 @@ class StopActiveOperationsTest(unittest.TestCase):
         self.assertIn("self.stop_active_operations()", block)
         self.assertNotIn("self.cancel_active_generation()", block)
 
-    def test_sticky_stop_stays_on_clear_current_model(self) -> None:
-        """The main red Stop button must keep using the shared clear owner."""
-        source = (ROOT / "ui_components" / "sticky_actions_bar.py").read_text(encoding="utf-8")
+    def test_status_stop_only_uses_the_shared_stop_owner(self) -> None:
+        """The separate red Stop button must not clear the current model."""
+        source = (ROOT / "ui_components" / "main_window_layout.py").read_text(encoding="utf-8")
 
-        self.assertIn("owner.sticky_stop_btn.clicked.connect(owner.clear_current_model)", source)
+        self.assertIn("self.status_stop_button.clicked.connect(self.stop_active_operations)", source)
+        self.assertNotIn("self.status_stop_button.clicked.connect(self.clear_current_model)", source)
+
+    def test_region_clear_stops_work_before_clearing(self) -> None:
+        """Studio Clear must cancel workers and then clear the viewport."""
+        source = (ROOT / "ui_components" / "region_studio_contacts_mixin.py").read_text(encoding="utf-8")
+        block = source.split("def _region_studio_clear", 1)[1].split("def _region_studio_refresh_table", 1)[0]
+
+        self.assertLess(block.index("self.app.stop_active_operations()"), block.index("RegionProject()"))
+        self.assertIn("self.app._clear_current_model_state()", block)
 
 
 if __name__ == "__main__":

@@ -7,12 +7,20 @@ from typing import Any
 import numpy as np
 
 from core.analysis import extract_partitioned_solid_mesh
+from core.tpms_surface_mesh import extract_tpms_surface_mesh
 from services.fdm_layer_quantizer import quantize_vertices_to_fdm_layers
 from services.cad_region_mapping import preserved_geometry_shell_field
 from services.model_service_fields import _raise_if_cancelled
 from services.model_service_constants import CENTER_GAP_ENABLED_KEY, CENTER_GAP_THRESHOLD_KEY
 from services.negative_geometry_constants import NEGATIVE_GEOMETRY_KEY
 from services.negative_geometry_field import complement_signed_field
+from services.tpms_morphology import (
+    TPMS_SHEET,
+    is_zero_thickness_tpms_surface,
+    morphology_signed_field,
+    normalized_tpms_morphology,
+    normalized_tpms_solid_phase,
+)
 
 
 BoundaryLayersField = Callable[[np.ndarray, np.ndarray, np.ndarray, list[float], str, Any, dict[str, Any]], np.ndarray | None]
@@ -20,6 +28,7 @@ SandwichField = Callable[[np.ndarray, np.ndarray, np.ndarray, list[float], str, 
 WallLayerSplitter = Callable[[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict[str, Any], Any], tuple[np.ndarray, dict | None]]
 VertexTwister = Callable[[np.ndarray, list[float], str, dict], np.ndarray]
 SolidMeshExtractor = Callable[[np.ndarray, np.ndarray, np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]]
+SurfaceMeshExtractor = Callable[[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]]
 
 
 @dataclass(frozen=True)
@@ -54,6 +63,7 @@ class MeshExtractionDependencies:
     wall_layer_meshes_from_signed_field: WallLayerSplitter
     apply_twist_to_vertices: VertexTwister
     extract_solid_mesh: SolidMeshExtractor = extract_partitioned_solid_mesh
+    extract_surface_mesh: SurfaceMeshExtractor = extract_tpms_surface_mesh
 
 
 @dataclass(frozen=True)
@@ -68,6 +78,8 @@ class MeshExtractionResult:
 
 def extract_model_mesh(input_data: MeshExtractionInput, dependencies: MeshExtractionDependencies) -> MeshExtractionResult:
     """Build the signed field and extract vertices/faces."""
+    if is_zero_thickness_tpms_surface(input_data.values):
+        return _extract_zero_thickness_surface(input_data, dependencies)
     signed_field = _base_signed_field(input_data)
     signed_field = _apply_boundary_layers(signed_field, input_data, dependencies)
     _raise_if_cancelled(input_data.cancel_check)
@@ -83,13 +95,38 @@ def extract_model_mesh(input_data: MeshExtractionInput, dependencies: MeshExtrac
     return MeshExtractionResult(signed_field, vertices, faces, wall_layer_parts)
 
 
+def _extract_zero_thickness_surface(
+    input_data: MeshExtractionInput, dependencies: MeshExtractionDependencies,
+) -> MeshExtractionResult:
+    surface_field = _surface_source_field(input_data)
+    vertices, faces = dependencies.extract_surface_mesh(
+        surface_field, input_data.boundary_field,
+        input_data.real_x, input_data.real_y, input_data.real_z,
+    )
+    vertices = _apply_generated_twist(vertices, None, input_data, dependencies)
+    vertices = _apply_fdm_layers(vertices, None, input_data)
+    return MeshExtractionResult(surface_field, vertices, faces, None)
+
+
+def _surface_source_field(input_data: MeshExtractionInput) -> np.ndarray:
+    source = input_data.signed_field_override
+    if source is None:
+        source = input_data.field_values
+    return np.asarray(source, dtype=np.float32)
+
+
 def _base_signed_field(input_data: MeshExtractionInput) -> np.ndarray:
     if input_data.signed_field_override is not None:
         signed = np.asarray(input_data.signed_field_override, dtype=np.float32)
     else:
         absolute = np.abs(input_data.field_values).astype(np.float32, copy=False)
-        signed = absolute - input_data.thickness_field
-        if input_data.values.get(CENTER_GAP_ENABLED_KEY):
+        signed = morphology_signed_field(
+            input_data.field_values,
+            input_data.thickness_field,
+            normalized_tpms_morphology(input_data.values),
+            normalized_tpms_solid_phase(input_data.values),
+        )
+        if input_data.values.get(CENTER_GAP_ENABLED_KEY) and normalized_tpms_morphology(input_data.values) == TPMS_SHEET:
             inner = float(input_data.values.get(CENTER_GAP_THRESHOLD_KEY, 0.0) or 0.0) - absolute
             np.maximum(signed, inner, out=signed)
     np.maximum(signed, input_data.boundary_field, out=signed)

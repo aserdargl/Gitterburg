@@ -13,8 +13,10 @@ from constants import (
     EQUATION_TEXT_USER_MAX_HEIGHT,
     MODEL_COLOR,
 )
+from ui_components.dropdown_styles import standard_dropdown_popup_style
 from ui_components.main_window_startup_constants import INPUT_TEXT_FONT_SIZE_PROPERTY
 from ui_components.main_window_state_constants import DEFAULT_INPUT_TEXT_FONT_SIZE
+from ui_components.compact_button_tooltips import set_short_option_purpose
 
 
 class _EditableLabel(QLineEdit):
@@ -280,6 +282,8 @@ class _ChoiceButtonGroup(QWidget):
         self._buttons = {}
         for opt in self._options:
             btn = QPushButton(opt)
+            if len(str(opt).strip()) <= 2:
+                set_short_option_purpose(btn, str(opt))
             btn.setCheckable(True)
             btn.setFixedHeight(24)
             btn.clicked.connect(lambda _checked=False, o=opt: self._select(o))
@@ -410,7 +414,14 @@ class _DragScrollArea(QScrollArea):
 
 
 class _NoScrollComboBox(QComboBox):
+    """Shared non-scrolling dropdown with the application's light popup family."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._apply_standard_popup_style()
+
     def showPopup(self):
+        self._apply_standard_popup_style()
         _fit_combo_popup_width(self)
         super().showPopup()
 
@@ -419,6 +430,11 @@ class _NoScrollComboBox(QComboBox):
             super().wheelEvent(event)
         else:
             event.ignore()
+
+    def _apply_standard_popup_style(self) -> None:
+        popup_style = standard_dropdown_popup_style()
+        if popup_style not in self.styleSheet():
+            self.setStyleSheet(self.styleSheet() + popup_style)
 
 
 def _fit_combo_popup_width(combo: QComboBox) -> None:

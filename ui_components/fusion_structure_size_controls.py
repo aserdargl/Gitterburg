@@ -1,0 +1,71 @@
+"""Per-structure dimensions for automatic Fusion Z stacking."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QGridLayout, QLabel, QVBoxLayout, QWidget
+
+from services.model_service_constants import (
+    CORE_LAYER_DISTANCE_MIN_MM,
+    CORE_LAYER_HEIGHT_KEY,
+    CORE_LAYER_LENGTH_X_KEY,
+    CORE_LAYER_WIDTH_Y_KEY,
+)
+from ui_components.core_layer_volume_controls import CoreVolumeInput
+
+FUSION_SIZE_DEFAULT_MM = 10.0
+FUSION_SIZE_INSERT_INDEX = 2
+FUSION_SIZE_LABEL_WIDTH = 58
+FUSION_SIZE_SPECS = (
+    ("Length (X)", CORE_LAYER_LENGTH_X_KEY),
+    ("Width (Y)", CORE_LAYER_WIDTH_Y_KEY),
+    ("Height (Z)", CORE_LAYER_HEIGHT_KEY),
+)
+
+
+def attach_fusion_structure_size_controls(structures: list[dict[str, Any]]) -> None:
+    """Attach independent XYZ size inputs to every Fusion structure card."""
+    for structure in structures:
+        layout = structure.get("layout")
+        if isinstance(layout, QVBoxLayout):
+            layout.insertWidget(FUSION_SIZE_INSERT_INDEX, _make_size_row(structure))
+
+
+def fusion_structure_size_widget_keys() -> tuple[str, ...]:
+    """Return generation keys owned by the Fusion size controls."""
+    return tuple(key for _label, key in FUSION_SIZE_SPECS)
+
+
+def _make_size_row(structure: dict[str, Any]) -> QWidget:
+    container = QWidget()
+    grid = QGridLayout(container)
+    grid.setContentsMargins(0, 2, 0, 0)
+    grid.setHorizontalSpacing(3)
+    for index, (text, key) in enumerate(FUSION_SIZE_SPECS):
+        _add_size_control(grid, structure, index, text, key)
+    return container
+
+
+def _add_size_control(grid: QGridLayout, structure: dict[str, Any], index: int, text: str, key: str) -> None:
+    label = _size_label(text)
+    field = CoreVolumeInput(_preserved_value(structure, key), CORE_LAYER_DISTANCE_MIN_MM)
+    field.setToolTip(f"{text} in millimeters; Fusion stacks this structure automatically along +Z.")
+    structure[key] = field
+    grid.addWidget(label, 0, index * 2)
+    grid.addWidget(field, 0, index * 2 + 1)
+
+
+def _preserved_value(structure: dict[str, Any], key: str) -> float:
+    value = structure.get(key, structure.get("_core_geometry_state", {}).get(key))
+    return float(value) if isinstance(value, (int, float)) else FUSION_SIZE_DEFAULT_MM
+
+
+def _size_label(text: str) -> QLabel:
+    label = QLabel(text)
+    label.setFixedWidth(FUSION_SIZE_LABEL_WIDTH)
+    label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+    label.setStyleSheet("font-size: 10px; font-weight: 600; color: #334155; border: none; background: transparent;")
+    return label
+

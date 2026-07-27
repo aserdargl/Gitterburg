@@ -1,7 +1,9 @@
 from services.cad_sketch_mode import CAD_SKETCH_MODE
+from services.fusion_mode_constants import FUSION_NESTED_MODE, FUSION_STANDARD_MODE
 from services.cad_structure_modes import CAD_STRUCTURE_MODES
 from services.multiple_design_constants import MULTIPLE_MAIN_TAB, MULTIPLE_MODE
-from services.texture.surface_style_catalog import SURFACE_FINISH_MODE
+from services.texture.surface_style_catalog import PATTERN_MODE, TEXTURE_STUDIO_MODE
+from constants import TRUSS_LATTICE_LABEL
 
 
 FUSION_GROUPS = {
@@ -39,14 +41,14 @@ FUSION_METHOD_DEFAULTS = {
 FUSION_PLACEHOLDER_MODES = set()
 
 MAIN_TABS = [
-    ("lattice", "Lattice"),
+    ("lattice", TRUSS_LATTICE_LABEL),
     ("tpms", "TPMS"),
+    ("auxetic", "Auxetic"),
     ("porous", "Porous"),
     (MULTIPLE_MAIN_TAB, MULTIPLE_MODE),
     ("fusion", "Fusion"),
     ("advanced", "Advanced"),
     ("regions", "CAD"),
-    ("mesh", "Mesh"),
     ("texture", "Texture"),
     ("printing", "3D Printing"),
 ]
@@ -64,11 +66,8 @@ SUB_TABS = {
         "Contacts",
     ],
     "texture": [
-        "Texture Studio",
-        SURFACE_FINISH_MODE,
-    ],
-    "mesh": [
-        "Surface Mesh",
+        TEXTURE_STUDIO_MODE,
+        PATTERN_MODE,
     ],
     "printing": [
         "FDM",
@@ -105,13 +104,25 @@ SUB_TABS = {
         "Stochastic Reconstruction",
         "Spinodal / Cahn-Hilliard",
     ],
+    "auxetic": [
+        "Auxetic",
+        "Gradient",
+        "Hybrid",
+        "Anisotropic",
+        "Graded",
+        "Shift",
+        "Hierarchic",
+    ],
     MULTIPLE_MAIN_TAB: [
         MULTIPLE_MODE,
     ],
     "fusion": [
-        "Fusion",
+        FUSION_STANDARD_MODE,
+        FUSION_NESTED_MODE,
     ],
 }
+
+TPMS_MODES = tuple(SUB_TABS["tpms"])
 
 PLACEHOLDER_MODES = {
     *FUSION_PLACEHOLDER_MODES,
@@ -120,22 +131,22 @@ PLACEHOLDER_MODES = {
 
 NON_GENERATIVE_MODES = {
     "FDM",
-    "Surface Mesh",
-    "Texture Studio",
+    TEXTURE_STUDIO_MODE,
+    PATTERN_MODE,
     CAD_SKETCH_MODE,
 }
 
 MODE_TITLES = {
-    "Texture Studio": "Texture",
-    SURFACE_FINISH_MODE: "Surface",
-    "Surface Mesh": "Surface Mesh",
+    TEXTURE_STUDIO_MODE: "Texture",
+    PATTERN_MODE: PATTERN_MODE,
     "FDM": "FDM",
-    "Region Studio": "Region Studio",
+    "Region Studio": "Studio",
     CAD_SKETCH_MODE: "CAD Sketch",
     "Contacts": "Contacts",
     "CAD TPMS": "TPMS",
-    "CAD Lattice": "Lattice",
+    "CAD Lattice": TRUSS_LATTICE_LABEL,
     "CAD Porous": "Porous",
+    "CAD Auxetic": "Auxetic",
     "Equation": "Equation",
     "Weierstrass Parametric": "W. Parametric",
     "Weierstrass Implicit": "W. Implicit",
@@ -143,8 +154,9 @@ MODE_TITLES = {
     "Gradient": "Gradient",
     "Hybrid": "Hybrid",
     "Anisotropic": "Anisotropic",
-    "Graded": "Cell Size Grading",
+    "Graded": "Cell Size",
     "Shift": "Shift",
+    "Auxetic": "Auxetic",
     "Hierarchic": "Hierarchic",
     "Wall Layers": "Wall Layers",
     "Voronoi Cell": "Voronoi",
@@ -157,7 +169,8 @@ MODE_TITLES = {
     "Spinodal / Cahn-Hilliard": "Spinodal / CH",
     MULTIPLE_MODE: MULTIPLE_MODE,
     "Custom Field": "Custom Field",
-    "Fusion": "Fusion",
+    FUSION_STANDARD_MODE: "Fusion",
+    FUSION_NESTED_MODE: "Nested",
     "Linear": "Linear",
     "Sigmoid": "Sigmoid",
     "Radial": "Radial",

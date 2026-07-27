@@ -1,0 +1,3 @@
+TPMS_COMPUTE_SUPPORTED_MODES = frozenset({"Normal", "Gradient"})
+TPMS_COMPUTE_SUPPORTED_FAMILY = "tpms"
+TPMS_STRUCTURE_KEY = "tpms"

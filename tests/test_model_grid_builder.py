@@ -45,6 +45,18 @@ class ModelGridBuilderTest(unittest.TestCase):
         self.assertEqual(2.0, grid.cell_size)
         self.assertEqual([5.0, 6.0, 7.0], grid.dims)
 
+    def test_fusion_core_grid_uses_structure_cell_size(self) -> None:
+        """Core-enabled Fusion must not return to the removed global cell path."""
+        grid = build_model_grid(
+            "Fusion",
+            {"cell": 9.0, "core_layers_enabled": True, "structures": [{"cell": 4.0}, {"cell": 2.0}]},
+            _context(),
+            mesh_points=4,
+            point_budget=None,
+        )
+
+        self.assertEqual(2.0, grid.cell_size)
+
     def test_core_layers_volume_grid_centers_size_on_entered_center(self) -> None:
         """Core Layers explicit volumes must not return to origin-corner sizing."""
         grid = build_model_grid(

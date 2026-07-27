@@ -119,6 +119,18 @@ def coordinate_button_style(active: bool, font_px: int) -> str:
     return _choice_style("#F0ECD8", "#3A3020", "#C0AE7A", font_px, 6, "#E3D7AF")
 
 
+def coordinate_icon_button_style() -> str:
+    """Return the shared coordinate icon-selector style."""
+    return (
+        "QPushButton { background: #FFFFFF; border: 1px solid #B8C3D1; "
+        "border-radius: 6px; padding: 2px; }"
+        "QPushButton:hover { background: #F3F6FA; border-color: #6A7F99; }"
+        f"QPushButton:checked {{ background: #E8EEF5; border: 2px solid {C_BTN_BLUE}; padding: 1px; }}"
+        "QPushButton:pressed { background: #DCE6F1; }"
+        "QPushButton:disabled { background: #F1F3F5; border-color: #D5DAE0; }"
+    )
+
+
 def axis_button_style(
     active: bool = False,
     checked: bool | None = None,
@@ -153,7 +165,9 @@ def axis_button_style(
 
 def equation_toggle_button_style(active: bool, font_px: int = 11) -> str:
     """Return shared style for equation-toggling buttons."""
-    return merge_method_button_style(active, font_px)
+    if active:
+        return _choice_style(C_BTN_BLUE, "white", "#1C3555", font_px, 7)
+    return _choice_style("#E5E7EB", "#334155", "#B8C0CC", font_px, 7, "#F3F4F6")
 
 
 def multiple_sample_button_style(active: bool, font_px: int = 10) -> str:
@@ -247,13 +261,6 @@ def material_color_button_style(color: str, font_px: int | str = DISPLAY_CONTROL
     )
 
 
-def solid_phase_toggle_button_style(active: bool) -> str:
-    """Return the Solid material toggle style."""
-    if active:
-        return _toggle_style(C_BTN_GREEN, "#FFFFFF", "#2F5E2B", "9pt", C_BTN_GREEN, "#2F5E2B")
-    return _toggle_style("#FFFFFF", "#7A5B5B", "#C9A4A4", "9pt", C_BTN_GREEN, "#2F5E2B")
-
-
 def settings_alert_button_style() -> str:
     """Return the flashing settings header button style."""
     return _filled_button_style("#F2C94C", "#231A05", 13, radius=6, border="#8A6A00")
@@ -275,6 +282,18 @@ def compact_toggle_button_style(active: bool, font_px: int = 10, danger: bool = 
     return _compact_panel_button_style("#F7F4E8", "#1E2E4A", "#6F7F91", font_px)
 
 
+def tpms_morphology_icon_button_style(active: bool) -> str:
+    """Return the shared square TPMS morphology icon-button style."""
+    if active:
+        return _choice_style("#DEE8D2", "#1E2E4A", C_BTN_GREEN, 9, 5)
+    return _choice_style("#FFFFFF", "#1E2E4A", "#9AA8B8", 9, 5, "#F3F6FA")
+
+
+def tpms_phase_button_style() -> str:
+    """Return the compact Solid phase-switch style."""
+    return _compact_panel_button_style(C_BTN_BLUE, "white", "#1C3555", 9)
+
+
 def local_action_button_style(color: str, text_color: str = "white", font_px: int = 10) -> str:
     """Return a compact local action button style."""
     return (
@@ -293,6 +312,28 @@ def texture_selection_button_style(active: bool, font_px: int) -> str:
     return _choice_style("#FFFFFF", "#3A3424", "#CDBE90", font_px, 6, "#F8F3E3")
 
 
+def texture_effect_button_style(active: bool, font_px: int = 9) -> str:
+    """Return the central square Texture effect thumbnail style."""
+    border = C_BTN_BLUE if active else "#CDBE90"
+    background = "#E8EEF5" if active else "#FFFFFF"
+    return (
+        f"QToolButton {{ background: {background}; color: #26384D; border: 2px solid {border}; "
+        f"border-radius: 6px; padding: 2px; font-size: {font_px}px; font-weight: 700; }}"
+        "QToolButton:hover { background: #F3F6FA; border-color: #6A7F99; }"
+        f"QToolButton:checked {{ background: #E8EEF5; border-color: {C_BTN_BLUE}; }}"
+    )
+
+
+def texture_history_button_style() -> str:
+    """Return the compact icon-only Texture history style."""
+    return (
+        "QPushButton { background: #F7F4E8; border: 1px solid #CDBE90; border-radius: 5px; padding: 2px; }"
+        "QPushButton:hover { background: #ECE5D2; border-color: #6A7F99; }"
+        "QPushButton:pressed { background: #DDD4BE; padding: 2px; }"
+        "QPushButton:disabled { background: #EEEAE0; border-color: #D8D2C2; }"
+    )
+
+
 def neutral_compact_button_style(font_pt: int = 9, radius: int = 5) -> str:
     """Return a neutral compact command button style."""
     return f"QPushButton {{ border-radius: {radius}px; font-size: {font_pt}pt; padding: 0px; text-align: center; }}"
@@ -301,16 +342,6 @@ def neutral_compact_button_style(font_pt: int = 9, radius: int = 5) -> str:
 def beige_command_button_style(font_px: int = 11) -> str:
     """Return a beige command button style."""
     return _filled_button_style(C_BTN_BEIGE, "#352E18", font_px, radius=6, border="rgba(0,0,0,0.1)")
-
-
-def vedo_button_style() -> str:
-    """Return the viewport Vedo launch button style."""
-    return (
-        "QPushButton { background: #3B5323; color: #EAE0C0; font-weight: 400; "
-        "border-radius: 5px; border: 1px solid #2A3C18; padding: 0px; text-align: center; font-size: 11px; }"
-        "QPushButton:hover { background: #4A6329; border: 1px solid #36501F; }"
-        "QPushButton:pressed { background: #2A3C18; padding: 0px; }"
-    )
 
 
 def _filled_button_style(bg: str, fg: str, font_px: int, radius: int, padding: str = "0px", border: str | None = None) -> str:

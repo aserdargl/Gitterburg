@@ -44,4 +44,5 @@ class NoMergeMethod(BaseMergeMethod):
             raw_field=raw.astype(np.float32, copy=False),
             threshold=threshold.astype(np.float32, copy=False),
             signed_field=signed.astype(np.float32, copy=False),
+            signed_field_authoritative=True,
         )

@@ -4,6 +4,7 @@ from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QInputDialog
 
 from ui_components.render_style_constants import SCALAR_BAR_DEFAULT_TITLE
+from ui_components.scalar_bar_state import request_scalar_bar_state_save
 
 TITLE_HITBOX_X_PADDING = 0.02
 TITLE_HITBOX_Y_START_RATIO = 0.82
@@ -43,6 +44,7 @@ def set_scalar_bar_title(owner, title: str) -> str:
     """Set the scalar-bar title and update the active actor."""
     cleaned = str(title or "").strip() or SCALAR_BAR_DEFAULT_TITLE
     owner.scalar_bar_title = cleaned
+    request_scalar_bar_state_save(owner)
     actor = getattr(owner, "current_scalarbar_actor", None)
     if actor is not None and hasattr(actor, "SetTitle"):
         actor.SetTitle(cleaned)
@@ -52,7 +54,7 @@ def set_scalar_bar_title(owner, title: str) -> str:
 
 def edit_scalar_bar_title(owner) -> None:
     """Prompt for a new scalar-bar title."""
-    text, accepted = QInputDialog.getText(owner, "Rename Density", "Title:", text=scalar_bar_title(owner))
+    text, accepted = QInputDialog.getText(owner, "Rename Ruler", "Title:", text=scalar_bar_title(owner))
     if accepted:
         set_scalar_bar_title(owner, text)
 
@@ -104,4 +106,3 @@ def _render_scalar_bar_title_change(owner) -> None:
         render_window = renderer.GetRenderWindow()
         if render_window is not None:
             render_window.Render()
-

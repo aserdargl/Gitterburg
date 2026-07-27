@@ -1,13 +1,65 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QMessageBox, QTextEdit, QWidget
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QLabel,
+    QMessageBox,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
 
 
 SELECTABLE_DIALOG_TEXT_FLAGS = (
         Qt.TextInteractionFlag.TextSelectableByMouse
         | Qt.TextInteractionFlag.TextSelectableByKeyboard
     )
+ERROR_DIALOG_WIDTH = 680
+ERROR_DIALOG_HEIGHT = 360
+
+
+def _combined_message_text(
+    text: str,
+    informative_text: str | None,
+    details: str | None,
+) -> str:
+    return "\n\n".join(part for part in (text, informative_text, details) if part)
+
+
+def _create_selectable_error_dialog(
+    parent: QWidget | None,
+    title: str,
+    message: str,
+) -> tuple[QDialog, QTextEdit]:
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(title)
+    layout = QVBoxLayout(dialog)
+    message_text = QTextEdit(dialog)
+    message_text.setPlainText(message)
+    message_text.setReadOnly(True)
+    message_text.setTextInteractionFlags(SELECTABLE_DIALOG_TEXT_FLAGS)
+    layout.addWidget(message_text)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok, dialog)
+    buttons.accepted.connect(dialog.accept)
+    layout.addWidget(buttons)
+    dialog.resize(ERROR_DIALOG_WIDTH, ERROR_DIALOG_HEIGHT)
+    return dialog, message_text
+
+
+def _show_selectable_error_dialog(
+    parent: QWidget | None,
+    title: str,
+    text: str,
+    informative_text: str | None,
+    details: str | None,
+) -> QMessageBox.StandardButton:
+    message = _combined_message_text(text, informative_text, details)
+    dialog, message_text = _create_selectable_error_dialog(parent, title, message)
+    message_text.selectAll()
+    dialog.exec()
+    return QMessageBox.StandardButton.Ok
 
 
 def _apply_text_selection(message_box: QMessageBox) -> None:
@@ -28,6 +80,8 @@ def show_message_box(
     buttons: QMessageBox.StandardButtons = QMessageBox.StandardButton.Ok,
     default_button: QMessageBox.StandardButton = QMessageBox.StandardButton.Ok,
 ) -> QMessageBox.StandardButton:
+    if icon == QMessageBox.Icon.Critical and buttons == QMessageBox.StandardButton.Ok:
+        return _show_selectable_error_dialog(parent, title, text, informative_text, details)
     box = QMessageBox(parent)
     box.setIcon(icon)
     box.setWindowTitle(title)

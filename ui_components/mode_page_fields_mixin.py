@@ -9,14 +9,22 @@ from constants import (
     C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED, AXES_ITEMS, MESH_SPACING_INPUT_DECIMALS,
     MESH_UNIT_COMBO_COMPACT_PROPERTY,
     MESH_UNIT_COMBO_WIDTH,
+    DEFAULT_TPMS_ITEM,
+    TRUSS_LATTICE_LABEL,
 )
-from services.mesh_auto_spacing import auto_mesh_spacing
 from services.mesh_spacing import mesh_spacing_unit_range
+from services.fusion_mode_constants import FUSION_WORKSPACE_MODES
 from services.multiple_design_constants import MULTIPLE_SPACING_INPUT_KEY
+from services.structure_item_catalog import canonical_structure_item
+from services.lattice_variant_constants import LATTICE_VARIANT_KEY
+from ui_components.structure_combo_tooltips import apply_structure_item_tooltips
+from ui_components.unit_cell_geometry_controls import (
+    create_unit_cell_geometry_group,
+    unit_cell_metric_input_keys,
+)
 from services.model_service_constants import (
     CENTER_GAP_DEFAULT_MM,
     CENTER_GAP_INPUT_SUFFIX,
-    CORE_LAYERS_MODE,
     WALL_LAYERS_COUNT_SUFFIX,
     WALL_LAYERS_DEFAULT_COUNT,
     WALL_LAYERS_DEFAULT_GAP,
@@ -358,8 +366,8 @@ class ModePageFieldsMixin:
                 self.add_input(layout, "hi_dens", "Relative Density", 30, "%")
                 self.add_input(layout, "hi_c1", "Primary Cell Size", 2.0, "mm")
                 self.add_input(layout, "hi_c2", "Secondary Cell Size", 0.5, "mm")
-                self.add_input(layout, "hi_family2", "Secondary Family", is_dropdown=True, combo_items=["TPMS", "Lattice", "Porous"], wide=196)
-                self.add_input(layout, "hi_type2", "Secondary Lattice", is_dropdown=True, combo_items=self._items_for_mode("Hierarchic"), wide=196)
+                self.add_input(layout, "hi_family2", "Secondary Family", is_dropdown=True, combo_items=["TPMS", TRUSS_LATTICE_LABEL, "Porous"], wide=196)
+                self.add_input(layout, "hi_type2", "Secondary Structure", is_dropdown=True, combo_items=self._items_for_mode("Hierarchic"), wide=196)
                 self.add_input(layout, "hi_blend", "Blend Strength", 0.35, "0-1")
                 family_combo = self.app.inputs["hi_family2"]
                 lattice_combo = self.app.inputs["hi_type2"]
@@ -624,6 +632,8 @@ class ModePageFieldsMixin:
             if is_dropdown:
                 widget = QComboBox()
                 widget.addItems(combo_items or [])
+                widget.setCurrentText(str(default_val))
+                apply_structure_item_tooltips(widget)
                 combo_width = self._combo_width_px()
                 widget.setMinimumWidth(combo_width)
                 widget.setMaximumWidth(combo_width)
@@ -745,40 +755,22 @@ class ModePageFieldsMixin:
             )
 
         def _connect_auto_mesh_dimensions(self, key: str) -> None:
-            for dimension_key in self._auto_mesh_dimension_keys(key):
-                widget = self.app.inputs.get(dimension_key)
+            for dependency_key in self.app._auto_mesh_dependency_keys(key):
+                widget = self.app.inputs.get(dependency_key)
                 if widget is not None and hasattr(widget, "textChanged"):
                     widget.textChanged.connect(lambda _text, k=key: self._refresh_auto_mesh_value(k))
 
         def _refresh_auto_mesh_value(self, key: str) -> None:
             if not self._is_auto_mesh_enabled(key):
                 return
-            widget = self.app.inputs.get(key)
-            if widget is None:
-                return
-            widget.setText(self._auto_mesh_text(key))
-            self._sync_sticky_mesh_if_current(key)
+            self.app._set_mesh_value_mm(key, self.app._auto_mesh_spacing_for_key(key))
 
         def _sync_sticky_mesh_if_current(self, key: str) -> None:
             if key == f"{getattr(self.app, 'current_mode', '')}_mesh" and hasattr(self.app, "_sync_sticky_mesh_control"):
                 self.app._sync_sticky_mesh_control()
 
         def _auto_mesh_text(self, key: str) -> str:
-            values = [self._input_text(dimension_key) for dimension_key in self._auto_mesh_dimension_keys(key)]
-            return f"{auto_mesh_spacing(*values):.4g}"
-
-        def _auto_mesh_dimension_keys(self, key: str) -> tuple[str, str, str]:
-            mode = key[:-5]
-            return f"{mode}_lx", f"{mode}_ly", self._auto_mesh_height_key(mode)
-
-        def _auto_mesh_height_key(self, mode: str) -> str:
-            if mode == CORE_LAYERS_MODE:
-                return f"{mode}_ly"
-            return f"{mode}_lz"
-
-        def _input_text(self, key: str) -> str:
-            widget = self.app.inputs.get(key)
-            return widget.text() if widget is not None and hasattr(widget, "text") else ""
+            return f"{self.app._auto_mesh_spacing_for_key(key):.4g}"
 
         def _is_auto_mesh_enabled(self, key: str) -> bool:
             button = self.app.input_meta.get(key, {}).get("auto")
@@ -794,24 +786,28 @@ class ModePageFieldsMixin:
                 return
             widget.setValidator(self._mesh_spacing_validator(unit))
 
-        def _replace_combo_items(self, combo, items):
-            current = combo.currentText()
+        def _replace_combo_items(self, combo, items, preferred_item=None):
+            current = canonical_structure_item(preferred_item or combo.currentText())
             combo.blockSignals(True)
             combo.clear()
             combo.addItems(items)
+            apply_structure_item_tooltips(combo)
             idx = combo.findText(current)
             combo.setCurrentIndex(idx if idx >= 0 else 0)
             combo.blockSignals(False)
 
-        def refresh_lattice_family_ui(self):
+        def refresh_lattice_family_ui(self, reset_tpms_selection=False):
+            """Refresh family controls and optionally restore the TPMS default."""
+            preferred_item = DEFAULT_TPMS_ITEM if reset_tpms_selection else None
             for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic", "Auxetic"]:
+                self._refresh_family_specific_controls(mode)
                 combo = self.app.inputs.get(f"{mode}_type")
                 if combo is not None:
-                    self._replace_combo_items(combo, self._items_for_mode(mode))
+                    self._replace_combo_items(combo, self._items_for_mode(mode), preferred_item)
             secondary = self.app.inputs.get("hi_type2")
             if secondary is not None:
                 self._replace_combo_items(secondary, self._hierarchic_secondary_items())
-            for mode_name in ["Hybrid", "Fusion"]:
+            for mode_name in ("Hybrid", *FUSION_WORKSPACE_MODES):
                 state = self._sequential_mode_state(mode_name)
                 for region in getattr(self.app, state["structure_widgets_attr"], []):
                     if mode_name == "Hybrid":
@@ -821,7 +817,7 @@ class ModePageFieldsMixin:
                         region["family"].blockSignals(False)
                     else:
                         family = self._family_key_from_text(region["family"].currentText())
-                    self._replace_combo_items(region["tpms"], self._fusion_items_for_family(family))
+                    self._replace_combo_items(region["tpms"], self._fusion_items_for_family(family), preferred_item)
             for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic", "Auxetic"]:
                 box = self.app.page_meta.get(mode, {}).get("equation_box")
                 if box is not None:
@@ -829,10 +825,51 @@ class ModePageFieldsMixin:
             hybrid_box = self.app.page_meta.get("Hybrid", {}).get("equation_box")
             if hybrid_box is not None:
                 self._set_equation_text(hybrid_box, self._hybrid_equation_text())
-            for mode_name in ["Fusion"]:
+            for mode_name in FUSION_WORKSPACE_MODES:
                 fusion_box = self.app.page_meta.get(mode_name, {}).get("equation_box")
                 if fusion_box is not None:
                     self._set_equation_text(fusion_box, self._sequential_equation_text(mode_name))
+
+        def _refresh_family_specific_controls(self, mode: str) -> None:
+            type_meta = self.app.input_meta.get(f"{mode}_type", {})
+            label = type_meta.get("label")
+            if label is not None:
+                label.setText(self._structure_selector_label(mode))
+            variant_row = self.app.input_meta.get(f"{mode}_{LATTICE_VARIANT_KEY}", {}).get("row")
+            if variant_row is not None:
+                variant_row.setVisible(self._family_for_mode(mode) == "lattice")
+            self._sync_unit_cell_geometry_group(mode)
+
+        def _sync_unit_cell_geometry_group(self, mode: str) -> None:
+            if self._family_for_mode(mode) == "lattice":
+                self._add_unit_cell_geometry_group(mode)
+                return
+            self._remove_unit_cell_geometry_group(mode)
+
+        def _add_unit_cell_geometry_group(self, mode: str) -> None:
+            geometry = self.app.page_meta.get(mode, {}).get("unit_cell_geometry")
+            if not geometry or geometry.get("group") is not None:
+                return
+            group = create_unit_cell_geometry_group(self, mode)
+            group.hide()
+            layout = geometry["layout"]
+            layout.insertWidget(layout.indexOf(geometry["before"]), group)
+            geometry["group"] = group
+            group.show()
+            layout.activate()
+            layout.parentWidget().update()
+
+        def _remove_unit_cell_geometry_group(self, mode: str) -> None:
+            geometry = self.app.page_meta.get(mode, {}).get("unit_cell_geometry")
+            if not geometry or geometry.get("group") is None:
+                return
+            group = geometry["group"]
+            geometry["layout"].removeWidget(group)
+            group.deleteLater()
+            geometry["group"] = None
+            for key in unit_cell_metric_input_keys(mode):
+                self.app.inputs.pop(key, None)
+                self.app.input_meta.pop(key, None)
 
         def _add_graded_mode_selector(self, layout):
             mm_btn = QPushButton("Millimeters")

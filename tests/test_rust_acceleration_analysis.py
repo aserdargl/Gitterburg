@@ -7,8 +7,8 @@ import numpy as np
 
 import core.analysis as analysis
 import core.grid as grid
-from services.acceleration_settings import set_rust_acceleration_enabled
-from services.acceleration_warning_state import pop_rust_acceleration_warning
+from core.acceleration_settings import set_rust_acceleration_enabled
+from core.acceleration_warning_state import pop_rust_acceleration_warning
 
 
 class _FakeAnalysisBackend:
@@ -50,7 +50,7 @@ class RustAccelerationAnalysisTests(unittest.TestCase):
     def setUp(self) -> None:
         self.original_analysis_backend = analysis._RUST_ANALYSIS_BACKEND
         self.original_grid_backend = grid._RUST_GRID_BACKEND
-        with patch("services.acceleration_settings.importlib.util.find_spec", return_value=object()):
+        with patch("core.acceleration_settings.importlib.util.find_spec", return_value=object()):
             set_rust_acceleration_enabled(True)
 
     def tearDown(self) -> None:

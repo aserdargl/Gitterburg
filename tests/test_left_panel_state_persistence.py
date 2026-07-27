@@ -6,19 +6,23 @@ import unittest
 from pathlib import Path
 from typing import Any, cast
 
-from PySide6.QtWidgets import QApplication, QLineEdit
+from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QLineEdit
 
 from main_ui import GitterburgApp, LEFT_PANEL_STATE_FILE
-from constants import DEFAULT_RUST_ACCELERATION_ENABLED, RUST_ACCELERATION_STATE_KEY
-from services.acceleration_settings import (
-    _can_enable_rust_acceleration,
+from constants import (
+    SUB_TABS_PERSISTENT_STATE_KEY,
+)
+from core.acceleration_settings import (
     current_acceleration_settings,
+    set_rust_acceleration_enabled,
 )
 from services.model_service_constants import (
     CORE_LAYER_CENTER_X_KEY,
     CORE_LAYER_LENGTH_X_KEY,
     CORE_LAYER_SUBTRACT_ENABLED_KEY,
 )
+from services.left_panel_state_repository import LeftPanelStateRepository
+from services.advanced_porous_spinodal_state_migration import SPINODAL_INPUT_PREFIX
 from services.multiple_design_constants import (
     MULTIPLE_GRID_X_KEY,
     MULTIPLE_GRID_Y_KEY,
@@ -53,7 +57,6 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         app.sub_tabs_by_main = {"lattice": ["Normal"]}
         app.all_modes = ["Normal"]
         app._manual_input_panel_width_by_mode = {}
-        app.rust_acceleration_enabled = True
 
         events: dict[str, Any] = {"tabs": {"main": "", "sub": ""}}
         app.input_events = events
@@ -63,11 +66,12 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         app._mesh_percent_to_points_v2 = lambda percent: int(percent)
         app._mesh_percent_to_points = lambda percent: int(percent)
         app.switch_main_tab = lambda main_tab_id: events["tabs"].__setitem__("main", main_tab_id)
-        app.switch_sub_tab = lambda mode, refresh_tabs=True: events["tabs"].__setitem__("sub", mode)
+        app.switch_sub_tab = lambda mode: events["tabs"].__setitem__("sub", mode)
         app.update_radius_state = lambda mode: app.input_events.setdefault("radius_modes", []).append(mode)
         app._is_mesh_input_key = lambda key: key.endswith("_mesh")
         app._clamp_input_panel_width = lambda width: max(320, min(720, int(width)))
         app._left_panel_state_path = lambda: Path("")
+        app.left_panel_state_repository = LeftPanelStateRepository()
         return app, events
 
     def test_left_panel_state_roundtrip_on_restore(self) -> None:
@@ -91,8 +95,147 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
 
             self.assertEqual(app.inputs["Normal_lx"]["value"], "21")
             self.assertEqual(app.inputs["Normal_dens"]["value"], "60")
-            self.assertEqual(tabs["main"], "lattice")
-            self.assertEqual(tabs["sub"], "Normal")
+            self.assertEqual(tabs, {"main": "", "sub": ""})
+
+    def test_scalar_bar_appearance_survives_restart(self) -> None:
+        """Color-bar typography, placement, precision, and palette must be restored."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / LEFT_PANEL_STATE_FILE
+            first_app, _ = self._stub_app()
+            first_app._left_panel_state_path = lambda: path
+            first_app.scalar_bar_font_family = "cambria"
+            first_app.scalar_bar_font_size = 14
+            first_app.scalar_bar_title_font_size = 15
+            first_app.scalar_bar_text_color = "#7F1D1D"
+            first_app.scalar_bar_text_bold = True
+            first_app.scalar_bar_text_italic = True
+            first_app.scalar_bar_precision = 4
+            first_app.scalar_bar_position = (0.42, 0.27)
+            first_app.scalar_bar_title = "CSA"
+            first_app.scalar_palette_mode = "thermal"
+            first_app._save_left_panel_state()
+
+            restarted_app, _ = self._stub_app()
+            restarted_app._left_panel_state_path = lambda: path
+            restarted_app._restore_left_panel_state()
+
+            self.assertEqual("cambria", restarted_app.scalar_bar_font_family)
+            self.assertEqual(14, restarted_app.scalar_bar_font_size)
+            self.assertEqual(15, restarted_app.scalar_bar_title_font_size)
+            self.assertEqual("#7F1D1D", restarted_app.scalar_bar_text_color)
+            self.assertTrue(restarted_app.scalar_bar_text_bold)
+            self.assertTrue(restarted_app.scalar_bar_text_italic)
+            self.assertEqual(4, restarted_app.scalar_bar_precision)
+            self.assertEqual((0.42, 0.27), restarted_app.scalar_bar_position)
+            self.assertEqual("CSA", restarted_app.scalar_bar_title)
+            self.assertEqual("thermal", restarted_app.scalar_palette_mode)
+
+    def test_saved_navigation_does_not_override_startup_lattice_screen(self) -> None:
+        app, events = self._stub_app()
+        app.sub_tabs_by_main["porous"] = ["Stochastic"]
+        state = {
+            "version": 7,
+            "main_tab_id": "porous",
+            "sub_tab_id": "Stochastic",
+            "inputs": {},
+        }
+
+        app._apply_left_panel_state(state)
+
+        self.assertEqual(app.current_main_tab, "lattice")
+        self.assertEqual(app.current_mode, "Normal")
+        self.assertEqual(events["tabs"], {"main": "", "sub": ""})
+
+    def test_navigation_is_not_written_to_left_panel_state(self) -> None:
+        app, _ = self._stub_app()
+
+        state = app._collect_left_panel_state()
+
+        self.assertNotIn("main_tab_id", state)
+        self.assertNotIn("sub_tab_id", state)
+
+    def test_dropdown_selection_does_not_return_to_old_default_after_restart(self) -> None:
+        self._qapp()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / LEFT_PANEL_STATE_FILE
+            first_app, _ = self._stub_app()
+            first_app._left_panel_state_path = lambda: path
+            first_app.inputs["Normal_type"] = self._structure_combo("BCC")
+            first_app._serialize_widget_value = (
+                lambda widget: GitterburgApp._serialize_widget_value(first_app, widget)
+            )
+            first_app._save_left_panel_state()
+
+            restarted_app, _ = self._stub_app()
+            restarted_app._left_panel_state_path = lambda: path
+            restarted_app.inputs["Normal_type"] = self._structure_combo("Gyroid")
+            restarted_app._apply_widget_value = (
+                lambda widget, value: GitterburgApp._apply_widget_value(
+                    restarted_app,
+                    widget,
+                    value,
+                )
+            )
+            restarted_app._restore_left_panel_state()
+
+            self.assertEqual("BCC", restarted_app.inputs["Normal_type"].currentText())
+
+    def test_porous_user_parameters_survive_restart(self) -> None:
+        """Porous numeric, choice, and toggle values must survive an app restart."""
+        self._qapp()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            inputs = self._restart_porous_inputs(Path(tmpdir) / LEFT_PANEL_STATE_FILE)
+            self._assert_porous_inputs(inputs)
+
+    def _restart_porous_inputs(self, path: Path) -> dict:
+        first_app, _ = self._stub_app()
+        first_app._left_panel_state_path = lambda: path
+        first_app.inputs = self._porous_inputs("48", "Y", True)
+        self._use_real_widget_state(first_app)
+        first_app._save_left_panel_state()
+        restarted_app, _ = self._stub_app()
+        restarted_app._left_panel_state_path = lambda: path
+        restarted_app.inputs = self._porous_inputs("26", "Z", False)
+        self._use_real_widget_state(restarted_app)
+        restarted_app._restore_left_panel_state()
+        return restarted_app.inputs
+
+    @staticmethod
+    def _use_real_widget_state(app) -> None:
+        app._serialize_widget_value = (
+            lambda widget: GitterburgApp._serialize_widget_value(app, widget)
+        )
+        app._apply_widget_value = (
+            lambda widget, value: GitterburgApp._apply_widget_value(app, widget, value)
+        )
+
+    @staticmethod
+    def _porous_inputs(grid_size: str, direction: str, connected: bool) -> dict:
+        direction_input = QComboBox()
+        direction_input.addItems(["X", "Y", "Z"])
+        direction_input.setCurrentText(direction)
+        connected_input = QCheckBox()
+        connected_input.setChecked(connected)
+        return {
+            "Spinodal / Cahn-Hilliard_grid_size": QLineEdit(grid_size),
+            "Spinodal / Cahn-Hilliard_build_direction": direction_input,
+            "Spinodal / Cahn-Hilliard_boundary_layers_en": connected_input,
+        }
+
+    def _assert_porous_inputs(self, inputs: dict) -> None:
+        self.assertEqual("48", inputs["Spinodal / Cahn-Hilliard_grid_size"].text())
+        self.assertEqual(
+            "Y",
+            inputs["Spinodal / Cahn-Hilliard_build_direction"].currentText(),
+        )
+        self.assertTrue(inputs["Spinodal / Cahn-Hilliard_boundary_layers_en"].isChecked())
+
+    @staticmethod
+    def _structure_combo(selection: str) -> QComboBox:
+        combo = QComboBox()
+        combo.addItems(["Gyroid", "BCC", "Diamond"])
+        combo.setCurrentText(selection)
+        return combo
 
     def test_unopened_sub_tab_values_are_restored_when_created(self) -> None:
         app, _ = self._stub_app()
@@ -128,6 +271,31 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         self.assertEqual(state["inputs"]["g_cell"], "2.5")
         self.assertEqual(state["inputs"]["Normal_lx"], "44")
 
+    def test_legacy_spinodal_solver_state_is_reset_without_threshold_fallback(self) -> None:
+        app, _ = self._stub_app()
+        epsilon_key = f"{SPINODAL_INPUT_PREFIX}epsilon"
+        threshold_key = f"{SPINODAL_INPUT_PREFIX}threshold"
+        app.inputs[epsilon_key] = {"value": "0"}
+        state = {
+            "version": 5,
+            "inputs": {epsilon_key: 2.0, threshold_key: 1.0},
+        }
+
+        app._apply_left_panel_state(state)
+        saved_inputs = app._collect_left_panel_state()["inputs"]
+
+        self.assertEqual("0.5", app.inputs[epsilon_key]["value"])
+        self.assertNotIn(threshold_key, saved_inputs)
+
+    def test_physical_epsilon_state_migrates_to_voxel_default(self) -> None:
+        app, _ = self._stub_app()
+        epsilon_key = f"{SPINODAL_INPUT_PREFIX}epsilon"
+        app.inputs[epsilon_key] = {"value": "0"}
+
+        app._apply_left_panel_state({"version": 6, "inputs": {epsilon_key: 1.0}})
+
+        self.assertEqual("0.5", app.inputs[epsilon_key]["value"])
+
     def test_unopened_sequential_state_survives_later_save(self) -> None:
         app, _ = self._stub_app()
         app._remember_left_panel_state({
@@ -145,42 +313,78 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
     def test_manual_widths_are_persisted_per_mode(self) -> None:
         app, _ = self._stub_app()
         app._manual_input_panel_width_by_mode = {"Normal": 410}
-        app.rust_acceleration_enabled = True
 
         state = app._collect_left_panel_state()
 
         self.assertEqual(state["input_panel_widths_by_mode"], {"Normal": 410})
-        self.assertTrue(state[RUST_ACCELERATION_STATE_KEY])
 
-    def test_missing_rust_acceleration_state_restores_default(self) -> None:
+    def test_last_generated_product_is_persisted(self) -> None:
         app, _ = self._stub_app()
-        app.rust_acceleration_enabled = False
-        state = {"version": 5, "main_tab_id": "lattice", "sub_tab_id": "Normal", "inputs": {}}
+        app._schedule_left_panel_state_save = lambda: None
 
-        app._apply_left_panel_state(state)
+        app.record_last_generated_product("Normal")
 
-        # Rust acceleration is on by default; the effective setting resolves to
-        # enabled only when the native module is actually installed.
-        self.assertEqual(app.rust_acceleration_enabled, DEFAULT_RUST_ACCELERATION_ENABLED)
         self.assertEqual(
-            current_acceleration_settings().rust_enabled,
-            _can_enable_rust_acceleration(DEFAULT_RUST_ACCELERATION_ENABLED),
+            {"main_tab_id": "lattice", "mode_id": "Normal"},
+            app._collect_left_panel_state()["last_generated_product"],
         )
 
-    def test_saved_rust_acceleration_disabled_state_is_restored(self) -> None:
+    def test_last_generated_product_survives_restart(self) -> None:
         app, _ = self._stub_app()
+        app._remember_left_panel_state({
+            "last_generated_product": {
+                "main_tab_id": "porous",
+                "mode_id": "Stochastic",
+            },
+        })
+
+        self.assertEqual(
+            {"main_tab_id": "porous", "mode_id": "Stochastic"},
+            app._collect_left_panel_state()["last_generated_product"],
+        )
+
+    def test_sub_tab_switch_uses_shared_state_save_path(self) -> None:
+        source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
+
+        self.assertIn('self._schedule_left_panel_state_save()', source)
+
+    def test_legacy_rust_false_state_cannot_disable_native_backend(self) -> None:
+        app, _ = self._stub_app()
+        set_rust_acceleration_enabled(True)
         state = {
             "version": 5,
             "main_tab_id": "lattice",
             "sub_tab_id": "Normal",
             "inputs": {},
-            RUST_ACCELERATION_STATE_KEY: False,
+            "rust_acceleration_enabled": False,
         }
 
         app._apply_left_panel_state(state)
 
-        self.assertFalse(app.rust_acceleration_enabled)
-        self.assertFalse(current_acceleration_settings().rust_enabled)
+        self.assertTrue(current_acceleration_settings().rust_enabled)
+        self.assertNotIn(
+            "rust_acceleration_enabled",
+            app._collect_left_panel_state(),
+        )
+
+    def test_settings_ui_cannot_restore_rust_disable_toggle(self) -> None:
+        source = Path("ui_components/appearance_theme_mixin.py").read_text(
+            encoding="utf-8",
+        )
+
+        self.assertNotIn("rust_acceleration_checkbox", source)
+        self.assertNotIn("_on_rust_acceleration_toggled", source)
+
+    def test_sub_tab_behavior_is_persisted_and_restored(self) -> None:
+        app, _ = self._stub_app()
+        app.sub_tabs_persistent = False
+        state = app._collect_left_panel_state()
+        app.sub_tabs_persistent = True
+
+        app._apply_left_panel_state(state)
+
+        self.assertFalse(state[SUB_TABS_PERSISTENT_STATE_KEY])
+        self.assertFalse(app.sub_tabs_persistent)
 
     def test_removed_acceleration_state_is_not_restored_or_saved(self) -> None:
         app, _ = self._stub_app()
@@ -197,7 +401,7 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         self.assertFalse(hasattr(app, "gpu_acceleration_enabled"))
         self.assertNotIn("gpu_acceleration_enabled", app._collect_left_panel_state())
 
-    def test_manual_widths_are_restored_before_tab_switch(self) -> None:
+    def test_manual_widths_are_restored_without_tab_switch(self) -> None:
         app, events = self._stub_app()
         state = {
             "version": 5,
@@ -210,7 +414,7 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         app._apply_left_panel_state(state)
 
         self.assertEqual(app._manual_input_panel_width_by_mode, {"Normal": 390})
-        self.assertEqual(events["tabs"]["sub"], "Normal")
+        self.assertEqual(events["tabs"], {"main": "", "sub": ""})
 
     def test_old_state_path_is_not_used_when_loading(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -347,7 +551,7 @@ class _FakeMultipleStatePage:
         self.update = update or {}
         self.loaded_indices: list[int] = []
 
-    def _store_selected_multiple_sample(self) -> None:
+    def store_selected_multiple_sample(self) -> None:
         self.app.multiple_samples[self.app.multiple_selected_index].update(self.update)
 
     def _load_multiple_sample(self, index: int) -> None:

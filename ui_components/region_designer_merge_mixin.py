@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from services.region_project_domain import CAD_BOUNDARY_PADDING_MM
+from .compact_button_tooltips import set_color_picker_purpose
 from services.merge_methods import merge_method_options
 from services.merge_methods import merge_method_by_display_name
 from services.merge_parameter_presentation import (
@@ -196,6 +197,7 @@ class RegionDesignerMergeMixin:
             title_row.setSpacing(2)
             color = self._region_color(index)
             color_chip = QPushButton("")
+            set_color_picker_purpose(color_chip, "region")
             color_chip.setFixedSize(20, 20)
             color_chip.setStyleSheet(
                 f"QPushButton {{ background: {color}; border: 1px solid {ALD_FIELD_BORDER}; border-radius: 4px; padding: 0px; }}"

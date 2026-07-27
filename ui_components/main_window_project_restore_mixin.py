@@ -1,0 +1,270 @@
+"""Project-state restoration for the main application window."""
+
+from __future__ import annotations
+
+import numpy as np
+from PySide6.QtGui import QColor
+
+from constants import SECTION_POSITION_MAX, SECTION_POSITION_MIN
+from mode_catalog import FUSION_METHOD_DEFAULTS
+from services.mesh_spacing import mesh_spacing_text, normalized_mesh_spacing
+from services.model_service_constants import (
+    CORE_LAYER_HEIGHT_Z_KEY,
+    CORE_LAYER_RANGE_FROM_KEY,
+    CORE_LAYER_RANGE_TO_KEY,
+    CORE_LAYERS_MODE,
+)
+from ui_components.core_layer_volume_controls import core_volume_widget_keys
+from ui_components.fusion_structure_size_controls import fusion_structure_size_widget_keys
+from ui_components.render_style_constants import SURFACE_MESH_EDGE_COLOR
+
+
+class MainWindowProjectRestoreMixin:
+    """Restore serialized project state without owning geometry operations."""
+
+    def apply_project_state(self, state: dict) -> list[str]:
+        """Apply a serialized project and return non-fatal restore warnings."""
+        warnings: list[str] = []
+        self._reset_texture_history()
+        version = int(state.get("version", 1) or 1)
+        self._restore_project_values(state, version, warnings)
+        self.apply_language()
+        return warnings
+
+    def _restore_project_values(self, state: dict, version: int, warnings: list[str]) -> None:
+        self._restore_project_language(state)
+        self._restore_hybrid_state(state)
+        self._restore_project_inputs(state, version)
+        self._restore_coordinate_systems(state)
+        self._restore_imported_geometry(state, warnings)
+        self._restore_fusion_states(state)
+        self._restore_project_navigation(state)
+        self._restore_project_appearance(state, version)
+        self._restore_boundary_controls()
+
+    def _restore_project_language(self, state: dict) -> None:
+        language = state.get("language", "EN")
+        if language in {"EN", "TR"}:
+            self.set_language(language)
+
+    def _restore_hybrid_state(self, state: dict) -> None:
+        regions = state.get("hybrid_regions", [])
+        merges = state.get("hybrid_merge_regions", [])
+        count = max(2, state.get("hybrid_region_count", len(regions) or 3))
+        self.page_builder._rebuild_hybrid_regions(count)
+        if hasattr(self, "hybrid_count_input"):
+            self.hybrid_count_input.setText(str(count))
+        self._restore_structure_states(self.hybrid_region_widgets, regions, "S")
+        self._restore_merge_states(getattr(self, "hybrid_merge_widgets", []), merges)
+
+    def _restore_project_inputs(self, state: dict, version: int) -> None:
+        values = state.get("inputs", {})
+        self._apply_mesh_unit_state(state.get("mesh_units", {}))
+        for key, value in values.items():
+            widget = self.inputs.get(key)
+            if widget is not None:
+                self._apply_widget_value(widget, self._restored_input_value(key, value, version))
+
+    def _restored_input_value(self, key: str, value, version: int):
+        if not self._is_mesh_input_key(key):
+            return value
+        value = self._restore_legacy_mesh_value(value, version)
+        value = normalized_mesh_spacing(value)
+        return mesh_spacing_text(value, self._mesh_unit_for_project_key(key))
+
+    def _restore_legacy_mesh_value(self, value, version: int):
+        try:
+            if version == 2:
+                return self._mesh_percent_to_points_v2(float(value))
+            if version == 3:
+                return self.mesh_percent_to_points(float(value))
+        except (TypeError, ValueError):
+            return value
+        return value
+
+    def _restore_coordinate_systems(self, state: dict) -> None:
+        supported = {"cartesian", "cylindrical", "spherical"}
+        self.coordinate_systems = {
+            str(mode): str(system)
+            for mode, system in state.get("coordinate_systems", {}).items()
+            if system in supported
+        }
+
+    def _restore_imported_geometry(self, state: dict, warnings: list[str]) -> None:
+        path = state.get("imported_geometry_path")
+        if not path:
+            self._clear_imported_geometry_state()
+            return
+        try:
+            self._load_imported_geometry_from_path(path)
+        except Exception as exc:
+            self._clear_imported_geometry_state()
+            warnings.append(f"Imported boundary could not be restored: {exc}")
+
+    def _restore_structure_states(self, widgets: list, states: list, prefix: str) -> None:
+        for index, region_state in enumerate(states):
+            if index >= len(widgets):
+                break
+            self._restore_structure_state(widgets[index], region_state, f"{prefix}{index + 1}")
+
+    def _restore_structure_state(self, region: dict, state: dict, fallback_name: str) -> None:
+        region["name"].setText(str(state.get("name", fallback_name)))
+        self._apply_widget_value(region["family"], state.get("family"))
+        self._apply_widget_value(region["tpms"], state.get("tpms"))
+        self._apply_widget_value(region["custom"], state.get("custom_enabled"))
+        region["eq"].setPlainText(str(state.get("custom_equation", "")))
+        region["density"].setText(str(state.get("density", "30")))
+        self._apply_structure_parameter_state(region, state)
+        self._restore_core_geometry_state(region, state)
+
+    def _restore_core_geometry_state(self, region: dict, state: dict) -> None:
+        keys = (
+            *core_volume_widget_keys(), *fusion_structure_size_widget_keys(),
+            CORE_LAYER_RANGE_FROM_KEY, CORE_LAYER_RANGE_TO_KEY, CORE_LAYER_HEIGHT_Z_KEY,
+        )
+        for key in keys:
+            if key in state:
+                self._apply_widget_value(region.get(key), state[key])
+
+    def _restore_merge_states(self, widgets: list, states: list) -> None:
+        for index, merge_state in enumerate(states):
+            if index >= len(widgets):
+                break
+            self._restore_merge_state(widgets[index], merge_state)
+
+    def _restore_merge_state(self, region: dict, state: dict) -> None:
+        self._apply_widget_value(region["method"], state.get("method"))
+        for key in self._merge_control_keys():
+            self._apply_widget_value(region.get(key), state.get(key))
+        for key, value in state.get("parameters", {}).items():
+            widget = region.get("param_widgets", {}).get(key)
+            if widget is not None:
+                self._apply_widget_value(widget, value)
+
+    @staticmethod
+    def _merge_control_keys() -> tuple[str, ...]:
+        return (
+            "boundary_position", "interphase_enabled", "interphase_thickness",
+            "interphase_family", "interphase_structure", "interphase_cell",
+            "interphase_density",
+        )
+
+    def _restore_fusion_states(self, state: dict) -> None:
+        fusion_states = state.get("fusion_sequential_states", {})
+        for mode in self.all_modes:
+            if self._is_fusion_mode(mode) or mode == CORE_LAYERS_MODE:
+                self._restore_fusion_state(mode, fusion_states.get(mode, {}))
+
+    def _restore_fusion_state(self, mode: str, state: dict) -> None:
+        regions = state.get("regions", [])
+        merges = state.get("merge_regions", [])
+        count = max(2, state.get("region_count", len(regions) or 3))
+        self.page_builder._rebuild_sequential_regions(mode, count)
+        attributes = self._sequential_mode_state(mode)
+        count_input = getattr(self, attributes["count_input_attr"], None)
+        if count_input is not None:
+            count_input.setText(str(count))
+        widgets = getattr(self, attributes["structure_widgets_attr"], [])
+        self._restore_structure_states(widgets, regions, "Structure ")
+        self._restore_merge_states(getattr(self, attributes["merge_widgets_attr"], []), merges)
+
+    def _restore_project_navigation(self, state: dict) -> None:
+        main_tab = state.get("main_tab_id", "lattice")
+        fallback = self.sub_tabs_by_main.get(main_tab, ["Normal"])[0]
+        sub_tab = state.get("sub_tab_id", fallback)
+        if main_tab == "fusion" and (sub_tab == "Fusion Studio" or sub_tab in FUSION_METHOD_DEFAULTS):
+            sub_tab = "Fusion"
+        if main_tab not in self.sub_tabs_by_main:
+            main_tab = "tpms"
+        if sub_tab not in self.sub_tabs_by_main.get(main_tab, []):
+            sub_tab = self.sub_tabs_by_main[main_tab][0]
+        self.switch_main_tab(main_tab)
+        self.switch_sub_tab(sub_tab)
+
+    def _restore_project_appearance(self, state: dict, version: int) -> None:
+        appearance = state.get("appearance", {})
+        if not appearance:
+            return
+        self._restore_material_appearance(appearance)
+        self._restore_visualization_modes(appearance)
+        self._restore_section_appearance(appearance, version)
+        self._restore_lighting_appearance(appearance)
+        self._restore_camera_views(appearance.get("custom_camera_views"))
+        self._refresh_section_controls()
+
+    def _restore_material_appearance(self, appearance: dict) -> None:
+        self.current_color = appearance.get("color", self.current_color)
+        self.current_tone = int(appearance.get("tone", self.current_tone))
+        self.current_lighting = int(appearance.get("lighting", self.current_lighting))
+        self.designer_render_enabled = bool(appearance.get("designer_render_enabled", self.designer_render_enabled))
+        self._sync_material_color_controls()
+        self.tone_slider.setValue(self.current_tone)
+        self.lighting_slider.setValue(self.current_lighting)
+        self._refresh_designer_render_controls()
+
+    def _restore_visualization_modes(self, appearance: dict) -> None:
+        self.gradient_enabled = bool(appearance.get("gradient_enabled", self.gradient_enabled))
+        self.csa_enabled = bool(appearance.get("csa_enabled", self.csa_enabled))
+        self.field_view_enabled = bool(appearance.get("field_view_enabled", self.field_view_enabled))
+        if self.gradient_enabled:
+            self.csa_enabled = False
+            self.field_view_enabled = False
+        elif self.csa_enabled:
+            self.field_view_enabled = False
+
+    def _restore_section_appearance(self, appearance: dict, version: int) -> None:
+        self.section_enabled = bool(appearance.get("section_enabled", self.section_enabled))
+        self.section_axis = str(appearance.get("section_axis", self.section_axis))
+        position = int(appearance.get("section_position", self.section_position))
+        self.section_position = _restored_section_position(position, version)
+        self.surface_mesh_edge_color = _mesh_edge_color_from_project(appearance.get("surface_mesh_edge_color"), self.surface_mesh_edge_color)
+        self.surface_mesh_edge_opacity = _mesh_edge_opacity_from_project(appearance.get("surface_mesh_edge_opacity"), self.surface_mesh_edge_opacity)
+
+    def _restore_lighting_appearance(self, appearance: dict) -> None:
+        sliders = (
+            (self.roughness_slider, "roughness"), (self.metallic_slider, "metallic"),
+            (self.light_az_slider, "light_az"), (self.light_el_slider, "light_el"),
+        )
+        for slider, key in sliders:
+            slider.setValue(int(appearance.get(key, slider.value())))
+
+    def _restore_camera_views(self, camera_views) -> None:
+        if not isinstance(camera_views, dict):
+            return
+        restored = {}
+        for name, data in camera_views.items():
+            vectors = _restored_camera_vectors(data)
+            if vectors is not None:
+                restored[str(name)] = vectors
+        self.custom_camera_views = restored
+
+    def _restore_boundary_controls(self) -> None:
+        for mode in self.all_modes:
+            if f"{mode}_bound" in self.inputs:
+                self.update_radius_state(mode)
+
+
+def _mesh_edge_color_from_project(value, fallback: str) -> str:
+    color = str(value or fallback)
+    return color if QColor(color).isValid() else SURFACE_MESH_EDGE_COLOR
+
+
+def _mesh_edge_opacity_from_project(value, fallback: int) -> int:
+    opacity = int(value or fallback)
+    return max(0, min(100, opacity))
+
+
+def _restored_section_position(position: int, version: int) -> int:
+    migrated = position * 10 if version < 5 else position
+    return int(max(SECTION_POSITION_MIN, min(SECTION_POSITION_MAX, migrated)))
+
+
+def _restored_camera_vectors(data) -> tuple[np.ndarray, np.ndarray] | None:
+    if not isinstance(data, dict):
+        return None
+    normal, up = data.get("normal"), data.get("up")
+    if not (isinstance(normal, list) and isinstance(up, list)):
+        return None
+    if len(normal) != 3 or len(up) != 3:
+        return None
+    return np.asarray(normal, dtype=float), np.asarray(up, dtype=float)

@@ -5,7 +5,6 @@ import importlib
 import numpy as np
 from PySide6.QtWidgets import QMenu
 
-
 from constants import (
     RENDER_AXIS_TEXT_SCALE,
     RENDER_AXIS_LABEL_SIZE,
@@ -14,19 +13,29 @@ from constants import (
     RENDER_AXIS_TITLE_SIZE,
     RENDER_CAMERA_CENTER_EPSILON,
 )
+from ui_components.camera_view_orientation import camera_direction
 from ui_components.render_camera_constants import (
     CAMERA_VIEW_AXIS_NAMES,
     ISO_CAMERA_VIEW,
+    ORTHO_CAMERA_VIEW,
 )
 from ui_components.render_style_constants import (
-    SCALAR_BAR_LABEL_FORMAT,
+    SCALAR_ARRAY_NAME,
+    SCALAR_BAR_DEFAULT_PRECISION,
     SURFACE_MESH_EDGE_COLOR,
     SURFACE_MESH_EDGE_OPACITY,
     SURFACE_MESH_EDGE_LINE_WIDTH,
+    TETRA_SECTION_EDGE_COLOR,
+    TETRA_SECTION_EDGE_LINE_WIDTH,
+    TETRA_SECTION_EDGE_OPACITY,
+    TETRA_VOLUME_DEFAULT_COLOR,
 )
 from ui_components.render_lighting import main_material_lighting
+from ui_components.main_renderer_defaults import restore_main_renderer_defaults
+from ui_components.render_mesh_factory import create_render_mesh
 from ui_components.scalar_overlay_policy_constants import SCALAR_OVERLAY_NO_FIELD_TOOLTIP
 from ui_components.scalar_bar_title_editor import scalar_bar_title
+from ui_components.scalar_bar_interaction_filter import scalar_bar_label_format, scalar_bar_position
 
 class RenderCameraSceneMixin:
         @staticmethod
@@ -103,6 +112,9 @@ class RenderCameraSceneMixin:
             return max(spans[0], spans[1]) * 0.62
 
         def _camera_bounds(self) -> tuple[float, ...]:
+            chunked_bounds = self._chunked_camera_bounds()
+            if chunked_bounds is not None:
+                return chunked_bounds
             actor = getattr(self, "current_mesh_actor", None)
             if actor is not None:
                 try:
@@ -112,6 +124,18 @@ class RenderCameraSceneMixin:
                 except Exception:
                     pass
             return tuple(float(v) for v in self.current_mesh.bounds)
+
+        def _chunked_camera_bounds(self) -> tuple[float, ...] | None:
+            parts = getattr(self, "current_mesh_parts", ())
+            model = getattr(self, "current_model", None)
+            if len(parts) <= 1 or not getattr(model, "mesh_chunks", ()):
+                return None
+            bounds = np.asarray([part.bounds for part in parts], dtype=float)
+            return (
+                float(np.min(bounds[:, 0])), float(np.max(bounds[:, 1])),
+                float(np.min(bounds[:, 2])), float(np.max(bounds[:, 3])),
+                float(np.min(bounds[:, 4])), float(np.max(bounds[:, 5])),
+            )
 
         def _current_camera_vectors(self) -> tuple[np.ndarray, np.ndarray] | None:
             if self.plotter is None or self.current_mesh is None:
@@ -292,6 +316,16 @@ class RenderCameraSceneMixin:
             cam.SetParallelScale(self._camera_parallel_scale(bounds, view_name))
             return True
 
+        def _reset_camera_to_bounds(self, bounds: tuple[float, ...]) -> None:
+            """Center and fit the active camera to the complete product bounds."""
+            try:
+                self.plotter.renderer.ResetCamera(*bounds)
+            except Exception:
+                try:
+                    self.plotter.renderer.ResetCamera()
+                except Exception:
+                    pass
+
         def set_camera_view(self, view_name: str) -> None:
             self._sync_view_button_states(view_name)
             if self.plotter is None or self.current_mesh is None:
@@ -328,17 +362,12 @@ class RenderCameraSceneMixin:
                 cam.SetPosition(center[0] - dist, center[1], center[2])
                 cam.SetViewUp(0, 0, 1)
             else:
-                cam.SetPosition(center[0] + dist, center[1] + dist, center[2] + dist)
+                direction = camera_direction(view_name)
+                cam.SetPosition(*(center[index] + dist * direction[index] for index in range(3)))
                 cam.SetViewUp(0, 0, 1)
             is_orthographic_view = self._apply_camera_projection_policy(view_name, b)
-            try:
-                self.plotter.renderer.ResetCamera(*b)
-            except Exception:
-                try:
-                    self.plotter.renderer.ResetCamera()
-                except Exception:
-                    pass
-            if is_orthographic_view:
+            self._reset_camera_to_bounds(b)
+            if is_orthographic_view and view_name != ORTHO_CAMERA_VIEW:
                 self._apply_camera_projection_policy(view_name, b)
             try:
                 if not is_orthographic_view:
@@ -356,14 +385,16 @@ class RenderCameraSceneMixin:
             self._refresh_embedded_preview()
 
         def _clear_render_scene(self) -> None:
+            clear_section_planes = getattr(self, "_clear_section_clipping_planes", None)
+            if callable(clear_section_planes):
+                clear_section_planes()
             renderer = getattr(getattr(self, "plotter", None), "renderer", None)
             for actor_name in (
                 "current_scalar_actor",
                 "current_scalarbar_actor",
                 "current_mesh_actor",
                 "current_axes_actor",
-                "current_section_cap_actor",
-                "current_trap_overlay_actor",
+                "current_section_volume_edges_actor",
             ):
                 actor = getattr(self, actor_name, None)
                 if renderer is not None and actor is not None:
@@ -395,7 +426,7 @@ class RenderCameraSceneMixin:
             self.current_region_mesh_actors = []
             self.current_scalar_actor = None
             self.current_scalarbar_actor = None
-            self.current_section_cap_actor = None
+            self.current_section_volume_edges_actor = None
             self._rendered_display_mesh_id = None
 
         def _try_update_existing_actor(self, display_mesh, render_color: str, reset_camera: bool) -> bool:
@@ -417,13 +448,138 @@ class RenderCameraSceneMixin:
             if isinstance(overlay, dict) and overlay.get("regions"):
                 return False
             try:
-                self.current_vedo_mesh.c(render_color)
+                if not self._apply_texture_brick_colors(self.current_vedo_mesh, display_mesh, render_color):
+                    self.current_vedo_mesh.c(render_color)
                 self._style_main_mesh_actor(self.current_mesh_actor)
                 self.plotter.render()
                 self._refresh_embedded_preview()
                 return True
             except Exception:
                 return False
+
+        def _try_update_scalar_overlay(self) -> bool:
+            display_mesh = self._mesh_for_display()
+            if not self._scalar_actor_update_available(display_mesh):
+                return False
+            try:
+                if not self._scalar_overlay_enabled():
+                    return self._clear_scalar_actor_colors()
+                if self._chunked_scalar_actor_update_available():
+                    return self._apply_chunked_scalar_actor_values()
+                values, vmin, vmax = self._cached_gradient_values_for_vertices(display_mesh)
+                return self._apply_scalar_actor_values(values, vmin, vmax)
+            except Exception:
+                return False
+
+        def _scalar_actor_update_available(self, display_mesh) -> bool:
+            if self._chunked_scalar_actor_update_available():
+                return True
+            if display_mesh is None or getattr(self, "current_mesh_actor", None) is None:
+                return False
+            if getattr(self, "_rendered_display_mesh_id", None) != id(display_mesh):
+                return False
+            if getattr(self, "designer_render_enabled", False):
+                return False
+            return not self._scalar_actor_has_complex_colors()
+
+        def _chunked_scalar_actor_update_available(self) -> bool:
+            parts = tuple(getattr(self, "current_mesh_parts", ()) or ())
+            actors = tuple(getattr(self, "current_region_mesh_actors", ()) or ())
+            model = getattr(self, "current_model", None)
+            return bool(parts and getattr(model, "mesh_chunks", ()) and len(parts) == len(actors))
+
+        def _scalar_actor_has_complex_colors(self) -> bool:
+            if getattr(self, "current_region_mesh_actors", None):
+                return True
+            if self._region_overlay_for_display() is not None:
+                return True
+            if self._sequential_overlay_for_display() is not None:
+                return True
+            layers = getattr(getattr(self, "current_model", None), "wall_layer_parts", None)
+            return isinstance(layers, dict) and bool(layers)
+
+        def _apply_scalar_actor_values(self, values, vmin: float, vmax: float) -> bool:
+            mapper = self.current_mesh_actor.GetMapper()
+            if not self._apply_scalar_values_to_mapper(mapper, values, vmin, vmax):
+                return False
+            self.current_scalar_actor = self.current_mesh_actor
+            self._replace_scalar_bar(mapper.GetLookupTable(), vmin, vmax)
+            return self._render_scalar_actor()
+
+        def _apply_chunked_scalar_actor_values(self) -> bool:
+            cached = getattr(self, "_scalar_overlay_batch_cached_value", None)
+            if cached is None:
+                return False
+            values_by_mesh, vmin, vmax = cached
+            actors = tuple(self.current_region_mesh_actors)
+            if len(values_by_mesh) != len(actors):
+                return False
+            for actor, values in zip(actors, values_by_mesh):
+                if not self._apply_scalar_values_to_mapper(actor.GetMapper(), values, vmin, vmax):
+                    return False
+            self.current_scalar_actor = actors[0]
+            self._replace_scalar_bar(actors[0].GetMapper().GetLookupTable(), vmin, vmax)
+            return self._render_scalar_actors(actors)
+
+        def _apply_scalar_values_to_mapper(self, mapper, values, vmin: float, vmax: float) -> bool:
+            mesh = mapper.GetInput()
+            if mesh is None or mesh.GetNumberOfPoints() != len(values):
+                return False
+            mesh.GetPointData().SetScalars(self._vtk_scalar_array(values, vmin, vmax))
+            self._configure_scalar_mapper(mapper, vmin, vmax)
+            return True
+
+        @staticmethod
+        def _vtk_scalar_array(values, vmin: float, vmax: float):
+            numpy_to_vtk = getattr(importlib.import_module("vtk.util.numpy_support"), "numpy_to_vtk")
+            clean = np.nan_to_num(values, nan=vmin, posinf=vmax, neginf=vmin)
+            scalar_array = numpy_to_vtk(np.ascontiguousarray(clean, dtype=np.float32), deep=True)
+            scalar_array.SetName(SCALAR_ARRAY_NAME)
+            return scalar_array
+
+        def _configure_scalar_mapper(self, mapper, vmin: float, vmax: float) -> None:
+            mapper.ScalarVisibilityOn()
+            mapper.SetLookupTable(self._vtk_lookup_table(self._active_scalar_cmap(), vmin, vmax))
+            mapper.SetScalarRange(float(vmin), float(vmax))
+            mapper.SetColorModeToMapScalars()
+            mapper.SetScalarModeToUsePointData()
+            mapper.Modified()
+
+        def _replace_scalar_bar(self, lookup_table, vmin: float, vmax: float) -> None:
+            self._remove_scalar_bar()
+            self.current_scalarbar_actor = self._add_vtk_scalarbar(lookup_table, vmin, vmax)
+
+        def _remove_scalar_bar(self) -> None:
+            actor = getattr(self, "current_scalarbar_actor", None)
+            renderer = getattr(getattr(self, "plotter", None), "renderer", None)
+            if actor is not None and renderer is not None:
+                renderer.RemoveActor2D(actor)
+            self.current_scalarbar_actor = None
+
+        def _clear_scalar_actor_colors(self) -> bool:
+            actors = tuple(getattr(self, "current_region_mesh_actors", ()) or ())
+            if not self._chunked_scalar_actor_update_available():
+                actors = (self.current_mesh_actor,)
+            for actor in actors:
+                actor.GetMapper().ScalarVisibilityOff()
+                actor.GetMapper().Modified()
+            self._remove_scalar_bar()
+            self.current_scalar_actor = None
+            meshes = tuple(getattr(self, "current_region_vedo_meshes", ()) or ())
+            for mesh in meshes or (getattr(self, "current_vedo_mesh", None),):
+                if mesh is not None:
+                    mesh.c(self._current_material_render_color())
+            return self._render_scalar_actors(actors)
+
+        def _render_scalar_actor(self) -> bool:
+            return self._render_scalar_actors((self.current_mesh_actor,))
+
+        def _render_scalar_actors(self, actors) -> bool:
+            for actor in actors:
+                self._style_main_mesh_actor(actor)
+            self.plotter.render()
+            self._refresh_embedded_preview()
+            return True
 
         def _ensure_render_viewport(self) -> None:
             if getattr(self, "plotter", None) is not None:
@@ -442,13 +598,22 @@ class RenderCameraSceneMixin:
             self._sync_material_color_controls(render_color)
             self.preview_hint.hide()
 
+            if self._chunked_scalar_render_required():
+                self._render_mesh_chunks(render_color, reset_camera)
+                if not self._try_update_scalar_overlay():
+                    self.status.setText("Scalar view could not be applied to mesh chunks.")
+                return
+            if self._chunked_render_allowed():
+                self._render_mesh_chunks(render_color, reset_camera)
+                return
+            self._materialize_chunks_for_advanced_render()
             display_mesh = self._mesh_for_display()
             if self._try_update_existing_actor(display_mesh, render_color, reset_camera):
                 return
 
             self._clear_render_scene()
             self.plotter.renderer.RemoveAllLights()
-            self.plotter.renderer.SetBackground(0.965, 0.972, 0.965)
+            restore_main_renderer_defaults(self.plotter.renderer)
             if getattr(self, "designer_render_enabled", False):
                 try:
                     self._configure_preview_lights()
@@ -465,6 +630,7 @@ class RenderCameraSceneMixin:
             solid_display = self._solid_volume_for_display()
             if solid_display is not None:
                 self._add_solid_volume_actor(solid_display, render_color)
+                self._sync_solid_volume_section()
                 self.current_axes_actor = None
                 self._finish_render_view(reset_camera, tuple(float(v) for v in solid_display.bounds))
                 return
@@ -486,8 +652,6 @@ class RenderCameraSceneMixin:
                         button.setChecked(False)
                         button.blockSignals(False)
 
-            import vedo
-
             if self._add_region_actor_meshes(display_mesh):
                 self.current_vedo_mesh = self.current_region_vedo_meshes[0] if self.current_region_vedo_meshes else None
                 self.current_mesh_actor = None
@@ -507,8 +671,10 @@ class RenderCameraSceneMixin:
                 self._finish_render_view(reset_camera, tuple(float(v) for v in display_mesh.bounds))
                 return
 
-            self.current_vedo_mesh = vedo.Mesh(display_mesh, c=render_color, alpha=1.0)
-            if self._apply_region_cell_colors(self.current_vedo_mesh):
+            self.current_vedo_mesh = create_render_mesh(display_mesh, render_color)
+            if self._apply_texture_brick_colors(self.current_vedo_mesh, display_mesh, render_color):
+                pass
+            elif self._apply_region_cell_colors(self.current_vedo_mesh):
                 pass
             elif self._apply_sequential_structure_cell_colors(self.current_vedo_mesh, display_mesh):
                 pass
@@ -528,6 +694,78 @@ class RenderCameraSceneMixin:
 
             self._sync_texture_selection_target()
 
+        def _chunked_render_allowed(self) -> bool:
+            parts = getattr(self, "current_mesh_parts", ())
+            model = getattr(self, "current_model", None)
+            if not parts or not getattr(model, "mesh_chunks", ()):
+                return False
+            return not (
+                self._scalar_overlay_enabled()
+                or getattr(self, "designer_render_enabled", False)
+                or self._solid_volume_for_display() is not None
+            )
+
+        def _chunked_scalar_render_required(self) -> bool:
+            parts = getattr(self, "current_mesh_parts", ())
+            model = getattr(self, "current_model", None)
+            return bool(parts and getattr(model, "mesh_chunks", ()) and self._scalar_overlay_enabled())
+
+        def _materialize_chunks_for_advanced_render(self) -> None:
+            model = getattr(self, "current_model", None)
+            if not getattr(model, "mesh_chunks", ()):
+                return
+            materialize = getattr(self, "_materialize_current_model_mesh", None)
+            if callable(materialize):
+                materialize()
+
+        def _render_mesh_chunks(self, render_color: str, reset_camera: bool) -> None:
+            self._prepare_chunked_scene()
+            meshes = [create_render_mesh(part, render_color) for part in self.current_mesh_parts]
+            for mesh in meshes:
+                self._style_main_mesh_actor(mesh.actor)
+                self._mark_actor_geometry_static(mesh.actor)
+                self.plotter.add(mesh)
+            self.current_region_vedo_meshes = meshes
+            self.current_region_mesh_actors = [mesh.actor for mesh in meshes]
+            self.current_vedo_mesh = meshes[0]
+            self.current_mesh_actor = meshes[0].actor
+            self.current_axes_actor = None
+            self._apply_fast_section_plane(render=False)
+            self._finish_render_view(reset_camera, self._chunked_bounds())
+
+        @staticmethod
+        def _mark_actor_geometry_static(actor) -> None:
+            mapper = actor.GetMapper()
+            static_on = getattr(mapper, "StaticOn", None)
+            if callable(static_on):
+                static_on()
+
+        def _prepare_chunked_scene(self) -> None:
+            self._clear_render_scene()
+            self.plotter.renderer.RemoveAllLights()
+            restore_main_renderer_defaults(self.plotter.renderer)
+            try:
+                self._configure_preview_lights()
+            except Exception:
+                pass
+
+        def _chunked_bounds(self) -> tuple[float, ...]:
+            bounds = np.asarray([part.bounds for part in self.current_mesh_parts], dtype=float)
+            return (
+                float(np.min(bounds[:, 0])), float(np.max(bounds[:, 1])),
+                float(np.min(bounds[:, 2])), float(np.max(bounds[:, 3])),
+                float(np.min(bounds[:, 4])), float(np.max(bounds[:, 5])),
+            )
+
+        def _apply_texture_brick_colors(self, actor_mesh, display_mesh, base_color: str) -> bool:
+            """Apply the selected relief color when brick cell metadata exists."""
+            from ui_components.texture_brick_cell_colors import apply_texture_brick_cell_colors
+
+            color_getter = getattr(self, "_advanced_brick_color", None)
+            if not callable(color_getter):
+                return False
+            return apply_texture_brick_cell_colors(actor_mesh, display_mesh, base_color, color_getter())
+
         def _sync_texture_selection_target(self) -> None:
             """Bind Texture Studio picking to the current editable mesh actor."""
             from services.texture.surface_style_catalog import TEXTURE_WORKSPACE_MODES
@@ -535,7 +773,11 @@ class RenderCameraSceneMixin:
             controller = getattr(self, "selection_controller", None)
             if getattr(self, "current_mode", None) not in TEXTURE_WORKSPACE_MODES or controller is None:
                 return
-            controller.set_mesh(self.current_mesh)
+            controller.bind_viewport(self.plotter, getattr(self, "preview_interactor", None))
+            controller.set_mesh(
+                self.current_mesh,
+                preserve_selection=bool(getattr(self, "_texture_preview_rendering", False)),
+            )
             controller.set_pick_actor(self.current_mesh_actor)
             controller.update_selection_visual()
 
@@ -552,17 +794,76 @@ class RenderCameraSceneMixin:
             return solid.clip(normal=normal, origin=origin, invert=False)
 
         def _add_solid_volume_actor(self, solid, render_color: str) -> None:
+            import pyvista as pv
             import vtk
 
             mapper = vtk.vtkDataSetMapper()
             mapper.SetInputData(solid)
+            mapper.ScalarVisibilityOff()
             actor = vtk.vtkActor()
             actor.SetMapper(mapper)
+            color = self._solid_volume_render_color(render_color)
+            actor.GetProperty().SetColor(*pv.Color(color).float_rgb)
             self._style_main_mesh_actor(actor)
             self.plotter.renderer.AddActor(actor)
             self.current_mesh_actor = actor
             self.current_vedo_mesh = None
             self._rendered_display_mesh_id = id(solid)
+
+        def _solid_volume_render_color(self, render_color: str) -> str:
+            """Use warning red once per generated volume, then honor user color."""
+            source_id = id(getattr(self, "current_solid_mesh", None))
+            if getattr(self, "_solid_volume_color_mesh_id", None) == source_id:
+                return render_color
+            self._solid_volume_color_mesh_id = source_id
+            self.current_color = TETRA_VOLUME_DEFAULT_COLOR
+            self._sync_material_color_controls(TETRA_VOLUME_DEFAULT_COLOR)
+            return TETRA_VOLUME_DEFAULT_COLOR
+
+        def _sync_solid_volume_section(self) -> None:
+            self._clear_volume_section_edges_actor()
+            if not getattr(self, "section_enabled", False):
+                return
+            plane = self._section_plane_definition()
+            if plane is None:
+                return
+            normal, origin = plane
+            self._sync_volume_section_edges_actor(normal, origin)
+
+        def _clear_volume_section_edges_actor(self) -> None:
+            actor = getattr(self, "current_section_volume_edges_actor", None)
+            renderer = getattr(getattr(self, "plotter", None), "renderer", None)
+            if actor is not None and renderer is not None:
+                renderer.RemoveActor(actor)
+            self.current_section_volume_edges_actor = None
+
+        def _sync_volume_section_edges_actor(self, normal, origin) -> None:
+            from services.tetrahedral_section_mesh import tetrahedral_section_edges
+
+            result = tetrahedral_section_edges(self.current_solid_mesh, normal, origin)
+            if not result.is_success or result.value is None:
+                return
+            self._add_volume_section_edges_actor(result.value)
+
+        def _add_volume_section_edges_actor(self, edges) -> None:
+            import pyvista as pv
+            import vtk
+
+            mapper = vtk.vtkPolyDataMapper()
+            mapper.SetInputData(edges)
+            actor = vtk.vtkActor()
+            actor.SetMapper(mapper)
+            self._style_volume_section_edges(actor, pv)
+            self.plotter.renderer.AddActor(actor)
+            self.current_section_volume_edges_actor = actor
+
+        @staticmethod
+        def _style_volume_section_edges(actor, pyvista) -> None:
+            prop = actor.GetProperty()
+            prop.SetColor(*pyvista.Color(TETRA_SECTION_EDGE_COLOR).float_rgb)
+            prop.SetLineWidth(TETRA_SECTION_EDGE_LINE_WIDTH)
+            prop.SetOpacity(TETRA_SECTION_EDGE_OPACITY)
+            prop.LightingOff()
 
         def _style_main_mesh_actor(self, actor) -> None:
             prop = actor.GetProperty()
@@ -584,7 +885,7 @@ class RenderCameraSceneMixin:
 
         def _show_surface_mesh_edges(self, prop) -> None:
             try:
-                if not getattr(self, "surface_mesh_edges_enabled", True):
+                if not getattr(self, "surface_mesh_edges_enabled", False):
                     prop.EdgeVisibilityOff()
                     return
                 import pyvista as pv
@@ -614,7 +915,6 @@ class RenderCameraSceneMixin:
                 return False
             try:
                 import pyvista as pv
-                import vedo
 
                 colors = {"outer": "#3A6DB5", "core": "#C98035"}
                 any_added = False
@@ -628,7 +928,7 @@ class RenderCameraSceneMixin:
                         continue
                     padding = np.full((len(faces), 1), 3)
                     mesh_data = pv.PolyData(vertices, np.hstack([padding, faces]).flatten())
-                    layer_mesh = vedo.Mesh(mesh_data, c=colors.get(key, "#6E8F5B"), alpha=1.0)
+                    layer_mesh = create_render_mesh(mesh_data, colors.get(key, "#6E8F5B"))
                     self._apply_physical_core_material_colors(layer_mesh, mesh_data)
                     self._style_main_mesh_actor(layer_mesh.actor)
                     self.plotter.add(layer_mesh)
@@ -691,7 +991,7 @@ class RenderCameraSceneMixin:
                     neginf=vmin,
                 )
                 scalar_array = numpy_to_vtk(np.ascontiguousarray(values, dtype=np.float32), deep=True)
-                scalar_array.SetName("ALDScalar")
+                scalar_array.SetName(SCALAR_ARRAY_NAME)
                 mesh.GetPointData().SetScalars(scalar_array)
                 mesh.GetPointData().SetActiveScalars("ALDScalar")
                 lut = self._vtk_lookup_table(self._active_scalar_cmap(), vmin, vmax)
@@ -709,6 +1009,7 @@ class RenderCameraSceneMixin:
                 self.current_mesh_actor = actor
                 self.current_scalar_actor = actor
                 self.current_scalarbar_actor = self._add_vtk_scalarbar(lut, vmin, vmax)
+                self._rendered_display_mesh_id = id(display_mesh)
                 return True
             except Exception as exc:
                 self.status.setText(f"Scalar render failed: {exc}")
@@ -754,7 +1055,7 @@ class RenderCameraSceneMixin:
                 pass
             scalarbar.SetMaximumWidthInPixels(85)
             scalarbar.SetMaximumHeightInPixels(260)
-            scalarbar.SetPosition(0.86, 0.17)
+            scalarbar.SetPosition(*scalar_bar_position(self))
             scalarbar.SetWidth(0.12)
             scalarbar.SetHeight(0.60)
             try:
@@ -778,6 +1079,6 @@ class RenderCameraSceneMixin:
             self.plotter.renderer.AddActor2D(scalarbar)
             return scalarbar
 
-        @staticmethod
-        def _scalar_bar_label_format(vmin: float, vmax: float) -> str:
-            return SCALAR_BAR_LABEL_FORMAT
+        def _scalar_bar_label_format(self, vmin: float, vmax: float) -> str:
+            precision = int(getattr(self, "scalar_bar_precision", SCALAR_BAR_DEFAULT_PRECISION))
+            return scalar_bar_label_format(precision)

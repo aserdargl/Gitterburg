@@ -1,0 +1,77 @@
+"""Non-blocking orchestration for large Texture previews."""
+
+from __future__ import annotations
+
+from functools import partial
+
+from PySide6.QtCore import QTimer
+
+from services.texture.processing_constants import TEXTURE_PREVIEW_MAX_FACES, TEXTURE_PREVIEW_TASK_ID
+from services.texture.preview_task import build_texture_preview_task
+from ui_components.texture_gpu_preview_mixin import TextureGpuPreviewMixin
+
+
+class TexturePreviewAsyncMixin(TextureGpuPreviewMixin):
+    """Keep expensive preview proxy generation outside the UI thread."""
+
+    def _capture_texture_preview_source(self, selected_indices) -> None:
+        """Keep a cheap immutable-by-contract source for reversible previews."""
+        self.texture_preview_source_mesh = self.current_mesh.copy(deep=False)
+        self._texture_apply_selected_faces = set(selected_indices)
+
+    def _start_async_texture_preview(self, selected_faces) -> None:
+        """Start or coalesce one large-mesh preview request."""
+        self._texture_preview_pending_faces = set(selected_faces)
+        if TEXTURE_PREVIEW_TASK_ID in self._background_tasks:
+            self._texture_preview_pending = True
+            return
+        self._texture_preview_pending = False
+        key = id(self.texture_preview_source_mesh), tuple(sorted(selected_faces))
+        task = self._build_texture_preview_task(selected_faces, key)
+        self._texture_preview_running_key = key
+        self._start_background_task(TEXTURE_PREVIEW_TASK_ID, "Preparing texture preview...", task, self._finish_async_texture_preview)
+
+    def _build_texture_preview_task(self, selected_faces, key):
+        """Snapshot inputs and return one worker callable."""
+        cached = getattr(self, "_texture_async_proxy_cache", None)
+        proxy_payload, proxy_faces = (cached[1], cached[2]) if cached is not None and cached[0] == key else (None, None)
+        payload = None if proxy_payload is not None else self._texture_mesh_payload(self.texture_preview_source_mesh)
+        operation = self._selected_texture_operation()
+        options = self._texture_preview_options(operation)
+        return partial(
+            build_texture_preview_task,
+            payload, selected_faces, operation, options, TEXTURE_PREVIEW_MAX_FACES, proxy_payload, proxy_faces,
+        )
+
+    def _texture_preview_options(self, operation: str) -> dict:
+        """Snapshot the latest UI values before entering the worker."""
+        return self._texture_equation_options() if operation == "equation" else self._texture_displacement_options()
+
+    def _finish_async_texture_preview(self, result) -> None:
+        """Render only the latest requested effect and coalesce stale work."""
+        if not self._texture_preview_task_is_current():
+            return
+        if result.is_success:
+            value = result.value
+            self._cache_texture_preview_proxy(value)
+        if result.is_success and not getattr(self, "_texture_preview_pending", False):
+            mesh = self._texture_mesh_from_payload(value.preview_payload)
+            self._replace_texture_preview_mesh(mesh, set(value.selected_faces), show_selection=False)
+        if getattr(self, "_texture_preview_pending", False):
+            self._texture_preview_pending = False
+            faces = set(self._texture_preview_pending_faces)
+            QTimer.singleShot(0, lambda: self._start_async_texture_preview(faces))
+        elif not result.is_success:
+            self.status.setText(f"Texture preview failed: {result.error}")
+
+    def _cache_texture_preview_proxy(self, value) -> None:
+        """Reuse the worker-built proxy for later effect clicks."""
+        self._texture_async_proxy_cache = (
+            self._texture_preview_running_key, value.proxy_payload, value.proxy_selected_faces
+        )
+
+    def _texture_preview_task_is_current(self) -> bool:
+        """Reject a worker result after its reversible source was discarded."""
+        source = self.texture_preview_source_mesh
+        selected = tuple(sorted(getattr(self, "_texture_apply_selected_faces", set())))
+        return source is not None and self._texture_preview_running_key == (id(source), selected)

@@ -15,12 +15,12 @@ class ModelThicknessResolverTest(unittest.TestCase):
         """Density-controlled modes must keep the old threshold description."""
         result = resolve_model_thickness(_input({"density": 42.0}), _dependencies())
         self.assertEqual(42.0, result.thickness_field)
-        self.assertEqual("rho=42.0% | C=42", result.description)
+        self.assertEqual("rho=42.0% | C=42 | Sheet", result.description)
 
     def test_non_tpms_density_does_not_report_tpms_coefficient(self) -> None:
         """Non-TPMS families must not inherit the TPMS C result."""
         result = resolve_model_thickness(_input({"density": 42.0, "lattice_family": "lattice"}), _dependencies())
-        self.assertEqual("rho=42.0%", result.description)
+        self.assertEqual("rho=42.0% | Sheet", result.description)
 
     def test_visualization_falls_back_to_field_variation(self) -> None:
         """Implicit field variation should remain the fallback visualization."""

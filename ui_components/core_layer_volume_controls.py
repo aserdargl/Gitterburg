@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import QLocale, Qt
@@ -56,11 +57,25 @@ class CoreVolumeInput(QLineEdit):
         return _text_to_volume(self.text(), self.minimum)
 
 
-def attach_core_structure_volume_controls(structure_widgets: list[dict[str, Any]]) -> None:
+def attach_core_structure_volume_controls(
+    structure_widgets: list[dict[str, Any]], show_coordinates: bool = True,
+    show_shape: bool = True, show_subtract: bool = True,
+    default_size: Callable[[int], float] | None = None,
+    allowed_shapes: tuple[str, ...] = CORE_LAYER_VOLUME_SHAPES,
+) -> None:
     """Attach explicit volume controls to every Core Layers structure card."""
-    for structure in structure_widgets:
-        row = _make_volume_row(structure)
-        structure["layout"].insertWidget(2, row)
+    for index, structure in enumerate(structure_widgets):
+        _attach_volume_row(structure, index, show_coordinates, show_shape, show_subtract, default_size, allowed_shapes)
+
+
+def _attach_volume_row(
+    structure: dict[str, Any], index: int, show_coordinates: bool, show_shape: bool,
+    show_subtract: bool, default_size: Callable[[int], float] | None,
+    allowed_shapes: tuple[str, ...],
+) -> None:
+    size = CORE_VOLUME_DEFAULT_SIZE if default_size is None else default_size(index)
+    row = _make_volume_row(structure, show_coordinates, show_shape, show_subtract, size, allowed_shapes)
+    structure["layout"].insertWidget(2, row)
 
 
 def core_volume_widget_keys() -> tuple[str, ...]:
@@ -68,25 +83,39 @@ def core_volume_widget_keys() -> tuple[str, ...]:
     return (CORE_LAYER_VOLUME_SHAPE_KEY, *_main_volume_keys(), CORE_LAYER_SUBTRACT_ENABLED_KEY, CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY, *_subtract_volume_keys())
 
 
-def _make_volume_row(structure: dict[str, Any]) -> QWidget:
+def _make_volume_row(
+    structure: dict[str, Any], show_coordinates: bool, show_shape: bool,
+    show_subtract: bool, default_size: float, allowed_shapes: tuple[str, ...],
+) -> QWidget:
     row = QWidget()
     grid = QGridLayout(row)
     grid.setContentsMargins(0, 2, 0, 0)
     grid.setHorizontalSpacing(4)
     grid.setVerticalSpacing(3)
-    _add_main_volume_controls(grid, structure)
-    _add_subtract_volume_controls(grid, structure)
+    _add_main_volume_controls(grid, structure, show_coordinates, show_shape, default_size, allowed_shapes)
+    if show_subtract:
+        _add_subtract_volume_controls(grid, structure)
     return row
 
 
-def _add_main_volume_controls(grid: QGridLayout, structure: dict[str, Any]) -> None:
-    shape = _add_shape_selector(grid, structure, CORE_LAYER_VOLUME_SHAPE_KEY, 0)
-    _add_label(grid, "Center", 1, 0)
-    _add_labeled_inputs(grid, structure, _center_specs(False), 1, 1, CORE_VOLUME_DEFAULT_CENTER, _center_minimum())
+def _add_main_volume_controls(
+    grid: QGridLayout, structure: dict[str, Any], show_coordinates: bool,
+    show_shape: bool, default_size: float, allowed_shapes: tuple[str, ...],
+) -> None:
+    shape = _add_shape_selector(grid, structure, CORE_LAYER_VOLUME_SHAPE_KEY, 0, options=allowed_shapes)
+    shape.setVisible(show_shape)
+    center_label = _add_label(grid, "Center", 1, 0)
+    center_fields = _add_labeled_inputs(grid, structure, _center_specs(False), 1, 1, 0.0, _center_minimum())
+    _set_widgets_visible([center_label, *center_fields], show_coordinates)
     _add_label(grid, "Size", 2, 0)
-    fields = _add_labeled_inputs(grid, structure, _size_specs(False), 2, 1, CORE_VOLUME_DEFAULT_SIZE, CORE_LAYER_DISTANCE_MIN_MM)
+    fields = _add_labeled_inputs(grid, structure, _size_specs(False), 2, 1, default_size, CORE_LAYER_DISTANCE_MIN_MM)
     shape.currentTextChanged.connect(lambda text: _sync_shape_fields(text, fields))
     _sync_shape_fields(shape.currentText(), fields)
+
+
+def _set_widgets_visible(widgets: list[QWidget], visible: bool) -> None:
+    for widget in widgets:
+        widget.setVisible(visible)
 
 
 def _add_subtract_volume_controls(grid: QGridLayout, structure: dict[str, Any]) -> None:
@@ -109,11 +138,15 @@ def _add_subtract_volume_controls(grid: QGridLayout, structure: dict[str, Any]) 
     _sync_subtract_controls(toggle, labels, [shape, *fields], toggle.isChecked())
 
 
-def _add_shape_selector(grid: QGridLayout, structure: dict[str, Any], key: str, row: int, column: int = 0) -> QComboBox:
+def _add_shape_selector(
+    grid: QGridLayout, structure: dict[str, Any], key: str, row: int,
+    column: int = 0, options: tuple[str, ...] = CORE_LAYER_VOLUME_SHAPES,
+) -> QComboBox:
     combo = QComboBox()
-    combo.addItems(list(CORE_LAYER_VOLUME_SHAPES))
+    combo.addItems(list(options))
     combo.setFixedSize(CORE_VOLUME_SHAPE_WIDTH, CORE_VOLUME_FIELD_HEIGHT)
-    combo.setCurrentText(_preserved_shape(structure, key))
+    preserved = _preserved_shape(structure, key)
+    combo.setCurrentText(preserved if preserved in options else options[0])
     combo.setToolTip("Coordinate system and object shape for this Core volume.")
     combo.setStyleSheet(_shape_combo_style())
     structure[key] = combo
@@ -238,12 +271,12 @@ def _subtract_volume_keys() -> tuple[str, ...]:
 
 
 def _preserved_float(structure: dict[str, Any], key: str, default: float) -> float:
-    value = structure.get(key)
+    value = structure.get(key, structure.get("_core_geometry_state", {}).get(key))
     return float(value) if isinstance(value, (int, float)) else float(default)
 
 
 def _preserved_shape(structure: dict[str, Any], key: str) -> str:
-    value = structure.get(key, CORE_LAYER_VOLUME_BOX)
+    value = structure.get(key, structure.get("_core_geometry_state", {}).get(key, CORE_LAYER_VOLUME_BOX))
     return str(value) if value in CORE_LAYER_VOLUME_SHAPES else CORE_LAYER_VOLUME_BOX
 
 

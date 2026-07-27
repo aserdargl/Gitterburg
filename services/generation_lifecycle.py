@@ -103,10 +103,15 @@ class GenerationLifecycle:
         if self.active_thread is None or self.active_request is None:
             return None
         cancellation = self._build_cancellation()
-        self._cancel_active_handles()
+        self._request_active_stop()
         if clear_pending:
             self.pending_request = None
         return cancellation
+
+    def stop_thread_for_shutdown(self) -> None:
+        """Wait for the active generation thread only during app shutdown."""
+        if self.active_thread is not None:
+            self._stop_active_thread()
 
     def finish_thread(self) -> GenerationThreadCompletion:
         """Clear active thread state and return the next queued request."""
@@ -129,18 +134,17 @@ class GenerationLifecycle:
         self.cancel_in_progress = True
         return GenerationCancellation(request.generation_id, request.mode)
 
-    def _cancel_active_handles(self) -> None:
+    def _request_active_stop(self) -> None:
         if self.active_worker is not None:
             self.active_worker.cancel()
         if self.active_thread is not None:
-            self._stop_active_thread()
+            self.active_thread.requestInterruption()
+            self.active_thread.quit()
 
     def _stop_active_thread(self) -> None:
         thread = self.active_thread
         if thread is None:
             return
-        thread.requestInterruption()
-        thread.quit()
         if thread.wait(GENERATION_THREAD_GRACEFUL_STOP_MS):
             return
         thread.terminate()

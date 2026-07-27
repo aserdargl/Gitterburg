@@ -1,0 +1,2 @@
+export const TETRA_INTERIOR_SIZE_FACTOR = 3;
+

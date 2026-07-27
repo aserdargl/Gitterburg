@@ -14,7 +14,6 @@ FALLBACK_FILES = (
     "ui_components/main_window_generation_mixin.py",
     "ui_components/main_window_geometry_project_mixin.py",
     "ui_components/main_window_language_audio_mixin.py",
-    "ui_components/main_window_mode_state_mixin.py",
 )
 
 

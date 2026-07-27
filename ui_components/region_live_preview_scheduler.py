@@ -35,6 +35,14 @@ class RegionLivePreviewScheduler:
         timer = self._timer_for(parent, control, callback)
         timer.start()
 
+    def cancel_all(self) -> bool:
+        """Cancel every queued local Region Studio preview."""
+        timers = tuple(self._timers.values())
+        for timer in timers:
+            timer.stop()
+        self._timers.clear()
+        return bool(timers)
+
     def _should_schedule(self, control: dict[str, Any], current_mode: str) -> bool:
         live_button = control.get(REGION_LOCAL_LIVE_KEY)
         return bool(live_button is not None and live_button.isChecked() and current_mode == REGION_LIVE_PREVIEW_MODE)

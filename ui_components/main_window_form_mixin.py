@@ -19,6 +19,7 @@ from tooltip_style import apply_tooltip_palette, merge_tooltip_stylesheet
 from ui_components import (
     _fit_combo_popup_width,
 )
+from ui_components.dropdown_styles import standard_dropdown_popup_style
 from ui_components.button_layout import (
     apply_standard_button_font,
     should_keep_button_size,
@@ -27,6 +28,7 @@ from ui_components.button_layout import (
 )
 from ui_components.button_layout_constants import STANDARD_BUTTON_FONT_PT
 from ui_components.message_dialogs import show_message_box
+from ui_components.status_notification_model import StatusSeverity
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
@@ -80,7 +82,10 @@ class MainWindowFormMixin:
 
         def _report_error(self, status_message: str, window_title: str, headline: str, error: object) -> None:
             reason, _details = self._split_error_message(error)
-            self.status.setText(status_message.format(reason=reason))
+            self.publish_status_notification(
+                status_message.format(reason=reason),
+                StatusSeverity.ERROR,
+            )
             self._show_error_popup(window_title, headline, error)
 
         def _global_dropdown_style(self) -> str:
@@ -100,12 +105,7 @@ class MainWindowFormMixin:
                 "QComboBox:disabled { background: #ECF1F7; color: #8B98A9; "
                 "border: 1px solid #D5DFEA; }"
                 "QComboBox:disabled::drop-down { background: transparent; }"
-                "QComboBox QAbstractItemView { background: #FFFFFF; color: #18212F; "
-                "border: 1px solid #D5DFEA; border-radius: 4px; selection-background-color: #DEE4D6; "
-                "selection-color: #0F172A; outline: 0px; padding: 4px; }"
-                "QComboBox QAbstractItemView::item { min-height: 24px; padding: 4px 10px; "
-                "border-radius: 8px; font-size: 10pt; }"
-                "QComboBox QAbstractItemView::item:hover { background: #EEF4FF; }"
+                + standard_dropdown_popup_style()
             )
 
         def _global_line_edit_style(self) -> str:
@@ -129,13 +129,15 @@ class MainWindowFormMixin:
             dropdown_style = self._global_dropdown_style()
             for combo in self.findChildren(QComboBox):
                 if combo.property(MESH_UNIT_COMBO_COMPACT_PROPERTY) is True:
+                    combo.setStyleSheet(combo.styleSheet() + standard_dropdown_popup_style())
+                    _fit_combo_popup_width(combo)
                     continue
                 combo.setStyleSheet(dropdown_style)
+                _fit_combo_popup_width(combo)
                 combo.setMinimumSize(108, 28)
                 combo.setMaximumSize(108, 28)
                 combo.setFixedSize(108, 28)
                 combo.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-                _fit_combo_popup_width(combo)
             navigation_buttons = set()
             for frame_name in ("main_tabs_frame", "sub_tabs_frame"):
                 frame = getattr(self, frame_name, None)

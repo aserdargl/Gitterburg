@@ -1,0 +1,2 @@
+"""Browser adapter regression tests."""
+

@@ -18,28 +18,51 @@ from constants import (
     STICKY_CAD_MESH_BUTTON_WIDTH,
     STICKY_GENERATE_ALL_BUTTON_TEXT,
     STICKY_MESH_INPUT_WIDTH,
-    TWIST_SOLID_BUTTON_WIDTH,
-    TWIST_SOLID_BUTTON_HEIGHT,
 )
-from services.solid_phase_mesh_quality_constants import SOLID_PHASE_BUTTON_TEXT
 from ui_components.sticky_actions_bar_constants import (
     STICKY_ACTION_ROW_SPACING,
     STICKY_CAD_MESH_BUTTON_TEXT,
     STICKY_DIVIDER_OBJECT_NAME,
     STICKY_HEADER_BOTTOM_SPACING,
     STICKY_MESH_LABEL_TEXT,
+    STICKY_REPRESENTATION_ITEMS,
+    STICKY_REPRESENTATION_LABEL_TEXT,
+    STICKY_SURFACE_EXPORT_BUTTON_TEXT,
+    STICKY_FEM_MESH_BUTTON_TEXT,
+    STICKY_STEP_SOLID_BUTTON_TEXT,
 )
 
 
 class StickyActionLayoutTest(unittest.TestCase):
-    """Regression tests for the sticky Generate/Preview/Export action row."""
+    """Regression tests for the sticky Generate/Export action row."""
 
-    def test_sticky_action_row_has_room_for_four_buttons(self) -> None:
-        """Sticky actions must not overlap inside their fixed row width."""
-        button_count = 4
-        spacing_count = 3
-        required_width = button_count * STICKY_ACTION_BUTTON_WIDTH + spacing_count * STICKY_ACTION_ROW_SPACING
+    def test_sticky_action_row_has_room_for_four_actions(self) -> None:
+        """The four product actions must fit without the removed Preview button."""
+        action_count = 4
+        spacing_count = action_count - 1
+        required_width = (
+            action_count * STICKY_ACTION_BUTTON_WIDTH
+            + spacing_count * STICKY_ACTION_ROW_SPACING
+        )
         self.assertGreaterEqual(STICKY_ACTIONS_WIDTH, required_width)
+
+    def test_removed_p_preview_cannot_return_to_the_action_row(self) -> None:
+        """The deleted P action and its old manual preview path must stay absent."""
+        source = _source("ui_components/sticky_actions_bar.py")
+        connect_block = source.split("def _connect_action_buttons", 1)[1].split("def _append_action_buttons", 1)[0]
+        constants_source = _source("ui_components/sticky_actions_bar_constants.py")
+
+        self.assertNotIn("sticky_preview_btn", source)
+        self.assertNotIn("preview=True", connect_block)
+        self.assertNotIn("STICKY_PREVIEW_BUTTON", source + constants_source)
+
+    def test_generate_aligns_below_auto_mesh_without_a_legacy_offset(self) -> None:
+        """Generate must sit directly below the left-aligned Auto Mesh button."""
+        source = _source("ui_components/sticky_actions_bar.py")
+        block = source.split("def _add_actions_row", 1)[1].split("def _create_action_buttons", 1)[0]
+
+        self.assertIn("actions_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)", block)
+        self.assertNotIn("addSpacing", block)
 
     def test_sticky_buttons_use_shared_width_constant(self) -> None:
         """Sticky action buttons must not return to hardcoded 90px widths."""
@@ -48,29 +71,28 @@ class StickyActionLayoutTest(unittest.TestCase):
         self.assertNotIn("button.setFixedSize(90, ACTION_BUTTON_HEIGHT)", source)
         self.assertGreaterEqual(ACTION_BUTTON_HEIGHT, 30)
 
-    def test_export_button_label_is_short(self) -> None:
-        """Sticky export action must use the short Export label."""
-        source = Path("localization.py").read_text(encoding="utf-8")
-        self.assertIn('"save_stl": "Export"', source)
-        self.assertNotIn('"save_stl": "Export Mesh"', source)
+    def test_surface_action_uses_a_short_unambiguous_label(self) -> None:
+        """Sticky surface export must fit the compact action bar."""
+        self.assertEqual("Surface", STICKY_SURFACE_EXPORT_BUTTON_TEXT)
 
-    def test_solid_lives_beside_twist_without_mesh_edges(self) -> None:
-        """Solid must stay in Twist while mesh-line control moves to Display."""
+    def test_export_actions_keep_surface_fem_and_step_paths_distinct(self) -> None:
+        """Surface, FEM, and STEP solid exports must have separate central actions."""
         twist_source = Path("ui_components/mode_page_variant_mixin.py").read_text(encoding="utf-8")
-        menu_source = Path("ui_components/parameter_menu_group.py").read_text(encoding="utf-8")
-        layout_source = _source("ui_components/main_window_layout.py") + _source("ui_components/sticky_actions_bar.py")
+        sticky_source = _source("ui_components/sticky_actions_bar.py")
+        generation_source = Path("ui_components/main_window_generation_mixin.py").read_text(encoding="utf-8")
 
-        self.assertEqual("Solid", SOLID_PHASE_BUTTON_TEXT)
-        self.assertIn('create_parameter_menu_group("Twist", actions=self._build_twist_header_actions())', twist_source)
-        self.assertIn("self._make_twist_solid_phase_button()", twist_source)
+        action_block = sticky_source.split("def _action_buttons", 1)[1]
+        self.assertLess(action_block.index("owner.sticky_save_btn"), action_block.index("owner.sticky_fem_mesh_btn"))
+        self.assertLess(action_block.index("owner.sticky_fem_mesh_btn"), action_block.index("owner.sticky_step_solid_btn"))
+        self.assertEqual("FEM Mesh", STICKY_FEM_MESH_BUTTON_TEXT)
+        self.assertEqual("STEP Solid", STICKY_STEP_SOLID_BUTTON_TEXT)
+        self.assertIn("owner.save_current_surface_mesh", sticky_source)
+        self.assertIn("owner.open_fem_mesh_dialog", sticky_source)
+        self.assertIn("owner.save_current_step_solid", sticky_source)
+        self.assertNotIn("Solid Export", sticky_source)
+        self.assertNotIn("Solid Phase", generation_source)
         self.assertNotIn("_make_twist_mesh_edges_button", twist_source)
         self.assertNotIn("surface_mesh_edge_buttons", twist_source)
-        self.assertIn("solid_phase_buttons", twist_source)
-        self.assertIn("actions: Sequence[QWidget] | None = None", menu_source)
-        self.assertIn("for action in actions:", menu_source)
-        self.assertNotIn("self.sticky_solid_phase_btn = QPushButton", layout_source)
-        self.assertEqual(STICKY_ACTION_BUTTON_WIDTH, TWIST_SOLID_BUTTON_WIDTH)
-        self.assertEqual(24, TWIST_SOLID_BUTTON_HEIGHT)
         self.assertEqual(2, STICKY_ACTIONS_HEADER_SPACING)
         self.assertEqual(54, STICKY_MESH_INPUT_WIDTH)
 
@@ -87,6 +109,7 @@ class StickyActionLayoutTest(unittest.TestCase):
         """Mesh unit selectors must not return to the old wide local value."""
         sticky_source = _source("ui_components/sticky_actions_bar.py")
         form_source = Path("ui_components/mode_page_fields_mixin.py").read_text(encoding="utf-8")
+        global_form_source = Path("ui_components/main_window_form_mixin.py").read_text(encoding="utf-8")
 
         self.assertLessEqual(MESH_UNIT_COMBO_WIDTH, 32)
         self.assertIn("MESH_UNIT_COMBO_WIDTH", sticky_source)
@@ -95,19 +118,28 @@ class StickyActionLayoutTest(unittest.TestCase):
         self.assertIn("MESH_UNIT_COMBO_COMPACT_PROPERTY", form_source)
         self.assertNotIn("setFixedSize(54, 24)", sticky_source)
         self.assertNotIn("setFixedWidth(54)", form_source)
+        self.assertIn("standard_dropdown_popup_style()", global_form_source)
+        self.assertLess(
+            global_form_source.index("standard_dropdown_popup_style()"),
+            global_form_source.index("continue\n                combo.setStyleSheet(dropdown_style)"),
+        )
 
-    def test_cad_mesh_toggle_keeps_compact_header_label(self) -> None:
-        """CAD mesh toggle must not reintroduce long text that overlaps the header."""
-        source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
+    def test_cad_mesh_toggle_aligns_with_generate(self) -> None:
+        """CAD Mesh must share Generate's size and left alignment."""
+        source = Path("ui_components/cad_region_mesh_mixin.py").read_text(encoding="utf-8")
+        sticky_source = _source("ui_components/sticky_actions_bar.py")
         block = source.split("def _style_sticky_cad_mesh_button", 1)[1].split("def apply_sticky_mesh_to_cad_regions", 1)[0]
+        header_block = sticky_source.split("def _add_header_row", 1)[1].split("def _row_widget", 1)[0]
 
-        self.assertLessEqual(STICKY_CAD_MESH_BUTTON_WIDTH, 44)
-        self.assertIn('button.setText("Mesh")', block)
+        self.assertEqual(STICKY_ACTION_BUTTON_WIDTH, STICKY_CAD_MESH_BUTTON_WIDTH)
+        self.assertIn("button.setText(CAD_MESH_BUTTON_TEXT)", block)
         self.assertNotIn("General Mesh ON", block)
         self.assertNotIn("General Mesh OFF", block)
+        self.assertLess(header_block.index("_make_cad_mesh_button"), header_block.index("_make_mesh_label"))
+        self.assertIn("_set_sticky_action_button_size(owner.sticky_cad_mesh_btn, STICKY_CAD_MESH_BUTTON_WIDTH)", sticky_source)
 
-    def test_sticky_header_puts_auto_mesh_after_mesh_input(self) -> None:
-        """Auto Mesh must stay after the mesh input instead of returning before it."""
+    def test_sticky_header_puts_mesh_inputs_after_auto_mesh(self) -> None:
+        """Auto Mesh must lead the header, followed by its mesh inputs."""
         source = _source("ui_components/sticky_actions_bar.py")
         block = source.split("def _add_header_row", 1)[1].split("def _row_widget", 1)[0]
 
@@ -119,13 +151,29 @@ class StickyActionLayoutTest(unittest.TestCase):
         self.assertEqual(STICKY_ACTION_BUTTON_WIDTH, STICKY_AUTO_MESH_BUTTON_WIDTH)
         self.assertIn("_set_sticky_action_button_size(owner.sticky_mesh_auto_btn, STICKY_AUTO_MESH_BUTTON_WIDTH)", source)
         self.assertIn("tight_action_button_style(C_BTN_GREEN, owner.page_builder._action_button_font_px())", source)
-        self.assertIn("_set_sticky_action_button_size(button, STICKY_ACTION_BUTTON_WIDTH)", source)
+        self.assertIn(
+            "_set_sticky_action_button_size(button, STICKY_ACTION_BUTTON_WIDTH)",
+            source,
+        )
         self.assertIn('button.setProperty("_gitterburg_keep_button_size", True)', source)
-        self.assertLess(block.index("_make_mesh_input"), block.index("_make_auto_mesh_button"))
-        self.assertLess(block.index("_make_mesh_unit_combo"), block.index("_make_auto_mesh_button"))
+        self.assertLess(block.index("_make_auto_mesh_button"), block.index("_make_mesh_input"))
+        self.assertLess(block.index("_make_auto_mesh_button"), block.index("_make_mesh_unit_combo"))
         self.assertLess(block.index("_make_auto_mesh_button"), block.index("header_row.addStretch(1)"))
         self.assertGreaterEqual(STICKY_ACTIONS_SIDE_GAP, 12)
         self.assertIn("STICKY_ACTIONS_SIDE_GAP", source)
+
+    def test_mesh_representation_uses_one_shared_separate_row(self) -> None:
+        """The material-volume selector must not overflow or become mode-local."""
+        source = _source("ui_components/sticky_actions_bar.py")
+        header = source.split("def _add_header_row", 1)[1].split("def _add_representation_row", 1)[0]
+        representation = source.split("def _add_representation_row", 1)[1].split("def _row_widget", 1)[0]
+
+        self.assertEqual("Representation", STICKY_REPRESENTATION_LABEL_TEXT)
+        self.assertEqual(("Surface", "Tetra Volume"), tuple(item[0] for item in STICKY_REPRESENTATION_ITEMS))
+        self.assertNotIn("_make_representation_combo", header)
+        self.assertIn("_make_representation_combo(owner)", representation)
+        self.assertIn("_make_adaptive_interior_checkbox(owner)", representation)
+        self.assertIn("_add_representation_row(owner, outer)", source)
 
     def test_multiple_generate_all_lives_above_generate(self) -> None:
         """Multiple Generate All must stay in the shared sticky bar header."""
@@ -135,7 +183,7 @@ class StickyActionLayoutTest(unittest.TestCase):
 
         self.assertEqual("A.Generate", STICKY_GENERATE_ALL_BUTTON_TEXT)
         self.assertIn("_make_generate_all_button(owner)", header_block)
-        self.assertLess(header_block.index("_make_generate_all_button"), header_block.index("_make_auto_mesh_button"))
+        self.assertLess(header_block.index("_make_auto_mesh_button"), header_block.index("_make_generate_all_button"))
         self.assertIn("owner.sticky_generate_all_btn.clicked.connect(owner.generate_all_current_mode)", source)
         self.assertIn("def generate_all_current_mode(self) -> None:", state_source)
         self.assertIn("button.setVisible(self.current_mode == MULTIPLE_MODE)", state_source)
@@ -216,7 +264,7 @@ class StickyActionLayoutTest(unittest.TestCase):
 
     def test_display_menu_owns_mesh_line_settings(self) -> None:
         """Display menu must expose mesh-line settings without the old fixed-color path."""
-        scalar_source = _source("ui_components/render_scalar_mixin.py")
+        scalar_source = _source("ui_components/render_scalar_settings_mixin.py")
         camera_source = _source("ui_components/render_camera_scene_mixin.py")
         layout_source = _source("ui_components/main_window_layout.py")
         language_source = _source("ui_components/main_window_language_audio_mixin.py")
@@ -251,13 +299,16 @@ class StickyActionLayoutTest(unittest.TestCase):
         self.assertIn("self.status.setFocusPolicy(Qt.FocusPolicy.ClickFocus)", source)
         self.assertIn("self.status.setCursor(Qt.CursorShape.IBeamCursor)", source)
 
-    def test_status_message_button_precedes_sound_button(self) -> None:
-        """Full-message access must stay immediately left of the sound control."""
+    def test_status_stop_button_follows_sound_button(self) -> None:
+        """The separate Stop control must stay immediately right of the sound control."""
         source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
         status_button = source.index("layout.addWidget(self.status_message_button)")
         sound_button = source.index("layout.addWidget(self.sound_button)")
+        stop_button = source.index("layout.addWidget(self.status_stop_button)")
         self.assertLess(status_button, sound_button)
-        self.assertIn("show_status_message(self, self.status.text())", source)
+        self.assertLess(sound_button, stop_button)
+        self.assertIn("self.status_notifications.history_text()", source)
+        self.assertIn("self.status_notifications.mark_read()", source)
 
 
 def _source(path: str) -> str:

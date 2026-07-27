@@ -5,7 +5,28 @@ import logging
 import os
 from dataclasses import dataclass
 
+from services.performance_constants import (
+    DEFAULT_PERFORMANCE_PROFILE,
+    GENERATION_BYTES_PER_VOXEL_ESTIMATE,
+    MAX_GENERATION_TARGET_VOXELS,
+    MAX_MEMORY_RATIO,
+    MAX_PROFILE,
+    MEMORY_RESERVE_BYTES,
+    MIN_CACHE_BYTES,
+    MIN_GENERATION_TARGET_VOXELS,
+    NATIVE_THREAD_ENVIRONMENT_KEYS,
+    NORMAL_MEMORY_RATIO,
+    NORMAL_PROFILE,
+    PERFORMANCE_MEMORY_RATIO,
+    PERFORMANCE_PROFILE,
+    VTK_FALLBACK_BACKEND,
+    VTK_PARALLEL_BACKEND,
+)
+from services.system_resources import SystemResources, current_system_resources
+
 _log = logging.getLogger(__name__)
+_ACTIVE_SETTINGS: PerformanceSettings | None = None
+_THREADPOOL_LIMITER = None
 
 
 @dataclass(frozen=True)
@@ -13,9 +34,12 @@ class PerformanceSettings:
     profile: str
     vtk_threads: int
     cache_limit: int
+    cache_byte_limit: int
     status_note: str
     priority_class: int | None = None
     nested_parallelism: bool = False
+    available_memory_bytes: int = 0
+    generation_target_voxels: int = MIN_GENERATION_TARGET_VOXELS
 
 
 _WINDOWS_PRIORITY = {
@@ -25,59 +49,59 @@ _WINDOWS_PRIORITY = {
 }
 
 
-def settings_for_profile(profile: str) -> PerformanceSettings:
-    cpu_count = max(1, os.cpu_count() or 1)
-    profile_key = (profile or "normal").strip().lower()
-
-    if profile_key == "max":
-        return PerformanceSettings(
-            profile="Max",
-            vtk_threads=cpu_count,
-            cache_limit=64,
-            status_note="Max performance uses most available CPU and memory resources.",
-            priority_class=_WINDOWS_PRIORITY["max"],
-            nested_parallelism=True,
-        )
-
-    if profile_key == "performance":
-        return PerformanceSettings(
-            profile="Performance",
-            vtk_threads=cpu_count,
-            cache_limit=36,
-            status_note="Performance mode prioritizes speed and parallel execution.",
-            priority_class=_WINDOWS_PRIORITY["performance"],
-            nested_parallelism=True,
-        )
-
-    return PerformanceSettings(
-        profile="Normal",
-        vtk_threads=max(1, cpu_count // 2),
-        cache_limit=18,
-        status_note="Normal mode balances responsiveness and resource usage.",
-        priority_class=_WINDOWS_PRIORITY["normal"],
-        nested_parallelism=False,
-    )
+def settings_for_profile(
+    profile: str,
+    resources: SystemResources | None = None,
+) -> PerformanceSettings:
+    """Resolve a hardware-aware runtime profile."""
+    hardware = resources or current_system_resources()
+    key = (profile or DEFAULT_PERFORMANCE_PROFILE).strip().lower()
+    cache_bytes = _cache_bytes(key, hardware.available_memory_bytes)
+    return _settings(key, hardware, cache_bytes)
 
 
 def configure_runtime(profile: str) -> PerformanceSettings:
+    """Apply CPU, memory, VTK, and native thread-pool settings."""
+    global _ACTIVE_SETTINGS
     settings = settings_for_profile(profile)
+    _ACTIVE_SETTINGS = settings
+    _configure_native_threads(settings.vtk_threads)
+    _configure_vtk(settings)
+    _configure_process_priority(settings)
+    return settings
 
+
+def current_generation_target_voxels() -> int:
+    """Return the active hardware-aware streamed-generation chunk size."""
+    return current_performance_settings().generation_target_voxels
+
+
+def current_performance_settings() -> PerformanceSettings:
+    """Return the active runtime settings without reconfiguring native libraries."""
+    return _ACTIVE_SETTINGS or settings_for_profile(DEFAULT_PERFORMANCE_PROFILE)
+
+
+def _configure_vtk(settings: PerformanceSettings) -> None:
     try:
         import vtk
 
+        _select_vtk_backend(vtk)
         vtk.vtkMultiThreader.SetGlobalDefaultNumberOfThreads(int(settings.vtk_threads))
-        try:
-            vtk.vtkSMPTools.Initialize(int(settings.vtk_threads))
-        except Exception:
-            _log.debug("vtkSMPTools could not be initialized.", exc_info=True)
-
-        try:
-            vtk.vtkSMPTools.SetNestedParallelism(bool(settings.nested_parallelism))
-        except Exception:
-            _log.debug("vtkSMPTools nested parallelism could not be set.", exc_info=True)
+        vtk.vtkSMPTools.Initialize(int(settings.vtk_threads))
+        vtk.vtkSMPTools.SetNestedParallelism(bool(settings.nested_parallelism))
     except Exception:
-        _log.debug("vtkMultiThreader thread count could not be set.", exc_info=True)
+        _log.debug("VTK thread settings could not be applied.", exc_info=True)
 
+
+def _select_vtk_backend(vtk: object) -> str:
+    tools = vtk.vtkSMPTools
+    if tools.SetBackend(VTK_PARALLEL_BACKEND):
+        return str(tools.GetBackend())
+    tools.SetBackend(VTK_FALLBACK_BACKEND)
+    return str(tools.GetBackend())
+
+
+def _configure_process_priority(settings: PerformanceSettings) -> None:
     if os.name == "nt" and settings.priority_class is not None:
         try:
             handle = ctypes.windll.kernel32.GetCurrentProcess()
@@ -85,4 +109,69 @@ def configure_runtime(profile: str) -> PerformanceSettings:
         except Exception:
             _log.debug("Process priority class could not be set.", exc_info=True)
 
-    return settings
+
+def _configure_native_threads(thread_count: int) -> None:
+    for key in NATIVE_THREAD_ENVIRONMENT_KEYS:
+        os.environ[key] = str(thread_count)
+    _limit_loaded_threadpools(thread_count)
+
+
+def _limit_loaded_threadpools(thread_count: int) -> None:
+    global _THREADPOOL_LIMITER
+    try:
+        from threadpoolctl import threadpool_limits
+
+        _THREADPOOL_LIMITER = threadpool_limits(limits=thread_count)
+    except Exception:
+        _log.debug("Native thread pools could not be configured.", exc_info=True)
+
+
+def _settings(key: str, hardware: SystemResources, cache_bytes: int) -> PerformanceSettings:
+    cpu_count = hardware.logical_cpu_count
+    if key == NORMAL_PROFILE:
+        return _normal_settings(hardware, cache_bytes)
+    label = "Max" if key == MAX_PROFILE else "Performance"
+    limit = 64 if key == MAX_PROFILE else 36
+    return PerformanceSettings(
+        label, cpu_count, limit, cache_bytes, _status_note(label, hardware),
+        _WINDOWS_PRIORITY[key if key in _WINDOWS_PRIORITY else PERFORMANCE_PROFILE],
+        True, hardware.available_memory_bytes, _voxel_target(cache_bytes),
+    )
+
+
+def _normal_settings(hardware: SystemResources, cache_bytes: int) -> PerformanceSettings:
+    return PerformanceSettings(
+        "Normal", max(1, hardware.logical_cpu_count // 2), 18, cache_bytes,
+        _status_note("Normal", hardware), _WINDOWS_PRIORITY[NORMAL_PROFILE],
+        False, hardware.available_memory_bytes, _voxel_target(cache_bytes),
+    )
+
+
+def _cache_bytes(profile: str, available_bytes: int) -> int:
+    if available_bytes <= 0:
+        return MIN_CACHE_BYTES
+    ratio = _memory_ratio(profile)
+    desired = max(int(available_bytes * ratio), MIN_CACHE_BYTES)
+    usable = max(available_bytes - MEMORY_RESERVE_BYTES, MIN_CACHE_BYTES)
+    return min(desired, usable)
+
+
+def _memory_ratio(profile: str) -> float:
+    if profile == MAX_PROFILE:
+        return MAX_MEMORY_RATIO
+    if profile == PERFORMANCE_PROFILE:
+        return PERFORMANCE_MEMORY_RATIO
+    return NORMAL_MEMORY_RATIO
+
+
+def _voxel_target(cache_bytes: int) -> int:
+    estimated = cache_bytes // GENERATION_BYTES_PER_VOXEL_ESTIMATE
+    return min(max(estimated, MIN_GENERATION_TARGET_VOXELS), MAX_GENERATION_TARGET_VOXELS)
+
+
+def _status_note(label: str, hardware: SystemResources) -> str:
+    memory_gib = hardware.available_memory_bytes / (1024 ** 3)
+    return (
+        f"{label} uses {hardware.logical_cpu_count} logical CPUs and "
+        f"{memory_gib:.1f} GiB currently available RAM."
+    )

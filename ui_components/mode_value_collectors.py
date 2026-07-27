@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from constants import TRUSS_LATTICE_LABEL
+
 from services.mesh_spacing import normalized_mesh_spacing
 from services.merge_methods import merge_method_key_from_display
 from services.model_service_constants import (
@@ -24,12 +26,14 @@ from services.model_service_constants import (
     CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY,
     CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
     CORE_LAYER_VOLUME_SHAPE_KEY,
+    CORE_LAYER_VOLUME_BOX,
     CORE_LAYER_WIDTH_Y_KEY,
     DENSITY_CONTROL_MODE,
     FIELD_THICKNESS_KEY,
     THICKNESS_CONTROL_MODE,
     THICKNESS_CONTROL_MODE_KEY,
 )
+from services.lattice_variant_constants import LATTICE_VARIANT_KEY
 
 
 DEFAULT_STRUCTURE_DENSITY = 30.0
@@ -136,7 +140,9 @@ def collect_merge_region_values(
 def normalize_family_text(family_text: str) -> str:
     """Normalize displayed structure family text to a generation family key."""
     normalized = str(family_text).strip().lower()
-    if normalized in {"porous", "auxetic", "lattice"}:
+    if normalized == TRUSS_LATTICE_LABEL.lower():
+        return "lattice"
+    if normalized in {"porous", "auxetic"}:
         return normalized
     return "tpms"
 
@@ -211,6 +217,8 @@ def _structure_value(
 
 
 def _add_optional_structure_parameters(value: dict[str, Any], region: dict[str, Any]) -> None:
+    if region.get(LATTICE_VARIANT_KEY) is not None:
+        value[LATTICE_VARIANT_KEY] = region[LATTICE_VARIANT_KEY].currentText()
     if region.get("cell") is not None:
         value["cell"] = structure_cell_value(region)
     if region.get("density_mode") is not None:
@@ -228,6 +236,9 @@ def _add_optional_core_layer_range(value: dict[str, Any], region: dict[str, Any]
 
 
 def _add_optional_core_layer_volume(value: dict[str, Any], region: dict[str, Any]) -> None:
+    if _has_fusion_size_controls(region):
+        _add_fusion_size_volume(value, region)
+        return
     if region.get(CORE_LAYER_CENTER_X_KEY) is None:
         return
     value[CORE_LAYER_VOLUME_SHAPE_KEY] = _optional_control_text(region, CORE_LAYER_VOLUME_SHAPE_KEY)
@@ -236,6 +247,20 @@ def _add_optional_core_layer_volume(value: dict[str, Any], region: dict[str, Any
         value[key] = _optional_control_value(region, key)
     control = region.get(CORE_LAYER_SUBTRACT_ENABLED_KEY)
     value[CORE_LAYER_SUBTRACT_ENABLED_KEY] = bool(control.isChecked()) if control is not None else False
+
+
+def _has_fusion_size_controls(region: dict[str, Any]) -> bool:
+    keys = (CORE_LAYER_LENGTH_X_KEY, CORE_LAYER_WIDTH_Y_KEY, CORE_LAYER_HEIGHT_KEY)
+    return region.get(CORE_LAYER_CENTER_X_KEY) is None and all(region.get(key) is not None for key in keys)
+
+
+def _add_fusion_size_volume(value: dict[str, Any], region: dict[str, Any]) -> None:
+    value[CORE_LAYER_VOLUME_SHAPE_KEY] = CORE_LAYER_VOLUME_BOX
+    for key in (CORE_LAYER_LENGTH_X_KEY, CORE_LAYER_WIDTH_Y_KEY, CORE_LAYER_HEIGHT_KEY):
+        value[key] = _optional_control_value(region, key)
+    for key in (CORE_LAYER_CENTER_X_KEY, CORE_LAYER_CENTER_Y_KEY, CORE_LAYER_CENTER_Z_KEY):
+        value[key] = 0.0
+    value[CORE_LAYER_SUBTRACT_ENABLED_KEY] = False
 
 
 def _core_layer_volume_keys() -> tuple[str, ...]:

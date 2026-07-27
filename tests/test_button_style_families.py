@@ -42,7 +42,8 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         core_path = ROOT / "ui_components" / "mode_page_core_mixin.py"
         self.assertIn("action_button_style(", _function_source(path, "_action_button_style"))
         self.assertIn("merge_method_button_style(", _function_source(core_path, "_merge_method_button_style"))
-        self.assertIn("_combo_style(", _function_source(path, "_coordinate_combo_style"))
+        selector_path = ROOT / "ui_components" / "coordinate_system_selector.py"
+        self.assertIn("coordinate_icon_button_style(", selector_path.read_text(encoding="utf-8"))
 
     def test_main_window_button_helpers_use_central_family_style(self) -> None:
         """Header and viewport button styles must delegate centrally."""
@@ -79,20 +80,12 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         self.assertIn("STANDARD_BUTTON_MIN_WIDTH", constants_source)
         self.assertIn("ACTION_FAMILIES", source)
 
-    def test_subd_button_uses_green_checked_display_style(self) -> None:
-        """SubD active color must come from the shared display-toggle path."""
-        source = (ROOT / "ui_components" / "main_window_layout.py").read_text(encoding="utf-8")
-        style_source = (ROOT / "ui_components" / "button_styles.py").read_text(encoding="utf-8")
-        self.assertIn('make_display_toggle_button("SubD", checked_color=C_BTN_GREEN)', source)
-        self.assertIn("checked_color: str | None = None", style_source)
-        self.assertIn("QPushButton:checked", style_source)
-
     def test_display_toggle_checked_color_override_keeps_default_path(self) -> None:
-        """Display toggles should support SubD green without changing the default checked color."""
+        """Display toggles should support a checked-color override."""
         default_style = display_toggle_button_style()
-        subd_style = display_toggle_button_style(checked_color=C_BTN_GREEN)
+        custom_style = display_toggle_button_style(checked_color=C_BTN_GREEN)
         self.assertIn("QPushButton:checked { background: #6C735B", default_style)
-        self.assertIn(f"QPushButton:checked {{ background: {C_BTN_GREEN}", subd_style)
+        self.assertIn(f"QPushButton:checked {{ background: {C_BTN_GREEN}", custom_style)
 
     def test_display_view_axes_and_export_share_mesh_font_size(self) -> None:
         """Right-side Display, View, Axes, and Export controls must share one font source."""
@@ -166,8 +159,8 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         self.assertIn('"Anisotropic": 94', constants_source)
         self.assertNotIn('QPushButton { background: #FFFFFF; color: #122033', source)
 
-    def test_multiple_variant_context_menu_bypasses_ui_edit_menu(self) -> None:
-        """Multiple variant right-click must not fall back to the UI Edit context menu."""
+    def test_multiple_variant_context_menu_remains_the_only_global_override(self) -> None:
+        """Multiple keeps its own menu after the generic UI Edit menu is removed."""
         multiple_source = (ROOT / "ui_components" / "multiple_page.py").read_text(encoding="utf-8")
         edit_source = _function_source(ROOT / "ui_components" / "ui_edit_inspector_mixin.py", "eventFilter")
 
@@ -175,7 +168,7 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         self.assertIn('getattr(self, "page_builder", None)', edit_source)
         self.assertIn("BUTTON_FAMILY_PROPERTY", multiple_source)
         self.assertIn("ButtonFamily.MULTIPLE_VARIANT.value", multiple_source)
-        self.assertLess(edit_source.index("_handle_ui_edit_context_menu_override"), edit_source.index("_show_ui_edit_context_menu"))
+        self.assertNotIn("_show_ui_edit_context_menu", edit_source)
 
     def test_multiple_variant_context_menu_uses_shared_popup_style(self) -> None:
         """Multiple variant right-click menu must not fall back to the OS dark menu."""
@@ -201,9 +194,15 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         """Texture Studio selection buttons must use named central variants."""
         source = (ROOT / "ui_components" / "texture_studio_mixin.py").read_text(encoding="utf-8")
         self.assertIn("texture_selection_button_style(", source)
-        self.assertIn("neutral_compact_button_style(", source)
+        self.assertNotIn("self._make_shared_selection_clear_button()", source)
         self.assertIn("beige_command_button_style(", source)
         self.assertNotIn("QPushButton { background: #FFFFFF; color: #3A3424", source)
+
+    def test_texture_operations_use_the_texture_selection_family(self) -> None:
+        """Purpose-first Texture buttons must use the shared active style."""
+        source = (ROOT / "ui_components" / "texture_studio_mixin.py").read_text(encoding="utf-8")
+        self.assertIn("def _sync_texture_operation_buttons", source)
+        self.assertIn("texture_selection_button_style(operation == active", source)
 
     def test_texture_controls_use_compact_shared_dimensions(self) -> None:
         """Texture Studio controls must keep the compact layout contract."""
@@ -213,41 +212,43 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         self.assertIn("TEXTURE_SELECTION_BUTTON_WIDTH", source)
         self.assertIn("TEXTURE_SLIDER_WIDTH = 156", constants)
         self.assertIn("TEXTURE_SELECTION_BUTTON_WIDTH = 70", constants)
-        self.assertIn("clear_btn.setFixedSize(TEXTURE_SELECTION_BUTTON_WIDTH, TEXTURE_SELECTION_BUTTON_HEIGHT)", source)
-        self.assertIn('clear_btn.setProperty("_gitterburg_keep_button_size", True)', source)
+        self.assertIn("button.setFixedSize(TEXTURE_SELECTION_BUTTON_WIDTH, TEXTURE_SELECTION_BUTTON_HEIGHT)", source)
+        self.assertIn('button.setProperty("_gitterburg_keep_button_size", True)', source)
 
     def test_texture_actions_match_the_shared_action_contract(self) -> None:
         """Texture Actions must not restore the duplicate subdivision button."""
         source = (ROOT / "ui_components" / "texture_studio_mixin.py").read_text(encoding="utf-8")
+        texture_page = source.split("def _create_texture_studio_page", 1)[1]
         self.assertIn("STICKY_ACTION_BUTTON_WIDTH, ACTION_BUTTON_HEIGHT", source)
-        self.assertNotIn('"Refine"', source)
-        self.assertNotIn("preview_btn.clicked.connect", source)
+        self.assertNotIn('"Refine"', texture_page)
+        self.assertIn('buttons["preview"].clicked.connect(self.app.preview_texture_operation)', texture_page)
 
     def test_texture_import_uses_the_central_stl_import_path(self) -> None:
         """Texture Studio must expose a localized STL import control."""
         source = (ROOT / "ui_components" / "texture_studio_mixin.py").read_text(encoding="utf-8")
         core_source = (ROOT / "ui_components" / "mode_page_core_mixin.py").read_text(encoding="utf-8")
-        geometry = (ROOT / "ui_components" / "main_window_geometry_project_mixin.py").read_text(encoding="utf-8")
+        selection = (ROOT / "ui_components" / "texture_selection_mixin.py").read_text(encoding="utf-8")
         labels = (ROOT / "ui_components" / "language_update_helpers.py").read_text(encoding="utf-8")
         self.assertIn("import_texture_stl", source)
-        self.assertIn("trailing_title_widgets=(import_btn,)", source)
+        self.assertIn("self._texture_header_import_container(import_btn)", source)
         self.assertIn("_header_button_style(C_BTN_RED", source)
         self.assertIn("trailing_title_widgets", core_source)
-        self.assertIn("def import_texture_stl", geometry)
-        self.assertIn("load_imported_geometry", geometry)
+        self.assertIn("def import_texture_stl", selection)
+        self.assertIn("load_imported_geometry", selection)
         self.assertIn('"import_btn"', labels)
+        self.assertIn('"mode_feature"', labels)
 
-    def test_each_texture_sub_page_uses_the_shared_import_button(self) -> None:
-        """Texture sub-pages must not duplicate or omit the STL import action."""
+    def test_active_texture_pages_use_the_shared_import_button(self) -> None:
+        """Texture and Pattern must each expose the shared STL import action."""
         source = (ROOT / "ui_components" / "texture_studio_mixin.py").read_text(encoding="utf-8")
         self.assertEqual(2, source.count("self._make_texture_import_button()"))
         self.assertIn("def _make_texture_import_button", source)
 
-    def test_surface_finish_uses_the_shared_datawert_stepper(self) -> None:
-        """Surface Finish numeric controls must keep the compact DataWert style."""
+    def test_advanced_pattern_uses_the_shared_compact_stepper(self) -> None:
+        """Independent Pattern numeric controls must use the shared compact stepper."""
         source = (ROOT / "ui_components" / "texture_studio_mixin.py").read_text(encoding="utf-8")
         constants = (ROOT / "ui_components" / "texture_studio_constants.py").read_text(encoding="utf-8")
-        self.assertIn("DataWertDecimalStepper", source)
+        self.assertIn("CompactDecimalStepper", source)
         self.assertIn("TEXTURE_STEPPER_WIDTH = 72", constants)
         self.assertIn("TEXTURE_STEPPER_HEIGHT = 25", constants)
 

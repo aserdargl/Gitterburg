@@ -32,7 +32,7 @@ class UnionMergeMethod(BaseMergeMethod):
         params: Mapping[str, float],
     ) -> MergeFieldState:
         signed = np.minimum(left.as_signed(), right.as_signed()).astype(np.float32, copy=False)
-        return MergeFieldState(name=right.name, family=right.family, raw_field=signed, threshold=np.zeros_like(signed, dtype=np.float32), signed_field=signed)
+        return MergeFieldState(name=right.name, family=right.family, raw_field=signed, threshold=np.zeros_like(signed, dtype=np.float32), signed_field=signed, signed_field_authoritative=True)
 
 
 class IntersectionMergeMethod(BaseMergeMethod):
@@ -53,7 +53,7 @@ class IntersectionMergeMethod(BaseMergeMethod):
         params: Mapping[str, float],
     ) -> MergeFieldState:
         signed = np.maximum(left.as_signed(), right.as_signed()).astype(np.float32, copy=False)
-        return MergeFieldState(name=right.name, family=right.family, raw_field=signed, threshold=np.zeros_like(signed, dtype=np.float32), signed_field=signed)
+        return MergeFieldState(name=right.name, family=right.family, raw_field=signed, threshold=np.zeros_like(signed, dtype=np.float32), signed_field=signed, signed_field_authoritative=True)
 
 
 class DifferenceMergeMethod(BaseMergeMethod):
@@ -74,7 +74,7 @@ class DifferenceMergeMethod(BaseMergeMethod):
         params: Mapping[str, float],
     ) -> MergeFieldState:
         signed = np.maximum(left.as_signed(), -right.as_signed()).astype(np.float32, copy=False)
-        return MergeFieldState(name=right.name, family=right.family, raw_field=signed, threshold=np.zeros_like(signed, dtype=np.float32), signed_field=signed)
+        return MergeFieldState(name=right.name, family=right.family, raw_field=signed, threshold=np.zeros_like(signed, dtype=np.float32), signed_field=signed, signed_field_authoritative=True)
 
 
 class MaskingSpatialPartitionMergeMethod(BaseMergeMethod):
@@ -108,4 +108,4 @@ class MaskingSpatialPartitionMergeMethod(BaseMergeMethod):
         if str(params.get("invert_mask", "No")) == "Yes":
             weight = 1.0 - weight
         signed = ((1.0 - weight) * left.as_signed() + weight * right.as_signed()).astype(np.float32, copy=False)
-        return MergeFieldState(name=right.name, family=right.family, raw_field=signed, threshold=np.zeros_like(signed, dtype=np.float32), signed_field=signed)
+        return MergeFieldState(name=right.name, family=right.family, raw_field=signed, threshold=np.zeros_like(signed, dtype=np.float32), signed_field=signed, signed_field_authoritative=True)

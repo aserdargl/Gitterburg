@@ -2,20 +2,14 @@
 import numpy as np
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication
 from PySide6.QtWidgets import (
     QComboBox,
     QWidget,
 )
 
-from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
-from services.cad_structure_modes import CAD_STRUCTURE_MODE_DEFINITIONS, cad_structure_mode_definition
-from services.core_layer_cell_size import core_layer_grid_cell_size
-from services.fdm_surface_effect import apply_fdm_surface_effect
+from services.cad_structure_modes import CAD_STRUCTURE_MODE_DEFINITIONS
 from services.file_dialog_history import get_open_file_name
-from services.gcode_fdm_importer import import_gcode_as_fdm_model
-from services.gcode_layer_solidifier import solidify_gcode_layers
-from services.mesh_auto_spacing import auto_mesh_spacing
+from services.mesh_auto_spacing import auto_mesh_resolution, auto_mesh_spacing
 from services.mesh_spacing import (
     mesh_spacing_from_mm,
     mesh_spacing_text,
@@ -23,13 +17,7 @@ from services.mesh_spacing import (
     normalized_mesh_spacing,
 )
 from services.model_service_constants import (
-    CENTER_GAP_ENABLED_KEY,
-    CENTER_GAP_INPUT_SUFFIX,
-    CENTER_GAP_MM_KEY,
-    CORE_LAYER_ENABLED_KEY,
-    CORE_LAYER_TOGGLE_SUFFIX,
     CORE_LAYERS_MODE,
-    DEFAULT_FIELD_THICKNESS_MM,
     FIELD_THICKNESS_KEY,
     THICKNESS_CONTROL_MODE,
     THICKNESS_CONTROL_MODE_KEY,
@@ -37,21 +25,33 @@ from services.model_service_constants import (
     WALL_LAYERS_GAP_SUFFIX,
     WALL_LAYERS_THICKNESS_SUFFIX,
 )
+from ui_components.auto_mesh_input_keys import (
+    AUTO_MESH_CELL_INPUT_KEYS,
+    AUTO_MESH_THICKNESS_INPUT_KEYS,
+)
 from services.multiple_design_constants import (
     MULTIPLE_EMPTY_PREVIEW_MESSAGE,
-    MULTIPLE_GRID_X_KEY,
-    MULTIPLE_GRID_Y_KEY,
-    MULTIPLE_GRID_Z_KEY,
     MULTIPLE_MODE,
     MULTIPLE_SAMPLE_MESH_KEY,
-    MULTIPLE_SAMPLE_SPACING_KEY,
-    MULTIPLE_SAMPLE_VALUES_KEY,
-    MULTIPLE_SPACING_INPUT_KEY,
-    MULTIPLE_SELECTED_INDEX_KEY,
+)
+from services.ui_performance_constants import (
+    UI_ACTION_SUB_TAB_SWITCH,
+    UI_STEP_ACTIVE_PAGE_SELECTED,
+    UI_STEP_LEAVE_CURRENT_MODE,
+    UI_STEP_MODE_CONTROLS_SYNCHRONIZED,
+    UI_STEP_MODE_STATE_UPDATED,
+    UI_STEP_NAVIGATION_FINALIZED,
+    UI_STEP_TEXTURE_WORKSPACE_SYNCHRONIZED,
+    UI_STEP_WORKSPACE_SYNCHRONIZED,
+)
+from services.ui_performance_log import (
+    begin_ui_performance,
+    finish_ui_performance,
+    record_ui_performance_step,
 )
 
 from constants import (
-    C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED, INPUT_PANEL_DEFAULT_WIDTH,
+    C_BTN_GREEN, C_BTN_RED, INPUT_PANEL_DEFAULT_WIDTH,
     INPUT_PANEL_HINT_PADDING,
     INPUT_PANEL_MAX_WIDTH,
     MODE_INPUT_PANEL_MAX_WIDTHS,
@@ -61,31 +61,20 @@ from constants import (
 )
 from localization import UI_LABELS
 from mode_catalog import FUSION_METHOD_DEFAULTS, NON_GENERATIVE_MODES
+from services.fusion_mode_constants import FUSION_STANDARD_MODE, is_fusion_mode
 from ui_components import (
     _NoScrollComboBox,
 )
 from ui_components.button_styles import tight_action_button_style
-from ui_components.mode_value_collectors import (
-    collect_boundary_base_values,
-    collect_core_layer_boundary_base_values,
-    collect_cuboid_base_values,
-    collect_density_boundary_base_values,
-    collect_merge_region_values,
-    collect_structure_values,
-    family_from_main_tab,
-    normalize_family_text,
-    structure_density_value,
-)
+from ui_components.cad_region_mesh_mixin import CadRegionMeshMixin
+from ui_components.main_window_mode_value_mixin import MainWindowModeValueMixin
+from ui_components.fdm_background_operations_mixin import FdmBackgroundOperationsMixin
 
-LEFT_PANEL_STATE_FILE = "left_panel_state.json"
-LEFT_PANEL_STATE_VERSION = 5
-APP_VERSION = "1.0"
-try:
-    from app_version import APP_VERSION
-except ImportError:
-    pass
-
-class MainWindowModeStateMixin:
+class MainWindowModeStateMixin(
+    CadRegionMeshMixin,
+    FdmBackgroundOperationsMixin,
+    MainWindowModeValueMixin,
+):
         def _is_mesh_input_key(self, key: str) -> bool:
             return key.endswith("_mesh")
 
@@ -133,8 +122,49 @@ class MainWindowModeStateMixin:
         def _auto_mesh_spacing_for_key(self, key: str) -> float:
             if self._is_cad_structure_mesh_key(key):
                 return auto_mesh_spacing(*self._cad_region_project_extents())
-            values = [self._input_text(dimension_key) for dimension_key in self._auto_mesh_dimension_keys(key)]
-            return auto_mesh_spacing(*values)
+            return auto_mesh_resolution(
+                self._auto_mesh_preview_values(key),
+                self._auto_mesh_dimensions_for_key(key),
+            ).spacing_mm
+
+        def _auto_mesh_dimensions_for_key(self, key: str) -> tuple[object, object, object]:
+            if self._is_cad_structure_mesh_key(key):
+                return self._cad_region_project_extents()
+            return tuple(self._input_text(item) for item in self._auto_mesh_dimension_keys(key))
+
+        def _auto_mesh_dependency_keys(self, key: str) -> tuple[str, ...]:
+            mode = key[:-5]
+            cell_keys = AUTO_MESH_CELL_INPUT_KEYS.get(mode, (f"{mode}_cell",))
+            thickness_keys = AUTO_MESH_THICKNESS_INPUT_KEYS.get(mode, ())
+            return (*self._auto_mesh_dimension_keys(key), *cell_keys, *thickness_keys)
+
+        def _auto_mesh_preview_values(self, key: str) -> dict:
+            mode = key[:-5]
+            values = {"cell": self._auto_mesh_cell_preview(mode)}
+            thickness = self._auto_mesh_feature_values(
+                AUTO_MESH_THICKNESS_INPUT_KEYS.get(mode, ())
+            )
+            if thickness:
+                values["field_thickness"] = min(thickness)
+            return values
+
+        def _auto_mesh_cell_preview(self, mode: str) -> float | None:
+            keys = AUTO_MESH_CELL_INPUT_KEYS.get(mode, (f"{mode}_cell",))
+            if mode == "Graded" and getattr(self, "graded_mode_value", "mm") != "mm":
+                return None
+            values = self._auto_mesh_feature_values(keys)
+            return min(values) if values else (1.0 if mode == "Equation" else None)
+
+        def _auto_mesh_feature_values(self, keys: tuple[str, ...]) -> list[float]:
+            values = []
+            for key in keys:
+                try:
+                    value = float(self._input_text(key))
+                except (TypeError, ValueError):
+                    continue
+                if value > 0.0:
+                    values.append(value)
+            return values
 
         def _is_cad_structure_mesh_key(self, key: str) -> bool:
             return key[:-5] in CAD_STRUCTURE_MODE_DEFINITIONS
@@ -162,6 +192,14 @@ class MainWindowModeStateMixin:
         def _input_text(self, key: str) -> str:
             widget = self.inputs.get(key)
             return widget.text() if widget is not None and hasattr(widget, "text") else ""
+
+        def _set_mesh_value_mm(self, key: str, spacing_mm: float) -> None:
+            widget = self.inputs.get(key)
+            if widget is None or not hasattr(widget, "setText"):
+                return
+            widget.setText(mesh_spacing_text(spacing_mm, self._mesh_unit_for_key(key)))
+            if key == f"{getattr(self, 'current_mode', '')}_mesh":
+                self._sync_sticky_mesh_control()
 
         def _mesh_unit_for_key(self, key: str) -> str:
             unit_widget = self.input_meta.get(key, {}).get("unit")
@@ -361,14 +399,14 @@ class MainWindowModeStateMixin:
                     self.update_radius_state(mode)
 
         def _is_fusion_mode(self, mode: str) -> bool:
-            return mode == "Fusion" or mode in FUSION_METHOD_DEFAULTS
+            return is_fusion_mode(mode)
 
         def _sequential_mode_prefix(self, mode: str) -> str:
             if mode == "Hybrid":
                 return "hybrid"
             if mode == CORE_LAYERS_MODE:
                 return "core_layers"
-            if mode == "Fusion":
+            if mode == FUSION_STANDARD_MODE:
                 return "fusion"
             if self._is_fusion_mode(mode):
                 slug = "".join(ch.lower() if ch.isalnum() else "_" for ch in mode).strip("_")
@@ -386,68 +424,123 @@ class MainWindowModeStateMixin:
         def switch_main_tab(self, main_tab_id: str) -> None:
             if main_tab_id not in self.sub_tabs_by_main:
                 return
+            reset_tpms_selection = main_tab_id == "tpms" and self.current_main_tab != main_tab_id
             self.current_main_tab = main_tab_id
-            self.page_builder.refresh_lattice_family_ui()
+            self.page_builder.refresh_lattice_family_ui(reset_tpms_selection)
             available_modes = self.sub_tabs_by_main[main_tab_id]
             if self.current_mode not in available_modes:
                 self.current_mode = available_modes[0]
             self.navigation_builder.refresh_sub_tabs()
-            self.switch_sub_tab(self.current_mode, refresh_tabs=False)
+            self.switch_sub_tab(self.current_mode)
+            self._sync_tpms_morphology_selector_visibility()
 
-        def switch_sub_tab(self, mode: str, refresh_tabs: bool = True) -> None:
+        def _set_tpms_morphology(self, morphology: str, phase: str) -> None:
+            """Store and synchronize the TPMS morphology selection."""
+            self.tpms_morphology = morphology
+            self.tpms_solid_phase = phase
+            for selector in self.tpms_morphology_selectors.values():
+                selector.set_selection(morphology, phase)
+            self.schedule_live_preview(self.current_mode)
+
+        def _sync_tpms_morphology_selector_visibility(self) -> None:
+            """Show morphology selectors only inside the TPMS main tab."""
+            visible = self.current_main_tab == "tpms"
+            for selector in self.tpms_morphology_selectors.values():
+                selector.setVisible(visible)
+
+        def switch_sub_tab(self, mode: str) -> None:
             if mode not in self.page_index_by_mode:
                 return
+            session = begin_ui_performance(UI_ACTION_SUB_TAB_SWITCH, mode)
+            try:
+                self._run_sub_tab_switch(mode)
+            except Exception as error:
+                finish_ui_performance(session, error)
+                raise
+            finish_ui_performance(session)
 
+        def _run_sub_tab_switch(self, mode: str) -> None:
+            self._leave_current_mode(mode)
+            record_ui_performance_step(UI_STEP_LEAVE_CURRENT_MODE)
+            self.current_mode = mode
+            self.live_preview_mode = mode
+            record_ui_performance_step(UI_STEP_MODE_STATE_UPDATED)
+            self._ensure_mode_page(mode)
+            self.stacked_widget.setCurrentIndex(self.page_index_by_mode[mode])
+            record_ui_performance_step(UI_STEP_ACTIVE_PAGE_SELECTED)
+            self._sync_sub_tab_dependencies(mode)
+
+        def _sync_sub_tab_dependencies(self, mode: str) -> None:
+            self._sync_mode_controls(mode)
+            record_ui_performance_step(UI_STEP_MODE_CONTROLS_SYNCHRONIZED)
+            self._sync_mode_workspace(mode)
+            record_ui_performance_step(UI_STEP_WORKSPACE_SYNCHRONIZED)
+            self._sync_texture_workspace(mode)
+            record_ui_performance_step(UI_STEP_TEXTURE_WORKSPACE_SYNCHRONIZED)
+            self._finalize_mode_navigation(mode)
+            record_ui_performance_step(UI_STEP_NAVIGATION_FINALIZED)
+
+        def _leave_current_mode(self, mode: str) -> None:
             if self.current_mode == "Texture Studio" and mode != "Texture Studio":
-                self.set_texture_live_preview(False)
-
+                self._restore_texture_preview_mesh()
+            from services.texture.surface_style_catalog import PATTERN_MODE
+            if self.current_mode == PATTERN_MODE and mode != PATTERN_MODE:
+                self._clear_brick_pattern_preview()
             self._cleanup_multiple_viewport_selection_if_needed(mode)
+            self._cleanup_texture_selection_if_needed(mode)
+            if self.visual_preview_active:
+                self._hide_visual_preview()
+                if self.current_model is None:
+                    self.preview_hint.show()
 
-            # Clean up selection controller if leaving Texture Studio
+        def _cleanup_texture_selection_if_needed(self, mode: str) -> None:
             if getattr(self, "selection_controller", None) is not None:
                 from services.texture.surface_style_catalog import TEXTURE_WORKSPACE_MODES
                 if mode not in TEXTURE_WORKSPACE_MODES:
                     self.selection_controller.cleanup()
                     self.selection_controller = None
 
-            if self.visual_preview_active:
-                self._hide_visual_preview()
-                if self.current_model is None:
-                    self.preview_hint.show()
-            self.current_mode = mode
-            self.live_preview_mode = mode
-            self._ensure_mode_page(mode)
-            self.stacked_widget.setCurrentIndex(self.page_index_by_mode[mode])
+        def _sync_mode_controls(self, mode: str) -> None:
             self._sync_sticky_mesh_control()
             self._sync_empty_preview_hint(mode)
             if hasattr(self, "_sync_left_panel_stack_height"):
                 self._sync_left_panel_stack_height()
+
+        def _sync_mode_workspace(self, mode: str) -> None:
             if mode == "Region Studio":
                 self.page_builder._region_studio_refresh_table()
             elif mode == "Contacts":
                 self.page_builder._region_contacts_refresh()
-            elif mode == "Surface Mesh":
-                self.page_builder._refresh_mesh_workspace_summary()
             elif mode == MULTIPLE_MODE:
                 self._ensure_multiple_viewport_selection_controller()
 
-            # Initialize one shared selection controller for Texture Studio pages.
+        def _sync_texture_workspace(self, mode: str) -> None:
             from services.texture.surface_style_catalog import TEXTURE_WORKSPACE_MODES
-            if mode in TEXTURE_WORKSPACE_MODES and self.selection_controller is None:
-                from services.texture import SelectionController
-                self.selection_controller = SelectionController(
-                    self.plotter,
-                    interactor=getattr(self, "preview_interactor", None),
-                    on_selection_changed_cb=self.on_selection_changed,
-                )
-                if self.current_mesh is not None:
-                    self.selection_controller.set_mesh(self.current_mesh)
-                    self.selection_controller.set_pick_actor(self.current_mesh_actor)
+            if mode not in TEXTURE_WORKSPACE_MODES:
+                return
+            self._ensure_texture_selection_controller()
+            self.page_builder.synchronize_texture_selection_controls()
 
+        def _ensure_texture_selection_controller(self) -> None:
+            if self.selection_controller is not None:
+                return
+            self.selection_controller = self.selection_controller_factory.create_texture(
+                self.plotter,
+                getattr(self, "preview_interactor", None),
+                self.on_selection_changed,
+                self.show_texture_selection_instruction,
+            )
+            if self.current_mesh is not None:
+                self.selection_controller.set_mesh(self.current_mesh)
+                self.selection_controller.set_pick_actor(self.current_mesh_actor)
+
+        def _finalize_mode_navigation(self, mode: str) -> None:
             self.navigation_builder._apply_tab_styles()
             self._apply_mode_panel_width(mode)
             self._normalize_button_layout()
             self.status.setText(self.tr("ready"))
+            if hasattr(self, "_schedule_left_panel_state_save"):
+                self._schedule_left_panel_state_save()
 
         def _cleanup_multiple_viewport_selection_if_needed(self, mode: str) -> None:
             controller = getattr(self, "multiple_viewport_selection_controller", None)
@@ -459,10 +552,9 @@ class MainWindowModeStateMixin:
         def _ensure_multiple_viewport_selection_controller(self) -> None:
             if getattr(self, "multiple_viewport_selection_controller", None) is not None:
                 return
-            from services.multiple_viewport_selection import MultipleViewportSelectionController
-            self.multiple_viewport_selection_controller = MultipleViewportSelectionController(
+            self.multiple_viewport_selection_controller = self.selection_controller_factory.create_multiple(
                 self,
-                interactor=getattr(self, "preview_interactor", None),
+                getattr(self, "preview_interactor", None),
             )
 
         def is_multiple_viewport_selection_active(self) -> bool:
@@ -618,17 +710,7 @@ class MainWindowModeStateMixin:
             self._refresh_fdm_auto_mesh_value()
             profile = self._collect_fdm_printing_profile()
             self._set_fdm_apply_progress(35)
-            effect_result = apply_fdm_surface_effect(target_model, profile)
-            layer_metrics = effect_result.metrics
-            self._set_fdm_apply_progress(70)
-            self.printing_target_fdm_profile = profile
-            self.current_model = effect_result.model
-            self._store_fdm_layer_metrics(self.current_model, profile, layer_metrics)
-            self._refresh_fdm_target_summary()
-            self._render_current_model("FDM", preview=True)
-            self._finish_fdm_apply_feedback()
-            self.status.setText(self._fdm_apply_status(layer_metrics, profile))
-            return True
+            return self._start_fdm_surface_task(target_model, profile)
 
         def import_gcode_for_fdm(self) -> bool:
             """Import a G-Code file using the shared last-directory dialog history."""
@@ -645,26 +727,7 @@ class MainWindowModeStateMixin:
         def _import_gcode_for_fdm_path(self, filename: str) -> bool:
             self._begin_fdm_apply_feedback()
             profile = self._collect_fdm_printing_profile()
-            result = import_gcode_as_fdm_model(
-                filename,
-                float(profile.get("layer_thickness", 0.0) or 0.0),
-                float(profile.get("nozzle_diameter", 0.0) or 0.0),
-            )
-            if result.model.vertices.size == 0:
-                self._finish_fdm_apply_feedback()
-                self.status.setText("No extruding G-code moves found.")
-                return False
-            self._set_fdm_apply_progress(70)
-            self._apply_gcode_metadata_to_fdm_inputs(result.metrics)
-            self.printing_target_model = result.model
-            self._refresh_fdm_auto_mesh_value()
-            profile = self._collect_fdm_printing_profile()
-            self.printing_target_source_mode = "G-Code"
-            self.printing_gcode_source_path = filename
-            self.printing_gcode_metrics = result.metrics
-            self.printing_target_fdm_profile = profile
-            self._refresh_fdm_target_summary()
-            return self._solidify_gcode_layers_for_fdm()
+            return self._start_gcode_import_task(filename, profile)
 
         def _apply_gcode_metadata_to_fdm_inputs(self, metrics: dict) -> None:
             gcode_keys = set(metrics.get("metadata_keys") or ())
@@ -703,42 +766,7 @@ class MainWindowModeStateMixin:
                 return False
             self._begin_fdm_apply_feedback()
             profile = self._collect_fdm_printing_profile()
-            result = solidify_gcode_layers(
-                filename,
-                float(profile.get("layer_thickness", 0.0) or 0.0),
-                float(profile.get("mesh_size", 0.0) or 0.0),
-            )
-            if result.model.vertices.size == 0:
-                return self._show_gcode_toolpath_fallback(filename, profile)
-            self._set_fdm_apply_progress(70)
-            self.current_model = result.model
-            self._store_fdm_layer_metrics(self.current_model, profile, result.metrics)
-            self.printing_target_model = result.model
-            self.printing_target_source_mode = "G-Code Solid"
-            self.printing_target_fdm_profile = profile
-            self._refresh_fdm_target_summary()
-            self._render_current_model("FDM", preview=True)
-            self._finish_fdm_apply_feedback()
-            self.status.setText(self._gcode_solidify_status(result.metrics))
-            return True
-
-        def _show_gcode_toolpath_fallback(self, filename: str, profile: dict) -> bool:
-            result = import_gcode_as_fdm_model(
-                filename,
-                float(profile.get("layer_thickness", 0.0) or 0.0),
-                float(profile.get("nozzle_diameter", 0.0) or 0.0),
-            )
-            if result.model.vertices.size == 0:
-                self._finish_fdm_apply_feedback()
-                self.status.setText("No closed contours or extrusion moves found.")
-                return False
-            return self._show_gcode_result_model(
-                result.model,
-                profile,
-                "G-Code Toolpath",
-                self._gcode_toolpath_fallback_status(result.metrics),
-                result.metrics,
-            )
+            return self._start_gcode_solidify_task(filename, profile)
 
         def _show_gcode_result_model(self, model, profile: dict, source_mode: str, status_text: str, metrics: dict) -> bool:
             self._set_fdm_apply_progress(70)
@@ -764,7 +792,6 @@ class MainWindowModeStateMixin:
                 return
             self.spinner.setValue(int(value))
             self.spinner.show()
-            QApplication.processEvents()
 
         def _finish_fdm_apply_feedback(self) -> None:
             self._set_fdm_apply_progress(100)
@@ -831,9 +858,7 @@ class MainWindowModeStateMixin:
             return f"No closed contours found; showing nozzle toolpath mesh: {paths} path(s), {layers} layer(s), nozzle {nozzle:.3g} mm."
 
         def stop_fdm_printing_operation(self) -> None:
-            if self.stop_active_operations():
-                return
-            self.clear_current_model()
+            self.stop_active_operations()
             self.status.setText("FDM operation stopped.")
 
         @staticmethod
@@ -960,400 +985,3 @@ class MainWindowModeStateMixin:
             if widget is None or not hasattr(widget, "setText"):
                 return
             widget.setText(mesh_spacing_text(spacing_mm, self._mesh_unit_for_key(key)))
-
-        def _style_sticky_cad_mesh_button(self, active: bool) -> None:
-            button = getattr(self, "sticky_cad_mesh_btn", None)
-            if button is None:
-                return
-            button.setText("Mesh")
-            button.setToolTip("General CAD mesh is ON." if active else "General CAD mesh is OFF.")
-            if active:
-                button.setStyleSheet(
-                    f"QPushButton {{ background: {C_BTN_BLUE}; color: white; font-weight: 700; "
-                    "border-radius: 6px; border: 1px solid #17385C; padding: 0px; font-size: 10px; }}"
-                    "QPushButton:hover { border: 1px solid #0F2745; }"
-                    "QPushButton:pressed { padding: 0px; }"
-                )
-            else:
-                button.setStyleSheet(
-                    "QPushButton { background: #E4E0D5; color: #6E6758; font-weight: 700; "
-                    "border-radius: 6px; border: 1px solid #C8BEAA; padding: 0px; font-size: 10px; }"
-                    "QPushButton:hover { border: 1px solid #AFA48F; }"
-                    "QPushButton:pressed { padding: 0px; }"
-                )
-
-        def apply_sticky_mesh_to_cad_regions(self) -> None:
-            if self.current_mode not in {"Region Studio", "Contacts"}:
-                return
-            button = getattr(self, "sticky_cad_mesh_btn", None)
-            if button is not None:
-                self.general_cad_mesh_enabled = bool(button.isChecked())
-                self._style_sticky_cad_mesh_button(self.general_cad_mesh_enabled)
-            if not bool(getattr(self, "general_cad_mesh_enabled", False)):
-                self.status.setText("General Mesh OFF.")
-                return
-            project = getattr(self, "region_studio_project", None)
-            regions = list(getattr(project, "regions", []) or [])
-            if not regions:
-                self.status.setText("Import geometry first.")
-                return
-            mesh_value = normalized_mesh_spacing(self.sticky_mesh_input.value(), self._sticky_mesh_unit())
-            for control in getattr(self, "region_studio_controls", []) or []:
-                mesh_input = control.get("mesh") if isinstance(control, dict) else None
-                if mesh_input is None:
-                    continue
-                mesh_input.blockSignals(True)
-                mesh_input.setValue(mesh_value)
-                mesh_input.blockSignals(False)
-            for recipe in regions:
-                recipe.mesh = mesh_value
-            if hasattr(self.page_builder, "_region_studio_sync_project"):
-                self.page_builder._region_studio_sync_project()
-            self.status.setText(f"CAD mesh spacing: {mesh_value:.4g} mm applied to {len(regions)} region(s).")
-
-        def _collect_mode_values(self, mode: str) -> dict:
-            if mode == MULTIPLE_MODE:
-                return self._collect_multiple_values()
-            if mode in CAD_STRUCTURE_MODE_DEFINITIONS:
-                return self._collect_cad_structure_values(mode)
-            if mode == "Equation":
-                return self._apply_boundary_dimensions({
-                    **collect_boundary_base_values(mode, self.get_val, self.inputs),
-                    "cell": 1.0,
-                    "density": 30.0,
-                    "tpms": "Custom Equation",
-                    "lattice_family": "tpms",
-                    "custom_enabled": True,
-                    "equation_type": self.inputs["Equation_type"].currentText(),
-                    "custom_equation": self.inputs["Equation_custom_eq"].toPlainText().strip(),
-                })
-            if mode in {"Weierstrass Parametric", "Weierstrass Implicit"}:
-                values = self._apply_boundary_dimensions({
-                    **collect_boundary_base_values(mode, self.get_val, self.inputs),
-                    "cell": 1.0,
-                    "density": 30.0,
-                    "tpms": mode,
-                    "lattice_family": "tpms",
-                    "weierstrass_surface": self.inputs[f"{mode}_surface"].currentText(),
-                    "surface_thickness": self.get_val(f"{mode}_thickness"),
-                    "repeat_count_x": int(self.get_val(f"{mode}_repeat_count_x")),
-                    "repeat_count_y": int(self.get_val(f"{mode}_repeat_count_y")),
-                    "repeat_count_z": int(self.get_val(f"{mode}_repeat_count_z")),
-                })
-                if mode == "Weierstrass Implicit":
-                    values["custom_equation"] = self.inputs[f"{mode}_custom_eq"].toPlainText().strip()
-                    values["custom_parameters"] = f"a={self.get_val(f'{mode}_a')}"
-                else:
-                    values["parameter_min"] = self.get_val(f"{mode}_umin")
-                    values["parameter_max"] = self.get_val(f"{mode}_umax")
-                    values["parameter_samples"] = int(self.get_val(f"{mode}_samples"))
-                    values["surface_scale"] = self.get_val(f"{mode}_scale")
-                return values
-            if mode == "Waffle Slabs":
-                return self._with_sandwich(mode, {
-                    **collect_cuboid_base_values(mode, self.get_val),
-                    "plate_thickness": self.get_val("waffle_top_thickness"),
-                    "rib_width": self.get_val("waffle_rib_width"),
-                    "rib_depth": self.get_val("waffle_rib_depth"),
-                    "spacing_x": self.get_val("waffle_spacing_x"),
-                    "spacing_y": self.get_val("waffle_spacing_y"),
-                    "edge_margin": self.get_val("waffle_edge_margin"),
-                    "pattern_repeat_x": self.get_val(f"{mode}_pattern_repeat_x"),
-                    "pattern_repeat_y": self.get_val(f"{mode}_pattern_repeat_y"),
-                    "tpms": mode,
-                    "lattice_family": "plate",
-                })
-            if mode == "Folded Plate Structures":
-                return self._with_sandwich(mode, {
-                    **collect_cuboid_base_values(mode, self.get_val),
-                    "plate_thickness": self.get_val("folded_thickness"),
-                    "fold_count": self.get_val("folded_count"),
-                    "fold_amplitude": self.get_val("folded_amplitude"),
-                    "pattern_repeat_x": self.get_val(f"{mode}_pattern_repeat_x"),
-                    "pattern_repeat_y": self.get_val(f"{mode}_pattern_repeat_y"),
-                    "tpms": mode,
-                    "lattice_family": "plate",
-                })
-            if mode == "Shell Structures":
-                return self._with_sandwich(mode, {
-                    **collect_cuboid_base_values(mode, self.get_val),
-                    "plate_thickness": self.get_val("shell_thickness"),
-                    "shell_type": self.inputs["shell_type"].currentText(),
-                    "shell_rise": self.get_val("shell_rise"),
-                    "pattern_repeat_x": self.get_val(f"{mode}_pattern_repeat_x"),
-                    "pattern_repeat_y": self.get_val(f"{mode}_pattern_repeat_y"),
-                    "tpms": mode,
-                    "lattice_family": "plate",
-                })
-            if mode == "Custom Field":
-                return self._apply_boundary_dimensions(self._with_boundary_layers(
-                    mode,
-                    self._with_sandwich(mode, self._with_density_thickness_control(mode, {
-                        **collect_boundary_base_values(mode, self.get_val, self.inputs),
-                        "cell": self.get_val("cf_cell"),
-                        "density": self.get_val("cf_density"),
-                        "tpms": "Custom Field",
-                        "custom_name": self.inputs["cf_name"].text().strip() or "Custom Field",
-                        "custom_enabled": True,
-                        "custom_equation": self.inputs["Custom Field_custom_eq"].toPlainText().strip(),
-                        "custom_parameters": self.inputs["cf_params"].toPlainText(),
-                    }, "cf_density")
-                )))
-            if mode == "Wall Layers":
-                lattice_family = "lattice" if self.current_main_tab == "lattice" else "tpms"
-                values = self._with_sandwich(mode, self._with_density_thickness_control(mode, {
-                    **collect_boundary_base_values(mode, self.get_val, self.inputs),
-                    "cell": self.get_val("Wall Layers_cell"),
-                    "density": self.get_val("Wall Layers_dens"),
-                    "tpms": self.inputs["Wall Layers_type"].currentText(),
-                    "lattice_family": lattice_family,
-                    "custom_enabled": bool(self.inputs["Wall Layers_custom_enabled"].isChecked()),
-                    "custom_equation": self.inputs["Wall Layers_custom_eq"].toPlainText().strip(),
-                }, "Wall Layers_dens"))
-                values[CENTER_GAP_ENABLED_KEY] = True
-                values[CENTER_GAP_MM_KEY] = self.get_val(f"{mode}{CENTER_GAP_INPUT_SUFFIX}")
-                values["wall_layers_enabled"] = False
-                return self._apply_boundary_dimensions(self._with_boundary_layers(mode, values))
-            if mode == "Voronoi Cell":
-                return self._apply_boundary_dimensions(self._with_boundary_layers(mode, self._with_sandwich(mode, {
-                    **collect_density_boundary_base_values(mode, self.get_val, self.inputs),
-                    "cell": self.get_val(f"{mode}_cell"),
-                    "seed_count": self.get_val("Voronoi_seed_count"),
-                    "random_seed": self.get_val("Voronoi_random_seed"),
-                    "tpms": mode,
-                    "lattice_family": "porous",
-                })))
-            if mode == "Advanced Voronoi":
-                return self._apply_boundary_dimensions(self._with_boundary_layers(mode, self._with_sandwich(mode, {
-                    **collect_density_boundary_base_values(mode, self.get_val, self.inputs),
-                    "cell": self.get_val(f"{mode}_cell"),
-                    "seed_count": self.get_val("Advanced Voronoi_seed_count"),
-                    "random_seed": self.get_val("Advanced Voronoi_random_seed"),
-                    "weight_scale": self.get_val("Advanced Voronoi_weight_scale"),
-                    "centroidal_iterations": self.get_val("Advanced Voronoi_centroidal_iterations"),
-                    "weighted_voronoi": self.inputs["Advanced Voronoi_weighted"].isChecked(),
-                    "centroidal_voronoi": self.inputs["Advanced Voronoi_centroidal"].isChecked(),
-                    "tpms": mode,
-                    "lattice_family": "porous",
-                })))
-            if mode == "Stochastic Foam":
-                return self._apply_boundary_dimensions(self._with_boundary_layers(mode, self._with_sandwich(mode, {
-                    **collect_density_boundary_base_values(mode, self.get_val, self.inputs),
-                    "cell": self.get_val(f"{mode}_cell"),
-                    "foam_sigma": self.get_val("Stochastic_sigma"),
-                    "random_seed": self.get_val("Stochastic_random_seed"),
-                    "tpms": mode,
-                    "lattice_family": "porous",
-                })))
-            if self._is_fusion_mode(mode) or mode == CORE_LAYERS_MODE:
-                state = self._sequential_mode_state(mode)
-                structure_widgets = getattr(self, state["structure_widgets_attr"], [])
-                merge_widgets = getattr(self, state["merge_widgets_attr"], [])
-                structures = collect_structure_values(
-                    structure_widgets,
-                    lambda region: normalize_family_text(region["family"].currentText()),
-                    self._sequential_structure_color,
-                    structure_density_value,
-                )
-                merge_regions = collect_merge_region_values(merge_widgets, self._collect_merge_parameter_value)
-                n = len(structures)
-                avg_density = sum(r["density"] for r in structures) / max(n, 1)
-                core_toggle = self.inputs.get(f"{mode}{CORE_LAYER_TOGGLE_SUFFIX}")
-                cell = core_layer_grid_cell_size(structures) if mode == CORE_LAYERS_MODE else self.get_val(f"{mode}_cell")
-                base_values = (
-                    collect_core_layer_boundary_base_values(mode, self.get_val, self.inputs)
-                    if mode == CORE_LAYERS_MODE
-                    else collect_boundary_base_values(mode, self.get_val, self.inputs)
-                )
-                return self._apply_boundary_dimensions(self._with_boundary_layers(mode, self._with_sandwich(mode, {
-                    **base_values,
-                    "cell": cell,
-                    "density": avg_density,
-                    CORE_LAYER_ENABLED_KEY: bool(core_toggle and core_toggle.isChecked()),
-                    "merge_axis": self.inputs[f"{mode}_axis"].currentText(),
-                    "structures": structures,
-                    "merge_regions": merge_regions,
-                    "tpms": mode,
-                    "lattice_family": "fusion",
-                })))
-            if mode in ADVANCED_POROUS_MODES:
-                generator = get_advanced_porous_generator(mode)
-                values = self._apply_boundary_dimensions(self._with_boundary_layers(mode, self._with_sandwich(mode, {
-                    **collect_density_boundary_base_values(mode, self.get_val, self.inputs),
-                    "tpms": mode,
-                    "lattice_family": "porous",
-                })))
-                for parameter in generator.parameter_definitions():
-                    values[parameter.key] = self.get_val(f"{mode}_{parameter.key}")
-                    values[f"advanced_param_{parameter.key}"] = values[parameter.key]
-                return values
-
-            family_modes = {"Auxetic", "Gradient", "Hybrid", "Anisotropic", "Graded", "Shift", "Hierarchic", "Normal"}
-            if self.current_main_tab == "auxetic" and mode in family_modes:
-                lattice_family = "auxetic"
-            elif self.current_main_tab == "lattice" and mode in family_modes:
-                lattice_family = "lattice"
-            else:
-                lattice_family = "tpms"
-
-            values = {
-                **collect_boundary_base_values(mode, self.get_val, self.inputs),
-                "lattice_family": lattice_family,
-            }
-            type_widget = self.inputs.get(f"{mode}_type")
-            if type_widget is not None:
-                values["tpms"] = type_widget.currentText()
-            custom_enabled_widget = self.inputs.get(f"{mode}_custom_enabled")
-            custom_eq_widget = self.inputs.get(f"{mode}_custom_eq")
-            if custom_enabled_widget is not None and custom_eq_widget is not None:
-                values["custom_enabled"] = custom_enabled_widget.isChecked()
-                values["custom_equation"] = custom_eq_widget.toPlainText().strip()
-
-            twist_enabled_widget = self.inputs.get(f"{mode}_twist_enabled")
-            after_twist_widget = self.inputs.get(f"{mode}_twist_after_generated")
-            twist_menu_active = self._is_twist_parameter_menu_active(mode)
-            twist_enabled = bool(twist_menu_active and twist_enabled_widget is not None and twist_enabled_widget.isChecked())
-            after_twist_enabled = bool(twist_menu_active and after_twist_widget is not None and after_twist_widget.isChecked())
-            if twist_enabled or after_twist_enabled:
-                twist_system = self.page_builder._coordinate_system_for_mode(mode)
-                twist_axes = self.page_builder._twist_axes_for_system(twist_system)
-                values["twist_enabled"] = twist_enabled
-                values["twist_system"] = twist_system
-                values["twist_after_generated"] = after_twist_enabled
-                values["twist_components"] = {
-                    axis_key: self.get_val(f"{mode}_twist_{index}")
-                    for index, (axis_key, _label_key) in enumerate(twist_axes)
-                }
-
-            if mode == "Anisotropic":
-                values.update({
-                    "cell_x":  self.get_val("aniso_cx"),
-                    "cell_y":  self.get_val("aniso_cy"),
-                    "cell_z":  self.get_val("aniso_cz"),
-                    "density": self.get_val("aniso_dens"),
-                })
-            elif mode == "Gradient":
-                gmode = getattr(self, "_gradient_mode", "density")  # set by mode_pages toggle
-                gradient_menu_active = self._is_gradient_parameter_menu_active()
-                if not gradient_menu_active:
-                    gmode = "density"
-                values.update({
-                    "cell":          self.get_val("g_cell"),
-                    "gradient_mode": gmode,
-                    "gradient_coord_system": getattr(self, "_gradient_coord_system", "cartesian"),
-                    "gradient_helical_enabled": gradient_menu_active and self.inputs["g_helical_en"].isChecked(),
-                    "gradient_helical_turns": self.get_val("g_helical_turns"),
-                    "gradient_helical_soft": gradient_menu_active and self.inputs["g_helical_soft"].isChecked(),
-                    "gradient_helical_softness": self.get_val("g_helical_softness"),
-                    "cp_density":    self.get_val("g_cp_dens") if gmode == "cell_pitch" else 30.0,
-                    "grad_x":  gradient_menu_active and self.inputs["g_x_en"].isChecked(),
-                    "x_start": self.get_val("g_x_s"),
-                    "x_end":   self.get_val("g_x_e"),
-                    "grad_y":  gradient_menu_active and self.inputs["g_y_en"].isChecked(),
-                    "y_start": self.get_val("g_y_s"),
-                    "y_end":   self.get_val("g_y_e"),
-                    "grad_z":  gradient_menu_active and self.inputs["g_z_en"].isChecked(),
-                    "z_start": self.get_val("g_z_s"),
-                    "z_end":   self.get_val("g_z_e"),
-                })
-            elif mode == "Graded":
-                values.update({
-                    "density":    self.get_val("gr_dens"),
-                    "grade_mode": getattr(self, "graded_mode_value", "mm"),
-                    "gr_xs": self.get_val("gr_xs"),
-                    "gr_xe": self.get_val("gr_xe"),
-                    "gr_ys": self.get_val("gr_ys"),
-                    "gr_ye": self.get_val("gr_ye"),
-                    "gr_zs": self.get_val("gr_zs"),
-                    "gr_ze": self.get_val("gr_ze"),
-                })
-            elif mode == "Hybrid":
-                structures = collect_structure_values(
-                    getattr(self, "hybrid_region_widgets", []),
-                    lambda _region: family_from_main_tab(self.current_main_tab),
-                    self._sequential_structure_color,
-                    structure_density_value,
-                )
-                merge_regions = collect_merge_region_values(
-                    getattr(self, "hybrid_merge_widgets", []),
-                    self._collect_merge_parameter_value,
-                )
-                values.update({
-                    "cell":         self.get_val("hy_cell"),
-                    "merge_axis":   self.inputs["hy_axis"].currentText(),
-                    "structures":   structures,
-                    "merge_regions": merge_regions,
-                })
-            elif mode == "Hierarchic":
-                secondary_family = self.inputs["hi_family2"].currentText().strip().lower()
-                values.update({
-                    "cell":            self.get_val("hi_c1"),
-                    "density":         self.get_val("hi_dens"),
-                    "primary_cell":    self.get_val("hi_c1"),
-                    "secondary_cell":  self.get_val("hi_c2"),
-                    "blend_ratio":     self.get_val("hi_blend"),
-                    "secondary_family": "porous" if secondary_family == "porous" else ("auxetic" if secondary_family == "auxetic" else ("lattice" if secondary_family == "lattice" else "tpms")),
-                    "tpms_secondary":  self.inputs["hi_type2"].currentText(),
-                })
-            elif mode == "Shift":
-                values.update(self._with_density_thickness_control(mode, {
-                    "cell":        self.get_val("Shift_cell"),
-                    "shift_angle": self.get_val("shift_angle"),
-                    "shift_axis":  self.inputs["shift_axis"].currentText(),
-                    "density":     self.get_val("Shift_dens"),
-                }, "Shift_dens"))
-            elif mode == "Auxetic":
-                values.update(self._with_density_thickness_control(mode, {
-                    "cell":    self.get_val("Auxetic_cell"),
-                    "density": self.get_val("Auxetic_dens"),
-                    "auxetic_angle": self.get_val("Auxetic_angle"),
-                    "tpms":    self.inputs[f"{mode}_type"].currentText(),
-                }, "Auxetic_dens"))
-            else:
-                values.update(self._with_density_thickness_control(mode, {
-                    "cell":    self.get_val("Normal_cell"),
-                    "density": self.get_val("Normal_dens"),
-                }, "Normal_dens"))
-
-            return self._apply_boundary_dimensions(self._with_boundary_layers(mode, self._with_wall_layers(mode, self._with_sandwich(mode, values))))
-
-        def _collect_multiple_values(self) -> dict:
-            if hasattr(self.page_builder, "_prepare_multiple_samples_for_generation"):
-                self.page_builder._prepare_multiple_samples_for_generation()
-            elif hasattr(self.page_builder, "_store_selected_multiple_sample"):
-                self.page_builder._store_selected_multiple_sample()
-            return {
-                MULTIPLE_SAMPLE_VALUES_KEY: list(getattr(self, "multiple_samples", []) or []),
-                MULTIPLE_SAMPLE_SPACING_KEY: self.get_val(MULTIPLE_SPACING_INPUT_KEY),
-                MULTIPLE_GRID_X_KEY: int(getattr(self, "multiple_grid_x", 1)),
-                MULTIPLE_GRID_Y_KEY: int(getattr(self, "multiple_grid_y", 1)),
-                MULTIPLE_GRID_Z_KEY: int(getattr(self, "multiple_grid_z", 1)),
-                MULTIPLE_SELECTED_INDEX_KEY: int(getattr(self, "multiple_selected_index", 0)),
-            }
-
-        def _collect_cad_structure_values(self, mode: str) -> dict:
-            definition = cad_structure_mode_definition(mode)
-            return self._with_density_thickness_control(mode, {
-                "cell": self.get_val(f"{mode}_cell"),
-                "density": self.get_val(f"{mode}_dens"),
-                "mesh": self.get_val(f"{mode}_mesh"),
-                "tpms": self.inputs[f"{mode}_type"].currentText(),
-                "lattice_family": definition.family,
-            }, f"{mode}_dens")
-
-        def _prepare_cad_region_generation(self, mode: str) -> None:
-            if mode not in CAD_STRUCTURE_MODE_DEFINITIONS:
-                return
-            self._apply_cad_structure_mode_to_regions(mode)
-
-        def _apply_cad_structure_mode_to_regions(self, mode: str) -> None:
-            values = self._collect_cad_structure_values(mode)
-            regions = list(getattr(getattr(self, "region_studio_project", None), "regions", []) or [])
-            for recipe in regions:
-                recipe.family = str(values["lattice_family"])
-                recipe.structure = str(values["tpms"])
-                recipe.cell = float(values["cell"])
-                recipe.density = float(values["density"])
-                recipe.mesh = normalized_mesh_spacing(values["mesh"])
-                recipe.thickness_control_mode = str(values.get(THICKNESS_CONTROL_MODE_KEY, "density"))
-                recipe.field_thickness = float(values.get(FIELD_THICKNESS_KEY, DEFAULT_FIELD_THICKNESS_MM))

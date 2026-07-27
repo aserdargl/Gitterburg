@@ -22,6 +22,8 @@ from services.merge_parameter_presentation import (
     merge_parameter_equation_symbol,
 )
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
+from services.structure_item_catalog import canonical_structure_item
+from ui_components.structure_combo_tooltips import apply_structure_item_tooltips
 from services.model_service_constants import (
     DEFAULT_FIELD_THICKNESS_MM,
     DENSITY_CONTROL_MODE,
@@ -511,7 +513,8 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
             combo.clear()
             combo.addItems(items)
             RegionDesignerDialog._apply_combo_item_roles(combo)
-            target = current or DEFAULT_STRUCTURE_BY_FAMILY.get(family, items[0])
+            apply_structure_item_tooltips(combo)
+            target = canonical_structure_item(current or DEFAULT_STRUCTURE_BY_FAMILY.get(family, items[0]))
             combo.setCurrentIndex(max(0, combo.findText(target)))
             combo.blockSignals(False)
             self._region_studio_apply_solid_state(control)
@@ -559,6 +562,8 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
                 value = saved_values.get(definition["key"], definition["default"])
                 if definition.get("kind") == "bool":
                     param = self._region_studio_bool_parameter(definition, bool(value))
+                elif definition.get("kind") == "choice":
+                    param = self._region_studio_choice_parameter(definition, str(value))
                 else:
                     param = self._region_studio_labeled_spin(
                         definition["label"],
@@ -602,6 +607,9 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
             if structure in ADVANCED_POROUS_MODES:
                 definitions = []
                 for parameter in get_advanced_porous_generator(structure).parameter_definitions():
+                    if parameter.choices:
+                        definitions.append(self._region_studio_choice_definition(parameter))
+                        continue
                     minimum, maximum, decimals, width = self._region_studio_advanced_parameter_range(parameter.key)
                     definitions.append({
                         "key": parameter.key,
@@ -615,6 +623,17 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
                     })
                 return definitions
             return []
+
+        def _region_studio_choice_definition(self, parameter) -> dict:
+            return {
+                "key": parameter.key,
+                "label": self._region_studio_short_parameter_label(parameter.key, parameter.label),
+                "default": parameter.default,
+                "kind": "choice",
+                "choices": parameter.choices,
+                "width": 110,
+                "tooltip": parameter.label,
+            }
 
         def _region_studio_advanced_parameter_range(self, key: str) -> tuple[float, float, int, int]:
             key_l = key.lower()
@@ -668,6 +687,29 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
             box_layout.addWidget(label)
             box_layout.addWidget(combo)
             box_layout.addWidget(range_label)
+            return {"box": box, "input": combo}
+
+        def _region_studio_choice_parameter(self, definition: dict, value: str) -> dict:
+            width = int(definition.get("width", 110))
+            combo = _LightPopupComboBox()
+            combo.addItems(list(definition.get("choices", ())))
+            combo.setCurrentIndex(max(0, combo.findText(value)))
+            RegionDesignerDialog._apply_ald_combo_style(combo, width)
+            combo.setFixedSize(width, 22)
+            combo.setToolTip(definition.get("tooltip", ""))
+            return self._region_studio_choice_box(definition, combo, width)
+
+        def _region_studio_choice_box(self, definition: dict, combo, width: int) -> dict:
+            box = QWidget()
+            box.setFixedWidth(width)
+            layout = QVBoxLayout(box)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(1)
+            label = QLabel(definition["label"])
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            label.setToolTip(definition.get("tooltip", ""))
+            layout.addWidget(label)
+            layout.addWidget(combo)
             return {"box": box, "input": combo}
 
         def _region_studio_collect_region_parameters(self, control: dict) -> dict:

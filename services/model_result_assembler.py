@@ -8,11 +8,13 @@ import numpy as np
 from core.analysis import MeshStats
 from services.fdm_printing_metadata import add_fdm_profile, append_fdm_description
 from services.merge_coordinate import normalized_merge_axis_label
+from services.mesh_chunk import MeshChunk
 from services.model_entities import GeneratedModel
 from services.model_service_constants import (
     CORE_LAYER_CENTER_X_KEY,
     CORE_LAYER_CENTER_Y_KEY,
     CORE_LAYER_CENTER_Z_KEY,
+    CORE_LAYER_COORDINATES_ENABLED_KEY,
     CORE_LAYER_HEIGHT_KEY,
     CORE_LAYER_HEIGHT_Z_KEY,
     CORE_LAYER_LENGTH_X_KEY,
@@ -35,6 +37,7 @@ from services.model_service_constants import (
     FIELD_VIEW_LABEL_IMPLICIT,
     FUSION_AXIS_KEY,
     FUSION_RESULT_MODES,
+    FUSION_VOLUME_ORDER_KEY,
     MERGE_AXIS_KEY,
     OVERLAY_AXIS_DEBUG_PREFIX,
     OVERLAY_STRUCTURE_LABEL_PREFIX,
@@ -81,6 +84,7 @@ class ModelAssemblyInput:
     field_values: np.ndarray
     hybrid_structure_metrics: list[dict[str, Any]] | None = None
     solid_signed_field: np.ndarray | None = None
+    mesh_chunks: tuple[MeshChunk, ...] = ()
 
 
 def assemble_generated_model(input_data: ModelAssemblyInput) -> GeneratedModel:
@@ -96,6 +100,7 @@ def _generated_model_kwargs(input_data: ModelAssemblyInput) -> dict[str, Any]:
         "wall_layer_parts": input_data.wall_layer_parts,
         "solid_signed_field": input_data.solid_signed_field,
         "solid_point_transform": _solid_point_transform(input_data),
+        "mesh_chunks": input_data.mesh_chunks,
     }
 
 
@@ -230,6 +235,8 @@ def _build_overlay_info(mode: str, values: dict[str, Any]) -> dict[str, Any] | N
     return {
         "mode": mode,
         "axis": axis,
+        "coordinates_enabled": values.get(CORE_LAYER_COORDINATES_ENABLED_KEY),
+        FUSION_VOLUME_ORDER_KEY: bool(mode != CORE_LAYERS_MODE and values.get(CORE_LAYER_ENABLED_KEY)),
         "boundaries": structure_boundaries(values.get("merge_regions", []), len(structures) - 1).tolist(),
         "structures": _overlay_structures(structures),
     }

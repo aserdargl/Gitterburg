@@ -31,7 +31,7 @@ class GenerationRenderBoundaryTests(unittest.TestCase):
         segment = _function_source(source, "_try_render_current_model")
 
         self.assertLessEqual(len(segment.splitlines()), 15)
-        self.assertIn("_prepare_viewport_for_current_model", segment)
+        self.assertIn("_prepare_viewport_with_progress", segment)
         self.assertIn("_apply_current_model_render", segment)
 
 

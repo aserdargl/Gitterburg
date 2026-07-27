@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from constants import SCHWARZ_DIAMOND_NAME, SCHWARZ_DIAMOND_SURFACE_NAME, SCHWARZ_PRIMITIVE_NAME
+
 """
 JIT-accelerated element-wise kernels for TPMS / lattice / auxetic implicit
 surface evaluation.
@@ -37,11 +39,11 @@ try:
         return math.cos(x) + math.cos(y) + math.cos(z)
 
     @_vec(_SIG, **_kw)
-    def _schwarz_d(x, y, z):  # type: ignore[misc]
+    def _schwarz_diamond(x, y, z):  # type: ignore[misc]
         return math.cos(x) * math.cos(y) * math.cos(z) - math.sin(x) * math.sin(y) * math.sin(z)
 
     @_vec(_SIG, **_kw)
-    def _diamond(x, y, z):  # type: ignore[misc]
+    def _diamond_nodal(x, y, z):  # type: ignore[misc]
         return (
             math.sin(x) * math.sin(y) * math.sin(z)
             + math.sin(x) * math.cos(y) * math.cos(z)
@@ -196,9 +198,9 @@ try:
 
     JIT_TPMS_FUNCTIONS: dict = {
         "Gyroid": _gyroid,
-        "Schwarz P": _schwarz_p,
-        "Schwarz D": _schwarz_d,
-        "Diamond": _diamond,
+        SCHWARZ_PRIMITIVE_NAME: _schwarz_p,
+        SCHWARZ_DIAMOND_SURFACE_NAME: _schwarz_diamond,
+        SCHWARZ_DIAMOND_NAME: _diamond_nodal,
         "Neovius": _neovius,
         "Lidinoid": _lidinoid,
         "IWP": _iwp,

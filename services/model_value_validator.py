@@ -1,9 +1,28 @@
 from __future__ import annotations
 
+from math import isfinite, pi, sqrt
 from typing import Any
 
 from core.auxetic_reentrant import MAX_REENTRANT_ANGLE_DEG, MIN_REENTRANT_ANGLE_DEG
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
+from services.advanced_porous_connectivity_constants import (
+    BUILD_DIRECTIONS,
+    BUILD_DIRECTION_KEY,
+    CONNECTIVITY_METHOD_KEY,
+    CONNECTIVITY_METHODS,
+    DEFAULT_BUILD_DIRECTION,
+    DEFAULT_CONNECTIVITY_METHOD,
+)
+from services.advanced_porous_spinodal_constants import (
+    DENSITY_KEY,
+    EPSILON_KEY,
+    GRID_SIZE_KEY,
+    INITIAL_NOISE_KEY,
+    ITERATION_COUNT_KEY,
+    MOBILITY_KEY,
+    MIN_GRID_SIZE,
+    TIME_STEP_KEY,
+)
 from services.weierstrass_surfaces import WEIERSTRASS_IMPLICIT_MODE, WEIERSTRASS_PARAMETRIC_MODE
 from services.weierstrass_repeat_constants import MAX_REPEAT_COUNT, MIN_REPEAT_COUNT, REPEAT_COUNT_KEYS
 from services.model_service_constants import (
@@ -290,10 +309,42 @@ def _validate_stochastic_reconstruction_values(values: dict[str, Any]) -> None:
 
 
 def _validate_spinodal_values(values: dict[str, Any]) -> None:
-    if values.get("mobility", 0) <= 0 or values.get("epsilon", 0) <= 0:
+    _validate_finite_spinodal_values(values)
+    if values.get(MOBILITY_KEY, 0) <= 0 or values.get(EPSILON_KEY, 0) <= 0:
         raise ValueError("Mobility and epsilon must be greater than 0.")
-    if values.get("time_step", 0) <= 0 or values.get("iteration_count", 0) <= 0:
+    if values.get(TIME_STEP_KEY, 0) <= 0 or values.get(ITERATION_COUNT_KEY, 0) <= 0:
         raise ValueError("dt and iteration count must be greater than 0.")
+    if values.get(INITIAL_NOISE_KEY, 0) <= 0:
+        raise ValueError("Initial noise must be greater than 0.")
+    _validate_spinodal_print_settings(values)
+    _validate_spinodal_region(values)
+
+
+def _validate_spinodal_print_settings(values: dict[str, Any]) -> None:
+    method = values.get(CONNECTIVITY_METHOD_KEY, DEFAULT_CONNECTIVITY_METHOD)
+    direction = values.get(BUILD_DIRECTION_KEY, DEFAULT_BUILD_DIRECTION)
+    if method not in CONNECTIVITY_METHODS:
+        raise ValueError("Select a valid Spinodal print-connectivity method.")
+    if direction not in BUILD_DIRECTIONS:
+        raise ValueError("Select a valid Spinodal build direction.")
+
+
+def _validate_finite_spinodal_values(values: dict[str, Any]) -> None:
+    keys = (MOBILITY_KEY, EPSILON_KEY, TIME_STEP_KEY, ITERATION_COUNT_KEY, INITIAL_NOISE_KEY, DENSITY_KEY)
+    if not all(isfinite(float(values.get(key, 0))) for key in keys):
+        raise ValueError("Cahn-Hilliard parameters must be finite numbers.")
+
+
+def _validate_spinodal_region(values: dict[str, Any]) -> None:
+    density_fraction = float(values[DENSITY_KEY]) / 100.0
+    phase_mean = 2.0 * density_fraction - 1.0
+    curvature = 1.0 - 3.0 * phase_mean ** 2
+    if curvature <= 0.0:
+        raise ValueError("Relative density is outside the symmetric Cahn-Hilliard spinodal region (21.2% to 78.8%).")
+    grid_size = max(float(values.get(GRID_SIZE_KEY, MIN_GRID_SIZE)), MIN_GRID_SIZE)
+    maximum_epsilon = grid_size * sqrt(curvature) / (2.0 * pi)
+    if float(values[EPSILON_KEY]) >= maximum_epsilon:
+        raise ValueError(f"Epsilon must be below {maximum_epsilon:.3f} vox for an unstable spinodal mode on this grid.")
 
 
 def _validate_density_rules(mode: str, values: dict[str, Any]) -> None:

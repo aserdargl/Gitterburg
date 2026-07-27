@@ -1,0 +1,10 @@
+from core.cpu_parallel_constants import (
+    CPU_PARALLEL_MAX_MEMORY_WORKERS,
+    CPU_PARALLEL_MIN_ITEMS_PER_WORKER,
+)
+
+
+__all__ = (
+    "CPU_PARALLEL_MAX_MEMORY_WORKERS",
+    "CPU_PARALLEL_MIN_ITEMS_PER_WORKER",
+)

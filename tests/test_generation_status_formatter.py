@@ -76,7 +76,8 @@ class GenerationStatusFormatterTest(unittest.TestCase):
             GenerationStatusInput(make_model(), "", "Normal", True, False)
         )
 
-        self.assertIn("Gyroid | Preview | Density: 25.00%", text)
+        self.assertIn("Gyroid | Visual Preview | Display only", text)
+        self.assertNotIn("Density:", text)
         self.assertIn("Grid: 10x11x12", text)
         self.assertIn("Viewport unavailable", text)
 
@@ -93,6 +94,25 @@ class GenerationStatusFormatterTest(unittest.TestCase):
         self.assertIn("thickness calculation 0.30 s", text)
         self.assertNotIn("thickness 0.30s", text)
         self.assertIn("Budget limited", text)
+
+    def test_streamed_status_exposes_backend_and_field_reuse(self) -> None:
+        """Streamed generation must report the optimization that was applied."""
+        model = make_model()
+        model.profile.update({
+            "field_backend": "CPU streamed",
+            "stream_threshold_seconds": 0.3,
+            "stream_mesh_seconds": 0.7,
+            "stream_field_cache_hits": 7,
+            "stream_field_cache_misses": 1,
+            "stream_field_cache_bytes": 32 * 1024 ** 2,
+        })
+        text = GenerationStatusFormatter().status_text(
+            GenerationStatusInput(model, "Model: {title}", "Normal", False, True)
+        )
+
+        self.assertIn("CPU streamed", text)
+        self.assertIn("field reuse 7/8", text)
+        self.assertIn("cache 32.0 MiB", text)
 
     def test_final_status_includes_applied_method_and_equations(self) -> None:
         """Completed generation must retain its academic method record."""

@@ -6,26 +6,22 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import numpy as np
-import meshio
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.STEPControl import STEPControl_Reader
-from OCP.TopAbs import TopAbs_FACE
+from OCP.TopAbs import TopAbs_FACE, TopAbs_SOLID
 from OCP.TopExp import TopExp_Explorer
 
 from services.mesh_export_constants import (
     MESH_EXPORT_FORMAT_3MF,
     MESH_EXPORT_EXTENSION_BY_FORMAT,
-    MESH_EXPORT_FORMAT_ABAQUS,
-    MESH_EXPORT_FORMAT_ANSYS,
-    MESH_EXPORT_FORMAT_FLUENT,
     MESH_EXPORT_FORMAT_OBJ,
     MESH_EXPORT_FORMAT_PLY,
     MESH_EXPORT_FORMAT_STL,
-    MESH_EXPORT_FORMAT_STEP,
     MESH_EXPORT_FORMAT_VTP,
 )
 from services.mesh_exporter import export_mesh, export_mesh_path
+from services.step_mesh_exporter import export_step_solid
 from services.fea_mesh_exporter import (
     export_abaqus_tet4_inp,
     export_abaqus_volume_inp,
@@ -62,26 +58,6 @@ class MeshExporterTest(unittest.TestCase):
             export_mesh(str(path), self.vertices, self.faces, MESH_EXPORT_FORMAT_3MF)
             with ZipFile(path) as package:
                 self.assertIn("3D/3dmodel.model", package.namelist())
-
-    def test_abaqus_inp_has_nodes_and_s3_elements(self) -> None:
-        """Abaqus export must list 1-based nodes and S3 triangle elements."""
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "mesh.inp"
-            export_mesh(str(path), self.vertices, self.faces, MESH_EXPORT_FORMAT_ABAQUS)
-            text = path.read_text(encoding="ascii")
-        self.assertIn("*NODE", text)
-        self.assertIn("*ELEMENT, TYPE=S3", text)
-        self.assertIn("1, 1, 2, 3", text)
-
-    def test_ansys_cdb_has_nblock_and_eblock(self) -> None:
-        """Ansys export must be an APDL archive with node and element blocks."""
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "mesh.cdb"
-            export_mesh(str(path), self.vertices, self.faces, MESH_EXPORT_FORMAT_ANSYS)
-            text = path.read_text(encoding="ascii")
-        self.assertIn("ET,1,181", text)
-        self.assertIn("NBLOCK,6,SOLID,4,4", text)
-        self.assertIn("EBLOCK,19,SOLID,2,2", text)
 
     def test_abaqus_solid_export_uses_c3d4_tetrahedra(self) -> None:
         """Abaqus solid export must write volume tetra elements."""
@@ -121,37 +97,32 @@ class MeshExporterTest(unittest.TestCase):
         self.assertIn("NBLOCK,6,SOLID,8,8", text)
         self.assertIn("EBLOCK,19,SOLID,1,1", text)
 
-    def test_fluent_surface_export_round_trips_as_triangles(self) -> None:
-        """Fluent export must remain a readable triangle surface mesh."""
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "surface.msh"
-            export_mesh(str(path), self.vertices, self.faces, MESH_EXPORT_FORMAT_FLUENT)
-            imported = meshio.read(path)
-            self.assertEqual(len(imported.cells_dict["triangle"]), len(self.faces))
-
     def test_export_path_replaces_old_extension(self) -> None:
         """Choosing another mesh format must not keep the old STL extension."""
         path = export_mesh_path("Gitterburg_output.stl", MESH_EXPORT_FORMAT_3MF)
         self.assertTrue(path.endswith(".3mf"))
 
-    def test_step_export_keeps_stp_alias(self) -> None:
-        """STEP export must preserve the supported short STP extension."""
-        path = export_mesh_path("Gitterburg_output.stp", MESH_EXPORT_FORMAT_STEP)
-        self.assertTrue(path.endswith(".stp"))
-
-    def test_step_export_round_trips_as_valid_shape(self) -> None:
-        """STEP export must round-trip through Open CASCADE with every face."""
+    def test_step_solid_export_round_trips_as_valid_brep_solid(self) -> None:
+        """STEP solid export must round-trip as a closed Open CASCADE solid."""
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "mesh.step"
             faces = np.array([[0, 1, 2], [0, 1, 3], [1, 2, 3], [2, 0, 3]], dtype=np.int32)
-            export_mesh(str(path), self.vertices, faces, MESH_EXPORT_FORMAT_STEP)
+            export_step_solid(path, self.vertices, faces)
             reader = STEPControl_Reader()
             self.assertEqual(reader.ReadFile(str(path)), IFSelect_RetDone)
             reader.TransferRoots()
             shape = reader.OneShape()
             self.assertTrue(BRepCheck_Analyzer(shape).IsValid())
+            self.assertEqual(TopAbs_SOLID, shape.ShapeType())
             self.assertEqual(self._shape_face_count(shape), len(faces))
             self.assertNotIn("TRIANGULATED_FACE_SET", path.read_text(encoding="ascii"))
+
+    def test_step_solid_export_rejects_open_surface(self) -> None:
+        """An open triangle surface must never be exported as a STEP solid."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "open.step"
+            with self.assertRaisesRegex(ValueError, "closed"):
+                export_step_solid(path, self.vertices, self.faces)
 
     def test_export_buttons_use_shared_mesh_export_dialog(self) -> None:
         """Main and region export paths should use one shared format picker."""
@@ -173,10 +144,6 @@ class MeshExporterTest(unittest.TestCase):
             MESH_EXPORT_FORMAT_PLY,
             MESH_EXPORT_FORMAT_VTP,
             MESH_EXPORT_FORMAT_3MF,
-            MESH_EXPORT_FORMAT_ABAQUS,
-            MESH_EXPORT_FORMAT_ANSYS,
-            MESH_EXPORT_FORMAT_FLUENT,
-            MESH_EXPORT_FORMAT_STEP,
         )
 
     @staticmethod

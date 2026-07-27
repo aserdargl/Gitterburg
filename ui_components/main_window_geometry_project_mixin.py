@@ -1,50 +1,41 @@
-import json
-from pathlib import Path
-
 import numpy as np
+from pathlib import Path
+from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QDoubleSpinBox, QInputDialog
+from PySide6.QtWidgets import QInputDialog
 
 from services.file_dialog_history import get_open_file_name, get_save_file_name
+from services.application_edition_constants import PUBLIC_RELEASE_CAD_MAIN_TAB_ID
+from services.application_edition_policy import is_main_tab_available
 from services.import_geometry_constants import IMPORT_GEOMETRY_FILTER
-from services.mesh_export_constants import (
-    MESH_EXPORT_DEFAULT_FILENAME,
-)
+from services.mesh_export_constants import MESH_EXPORT_DEFAULT_FILENAME
 from services.mesh_exporter import export_mesh
-from services.mesh_spacing import mesh_spacing_text, normalized_mesh_spacing
-from services.model_service_constants import (
-    CORE_LAYER_TOGGLE_SUFFIX,
-    CORE_LAYERS_MODE,
-    FIELD_THICKNESS_KEY,
-    THICKNESS_CONTROL_MODE,
-    THICKNESS_CONTROL_MODE_KEY,
+from services.responsiveness_constants import (
+    ADVANCED_BRICK_PREVIEW_STATUS,
+    ADVANCED_BRICK_PREVIEW_TASK_ID,
+    GEOMETRY_IMPORT_STATUS,
+    GEOMETRY_IMPORT_TASK_ID,
+    STEP_EXPORT_STATUS,
+    STEP_EXPORT_TASK_ID,
+    SURFACE_EXPORT_STATUS,
+    SURFACE_EXPORT_TASK_ID,
+    TEXTURE_SUBDIVISION_STATUS,
+    TEXTURE_SUBDIVISION_TASK_ID,
 )
-
-from constants import (
-    LEGACY_SECTION_CAP_DEFAULT_COLOR,
-    SECTION_CAP_COLOR,
-    SECTION_POSITION_MAX,
-    SECTION_POSITION_MIN,
-)
-from localization import (
-    UI_LABELS,
-)
-from mode_catalog import FUSION_METHOD_DEFAULTS
+from services.step_mesh_exporter import export_step_solid
+from services.step_solid_export_constants import STEP_SOLID_EXPORT_DEFAULT_FILENAME, STEP_SOLID_EXPORT_FILTER, STEP_SOLID_EXPORT_TITLE
+from constants import C_BTN_BLUE
+from localization import UI_LABELS
 from ui_components.left_panel_state_mixin import LeftPanelStateMixin
+from ui_components.geometry_background_callbacks_mixin import GeometryBackgroundCallbacksMixin
+from ui_components.main_window_project_file_mixin import MainWindowProjectFileMixin
+from ui_components.main_window_project_state_mixin import MainWindowProjectStateMixin
+from ui_components.texture_selection_mixin import TextureSelectionMixin
+from ui_components.texture_preview_async_mixin import TexturePreviewAsyncMixin
 from ui_components.message_dialogs import show_warning_box
-from ui_components.mode_value_collectors import (
-    STRUCTURE_DENSITY_PROPERTY,
-    structure_cell_value,
-    structure_density_value,
-    structure_field_thickness,
-    structure_thickness_control_mode,
-)
 from ui_components.export_notification import show_export_notification
 from ui_components.mesh_export_dialog import select_mesh_export_path
-from ui_components.render_style_constants import (
-    SURFACE_MESH_EDGE_COLOR,
-    SURFACE_MESH_EDGE_OPACITY,
-)
+from ui_components.render_style_constants import SURFACE_MESH_EDGE_OPACITY
 
 APP_VERSION = "1.0"
 try:
@@ -53,35 +44,16 @@ except ImportError:
     pass
 
 
-def _section_cap_color_from_project(value, fallback: str) -> str:
-    if value is None:
-        return fallback
-    color = str(value)
-    if color.upper() == LEGACY_SECTION_CAP_DEFAULT_COLOR.upper():
-        return SECTION_CAP_COLOR
-    return color
-
-
-def _mesh_edge_color_from_project(value, fallback: str) -> str:
-    color = str(value or fallback)
-    return color if QColor(color).isValid() else SURFACE_MESH_EDGE_COLOR
-
-
-def _mesh_edge_opacity_from_project(value, fallback: int) -> int:
-    opacity = int(value or fallback)
-    return max(0, min(100, opacity))
-
-
-class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
+class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePreviewAsyncMixin, TextureSelectionMixin, MainWindowProjectStateMixin, MainWindowProjectFileMixin, LeftPanelStateMixin):
         def _load_imported_geometry_from_path(self, path: str, brep_deflection: float | None = None) -> None:
-            from services.import_geometry import load_imported_geometry
-
-            self.imported_geometry = load_imported_geometry(path, brep_deflection)
-            self.model_cache.clear()
-            self._sync_imported_geometry_boundary_options(auto_select=True)
-            self.imported_geometry_label.setText(self.imported_geometry.name)
-            self.imported_geometry_label.show()
-            self.status.setText(f"Custom geometry loaded and selected as boundary: {self.imported_geometry.name}")
+            """Load imported boundary geometry without blocking the UI thread."""
+            self._start_background_task(
+                GEOMETRY_IMPORT_TASK_ID,
+                GEOMETRY_IMPORT_STATUS,
+                lambda: self._read_imported_geometry(path, brep_deflection),
+                self._commit_imported_geometry,
+                self._handle_imported_geometry_failed,
+            )
 
         def _clear_imported_geometry_state(self) -> None:
             self.imported_geometry = None
@@ -100,23 +72,7 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
             if not filename:
                 return
             deflection = self._prompt_brep_deflection(filename)
-            try:
-                self._load_imported_geometry_from_path(filename, deflection)
-            except Exception as exc:
-                if self.current_language == "TR":
-                    self._report_error(
-                        "Geometri yuklenemedi: {reason}",
-                        "Ice Aktarma Hatasi",
-                        "Ozel geometri yuklenemedi.",
-                        exc,
-                    )
-                else:
-                    self._report_error(
-                        "Geometry import failed: {reason}",
-                        "Import Error",
-                        "Custom geometry could not be loaded.",
-                        exc,
-                    )
+            self._load_imported_geometry_from_path(filename, deflection)
 
         def _prompt_brep_deflection(self, filename: str) -> float | None:
             """Ask for STEP/IGES tessellation deflection; None for mesh formats."""
@@ -155,6 +111,9 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
             return save_brep_linear_deflection(value)
 
         def open_region_designer(self, project_path: str | None = None) -> None:
+            """Open Region Designer only when the current edition includes CAD."""
+            if not is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID):
+                return
             from ui_components.region_designer_dialog import RegionDesignerDialog
 
             dialog = RegionDesignerDialog(self, project_path=project_path)
@@ -162,6 +121,8 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
 
         def open_cad_sketch(self) -> None:
             """Open the 2D sketch-to-3D custom geometry dialog."""
+            if not is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID):
+                return
             from ui_components.cad_sketch_dialog import CadSketchDialog
 
             dialog = CadSketchDialog(self)
@@ -174,27 +135,25 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
             self.status.setText("Custom geometry cleared.")
 
         def clear_current_model(self) -> None:
-            if self.stop_active_operations():
-                return
+            self.stop_active_operations()
             self._clear_current_model_state()
 
         def stop_active_operations(self) -> bool:
             """Stop any active generation owned by the main window."""
-            if self.cancel_active_generation():
-                return True
-            if hasattr(self, "page_builder") and self.page_builder.cancel_region_generation():
-                return True
-            return False
+            stopped = self.cancel_active_generation()
+            stopped = self.cancel_active_background_tasks() or stopped
+            if hasattr(self, "page_builder"):
+                stopped = self.page_builder.cancel_region_generation() or stopped
+            return stopped
 
         def _clear_current_model_state(self) -> None:
-            self._close_compare_windows()
+            self._reset_texture_history()
+            self._close_main_render_settings()
             self._hide_visual_preview()
             self.current_model = None
             self.current_mesh = None
             self.current_solid_mesh = None
             self.current_vedo_mesh = None
-            if hasattr(self, "_set_solid_phase_button_state"):
-                self._set_solid_phase_button_state(False)
             self.gradient_enabled = False
             self.csa_enabled = False
             self.field_view_enabled = False
@@ -209,50 +168,98 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
             self.preview_hint.show()
             self.status.setText(UI_LABELS[self.current_language]["status_cleared"])
 
-        def save_current_stl(self) -> None:
+        def save_current_surface_mesh(self) -> None:
+            """Export the current triangle surface in a standard mesh format."""
             if self.current_mode in {"Region Studio", "Contacts"} and getattr(self, "region_studio_project", None) is not None:
                 self.page_builder._region_studio_export()
-                return
-            if self.current_model is None and self.current_mesh is None:
-                self.status.setText(self.tr("save_needed"))
                 return
             mesh_format, filename = select_mesh_export_path(self, MESH_EXPORT_DEFAULT_FILENAME)
             if not mesh_format or not filename:
                 return
-            try:
-                vertices, faces = self._current_export_mesh_arrays()
-                export_mesh(filename, vertices, faces, mesh_format)
-                exported = [filename]
-                wall_parts = getattr(self.current_model, "wall_layer_parts", None) or {}
-                if wall_parts:
-                    exported.extend(self._export_wall_layer_parts(filename, wall_parts, mesh_format))
-                if len(exported) > 1:
-                    self.status.setText(f"Saved {len(exported)} mesh files: {Path(filename).parent}")
-                else:
-                    self.status.setText(self.tr("saved").format(path=filename))
-                show_export_notification(self, filename)
-            except Exception as exc:
-                if self.current_language == "TR":
-                    self._report_error(
-                        "STL kaydedilemedi: {reason}",
-                        "Kaydetme Hatasi",
-                        "STL dosyasi kaydedilemedi.",
-                        exc,
-                    )
-                else:
-                    self._report_error(
-                        "STL export failed: {reason}",
-                        "Save Error",
-                        "STL file could not be saved.",
-                        exc,
-                    )
+            self.ensure_product_for_action(
+                lambda: self._start_surface_mesh_export(filename, mesh_format)
+            )
 
-        def _current_export_mesh_arrays(self) -> tuple[np.ndarray, np.ndarray]:
-            """Return the current generated or Texture Studio mesh arrays."""
-            if self.current_model is not None:
-                return self.current_model.vertices, self.current_model.faces
-            faces = np.asarray(self.current_mesh.faces, dtype=np.int32).reshape(-1, 4)[:, 1:]
-            return np.asarray(self.current_mesh.points, dtype=np.float32), faces
+        def _start_surface_mesh_export(self, filename: str, mesh_format: str) -> None:
+            model, mesh = self.current_model, self.current_mesh
+            self._start_background_task(
+                SURFACE_EXPORT_TASK_ID,
+                SURFACE_EXPORT_STATUS,
+                lambda: self._export_current_mesh_files(filename, model, mesh, mesh_format),
+                self._handle_surface_mesh_exported,
+                self._handle_surface_mesh_export_failed,
+                (getattr(self, "sticky_save_btn", None),),
+            )
+
+        def _export_mesh_files(self, filename: str, vertices, faces, wall_parts: dict, mesh_format: str) -> list[str]:
+            """Write the selected mesh and its optional wall-layer parts."""
+            export_mesh(filename, vertices, faces, mesh_format)
+            return [filename, *self._export_wall_layer_parts(filename, wall_parts, mesh_format)]
+
+        def _handle_surface_mesh_exported(self, exported: object) -> None:
+            """Report a completed surface export from the UI thread."""
+            paths = list(exported)
+            status = f"Saved {len(paths)} mesh files: {Path(paths[0]).parent}" if len(paths) > 1 else self.tr("saved").format(path=paths[0])
+            self.status.setText(status)
+            show_export_notification(self, paths[0])
+
+        def _handle_surface_mesh_export_failed(self, reason: str) -> None:
+            """Report a background surface-mesh export failure."""
+            if self.current_language == "TR":
+                self._report_error("STL kaydedilemedi: {reason}", "Kaydetme Hatasi", "STL dosyasi kaydedilemedi.", reason)
+                return
+            self._report_error("STL export failed: {reason}", "Save Error", "STL file could not be saved.", reason)
+
+        def open_fem_mesh_dialog(self) -> None:
+            """Open FEM volume-mesh preparation and solver export controls."""
+            if self.current_model is None and self.current_mesh is None:
+                self.status.setText(self.tr("save_needed"))
+                return
+            self.page_builder.open_fem_mesh_dialog()
+
+        def save_current_step_solid(self) -> None:
+            """Export the current closed surface as a validated STEP B-Rep solid."""
+            filename = self._select_step_solid_filename()
+            if not filename:
+                return
+            self.ensure_product_for_action(lambda: self._start_step_solid_export(filename))
+
+        def _select_step_solid_filename(self) -> str:
+            """Return the chosen STEP solid destination or an empty path."""
+            return get_save_file_name(self, STEP_SOLID_EXPORT_TITLE, STEP_SOLID_EXPORT_DEFAULT_FILENAME, STEP_SOLID_EXPORT_FILTER)
+
+        def _start_step_solid_export(self, filename: str) -> None:
+            """Write the validated STEP solid in the shared background worker."""
+            model, mesh = self.current_model, self.current_mesh
+            self._start_background_task(
+                STEP_EXPORT_TASK_ID,
+                STEP_EXPORT_STATUS,
+                lambda: self._export_current_step_solid(filename, model, mesh),
+                self._handle_step_solid_exported,
+                self._handle_step_solid_export_failed,
+                (getattr(self, "sticky_step_solid_btn", None),),
+            )
+
+        @staticmethod
+        def _export_step_solid_file(filename: str, vertices, faces) -> str:
+            path = Path(filename)
+            output = path if path.suffix.lower() in {".step", ".stp"} else path.with_suffix(".step")
+            export_step_solid(output, vertices, faces)
+            return str(output)
+
+        def _handle_step_solid_exported(self, output: object) -> None:
+            """Report a completed validated STEP solid export."""
+            self.status.setText(f"STEP solid saved: {output}")
+            show_export_notification(self, str(output))
+
+        def _handle_step_solid_export_failed(self, reason: str) -> None:
+            """Report why a surface could not become a valid STEP solid."""
+            self._report_error(
+                "STEP solid export failed: {reason}",
+                "STEP Solid Export",
+                "A closed, valid surface mesh is required for STEP solid export.",
+                reason,
+            )
 
         def _export_wall_layer_parts(self, filename: str, wall_parts: dict, mesh_format: str) -> list[str]:
             exported: list[str] = []
@@ -277,139 +284,92 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
         def _show_export_notification(self, exported_path: str) -> None:
             show_export_notification(self, exported_path)
 
-        def set_selection_mode(self, mode: str) -> None:
-            if getattr(self, "selection_controller", None) is not None:
-                self.selection_controller.selection_mode = mode
-
-        def on_brush_radius_changed(self, val: int) -> None:
-            if getattr(self, "selection_controller", None) is not None:
-                self.selection_controller.brush_radius = val
-
-        def select_all_faces(self) -> None:
-            if getattr(self, "selection_controller", None) is not None:
-                self.selection_controller.select_all()
-
-        def clear_faces(self) -> None:
-            if getattr(self, "selection_controller", None) is not None:
-                self.selection_controller.clear_selection()
-
-        def import_texture_stl(self) -> None:
-            """Import an STL mesh as the active Texture Studio surface."""
-            filename = get_open_file_name(self, "Import STL", "", "STL files (*.stl)")
-            if not filename:
-                return
-            try:
-                self._load_texture_stl(filename)
-            except Exception as exc:
-                self._report_error(
-                    "STL import failed: {reason}",
-                    "Import Error",
-                    "STL file could not be imported.",
-                    exc,
-                )
-
-        def _load_texture_stl(self, filename: str) -> None:
-            from services.import_geometry import load_imported_geometry
-
-            self.current_mesh = load_imported_geometry(filename).mesh
-            self.texture_history.reset()
-            self.texture_preview_source_mesh = None
-            self.current_model = None
-            self.current_solid_mesh = None
-            self.apply_render_settings(reset_camera=True)
-            if getattr(self, "selection_controller", None) is not None:
-                self.selection_controller.set_mesh(self.current_mesh)
-                self.selection_controller.set_pick_actor(self.current_mesh_actor)
-            self.status.setText(f"STL imported: {Path(filename).name}")
-            self._update_texture_history_controls()
-
-        def undo_texture_geometry(self) -> None:
-            """Restore the mesh before the last committed Texture operation."""
-            self._restore_texture_history_state(self.texture_history.undo, "Geometry undone.")
-
-        def redo_texture_geometry(self) -> None:
-            """Restore the next committed Texture operation."""
-            self._restore_texture_history_state(self.texture_history.redo, "Geometry redone.")
-
-        def _restore_texture_history_state(self, operation, status: str) -> None:
-            self._restore_texture_preview_mesh()
-            controller = getattr(self, "selection_controller", None)
-            if controller is None or self.current_mesh is None:
-                return
-            state = operation(self.current_mesh, controller.selected_face_indices)
-            if state is None:
-                return
-            self.current_mesh = state.mesh
-            self.apply_render_settings(reset_camera=False)
-            controller.set_mesh(self.current_mesh)
-            controller.selected_face_indices = set(state.selected_face_indices)
-            controller.update_selection_visual()
-            self.status.setText(status)
-            self._update_texture_history_controls()
-
-        def _record_texture_history(self, mesh, selected_indices: set[int]) -> None:
-            self.texture_history.record(mesh, selected_indices)
-            self._update_texture_history_controls()
-
-        def _update_texture_history_controls(self) -> None:
-            undo = self.inputs.get("Texture Studio_undo_btn")
-            redo = self.inputs.get("Texture Studio_redo_btn")
-            if undo is not None:
-                undo.setEnabled(self.texture_history.can_undo())
-            if redo is not None:
-                redo.setEnabled(self.texture_history.can_redo())
-
         def on_selection_changed(self, count: int) -> None:
             is_tr = self.current_language == "TR"
             msg = f"SeÃ§ili YÃ¼zey: {count}" if is_tr else f"Selected Faces: {count}"
             self.status.setText(msg)
-            if not self._texture_preview_rendering:
-                self.schedule_texture_live_preview()
+
+        def show_texture_selection_instruction(self, message: str) -> None:
+            """Show a non-blocking Ctrl instruction below the Texture viewport."""
+            if not hasattr(self, "preview_hint"):
+                return
+            from services.texture.selection_constants import SELECTION_MODIFIER_INSTRUCTION_EN, SELECTION_MODIFIER_INSTRUCTION_TR
+            if message == SELECTION_MODIFIER_INSTRUCTION_EN and self.current_language == "TR":
+                message = SELECTION_MODIFIER_INSTRUCTION_TR
+            if not message:
+                self._stop_texture_selection_instruction()
+                self.preview_hint.hide()
+                return
+            self.preview_hint.setText(message)
+            self._start_texture_selection_instruction()
+            self.preview_hint.show()
+
+        def _start_texture_selection_instruction(self) -> None:
+            """Start the prominent red-yellow Ctrl instruction pulse."""
+            if not hasattr(self, "_texture_selection_hint_timer"):
+                self._texture_selection_hint_phase = False
+                self._texture_selection_hint_timer = QTimer(self)
+                self._texture_selection_hint_timer.setInterval(420)
+                self._texture_selection_hint_timer.timeout.connect(self._toggle_texture_selection_hint)
+            self._texture_selection_hint_timer.start()
+            from services.texture.selection_constants import SELECTION_MODIFIER_INSTRUCTION_WIDTH
+            self.preview_hint.setFixedWidth(SELECTION_MODIFIER_INSTRUCTION_WIDTH)
+            self.preview_hint.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            self._toggle_texture_selection_hint()
+
+        def _stop_texture_selection_instruction(self) -> None:
+            """Stop the Ctrl instruction pulse and restore the normal hint style."""
+            timer = getattr(self, "_texture_selection_hint_timer", None)
+            if timer is not None:
+                timer.stop()
+            self.preview_hint.setMinimumWidth(0)
+            self.preview_hint.setMaximumWidth(16777215)
+            self.preview_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.preview_hint.setStyleSheet(
+                "background: rgba(245,245,245,0.92); border: 1px dashed #B0BAC8; "
+                "padding: 9px; border-radius: 8px; color: #4A5670;"
+            )
+
+        def _toggle_texture_selection_hint(self) -> None:
+            """Alternate the non-blocking instruction between warning colors."""
+            self._texture_selection_hint_phase = not self._texture_selection_hint_phase
+            color = "#B91C1C" if self._texture_selection_hint_phase else "#92400E"
+            background = "#FEF3C7" if self._texture_selection_hint_phase else "#FEE2E2"
+            self.preview_hint.setStyleSheet(
+                f"background: {background}; border: 2px solid {color}; padding: 9px; "
+                f"border-radius: 8px; color: {color}; font-size: 13px; font-weight: 800;"
+            )
 
         def apply_subdivision(self) -> None:
             self._restore_texture_preview_mesh()
-            if getattr(self, "selection_controller", None) is None:
-                return
-            selected_indices = self.selection_controller.selected_face_indices
+            selected_indices = self._selected_subdivision_faces()
             if not selected_indices:
-                is_tr = self.current_language == "TR"
-                show_warning_box(
-                    self,
-                    "SeÃ§im Yok" if is_tr else "No Selection",
-                    "LÃ¼tfen Ã¶nce detaylandÄ±rÄ±lacak yÃ¼zeyleri fÄ±rÃ§a veya tekil seÃ§imle belirleyin!" if is_tr
-                    else "Please select faces first using paint brush or single selection!"
-                )
                 return
+            source = self.current_mesh.copy(deep=True)
+            payload = self._texture_mesh_payload(source)
+            self._start_subdivision_task(payload, source, selected_indices)
 
-            initial_poly = self.current_mesh.n_cells if self.current_mesh else 0
-            from services.texture import subdivide_selected_faces
+        def _selected_subdivision_faces(self) -> set[int]:
+            """Return selected faces or report the missing selection."""
+            controller = getattr(self, "selection_controller", None)
+            selected = set(getattr(controller, "selected_face_indices", set()))
+            if selected:
+                return selected
+            is_tr = self.current_language == "TR"
+            title = "SeÃ§im Yok" if is_tr else "No Selection"
+            message = "LÃ¼tfen Ã¶nce yÃ¼zey seÃ§in!" if is_tr else "Please select faces first."
+            show_warning_box(self, title, message)
+            return set()
 
-            try:
-                new_mesh, new_selected = subdivide_selected_faces(self.current_mesh, selected_indices)
-                self._record_texture_history(self.current_mesh, selected_indices)
-                self.current_mesh = new_mesh
-                self.apply_render_settings(reset_camera=False)
-
-                self.selection_controller.set_mesh(self.current_mesh)
-                self.selection_controller.selected_face_indices = new_selected
-                self.selection_controller.update_selection_visual()
-
-                final_poly = self.current_mesh.n_cells
-                diff = final_poly - initial_poly
-                msg = f"Geometri bÃ¶lÃ¼ndÃ¼. +{diff} yeni poligon eklendi!" if self.current_language == "TR" \
-                    else f"Geometry subdivided. +{diff} new polygons added!"
-                self.status.setText(msg)
-            except Exception as exc:
-                self._report_error(
-                    "Alt bolumleme hatasi: {reason}",
-                    "Subdivision Error",
-                    "Subdivision failed.",
-                    exc
-                )
-
-        def on_texture_changed(self, index: int) -> None:
-            """Schedule a live texture refresh after the pattern changes."""
-            self.schedule_texture_live_preview()
+        def _start_subdivision_task(self, payload, source, selected: set[int]) -> None:
+            """Dispatch selected-face subdivision to the shared worker."""
+            self._start_background_task(
+                TEXTURE_SUBDIVISION_TASK_ID,
+                TEXTURE_SUBDIVISION_STATUS,
+                lambda: self._subdivide_texture_payload(payload, selected),
+                lambda result: self._commit_subdivision(result, source, selected),
+                self._handle_subdivision_failed,
+            )
 
         def load_image_file(self) -> None:
             filepath = get_open_file_name(
@@ -425,53 +385,100 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
                 btn = self.inputs.get("Texture Studio_load_image")
                 if btn:
                     btn.setText(f"Doku: {filename[:12]}..." if len(filename) > 15 else f"Doku: {filename}")
-                self.schedule_texture_live_preview()
+        def preview_texture_operation(self, *_args) -> None:
+            """Preview the active Texture purpose without committing geometry."""
+            self._preview_texture_displacement()
 
-        def on_scale_slider_changed(self, val: float) -> None:
-            """Schedule a live texture refresh after the scale changes."""
-            self.schedule_texture_live_preview()
-
-        def on_strength_slider_changed(self, val: float) -> None:
-            """Schedule a live texture refresh after the depth changes."""
-            self.schedule_texture_live_preview()
-
-        def on_texture_projection_changed(self) -> None:
-            """Schedule a live texture refresh after the projection changes."""
-            self.schedule_texture_live_preview()
-
-        def set_texture_live_preview(self, enabled: bool) -> None:
-            """Enable a reversible Texture Studio preview."""
-            if enabled:
-                self.schedule_texture_live_preview()
+        def schedule_texture_preview(self, *_args) -> None:
+            """Render each Texture control change without artificial delay."""
+            if self.current_mode != "Texture Studio":
                 return
-            self._restore_texture_preview_mesh()
+            self._preview_texture_displacement()
 
-        def schedule_texture_live_preview(self) -> None:
-            """Debounce the active Texture Studio preview update."""
-            if self._texture_live_preview_enabled():
-                self.texture_live_preview_timer.start()
-
-        def _texture_live_preview_enabled(self) -> bool:
-            toggle = self.inputs.get("Texture Studio_live_preview")
-            return bool(self.current_mode == "Texture Studio" and toggle and toggle.isChecked())
-
-        def _run_texture_live_preview(self) -> None:
-            if not self._texture_live_preview_enabled() or self.current_mesh is None:
-                return
+        def _preview_texture_displacement(self) -> None:
+            """Build one reversible Relief, Roughness, or Equation preview."""
             controller = getattr(self, "selection_controller", None)
-            if controller is None:
+            if controller is None or self.current_mesh is None or not controller.selected_face_indices:
                 return
             if self.texture_preview_source_mesh is None:
-                self.texture_preview_source_mesh = self.current_mesh.copy()
-            mesh = self._build_texture_preview_mesh(controller.selected_face_indices)
-            self._replace_texture_preview_mesh(mesh, controller.selected_face_indices)
+                self._capture_texture_preview_source(controller.selected_face_indices)
+            selected = set(getattr(self, "_texture_apply_selected_faces", controller.selected_face_indices))
+            if self._try_gpu_texture_preview(selected):
+                return
+            from services.texture.processing_constants import TEXTURE_PREVIEW_BACKGROUND_FACE_THRESHOLD
+            if self.texture_preview_source_mesh.n_cells > TEXTURE_PREVIEW_BACKGROUND_FACE_THRESHOLD:
+                self._start_async_texture_preview(selected)
+                return
+            mesh, preview_selected = self._build_texture_preview_mesh(selected)
+            if mesh is None:
+                return
+            self._replace_texture_preview_mesh(mesh, preview_selected, show_selection=False)
+
+        def apply_texture_operation(self) -> None:
+            """Apply full-quality Texture geometry outside the UI thread."""
+            if self.texture_preview_source_mesh is None:
+                self._capture_texture_apply_source()
+            if self.texture_preview_source_mesh is None:
+                return
+            self._start_texture_apply_task()
+
+        def _capture_texture_apply_source(self) -> None:
+            controller = getattr(self, "selection_controller", None)
+            if controller is None or self.current_mesh is None or not controller.selected_face_indices:
+                return
+            self._capture_texture_preview_source(controller.selected_face_indices)
 
         def _build_texture_preview_mesh(self, selected_indices):
             source = self.texture_preview_source_mesh
             if not selected_indices or not self._texture_preview_is_valid():
-                return source.copy()
+                return source.copy(deep=True), set(selected_indices)
+            cached = self._cached_texture_preview(source, selected_indices)
+            if cached is not None:
+                return cached
+            preview_source = self._texture_preview_source(source, selected_indices)
+            mesh = self._displaced_texture_mesh(preview_source.mesh, preview_source.selected_faces)
+            if mesh is None:
+                return None, set()
+            self._store_texture_preview_cache(source, selected_indices, mesh, preview_source.selected_faces)
+            return mesh, preview_source.selected_faces
+
+        def _displaced_texture_mesh(self, source, selected_indices):
+            from services.texture.surface_style_catalog import TEXTURE_OPERATION_EQUATION
+            if self._selected_texture_operation() == TEXTURE_OPERATION_EQUATION:
+                return self._build_equation_texture_mesh(source, selected_indices)
             from services.texture import apply_displacement
             return apply_displacement(source, selected_indices, **self._texture_displacement_options())
+
+        def _texture_preview_source(self, source, selected_indices):
+            from services.texture.preview_proxy import build_texture_preview_source
+            from services.texture.processing_constants import TEXTURE_PREVIEW_MAX_FACES
+            key = id(source), tuple(sorted(selected_indices))
+            cached = getattr(self, "_texture_preview_source_cache", None)
+            if cached is not None and cached[0] == key:
+                return cached[1]
+            result = build_texture_preview_source(source, selected_indices, TEXTURE_PREVIEW_MAX_FACES)
+            if not result.is_success:
+                raise ValueError(result.error)
+            self._texture_preview_source_cache = key, result.value
+            return result.value
+
+        def _build_equation_texture_mesh(self, source, selected_indices):
+            """Evaluate a safe local equation and return its displaced mesh."""
+            from services.texture.equation_displacement import apply_equation_displacement
+
+            result = apply_equation_displacement(source, set(selected_indices), **self._texture_equation_options())
+            if result.is_success:
+                return result.value
+            self.status.setText(f"Equation preview failed: {result.error}")
+            return None
+
+        def _texture_equation_options(self) -> dict:
+            """Collect validated equation displacement inputs from Texture UI."""
+            equation = self.inputs["Texture Studio_equation"]
+            amplitude = self.inputs["Texture Studio_equation_amplitude"]
+            wavelength = self.inputs["Texture Studio_equation_wavelength"]
+            direction = self.inputs["Texture Studio_equation_direction"]
+            return {"expression": equation.text(), "amplitude_mm": amplitude.value(), "wavelength_mm": wavelength.value(), "direction": direction.currentText()}
 
         def _texture_preview_is_valid(self) -> bool:
             options = self._texture_displacement_options()
@@ -480,18 +487,68 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
 
         def _texture_displacement_options(self) -> dict:
             projection = self.inputs.get("Texture Studio_projection")
-            scale = self.inputs.get("Texture Studio_tiling_scale")
-            strength = self.inputs.get("Texture Studio_displacement_depth")
-            modes = {0: "triplanar", 1: "3d_procedural", 2: "z", 3: "y", 4: "x"}
-            return {"texture_type": self._selected_texture_type(), "proj_mode": modes.get(projection.currentIndex() if projection else 0, "triplanar"), "strength": strength.value() if strength else 20, "scale": (scale.value() / 10.0) if scale else 3.0, "custom_img_path": getattr(self, "custom_img_path", None)}
+            scale = self.inputs.get("Texture Studio_feature_size")
+            strength = self.inputs.get("Texture Studio_depth")
+            direction = self.inputs.get("Texture Studio_direction")
+            modes = {0: "triplanar", 1: "cubic", 2: "cylindrical", 3: "spherical", 4: "z", 5: "y", 6: "x", 7: "3d_procedural"}
+            options = {"texture_type": self._selected_texture_type(), "proj_mode": modes.get(projection.currentIndex() if projection else 0, "triplanar")}
+            options.update({"strength": strength.value() if strength else 0.2, "scale": scale.value() if scale else 3.0, "direction": direction.currentText() if direction else "Raised"})
+            options.update(self._texture_mapping_options())
+            options["custom_img_path"] = getattr(self, "custom_img_path", None)
+            return options
 
-        def _replace_texture_preview_mesh(self, mesh, selected_indices) -> None:
+        def _texture_mapping_options(self) -> dict:
+            """Collect optional UV and smoothing controls with stable defaults."""
+            defaults = {"scale_u": 1.0, "scale_v": 1.0, "offset_u": 0.0, "offset_v": 0.0, "rotation": 0.0, "texture_smoothing": 0.0, "transition_smoothing": 0.5, "mask_smoothing": 1.0}
+            values = {name: self._texture_input_value(name, default) for name, default in defaults.items()}
+            values["rotation_degrees"] = values.pop("rotation")
+            values["mask_smoothing"] = int(values["mask_smoothing"])
+            return values
+
+        def _texture_input_value(self, name: str, default: float) -> float:
+            """Return one Texture value without requiring legacy screens to own it."""
+            control = self.inputs.get(f"Texture Studio_{name}")
+            return float(control.value()) if control is not None else default
+
+        def _texture_preview_key(self, source, selected_indices) -> tuple:
+            """Return a stable cache key for one source and parameter state."""
+            options = self._texture_equation_options() if self._selected_texture_operation() == "equation" else self._texture_displacement_options()
+            return id(source), tuple(sorted(selected_indices)), self._selected_texture_operation(), tuple(sorted(options.items()))
+
+        def _cached_texture_preview(self, source, selected_indices):
+            """Return a detached cached preview when every input is unchanged."""
+            cached = getattr(self, "_texture_preview_cache", None)
+            key = self._texture_preview_key(source, selected_indices)
+            if cached is None or cached[0] != key:
+                return None
+            return self._texture_mesh_from_payload(cached[1]), set(cached[2])
+
+        def _store_texture_preview_cache(self, source, selected_indices, mesh, preview_selected) -> None:
+            """Store one worker-safe preview snapshot for repeated render requests."""
+            key = self._texture_preview_key(source, selected_indices)
+            self._texture_preview_cache = key, self._texture_mesh_payload(mesh), frozenset(preview_selected)
+
+        def _clear_texture_preview_cache(self) -> None:
+            self._texture_preview_cache = None
+            self._texture_preview_source_cache = None
+            self._texture_async_proxy_cache = None
+            self._texture_preview_pending = False
+            self._clear_gpu_texture_preview_state()
+
+        def _replace_texture_preview_mesh(self, mesh, selected_indices, show_selection: bool = True) -> None:
+            """Render preview geometry while optionally hiding its selection shell."""
             self._texture_preview_rendering = True
             try:
                 self.current_mesh = mesh
                 self.apply_render_settings(reset_camera=False)
                 self.selection_controller.selected_face_indices = set(selected_indices)
-                self.selection_controller.update_selection_visual()
+                if hasattr(self.selection_controller, "set_mesh"):
+                    self.selection_controller.set_mesh(mesh)
+                if show_selection:
+                    self.selection_controller.update_selection_visual()
+                else:
+                    self.selection_controller.remove_selection_visual()
+                    self.plotter.render()
             finally:
                 self._texture_preview_rendering = False
 
@@ -499,516 +556,396 @@ class MainWindowGeometryProjectMixin(LeftPanelStateMixin):
             source = self.texture_preview_source_mesh
             if source is None:
                 return
-            selected = set(getattr(self.selection_controller, "selected_face_indices", set()))
+            selected = set(getattr(self, "_texture_apply_selected_faces", set()))
             self._replace_texture_preview_mesh(source, selected)
             self.texture_preview_source_mesh = None
+            self._texture_apply_selected_faces = set()
+            self._clear_texture_preview_cache()
 
-        def apply_displacement(self) -> None:
-            if self.texture_preview_source_mesh is not None:
-                self._record_texture_history(self.texture_preview_source_mesh, self.selection_controller.selected_face_indices)
-                self.texture_preview_source_mesh = None
-                self.status.setText("Live texture preview applied.")
+        def _start_texture_apply_task(self) -> None:
+            source = self.texture_preview_source_mesh
+            if source is None:
                 return
-            if getattr(self, "selection_controller", None) is None:
-                return
-            selected_indices = self.selection_controller.selected_face_indices
-            if not selected_indices:
-                is_tr = self.current_language == "TR"
-                show_warning_box(
-                    self,
-                    "SeÃ§im Yok" if is_tr else "No Selection",
-                    "LÃ¼tfen kabartma (displacement) uygulayacaÄŸÄ±nÄ±z yÃ¼zeyleri seÃ§in!" if is_tr
-                    else "Please select faces to apply displacement!"
-                )
-                return
+            selected = set(getattr(self, "_texture_apply_selected_faces", set()))
+            payload = self._texture_mesh_payload(source)
+            operation = self._selected_texture_operation()
+            options = self._texture_equation_options() if operation == "equation" else self._texture_displacement_options()
+            settings = self._texture_apply_settings()
+            button = self.inputs.get("Texture Studio_apply_btn")
+            self._start_background_task("texture-apply", "Applying full-quality texture...", lambda: self._apply_texture_payload(payload, selected, operation, options, settings), lambda result: self._commit_texture_apply(result, source, selected), self._handle_texture_apply_failed, (button,))
 
-            texture_type = self._selected_texture_type()
+        def _texture_apply_settings(self) -> dict:
+            """Collect full-quality adaptive preparation settings."""
+            adaptive = self.inputs.get("Texture Studio_adaptive_apply")
+            resolution = self.inputs.get("Texture Studio_mesh_size")
+            return {"adaptive": adaptive.isChecked() if adaptive is not None else False, "resolution": resolution.value() if resolution is not None else 1.0}
 
-            if texture_type == 'custom' and not getattr(self, "custom_img_path", None):
-                is_tr = self.current_language == "TR"
-                show_warning_box(
-                    self,
-                    "Resim Eksik" if is_tr else "Image Missing",
-                    "LÃ¼tfen Ã¶nce 'Ã–zel Doku YÃ¼kle' butonu ile bir resim seÃ§in!" if is_tr
-                    else "Please select a custom texture image first!"
-                )
-                return
+        @classmethod
+        def _apply_texture_payload(cls, payload, selected, operation, options, settings):
+            """Prepare and displace one worker-owned full-quality mesh."""
+            mesh = cls._texture_mesh_from_payload(payload)
+            mesh, selected, refined = cls._prepare_texture_apply_mesh(mesh, selected, settings)
+            displaced = cls._apply_full_quality_texture(mesh, selected, operation, options)
+            return cls._texture_mesh_payload(displaced), selected, {"refined": refined}
 
-            proj_combo = self.inputs.get("Texture Studio_projection")
-            proj_idx = proj_combo.currentIndex() if proj_combo else 0
-            proj_mapping = {
-                0: 'triplanar',
-                1: '3d_procedural',
-                2: 'z',
-                3: 'y',
-                4: 'x'
-            }
-            proj_mode = proj_mapping.get(proj_idx, 'triplanar')
+        @staticmethod
+        def _prepare_texture_apply_mesh(mesh, selected, settings):
+            from services.texture.adaptive_preparation import prepare_adaptive_texture_mesh
+            from services.texture.processing_constants import TEXTURE_APPLY_MAX_FACES
+            face_limit = TEXTURE_APPLY_MAX_FACES if settings["adaptive"] else mesh.n_cells
+            result = prepare_adaptive_texture_mesh(mesh, selected, settings["resolution"], face_limit)
+            if not result.is_success:
+                raise ValueError(result.error)
+            return result.value.mesh, result.value.selected_faces, result.value.refined
 
-            if proj_mode == '3d_procedural' and texture_type != 'noise':
-                is_tr = self.current_language == "TR"
-                show_warning_box(
-                    self,
-                    "Uyumsuz Mod" if is_tr else "Incompatible Mode",
-                    "3D Hacimsel mod sadece Perlin GÃ¼rÃ¼ltÃ¼sÃ¼ deseni ile uyumludur!" if is_tr
-                    else "3D Procedural mode is only compatible with Perlin Noise pattern!"
-                )
-                return
-
-            strength, scale = self._texture_displacement_parameters()
-
-            try:
+        @staticmethod
+        def _apply_full_quality_texture(mesh, selected, operation, options):
+            if operation != "equation":
                 from services.texture import apply_displacement
-                displaced_mesh = apply_displacement(
-                    self.current_mesh,
-                    selected_indices,
-                    texture_type=texture_type,
-                    proj_mode=proj_mode,
-                    strength=strength,
-                    scale=scale,
-                    custom_img_path=getattr(self, "custom_img_path", None)
-                )
+                return apply_displacement(mesh, selected, **options)
+            from services.texture.equation_displacement import apply_equation_displacement
+            result = apply_equation_displacement(mesh, selected, **options)
+            if not result.is_success:
+                raise ValueError(result.error)
+            return result.value
 
-                self._record_texture_history(self.current_mesh, selected_indices)
-                self.current_mesh = displaced_mesh
-                self.apply_render_settings(reset_camera=False)
+        def _commit_texture_apply(self, result, source, selected) -> None:
+            """Commit full-quality Texture geometry on the UI thread."""
+            payload, applied_selected, details = result
+            self._record_texture_history(source, selected)
+            self.current_mesh = self._texture_mesh_from_payload(payload)
+            self.texture_preview_source_mesh = None
+            self._texture_apply_selected_faces = set()
+            self._clear_texture_preview_cache()
+            self.apply_render_settings(reset_camera=False)
+            self.selection_controller.set_mesh(self.current_mesh)
+            self.selection_controller.selected_face_indices = set(applied_selected)
+            self.selection_controller.update_selection_visual()
+            self.status.setText(self._texture_apply_status(details))
 
-                self.selection_controller.set_mesh(self.current_mesh)
-                self.selection_controller.update_selection_visual()
+        @staticmethod
+        def _texture_apply_status(details: dict) -> str:
+            stages = ["Full-quality texture applied"]
+            if details["refined"]:
+                stages.append("adaptive mesh")
+            return " | ".join(stages)
 
-                is_tr = self.current_language == "TR"
-                msg = "Kabartma iÅŸlemi baÅŸarÄ±yla uygulandÄ±!" if is_tr else "Displacement mapping successfully applied!"
-                self.status.setText(msg)
-            except Exception as exc:
-                self._report_error(
-                    "Kabartma hatasi: {reason}",
-                    "Displacement Error",
-                    "Displacement mapping failed.",
-                    exc
-                )
+        def _handle_texture_apply_failed(self, reason: str) -> None:
+            """Restore the source mesh after a failed background Texture Apply."""
+            self._restore_texture_preview_mesh()
+            self._report_error("Texture Apply failed: {reason}", "Texture Apply Error", "Full-quality displacement could not be completed.", reason)
 
-        def _selected_texture_type(self) -> str:
-            """Return the active Texture Studio or surface-finish texture type."""
-            from services.texture.surface_style_catalog import SURFACE_FINISH_MODE, SURFACE_STYLE_TEXTURE_TYPES
-            if self.current_mode == SURFACE_FINISH_MODE:
-                style = self.inputs.get(f"{SURFACE_FINISH_MODE}_style")
-                return SURFACE_STYLE_TEXTURE_TYPES.get(style.currentText() if style else "", "stone")
-            pattern_combo = self.inputs.get("Texture Studio_pattern")
-            mapping = {0: "noise", 1: "stripes", 2: "bricks", 3: "custom"}
-            return mapping.get(pattern_combo.currentIndex() if pattern_combo else 0, "noise")
-
-        def _texture_displacement_parameters(self) -> tuple[float, float]:
-            """Return the active texture or surface-finish displacement settings."""
-            from services.texture.surface_style_catalog import SURFACE_FINISH_MODE
-            prefix = SURFACE_FINISH_MODE if self.current_mode == SURFACE_FINISH_MODE else "Texture Studio"
-            depth_key = "relief_depth" if prefix == SURFACE_FINISH_MODE else "displacement_depth"
-            size_key = "pattern_size" if prefix == SURFACE_FINISH_MODE else "tiling_scale"
-            strength = self.inputs.get(f"{prefix}_{depth_key}")
-            scale = self.inputs.get(f"{prefix}_{size_key}")
-            if prefix == SURFACE_FINISH_MODE:
-                return (strength.value() * 100.0) if strength else 20.0, scale.value() if scale else 3.0
-            return strength.value() if strength else 20.0, (scale.value() / 10.0) if scale else 3.0
-
-        def _collect_merge_parameter_value(self, control):
-            if isinstance(control, QDoubleSpinBox):
-                return float(control.value())
-            if hasattr(control, "currentText"):
-                return control.currentText()
-            try:
-                return float((control.text() or "").strip())
-            except (AttributeError, ValueError, TypeError):
-                return getattr(control, "text", lambda: None)()
-
-        def _collect_structure_parameter_state(self, region: dict) -> dict:
-            return {
-                "cell": structure_cell_value(region),
-                THICKNESS_CONTROL_MODE_KEY: structure_thickness_control_mode(region),
-                FIELD_THICKNESS_KEY: structure_field_thickness(region),
-            }
-
-        def _apply_structure_parameter_state(self, region: dict, state: dict) -> None:
-            if region.get("cell") is None:
+        def apply_selected_surface_remesh(self, mode: str = "Texture Studio") -> None:
+            """Remesh the selected Texture faces to the configured target size."""
+            controller = getattr(self, "selection_controller", None)
+            size = self.inputs.get(f"{mode}_mesh_size")
+            if controller is None or size is None or not controller.selected_face_indices:
                 return
-            field = region.get("density")
-            if field is not None:
-                field.setProperty(STRUCTURE_DENSITY_PROPERTY, str(state.get("density", "30")))
-                field.setProperty(FIELD_THICKNESS_KEY, str(state.get(FIELD_THICKNESS_KEY, "1")))
-            self._apply_widget_value(region.get("cell"), state.get("cell"))
-            use_density = str(state.get(THICKNESS_CONTROL_MODE_KEY, "density")) != THICKNESS_CONTROL_MODE
-            self._apply_widget_value(region.get("density_mode"), use_density)
-
-        def collect_project_state(self) -> dict:
-            inputs = {}
-            for key, widget in self.inputs.items():
-                if key.startswith("Hybrid_") and key in {"Hybrid_type", "Hybrid_custom_enabled", "Hybrid_custom_eq"}:
-                    continue
-                value = self._serialize_widget_value(widget)
-                if value is not None:
-                    inputs[key] = value
-
-            def _capture_sequential(mode: str) -> dict:
-                state = self._sequential_mode_state(mode)
-                regions = []
-                for index, region in enumerate(getattr(self, state["structure_widgets_attr"], []), start=1):
-                    region_state = {
-                        "name": region["name"].text().strip() or f"Structure {index}",
-                        "family": region["family"].currentText(),
-                        "tpms": region["tpms"].currentData() or region["tpms"].currentText(),
-                        "custom_enabled": region["custom"].isChecked(),
-                        "custom_equation": region["eq"].toPlainText(),
-                        "density": structure_density_value(region),
-                        "color": self._sequential_structure_color(region, index - 1),
-                    }
-                    if region.get("cell") is not None:
-                        region_state.update(self._collect_structure_parameter_state(region))
-                    regions.append(region_state)
-                merge_regions = []
-                for region in getattr(self, state["merge_widgets_attr"], []):
-                    merge_regions.append({
-                        "method": region["method"].currentData() or region["method"].currentText(),
-                        "boundary_position": region["boundary_position"].value() if region.get("boundary_position") is not None else None,
-                        "interphase_enabled": bool(region.get("interphase_enabled").isChecked()) if region.get("interphase_enabled") is not None else False,
-                        "interphase_thickness": float(region.get("interphase_thickness").value()) if region.get("interphase_thickness") is not None else 0.0,
-                        "interphase_family": str(region.get("interphase_family").currentText()).strip() if region.get("interphase_family") is not None else "Solid",
-                        "interphase_structure": region.get("interphase_structure").currentData() or region.get("interphase_structure").currentText() if region.get("interphase_structure") is not None else "Solid",
-                        "interphase_cell": region.get("interphase_cell").text() if region.get("interphase_cell") is not None else "1",
-                        "interphase_density": region.get("interphase_density").text() if region.get("interphase_density") is not None else "30",
-                        "parameters": {
-                            key: self._collect_merge_parameter_value(widget)
-                            for key, widget in region.get("param_widgets", {}).items()
-                        },
-                    })
-                return {
-                    "region_count": len(regions),
-                    "regions": regions,
-                    "merge_regions": merge_regions,
-                }
-
-            hybrid_state = _capture_sequential("Hybrid")
-            fusion_states = {
-                mode: _capture_sequential(mode)
-                for mode in self.all_modes
-                if self._is_fusion_mode(mode) or mode == CORE_LAYERS_MODE
-            }
-
-            return {
-                "version": 5,
-                "language": self.current_language,
-                "main_tab_id": self.current_main_tab,
-                "sub_tab_id": self.current_mode,
-                "inputs": inputs,
-                "mesh_units": self._collect_mesh_unit_state(),
-                "coordinate_systems": {
-                    str(mode): str(system)
-                    for mode, system in getattr(self, "coordinate_systems", {}).items()
-                },
-                "imported_geometry_path": self.imported_geometry.path if self.imported_geometry else None,
-                "hybrid_region_count": hybrid_state["region_count"],
-                "hybrid_regions": hybrid_state["regions"],
-                "hybrid_merge_regions": hybrid_state["merge_regions"],
-                "fusion_sequential_states": fusion_states,
-                "appearance": {
-                    "color": self.current_color,
-                    "tone": self.current_tone,
-                    "lighting": self.current_lighting,
-                    "designer_render_enabled": self.designer_render_enabled,
-                    "gradient_enabled": self.gradient_enabled,
-                    "csa_enabled": self.csa_enabled,
-                    "field_view_enabled": self.field_view_enabled,
-                    "section_enabled": self.section_enabled,
-                    "section_axis": self.section_axis,
-                    "section_position": self.section_position,
-                    "section_cap_enabled": self.section_cap_enabled,
-                    "section_cap_color": self.section_cap_color,
-                    "surface_mesh_edge_color": self.surface_mesh_edge_color,
-                    "surface_mesh_edge_opacity": self.surface_mesh_edge_opacity,
-                    "roughness": self.roughness_slider.value(),
-                    "metallic": self.metallic_slider.value(),
-                    "light_az": self.light_az_slider.value(),
-                    "light_el": self.light_el_slider.value(),
-                    "custom_camera_views": {
-                        name: {
-                            "normal": [float(v) for v in vectors[0]],
-                            "up": [float(v) for v in vectors[1]],
-                        }
-                        for name, vectors in getattr(self, "custom_camera_views", {}).items()
-                    },
-                },
-            }
-
-        def apply_project_state(self, state: dict) -> list[str]:
-            warnings: list[str] = []
-            version = int(state.get("version", 1) or 1)
-            language = state.get("language", "EN")
-            if language in {"EN", "TR"}:
-                self.set_language(language)
-
-            hybrid_regions = state.get("hybrid_regions", [])
-            hybrid_merge_regions = state.get("hybrid_merge_regions", [])
-            hybrid_count = max(2, state.get("hybrid_region_count", len(hybrid_regions) or 3))
-            self.page_builder._rebuild_hybrid_regions(hybrid_count)
-            if hasattr(self, "hybrid_count_input"):
-                self.hybrid_count_input.setText(str(hybrid_count))
-
-            input_values = state.get("inputs", {})
-            self._apply_mesh_unit_state(state.get("mesh_units", {}))
-            for key, value in input_values.items():
-                if str(key).endswith(CORE_LAYER_TOGGLE_SUFFIX):
-                    self._apply_widget_value(self.inputs.get(key), value)
-            for key, value in input_values.items():
-                if str(key).endswith(CORE_LAYER_TOGGLE_SUFFIX):
-                    continue
-                widget = self.inputs.get(key)
-                if widget is not None:
-                    if version == 2 and self._is_mesh_input_key(key):
-                        try:
-                            value = self._mesh_percent_to_points_v2(float(value))
-                        except (TypeError, ValueError):
-                            pass
-                    elif version == 3 and self._is_mesh_input_key(key):
-                        try:
-                            value = self.mesh_percent_to_points(float(value))
-                        except (TypeError, ValueError):
-                            pass
-                    elif self._is_mesh_input_key(key):
-                        value = normalized_mesh_spacing(value)
-                    if self._is_mesh_input_key(key):
-                        value = mesh_spacing_text(value, self._mesh_unit_for_project_key(key))
-                    self._apply_widget_value(widget, value)
-            self.coordinate_systems = {
-                str(mode): str(system)
-                for mode, system in state.get("coordinate_systems", {}).items()
-                if system in {"cartesian", "cylindrical", "spherical"}
-            }
-
-            imported_path = state.get("imported_geometry_path")
-            if imported_path:
-                try:
-                    self._load_imported_geometry_from_path(imported_path)
-                except Exception as exc:
-                    self._clear_imported_geometry_state()
-                    warnings.append(f"Imported boundary could not be restored: {exc}")
-            else:
-                self._clear_imported_geometry_state()
-
-            for index, region_state in enumerate(hybrid_regions):
-                if index >= len(self.hybrid_region_widgets):
-                    break
-                region = self.hybrid_region_widgets[index]
-                region["name"].setText(str(region_state.get("name", f"S{index + 1}")))
-                self._apply_widget_value(region["family"], region_state.get("family"))
-                self._apply_widget_value(region["tpms"], region_state.get("tpms"))
-                self._apply_widget_value(region["custom"], region_state.get("custom_enabled"))
-                region["eq"].setPlainText(str(region_state.get("custom_equation", "")))
-                region["density"].setText(str(region_state.get("density", "30")))
-                self._apply_structure_parameter_state(region, region_state)
-            for index, merge_state in enumerate(hybrid_merge_regions):
-                if index >= len(getattr(self, "hybrid_merge_widgets", [])):
-                    break
-                region = self.hybrid_merge_widgets[index]
-                self._apply_widget_value(region["method"], merge_state.get("method"))
-                self._apply_widget_value(region.get("boundary_position"), merge_state.get("boundary_position"))
-                self._apply_widget_value(region.get("interphase_enabled"), merge_state.get("interphase_enabled"))
-                self._apply_widget_value(region.get("interphase_thickness"), merge_state.get("interphase_thickness"))
-                self._apply_widget_value(region.get("interphase_family"), merge_state.get("interphase_family"))
-                self._apply_widget_value(region.get("interphase_structure"), merge_state.get("interphase_structure"))
-                self._apply_widget_value(region.get("interphase_cell"), merge_state.get("interphase_cell"))
-                self._apply_widget_value(region.get("interphase_density"), merge_state.get("interphase_density"))
-                for key, value in merge_state.get("parameters", {}).items():
-                    widget = region.get("param_widgets", {}).get(key)
-                    if widget is not None:
-                        self._apply_widget_value(widget, value)
-
-            fusion_states = state.get("fusion_sequential_states", {})
-            for mode in self.all_modes:
-                if not (self._is_fusion_mode(mode) or mode == CORE_LAYERS_MODE):
-                    continue
-                mode_state = fusion_states.get(mode, {})
-                regions_state = mode_state.get("regions", [])
-                merge_state_list = mode_state.get("merge_regions", [])
-                region_count = max(2, mode_state.get("region_count", len(regions_state) or 3))
-                self.page_builder._rebuild_sequential_regions(mode, region_count)
-                mode_attrs = self._sequential_mode_state(mode)
-                count_input = getattr(self, mode_attrs["count_input_attr"], None)
-                if count_input is not None:
-                    count_input.setText(str(region_count))
-                structure_widgets = getattr(self, mode_attrs["structure_widgets_attr"], [])
-                merge_widgets = getattr(self, mode_attrs["merge_widgets_attr"], [])
-                for index, region_state in enumerate(regions_state):
-                    if index >= len(structure_widgets):
-                        break
-                    region = structure_widgets[index]
-                    region["name"].setText(str(region_state.get("name", f"Structure {index + 1}")))
-                    self._apply_widget_value(region["family"], region_state.get("family"))
-                    self._apply_widget_value(region["tpms"], region_state.get("tpms"))
-                    self._apply_widget_value(region["custom"], region_state.get("custom_enabled"))
-                    region["eq"].setPlainText(str(region_state.get("custom_equation", "")))
-                    region["density"].setText(str(region_state.get("density", "30")))
-                    self._apply_structure_parameter_state(region, region_state)
-                for index, merge_state in enumerate(merge_state_list):
-                    if index >= len(merge_widgets):
-                        break
-                    region = merge_widgets[index]
-                    self._apply_widget_value(region["method"], merge_state.get("method"))
-                    self._apply_widget_value(region.get("boundary_position"), merge_state.get("boundary_position"))
-                    self._apply_widget_value(region.get("interphase_enabled"), merge_state.get("interphase_enabled"))
-                    self._apply_widget_value(region.get("interphase_thickness"), merge_state.get("interphase_thickness"))
-                    self._apply_widget_value(region.get("interphase_family"), merge_state.get("interphase_family"))
-                    self._apply_widget_value(region.get("interphase_structure"), merge_state.get("interphase_structure"))
-                    self._apply_widget_value(region.get("interphase_cell"), merge_state.get("interphase_cell"))
-                    self._apply_widget_value(region.get("interphase_density"), merge_state.get("interphase_density"))
-                    for key, value in merge_state.get("parameters", {}).items():
-                        widget = region.get("param_widgets", {}).get(key)
-                        if widget is not None:
-                            self._apply_widget_value(widget, value)
-
-            main_tab_id = state.get("main_tab_id", "lattice")
-            sub_tab_id = state.get("sub_tab_id", self.sub_tabs_by_main.get(main_tab_id, ["Normal"])[0])
-            if main_tab_id == "fusion" and (sub_tab_id == "Fusion Studio" or sub_tab_id in FUSION_METHOD_DEFAULTS):
-                sub_tab_id = "Fusion"
-            if main_tab_id not in self.sub_tabs_by_main:
-                main_tab_id = "tpms"
-            if sub_tab_id not in self.sub_tabs_by_main.get(main_tab_id, []):
-                sub_tab_id = self.sub_tabs_by_main[main_tab_id][0]
-            self.switch_main_tab(main_tab_id)
-            self.switch_sub_tab(sub_tab_id)
-
-            appearance = state.get("appearance", {})
-            if appearance:
-                self.current_color = appearance.get("color", self.current_color)
-                self.current_tone = int(appearance.get("tone", self.current_tone))
-                self.current_lighting = int(appearance.get("lighting", self.current_lighting))
-                self.designer_render_enabled = bool(appearance.get("designer_render_enabled", self.designer_render_enabled))
-                self._sync_material_color_controls()
-                self.tone_slider.setValue(self.current_tone)
-                self.lighting_slider.setValue(self.current_lighting)
-                self._refresh_designer_render_controls()
-                self.gradient_enabled = bool(appearance.get("gradient_enabled", self.gradient_enabled))
-                self.csa_enabled = bool(appearance.get("csa_enabled", self.csa_enabled))
-                self.field_view_enabled = bool(appearance.get("field_view_enabled", self.field_view_enabled))
-                if self.gradient_enabled:
-                    self.csa_enabled = False
-                    self.field_view_enabled = False
-                elif self.csa_enabled:
-                    self.field_view_enabled = False
-                self.section_enabled = bool(appearance.get("section_enabled", self.section_enabled))
-                self.section_axis = str(appearance.get("section_axis", self.section_axis))
-                position = int(appearance.get("section_position", self.section_position))
-                if version < 5:
-                    position *= 10
-                self.section_position = int(max(SECTION_POSITION_MIN, min(SECTION_POSITION_MAX, position)))
-                self.section_cap_enabled = bool(appearance.get("section_cap_enabled", self.section_cap_enabled))
-                self.section_cap_color = _section_cap_color_from_project(
-                    appearance.get("section_cap_color"),
-                    self.section_cap_color,
-                )
-                self.surface_mesh_edge_color = _mesh_edge_color_from_project(
-                    appearance.get("surface_mesh_edge_color"),
-                    self.surface_mesh_edge_color,
-                )
-                self.surface_mesh_edge_opacity = _mesh_edge_opacity_from_project(
-                    appearance.get("surface_mesh_edge_opacity"),
-                    self.surface_mesh_edge_opacity,
-                )
-                self.roughness_slider.setValue(int(appearance.get("roughness", self.roughness_slider.value())))
-                self.metallic_slider.setValue(int(appearance.get("metallic", self.metallic_slider.value())))
-                self.light_az_slider.setValue(int(appearance.get("light_az", self.light_az_slider.value())))
-                self.light_el_slider.setValue(int(appearance.get("light_el", self.light_el_slider.value())))
-                custom_camera_views = appearance.get("custom_camera_views")
-                if isinstance(custom_camera_views, dict):
-                    restored_views = {}
-                    for name, data in custom_camera_views.items():
-                        if not isinstance(data, dict):
-                            continue
-                        normal = data.get("normal")
-                        up = data.get("up")
-                        if isinstance(normal, list) and isinstance(up, list) and len(normal) == 3 and len(up) == 3:
-                            restored_views[str(name)] = (
-                                np.asarray(normal, dtype=float),
-                                np.asarray(up, dtype=float),
-                            )
-                    self.custom_camera_views = restored_views
-                self._refresh_section_controls()
-
-            for mode in self.all_modes:
-                if f"{mode}_bound" in self.inputs:
-                    self.update_radius_state(mode)
-            self.apply_language()
-            return warnings
-
-        def save_project(self) -> None:
-            default_name = "Advanced_Lattice_Designer_project.ald.json"
-            start_dir = str(Path(self.current_project_path).parent) if self.current_project_path else default_name
-            filename = get_save_file_name(
-                self,
-                self.tr("project_save_title"),
-                start_dir,
-                self.tr("project_filter"),
+            source = self.current_mesh.copy(deep=True)
+            selected = set(controller.selected_face_indices)
+            payload = self._texture_mesh_payload(source)
+            button = self.inputs.get(f"{mode}_generate_mesh_btn")
+            self._start_background_task(
+                f"texture-remesh-{mode}", "Generating adaptive mesh...",
+                lambda: self._remesh_selected_surface_payload(payload, selected, size.value()),
+                lambda result: self._apply_selected_surface_remesh(result, source, selected),
+                self._handle_surface_remesh_failed, (button,),
             )
-            if not filename:
-                return
-            if not filename.lower().endswith(".ald.json"):
-                filename += ".ald.json"
-            try:
-                project_path = Path(filename)
-                project_path.write_text(
-                    json.dumps(self.collect_project_state(), indent=2, ensure_ascii=False),
-                    encoding="utf-8",
-                )
-                self.current_project_path = str(project_path)
-                self.status.setText(self.tr("project_saved").format(path=str(project_path)))
-            except Exception as exc:
-                if self.current_language == "TR":
-                    self._report_error(
-                        "Proje kaydedilemedi: {reason}",
-                        "Kaydetme Hatasi",
-                        "Proje dosyasi kaydedilemedi.",
-                        exc,
-                    )
-                else:
-                    self._report_error(
-                        "Project save failed: {reason}",
-                        "Save Error",
-                        "Project file could not be saved.",
-                        exc,
-                    )
 
-        def open_project(self) -> None:
-            start_dir = str(Path(self.current_project_path).parent) if self.current_project_path else ""
-            filename = get_open_file_name(
-                self,
-                self.tr("project_open_title"),
-                start_dir,
-                self.tr("project_filter"),
-            )
-            if not filename:
+        def _apply_selected_surface_remesh(self, result: object, source_mesh, source_selected: set[int]) -> None:
+            """Commit a completed adaptive mesh from the UI thread."""
+            self._record_texture_history(source_mesh, source_selected)
+            payload, selected = result
+            self.current_mesh = self._texture_mesh_from_payload(payload)
+            self.apply_render_settings(reset_camera=False)
+            controller = self.selection_controller
+            controller.set_mesh(self.current_mesh)
+            controller.selected_face_indices = selected
+            controller.update_selection_visual()
+            self.status.setText(f"Adaptive mesh ready: {self.current_mesh.n_cells:,} faces. Review it, then preview or apply.")
+
+        @staticmethod
+        def _texture_mesh_payload(mesh):
+            """Return VTK-independent mesh arrays that are safe to pass to a worker."""
+            return np.asarray(mesh.points, dtype=np.float64).copy(), np.asarray(mesh.faces, dtype=np.int64).copy()
+
+        @staticmethod
+        def _texture_mesh_from_payload(payload):
+            """Build a UI-thread PyVista mesh from worker-owned array data."""
+            import pyvista as pv
+            points, faces = payload
+            return pv.PolyData(points, faces)
+
+        @classmethod
+        def _remesh_selected_surface_payload(cls, payload, selected: set[int], size: float):
+            """Run remeshing on a worker-owned PyVista mesh."""
+            from services.texture import remesh_selected_surface
+            mesh = cls._texture_mesh_from_payload(payload)
+            remeshed, remeshed_selected = remesh_selected_surface(mesh, selected, size)
+            return cls._texture_mesh_payload(remeshed), remeshed_selected
+
+        def _handle_surface_remesh_failed(self, reason: str) -> None:
+            """Report a failed adaptive surface-mesh task."""
+            self._report_error("Adaptive mesh failed: {reason}", "Adaptive Mesh Error", "Unable to generate the selected adaptive mesh.", reason)
+
+        def preview_advanced_brick_pattern(self) -> None:
+            """Show a texture-only brick preview without generating brick geometry."""
+            context = self._advanced_brick_preview_context()
+            if context is None:
                 return
-            try:
-                project_path = Path(filename)
-                state = json.loads(project_path.read_text(encoding="utf-8"))
-                warnings = self.apply_project_state(state)
-                self.current_project_path = str(project_path)
-                status = self.tr("project_loaded").format(path=str(project_path))
-                if warnings:
-                    status = f"{status} | {' | '.join(warnings)}"
-                self.status.setText(status)
-            except Exception as exc:
-                if self.current_language == "TR":
-                    self._report_error(
-                        "Proje yuklenemedi: {reason}",
-                        "Acma Hatasi",
-                        "Proje dosyasi acilamadi.",
-                        exc,
-                    )
-                else:
-                    self._report_error(
-                        "Project load failed: {reason}",
-                        "Open Error",
-                        "Project file could not be opened.",
-                        exc,
-                    )
+            payload, selected, pattern, alignment = context
+            self._start_advanced_brick_preview(payload, selected, pattern, alignment)
+
+        def _advanced_brick_preview_context(self):
+            """Collect validated UI state for a worker-owned brick preview."""
+            from services.advanced_brick_apply_log import log_advanced_brick_apply
+            controller = getattr(self, "selection_controller", None)
+            if controller is None or not controller.selected_face_indices or self.current_mesh is None:
+                log_advanced_brick_apply("UI visual preview rejected: no selected surface")
+                self.status.setText("Select surface faces before previewing the brick pattern.")
+                return None
+            payload = self._texture_mesh_payload(self.current_mesh)
+            selected = set(controller.selected_face_indices)
+            pattern = self._advanced_brick_definition()
+            alignment = self._advanced_brick_alignment_definition()
+            return payload, selected, pattern, alignment
+
+        def _start_advanced_brick_preview(self, payload, selected, pattern, alignment) -> None:
+            """Dispatch procedural brick preview preparation."""
+            self._start_background_task(
+                ADVANCED_BRICK_PREVIEW_TASK_ID,
+                ADVANCED_BRICK_PREVIEW_STATUS,
+                lambda: self._build_advanced_brick_preview(payload, selected, pattern, alignment),
+                self._commit_advanced_brick_preview,
+                self._handle_advanced_brick_preview_failed,
+            )
+
+        def set_advanced_brick_angle(self, _value: float) -> None:
+            """Discard an outdated preview after its in-plane rotation changes."""
+            self._clear_brick_pattern_preview()
+            self.status.setText("Grid angle changed. Preview the brick pattern again.")
+
+        def rotate_advanced_brick_angle_quarter_turn(self, direction: int) -> None:
+            """Rotate the advanced brick grid by one signed 90-degree step."""
+            from services.texture.advanced_brick_pattern_definition import ADVANCED_BRICK_QUARTER_TURN, rotated_advanced_brick_angle
+
+            from services.texture.surface_style_catalog import TEXTURE_PATTERN_PREFIX
+            angle = self.inputs.get(f"{TEXTURE_PATTERN_PREFIX}_grid_angle")
+            if angle is None:
+                return
+            angle.setValue(rotated_advanced_brick_angle(angle.value(), direction))
+            self.status.setText(f"Grid rotated {direction * ADVANCED_BRICK_QUARTER_TURN:+.0f}°. Preview the brick pattern again.")
+
+        def apply_advanced_brick_pattern(self) -> None:
+            """Append closed brick shells to the current STL-compatible mesh."""
+            from services.advanced_brick_apply_log import log_advanced_brick_apply
+            controller = getattr(self, "selection_controller", None)
+            if controller is None or not controller.selected_face_indices or self.current_mesh is None:
+                log_advanced_brick_apply("UI apply rejected: no selected surface")
+                self.status.setText("Select surface faces before applying the brick pattern.")
+                return
+            source = self.current_mesh.copy(deep=True)
+            selected = set(controller.selected_face_indices)
+            pattern = self._advanced_brick_definition()
+            alignment = self._advanced_brick_alignment_definition()
+            payload = self._texture_mesh_payload(source)
+            from services.texture.surface_style_catalog import PATTERN_MODE
+            button = self.inputs.get(f"{PATTERN_MODE}_apply_btn")
+            log_advanced_brick_apply("UI STL apply requested: cells=%s selected=%s", source.n_cells, len(selected))
+            started = self._start_background_task(
+                "advanced-brick-apply", "Applying bricks to STL mesh...",
+                lambda cancel_check: self._apply_advanced_brick_payload(payload, selected, pattern, cancel_check, alignment),
+                lambda applied: self._commit_advanced_brick_pattern(applied, source, selected, pattern, alignment),
+                self._handle_advanced_brick_apply_failed, (button,), cancellable=True,
+            )
+            if not started:
+                log_advanced_brick_apply("UI apply rejected: task already registered")
+
+        @staticmethod
+        def _apply_advanced_brick_payload(payload, selected: set[int], pattern, cancel_check, alignment):
+            """Append STL brick shells using worker-owned mesh arrays."""
+            from services.texture.advanced_brick_stl_applier import apply_bricks_to_stl_mesh
+            from services.texture.advanced_brick_visual_constants import ADVANCED_BRICK_REGION_ARRAY
+            mesh = MainWindowGeometryProjectMixin._texture_mesh_from_payload(payload)
+            applied = apply_bricks_to_stl_mesh(mesh, selected, pattern, alignment, cancel_check)
+            geometry = MainWindowGeometryProjectMixin._texture_mesh_payload(applied)
+            regions = np.asarray(applied.cell_data[ADVANCED_BRICK_REGION_ARRAY], dtype=np.uint8).copy()
+            return geometry, regions
+
+        def _commit_advanced_brick_pattern(self, baked_payload, source_mesh, source_selected: set[int], pattern, alignment) -> None:
+            """Commit the STL mesh containing the original surface and brick shells."""
+            from services.advanced_brick_apply_log import log_advanced_brick_apply
+            from services.texture.advanced_brick_visual_constants import ADVANCED_BRICK_REGION_ARRAY
+            controller = self.selection_controller
+            log_advanced_brick_apply("UI commit started")
+            self._record_texture_history(source_mesh, source_selected)
+            log_advanced_brick_apply("UI history recorded")
+            geometry, regions = baked_payload
+            self.current_mesh = self._texture_mesh_from_payload(geometry)
+            self.current_mesh.cell_data[ADVANCED_BRICK_REGION_ARRAY] = regions
+            self._advanced_brick_edit_state = self._create_advanced_brick_edit_state(source_mesh, source_selected, pattern, alignment)
+            self._set_advanced_brick_edit_enabled(True)
+            log_advanced_brick_apply("UI mesh reconstructed: cells=%s", self.current_mesh.n_cells)
+            self._clear_brick_pattern_preview()
+            log_advanced_brick_apply("UI proxy cleared")
+            self.apply_render_settings(reset_camera=False)
+            log_advanced_brick_apply("UI render updated")
+            controller.set_mesh(self.current_mesh)
+            controller.selected_face_indices = set()
+            controller.update_selection_visual()
+            log_advanced_brick_apply("UI selection updated")
+            self.status.setText(f"Apply complete: {self.current_mesh.n_cells:,} STL faces ready for export.")
+            log_advanced_brick_apply("UI commit complete: cells=%s", self.current_mesh.n_cells)
+
+        def edit_applied_advanced_brick_pattern(self) -> None:
+            """Restore the source and controls of the most recently applied brick pattern."""
+            state = getattr(self, "_advanced_brick_edit_state", None)
+            if state is None:
+                self.status.setText("No applied brick pattern is available to edit.")
+                return
+            if not state.matches_applied_mesh(self.current_mesh):
+                self.status.setText("The model changed after the brick operation; use Undo to edit safely.")
+                return
+            self.current_mesh = state.source_mesh.copy(deep=True)
+            self._restore_advanced_brick_controls(state)
+            self._activate_advanced_brick_source(set(state.selected_ids))
+            self._advanced_brick_edit_state = None
+            self._set_advanced_brick_edit_enabled(False)
+            self.status.setText("Applied bricks restored for editing. Preview, then Apply to replace them.")
+
+        def _create_advanced_brick_edit_state(self, source_mesh, selected_ids: set[int], pattern, alignment):
+            """Preserve the source and settings required to revise an applied pattern."""
+            from services.texture.advanced_brick_edit_state import AdvancedBrickEditState
+
+            return AdvancedBrickEditState.create(source_mesh, selected_ids, pattern, alignment, self._advanced_brick_color(), self.current_mesh)
+
+        def _restore_advanced_brick_controls(self, state) -> None:
+            """Load stored brick parameters into the active advanced pattern controls."""
+            from services.texture.surface_style_catalog import TEXTURE_PATTERN_PREFIX
+            values = (state.pattern.width_mm, state.pattern.height_mm, state.pattern.joint_mm, state.pattern.relief_mm)
+            for name, value in zip(("brick_width", "brick_height", "joint_width", "relief_depth"), values):
+                self.inputs[f"{TEXTURE_PATTERN_PREFIX}_{name}"].setValue(value)
+            self.inputs[f"{TEXTURE_PATTERN_PREFIX}_grid_angle"].setValue(state.alignment.angle_degrees)
+            self.advanced_brick_color = state.color
+            self._sync_advanced_brick_color_button()
+
+        def _activate_advanced_brick_source(self, selected_ids: set[int]) -> None:
+            """Render the restored source and make its former brick surface selectable."""
+            self.apply_render_settings(reset_camera=False)
+            controller = self.selection_controller
+            controller.set_mesh(self.current_mesh)
+            controller.selected_face_indices = selected_ids
+            controller.update_selection_visual()
+
+        def _set_advanced_brick_edit_enabled(self, enabled: bool) -> None:
+            """Synchronize the edit action with the availability of an applied pattern."""
+            from services.texture.surface_style_catalog import PATTERN_MODE
+            button = self.inputs.get(f"{PATTERN_MODE}_edit_btn")
+            if button is not None:
+                button.setEnabled(enabled)
+
+        def _handle_advanced_brick_apply_failed(self, reason: str) -> None:
+            """Report a rejected or failed STL mesh application."""
+            from services.advanced_brick_apply_log import log_advanced_brick_apply
+            log_advanced_brick_apply("UI failure reported: %s", reason)
+            self._report_error("Brick apply failed: {reason}", "Brick Apply Error", "Unable to append brick shells to the STL mesh.", reason)
+
+        def _advanced_brick_definition(self):
+            """Read the immutable parameter definition for proxy and bake."""
+            from services.texture.advanced_brick_pattern_definition import AdvancedBrickPattern
+            from services.texture.surface_style_catalog import TEXTURE_PATTERN_PREFIX
+            names = ("brick_width", "brick_height", "joint_width", "relief_depth")
+            values = (self.inputs[f"{TEXTURE_PATTERN_PREFIX}_{name}"].value() for name in names)
+            return AdvancedBrickPattern(*values)
+
+        def _advanced_brick_alignment_definition(self):
+            """Return the globally anchored direction definition for the brick grid."""
+            from services.texture.advanced_brick_pattern_definition import AdvancedBrickAlignment
+            from services.texture.surface_style_catalog import TEXTURE_PATTERN_PREFIX
+            angle = self.inputs.get(f"{TEXTURE_PATTERN_PREFIX}_grid_angle")
+            return AdvancedBrickAlignment(angle.value() if angle is not None else 0.0)
+
+        def choose_advanced_brick_color(self) -> None:
+            """Choose the viewport color used by advanced brick relief cells."""
+            from PySide6.QtWidgets import QColorDialog
+
+            selected = QColorDialog.getColor(QColor(self._advanced_brick_color()), self, "Brick Color")
+            if not selected.isValid():
+                return
+            self.advanced_brick_color = selected.name()
+            self._sync_advanced_brick_color_button()
+            self._refresh_advanced_brick_color()
+
+        def _advanced_brick_color(self) -> str:
+            """Return the current advanced brick viewport color."""
+            from services.texture.advanced_brick_visual_constants import ADVANCED_BRICK_COLOR_DEFAULT
+
+            return str(getattr(self, "advanced_brick_color", ADVANCED_BRICK_COLOR_DEFAULT))
+
+        def _sync_advanced_brick_color_button(self) -> None:
+            """Update the compact color selector swatch."""
+            from ui_components.button_styles import material_color_button_style
+
+            from services.texture.surface_style_catalog import TEXTURE_PATTERN_PREFIX
+            button = self.inputs.get(f"{TEXTURE_PATTERN_PREFIX}_color_btn")
+            if button is not None:
+                button.setStyleSheet(material_color_button_style(self._advanced_brick_color()))
+
+        def _refresh_advanced_brick_color(self) -> None:
+            """Refresh an active texture preview or applied brick viewport color."""
+            overlays = getattr(self, "_brick_pattern_preview", None)
+            if overlays:
+                self.preview_advanced_brick_pattern()
+                return
+            self.apply_render_settings(reset_camera=False)
+
+        def _show_brick_pattern_preview(self, patches) -> None:
+            """Render procedural brick shading over existing selected triangles."""
+            self._clear_brick_pattern_preview()
+            if not patches or self.plotter is None:
+                return
+            texture = self._advanced_brick_preview_texture()
+            overlays = [self._create_brick_texture_overlay(patch, texture) for patch in patches]
+            self._brick_pattern_preview = overlays
+            for overlay in overlays:
+                self.plotter.add(overlay)
+            self.plotter.render()
+
+        def _advanced_brick_preview_texture(self):
+            """Build the current colorized procedural brick image."""
+            from services.texture.advanced_brick_visual_texture import build_advanced_brick_visual_texture
+
+            return build_advanced_brick_visual_texture(self._advanced_brick_definition(), self._brick_preview_color())
+
+        @staticmethod
+        def _create_brick_texture_overlay(patch, texture):
+            """Create one non-pickable texture actor without new brick topology."""
+            import vedo
+
+            from services.texture.advanced_brick_visual_constants import ADVANCED_BRICK_TEXTURE_ALPHA
+            overlay = vedo.Mesh(patch.surface)
+            overlay.texture(texture, tcoords=patch.texture_coordinates, repeat=True)
+            overlay.alpha(ADVANCED_BRICK_TEXTURE_ALPHA).pickable(False)
+            overlay.mapper.SetResolveCoincidentTopologyToPolygonOffset()
+            return overlay
+
+        def _brick_preview_color(self) -> str:
+            """Return the selected embedded Pattern color."""
+            return self._advanced_brick_color()
+
+        def _clear_brick_pattern_preview(self) -> None:
+            """Remove the temporary Pattern overlay without changing the mesh."""
+            overlays = getattr(self, "_brick_pattern_preview", None)
+            if not overlays or self.plotter is None:
+                return
+            for overlay in overlays:
+                self.plotter.remove(overlay)
+            self._brick_pattern_preview = None
+            self.plotter.render()
 
         def closeEvent(self, event) -> None:
+            self._close_main_render_settings()
             self.stop_active_operations()
+            self.generation_lifecycle.stop_thread_for_shutdown()
             self._save_left_panel_state()
             super().closeEvent(event)

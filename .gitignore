@@ -21,6 +21,8 @@ dist_setup_builder/
 .idea/
 .claude/
 vendor/
+node_modules/
+*.tsbuildinfo
 
 integrations/solidworks/GitterburgSolidWorksAddin/.vs/
 integrations/solidworks/GitterburgSolidWorksAddin/bin/

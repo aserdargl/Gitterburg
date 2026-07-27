@@ -5,7 +5,11 @@ from typing import Any
 import numpy as np
 
 from services.result import Result
-from services.signed_field_volume_mesher import SignedFieldVolumeInput, _grid_spacing, _validation_error
+from services.signed_field_volume_geometry import signed_field_grid_spacing
+from services.signed_field_volume_input import SignedFieldVolumeInput
+from services.signed_field_volume_validation import (
+    signed_field_volume_validation_error,
+)
 from services.solid_volume_constants import (
     SIGNED_FIELD_ISO_VALUE,
     SOLID_VOLUME_EMPTY_MESSAGE,
@@ -16,7 +20,7 @@ from services.solid_volume_constants import (
 
 def hexahedralize_signed_field(input_data: SignedFieldVolumeInput) -> Result[Any]:
     """Create a fast voxel/hexahedral volume mesh from a signed field."""
-    validation_error = _validation_error(input_data)
+    validation_error = signed_field_volume_validation_error(input_data)
     if validation_error:
         return Result.fail(validation_error)
     try:
@@ -49,7 +53,7 @@ def _material_cell_mask(field: np.ndarray) -> np.ndarray:
 
 def _grid_points(input_data: SignedFieldVolumeInput, point_ids: np.ndarray) -> np.ndarray:
     lower = np.asarray(input_data.grid_min, dtype=np.float64)
-    spacing = np.asarray(_grid_spacing(input_data), dtype=np.float64)
+    spacing = np.asarray(signed_field_grid_spacing(input_data), dtype=np.float64)
     indices = _grid_indices(point_ids, input_data.signed_field.shape)
     return lower + indices * spacing
 

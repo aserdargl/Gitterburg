@@ -16,6 +16,13 @@ from services.multiple_design_constants import (
     MULTIPLE_SAMPLE_STRUCTURE_KEY,
     MULTIPLE_SAMPLE_SURFACE_AREA_KEY,
 )
+from services.streamed_generation_profile_constants import (
+    STREAM_FIELD_CACHE_BYTES_KEY,
+    STREAM_FIELD_CACHE_HITS_KEY,
+    STREAM_FIELD_CACHE_MISSES_KEY,
+    STREAM_MESH_SECONDS_KEY,
+    STREAM_THRESHOLD_SECONDS_KEY,
+)
 from ui_components.main_window_generation_constants import (
     GENERATION_BUDGET_LIMITED_NOTE,
     GENERATION_EMPTY_STATUS_SUFFIX,
@@ -29,6 +36,7 @@ from ui_components.main_window_generation_constants import (
     GENERATION_PROFILE_BUDGET_LIMITED_KEY,
     GENERATION_PROFILE_BUDGET_LIMITED_THRESHOLD,
     GENERATION_PROFILE_FIELD_KEY,
+    GENERATION_PROFILE_FIELD_BACKEND_KEY,
     GENERATION_PROFILE_GRID_KEY,
     GENERATION_PROFILE_MESH_EXTRACT_KEY,
     GENERATION_PROFILE_PHYSICAL_THICKNESS_KEY,
@@ -42,6 +50,7 @@ from ui_components.main_window_generation_constants import (
     GENERATION_RATIO_PERCENT_THRESHOLD,
     GENERATION_RESOLUTION_SUMMARY_TEMPLATE,
     GENERATION_TIMING_SUMMARY_TEMPLATE,
+    GENERATION_STREAM_TIMING_SUMMARY_TEMPLATE,
     GENERATION_VIEWPORT_UNAVAILABLE_NOTE,
     MULTIPLE_STATUS_EMPTY_SUFFIX,
     MULTIPLE_STATUS_PREFIX,
@@ -93,15 +102,11 @@ class GenerationStatusFormatter:
         resolution: str,
         viewport_note: str,
     ) -> str:
-        stats = status_input.model.stats
         return (
             GENERATION_PREVIEW_STATUS_TEMPLATE.format(
                 title=status_input.model.title,
-                density=stats.relative_density * 100,
-                porosity=stats.porosity * 100,
                 total=self._profile_float(profile, GENERATION_PROFILE_TOTAL_KEY),
             )
-            + self._multiple_samples_summary(profile)
             + resolution
             + viewport_note
         )
@@ -168,6 +173,8 @@ class GenerationStatusFormatter:
     def _timing_summary(self, profile: dict[str, Any]) -> str:
         if not profile:
             return GENERATION_EMPTY_STATUS_SUFFIX
+        if STREAM_THRESHOLD_SECONDS_KEY in profile:
+            return self._streamed_timing_summary(profile)
         return GENERATION_TIMING_SUMMARY_TEMPLATE.format(
             total=self._profile_float(profile, GENERATION_PROFILE_TOTAL_KEY),
             grid=self._profile_float(profile, GENERATION_PROFILE_GRID_KEY),
@@ -175,6 +182,19 @@ class GenerationStatusFormatter:
             thickness=self._profile_float(profile, GENERATION_PROFILE_THICKNESS_KEY),
             mesh=self._profile_float(profile, GENERATION_PROFILE_MESH_EXTRACT_KEY),
             stats=self._profile_float(profile, GENERATION_PROFILE_STATS_KEY),
+        )
+
+    def _streamed_timing_summary(self, profile: dict[str, Any]) -> str:
+        hits = self._profile_int(profile, STREAM_FIELD_CACHE_HITS_KEY)
+        misses = self._profile_int(profile, STREAM_FIELD_CACHE_MISSES_KEY)
+        return GENERATION_STREAM_TIMING_SUMMARY_TEMPLATE.format(
+            total=self._profile_float(profile, GENERATION_PROFILE_TOTAL_KEY),
+            backend=str(profile.get(GENERATION_PROFILE_FIELD_BACKEND_KEY, "CPU")),
+            threshold=self._profile_float(profile, STREAM_THRESHOLD_SECONDS_KEY),
+            mesh=self._profile_float(profile, STREAM_MESH_SECONDS_KEY),
+            hits=hits,
+            requests=hits + misses,
+            cache_mib=self._profile_float(profile, STREAM_FIELD_CACHE_BYTES_KEY) / (1024 ** 2),
         )
 
     def _physical_thickness_summary(self, profile: dict[str, Any]) -> str:

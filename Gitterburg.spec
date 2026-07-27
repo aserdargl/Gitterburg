@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from constants import RUST_ACCELERATION_MODULE_NAME
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
 from PyInstaller.utils.hooks import get_package_paths
 
@@ -11,7 +12,7 @@ datas = []
 binaries = []
 hiddenimports = []
 
-for package in ["vedo", "pyvista", "vtkmodules", "scipy"]:
+for package in ["vedo", "pyvista", "vtkmodules", "scipy", "tetgen"]:
     pkg_datas, pkg_bins, pkg_hidden = collect_all(package)
     datas += pkg_datas
     binaries += pkg_bins
@@ -19,7 +20,11 @@ for package in ["vedo", "pyvista", "vtkmodules", "scipy"]:
 
 datas += collect_data_files("pyvista")
 hiddenimports += collect_submodules("vtkmodules")
-hiddenimports += ["services.region_project_interphase_worker", "services.region_project_worker"]
+hiddenimports += [
+    RUST_ACCELERATION_MODULE_NAME,
+    "services.region_project_interphase_worker",
+    "services.region_project_worker",
+]
 _, ocp_dir = get_package_paths("OCP")
 binaries += [(str(path), "OCP") for path in Path(ocp_dir).glob("OCP*.pyd")]
 ocp_libs_dir = Path(ocp_dir).parent / "cadquery_ocp.libs"

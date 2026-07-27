@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
 )
 
 from services.academic_notes import build_academic_notes_text
-from services.printability_constants import TRAP_ANALYSIS_BUTTON_TEXT
 from services.window_size_state import bind_window_size_state
 
 from constants import (
@@ -21,8 +20,6 @@ from constants import (
     ABOUT_DIALOG_MIN_SIDE,
     MATERIAL_COLOR_DEFAULT_BUTTON_TEXT,
     MATERIAL_COLOR_DEFAULT_BUTTON_TEXT_TR,
-    SECTION_CAP_BUTTON_TEXT,
-    SECTION_CAP_BUTTON_TEXT_TR,
     WINDOW_GEOMETRY_KEY_ACADEMICS_DIALOG,
     WINDOW_GEOMETRY_KEY_ABOUT_DIALOG,
 )
@@ -51,6 +48,9 @@ from services.dimension_label_text import (
     SAMPLE_WIDTH_Y_LABEL,
     translated_dimension_label,
 )
+from ui_components.compact_button_tooltips import set_button_purpose
+from ui_components.icon_button_constants import IconName, header_icon_purpose
+from ui_components.render_camera_constants import CAMERA_VIEW_BUTTON_ICONS, CAMERA_VIEW_BUTTON_LABELS
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
@@ -173,6 +173,17 @@ class MainWindowLanguageAudioMixin:
             self.current_language = language
             self.apply_language()
 
+        def _refresh_header_icon_purposes(self) -> None:
+            actions = {
+                IconName.OPEN_PROJECT: self.btn_open_project,
+                IconName.SAVE_PROJECT: self.btn_save_project,
+                IconName.UPLOAD_GEOMETRY: self.btn_upload_geometry,
+                IconName.CLEAR_WORKSPACE: self.btn_clear_geometry,
+                IconName.SETTINGS: self.btn_settings,
+            }
+            for icon, button in actions.items():
+                set_button_purpose(button, header_icon_purpose(icon, self.current_language))
+
         def apply_language(self) -> None:
             ui = UI_LABELS[self.current_language]
             section_titles = PAGE_TITLES[self.current_language]
@@ -181,12 +192,7 @@ class MainWindowLanguageAudioMixin:
             self.setWindowTitle(app_version_title())
             self.title_label.setText("Gitterburg")
             self.subtitle_label.setText(ui["app_subtitle"])
-            self.btn_open_project.setText("Ac" if is_tr else "Open")
-            self.btn_save_project.setText("Kaydet" if is_tr else "Save")
-            self.btn_upload_geometry.setText("Yukle" if is_tr else "Upload")
-            self.btn_clear_geometry.setText("Temizle" if is_tr else "Clear")
-            self.btn_settings.setText("")
-            self.btn_settings.setToolTip(ui.get("settings", "Settings"))
+            self._refresh_header_icon_purposes()
             if hasattr(self, "btn_academics"):
                 self.btn_academics.setText("Science")
             if self.imported_geometry is None:
@@ -216,20 +222,16 @@ class MainWindowLanguageAudioMixin:
             if hasattr(self, "field_view_button"):
                 self.field_view_button.setText("Field")
             self.section_button.setText("Kesit" if is_tr else "Section")
-            if hasattr(self, "section_cap_button"):
-                self.section_cap_button.setText(SECTION_CAP_BUTTON_TEXT_TR if is_tr else SECTION_CAP_BUTTON_TEXT)
-            if hasattr(self, "trap_analysis_button"):
-                self.trap_analysis_button.setText(TRAP_ANALYSIS_BUTTON_TEXT)
             if hasattr(self, "sticky_mesh_label"):
                 self.sticky_mesh_label.setText("Mesh")
                 self.sticky_generate_btn.setText(ui["generate"])
                 for button in getattr(self, "surface_mesh_edge_buttons", []) or []:
                     button.setText("Mesh")
-                self.sticky_preview_btn.setText(ui["preview"])
                 self.sticky_save_btn.setText(ui["save_stl"])
                 if hasattr(self, "sticky_cad_mesh_btn"):
                     self._style_sticky_cad_mesh_button(bool(getattr(self, "general_cad_mesh_enabled", False)))
-                self.sticky_stop_btn.setText(ui["reset_view"])
+            if hasattr(self, "status_stop_button"):
+                self.status_stop_button.setText(ui["stop_operation"])
             if hasattr(self, "_gradient_helical_button"):
                 self._gradient_helical_button.setText(field_labels.get("Helical", "Helical"))
             if hasattr(self, "_gradient_soft_button"):
@@ -243,7 +245,6 @@ class MainWindowLanguageAudioMixin:
             if hasattr(self, "section_group"):
                 self.section_group.setTitle("Kesit" if is_tr else "Section Cut")
                 self.section_toggle.setText("Kesit" if is_tr else "Section")
-                self.section_cap_toggle.setText(SECTION_CAP_BUTTON_TEXT_TR if is_tr else SECTION_CAP_BUTTON_TEXT)
                 self.color_pick_button.setText("Renk" if is_tr else "Color")
                 self.section_controls_button.setText("Hassas ayar" if is_tr else "Fine Controls")
             dialog = getattr(self, "section_control_dialog", None)
@@ -255,7 +256,7 @@ class MainWindowLanguageAudioMixin:
             self.light_el_label.setText(field_labels.get("Light El.", "Light El."))
             self.presets_label.setText(field_labels.get("Presets", "Presets"))
             for name, btn in self.view_buttons.items():
-                btn.setText(field_labels.get(name, name))
+                btn.setText("" if name in CAMERA_VIEW_BUTTON_ICONS else CAMERA_VIEW_BUTTON_LABELS[name])
             for name, btn in getattr(self, "viewport_view_buttons", {}).items():
                 btn.setText(field_labels.get(name, name))
             for name, btn in self.light_preset_buttons.items():
@@ -276,7 +277,7 @@ class MainWindowLanguageAudioMixin:
                 base_text = meta.get("base_text", "")
                 if meta.get("label") is not None:
                     meta["label"].setText(field_labels.get(base_text, base_text))
-            apply_sequential_region_language(self, ui, field_labels, is_tr)
+            apply_sequential_region_language(self, ui, is_tr)
 
             apply_texture_studio_language(self, is_tr)
             apply_mode_page_language(self, ui, section_titles)

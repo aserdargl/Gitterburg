@@ -9,10 +9,25 @@ from .base_merge_method import (
     MergeContext,
     MergeFieldState,
     MergeMethodParameter,
-    _as_float_array,
     clamp01,
+    interpolated_merge_state,
     smoothstep,
     transition_coordinate,
+)
+from .periodic_merge_constants import (
+    PERIODIC_AMPLITUDE_DEFAULT,
+    PERIODIC_AMPLITUDE_MAXIMUM,
+    PERIODIC_AMPLITUDE_MINIMUM,
+    PERIODIC_BLEND_WIDTH_DEFAULT,
+    PERIODIC_BLEND_WIDTH_MAXIMUM,
+    PERIODIC_BLEND_WIDTH_MINIMUM,
+    PERIODIC_FREQUENCY_DEFAULT,
+    PERIODIC_FREQUENCY_MAXIMUM,
+    PERIODIC_FREQUENCY_MINIMUM,
+    PERIODIC_MERGE_EQUATION,
+    PERIODIC_PHASE_DEFAULT,
+    PERIODIC_PHASE_MAXIMUM,
+    PERIODIC_PHASE_MINIMUM,
 )
 
 
@@ -20,7 +35,7 @@ class PeriodicMergeMethod(BaseMergeMethod):
     key = "periodic"
     display_name = "Periodic Oscillatory Blend"
     short_description = "Periodic blending that alternates the two structures across the merge corridor."
-    equation_text = "w(x) = envelope(x) * (0.5 + 0.5 sin(2π f x + φ)), used to create oscillatory transitions."
+    equation_text = PERIODIC_MERGE_EQUATION
     academic_note = "Useful for banded or wavering fusion zones where the transition should rhythmically alternate between adjacent fields."
     domain = "Oscillatory implicit-field interpolation."
     exactness = "Periodic sampled-field transition approximation."
@@ -28,10 +43,10 @@ class PeriodicMergeMethod(BaseMergeMethod):
 
     def parameter_definitions(self) -> list[MergeMethodParameter]:
         return [
-            MergeMethodParameter("blend_width", "Blend Width", 0.22, minimum=0.001, maximum=2.0, unit="norm"),
-            MergeMethodParameter("frequency", "Frequency", 3.0, minimum=0.1, maximum=50.0),
-            MergeMethodParameter("phase", "Phase", 0.0, minimum=-720.0, maximum=720.0, unit="deg"),
-            MergeMethodParameter("amplitude", "Amplitude", 1.0, minimum=0.0, maximum=3.0),
+            MergeMethodParameter("blend_width", "Blend Width", PERIODIC_BLEND_WIDTH_DEFAULT, minimum=PERIODIC_BLEND_WIDTH_MINIMUM, maximum=PERIODIC_BLEND_WIDTH_MAXIMUM, unit="norm"),
+            MergeMethodParameter("frequency", "Frequency", PERIODIC_FREQUENCY_DEFAULT, minimum=PERIODIC_FREQUENCY_MINIMUM, maximum=PERIODIC_FREQUENCY_MAXIMUM),
+            MergeMethodParameter("phase", "Phase", PERIODIC_PHASE_DEFAULT, minimum=PERIODIC_PHASE_MINIMUM, maximum=PERIODIC_PHASE_MAXIMUM, unit="deg"),
+            MergeMethodParameter("amplitude", "Amplitude", PERIODIC_AMPLITUDE_DEFAULT, minimum=PERIODIC_AMPLITUDE_MINIMUM, maximum=PERIODIC_AMPLITUDE_MAXIMUM),
         ]
 
     def apply(
@@ -41,17 +56,16 @@ class PeriodicMergeMethod(BaseMergeMethod):
         context: MergeContext,
         params: Mapping[str, float],
     ) -> MergeFieldState:
-        t = transition_coordinate(context, float(params.get("blend_width", 0.22)), 0.0)
+        """Return an endpoint-preserving oscillatory field transition."""
+        t = transition_coordinate(context, float(params.get("blend_width", PERIODIC_BLEND_WIDTH_DEFAULT)), 0.0)
         envelope = smoothstep(t)
-        phase_rad = np.radians(float(params.get("phase", 0.0)))
-        oscillation = 0.5 + 0.5 * np.sin((2.0 * np.pi * float(params.get("frequency", 3.0)) * t) + phase_rad)
-        weight = clamp01((1.0 - float(params.get("amplitude", 1.0))) * envelope + float(params.get("amplitude", 1.0)) * envelope * oscillation)
-        threshold = (1.0 - weight) * _as_float_array(left.threshold, left.raw_field) + weight * _as_float_array(right.threshold, right.raw_field)
-        raw_field = (1.0 - weight) * left.raw_field + weight * right.raw_field
-        return MergeFieldState(
-            name=right.name,
-            family=right.family,
-            raw_field=raw_field.astype(np.float32, copy=False),
-            threshold=threshold.astype(np.float32, copy=False),
-            signed_field=np.abs(raw_field) - threshold,
-        )
+        weight = _periodic_weight(t, envelope, params)
+        return interpolated_merge_state(left, right, weight)
+
+
+def _periodic_weight(t: np.ndarray, envelope: np.ndarray, params: Mapping[str, float]) -> np.ndarray:
+    phase = np.radians(float(params.get("phase", PERIODIC_PHASE_DEFAULT)))
+    frequency = float(params.get("frequency", PERIODIC_FREQUENCY_DEFAULT))
+    amplitude = float(params.get("amplitude", PERIODIC_AMPLITUDE_DEFAULT))
+    oscillation = np.sin((2.0 * np.pi * frequency * t) + phase)
+    return clamp01(envelope + amplitude * envelope * (1.0 - envelope) * oscillation)

@@ -92,6 +92,16 @@ class CoreLayerRenderFallbackTest(unittest.TestCase):
 
         np.testing.assert_array_equal(colors[0, :3], np.asarray([255, 128, 0], dtype=np.uint8))
 
+    def test_fusion_sequence_color_keeps_structure_two_over_structure_one(self) -> None:
+        """Fusion overlap must follow S1-to-S2 order instead of smaller-volume priority."""
+        colors = _physical_core_overlay_colors(
+            _FakePv(), [_volume_structure("#FF0000", 0.0, 4.0), _volume_structure("#0000FF", 1.0, 10.0)],
+            np.asarray([[0.0, 0.0, 0.0]], dtype=np.float32), (-5.0, 6.0, -5.0, 5.0, -5.0, 5.0), 1,
+            fusion_sequence=True,
+        )
+
+        np.testing.assert_array_equal(colors[0, :3], np.asarray([0, 0, 255], dtype=np.uint8))
+
     def test_round_core_shapes_color_with_their_own_masks(self) -> None:
         """Cylinder and sphere overlays must not use the old box-only mask."""
         colors = _physical_core_overlay_colors(

@@ -22,7 +22,6 @@ CORE_RANGE_START = 0.0
 CORE_RANGE_END = CORE_LAYER_DEFAULT_SPAN_MM
 CORE_RANGE_DECIMALS = 3
 CORE_RANGE_FIELD_WIDTH = 58
-CORE_RANGE_LABEL_WIDTH = 34
 CORE_RANGE_INSERT_INDEX = 2
 
 
@@ -132,7 +131,7 @@ def _make_structure_range_row(
     row_widget = QWidget()
     row = QHBoxLayout(row_widget)
     row.setContentsMargins(0, 2, 0, 0)
-    row.setSpacing(4)
+    row.setSpacing(1)
     start_field = _prepared_start_widget(start_control, range_values[0])
     end_widget = _prepared_end_widget(end_control, range_values[1])
     height_field = _make_height_field(height_value) if include_height_input else None
@@ -173,7 +172,6 @@ def _prepared_end_widget(control: CoreBoundaryInput | None, fallback: float) -> 
 
 def _range_label(text: str) -> QLabel:
     label = QLabel(text)
-    label.setFixedWidth(CORE_RANGE_LABEL_WIDTH)
     label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
     label.setStyleSheet("font-size: 11px; font-weight: 600; color: #5A5240; border: none; background: transparent;")
     return label
@@ -225,7 +223,7 @@ def _preserved_range(structure: dict[str, Any], fallback: tuple[float, float]) -
 
 
 def _preserved_float(structure: dict[str, Any], key: str, fallback: float) -> float:
-    value = structure.get(key)
+    value = structure.get(key, structure.get("_core_geometry_state", {}).get(key))
     return float(value) if isinstance(value, (int, float)) else float(fallback)
 
 

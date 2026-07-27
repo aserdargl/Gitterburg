@@ -94,13 +94,7 @@ class PorousPageMixin:
         params_layout = parameters.layout()
         self.add_input(params_layout, f"{mode}_dens", "Relative Density", 30, "%")
         for parameter in generator.parameter_definitions():
-            self.add_input(
-                params_layout,
-                f"{mode}_{parameter.key}",
-                parameter.label,
-                parameter.default,
-                parameter.unit,
-            )
+            self._add_advanced_porous_parameter(params_layout, mode, parameter)
         layout.addWidget(parameters)
 
         sample = self._make_group(PAGE_TITLES["EN"]["dimensions"])
@@ -170,6 +164,17 @@ class PorousPageMixin:
         self.app.update_radius_state(mode)
         layout.addStretch()
         return scroll
+
+    def _add_advanced_porous_parameter(self, layout, mode: str, parameter) -> None:
+        self.add_input(
+            layout,
+            f"{mode}_{parameter.key}",
+            parameter.label,
+            parameter.default,
+            parameter.unit,
+            is_dropdown=bool(parameter.choices),
+            combo_items=list(parameter.choices),
+        )
 
     def _create_porous_page(self, mode):
         scroll, _, layout = self._make_scroll_page()
@@ -312,10 +317,10 @@ class PorousPageMixin:
         return (
             f"{generator.display_name}\n\n"
             f"{generator.summary}\n\n"
-            "Current scaffold status:\n"
-            "- Abstract generator contract is wired.\n"
+            "Current generator status:\n"
+            "- Numerical field generator is active.\n"
             "- GUI parameters are connected.\n"
-            "- Generate / Preview returns a placeholder mesh.\n"
+            "- Generate / Preview computes a field-derived mesh.\n"
             "- Export uses the normal STL pipeline.\n\n"
             f"Registered parameters:\n{details}"
         )

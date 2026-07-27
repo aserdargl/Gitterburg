@@ -9,7 +9,7 @@ from .base_merge_method import (
     MergeContext,
     MergeFieldState,
     MergeMethodParameter,
-    _as_float_array,
+    interpolated_merge_state,
     smootherstep,
     transition_coordinate,
 )
@@ -46,12 +46,4 @@ class SmoothstepMergeMethod(BaseMergeMethod):
         )
         power = max(float(params.get("profile_power", 1.0)), 1e-3)
         weight = smootherstep(np.power(t, 1.0 / power))
-        threshold = (1.0 - weight) * _as_float_array(left.threshold, left.raw_field) + weight * _as_float_array(right.threshold, right.raw_field)
-        raw_field = (1.0 - weight) * left.raw_field + weight * right.raw_field
-        return MergeFieldState(
-            name=right.name,
-            family=right.family,
-            raw_field=raw_field.astype(np.float32, copy=False),
-            threshold=threshold.astype(np.float32, copy=False),
-            signed_field=np.abs(raw_field) - threshold,
-        )
+        return interpolated_merge_state(left, right, weight)

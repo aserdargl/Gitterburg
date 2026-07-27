@@ -62,6 +62,7 @@ class ModelGenerationWorker(QObject):
             self.request.point_budget,
             lambda: self.cancel_requested,
             bool(self.request.preview),
+            None,
         )
 
     def _emit_finished(self, model: object) -> None:

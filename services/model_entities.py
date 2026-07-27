@@ -6,6 +6,7 @@ from typing import Any, Union
 import numpy as np
 
 from core.analysis import MeshStats
+from services.mesh_chunk import MeshChunk
 
 
 @dataclass
@@ -31,3 +32,5 @@ class GeneratedModel:
     wall_layer_parts: dict[str, dict[str, np.ndarray]] | None = None
     solid_signed_field: np.ndarray | None = None
     solid_point_transform: dict[str, Any] | None = None
+    volume_mesh: object | None = None
+    mesh_chunks: tuple[MeshChunk, ...] = ()

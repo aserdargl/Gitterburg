@@ -4,7 +4,7 @@ from typing import Mapping
 
 import numpy as np
 
-from .base_merge_method import BaseMergeMethod, MergeContext, MergeFieldState, MergeMethodParameter, _as_float_array, transition_coordinate
+from .base_merge_method import BaseMergeMethod, MergeContext, MergeFieldState, MergeMethodParameter, interpolated_merge_state, transition_coordinate
 from .cosine_merge_constants import (
     COSINE_BLEND_WIDTH_DEFAULT,
     COSINE_BLEND_WIDTH_MAXIMUM,
@@ -51,12 +51,4 @@ class CosineMergeMethod(BaseMergeMethod):
         shift = float(params.get("center_shift", COSINE_CENTER_SHIFT_DEFAULT))
         coordinate = transition_coordinate(context, width, shift)
         weight = 0.5 * (1.0 - np.cos(np.pi * coordinate))
-        threshold = self._interpolate(left.threshold, right.threshold, left.raw_field, weight)
-        raw_field = self._interpolate(left.raw_field, right.raw_field, left.raw_field, weight)
-        return MergeFieldState(right.name, right.family, raw_field, threshold, np.abs(raw_field) - threshold)
-
-    @staticmethod
-    def _interpolate(left: np.ndarray, right: np.ndarray, template: np.ndarray, weight: np.ndarray) -> np.ndarray:
-        left_values = _as_float_array(left, template)
-        right_values = _as_float_array(right, template)
-        return ((1.0 - weight) * left_values + weight * right_values).astype(np.float32, copy=False)
+        return interpolated_merge_state(left, right, weight)

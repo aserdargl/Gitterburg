@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import unittest
 
-from services.streaming_policy import estimated_grid_points, requires_streaming
+from services.streaming_policy import (
+    estimated_grid_points,
+    requires_streaming,
+    streamed_partition_fits,
+)
 
 
 class StreamingPolicyTest(unittest.TestCase):
@@ -19,7 +23,16 @@ class StreamingPolicyTest(unittest.TestCase):
         values = {"length": 8.0, "width": 8.0, "height": 8.0, "mesh": 0.1}
         self.assertFalse(requires_streaming(values, 0.1, 8_000_000))
 
+    def test_wide_xy_grid_uses_adaptive_partitioning(self) -> None:
+        """A wide but finite XY plane must no longer block streamed generation."""
+        values = {"length": 100.0, "width": 100.0, "height": 1.0, "mesh": 0.05}
+        self.assertTrue(streamed_partition_fits(values, 0.05, 2_000_000))
+
+    def test_impractical_partition_count_retains_work_guard(self) -> None:
+        """RAM partitioning must not start a computationally unbounded request."""
+        values = {"length": 100.0, "width": 100.0, "height": 100.0, "mesh": 0.001}
+        self.assertFalse(streamed_partition_fits(values, 0.001, 2_000_000))
+
 
 if __name__ == "__main__":
     unittest.main()
-

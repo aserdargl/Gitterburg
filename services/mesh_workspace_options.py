@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
-MESH_WORKSPACE_OPTION_SURFACE = "surface"
 MESH_WORKSPACE_OPTION_SOLID_TET = "solid_tet"
 MESH_WORKSPACE_OPTION_FAST_HEX = "fast_hex"
 
@@ -17,8 +16,6 @@ class MeshWorkspaceOption:
 
 
 MESH_WORKSPACE_MESH_OPTIONS = (
-    MeshWorkspaceOption("Surface", MESH_WORKSPACE_OPTION_SURFACE),
-    MeshWorkspaceOption("Solid Tet", MESH_WORKSPACE_OPTION_SOLID_TET),
-    MeshWorkspaceOption("Fast Hex", MESH_WORKSPACE_OPTION_FAST_HEX),
+    MeshWorkspaceOption("Tetra", MESH_WORKSPACE_OPTION_SOLID_TET),
+    MeshWorkspaceOption("Hexa", MESH_WORKSPACE_OPTION_FAST_HEX),
 )
-

@@ -35,6 +35,8 @@ DIST_DIR = SETUP_BUILD_DIR / "dist_release"
 SETUP_EXE_BUILD_DIR = SETUP_BUILD_DIR / "setup_build"
 SETUP_EXE_DIST_DIR = SETUP_BUILD_DIR / "setup_dist"
 BUILD_LOCK_FILE = ROOT / ".build_setup.lock"
+RUST_ACCELERATION_MANIFEST = ROOT / "rust" / "gitterburg_accel" / "Cargo.toml"
+RUST_BUILD_SCRIPT = ROOT / "build_rust_acceleration.ps1"
 GITHUB_CLI_CANDIDATES = (
     Path(r"C:\Program Files\GitHub CLI\gh.exe"),
     Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "GitHub CLI" / "gh.exe",
@@ -679,7 +681,20 @@ def clean_outputs() -> None:
 
 
 def build_app() -> None:
+    progress(12, "Building shared Rust calculation core...")
+    build_rust_acceleration()
+    progress(18, "Building Gitterburg app with PyInstaller...")
     run_pyinstaller([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--distpath", str(DIST_DIR), "--workpath", str(BUILD_DIR), "Gitterburg.spec"])
+
+
+def build_rust_acceleration() -> None:
+    """Build and install the native module before PyInstaller discovery."""
+    run([
+        "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+        "-File", str(RUST_BUILD_SCRIPT),
+        "-Python", sys.executable,
+        "-Manifest", str(RUST_ACCELERATION_MANIFEST),
+    ])
 
 
 def prepare_payload() -> Path:
@@ -834,10 +849,9 @@ def run_build_steps(version: str, sequence: int, publish_github: bool, delete_ol
     clean_outputs()
     write_version(version, sequence)
     write_build_sequence(sequence)
-    progress(18, "Building Gitterburg app with PyInstaller...")
     detail("Bu asama buyuk kutuphaneler nedeniyle uzun surebilir; islem devam ettikce ayrintilar burada yenilenir.")
     build_app()
-    progress(70, "Preparing DataWert-style setup payload...")
+    progress(70, "Preparing Gitterburg setup payload...")
     detail("Tamamlanan uygulama dosyalari kurulum paketine kopyalaniyor.")
     payload_app_dir = prepare_payload()
     setup_zip = write_setup_zip(payload_app_dir)
@@ -912,7 +926,7 @@ def build(
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Build the Gitterburg DataWert-style setup installer.")
+    parser = argparse.ArgumentParser(description="Build the Gitterburg setup installer.")
     parser.add_argument("--bump-minor", action="store_true")
     parser.add_argument("--bump-major", action="store_true")
     parser.add_argument("--version", default=None)

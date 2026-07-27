@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import Signal, QSize, Qt, QTimer
 from PySide6.QtGui import QCursor, QResizeEvent
 from PySide6.QtWidgets import QLabel, QSizePolicy, QWidget
 
@@ -16,6 +16,8 @@ from ui_components.scrolling_status_constants import (
 class ScrollingStatusLabel(QWidget):
     """Display short status text normally and scroll overflowing text continuously."""
 
+    messageChanged = Signal(str)
+
     def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._label = QLabel(self)
@@ -29,11 +31,15 @@ class ScrollingStatusLabel(QWidget):
 
     def setText(self, text: str) -> None:
         """Set displayed text and restart overflow scrolling."""
-        self._label.setText(str(text))
-        self._label.setToolTip(str(text))
+        normalized = str(text)
+        changed = normalized != self._label.text()
+        self._label.setText(normalized)
+        self._label.setToolTip(normalized)
         self._label.adjustSize()
         self._offset = 0
         self._sync_scroll_state()
+        if changed:
+            self.messageChanged.emit(normalized)
 
     def text(self) -> str:
         """Return the complete unscrolled status text."""

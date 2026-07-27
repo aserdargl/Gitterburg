@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from PySide6.QtCore import QTimer
@@ -16,11 +15,12 @@ from PySide6.QtWidgets import (
 )
 
 from constants import (
-    DEFAULT_RUST_ACCELERATION_ENABLED,
-    RUST_ACCELERATION_STATE_KEY,
+    SUB_TABS_PERSISTENT_DEFAULT,
+    SUB_TABS_PERSISTENT_STATE_KEY,
+    TRUSS_LATTICE_LABEL,
 )
-from services.acceleration_settings import set_rust_acceleration_enabled
 from services.app_data_paths import app_data_file
+from services.advanced_porous_spinodal_state_migration import migrate_spinodal_saved_inputs
 from services.mesh_spacing import mesh_spacing_text, normalized_mesh_spacing
 from services.model_service_constants import (
     CORE_LAYER_CENTER_X_KEY,
@@ -36,7 +36,6 @@ from services.model_service_constants import (
     CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
     CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY,
     CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
-    CORE_LAYER_TOGGLE_SUFFIX,
     CORE_LAYER_VOLUME_SHAPE_KEY,
     CORE_LAYER_WIDTH_Y_KEY,
     CORE_LAYERS_MODE,
@@ -55,13 +54,22 @@ from services.multiple_design_constants import (
     MULTIPLE_SPACING_INPUT_KEY,
 )
 from ui_components import _NoScrollComboBox
+from services.structure_item_catalog import canonical_structure_item
+from ui_components.scalar_bar_state import (
+    SCALAR_BAR_STATE_KEY,
+    apply_scalar_bar_state,
+    collect_scalar_bar_state,
+)
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
-LEFT_PANEL_STATE_VERSION = 5
+LEFT_PANEL_STATE_VERSION = 8
 LEFT_PANEL_INPUT_WIDTHS_KEY = "input_panel_widths_by_mode"
 LEFT_PANEL_MODE_OPTIONS_KEY = "mode_options"
 LEFT_PANEL_MULTIPLE_STATE_KEY = "multiple_state"
 LEFT_PANEL_SEQUENTIAL_STATES_KEY = "sequential_states"
+LAST_GENERATED_PRODUCT_KEY = "last_generated_product"
+LAST_GENERATED_MAIN_TAB_KEY = "main_tab_id"
+LAST_GENERATED_MODE_KEY = "mode_id"
 LEFT_PANEL_BOUND_WIDGETS_ATTR = "_left_panel_state_bound_widget_ids"
 LEFT_PANEL_RESTORED_INPUTS_ATTR = "_left_panel_restored_inputs"
 LEFT_PANEL_RESTORED_MODE_OPTIONS_ATTR = "_left_panel_restored_mode_options"
@@ -93,6 +101,11 @@ def _set_combo_value(widget, text: str) -> None:
     index = widget.findData(text)
     if index < 0:
         index = widget.findText(text)
+    if index < 0:
+        legacy_text = canonical_structure_item(text)
+        index = widget.findData(legacy_text)
+    if index < 0:
+        index = widget.findText(canonical_structure_item(text))
     if index >= 0:
         widget.setCurrentIndex(index)
 
@@ -200,15 +213,30 @@ class LeftPanelStateMixin:
     def _collect_left_panel_state(self) -> dict:
         return {
             "version": LEFT_PANEL_STATE_VERSION,
-            "main_tab_id": self.current_main_tab,
-            "sub_tab_id": self.current_mode,
             "inputs": self._collect_left_panel_inputs(),
-            RUST_ACCELERATION_STATE_KEY: bool(getattr(self, "rust_acceleration_enabled", False)),
+            SUB_TABS_PERSISTENT_STATE_KEY: bool(
+                getattr(self, "sub_tabs_persistent", SUB_TABS_PERSISTENT_DEFAULT)
+            ),
             LEFT_PANEL_INPUT_WIDTHS_KEY: self._collect_input_panel_widths(),
             LEFT_PANEL_MODE_OPTIONS_KEY: self._collect_left_panel_mode_options(),
             LEFT_PANEL_MULTIPLE_STATE_KEY: self._collect_left_panel_multiple_state(),
             LEFT_PANEL_SEQUENTIAL_STATES_KEY: self._collect_left_panel_sequential_states(),
+            LAST_GENERATED_PRODUCT_KEY: self._last_generated_product_state(),
+            SCALAR_BAR_STATE_KEY: collect_scalar_bar_state(self),
         }
+
+    def _last_generated_product_state(self) -> dict[str, str]:
+        """Return the most recently completed full-generation target."""
+        state = getattr(self, "_last_generated_product", {})
+        return dict(state) if isinstance(state, dict) else {}
+
+    def record_last_generated_product(self, mode: str) -> None:
+        """Remember a successfully generated product without recording previews."""
+        self._last_generated_product = {
+            LAST_GENERATED_MAIN_TAB_KEY: str(getattr(self, "current_main_tab", "")),
+            LAST_GENERATED_MODE_KEY: str(mode),
+        }
+        self._schedule_left_panel_state_save()
 
     def _collect_left_panel_inputs(self) -> dict[str, object]:
         inputs: dict[str, object] = self._saved_left_panel_inputs()
@@ -257,7 +285,7 @@ class LeftPanelStateMixin:
     def _store_left_panel_multiple_sample(self) -> None:
         if getattr(self, "current_mode", "") != MULTIPLE_MODE:
             return
-        store = getattr(getattr(self, "page_builder", None), "_store_selected_multiple_sample", None)
+        store = getattr(getattr(self, "page_builder", None), "store_selected_multiple_sample", None)
         if store is not None:
             store()
 
@@ -360,37 +388,31 @@ class LeftPanelStateMixin:
 
     def _remember_left_panel_state(self, state: dict) -> None:
         inputs = state.get("inputs", {})
+        version = int(state.get("version", 1) or 1)
         mode_options = state.get(LEFT_PANEL_MODE_OPTIONS_KEY, {})
         multiple = state.get(LEFT_PANEL_MULTIPLE_STATE_KEY, {})
         sequential = state.get(LEFT_PANEL_SEQUENTIAL_STATES_KEY, {})
-        self._left_panel_restored_version = int(state.get("version", LEFT_PANEL_STATE_VERSION) or LEFT_PANEL_STATE_VERSION)
-        setattr(self, LEFT_PANEL_RESTORED_INPUTS_ATTR, dict(inputs) if isinstance(inputs, dict) else {})
+        self._left_panel_restored_version = version
+        restored_inputs = migrate_spinodal_saved_inputs(inputs, version) if isinstance(inputs, dict) else {}
+        setattr(self, LEFT_PANEL_RESTORED_INPUTS_ATTR, restored_inputs)
         setattr(self, LEFT_PANEL_RESTORED_MODE_OPTIONS_ATTR, dict(mode_options) if isinstance(mode_options, dict) else {})
         setattr(self, LEFT_PANEL_RESTORED_MULTIPLE_ATTR, dict(multiple) if isinstance(multiple, dict) else {})
         setattr(self, LEFT_PANEL_RESTORED_SEQUENTIAL_ATTR, dict(sequential) if isinstance(sequential, dict) else {})
+        last_generated = state.get(LAST_GENERATED_PRODUCT_KEY, {})
+        self._last_generated_product = dict(last_generated) if isinstance(last_generated, dict) else {}
 
     def _apply_left_panel_state_values(self, state: dict) -> None:
         version = int(state.get("version", 1) or 1)
-        main_tab_id, sub_tab_id = self._left_panel_state_tab_ids(state)
         self._apply_left_panel_mode_options()
         self._apply_left_panel_saved_values(state, version)
-        self.switch_main_tab(main_tab_id)
-        self.switch_sub_tab(sub_tab_id)
         self._refresh_left_panel_radius_modes()
 
-    def _left_panel_state_tab_ids(self, state: dict) -> tuple[str, str]:
-        main_tab_id = state.get("main_tab_id", "lattice")
-        sub_tab_id = state.get("sub_tab_id", self.sub_tabs_by_main.get(main_tab_id, ["Normal"])[0])
-        if main_tab_id not in self.sub_tabs_by_main:
-            main_tab_id = "lattice"
-        if sub_tab_id not in self.sub_tabs_by_main.get(main_tab_id, []):
-            sub_tab_id = self.sub_tabs_by_main[main_tab_id][0]
-        return main_tab_id, sub_tab_id
-
     def _apply_left_panel_saved_values(self, state: dict, version: int) -> None:
-        self._apply_left_panel_input_values(state.get("inputs", {}), version)
-        self._apply_rust_acceleration_state(state)
+        inputs = getattr(self, LEFT_PANEL_RESTORED_INPUTS_ATTR, {})
+        self._apply_left_panel_input_values(inputs, version)
+        self._apply_sub_tabs_persistent_state(state)
         self._restore_input_panel_widths(state)
+        apply_scalar_bar_state(self, state.get(SCALAR_BAR_STATE_KEY))
 
     def _refresh_left_panel_radius_modes(self) -> None:
         for mode in self.all_modes:
@@ -405,15 +427,7 @@ class LeftPanelStateMixin:
     ) -> None:
         if not isinstance(input_values, dict):
             return
-        self._apply_core_layer_toggle_values(input_values, allowed_keys)
         self._apply_regular_input_values(input_values, version, allowed_keys)
-
-    def _apply_core_layer_toggle_values(self, input_values: dict, allowed_keys: set[str] | None) -> None:
-        for key, value in input_values.items():
-            if allowed_keys is not None and key not in allowed_keys:
-                continue
-            if str(key).endswith(CORE_LAYER_TOGGLE_SUFFIX):
-                self._apply_widget_value(self.inputs.get(key), value)
 
     def _apply_regular_input_values(
         self,
@@ -425,8 +439,6 @@ class LeftPanelStateMixin:
             if allowed_keys is not None and key not in allowed_keys:
                 continue
             if _should_skip_left_panel_input_key(str(key)):
-                continue
-            if str(key).endswith(CORE_LAYER_TOGGLE_SUFFIX):
                 continue
             self._apply_regular_input_value(str(key), value, version)
 
@@ -639,7 +651,7 @@ class LeftPanelStateMixin:
 
     def _left_panel_family_display(self, value: object) -> str:
         family = str(value or "").strip().lower()
-        labels = {"tpms": "TPMS", "lattice": "Lattice", "porous": "Porous"}
+        labels = {"tpms": "TPMS", "lattice": TRUSS_LATTICE_LABEL, "porous": "Porous"}
         return labels.get(family, str(value or "TPMS"))
 
     def _apply_left_panel_structure_color(self, region: dict, state: dict) -> None:
@@ -757,13 +769,15 @@ class LeftPanelStateMixin:
         if hasattr(widget, "currentTextChanged"):
             widget.currentTextChanged.connect(lambda _text: self._schedule_left_panel_state_save())
 
-    def _apply_rust_acceleration_state(self, state: dict) -> None:
-        enabled = bool(state.get(RUST_ACCELERATION_STATE_KEY, DEFAULT_RUST_ACCELERATION_ENABLED))
-        self.rust_acceleration_enabled = enabled
-        set_rust_acceleration_enabled(enabled)
-        checkbox = getattr(self, "rust_acceleration_checkbox", None)
+    def _apply_sub_tabs_persistent_state(self, state: dict) -> None:
+        enabled = bool(state.get(SUB_TABS_PERSISTENT_STATE_KEY, SUB_TABS_PERSISTENT_DEFAULT))
+        self.sub_tabs_persistent = enabled
+        checkbox = getattr(self, "sub_tabs_persistent_checkbox", None)
         if checkbox is not None:
             checkbox.setChecked(enabled)
+        frame = getattr(self, "sub_tabs_frame", None)
+        if frame is not None:
+            frame.setVisible(enabled)
 
     def _schedule_left_panel_state_save(self) -> None:
         if bool(getattr(self, LEFT_PANEL_RESTORING_ATTR, False)):
@@ -780,32 +794,21 @@ class LeftPanelStateMixin:
         state = self._load_left_panel_state()
         if state is None:
             return
-        try:
-            self._apply_left_panel_state(state)
-        except Exception:
-            pass
+        self._apply_left_panel_state(state)
 
     def _load_left_panel_state(self) -> dict | None:
-        try:
-            state_path = self._left_panel_state_path()
-        except Exception:
-            return None
-        if not state_path.exists():
-            return None
-        try:
-            state = json.loads(state_path.read_text(encoding="utf-8"))
-        except Exception:
-            return None
-        return state if isinstance(state, dict) else None
+        result = self.left_panel_state_repository.load(self._left_panel_state_path())
+        if result.is_success:
+            return result.value
+        self._last_left_panel_state_error = result.error
+        return None
 
     def _save_left_panel_state(self) -> None:
-        try:
-            state = self._collect_left_panel_state()
-            self._left_panel_state_path().write_text(
-                json.dumps(state, ensure_ascii=False),
-                encoding="utf-8",
-            )
-        except Exception:
-            pass
+        result = self.left_panel_state_repository.save(
+            self._left_panel_state_path(),
+            self._collect_left_panel_state(),
+        )
+        if not result.is_success:
+            self._last_left_panel_state_error = result.error
 
 

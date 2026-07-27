@@ -7,6 +7,7 @@ import numpy as np
 
 from core.analysis import MeshStats
 from services.model_result_assembler import ModelAssemblyInput, assemble_generated_model
+from services.model_service_constants import FUSION_VOLUME_ORDER_KEY
 
 
 class ModelResultAssemblerTest(unittest.TestCase):
@@ -33,6 +34,15 @@ class ModelResultAssemblerTest(unittest.TestCase):
         self.assertIn("assemble_generated_model(", source)
         self.assertNotIn("overlay_info = {", source)
         self.assertNotIn("GeneratedModel(", source)
+
+    def test_coordinate_off_fusion_keeps_sequential_material_order(self) -> None:
+        """Automatic stacking must still paint later Fusion structures last."""
+        input_data = _input()
+        input_data.values.update({"core_layers_enabled": True, "core_layer_coordinates_enabled": False})
+
+        result = assemble_generated_model(input_data)
+
+        self.assertTrue(result.overlay_info[FUSION_VOLUME_ORDER_KEY])
 
     def test_generated_twist_is_preserved_for_solid_volume_points(self) -> None:
         """Solid tetra points must receive the same generated twist as the surface."""

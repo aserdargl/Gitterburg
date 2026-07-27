@@ -1,4 +1,13 @@
+from services.mesh_representation import SURFACE_MESH, TETRAHEDRAL_VOLUME
+from services.tetra_interior_policy import TETRA_INTERIOR_SIZE_FACTOR
+
 STICKY_ACTION_ROW_SPACING = 5
+STICKY_SURFACE_EXPORT_BUTTON_TEXT = "Surface"
+STICKY_SURFACE_EXPORT_BUTTON_TOOLTIP = "Export a standard surface mesh such as STL or 3MF."
+STICKY_FEM_MESH_BUTTON_TEXT = "FEM Mesh"
+STICKY_FEM_MESH_BUTTON_TOOLTIP = "Prepare a tetrahedral or hexahedral mesh for solver export."
+STICKY_STEP_SOLID_BUTTON_TEXT = "STEP Solid"
+STICKY_STEP_SOLID_BUTTON_TOOLTIP = "Export a validated closed B-Rep solid as STEP."
 STICKY_CAD_MESH_BUTTON_TEXT = "Mesh"
 STICKY_CAD_MESH_BUTTON_TOOLTIP = "Apply mesh spacing to every CAD region."
 STICKY_DIVIDER_OBJECT_NAME = "StickyActionsDivider"
@@ -11,6 +20,20 @@ STICKY_MESH_INPUT_DECIMALS = 3
 STICKY_MESH_INPUT_STEP = 0.005
 STICKY_MESH_LABEL_STYLE = "font-weight: 600; color: #51472F;"
 STICKY_MESH_LABEL_TEXT = "Mesh"
+STICKY_REPRESENTATION_LABEL_TEXT = "Representation"
+STICKY_REPRESENTATION_COMBO_WIDTH = 112
+STICKY_REPRESENTATION_ITEMS = (
+    ("Surface", SURFACE_MESH),
+    ("Tetra Volume", TETRAHEDRAL_VOLUME),
+)
+STICKY_REPRESENTATION_TOOLTIP = (
+    "Generate a triangle surface or fill the material region with tetrahedral volume cells."
+)
+STICKY_ADAPTIVE_INTERIOR_TEXT = f"Adaptive Interior ×{TETRA_INTERIOR_SIZE_FACTOR:g}"
+STICKY_ADAPTIVE_INTERIOR_TOOLTIP = (
+    "Preserve the generated surface and target interior tetrahedra at three times "
+    "the applied surface mesh spacing."
+)
 STICKY_MESH_LINE_EDIT_STYLE = (
     "QLineEdit { background: transparent; color: #18212F; border: none; "
     "padding: 0px; font-size: 10pt; }"
@@ -28,4 +51,3 @@ STICKY_MESH_UNIT_COMBO_STYLE = (
     "border-radius: 8px; padding: 0px 0px 0px 2px; font-size: 9pt; }"
     "QComboBox::drop-down { width: 0px; border: none; background: transparent; }"
 )
-

@@ -19,24 +19,36 @@ class PreviewResponsivenessTests(unittest.TestCase):
         self.assertIn("live_preview_point_budget: int = MODEL_LIVE_PREVIEW_POINT_BUDGET", source)
         self.assertIn("cad_live_preview_mesh_points: int = DEFAULT_CAD_LIVE_PREVIEW_MESH_POINTS", source)
         self.assertIn("cad_live_preview_point_budget: int = MODEL_CAD_PREVIEW_POINT_BUDGET", source)
-        self.assertIn("MODEL_PREVIEW_POINT_BUDGET = 350_000", constants)
-        self.assertIn("MODEL_LIVE_PREVIEW_POINT_BUDGET = 180_000", constants)
-        self.assertIn("MODEL_CAD_PREVIEW_POINT_BUDGET = 220_000", constants)
-        self.assertIn(
-            "def _point_budget_for_run(self, preview: bool, mode: str | None = None) -> int | None:\n            return None",
-            generation_source,
-        )
+        self.assertIn("MODEL_PREVIEW_POINT_BUDGET = 120_000", constants)
+        self.assertIn("MODEL_LIVE_PREVIEW_POINT_BUDGET = 60_000", constants)
+        self.assertIn("MODEL_CAD_PREVIEW_POINT_BUDGET = 120_000", constants)
+        self.assertIn("return self.live_preview_point_budget", generation_source)
+        self.assertIn("return self.preview_point_budget", generation_source)
         self.assertNotIn("self.preview_point_budget = 900_000", source)
         self.assertNotIn("self.live_preview_point_budget = 450_000", source)
 
     def test_active_preview_is_replaced_instead_of_queued(self) -> None:
         source = _source("ui_components/main_window_generation_mixin.py")
         constants = _source("ui_components/main_window_generation_constants.py")
+        lifecycle = _source("services/generation_lifecycle.py")
 
         self.assertIn("def _replace_active_preview_request(self, request: GenerationRequest) -> bool:", source)
         self.assertIn("self.cancel_active_generation(clear_pending=False)", source)
         self.assertIn("GENERATION_PREVIEW_SKIPPED_STATUS_TEMPLATE", source)
         self.assertIn("preview skipped while generation is running", constants)
+        cancel_block = lifecycle.split("def cancel(", 1)[1].split("def finish_thread", 1)[0]
+        self.assertNotIn(".wait(", cancel_block)
+        self.assertNotIn(".terminate(", cancel_block)
+
+    def test_partial_meshes_never_cross_into_the_viewport(self) -> None:
+        """Streamed generation may stay chunked without progressive rendering."""
+        worker = _source("services/generation_worker.py")
+        generation = _source("ui_components/main_window_generation_mixin.py")
+        render = _source("ui_components/render_camera_scene_mixin.py")
+
+        self.assertNotIn("mesh_chunk_ready", worker + generation)
+        self.assertNotIn("append_live_mesh_chunk", generation + render)
+        self.assertNotIn("_live_mesh_generation_id", render)
 
     def test_live_preview_toggle_keys_are_centralized(self) -> None:
         source = _source("ui_components/main_window_generation_mixin.py")

@@ -1,0 +1,32 @@
+from __future__ import annotations
+
+GENERATION_PROGRESS_START_PERCENT = 0
+GENERATION_PROGRESS_COMPLETE_PERCENT = 100
+GENERATION_PROGRESS_FINAL_MODEL_PERCENT = 92
+GENERATION_PROGRESS_VIEWPORT_BUILD_PERCENT = 97
+GENERATION_PROGRESS_RENDER_PERCENT = 99
+
+GENERATION_STAGE_PERCENTAGES = {
+    "initialization": 2,
+    "input validation": 5,
+    "advanced porous generator": 12,
+    "streamed generation": 8,
+    "grid creation": 12,
+    "imported boundary mask": 18,
+    "scalar field evaluation": 30,
+    "thickness field calculation": 55,
+    "mesh extraction": 72,
+    "mesh statistics": 88,
+    "multiple assembly": 90,
+    "final model assembly": GENERATION_PROGRESS_FINAL_MODEL_PERCENT,
+    "surface mesh finalization": 94,
+    "volume mesh generation": 94,
+    "ready for viewport": 96,
+    "completed": GENERATION_PROGRESS_COMPLETE_PERCENT,
+}
+
+STREAM_GRADIENT_PROGRESS_RANGE = (10, 24)
+STREAM_THRESHOLD_PROGRESS_RANGE = (10, 30)
+STREAM_MESH_PROGRESS_RANGE = (30, 90)
+STREAM_EXPORT_PROGRESS_RANGE = (10, 94)
+STREAM_FINALIZATION_PERCENT = GENERATION_PROGRESS_FINAL_MODEL_PERCENT

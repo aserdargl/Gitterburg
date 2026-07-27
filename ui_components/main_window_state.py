@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from constants import (
-    DEFAULT_RUST_ACCELERATION_ENABLED,
     INPUT_PANEL_DEFAULT_WIDTH,
     MESH_AXIS_MIN_POINTS,
     MESH_QUALITY_MAX_POINTS,
@@ -12,7 +11,9 @@ from constants import (
     MODEL_COLOR,
     MODEL_LIVE_PREVIEW_POINT_BUDGET,
     MODEL_PREVIEW_POINT_BUDGET,
+    SUB_TABS_PERSISTENT_DEFAULT,
 )
+from services.mesh_representation import DEFAULT_MESH_REPRESENTATION
 from ui_components.main_window_state_constants import (
     DEFAULT_ABOUT_MUSIC_INDEX,
     DEFAULT_ACTION_BUTTON_FONT_SIZE,
@@ -32,12 +33,18 @@ from ui_components.main_window_state_constants import (
     DEFAULT_PERFORMANCE_PROFILE,
     DEFAULT_PREVIEW_MESH_POINTS,
     DEFAULT_SECTION_AXIS,
-    DEFAULT_SECTION_CAP_COLOR,
-    DEFAULT_SECTION_SOLID_VIEW_ENABLED,
     DEFAULT_SUB_TAB_FONT_SIZE,
 )
 from ui_components.render_style_constants import (
     SCALAR_BAR_DEFAULT_TITLE,
+    SCALAR_BAR_DEFAULT_POSITION,
+    SCALAR_BAR_DEFAULT_PRECISION,
+    SCALAR_BAR_DEFAULT_FONT_FAMILY,
+    SCALAR_BAR_DEFAULT_FONT_SIZE,
+    SCALAR_BAR_DEFAULT_PALETTE,
+    SCALAR_BAR_DEFAULT_TEXT_BOLD,
+    SCALAR_BAR_DEFAULT_TEXT_COLOR,
+    SCALAR_BAR_DEFAULT_TEXT_ITALIC,
     SURFACE_MESH_EDGE_COLOR,
     SURFACE_MESH_EDGE_OPACITY,
 )
@@ -52,8 +59,6 @@ class MainWindowInitialState:
     current_tone: int = DEFAULT_CURRENT_TONE
     current_lighting: int = DEFAULT_CURRENT_LIGHTING
     section_axis: str = DEFAULT_SECTION_AXIS
-    section_solid_view_enabled: bool = DEFAULT_SECTION_SOLID_VIEW_ENABLED
-    section_cap_color: str = DEFAULT_SECTION_CAP_COLOR
     preview_mesh_points: int = DEFAULT_PREVIEW_MESH_POINTS
     preview_point_budget: int = MODEL_PREVIEW_POINT_BUDGET
     live_preview_point_budget: int = MODEL_LIVE_PREVIEW_POINT_BUDGET
@@ -63,10 +68,10 @@ class MainWindowInitialState:
     mesh_quality_mid_points: int = DEFAULT_MESH_QUALITY_MID_POINTS
     mesh_quality_max_points: int = MESH_QUALITY_MAX_POINTS
     performance_profile: str = DEFAULT_PERFORMANCE_PROFILE
-    rust_acceleration_enabled: bool = DEFAULT_RUST_ACCELERATION_ENABLED
     input_panel_width_px: int = INPUT_PANEL_DEFAULT_WIDTH
     main_tab_font_size: int = DEFAULT_MAIN_TAB_FONT_SIZE
     sub_tab_font_size: int = DEFAULT_SUB_TAB_FONT_SIZE
+    sub_tabs_persistent: bool = SUB_TABS_PERSISTENT_DEFAULT
     action_button_font_size: int = DEFAULT_ACTION_BUTTON_FONT_SIZE
     input_button_font_size: int = DEFAULT_INPUT_BUTTON_FONT_SIZE
     input_text_font_size: int = DEFAULT_INPUT_TEXT_FONT_SIZE
@@ -75,6 +80,7 @@ class MainWindowInitialState:
     music_index: int = DEFAULT_MUSIC_INDEX
     about_music_index: int = DEFAULT_ABOUT_MUSIC_INDEX
     current_main_tab: str = DEFAULT_MAIN_TAB
+    mesh_representation: str = DEFAULT_MESH_REPRESENTATION
 
 
 def apply_main_window_initial_state(window: Any, state: MainWindowInitialState, app_version: str) -> None:
@@ -103,18 +109,26 @@ def _apply_input_collections(window: Any) -> None:
 
 
 def _apply_model_state(window: Any, state: MainWindowInitialState) -> None:
-    from services.texture.history import TextureGeometryHistory
-
     window.current_model = None
+    window.current_model_is_visual_preview = False
+    window.current_product_cache_key = None
     window.current_mesh = None
     window.current_mesh_actor = None
     window.current_vedo_mesh = None
     window.current_axes_actor = None
-    window.current_trap_overlay_actor = None
+    window.current_section_volume_edges_actor = None
     window.selection_controller = None
-    window.texture_history = TextureGeometryHistory()
     window.texture_preview_source_mesh = None
+    window._texture_apply_selected_faces = set()
+    window._texture_preview_cache = None
+    window._texture_preview_source_cache = None
+    window._texture_async_proxy_cache = None
+    window._texture_preview_pending = False
     window._texture_preview_rendering = False
+    window._texture_gpu_preview_key = None
+    window._texture_gpu_preview_faces = set()
+    window._texture_gpu_preview_mask_rings = None
+    window._texture_gpu_preview_pending_faces = set()
     window.current_color = state.current_color
 
 
@@ -125,13 +139,20 @@ def _apply_render_state(window: Any, state: MainWindowInitialState) -> None:
     window.section_enabled = False
     window.section_axis = state.section_axis
     window.section_position = 0
-    window.section_cap_enabled = state.section_solid_view_enabled
-    window.section_cap_color = state.section_cap_color
     window.gradient_enabled = False
     window.csa_enabled = False
     window.field_view_enabled = False
     window.scalar_bar_title = SCALAR_BAR_DEFAULT_TITLE
-    window.surface_mesh_edges_enabled = True
+    window.scalar_bar_position = SCALAR_BAR_DEFAULT_POSITION
+    window.scalar_bar_precision = SCALAR_BAR_DEFAULT_PRECISION
+    window.scalar_bar_font_family = SCALAR_BAR_DEFAULT_FONT_FAMILY
+    window.scalar_bar_font_size = SCALAR_BAR_DEFAULT_FONT_SIZE
+    window.scalar_bar_title_font_size = SCALAR_BAR_DEFAULT_FONT_SIZE
+    window.scalar_bar_text_color = SCALAR_BAR_DEFAULT_TEXT_COLOR
+    window.scalar_bar_text_bold = SCALAR_BAR_DEFAULT_TEXT_BOLD
+    window.scalar_bar_text_italic = SCALAR_BAR_DEFAULT_TEXT_ITALIC
+    window.scalar_palette_mode = SCALAR_BAR_DEFAULT_PALETTE
+    window.surface_mesh_edges_enabled = False
     window.surface_mesh_edge_color = SURFACE_MESH_EDGE_COLOR
     window.surface_mesh_edge_opacity = SURFACE_MESH_EDGE_OPACITY
 
@@ -139,7 +160,7 @@ def _apply_render_state(window: Any, state: MainWindowInitialState) -> None:
 def _apply_project_state(window: Any) -> None:
     window.key_light = None
     window.fill_lights = []
-    window.compare_windows = []
+    window.main_render_settings_window = None
     window.appearance_dialog = None
     window.current_project_path = None
     window.imported_geometry = None
@@ -168,6 +189,7 @@ def _apply_layout_state(window: Any, state: MainWindowInitialState) -> None:
     window._manual_input_panel_width_by_mode = {}
     window.main_tab_font_size = state.main_tab_font_size
     window.sub_tab_font_size = state.sub_tab_font_size
+    window.sub_tabs_persistent = state.sub_tabs_persistent
     window.action_button_font_size = state.action_button_font_size
     window.input_button_font_size = state.input_button_font_size
     window.input_text_font_size = state.input_text_font_size
@@ -176,9 +198,9 @@ def _apply_layout_state(window: Any, state: MainWindowInitialState) -> None:
 
 def _apply_generation_state(window: Any, state: MainWindowInitialState, app_version: str) -> None:
     window.performance_profile = state.performance_profile
-    window.rust_acceleration_enabled = state.rust_acceleration_enabled
     window._generation_counter = state.generation_counter
     window._app_version = app_version
+    window.mesh_representation = state.mesh_representation
 
 
 def _apply_audio_state(window: Any, state: MainWindowInitialState) -> None:

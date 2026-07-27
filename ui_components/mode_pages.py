@@ -1,28 +1,33 @@
-from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QCheckBox, QLabel,
-    QComboBox, QHBoxLayout, QPushButton, QVBoxLayout, QWidget,
+    QHBoxLayout, QPushButton, QVBoxLayout, QWidget,
 )
 
 from constants import C_BTN_GREEN, CUSTOM_STRUT_EDIT_BUTTON_TEXT, CUSTOM_STRUT_ITEM
 from localization import PAGE_TITLES, UI_LABELS
-from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from services.cad_structure_modes import (
     CAD_STRUCTURE_COMBO_WIDTH,
     CAD_STRUCTURE_DEFAULT_CELL,
     CAD_STRUCTURE_DEFAULT_DENSITY,
     CAD_STRUCTURE_DEFAULT_MESH,
-    CAD_STRUCTURE_MODE_DEFINITIONS,
     cad_structure_mode_definition,
 )
-from services.cad_sketch_mode import CAD_SKETCH_MODE
-from services.model_service_constants import CORE_LAYERS_MODE
 from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X_LABEL, SAMPLE_WIDTH_Y_LABEL
-from services.multiple_design_constants import MULTIPLE_MODE
-from services.texture.surface_style_catalog import SURFACE_FINISH_MODE
 from services.negative_geometry_constants import NEGATIVE_BUTTON_LABEL
 from services.structure_item_catalog import structure_items_for_family
+from services.lattice_variant_constants import LATTICE_VARIANT_KEY, LATTICE_VARIANTS
+from services.ui_performance_constants import (
+    UI_STEP_DIMENSION_FIELDS_CREATED,
+    UI_STEP_EQUATION_CONTROLS_CREATED,
+    UI_STEP_MODE_FIELDS_CREATED,
+    UI_STEP_MODE_PAGE_FINALIZED,
+    UI_STEP_MODE_PAGE_HEADER_CREATED,
+    UI_STEP_MODE_PAGE_SHELL_CREATED,
+    UI_STEP_SEQUENTIAL_CONTROLS_CREATED,
+    UI_STEP_STRUCTURE_SELECTOR_CREATED,
+)
+from services.ui_performance_log import record_ui_performance_step
 from .advanced_pages import AdvancedPageMixin
 from .bound_slider_row import create_bound_slider_row
 from .custom_pages import CustomPageMixin
@@ -41,6 +46,7 @@ from .button_factory import make_equation_toggle_button
 from .cad_sketch_page import CadSketchPageMixin
 from .equation_editor_factory import create_custom_equation_editor
 from .custom_strut_editor_dialog import show_custom_strut_editor
+from .coordinate_system_selector import CoordinateSystemSelector
 
 _SLIDER_MIN = -500   # → -5.00
 _SLIDER_MAX = 500    # →  5.00
@@ -54,15 +60,12 @@ from .mode_page_equation_mixin import ModePageEquationMixin
 from .mode_page_variant_mixin import ModePageVariantMixin
 
 from .mode_page_fields_mixin import ModePageFieldsMixin
+from .mode_page_registry import DEFAULT_MODE_PAGE_REGISTRY, ModePageRegistry
 
 NEGATIVE_TOGGLE_FONT_PX = 12
 NEGATIVE_TOGGLE_HEIGHT = 20
 NEGATIVE_TOGGLE_COLUMN_MIN_WIDTH = FORM_LABEL_MIN_WIDTH
 NEGATIVE_TOGGLE_STYLE = "QCheckBox { color: #18212F; font-size: 12px; font-weight: 400; spacing: 6px; }"
-COORDINATE_SELECTOR_WIDTH = 116
-COORDINATE_SELECTOR_HEIGHT = 22
-COORDINATE_SELECTOR_FONT_PX = 10
-COORDINATE_SELECTOR_SPACING = 2
 COORDINATE_SELECTOR_ROW_SPACING = FORM_ROW_SPACING
 DEFAULT_UI_LANGUAGE = "EN"
 COORDINATE_SYSTEM_LABELS = {
@@ -111,63 +114,46 @@ class ModePageBuilder(
     PorousPageMixin,
     CustomPageMixin,
 ):
-    def __init__(self, app):
+    def __init__(
+        self,
+        app,
+        registry: ModePageRegistry = DEFAULT_MODE_PAGE_REGISTRY,
+    ):
         self.app = app
+        self._registry = registry
 
 
     def create_mode_page(self, mode):
-        if mode == "Texture Studio":
-            return self._create_texture_studio_page()
-        if mode == SURFACE_FINISH_MODE:
-            return self._create_surface_finish_page()
-        if mode == "FDM":
-            return self._create_fdm_printing_page()
-        if mode == "Surface Mesh":
-            return self._create_mesh_workspace_page()
-        if mode == MULTIPLE_MODE:
-            return self._create_multiple_page()
-        if mode == CAD_SKETCH_MODE:
-            return self._create_cad_sketch_page()
-        if mode == "Region Studio":
-            return self._create_region_studio_page()
-        if mode == "Contacts":
-            return self._create_region_contacts_page()
-        if mode in CAD_STRUCTURE_MODE_DEFINITIONS:
-            return self._create_cad_structure_page(mode)
-        if mode == "Equation":
-            return self._create_advanced_equation_page()
-        if mode in {"Weierstrass Parametric", "Weierstrass Implicit"}:
-            return self._create_weierstrass_page(mode)
-        if mode == CORE_LAYERS_MODE:
-            return self._create_sequential_merge_page(mode)
-        if self._is_fusion_mode(mode):
-            return self._create_sequential_merge_page(mode)
-        if mode in {"Waffle Slabs", "Folded Plate Structures", "Shell Structures"}:
-            return self._create_plate_page(mode)
-        if mode in ADVANCED_POROUS_MODES:
-            return self._create_advanced_porous_page(mode)
-        if mode in {"Voronoi Cell", "Advanced Voronoi", "Stochastic Foam"}:
-            return self._create_porous_page(mode)
-        if mode in getattr(self.app, "placeholder_modes", set()):
-            return self._create_placeholder_page(mode)
-        if mode == "Custom Field":
-            return self._create_custom_field_page()
-        if mode == "Hybrid":
-            return self._create_hybrid_page()
+        """Build a specialized or standard page for the requested mode."""
+        resolution = self._registry.resolve(self, mode)
+        if resolution.matched:
+            return resolution.page
         scroll, _, layout = self._make_scroll_page()
+        record_ui_performance_step(UI_STEP_MODE_PAGE_SHELL_CREATED)
         title, subtitle = self._add_mode_page_header(
             layout,
             mode,
             self._subtitle_for_mode(mode),
             coordinate_selector=True,
         )
+        record_ui_performance_step(UI_STEP_MODE_PAGE_HEADER_CREATED)
 
         type_items = self._items_for_mode(mode)
         selector_row = QWidget()
         selector_layout = QVBoxLayout(selector_row)
         selector_layout.setContentsMargins(0, 0, 0, 0)
         selector_layout.setSpacing(4)
-        self.add_input(selector_layout, f"{mode}_type", "Lattice", is_dropdown=True, combo_items=type_items, wide=196)
+        self.add_input(selector_layout, f"{mode}_type", self._structure_selector_label(mode), is_dropdown=True, combo_items=type_items, wide=196)
+        self.add_input(
+            selector_layout,
+            f"{mode}_{LATTICE_VARIANT_KEY}",
+            "Form",
+            is_dropdown=True,
+            combo_items=list(LATTICE_VARIANTS),
+            wide=196,
+        )
+        variant_row = self.app.input_meta[f"{mode}_{LATTICE_VARIANT_KEY}"]["row"]
+        variant_row.setVisible(self._family_for_mode(mode) == "lattice")
         self._add_custom_strut_editor_button(selector_layout, mode)
         if mode == "Graded":
             type_meta = self.app.input_meta.get(f"{mode}_type", {})
@@ -176,11 +162,12 @@ class ModePageBuilder(
             if type_meta.get("unit") is not None:
                 type_meta["unit"].hide()
         layout.addWidget(selector_row)
+        record_ui_performance_step(UI_STEP_STRUCTURE_SELECTOR_CREATED)
 
         parameters = self._make_group(PAGE_TITLES["EN"]["parameters"])
         parameters_layout = parameters.layout()
         self._add_mode_specific_fields(mode, parameters_layout)
-
+        record_ui_performance_step(UI_STEP_MODE_FIELDS_CREATED)
         inline_unit_cell_keys = {
             "Normal": "Normal_cell",
             "Gradient": "g_cell",
@@ -209,9 +196,10 @@ class ModePageBuilder(
         self.add_input(sample_layout, f"{mode}_lz", SAMPLE_HEIGHT_Z_LABEL, 5, "mm")
         self.add_input(sample_layout, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
         sample_layout.addWidget(self._create_sandwich_row(mode, default_thickness=1.0))
+        record_ui_performance_step(UI_STEP_DIMENSION_FIELDS_CREATED)
         boundary_widget = self.app.inputs[f"{mode}_bound"]
         boundary_widget.currentTextChanged.connect(lambda _, m=mode: self.app.update_radius_state(m))
-        if mode in getattr(self.app, "coordinate_selector_combos", {}):
+        if mode in getattr(self.app, "coordinate_system_selectors", {}):
             coord_note = QLabel("")
             coord_note.setWordWrap(True)
             coord_note.setVisible(False)
@@ -234,6 +222,7 @@ class ModePageBuilder(
         if mode == "Auxetic":
             custom_toggle.setVisible(False)
         self.app.inputs[custom_key] = custom_toggle
+        self._bind_equation_structure_selector(mode, custom_toggle)
         custom_group = self._make_group(PAGE_TITLES["EN"]["custom"])
         custom_group.setVisible(False)
         custom_layout = custom_group.layout()
@@ -272,7 +261,7 @@ class ModePageBuilder(
         if mode == "Gradient" and hasattr(self.app, "_gradient_parameter_host"):
             layout.addWidget(self.app._gradient_parameter_host)
         layout.addWidget(sample)
-        if mode in getattr(self.app, "coordinate_selector_combos", {}):
+        if mode in getattr(self.app, "coordinate_system_selectors", {}):
             layout.addWidget(coord_note)
         layout.addWidget(custom_group)
         twist_group = self._add_twist_fields(mode)
@@ -314,6 +303,7 @@ class ModePageBuilder(
             equation_group.setTitle("Geometry Definition")
         layout.addWidget(equation_group)
         self._bind_mode_equation(mode, equation_box)
+        record_ui_performance_step(UI_STEP_EQUATION_CONTROLS_CREATED)
         self.app.page_meta[mode] = {
             "title": title,
             "subtitle": subtitle,
@@ -338,9 +328,17 @@ class ModePageBuilder(
             "equation_group": equation_group,
             "equation_box": equation_box,
             "live_toggle": live_toggle,
+            "unit_cell_geometry": {
+                "before": sample,
+                "group": None,
+                "layout": layout,
+            },
         }
+        self._sync_unit_cell_geometry_group(mode)
         self.app.update_radius_state(mode)
+        record_ui_performance_step(UI_STEP_SEQUENTIAL_CONTROLS_CREATED)
         layout.addStretch()
+        record_ui_performance_step(UI_STEP_MODE_PAGE_FINALIZED)
         return scroll
 
     def _add_custom_strut_editor_button(self, layout, mode: str) -> None:
@@ -455,8 +453,8 @@ class ModePageBuilder(
         return header_button_style(color, font_size, font_weight)
 
     def _add_coordinate_selector(self, layout, mode):
-        if not hasattr(self.app, "coordinate_selector_combos"):
-            self.app.coordinate_selector_combos = {}
+        if not hasattr(self.app, "coordinate_system_selectors"):
+            self.app.coordinate_system_selectors = {}
         if not hasattr(self.app, "coordinate_systems"):
             self.app.coordinate_systems = {}
 
@@ -473,36 +471,20 @@ class ModePageBuilder(
         selector_row_layout.setContentsMargins(0, 0, 0, 0)
         selector_row_layout.setSpacing(COORDINATE_SELECTOR_ROW_SPACING)
         selector_row_layout.addWidget(self._create_negative_toggle(mode))
-        selector = QWidget()
-        selector_layout = QHBoxLayout(selector)
-        selector_layout.setContentsMargins(0, 0, 0, 0)
-        selector_layout.setSpacing(COORDINATE_SELECTOR_SPACING)
-        combo = self._create_coordinate_selector_combo(mode, active_system)
-        self.app.coordinate_selector_combos[mode] = combo
+        selector = self._create_coordinate_system_selector(mode, active_system)
+        self.app.coordinate_system_selectors[mode] = selector
         if mode == "Gradient":
-            self.app._gradient_coord_combo = combo
-        selector_layout.addWidget(combo)
+            self.app._gradient_coord_selector = selector
         selector_row_layout.addWidget(selector)
         selector_row_layout.addStretch()
         layout.addWidget(selector_row)
 
-    def _create_coordinate_selector_combo(self, mode: str, active_system: str) -> QComboBox:
-        """Create the shared coordinate-system dropdown for mode headers."""
-        combo = QComboBox()
-        self._populate_coordinate_selector_combo(combo, active_system)
-        combo.setFixedSize(COORDINATE_SELECTOR_WIDTH, COORDINATE_SELECTOR_HEIGHT)
-        combo.setStyleSheet(self._coordinate_combo_style())
-        combo.currentIndexChanged.connect(lambda _index, m=mode, c=combo: self._on_coordinate_selector_changed(m, c))
-        return combo
-
-    def _populate_coordinate_selector_combo(self, combo: QComboBox, active_system: str) -> None:
-        """Load localized coordinate-system choices without abbreviations."""
-        combo.blockSignals(True)
-        combo.clear()
-        for key in COORDINATE_SYSTEM_LABELS[DEFAULT_UI_LANGUAGE]:
-            combo.addItem(self._coordinate_system_label(key), key)
-        combo.setCurrentIndex(max(0, combo.findData(active_system, Qt.UserRole)))
-        combo.blockSignals(False)
+    def _create_coordinate_system_selector(self, mode: str, active_system: str) -> CoordinateSystemSelector:
+        """Create the shared icon-only coordinate-system selector."""
+        labels = COORDINATE_SYSTEM_LABELS[self._language_key()]
+        selector = CoordinateSystemSelector(labels, active_system)
+        selector.systemChanged.connect(lambda system, selected_mode=mode: self._on_coordinate_selector_clicked(selected_mode, system))
+        return selector
 
     def _create_negative_toggle(self, mode: str) -> QCheckBox:
         """Create the compact Negative checkbox for coordinate-enabled pages."""
@@ -523,10 +505,6 @@ class ModePageBuilder(
         toggle.setMinimumWidth(NEGATIVE_TOGGLE_COLUMN_MIN_WIDTH)
         toggle.setFixedHeight(NEGATIVE_TOGGLE_HEIGHT)
         toggle.setStyleSheet(NEGATIVE_TOGGLE_STYLE)
-
-    def _on_coordinate_selector_changed(self, mode: str, combo: QComboBox) -> None:
-        """Apply the coordinate-system value selected in the dropdown."""
-        self._on_coordinate_selector_clicked(mode, str(combo.currentData(Qt.UserRole)))
 
     def _on_coordinate_selector_clicked(self, mode, system):
         if mode == "Gradient":
@@ -557,13 +535,6 @@ class ModePageBuilder(
     def _update_gradient_coord_note(self):
         self._update_coord_note("Gradient")
 
-    def _coordinate_combo_style(self) -> str:
-        """Return the compact shared style for coordinate dropdowns."""
-        return self._combo_style().replace(
-            f"font-size: {self._input_text_font_px()}px;",
-            f"font-size: {COORDINATE_SELECTOR_FONT_PX}px;",
-        )
-
     def _language_key(self) -> str:
         """Return the active UI language key with a stable English fallback."""
         language = getattr(self.app, "current_language", DEFAULT_UI_LANGUAGE)
@@ -589,17 +560,15 @@ class ModePageBuilder(
 
     def _refresh_coordinate_selector_texts(self) -> None:
         """Refresh all coordinate selector labels from the active language."""
-        for mode, combo in getattr(self.app, "coordinate_selector_combos", {}).items():
-            active = self._coordinate_system_for_mode(mode)
-            self._populate_coordinate_selector_combo(combo, active)
+        labels = COORDINATE_SYSTEM_LABELS[self._language_key()]
+        for selector in getattr(self.app, "coordinate_system_selectors", {}).values():
+            selector.refresh_labels(labels)
 
     def _set_gradient_coordinate_system(self, system):
         self.app._gradient_coord_system = system
-        combo = getattr(self.app, "_gradient_coord_combo", None)
-        if combo is not None:
-            combo.blockSignals(True)
-            combo.setCurrentIndex(max(0, combo.findData(system, Qt.UserRole)))
-            combo.blockSignals(False)
+        selector = getattr(self.app, "_gradient_coord_selector", None)
+        if selector is not None:
+            selector.set_current_system(system)
 
         specs = {
             "cartesian": [

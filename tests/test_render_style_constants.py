@@ -5,8 +5,12 @@ from pathlib import Path
 from ui_components.render_style_constants import (
     REGION_RENDER_COLORS,
     SCALAR_BAR_DEFAULT_TITLE,
+    SCALAR_BAR_DEFAULT_PRECISION,
     SCALAR_BAR_LABEL_FORMAT,
     SCALAR_BAR_FONT_OPTIONS,
+    SCALAR_BAR_FONT_SIZE_MAX,
+    SCALAR_BAR_FONT_SIZE_MIN,
+    SCALAR_BAR_FONT_SIZE_OPTIONS,
     SCALAR_BAR_TEXT_COLORS,
     SURFACE_MESH_EDGE_COLOR,
     SURFACE_MESH_EDGE_COLOR_SWATCHES,
@@ -28,6 +32,9 @@ CENTRAL_CONSTANTS = {
     "REGION_RENDER_COLORS",
     "SCALAR_BAR_DEFAULT_TITLE",
     "SCALAR_BAR_FONT_OPTIONS",
+    "SCALAR_BAR_FONT_SIZE_MAX",
+    "SCALAR_BAR_FONT_SIZE_MIN",
+    "SCALAR_BAR_FONT_SIZE_OPTIONS",
     "SCALAR_BAR_LABEL_FORMAT",
     "SCALAR_BAR_TEXT_COLORS",
     "SURFACE_MESH_EDGE_COLOR",
@@ -53,11 +60,13 @@ class RenderStyleConstantsTest(unittest.TestCase):
 
     def test_scalar_mixin_uses_central_render_style_constants(self) -> None:
         """Scalar rendering must read palette and font options from one source."""
-        source = (ROOT / "ui_components" / "render_scalar_mixin.py").read_text(encoding="utf-8")
+        source = (ROOT / "ui_components" / "render_scalar_settings_mixin.py").read_text(encoding="utf-8")
         self.assertIn("from ui_components.render_style_constants import", source)
         self.assertGreaterEqual(len(REGION_RENDER_COLORS), 8)
         self.assertGreaterEqual(len(SCALAR_BAR_FONT_OPTIONS), 5)
         self.assertGreaterEqual(len(SCALAR_BAR_TEXT_COLORS), 5)
+        self.assertEqual(SCALAR_BAR_FONT_SIZE_MIN, min(SCALAR_BAR_FONT_SIZE_OPTIONS))
+        self.assertEqual(SCALAR_BAR_FONT_SIZE_MAX, max(SCALAR_BAR_FONT_SIZE_OPTIONS))
 
     def test_main_mesh_actor_shows_surface_mesh_edges(self) -> None:
         """Generated surface actors must show the triangle network when enabled."""
@@ -113,7 +122,7 @@ class RenderStyleConstantsTest(unittest.TestCase):
 
     def test_surface_mesh_edge_color_uses_mini_picker_swatches(self) -> None:
         """Display menu must use the compact mesh-line color picker."""
-        source = (ROOT / "ui_components" / "render_scalar_mixin.py").read_text(encoding="utf-8")
+        source = (ROOT / "ui_components" / "render_scalar_settings_mixin.py").read_text(encoding="utf-8")
         self.assertIn("_surface_mesh_edge_color_widget", source)
         self.assertIn("SURFACE_MESH_EDGE_COLOR_SWATCHES", source)
         self.assertGreaterEqual(len(SURFACE_MESH_EDGE_COLOR_SWATCHES), 8)
@@ -150,7 +159,11 @@ class RenderStyleConstantsTest(unittest.TestCase):
         from ui_components.render_mixin import RenderMixin
 
         self.assertEqual("%.2f", SCALAR_BAR_LABEL_FORMAT)
-        self.assertEqual("%.2f", RenderMixin._scalar_bar_label_format(0.0, 0.0005))
+        owner = RenderMixin()
+        self.assertEqual("%.2f", owner._scalar_bar_label_format(0.0, 0.0005))
+        owner.scalar_bar_precision = 4
+        self.assertEqual("%.4f", owner._scalar_bar_label_format(0.0, 0.0005))
+        self.assertEqual(2, SCALAR_BAR_DEFAULT_PRECISION)
         self.assertEqual("Density", SCALAR_BAR_DEFAULT_TITLE)
         self.assertEqual(":.2f", VEDO_SCALAR_BAR_LABEL_FORMAT)
 
@@ -163,7 +176,7 @@ class RenderStyleConstantsTest(unittest.TestCase):
         for legacy_format in ('"%.3f"', '"%.4f"', '"%.5f"', '":6.4g"', "_visualization_label or"):
             self.assertNotIn(legacy_format, camera_source)
             self.assertNotIn(legacy_format, compare_source)
-        self.assertIn("ScalarBarTitleEditFilter(self)", layout_source)
+        self.assertIn("ScalarBarInteractionFilter(self)", layout_source)
         self.assertIn("preview_vtk_widget.installEventFilter", layout_source)
 
 

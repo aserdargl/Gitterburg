@@ -18,7 +18,7 @@ from .advanced_blend_constants import (
     WENDLAND_BLEND_KEY,
     WENDLAND_BLEND_NOTE,
 )
-from .base_merge_method import BaseMergeMethod, MergeContext, MergeFieldState, MergeMethodParameter, _as_float_array, transition_coordinate
+from .base_merge_method import BaseMergeMethod, MergeContext, MergeFieldState, MergeMethodParameter, interpolated_merge_state, transition_coordinate
 
 
 class WendlandCompactBlendMethod(BaseMergeMethod):
@@ -50,9 +50,7 @@ class WendlandCompactBlendMethod(BaseMergeMethod):
         """Return fields interpolated by a Wendland C2 partition of unity."""
         coordinate = transition_coordinate(context, _width(params), _shift(params))
         weight = _wendland_weight(coordinate)
-        threshold = _interpolate(left.threshold, right.threshold, left.raw_field, weight)
-        raw_field = _interpolate(left.raw_field, right.raw_field, left.raw_field, weight)
-        return MergeFieldState(right.name, right.family, raw_field, threshold, np.abs(raw_field) - threshold)
+        return interpolated_merge_state(left, right, weight)
 
 
 def _wendland_weight(coordinate: np.ndarray) -> np.ndarray:
@@ -64,12 +62,6 @@ def _wendland_weight(coordinate: np.ndarray) -> np.ndarray:
 def _wendland_c2(radius: np.ndarray) -> np.ndarray:
     support = np.maximum(1.0 - np.clip(radius, 0.0, 1.0), 0.0)
     return np.power(support, 4) * ((4.0 * np.clip(radius, 0.0, 1.0)) + 1.0)
-
-
-def _interpolate(left: np.ndarray, right: np.ndarray, template: np.ndarray, weight: np.ndarray) -> np.ndarray:
-    left_values = _as_float_array(left, template)
-    right_values = _as_float_array(right, template)
-    return ((1.0 - weight) * left_values + weight * right_values).astype(np.float32, copy=False)
 
 
 def _width(params: Mapping[str, float]) -> float:

@@ -21,6 +21,7 @@ from localization import PAGE_TITLES
 from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X_LABEL, SAMPLE_WIDTH_Y_LABEL
 from services.merge_coordinate import normalized_merge_axis_label
 from services.merge_methods import merge_method_by_display_name
+from services.lattice_variant_constants import LATTICE_VARIANT_KEY
 from services.structure_family_visibility import VISIBLE_STRUCTURE_FAMILIES
 from .collapsible_group_box import create_collapsible_group_box
 from services.model_service_constants import (
@@ -28,24 +29,28 @@ from services.model_service_constants import (
     CORE_LAYER_CARTESIAN,
     CORE_LAYER_COORDINATES,
     CORE_LAYER_DEBUG_PREFIX,
-    CORE_LAYER_DEFAULT_SPAN_MM,
     CORE_LAYER_ENABLED_KEY,
-    CORE_LAYER_HEIGHT_Z_KEY,
-    CORE_LAYER_RANGE_FROM_KEY,
-    CORE_LAYER_RANGE_TO_KEY,
+    CORE_LAYER_LENGTH_X_KEY,
     CORE_LAYER_SHAPE_LABEL,
-    CORE_LAYER_TOGGLE_LABEL,
-    CORE_LAYER_TOGGLE_SUFFIX,
     CORE_LAYERS_MODE,
     FIELD_THICKNESS_KEY,
     OVERLAY_AXIS_DEBUG_PREFIX,
     THICKNESS_CONTROL_MODE_KEY,
 )
+from services.fusion_mode_constants import (
+    FUSION_NESTED_MERGE_AXIS,
+    FUSION_NESTED_MODE,
+    nested_volume_default_size,
+)
+from services.nested_fusion_constants import NESTED_FUSION_VOLUME_SHAPES
 from ui_components.custom_widgets import _ChoiceButtonGroup, _NoScrollComboBox
-from ui_components.core_layer_range_controls import attach_core_structure_range_controls
 from ui_components.core_layer_volume_controls import (
     attach_core_structure_volume_controls,
     core_volume_widget_keys,
+)
+from ui_components.fusion_structure_size_controls import (
+    attach_fusion_structure_size_controls,
+    fusion_structure_size_widget_keys,
 )
 from ui_components.mode_value_collectors import (
     STRUCTURE_THICKNESS_MODE,
@@ -58,10 +63,6 @@ from ui_components.hybrid_layout_constants import HYBRID_OPACITY_COLLAPSED_WIDTH
 from ui_components.opacity_control import make_opacity_button, make_opacity_panel, make_opacity_wrap
 
 HYBRID_STRUCTURE_COLORS = ["#E53935", "#1E88E5", "#43A047", "#FDD835", "#8E24AA", "#FB8C00", "#00ACC1", "#3949AB"]
-CORE_TOGGLE_WIDTH = 58
-CORE_TOGGLE_HEIGHT = 25
-
-
 from .fusion_card_builders import make_structure_card, make_merge_card
 
 
@@ -158,89 +159,9 @@ def sequential_mode_state(builder, mode: str) -> dict:
     }
 
 
-def fusion_core_toggle_key(mode: str) -> str:
-    """Return the stored input key for a Fusion core-layer toggle."""
-    return f"{mode}{CORE_LAYER_TOGGLE_SUFFIX}"
-
-
 def fusion_core_layers_enabled(builder, mode: str) -> bool:
-    """Return whether a sequential Fusion mode is using core-shell layers."""
-    if mode == CORE_LAYERS_MODE:
-        return True
-    toggle = builder.app.inputs.get(fusion_core_toggle_key(mode))
-    return bool(toggle is not None and toggle.isChecked())
-
-
-def _replace_axis_items(combo: QComboBox, items: list[str], fallback: str) -> None:
-    current = combo.currentText()
-    combo.blockSignals(True)
-    combo.clear()
-    combo.addItems(items)
-    combo.setCurrentText(current if current in items else fallback)
-    combo.blockSignals(False)
-
-
-def _sync_axis_label(builder, axis_key: str, text: str) -> None:
-    label = builder.app.input_meta.get(axis_key, {}).get("label")
-    if label is not None:
-        label.setText(text)
-
-
-def _sync_coordinate_selector_enabled(builder, mode: str, enabled: bool) -> None:
-    combo = getattr(builder.app, "coordinate_selector_combos", {}).get(mode)
-    if combo is not None:
-        combo.setEnabled(enabled)
-        combo.setVisible(enabled)
-    note = getattr(builder.app, "_coord_notes", {}).get(mode)
-    if note is not None and not enabled:
-        note.hide()
-
-
-def _region_count_from_input(builder, mode: str) -> int:
-    state = sequential_mode_state(builder, mode)
-    count_input = getattr(builder.app, state["count_input_attr"], None)
-    try:
-        return max(2, min(10, int(float(count_input.text() or "3"))))
-    except (ValueError, AttributeError):
-        return 3
-
-
-def sync_fusion_core_controls(builder, mode: str, rebuild: bool = True) -> None:
-    """Apply the Fusion core toggle to axis controls and merge cards."""
-    core_enabled = fusion_core_layers_enabled(builder, mode)
-    axis_key = f"{mode}_axis"
-    axis = builder.app.inputs.get(axis_key)
-    if axis is not None:
-        items = list(CORE_LAYER_COORDINATES) if core_enabled else list(AXES_ITEMS)
-        _replace_axis_items(axis, items, CORE_LAYER_CARTESIAN if core_enabled else "Z")
-        _sync_axis_label(builder, axis_key, CORE_LAYER_SHAPE_LABEL if core_enabled else CORE_LAYER_AXIS_LABEL)
-    toggle = builder.app.inputs.get(fusion_core_toggle_key(mode))
-    if toggle is not None:
-        toggle.setStyleSheet(builder._merge_group_button_style(core_enabled))
-    _sync_coordinate_selector_enabled(builder, mode, not core_enabled)
-    if rebuild:
-        rebuild_sequential_regions(builder, mode, _region_count_from_input(builder, mode))
-
-
-def add_fusion_core_toggle(builder, mode: str, axis_key: str) -> QPushButton:
-    """Add the Core toggle beside a Fusion mode's axis selector."""
-    toggle = QPushButton(CORE_LAYER_TOGGLE_LABEL)
-    toggle.setCheckable(True)
-    toggle.setFixedSize(CORE_TOGGLE_WIDTH, CORE_TOGGLE_HEIGHT)
-    toggle.setToolTip("Use core-to-shell layer boundaries instead of a straight merge axis.")
-    toggle_key = fusion_core_toggle_key(mode)
-    builder.app.inputs[toggle_key] = toggle
-    builder.app.input_meta[toggle_key] = {
-        "label": None,
-        "unit": None,
-        "base_text": CORE_LAYER_TOGGLE_LABEL,
-        "row": builder.app.input_meta[axis_key]["row"],
-    }
-    axis_layout = builder.app.input_meta[axis_key]["row"].layout()
-    axis_layout.insertWidget(max(axis_layout.count() - 1, 0), toggle)
-    toggle.toggled.connect(lambda _checked, m=mode: sync_fusion_core_controls(builder, m))
-    sync_fusion_core_controls(builder, mode, rebuild=False)
-    return toggle
+    """Return whether the mode owns per-structure physical volumes."""
+    return mode == CORE_LAYERS_MODE or builder._is_fusion_mode(mode)
 
 
 def sequential_structure_defaults(builder, mode: str, index: int) -> tuple[str, str]:
@@ -271,13 +192,13 @@ def capture_sequential_state(builder, mode: str) -> tuple[list[dict], list[dict]
             "custom_enabled": widget["custom"].isChecked(),
             "custom_equation": widget["eq"].toPlainText(),
             "color": _structure_color(widget, index),
+            LATTICE_VARIANT_KEY: widget[LATTICE_VARIANT_KEY].currentText(),
         })
+        structures[-1].update(widget.get("_core_geometry_state", {}))
         if widget.get("cell") is not None:
             structures[-1].update(_structure_parameter_state(widget))
-        if mode == CORE_LAYERS_MODE:
+        if widget.get(CORE_LAYER_LENGTH_X_KEY) is not None:
             structures[-1].update(_structure_volume_state(widget))
-        if widget.get(CORE_LAYER_RANGE_FROM_KEY) is not None:
-            structures[-1].update(_structure_range_state(widget))
     for widget in getattr(builder.app, state["merge_widgets_attr"], []):
         merge_state = {
             "method_display": widget["method"].currentData() or widget["method"].currentText(),
@@ -310,20 +231,9 @@ def _structure_parameter_state(widget: dict) -> dict[str, object]:
     }
 
 
-def _structure_range_state(widget: dict) -> dict[str, object]:
-    state = {
-        CORE_LAYER_RANGE_FROM_KEY: widget[CORE_LAYER_RANGE_FROM_KEY].value(),
-        CORE_LAYER_RANGE_TO_KEY: widget[CORE_LAYER_RANGE_TO_KEY].value(),
-    }
-    height_control = widget.get(CORE_LAYER_HEIGHT_Z_KEY)
-    if height_control is not None:
-        state[CORE_LAYER_HEIGHT_Z_KEY] = height_control.value()
-    return state
-
-
 def _structure_volume_state(widget: dict) -> dict[str, object]:
     state = {}
-    for key in core_volume_widget_keys():
+    for key in (*core_volume_widget_keys(), *fusion_structure_size_widget_keys()):
         control = widget.get(key)
         if control is not None and hasattr(control, "value"):
             state[key] = control.value()
@@ -331,6 +241,8 @@ def _structure_volume_state(widget: dict) -> dict[str, object]:
             state[key] = control.isChecked()
         elif control is not None and hasattr(control, "currentText"):
             state[key] = control.currentText()
+        elif isinstance(control, (int, float, str)):
+            state[key] = control
     return state
 
 
@@ -350,15 +262,6 @@ def refresh_sequential_merge_labels(builder, mode: str):
         merge_widget["description"].setText(method.short_description)
 
 
-def _merge_card_state(builder, mode: str, index: int, count: int, preserved: dict | None) -> dict | None:
-    if not fusion_core_layers_enabled(builder, mode):
-        return preserved
-    state = dict(preserved or {})
-    state[CORE_LAYER_ENABLED_KEY] = True
-    state.setdefault("boundary_position", (index + 1) * CORE_LAYER_DEFAULT_SPAN_MM)
-    return state
-
-
 def _structure_card_state(builder, mode: str, preserved: dict | None) -> dict | None:
     if not fusion_core_layers_enabled(builder, mode):
         return preserved
@@ -370,6 +273,8 @@ def _structure_card_state(builder, mode: str, preserved: dict | None) -> dict | 
 def _sequential_axis_debug_label(builder, mode: str, axis: str) -> str:
     label = normalized_merge_axis_label(axis)
     prefix = CORE_LAYER_DEBUG_PREFIX if fusion_core_layers_enabled(builder, mode) else OVERLAY_AXIS_DEBUG_PREFIX
+    if mode == FUSION_NESTED_MODE:
+        return f"{prefix}={FUSION_NESTED_MERGE_AXIS}"
     return f"{prefix}={label}"
 
 
@@ -404,7 +309,7 @@ def rebuild_sequential_regions(builder, mode: str, count: int):
                 builder,
                 mode,
                 index,
-                _merge_card_state(builder, mode, index, count, preserved_merge),
+                preserved_merge,
             )
             if mode == "Hybrid":
                 widget["layout"].addWidget(merge_frame)
@@ -417,8 +322,14 @@ def rebuild_sequential_regions(builder, mode: str, count: int):
     setattr(builder.app, state["merge_widgets_attr"], merge_widgets)
     if mode == CORE_LAYERS_MODE:
         attach_core_structure_volume_controls(structure_widgets)
-    elif fusion_core_layers_enabled(builder, mode):
-        attach_core_structure_range_controls(structure_widgets, merge_widgets, mode != CORE_LAYERS_MODE)
+    elif mode == FUSION_NESTED_MODE:
+        attach_core_structure_volume_controls(
+            structure_widgets, show_coordinates=False, show_shape=True,
+            show_subtract=False, default_size=nested_volume_default_size,
+            allowed_shapes=NESTED_FUSION_VOLUME_SHAPES,
+        )
+    elif builder._is_fusion_mode(mode):
+        attach_fusion_structure_size_controls(structure_widgets)
     for region in structure_widgets:
         for widget in _structure_live_widgets(region):
             builder.app.register_live_preview_widget(widget, mode)
@@ -456,6 +367,7 @@ def _structure_live_widgets(region: dict) -> list[QWidget]:
             region["custom"],
             region["eq"],
             *[region.get(key) for key in core_volume_widget_keys()],
+            *[region.get(key) for key in fusion_structure_size_widget_keys()],
         ] if widget is not None
     ]
 
@@ -704,28 +616,32 @@ def _structure_density_summary(structure: dict) -> str:
 
 
 def create_sequential_merge_page(builder, mode: str):
+    is_fusion = builder._is_fusion_mode(mode)
     scroll, _, layout = builder._make_scroll_page()
     title, subtitle = builder._add_mode_page_header(
         layout,
         mode,
         builder._subtitle_for_mode(mode),
-        coordinate_selector=mode != CORE_LAYERS_MODE,
+        coordinate_selector=mode != CORE_LAYERS_MODE and not is_fusion,
     )
 
-    params = builder._make_group(PAGE_TITLES["EN"]["parameters"])
-    pl = params.layout()
+    params = None if is_fusion else builder._make_group(PAGE_TITLES["EN"]["parameters"])
+    mesh_state_host = QWidget() if is_fusion else None
+    if mesh_state_host is not None:
+        mesh_state_host.setVisible(False)
+    pl = QVBoxLayout(mesh_state_host) if mesh_state_host is not None else params.layout()
     cell_key = "hy_cell" if mode == "Hybrid" else f"{mode}_cell"
     axis_key = "hy_axis" if mode == "Hybrid" else f"{mode}_axis"
-    if mode != CORE_LAYERS_MODE:
+    if is_fusion:
+        builder.add_input(pl, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
+    elif mode != CORE_LAYERS_MODE:
         builder.add_input(pl, cell_key, "Unit Cell Size", 1, "mm")
     if mode == CORE_LAYERS_MODE:
         builder.add_input(pl, axis_key, CORE_LAYER_SHAPE_LABEL, is_dropdown=True, combo_items=list(CORE_LAYER_COORDINATES), wide=196)
         builder.app.inputs[axis_key].setCurrentText(CORE_LAYER_CARTESIAN)
-    else:
+    elif not is_fusion:
         builder.add_input(pl, axis_key, CORE_LAYER_AXIS_LABEL, is_dropdown=True, combo_items=AXES_ITEMS, wide=196)
         builder.app.inputs[axis_key].setCurrentText("Z")
-        if builder._is_fusion_mode(mode):
-            add_fusion_core_toggle(builder, mode, axis_key)
     unit_cell_group = None
     if mode == "Hybrid":
         cell_row = builder.app.input_meta[cell_key]["row"]
@@ -750,25 +666,29 @@ def create_sequential_merge_page(builder, mode: str):
         combined_layout.addWidget(axis_row)
         combined_layout.addStretch()
         pl.addWidget(combined_row)
-    elif mode != CORE_LAYERS_MODE:
+    elif mode != CORE_LAYERS_MODE and not is_fusion:
         unit_cell_group = builder._build_unit_cell_group(mode, [cell_key])
         if unit_cell_group is not None:
             layout.addWidget(unit_cell_group)
-    layout.addWidget(params)
+    if params is not None:
+        layout.addWidget(params)
+    if mesh_state_host is not None:
+        layout.addWidget(mesh_state_host)
 
-    sample = builder._make_group(PAGE_TITLES["EN"]["sample"])
-    sl = sample.layout()
-    builder.add_input(sl, f"{mode}_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
-    builder.add_input(sl, f"{mode}_radius", "Radius", 1, "mm")
-    builder.add_input(sl, f"{mode}_lx", SAMPLE_LENGTH_X_LABEL, 5, "mm")
-    builder.add_input(sl, f"{mode}_ly", SAMPLE_WIDTH_Y_LABEL, 5, "mm")
-    if mode != CORE_LAYERS_MODE:
-        builder.add_input(sl, f"{mode}_lz", SAMPLE_HEIGHT_Z_LABEL, 5, "mm")
-    builder.add_input(sl, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
-    sl.addWidget(builder._create_sandwich_row(mode, default_thickness=1.0))
-    builder.app.inputs[f"{mode}_bound"].currentTextChanged.connect(lambda _, m=mode: builder.app.update_radius_state(m))
-    if mode != CORE_LAYERS_MODE:
-        layout.addWidget(sample)
+    sample = None if is_fusion else builder._make_group(PAGE_TITLES["EN"]["sample"])
+    if sample is not None:
+        sl = sample.layout()
+        builder.add_input(sl, f"{mode}_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
+        builder.add_input(sl, f"{mode}_radius", "Radius", 1, "mm")
+        builder.add_input(sl, f"{mode}_lx", SAMPLE_LENGTH_X_LABEL, 5, "mm")
+        builder.add_input(sl, f"{mode}_ly", SAMPLE_WIDTH_Y_LABEL, 5, "mm")
+        if mode != CORE_LAYERS_MODE:
+            builder.add_input(sl, f"{mode}_lz", SAMPLE_HEIGHT_Z_LABEL, 5, "mm")
+        builder.add_input(sl, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
+        sl.addWidget(builder._create_sandwich_row(mode, default_thickness=1.0))
+        builder.app.inputs[f"{mode}_bound"].currentTextChanged.connect(lambda _, m=mode: builder.app.update_radius_state(m))
+        if mode != CORE_LAYERS_MODE:
+            layout.addWidget(sample)
 
     regions_group = builder._make_group(PAGE_TITLES["EN"]["regions"])
     rl = regions_group.layout()
@@ -872,7 +792,7 @@ def create_sequential_merge_page(builder, mode: str):
     twist_group = builder._add_twist_fields(mode)
     layout.addWidget(twist_group)
 
-    if mode in getattr(builder.app, "coordinate_selector_combos", {}):
+    if not is_fusion and mode in getattr(builder.app, "coordinate_system_selectors", {}):
         coord_note = QLabel("")
         coord_note.setWordWrap(True)
         coord_note.setVisible(False)
@@ -888,24 +808,16 @@ def create_sequential_merge_page(builder, mode: str):
             lambda _, m=mode: builder._update_coord_note(m)
         )
 
-    live_widgets = [
-        count_input,
-        builder.app.inputs[axis_key],
-        builder.app.inputs[f"{mode}_lx"],
-        builder.app.inputs[f"{mode}_ly"],
-        builder.app.inputs[f"{mode}_mesh"],
-        builder.app.inputs[f"{mode}_sandwich_en"],
-        builder.app.inputs[f"{mode}_sandwich_thk"],
-        builder.app.inputs[f"{mode}_bound"],
-        builder.app.inputs[f"{mode}_radius"],
-    ]
-    if mode != CORE_LAYERS_MODE:
-        live_widgets.append(builder.app.inputs[f"{mode}_lz"])
-    if mode != CORE_LAYERS_MODE:
-        live_widgets.append(builder.app.inputs[cell_key])
-    core_toggle = builder.app.inputs.get(fusion_core_toggle_key(mode))
-    if core_toggle is not None:
-        live_widgets.append(core_toggle)
+    live_widgets = [count_input, builder.app.inputs[f"{mode}_mesh"]]
+    if not is_fusion:
+        live_widgets.extend([
+            builder.app.inputs[axis_key], builder.app.inputs[f"{mode}_lx"],
+            builder.app.inputs[f"{mode}_ly"], builder.app.inputs[f"{mode}_sandwich_en"],
+            builder.app.inputs[f"{mode}_sandwich_thk"], builder.app.inputs[f"{mode}_bound"],
+            builder.app.inputs[f"{mode}_radius"],
+        ])
+        if mode != CORE_LAYERS_MODE:
+            live_widgets.extend([builder.app.inputs[f"{mode}_lz"], builder.app.inputs[cell_key]])
     for region in getattr(builder.app, state["structure_widgets_attr"], []):
         live_widgets.extend(_structure_live_widgets(region))
         if builder._is_fusion_mode(mode):
@@ -915,15 +827,15 @@ def create_sequential_merge_page(builder, mode: str):
         if merge.get("boundary_position") is not None:
             live_widgets.append(merge["boundary_position"])
         live_widgets.extend(merge.get("param_widgets", {}).values())
-    live_keys = [f"{mode}_mesh"] if mode == CORE_LAYERS_MODE else [
+    live_keys = [f"{mode}_mesh"] if mode == CORE_LAYERS_MODE or is_fusion else [
         f"{mode}_radius",
         f"{mode}_mesh",
         f"{mode}_lx",
         f"{mode}_ly",
     ]
-    if mode != CORE_LAYERS_MODE:
+    if mode != CORE_LAYERS_MODE and not is_fusion:
         live_keys.append(f"{mode}_lz")
-    if mode != CORE_LAYERS_MODE:
+    if mode != CORE_LAYERS_MODE and not is_fusion:
         live_keys.insert(0, cell_key)
     live_group, live_toggle, live_controls_layout = builder._add_live_slider_panel(layout, mode, live_keys, live_widgets)
     live_dynamic_group = create_collapsible_group_box("Hybrid / Fusion Sliders")
@@ -957,7 +869,8 @@ def create_sequential_merge_page(builder, mode: str):
     }
     rebuild_sequential_live_controls(builder, mode)
     refresh_sequential_ui(builder, mode)
-    builder.app.update_radius_state(mode)
+    if not is_fusion:
+        builder.app.update_radius_state(mode)
     layout.addStretch()
     return scroll
 

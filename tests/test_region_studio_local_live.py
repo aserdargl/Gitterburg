@@ -16,13 +16,13 @@ class RegionStudioLocalLiveTests(unittest.TestCase):
         self.assertIn("self._region_studio_schedule_single_region(control)", source)
 
     def test_local_region_generate_reports_running_status(self) -> None:
-        """Local Generate must give visible feedback before long generation work."""
+        """Local Generate must use the cancellable process path."""
         source = inspect.getsource(RegionStudioGenerationMixin._region_studio_generate_single_region)
 
-        self.assertIn("region {action} running", source)
-        self.assertIn("QApplication.processEvents()", source)
+        self.assertIn('status_prefix=f"{recipe.name} region {action}"', source)
+        self.assertIn("self._region_studio_generate_async", source)
+        self.assertNotIn("region_single_model_builder.build", source)
 
 
 if __name__ == "__main__":
     unittest.main()
-

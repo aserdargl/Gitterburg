@@ -132,7 +132,7 @@ def _xy_half_distance(
 
 def _apply_core_layer_volume_dimensions(values: dict[str, Any], structures: list[dict[str, Any]]) -> dict[str, Any]:
     bounds_min, bounds_max = core_layer_volume_bounds(structures)
-    spans = np.maximum(bounds_max - bounds_min, CORE_LAYER_DEFAULT_SPAN_MM)
+    spans = bounds_max - bounds_min
     next_values = dict(values)
     next_values["length"] = float(spans[0])
     next_values["width"] = float(spans[1])

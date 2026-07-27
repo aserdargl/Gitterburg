@@ -1,5 +1,7 @@
 import unittest
 
+from ui_components.camera_view_orientation import camera_direction
+from ui_components.render_camera_constants import ORTHO_CAMERA_VIEW
 from ui_components.render_camera_scene_mixin import RenderCameraSceneMixin
 
 
@@ -36,6 +38,50 @@ class RenderCameraPivotTests(unittest.TestCase):
         self.assertTrue(renderer.camera.parallel_projection)
         self.assertGreater(renderer.camera.parallel_scale, 0.0)
 
+    def test_chunked_camera_bounds_include_every_generated_part(self) -> None:
+        """View buttons must frame the final product instead of its first slab."""
+        renderer = _RendererHarness()
+        renderer.current_mesh_parts = [
+            _MeshPart((0.0, 4.0, -2.0, 2.0, 0.0, 1.0)),
+            _MeshPart((0.0, 4.0, -2.0, 2.0, 8.0, 10.0)),
+        ]
+        renderer.current_model = _ChunkedModel()
+
+        self.assertEqual((0.0, 4.0, -2.0, 2.0, 0.0, 10.0), renderer._camera_bounds())
+
+    def test_view_button_centers_the_complete_chunked_product(self) -> None:
+        """Canonical views must target the combined final-product center."""
+        renderer = _RendererHarness()
+        renderer.current_mesh = _MeshPart((0.0, 4.0, -2.0, 2.0, 0.0, 1.0))
+        renderer.current_mesh_parts = [
+            renderer.current_mesh,
+            _MeshPart((0.0, 4.0, -2.0, 2.0, 8.0, 10.0)),
+        ]
+        renderer.current_model = _ChunkedModel()
+
+        RenderCameraSceneMixin.set_camera_view(renderer, "Top")
+
+        self.assertEqual((2.0, 0.0, 5.0), renderer.camera.focal_point)
+        self.assertEqual((0.0, 4.0, -2.0, 2.0, 0.0, 10.0), renderer.renderer.camera_bounds)
+
+    def test_ortho_button_uses_the_render_presentation_direction(self) -> None:
+        """The toolbar ORTHO action must keep the established Render angle."""
+        renderer = _RendererHarness()
+        bounds = (0.0, 20.0, -10.0, 30.0, 0.0, 120.0)
+        renderer.current_mesh = _MeshPart(bounds)
+
+        RenderCameraSceneMixin.set_camera_view(renderer, ORTHO_CAMERA_VIEW)
+
+        direction = camera_direction(ORTHO_CAMERA_VIEW)
+        expected = tuple(center + 336.0 * value for center, value in zip((10.0, 10.0, 60.0), direction))
+        for expected_value, actual_value in zip(expected, renderer.camera.position):
+            self.assertAlmostEqual(expected_value, actual_value)
+        self.assertEqual((10.0, 10.0, 60.0), renderer.camera.focal_point)
+        self.assertEqual((0.0, 0.0), renderer.camera.window_center)
+        self.assertEqual(bounds, renderer.renderer.camera_bounds)
+        self.assertEqual(renderer.renderer.fitted_parallel_scale, renderer.camera.parallel_scale)
+        self.assertTrue(renderer.camera.parallel_projection)
+
 
 class _RendererHarness(RenderCameraSceneMixin):
     def __init__(self) -> None:
@@ -62,16 +108,31 @@ class _FakePlotter:
         self.render_count += 1
 
 
+class _MeshPart:
+    def __init__(self, bounds) -> None:
+        self.bounds = bounds
+
+
+class _ChunkedModel:
+    mesh_chunks = (object(), object())
+
+
 class _FakeRenderer:
     def __init__(self, camera) -> None:
         self.camera = camera
         self.clipping_bounds = None
+        self.camera_bounds = None
+        self.fitted_parallel_scale = 73.0
 
     def GetActiveCamera(self):
         return self.camera
 
     def ResetCameraClippingRange(self, *bounds) -> None:
         self.clipping_bounds = tuple(bounds)
+
+    def ResetCamera(self, *bounds) -> None:
+        self.camera_bounds = tuple(bounds)
+        self.camera.SetParallelScale(self.fitted_parallel_scale)
 
 
 class _FakeCamera:
@@ -81,6 +142,7 @@ class _FakeCamera:
         self.window_center = (0.3, -0.2)
         self.parallel_projection = False
         self.parallel_scale = 0.0
+        self.view_up = (0.0, 1.0, 0.0)
 
     def GetFocalPoint(self):
         return self.focal_point
@@ -96,6 +158,9 @@ class _FakeCamera:
 
     def SetWindowCenter(self, x, y) -> None:
         self.window_center = (float(x), float(y))
+
+    def SetViewUp(self, *values) -> None:
+        self.view_up = tuple(float(value) for value in values)
 
     def ParallelProjectionOn(self) -> None:
         self.parallel_projection = True

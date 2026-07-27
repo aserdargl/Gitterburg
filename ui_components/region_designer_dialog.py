@@ -31,6 +31,7 @@ from services.mesh_spacing import mesh_spacing_unit_items
 
 from services.region_project_domain import RegionProject, CAD_BOUNDARY_PADDING_MM
 from ui_components.custom_widgets import _fit_combo_popup_width
+from ui_components.compact_button_tooltips import set_axis_selection_purpose
 from resources import image_asset_path
 from constants import (
     C_BG_MAIN,
@@ -520,6 +521,7 @@ class RegionDesignerDialog(RegionDesignerTableMixin, RegionDesignerMergeMixin, R
         camera_layout.addWidget(self.section_cut_btn)
         for axis in ("X", "Y", "Z"):
             axis_button = QPushButton(axis)
+            set_axis_selection_purpose(axis_button, axis)
             axis_button.setCheckable(True)
             axis_button.setFixedSize(30, 30)
             set_button_family(axis_button, ButtonFamily.AXIS)

@@ -19,8 +19,9 @@ class EquationTemplate:
 EQUATION_TEMPLATES: dict[str, tuple[EquationTemplate, ...]] = {
     IMPLICIT_EQUATION_TYPE: (
         EquationTemplate("Gyroid", "sin(X)*cos(Y) + sin(Y)*cos(Z) + sin(Z)*cos(X)"),
-        EquationTemplate("Schwarz P", "cos(X) + cos(Y) + cos(Z)"),
-        EquationTemplate("Schwarz D", "sin(X)*sin(Y)*sin(Z) + sin(X)*cos(Y)*cos(Z) + cos(X)*sin(Y)*cos(Z) + cos(X)*cos(Y)*sin(Z)"),
+        EquationTemplate("S. Primitive", "cos(X) + cos(Y) + cos(Z)"),
+        EquationTemplate("S. Diamond Surface", "cos(X)*cos(Y)*cos(Z) - sin(X)*sin(Y)*sin(Z)"),
+        EquationTemplate("S. Diamond", "sin(X)*sin(Y)*sin(Z) + sin(X)*cos(Y)*cos(Z) + cos(X)*sin(Y)*cos(Z) + cos(X)*cos(Y)*sin(Z)"),
     ),
     RBF_EQUATION_TYPE: (
         EquationTemplate("Symmetric Gaussian RBF", "Gaussian RBF centers: +/-X, +/-Y, +/-Z, center negative weight"),

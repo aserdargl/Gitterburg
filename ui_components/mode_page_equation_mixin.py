@@ -5,6 +5,7 @@ from constants import (
     EQUATION_TEXT_MIN_HEIGHT,
     EQUATION_TEXT_USER_MAX_HEIGHT,
     EQUATION_TEXT_VERTICAL_PADDING,
+    TRUSS_LATTICE_LABEL,
 )
 from core.libraries import get_lattice_equation
 from localization import MODE_SUBTITLES
@@ -96,8 +97,8 @@ class ModePageEquationMixin:
                 secondary_family = self._family_key_from_text(self.app.inputs["hi_family2"].currentText())
                 secondary = self.app.inputs["hi_type2"].currentText()
                 return (
-                    f"Primary Lattice\n{primary}:\n{self._display_equation(primary, family)}\n\n"
-                    f"Secondary Lattice ({self.app.inputs['hi_family2'].currentText()})\n{secondary}:\n{self._display_equation(secondary, secondary_family)}"
+                    f"Primary Structure\n{primary}:\n{self._display_equation(primary, family)}\n\n"
+                    f"Secondary Structure ({self.app.inputs['hi_family2'].currentText()})\n{secondary}:\n{self._display_equation(secondary, secondary_family)}"
                 )
             lattice = self.app.inputs[f"{mode}_type"].currentText()
             text = f"{lattice}\n{self._display_equation(lattice, family)}"
@@ -146,9 +147,9 @@ class ModePageEquationMixin:
                     widget.textChanged.connect(lambda _text: update())
                 if hasattr(widget, "toggled"):
                     widget.toggled.connect(lambda _checked: update())
-            combo = getattr(self.app, "_gradient_coord_combo", None)
-            if combo is not None:
-                combo.currentTextChanged.connect(lambda _text: update())
+            selector = getattr(self.app, "_gradient_coord_selector", None)
+            if selector is not None:
+                selector.systemChanged.connect(lambda _system: update())
             for key in ("_gradient_btn_density", "_gradient_btn_cell"):
                 button = getattr(self.app, key, None)
                 if button is not None:
@@ -250,13 +251,13 @@ class ModePageEquationMixin:
             if family == "lattice":
                 lattice_subtitles = {
                     "EN": {
-                        "Normal": "Single strut-based lattice architecture with shared density and size control.",
-                        "Gradient": "Directional density transitions for strut-based lattice architectures.",
-                        "Hybrid": "Blend multiple lattice architectures across the sample volume.",
+                        "Normal": f"Single {TRUSS_LATTICE_LABEL.lower()} architecture with shared density and size control.",
+                        "Gradient": f"Directional density transitions for {TRUSS_LATTICE_LABEL.lower()} architectures.",
+                        "Hybrid": f"Blend multiple {TRUSS_LATTICE_LABEL.lower()} architectures across the sample volume.",
                         "Anisotropic": "Independent strut-cell scaling along X, Y and Z axes.",
                         "Graded": "Vary strut cell size from start to end across the model.",
                         "Shift": "Apply phase shifting to a strut-based lattice along a selected axis.",
-                        "Hierarchic": "Combine primary and secondary lattice scales in one model.",
+                        "Hierarchic": f"Combine primary and secondary {TRUSS_LATTICE_LABEL.lower()} scales in one model.",
                     },
                     "TR": {
                         "Normal": "Tek bir cubuk-tabanli lattice mimarisini ortak yogunluk ve hucre boyutu ile uretir.",

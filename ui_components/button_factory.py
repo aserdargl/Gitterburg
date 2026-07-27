@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """Centralized button builders for UI construction."""
 
+from PySide6.QtCore import QSize
 from PySide6.QtWidgets import QPushButton, QSizePolicy
 
 from constants import (
@@ -29,6 +30,10 @@ from .button_styles import (
     set_button_family,
     view_tool_button_style,
 )
+from .compact_button_tooltips import set_axis_selection_purpose, set_sample_selection_purpose
+from .compact_button_tooltips import set_button_purpose
+from .icon_button_constants import HEADER_ICON_BUTTON_SIZE, HEADER_ICON_SIZE, ICON_BUTTON_MARKER, IconName
+from .icon_catalog import load_icon
 
 
 def _set_button_family(button: QPushButton, family: ButtonFamily) -> None:
@@ -50,6 +55,16 @@ def make_header_button(text: str, color: str, width: int, *, height: int = 26, f
     _apply_stylesheet(button, header_button_style(color, font_size, font_weight))
     return button
 
+
+def make_header_icon_button(icon: IconName, purpose: str, color: str) -> QPushButton:
+    """Build a compact icon-only header action with accessible purpose text."""
+    button = make_header_button("", color, HEADER_ICON_BUTTON_SIZE, height=HEADER_ICON_BUTTON_SIZE)
+    button.setIcon(load_icon(icon))
+    button.setIconSize(QSize(HEADER_ICON_SIZE, HEADER_ICON_SIZE))
+    button.setProperty(ICON_BUTTON_MARKER, True)
+    set_button_purpose(button, purpose)
+    return button
+
 def make_action_button(text: str, color: str) -> QPushButton:
     """Build a shared action button with semantic family and height."""
     button = QPushButton(text)
@@ -68,6 +83,7 @@ def make_axis_toggle_button(text: str, active: bool, font_px: int = 10, checked:
     button = QPushButton(text)
     button.setCheckable(True)
     button.setFixedSize(30, 25)
+    set_axis_selection_purpose(button, text)
     _set_button_family(button, ButtonFamily.AXIS)
     _apply_stylesheet(button, axis_button_style(checked=checked, active=active, font_px=font_px))
     return button
@@ -126,6 +142,7 @@ def make_equation_toggle_button(text: str, active: bool, font_px: int = 11) -> Q
     """Build a shared equation toggle button."""
     button = QPushButton(text)
     button.setCheckable(True)
+    button.setChecked(active)
     button.setFixedSize(74, 28)
     button.setProperty("_gitterburg_equation_toggle", True)
     _set_button_family(button, ButtonFamily.EQUATION_TOGGLE)
@@ -138,6 +155,7 @@ def make_multiple_sample_button(text: str, active: bool = False) -> QPushButton:
     button = QPushButton(text)
     button.setCheckable(True)
     button.setFixedSize(MULTIPLE_SAMPLE_BUTTON_WIDTH, MULTIPLE_SAMPLE_BUTTON_HEIGHT)
+    set_sample_selection_purpose(button, text)
     _set_button_family(button, ButtonFamily.MULTIPLE_SAMPLE)
     _apply_stylesheet(button, multiple_sample_button_style(active))
     return button

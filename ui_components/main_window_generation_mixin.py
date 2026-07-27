@@ -1,4 +1,5 @@
 import numpy as np
+from collections.abc import Callable
 from PySide6.QtCore import QThread, QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QApplication
@@ -6,15 +7,37 @@ from PySide6.QtWidgets import QApplication
 from services.generation_request import GenerationRequest
 from services.generation_request_builder import GenerationRequestBuildInput
 from services.generation_dispatcher import GenerationDispatchAction
-from services.acceleration_warning_state import pop_rust_acceleration_warning
+from services.mesh_auto_policy import with_auto_mesh_resolution
+from services.model_mesh_parts import (
+    iter_model_mesh_parts,
+    materialize_model_mesh,
+    model_uses_mesh_chunks,
+)
+from services.mesh_auto_spacing_constants import (
+    AUTO_MESH_ACTIVE_KEY,
+    AUTO_MESH_ESTIMATED_POINTS_KEY,
+    AUTO_MESH_WARNING_TEMPLATE,
+)
+from core.acceleration_warning_state import pop_rust_acceleration_warning
 from services.performance_runtime import settings_for_profile
 from services.render_result import RenderResult
 from services.model_service_constants import PHYSICAL_THICKNESS_PROFILE_KEY
+from services.mesh_representation import (
+    MESH_REPRESENTATION_KEY,
+    TETRAHEDRAL_VOLUME,
+    normalized_mesh_representation,
+)
+from services.tetra_interior_policy import (
+    ADAPTIVE_TETRA_INTERIOR_KEY,
+    DEFAULT_ADAPTIVE_TETRA_INTERIOR,
+)
 from services.worker_messages import GENERATION_CANCELLED_MESSAGE
 from ui_components.generation_status_formatter import GenerationStatusInput
 
 from constants import (
     GENERATION_MESH_DISPLAY_FAILURE_PREFIX,
+    MESH_EXPENSIVE_WARNING_POINT_THRESHOLD,
+    PREVIEW_MODEL_CACHE_LIMIT_BYTES,
     GENERATION_VIEWPORT_RENDER_FAILURE_PREFIX,
     GENERATION_VIEWPORT_UNAVAILABLE_MESSAGE,
 )
@@ -31,14 +54,23 @@ from ui_components.main_window_generation_constants import (
     GENERATION_PREVIEW_SKIPPED_STATUS_TEMPLATE,
     GENERATION_PREVIEW_UPDATING_STATUS_TEMPLATE,
     GENERATION_STATUS_CANCELLING_TEMPLATE,
+    GENERATION_PROGRESS_COMPLETE_TEXT,
+    GENERATION_PROGRESS_FORMAT,
+    GENERATION_PROGRESS_HIDE_DELAY_MS,
+    GENERATION_PROGRESS_POLL_INTERVAL_MS,
+    GENERATION_PROGRESS_START_TEXT,
+    GENERATION_VIEWPORT_BUILD_STAGE,
+    GENERATION_VIEWPORT_PREPARE_STAGE,
+    GENERATION_VIEWPORT_RENDER_STAGE,
     PREVIEW_LABEL,
     REGION_GENERATION_ERROR_HEADLINE,
     REGION_GENERATION_ERROR_MODE,
     REGION_GENERATION_MODES,
+    RUST_ACCELERATION_NOTIFICATION_TEMPLATE,
     TURKISH_GENERATION_ERROR_HEADLINE_TEMPLATE,
     TURKISH_GENERATION_ERROR_TITLE,
 )
-from ui_components.message_dialogs import show_info_box, show_warning_box
+from ui_components.status_notification_model import StatusSeverity
 from ui_components.scalar_overlay_policy import (
     ScalarButtonState,
     ScalarOverlayButtonInput,
@@ -49,21 +81,26 @@ from ui_components.scalar_overlay_policy_constants import (
     SCALAR_OVERLAY_MODE_FIELD,
     SCALAR_OVERLAY_MODE_GRADIENT,
 )
-from ui_components.button_styles import solid_phase_toggle_button_style
-from services.printability_constants import (
-    TRAP_ANALYSIS_DIALOG_TITLE,
-    TRAP_ANALYSIS_FOUND_TEMPLATE,
-    TRAP_ANALYSIS_MAX_DETAIL_ITEMS,
-    TRAP_ANALYSIS_NO_MODEL_MESSAGE,
-    TRAP_ANALYSIS_NO_TRAPS_MESSAGE,
-    TRAP_ANALYSIS_OVERLAY_ALPHA,
-    TRAP_ANALYSIS_OVERLAY_COLOR,
+from services.generation_progress_constants import (
+    GENERATION_PROGRESS_COMPLETE_PERCENT,
+    GENERATION_PROGRESS_RENDER_PERCENT,
+    GENERATION_PROGRESS_START_PERCENT,
+    GENERATION_PROGRESS_VIEWPORT_BUILD_PERCENT,
 )
-from services.printability_trap_analysis import TrapAnalysisReport, analyze_trapped_material
-from services.mesh_workspace import prepare_solid_mesh
-from services.solid_phase_mesh_quality_constants import (
-    SOLID_PHASE_NO_MODEL_MESSAGE,
+from services.product_action_queue import REGION_PRODUCT_CACHE_KEY
+from services.responsiveness_constants import (
+    SCALAR_OVERLAY_STATUS,
+    SCALAR_OVERLAY_TASK_ID,
 )
+from services.ui_performance_constants import (
+    UI_ACTION_SCALAR_OVERLAY,
+    UI_STEP_RENDER_SCENE_REBUILT,
+    UI_STEP_SCALAR_ACTORS_UPDATED,
+    UI_STEP_SCALAR_PREPARATION_COMPLETED,
+    UI_STEP_SCALAR_PREPARATION_STARTED,
+    UI_STEP_SCALAR_STATE_UPDATED,
+)
+from services.ui_performance_log import begin_ui_performance, finish_ui_performance
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
@@ -154,7 +191,11 @@ class MainWindowGenerationMixin:
             return None
 
         def _point_budget_for_run(self, preview: bool, mode: str | None = None) -> int | None:
-            return None
+            if not preview:
+                return None
+            if self._live_preview_lightweight_active:
+                return self.live_preview_point_budget
+            return self.preview_point_budget
 
         def _hide_visual_preview(self) -> None:
             self.visual_preview_active = False
@@ -178,88 +219,44 @@ class MainWindowGenerationMixin:
             self.preview_hint.show()
             self._update_gradient_button_state()
 
-        def apply_solid_phase_to_current_model(self) -> None:
-            """Prepare a tetrahedral solid mesh from the generated signed field."""
-            if self.current_model is None:
-                self.status.setText(SOLID_PHASE_NO_MODEL_MESSAGE)
-                self._set_solid_phase_button_state(False)
-                return
-            mesh_result = self._ensure_current_mesh_for_solid_phase()
-            if not mesh_result.viewport_available:
-                self.status.setText(str(mesh_result.error))
-                self._set_solid_phase_button_state(False)
-                return
-            result = prepare_solid_mesh(self.current_mesh, self.current_model)
-            if not result.ok:
-                self.status.setText(result.message)
-                self._set_solid_phase_button_state(False)
-                return
-            self.current_solid_mesh = result.solid_mesh
-            self._refresh_solid_mesh_workspace_summary(result.stats)
-            self.status.setText(result.message)
-            self._set_solid_phase_button_state(True)
-            self.apply_render_settings(reset_camera=False)
-
-        def _ensure_current_mesh_for_solid_phase(self) -> RenderResult:
-            """Build the current PyVista surface mesh when Solid is clicked first."""
-            if getattr(self, "current_mesh", None) is not None:
-                return RenderResult.available()
-            return self._prepare_current_mesh_for_render()
-
-        def _refresh_solid_mesh_workspace_summary(self, stats) -> None:
-            """Refresh Mesh workspace labels when the page has been created."""
-            builder = getattr(self, "page_builder", None)
-            refresh = getattr(builder, "_refresh_mesh_workspace_summary", None)
-            if refresh is not None:
-                refresh(solid_stats=stats)
-
-        def _on_solid_phase_button_toggled(self, checked: bool) -> None:
-            """Apply Solid material when a Solid button is enabled."""
-            if checked:
-                self._sync_solid_phase_button_style(True)
-                self.apply_solid_phase_to_current_model()
-                return
-            self.current_solid_mesh = None
-            self._sync_solid_phase_button_style(False)
-            self.apply_render_settings(reset_camera=False)
-
-        def _set_solid_phase_button_state(self, active: bool) -> None:
-            """Set Solid buttons without recursively applying material."""
-            for button in self._solid_phase_control_buttons():
-                button.blockSignals(True)
-                button.setChecked(bool(active))
-                button.blockSignals(False)
-            self._sync_solid_phase_button_style(bool(active))
-
-        def _sync_solid_phase_button_style(self, active: bool) -> None:
-            """Refresh Solid button styles and strikeout state."""
-            for button in self._solid_phase_control_buttons():
-                button.setStyleSheet(solid_phase_toggle_button_style(active))
-            self._set_solid_phase_button_strikeout(not active)
-
-        def _set_solid_phase_button_strikeout(self, enabled: bool) -> None:
-            """Toggle strikeout text on Solid buttons."""
-            for button in self._solid_phase_control_buttons():
-                font = button.font()
-                font.setStrikeOut(bool(enabled))
-                button.setFont(font)
-
-        def _solid_phase_control_buttons(self) -> list:
-            """Return every Solid button, including the legacy single-button alias."""
-            buttons = list(getattr(self, "solid_phase_buttons", []) or [])
-            legacy = getattr(self, "sticky_solid_phase_btn", None)
-            if legacy is not None and all(button is not legacy for button in buttons):
-                buttons.append(legacy)
-            return buttons
-
         def _build_pyvista_mesh(self, model) -> None:
             import pyvista as pv
 
-            verts = np.asarray(model.vertices, dtype=float)
-            padding = np.full((len(model.faces), 1), 3)
-            faces_pv = np.hstack([padding, model.faces]).flatten()
-            self.current_mesh = pv.PolyData(verts, faces_pv)
-            self.current_solid_mesh = None
+            display_parts = tuple(iter_model_mesh_parts(model))
+            self.current_mesh_parts = [
+                self._pyvista_mesh_part(part, pv)
+                for part in display_parts
+            ]
+            self.current_mesh = self.current_mesh_parts[0] if self.current_mesh_parts else pv.PolyData()
+            self.current_solid_mesh = getattr(model, "volume_mesh", None)
+
+        @staticmethod
+        def _pyvista_mesh_part(part, pyvista):
+            padding = np.full((len(part.faces), 1), 3, dtype=np.int32)
+            faces = np.hstack((padding, part.faces)).ravel()
+            return pyvista.PolyData(part.vertices, faces, deep=False)
+
+        def _materialize_current_model_mesh(
+            self,
+            rebuild_viewport: bool = True,
+        ) -> None:
+            if not model_uses_mesh_chunks(self.current_model):
+                return
+            materialize_model_mesh(self.current_model)
+            if not rebuild_viewport:
+                return
+            self._build_pyvista_mesh(self.current_model)
+
+        def _on_mesh_representation_changed(self, index: int) -> None:
+            combo = getattr(self, "mesh_representation_combo", None)
+            if combo is None or index < 0:
+                return
+            self.mesh_representation = normalized_mesh_representation(
+                {MESH_REPRESENTATION_KEY: combo.itemData(index)}
+            )
+            checkbox = getattr(self, "adaptive_tetra_interior_checkbox", None)
+            if checkbox is not None:
+                checkbox.setVisible(self.mesh_representation == TETRAHEDRAL_VOLUME)
 
         def _update_gradient_button_state(self) -> None:
             decision = self.scalar_overlay_policy.button_state(self._scalar_overlay_button_input())
@@ -306,6 +303,7 @@ class MainWindowGenerationMixin:
             self._set_scalar_overlay_mode(SCALAR_OVERLAY_MODE_FIELD if checked else None)
 
         def _set_scalar_overlay_mode(self, mode: str | None) -> None:
+            self._begin_scalar_overlay_performance(mode)
             decision = self.scalar_overlay_policy.mode_state(self._scalar_overlay_mode_input(mode))
             self.gradient_enabled = decision.gradient_enabled
             self.csa_enabled = decision.csa_enabled
@@ -319,8 +317,26 @@ class MainWindowGenerationMixin:
             self._apply_scalar_button_checked(
                 getattr(self, "field_view_button", None), self.field_view_enabled, decision.field_button_enabled
             )
+            self._record_scalar_overlay_step(UI_STEP_SCALAR_STATE_UPDATED)
             if decision.should_render:
                 self._schedule_scalar_overlay_render()
+            else:
+                self._finish_scalar_overlay_performance()
+
+        def _begin_scalar_overlay_performance(self, mode: str | None) -> None:
+            self._finish_scalar_overlay_performance()
+            self._scalar_overlay_performance = begin_ui_performance(UI_ACTION_SCALAR_OVERLAY, mode or "off")
+
+        def _record_scalar_overlay_step(self, step: str) -> None:
+            session = getattr(self, "_scalar_overlay_performance", None)
+            if session is not None:
+                session.record_step(step)
+
+        def _finish_scalar_overlay_performance(self, error: BaseException | None = None) -> None:
+            session = getattr(self, "_scalar_overlay_performance", None)
+            if session is not None:
+                finish_ui_performance(session, error)
+            self._scalar_overlay_performance = None
 
         def _scalar_overlay_mode_input(self, mode: str | None) -> ScalarOverlayModeInput:
             return ScalarOverlayModeInput(
@@ -343,6 +359,81 @@ class MainWindowGenerationMixin:
             button.blockSignals(False)
 
         def _schedule_scalar_overlay_render(self) -> None:
+            mode = self._selected_scalar_overlay_mode()
+            if mode and not self._scalar_overlay_cache_ready(mode):
+                self._start_scalar_overlay_preparation(mode)
+                return
+            self._queue_scalar_overlay_render()
+
+        def _selected_scalar_overlay_mode(self) -> str | None:
+            if self.field_view_enabled:
+                return SCALAR_OVERLAY_MODE_FIELD
+            if self.csa_enabled:
+                return SCALAR_OVERLAY_MODE_CSA
+            if self.gradient_enabled:
+                return SCALAR_OVERLAY_MODE_GRADIENT
+            return None
+
+        def _scalar_overlay_cache_ready(self, mode: str) -> bool:
+            expected = self._scalar_overlay_batch_key(mode)
+            cached = getattr(self, "_scalar_overlay_batch_cached_value", None)
+            return cached is not None and getattr(self, "_scalar_overlay_batch_cached_key", None) == expected
+
+        def _start_scalar_overlay_preparation(self, mode: str) -> None:
+            model = self.current_model
+            display_meshes = self._scalar_overlay_meshes()
+            if model is None or not display_meshes:
+                return
+            self._pending_scalar_overlay_mode = mode
+            self._record_scalar_overlay_step(UI_STEP_SCALAR_PREPARATION_STARTED)
+            self._start_background_task(
+                SCALAR_OVERLAY_TASK_ID,
+                SCALAR_OVERLAY_STATUS,
+                lambda: self._prepare_scalar_overlay(mode, model, display_meshes),
+                self._commit_scalar_overlay_preparation,
+                self._handle_scalar_overlay_preparation_failed,
+            )
+
+        def _scalar_overlay_meshes(self) -> tuple:
+            parts = tuple(getattr(self, "current_mesh_parts", ()) or ())
+            model = getattr(self, "current_model", None)
+            if parts and getattr(model, "mesh_chunks", ()):
+                return parts
+            display_mesh = self._mesh_for_display()
+            return (display_mesh,) if display_mesh is not None else ()
+
+        def _scalar_overlay_batch_key(self, mode: str) -> tuple:
+            return id(self.current_model), tuple(id(mesh) for mesh in self._scalar_overlay_meshes()), mode
+
+        def _prepare_scalar_overlay(self, mode: str, model, display_meshes):
+            values = self._scalar_values_for_meshes(display_meshes, mode)
+            return mode, id(model), tuple(id(mesh) for mesh in display_meshes), values
+
+        def _commit_scalar_overlay_preparation(self, result) -> None:
+            mode, model_id, mesh_ids, values = result
+            if (model_id, mesh_ids, mode) != self._scalar_overlay_batch_key(mode):
+                self._finish_scalar_overlay_performance()
+                return
+            if mode != self._selected_scalar_overlay_mode():
+                self._schedule_scalar_overlay_render()
+                return
+            self._record_scalar_overlay_step(UI_STEP_SCALAR_PREPARATION_COMPLETED)
+            self._cache_scalar_overlay_batch(mode, values)
+            self._queue_scalar_overlay_render()
+
+        def _cache_scalar_overlay_batch(self, mode: str, values) -> None:
+            self._scalar_overlay_batch_cached_key = self._scalar_overlay_batch_key(mode)
+            self._scalar_overlay_batch_cached_value = values
+            first_mesh = self._scalar_overlay_meshes()[0]
+            first_values, vmin, vmax = values[0][0], values[1], values[2]
+            self._scalar_field_cached_key = self._make_scalar_field_cache_key(first_mesh, mode)
+            self._scalar_field_cached_value = first_values, vmin, vmax
+
+        def _handle_scalar_overlay_preparation_failed(self, reason: str) -> None:
+            self.status.setText(f"Scalar view failed: {reason}")
+            self._finish_scalar_overlay_performance(RuntimeError(reason))
+
+        def _queue_scalar_overlay_render(self) -> None:
             if getattr(self, "_scalar_overlay_render_pending", False):
                 return
             self._scalar_overlay_render_pending = True
@@ -351,8 +442,13 @@ class MainWindowGenerationMixin:
 
             def render_later() -> None:
                 self._scalar_overlay_render_pending = False
-                self.apply_render_settings(reset_camera=False)
+                actor_updated = self._try_update_scalar_overlay()
+                if not actor_updated:
+                    self.apply_render_settings(reset_camera=False)
+                step = UI_STEP_SCALAR_ACTORS_UPDATED if actor_updated else UI_STEP_RENDER_SCENE_REBUILT
+                self._record_scalar_overlay_step(step)
                 self._set_scalar_overlay_status()
+                self._finish_scalar_overlay_performance()
 
             QTimer.singleShot(0, render_later)
 
@@ -372,89 +468,9 @@ class MainWindowGenerationMixin:
             except Exception:
                 self.status.setText(self.tr("ready"))
 
-        def run_trap_analysis(self) -> None:
-            """Run resin/powder trap analysis on the current final mesh."""
-            model = getattr(self, "current_model", None)
-            if model is None:
-                show_warning_box(self, TRAP_ANALYSIS_DIALOG_TITLE, TRAP_ANALYSIS_NO_MODEL_MESSAGE)
-                return
-            self.status.setText("Running trap analysis...")
-            QApplication.processEvents()
-            result = analyze_trapped_material(model.vertices, model.faces)
-            if not result.is_success:
-                show_warning_box(self, TRAP_ANALYSIS_DIALOG_TITLE, result.error or "Trap analysis failed.")
-                return
-            self._show_trap_overlay(result.value)
-            self._show_trap_analysis_report(result.value)
-
-        def _show_trap_analysis_report(self, report: TrapAnalysisReport) -> None:
-            message = self._trap_analysis_message(report)
-            details = self._trap_analysis_details(report)
-            self.status.setText(message)
-            show_info_box(self, TRAP_ANALYSIS_DIALOG_TITLE, message, report.warning, details)
-
-        def _trap_analysis_message(self, report: TrapAnalysisReport) -> str:
-            if not report.cavities:
-                return TRAP_ANALYSIS_NO_TRAPS_MESSAGE
-            return TRAP_ANALYSIS_FOUND_TEMPLATE.format(
-                count=len(report.cavities),
-                volume=report.total_volume_mm3,
-            )
-
-        def _trap_analysis_details(self, report: TrapAnalysisReport) -> str:
-            lines = [f"Voxel size: {report.voxel_size_mm:.3f} mm", f"Watertight: {report.is_watertight}"]
-            lines.extend(self._trap_analysis_cavity_lines(report))
-            return "\n".join(lines)
-
-        def _trap_analysis_cavity_lines(self, report: TrapAnalysisReport) -> list[str]:
-            return [
-                self._trap_analysis_cavity_line(index, cavity)
-                for index, cavity in enumerate(report.cavities[:TRAP_ANALYSIS_MAX_DETAIL_ITEMS], start=1)
-            ]
-
-        def _trap_analysis_cavity_line(self, index: int, cavity) -> str:
-            x, y, z = cavity.center_mm
-            return f"Cavity {index}: {cavity.volume_mm3:.2f} mm^3 at ({x:.2f}, {y:.2f}, {z:.2f})"
-
-        def _show_trap_overlay(self, report: TrapAnalysisReport) -> None:
-            self._clear_trap_overlay()
-            if report.overlay_mesh is None or getattr(self, "plotter", None) is None:
-                return
-            try:
-                self._add_trap_overlay_actor(report)
-            except Exception:
-                self.current_trap_overlay_actor = None
-
-        def _add_trap_overlay_actor(self, report: TrapAnalysisReport) -> None:
-            import pyvista as pv
-            import vedo
-
-            mesh = self._trap_overlay_polydata(report.overlay_mesh, pv)
-            actor_mesh = vedo.Mesh(mesh, c=TRAP_ANALYSIS_OVERLAY_COLOR, alpha=TRAP_ANALYSIS_OVERLAY_ALPHA)
-            actor_mesh.lighting("off")
-            self.plotter.add(actor_mesh)
-            self.current_trap_overlay_actor = actor_mesh.actor
-            self.plotter.render()
-            self._refresh_embedded_preview()
-
-        def _trap_overlay_polydata(self, overlay_mesh, pv):
-            padding = np.full((len(overlay_mesh.faces), 1), 3)
-            faces = np.hstack((padding, overlay_mesh.faces)).ravel()
-            return pv.PolyData(overlay_mesh.vertices, faces)
-
-        def _clear_trap_overlay(self) -> None:
-            actor = getattr(self, "current_trap_overlay_actor", None)
-            renderer = getattr(getattr(self, "plotter", None), "renderer", None)
-            if actor is not None and renderer is not None:
-                try:
-                    renderer.RemoveActor(actor)
-                except Exception:
-                    pass
-            self.current_trap_overlay_actor = None
-
         def _render_current_model(self, mode: str, preview: bool) -> None:
-            self._stop_generation_progress_updates()
             result = self._try_render_current_model(mode, preview)
+            self._stop_generation_progress_updates()
             self._set_generation_status_text(mode, preview, result.viewport_available)
             if not result.viewport_available and result.error:
                 self.status.setToolTip(result.error)
@@ -465,13 +481,41 @@ class MainWindowGenerationMixin:
 
         def _try_render_current_model(self, mode: str, preview: bool) -> RenderResult:
             had_existing_mesh = self._current_mesh_exists()
-            mesh_result = self._prepare_current_mesh_for_render()
+            mesh_result = self._prepare_render_mesh_with_progress()
             if not mesh_result.viewport_available:
                 return mesh_result
-            viewport_result = self._prepare_viewport_for_current_model(mode)
+            viewport_result = self._prepare_viewport_with_progress(mode)
             if not viewport_result.viewport_available:
                 return viewport_result
+            self._set_generation_ui_progress(
+                GENERATION_VIEWPORT_RENDER_STAGE,
+                GENERATION_PROGRESS_RENDER_PERCENT,
+            )
             return self._apply_current_model_render(mode, preview, had_existing_mesh)
+
+        def _prepare_render_mesh_with_progress(self) -> RenderResult:
+            self._set_generation_ui_progress(
+                GENERATION_VIEWPORT_BUILD_STAGE,
+                GENERATION_PROGRESS_VIEWPORT_BUILD_PERCENT,
+            )
+            return self._prepare_current_mesh_for_render()
+
+        def _prepare_viewport_with_progress(self, mode: str) -> RenderResult:
+            self._set_generation_ui_progress(
+                GENERATION_VIEWPORT_PREPARE_STAGE,
+                GENERATION_PROGRESS_VIEWPORT_BUILD_PERCENT + 1,
+            )
+            return self._prepare_viewport_for_current_model(mode)
+
+        def _set_generation_ui_progress(self, stage: str, percent: int) -> None:
+            if not hasattr(self, "spinner"):
+                return
+            self.spinner.setValue(percent)
+            self.spinner.setFormat(
+                GENERATION_PROGRESS_FORMAT.format(percent=percent, stage=stage)
+            )
+            self.status.setText(stage + "...")
+            QApplication.processEvents()
 
         def _prepare_viewport_for_current_model(self, mode: str) -> RenderResult:
             self._update_gradient_button_state()
@@ -501,6 +545,9 @@ class MainWindowGenerationMixin:
         def _finish_successful_model_render(self, mode: str) -> None:
             self._live_preview_reset_pending.discard(mode)
             self.preview_hint.hide()
+            refresh_settings = getattr(self, "_refresh_main_render_settings_target", None)
+            if callable(refresh_settings):
+                refresh_settings()
 
         def _current_mesh_exists(self) -> bool:
             return self.current_mesh is not None
@@ -575,18 +622,46 @@ class MainWindowGenerationMixin:
                 self.page_builder._region_studio_generate(preview=preview)
                 return None
             values = self._collect_mode_values(mode)
+            values = self._apply_auto_mesh_resolution(mode, values)
+            values[MESH_REPRESENTATION_KEY] = self.mesh_representation
+            checkbox = getattr(self, "adaptive_tetra_interior_checkbox", None)
+            values[ADAPTIVE_TETRA_INTERIOR_KEY] = (
+                checkbox.isChecked()
+                if checkbox is not None
+                else DEFAULT_ADAPTIVE_TETRA_INTERIOR
+            )
+            self._pending_auto_mesh_warning = ""
             if negative:
                 from services.negative_geometry_constants import NEGATIVE_GEOMETRY_KEY
 
                 values[NEGATIVE_GEOMETRY_KEY] = True
-            if not self._confirm_expensive_mesh_request(mode, values, preview):
-                return None
+            self._remember_expensive_mesh_warning(values, preview)
             return self.generation_request_builder.build(
                 self._generation_request_build_input(mode, preview, values)
             )
 
-        def _confirm_expensive_mesh_request(self, mode: str, values: dict, preview: bool) -> bool:
-            return True
+        def _apply_auto_mesh_resolution(self, mode: str, values: dict) -> dict:
+            key = f"{mode}_mesh"
+            if key not in self.inputs or not self._is_auto_mesh_enabled(key):
+                return values
+            dimensions = self._auto_mesh_dimensions_for_key(key)
+            result = with_auto_mesh_resolution(values, dimensions)
+            self._set_mesh_value_mm(key, float(result["mesh"]))
+            return result
+
+        def _remember_expensive_mesh_warning(self, values: dict, preview: bool) -> None:
+            points = int(values.get(AUTO_MESH_ESTIMATED_POINTS_KEY, 0) or 0)
+            if preview or not values.get(AUTO_MESH_ACTIVE_KEY):
+                return
+            if points <= MESH_EXPENSIVE_WARNING_POINT_THRESHOLD:
+                return
+            self._pending_auto_mesh_warning = self._expensive_auto_mesh_message(values, points)
+
+        def _expensive_auto_mesh_message(self, values: dict, points: int) -> str:
+            return AUTO_MESH_WARNING_TEMPLATE.format(
+                points=points,
+                spacing=float(values["mesh"]),
+            )
 
         def _generation_request_build_input(
             self, mode: str, preview: bool, values: dict
@@ -607,7 +682,9 @@ class MainWindowGenerationMixin:
             cache = getattr(self, "model_cache", None)
             if cache is None or not hasattr(cache, "set_limit"):
                 return
-            cache.set_limit(settings_for_profile(self.performance_profile).cache_limit)
+            settings = settings_for_profile(self.performance_profile)
+            cache.set_limit(settings.cache_limit)
+            cache.set_byte_limit(settings.cache_byte_limit)
 
         def _queue_generation_request(self, request: GenerationRequest) -> None:
             self.generation_lifecycle.queue(request)
@@ -642,9 +719,13 @@ class MainWindowGenerationMixin:
             if cached_model is None:
                 return False
             self.current_model = cached_model
-            self._set_solid_phase_button_state(False)
+            self.current_solid_mesh = None
+            self._mark_current_model_kind(request.preview, request.cache_key)
             self._update_wall_layers_thickness_result(request.mode, cached_model)
             self._render_current_model(request.mode, request.preview)
+            if not request.preview:
+                self.record_last_generated_product(request.mode)
+                self._complete_product_action(request.cache_key)
             if hasattr(self, 'spinner'):
                 self.spinner.hide()
             return True
@@ -669,14 +750,33 @@ class MainWindowGenerationMixin:
         def _handle_generation_finished(self, generation_id: int, mode: str, preview: bool, cache_key: str, model) -> None:
             if self.generation_lifecycle.should_ignore_result(generation_id):
                 return
-            self.model_cache.store(cache_key, model)
+            self._store_generated_model(cache_key, model, preview)
             if preview and self.generation_lifecycle.has_pending_request():
                 return
             self.current_model = model
-            self._set_solid_phase_button_state(False)
+            self.current_solid_mesh = None
+            self._mark_current_model_kind(preview, cache_key)
             self._update_wall_layers_thickness_result(mode, model)
             self._render_current_model(mode, preview)
+            if not preview:
+                self.record_last_generated_product(mode)
+                self._complete_product_action(cache_key)
             self._show_rust_acceleration_warning()
+
+        def _mark_current_model_kind(self, preview: bool, cache_key: str) -> None:
+            self.current_model_is_visual_preview = preview
+            self.current_product_cache_key = None if preview else cache_key
+
+        def _complete_product_action(self, cache_key: str) -> None:
+            callback = self.product_action_queue.take(cache_key)
+            if callback is not None:
+                callback()
+
+        def _store_generated_model(self, cache_key: str, model, preview: bool) -> None:
+            if preview:
+                self.model_cache.store_preview(cache_key, model, PREVIEW_MODEL_CACHE_LIMIT_BYTES)
+                return
+            self.model_cache.store(cache_key, model)
 
         def _update_wall_layers_thickness_result(self, mode: str, model) -> None:
             """Show density-derived physical thickness below the Wall Layers density control."""
@@ -691,8 +791,8 @@ class MainWindowGenerationMixin:
             warning = pop_rust_acceleration_warning()
             if not warning:
                 return
-            self.status.setText(f"Rust Acceleration warning: {warning}")
-            show_warning_box(self, "Rust Acceleration", warning)
+            message = RUST_ACCELERATION_NOTIFICATION_TEMPLATE.format(warning=warning)
+            self.publish_status_notification(message, StatusSeverity.ERROR)
 
         def _handle_generation_failed(self, generation_id: int, mode: str, preview: bool, error: str) -> None:
             if self.generation_lifecycle.should_ignore_result(generation_id):
@@ -700,7 +800,13 @@ class MainWindowGenerationMixin:
             reason, _details = self._split_error_message(error)
             if self._handle_cancelled_generation(reason):
                 return
+            self._cancel_failed_product_action(preview)
             self._report_generation_failure(mode, preview, error)
+
+        def _cancel_failed_product_action(self, preview: bool) -> None:
+            request = self.generation_lifecycle.active_request
+            if not preview and request is not None:
+                self.product_action_queue.cancel(request.cache_key)
 
         def _handle_cancelled_generation(self, reason: str) -> bool:
             if reason != GENERATION_CANCELLED_MESSAGE:
@@ -729,13 +835,24 @@ class MainWindowGenerationMixin:
                     if completion.was_cancelling:
                         self.spinner.hide()
                     else:
-                        self.spinner.setValue(100)
-                        QTimer.singleShot(800, self.spinner.hide)
+                        self.spinner.setValue(GENERATION_PROGRESS_COMPLETE_PERCENT)
+                        self.spinner.setFormat(
+                            GENERATION_PROGRESS_FORMAT.format(
+                                percent=GENERATION_PROGRESS_COMPLETE_PERCENT,
+                                stage=GENERATION_PROGRESS_COMPLETE_TEXT,
+                            )
+                        )
+                        QTimer.singleShot(
+                            GENERATION_PROGRESS_HIDE_DELAY_MS,
+                            self.spinner.hide,
+                        )
 
         def cancel_active_generation(self, clear_pending: bool = True) -> bool:
             cancellation = self.generation_lifecycle.cancel(clear_pending)
             if cancellation is None:
                 return False
+            if clear_pending:
+                self.product_action_queue.clear()
 
             label = self.mode_titles.get(cancellation.mode, cancellation.mode)
             self.status.setText(GENERATION_STATUS_CANCELLING_TEMPLATE.format(title=label))
@@ -762,8 +879,65 @@ class MainWindowGenerationMixin:
                     return
                 self._begin_generation_request_feedback(request)
                 self._dispatch_generation_request(request)
+                self._publish_pending_auto_mesh_warning()
             except Exception as exc:
                 self._handle_generation_start_error(mode, exc)
+
+        def ensure_product_for_action(self, action: Callable[[], None]) -> bool:
+            """Run an action now or after an exact current product is generated."""
+            if self.current_mode in REGION_GENERATION_MODES:
+                return self._generate_region_product_for_action(action)
+            if self.current_mode in NON_GENERATIVE_MODES:
+                return self._run_non_generative_product_action(action)
+            request = self._prepare_product_request()
+            if request is None:
+                return False
+            if self._current_product_matches(request.cache_key):
+                action()
+                return True
+            self.product_action_queue.queue(request.cache_key, action)
+            self._start_product_request(request)
+            return False
+
+        def _generate_region_product_for_action(self, action: Callable[[], None]) -> bool:
+            self.product_action_queue.queue(REGION_PRODUCT_CACHE_KEY, action)
+            self.page_builder._region_studio_generate(preview=False)
+            return False
+
+        def _run_non_generative_product_action(self, action: Callable[[], None]) -> bool:
+            product_exists = self.current_model is not None or self.current_mesh is not None
+            if product_exists and not self.current_model_is_visual_preview:
+                action()
+                return True
+            self.status.setText("Generate or apply a product before export.")
+            return False
+
+        def _prepare_product_request(self) -> GenerationRequest | None:
+            mode = self.current_mode
+            if mode in self.placeholder_modes:
+                self.status.setText("This workspace cannot generate an export product.")
+                return None
+            negative = self._negative_generation_enabled(mode)
+            return self._prepare_generation_request(mode, False, negative)
+
+        def _current_product_matches(self, cache_key: str) -> bool:
+            return bool(
+                self.current_model is not None
+                and not self.current_model_is_visual_preview
+                and self.current_product_cache_key == cache_key
+            )
+
+        def _start_product_request(self, request: GenerationRequest) -> None:
+            self._begin_generation_request_feedback(request)
+            self._dispatch_generation_request(request)
+            self._publish_pending_auto_mesh_warning()
+
+        def _publish_pending_auto_mesh_warning(self) -> None:
+            message = getattr(self, "_pending_auto_mesh_warning", "")
+            self._pending_auto_mesh_warning = ""
+            if not message:
+                return
+            self.publish_status_notification(message, StatusSeverity.WARNING)
 
         def _negative_generation_enabled(self, mode: str) -> bool:
             toggles = getattr(self, "negative_generation_buttons", {})
@@ -827,9 +1001,15 @@ class MainWindowGenerationMixin:
             if not hasattr(self, 'spinner'):
                 return
             self.spinner.setValue(0)
+            self.spinner.setFormat(
+                GENERATION_PROGRESS_FORMAT.format(
+                    percent=GENERATION_PROGRESS_START_PERCENT,
+                    stage=GENERATION_PROGRESS_START_TEXT,
+                )
+            )
             self.spinner.show()
             if hasattr(self, '_progress_timer'):
-                self._progress_timer.start(100)
+                self._progress_timer.start(GENERATION_PROGRESS_POLL_INTERVAL_MS)
 
         def _dispatch_generation_request(self, request: GenerationRequest) -> None:
             dispatch = self.generation_dispatcher.dispatch(

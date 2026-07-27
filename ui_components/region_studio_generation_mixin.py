@@ -20,13 +20,13 @@ from constants import (
     C_BTN_GREEN,
 )
 from services.generated_model_npz import load_generated_model_npz
+from services.product_action_queue import REGION_PRODUCT_CACHE_KEY
 from services.region_project_domain import RegionProject, RegionRecipe
 from services.region_project_repository import region_project_to_dict
 from services.region_single_model_builder import RegionSingleModelBuildInput
 from .custom_widgets import _NoScrollSlider
 from .button_styles import local_action_button_style
 from ui_components.region_live_preview_constants import (
-    REGION_LIVE_PREVIEW_MODE,
     REGION_LOCAL_GENERATE_KEY,
     REGION_LOCAL_LIVE_KEY,
 )
@@ -110,25 +110,18 @@ class RegionStudioGenerationMixin:
             if index < 0 or index >= len(self.app.region_studio_project.regions):
                 return
             self._region_studio_sync_project()
-            recipe = self.app.region_studio_project.regions[index]
-            buttons = self._region_studio_local_generation_buttons(control)
-            self._set_region_studio_buttons_enabled(buttons, False)
+            project = copy.deepcopy(self.app.region_studio_project)
+            recipe = project.regions[index]
             action = "live" if preview else "generate"
-            self._region_studio_set_status(f"{recipe.name} region {action} running...")
-            QApplication.processEvents()
-            try:
-                model = self._region_studio_build_single_region_model(index, recipe, preview)
-                self._region_studio_apply_single_region_model(recipe.name, model, preview)
-            except Exception as exc:
-                self.app.status.setText(f"{recipe.name} region generate failed: {exc}")
-            finally:
-                self._set_region_studio_buttons_enabled(buttons, True)
-
-        def _region_studio_apply_single_region_model(self, recipe_name: str, model, preview: bool) -> None:
-            self.app.current_model = model
-            self.app._render_current_model(REGION_LIVE_PREVIEW_MODE, preview=preview)
-            label = f"{recipe_name} {'live' if preview else 'generate'}"
-            self._region_studio_set_status(self._region_studio_model_status(label, model))
+            build_input = RegionSingleModelBuildInput(project, recipe, self.app.current_model, index, preview)
+            single_project = RegionProject(regions=[copy.deepcopy(recipe)], transitions=[])
+            self._region_studio_generate_async(
+                preview,
+                project_override=single_project,
+                busy_buttons=list(self._region_studio_local_generation_buttons(control)),
+                single_input=build_input,
+                status_prefix=f"{recipe.name} region {action}",
+            )
 
         def _region_studio_local_generation_buttons(self, control: dict) -> tuple:
             return (
@@ -136,44 +129,16 @@ class RegionStudioGenerationMixin:
                 control.get(REGION_LOCAL_LIVE_KEY),
             )
 
-        def _set_region_studio_buttons_enabled(self, buttons: tuple, enabled: bool) -> None:
-            for button in buttons:
-                if button is not None:
-                    button.setEnabled(enabled)
-
-        def _region_studio_build_single_region_model(
-            self, index: int, recipe: RegionRecipe, preview: bool
-        ):
-            if not preview:
-                self._region_studio_clear_single_region_scene()
-            generation_recipe = self._lightweight_cad_recipe(recipe) if preview else recipe
-            self._cad_live_preview_status()
-            build_input = self._region_studio_single_model_input(
-                index,
-                generation_recipe,
-                preview,
-            )
-            return self.app.region_single_model_builder.build(build_input)
-
-        def _region_studio_single_model_input(
-            self, index: int, recipe: RegionRecipe, preview: bool
-        ) -> RegionSingleModelBuildInput:
-            return RegionSingleModelBuildInput(
-                self.app.region_studio_project,
-                recipe,
-                getattr(self.app, "current_model", None),
-                index,
-                preview,
-            )
-
-        def _region_studio_clear_single_region_scene(self) -> None:
-            if not hasattr(self.app, "_clear_render_scene"):
-                return
-            self.app._clear_render_scene()
-            self.app.plotter.renderer.SetBackground(*REGION_STUDIO_RENDER_BACKGROUND_RGB)
-            self.app.plotter.render()
-
-        def _region_studio_generate_async(self, preview: bool, force_large_grid: bool = False) -> None:
+        def _region_studio_generate_async(
+            self,
+            preview: bool,
+            force_large_grid: bool = False,
+            *,
+            project_override: RegionProject | None = None,
+            busy_buttons: list[QWidget] | None = None,
+            single_input: RegionSingleModelBuildInput | None = None,
+            status_prefix: str | None = None,
+        ) -> None:
             if not self.app.region_studio_project.regions:
                 self.app.status.setText("Import geometry first.")
                 return
@@ -181,10 +146,10 @@ class RegionStudioGenerationMixin:
                 self.app.status.setText("Region generation already running.")
                 return
             self._region_studio_sync_project()
-            project = self._lightweight_cad_project(copy.deepcopy(self.app.region_studio_project)) if preview else copy.deepcopy(self.app.region_studio_project)
-            busy_buttons = [
+            project = project_override or copy.deepcopy(self.app.region_studio_project)
+            project = self._lightweight_cad_project(project) if preview else project
+            busy_buttons = busy_buttons or [
                 getattr(self.app, "sticky_generate_btn", None),
-                getattr(self.app, "sticky_preview_btn", None),
             ]
             gradient_requested = bool(getattr(self.app, "gradient_enabled", False))
             csa_requested = bool(getattr(self.app, "csa_enabled", False))
@@ -198,7 +163,7 @@ class RegionStudioGenerationMixin:
             if preview and self._cad_live_preview_lightweight_active():
                 self.app.status.setText("CAD live preview is using the user mesh value.")
             else:
-                self.app.status.setText("Region Studio generation running...")
+                self.app.status.setText(f"{status_prefix or 'Region Studio generation'} running...")
             QApplication.processEvents()
             temp_dir = tempfile.TemporaryDirectory(prefix="ald_region_generate_")
             work_dir = Path(temp_dir.name)
@@ -224,6 +189,8 @@ class RegionStudioGenerationMixin:
             self.app._region_generation_gradient_requested = gradient_requested
             self.app._region_generation_csa_requested = csa_requested
             self.app._region_generation_field_requested = field_requested
+            self.app._region_generation_single_input = single_input
+            self.app._region_generation_status_prefix = status_prefix
             self.app._region_generation_cancelled = False
             self.app._region_generation_handled = False
             watchdog = QTimer(self.app)
@@ -242,11 +209,8 @@ class RegionStudioGenerationMixin:
             process.errorOccurred.connect(
                 lambda _error, proc=process: self._region_studio_generation_error(proc, busy_buttons)
             )
+            process.started.connect(watchdog.start)
             process.start(program, args)
-            if not process.waitForStarted(3000):
-                self._region_studio_generation_error(process, busy_buttons)
-                return
-            watchdog.start()
 
         def _region_studio_process_running(self) -> bool:
             process = getattr(self.app, "_region_generation_process", None)
@@ -254,7 +218,7 @@ class RegionStudioGenerationMixin:
 
         def _region_studio_clear_view_before_generate(self) -> None:
             self.app._hide_visual_preview()
-            self.app._close_compare_windows()
+            self.app._close_main_render_settings()
             self.app.current_model = None
             self.app.current_mesh = None
             self.app.current_vedo_mesh = None
@@ -277,9 +241,11 @@ class RegionStudioGenerationMixin:
             self.app.preview_hint.show()
 
         def cancel_region_generation(self) -> bool:
+            scheduled = self.app.region_live_preview_scheduler.cancel_all()
             process = getattr(self.app, "_region_generation_process", None)
             if process is None or process.state() == QProcess.ProcessState.NotRunning:
-                return False
+                return scheduled
+            self.app.product_action_queue.cancel(REGION_PRODUCT_CACHE_KEY)
             self.app._region_generation_cancelled = True
             self._region_studio_set_status("Region Studio generation stopped.")
             process.kill()
@@ -301,6 +267,7 @@ class RegionStudioGenerationMixin:
             if bool(getattr(self.app, "_region_generation_handled", False)):
                 return
             self.app._region_generation_handled = True
+            self.app.product_action_queue.cancel(REGION_PRODUCT_CACHE_KEY)
             reason = "worker process error"
             if self._qobject_is_valid(process):
                 try:
@@ -330,16 +297,21 @@ class RegionStudioGenerationMixin:
                 except RuntimeError:
                     stderr = ""
             if cancelled:
+                self.app.product_action_queue.cancel(REGION_PRODUCT_CACHE_KEY)
                 self._region_studio_generation_cleanup(busy_buttons)
                 self._region_studio_set_status("Region Studio generation stopped.")
                 return
             if exit_status != QProcess.ExitStatus.NormalExit or exit_code != 0 or output_path is None or not Path(output_path).exists():
+                self.app.product_action_queue.cancel(REGION_PRODUCT_CACHE_KEY)
                 reason = stderr.splitlines()[-1] if stderr else f"worker exit code {exit_code}"
                 self._region_studio_generation_cleanup(busy_buttons)
                 self._region_studio_set_status(f"Region Studio generate failed: {reason}")
                 return
             try:
                 model = load_generated_model_npz(output_path)
+                single_input = getattr(self.app, "_region_generation_single_input", None)
+                if single_input is not None:
+                    model = self.app.region_single_model_builder.integrate_generated_model(single_input, model)
                 self.app.current_model = model
                 gradient_available = self.app._gradient_data_available("gradient")
                 csa_available = self.app._gradient_data_available("csa")
@@ -359,11 +331,15 @@ class RegionStudioGenerationMixin:
                     and field_available
                 )
                 self.app._render_current_model("Region Studio", preview=preview)
-                self._region_studio_set_status(
-                    self._region_studio_model_status(f"Region Studio {'preview' if preview else 'generate'}", model)
-                )
+                if not preview:
+                    self.app.record_last_generated_product(self.app.current_mode)
+                    self.app._complete_product_action(REGION_PRODUCT_CACHE_KEY)
+                prefix = getattr(self.app, "_region_generation_status_prefix", None)
+                label = prefix or f"Region Studio {'preview' if preview else 'generate'}"
+                self._region_studio_set_status(self._region_studio_model_status(label, model))
                 self._region_studio_show_generation_warnings(model)
             except Exception as exc:
+                self.app.product_action_queue.cancel(REGION_PRODUCT_CACHE_KEY)
                 reason = str(exc).splitlines()[0] if str(exc) else "Unknown error"
                 self._region_studio_set_status(f"Region Studio generate failed: {reason}")
             finally:
@@ -438,6 +414,8 @@ class RegionStudioGenerationMixin:
                     (not self.app.gradient_enabled) and (not self.app.csa_enabled) and field_requested and field_available
                 )
                 self.app._render_current_model("Region Studio", preview=preview)
+                if not preview:
+                    self.app.record_last_generated_product(self.app.current_mode)
                 self._region_studio_set_status(self._region_studio_model_status("Merge update", model))
                 self._region_studio_show_generation_warnings(model)
             except Exception as exc:

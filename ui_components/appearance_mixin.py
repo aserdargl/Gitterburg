@@ -37,8 +37,8 @@ class _SectionProfileWorker(QObject):
                 return
             ratio = index / (self.steps - 1)
             normal, origin = self.app._section_profile_origin(self.axis, ratio)
-            cap_mesh, area_is_exact = self.app._section_cap_mesh_with_quality(normal, origin)
-            area = self._area_value(cap_mesh, area_is_exact)
+            section_mesh, area_is_exact = self.app._cross_section_mesh_with_quality(normal, origin)
+            area = self._area_value(section_mesh, area_is_exact)
             profile.append((ratio * 100.0, area))
             self.progress.emit(self.run_id, index + 1, self.steps)
         self.profile_ready.emit(self.run_id, profile)
@@ -47,10 +47,10 @@ class _SectionProfileWorker(QObject):
     def request_cancel(self) -> None:
         self._cancel_requested = True
 
-    def _area_value(self, cap_mesh, area_is_exact: bool) -> float | None:
-        if not area_is_exact or cap_mesh is None:
+    def _area_value(self, section_mesh, area_is_exact: bool) -> float | None:
+        if not area_is_exact or section_mesh is None:
             return None
-        return self.app._section_cap_area(cap_mesh)
+        return self.app._cross_section_area(section_mesh)
 
 
 class _SettingsWheelBlocker(QObject):

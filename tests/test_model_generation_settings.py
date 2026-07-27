@@ -1,8 +1,18 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 from services.model_generation_settings import resolve_generation_resolution
+from constants import (
+    PREVIEW_STREAMED_GENERATION_SLAB_TARGET_VOXELS,
+)
+from services.model_service import _requested_streaming, _slab_target_voxels, generate_model
+from services.model_service_constants import (
+    CORE_LAYER_COORDINATES_ENABLED_KEY,
+    PREVIEW_MEMORY_OPTIMIZED_KEY,
+    STREAMED_GENERATION_REQUESTED_KEY,
+)
 
 
 class ModelGenerationSettingsTest(unittest.TestCase):
@@ -40,6 +50,121 @@ class ModelGenerationSettingsTest(unittest.TestCase):
         self.assertEqual(1000, settings.mesh_points)
         self.assertEqual(0.001, settings.mesh_spacing_mm)
         self.assertIsNone(settings.point_budget)
+
+    def test_removed_preserve_flag_cannot_restore_full_preview_mesh(self) -> None:
+        """A stale preserve flag must not restore exact-quality Preview geometry."""
+        values = {"mesh": 0.07, "preview_preserve_mesh_spacing": True}
+        settings = resolve_generation_resolution(values, None, 350_000, True)
+        self.assertAlmostEqual(0.07 / 0.55, settings.mesh_spacing_mm)
+        self.assertEqual(350_000, settings.point_budget)
+
+    def test_unsafe_browser_partition_keeps_memory_guard(self) -> None:
+        """A request with too many partitions must keep the memory guard."""
+        values = _browser_values(100.0, 0.07)
+        self.assertFalse(_requested_streaming(values, 0.07, 350_000))
+
+    def test_optimized_preview_uses_smaller_streaming_slab_target(self) -> None:
+        """Preview slabs must target two million voxels without changing Generate."""
+        preview = {PREVIEW_MEMORY_OPTIMIZED_KEY: True}
+        self.assertEqual(
+            PREVIEW_STREAMED_GENERATION_SLAB_TARGET_VOXELS,
+            _slab_target_voxels(preview),
+        )
+        with patch(
+            "services.model_service.current_generation_target_voxels",
+            return_value=32_000_000,
+        ):
+            self.assertEqual(32_000_000, _slab_target_voxels({}))
+
+    def test_preview_always_requests_streaming_without_size_threshold(self) -> None:
+        """P must never restore the legacy single-volume generation path."""
+        self.assertTrue(
+            _requested_streaming({}, None, None, is_preview=True),
+        )
+        self.assertTrue(_requested_streaming(
+            {PREVIEW_MEMORY_OPTIMIZED_KEY: True}, None, None,
+        ))
+
+    def test_small_preview_uses_streamed_generator(self) -> None:
+        """A small P request must still enter adaptive XYZ generation."""
+        marker = object()
+        values = _browser_values(6.0, 0.5)
+        with patch("services.model_service.generate_model_streamed", return_value=marker) as streamed:
+            result = generate_model("Normal", values, is_preview=True)
+        self.assertIs(marker, result)
+        streamed.assert_called_once()
+
+    def test_preview_streams_between_preview_and_generate_thresholds(self) -> None:
+        """A model above the low-RAM threshold must stream in both UI paths."""
+        values = _browser_values(129.0, 1.0)
+        preview_target = _slab_target_voxels({PREVIEW_MEMORY_OPTIMIZED_KEY: True})
+        generate_target = _slab_target_voxels({})
+        self.assertTrue(_requested_streaming(values, 1.0, None, preview_target))
+        self.assertTrue(_requested_streaming(values, 1.0, None, generate_target))
+
+    def test_large_generate_streams_without_a_hidden_request_flag(self) -> None:
+        """Large Generate requests must select partitioning from their size."""
+        values = _browser_values(129.0, 1.0)
+        values.pop(STREAMED_GENERATION_REQUESTED_KEY)
+
+        self.assertTrue(_requested_streaming(
+            values,
+            1.0,
+            None,
+            2_000_000,
+        ))
+
+    def test_browser_preview_streams_with_coarse_spacing(self) -> None:
+        """Large browser Preview must stream its centrally coarsened geometry."""
+        marker = object()
+        with patch("services.model_service.generate_model_streamed", return_value=marker) as streamed:
+            result = generate_model(
+                "Normal",
+                _browser_values(100.0, 0.07),
+                point_budget=350_000,
+                is_preview=True,
+            )
+        self.assertIs(marker, result)
+        self.assertAlmostEqual(0.07 / 0.55, streamed.call_args.args[3].mesh_spacing_mm)
+
+    def test_browser_unsafe_plane_keeps_memory_guard(self) -> None:
+        """An impossible in-plane request must retain the bounded fallback."""
+        values = _browser_values(100.0, 0.001)
+        self.assertFalse(_requested_streaming(values, 0.001, 350_000))
+
+    def test_fusion_final_mesh_spacing_is_not_silently_capped(self) -> None:
+        """Automatic Fusion volumes must honor the requested final mesh spacing."""
+        values = {
+            "mesh": 0.05,
+            CORE_LAYER_COORDINATES_ENABLED_KEY: False,
+            "structures": [_physical_volume()],
+        }
+        settings = resolve_generation_resolution(values, None, None, False)
+
+        self.assertIsNone(settings.point_budget)
+
+
+def _physical_volume() -> dict[str, float]:
+    return {
+        "center_x": 5.0, "center_y": 5.0, "center_z": 5.0,
+        "length_x": 10.0, "width_y": 10.0, "height": 10.0,
+    }
+
+
+def _browser_values(size: float, mesh: float) -> dict[str, float | bool | str]:
+    return {
+        "length": size,
+        "width": size,
+        "height": size,
+        "mesh": mesh,
+        "boundary": "Cuboid",
+        "radius": 0.0,
+        "cell": 2.0,
+        "density": 30.0,
+        "tpms": "Gyroid",
+        "lattice_family": "tpms",
+        STREAMED_GENERATION_REQUESTED_KEY: True,
+    }
 
 
 if __name__ == "__main__":

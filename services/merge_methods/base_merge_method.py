@@ -28,6 +28,7 @@ class MergeFieldState:
     threshold: np.ndarray
     signed_field: np.ndarray | None = None
     description_lines: list[str] = field(default_factory=list)
+    signed_field_authoritative: bool = False
 
     def as_signed(self) -> np.ndarray:
         if self.signed_field is not None:
@@ -47,6 +48,7 @@ class MergeContext:
     region_index: int
     total_regions: int
     penetration_shift: float = 0.0
+    local_center: tuple[float, float, float] | None = None
 
     def normalized_position_fields(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         lx = max(self.lengths[0], 1e-9)
@@ -88,10 +90,7 @@ def transition_coordinate(
 
 def gaussian_mask(
     context: MergeContext,
-    center_x: float,
-    center_y: float,
-    center_z: float,
-    sigma: float,
+    center_x: float, center_y: float, center_z: float, sigma: float,
     anisotropy_x: float = 1.0,
     anisotropy_y: float = 1.0,
     anisotropy_z: float = 1.0,
@@ -103,6 +102,27 @@ def gaussian_mask(
     radius_sq = dx * dx + dy * dy + dz * dz
     sigma_sq = max(float(sigma), 1e-6) ** 2
     return np.exp(-0.5 * radius_sq / sigma_sq).astype(np.float32, copy=False)
+
+
+def interpolated_merge_state(
+    left: MergeFieldState, right: MergeFieldState, weight: np.ndarray,
+    left_threshold: np.ndarray | None = None, right_threshold: np.ndarray | None = None,
+    left_signed: np.ndarray | None = None,
+    right_signed: np.ndarray | None = None,
+) -> MergeFieldState:
+    """Return one field state interpolated without discarding signed morphology."""
+    left_threshold = _as_float_array(left.threshold, left.raw_field) if left_threshold is None else left_threshold
+    right_threshold = _as_float_array(right.threshold, right.raw_field) if right_threshold is None else right_threshold
+    left_signed = left.as_signed() if left_signed is None else left_signed
+    right_signed = right.as_signed() if right_signed is None else right_signed
+    raw = _interpolate(left.raw_field, right.raw_field, weight)
+    threshold = _interpolate(left_threshold, right_threshold, weight)
+    signed = _interpolate(left_signed, right_signed, weight)
+    return MergeFieldState(right.name, right.family, raw, threshold, signed)
+
+
+def _interpolate(left: np.ndarray, right: np.ndarray, weight: np.ndarray) -> np.ndarray:
+    return ((1.0 - weight) * left + weight * right).astype(np.float32, copy=False)
 
 
 class BaseMergeMethod:

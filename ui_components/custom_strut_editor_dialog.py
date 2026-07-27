@@ -2,12 +2,12 @@ from collections.abc import Callable
 
 from PySide6.QtWidgets import (
     QDialog,
-    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
+from ui_components.message_dialogs import show_warning_box
 
 from constants import (
     CUSTOM_STRUT_DIALOG_TITLE,
@@ -58,5 +58,4 @@ def _save(dialog, editor, save_text) -> None:
     if result.ok:
         dialog.accept()
         return
-    QMessageBox.warning(dialog, CUSTOM_STRUT_INVALID_TITLE, result.message)
-
+    show_warning_box(dialog, CUSTOM_STRUT_INVALID_TITLE, result.message)

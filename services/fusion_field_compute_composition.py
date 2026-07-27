@@ -1,0 +1,8 @@
+from services.field_compute_composition import DEFAULT_FIELD_COMPUTE_SELECTOR
+from services.fusion_field_compute_service import FusionFieldComputeService
+
+
+DEFAULT_FUSION_FIELD_COMPUTE_SERVICE = FusionFieldComputeService(
+    DEFAULT_FIELD_COMPUTE_SELECTOR,
+)
+

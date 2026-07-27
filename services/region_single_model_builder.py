@@ -40,6 +40,23 @@ class RegionSingleModelBuilder:
         region_model = self._generate_region_model(input_data.recipe, input_data.preview)
         return self._updated_model(input_data, region_model)
 
+    def integrate_generated_model(
+        self, input_data: RegionSingleModelBuildInput, generated_model: GeneratedModel
+    ) -> GeneratedModel:
+        """Integrate a worker-generated single-region project model."""
+        overlay_regions = self._overlay_regions(input_data.current_model)
+        if input_data.current_model is None or len(overlay_regions) not in {1, len(input_data.project.regions)}:
+            return generated_model
+        project, index = self._replacement_target(input_data, overlay_regions)
+        return self._replace_region(input_data.current_model, project, index, generated_model)
+
+    def _replacement_target(
+        self, input_data: RegionSingleModelBuildInput, overlay_regions: list
+    ) -> tuple[RegionProject, int]:
+        if len(overlay_regions) == len(input_data.project.regions):
+            return input_data.project, input_data.index
+        return self._single_region_project(input_data.recipe), 0
+
     def _updated_model(
         self, input_data: RegionSingleModelBuildInput, region_model: GeneratedModel
     ) -> GeneratedModel:

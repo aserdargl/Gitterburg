@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 
 from services.model_cache_constants import (
+    MODEL_CACHE_DEFAULT_BYTE_LIMIT,
     MODEL_CACHE_DEFAULT_LIMIT,
     MODEL_CACHE_ENCODING,
     MODEL_CACHE_IMPORTED_GEOMETRY_KEY,
@@ -18,14 +19,22 @@ from services.model_cache_constants import (
     MODEL_CACHE_POINT_BUDGET_KEY,
     MODEL_CACHE_VALUES_KEY,
 )
+from services.object_memory import retained_array_bytes
 
 
 class ModelCache:
     """Stores generated models and builds deterministic cache keys."""
 
-    def __init__(self, limit: int = MODEL_CACHE_DEFAULT_LIMIT):
+    def __init__(
+        self,
+        limit: int = MODEL_CACHE_DEFAULT_LIMIT,
+        byte_limit: int = MODEL_CACHE_DEFAULT_BYTE_LIMIT,
+    ):
         self.limit = limit
+        self.byte_limit = byte_limit
         self._models: dict[str, object] = {}
+        self._sizes: dict[str, int] = {}
+        self._preview_sizes: dict[str, int] = {}
 
     def get(self, cache_key: str) -> object | None:
         """Return a cached model when the key exists."""
@@ -33,7 +42,19 @@ class ModelCache:
 
     def store(self, cache_key: str, model: object) -> None:
         """Store a model and discard the oldest entries beyond the limit."""
+        self._preview_sizes.pop(cache_key, None)
         self._models[cache_key] = model
+        self._sizes[cache_key] = retained_array_bytes(model)
+        self._trim_to_limit()
+        self._trim_to_byte_limit(preserve_newest=True)
+
+    def store_preview(self, cache_key: str, model: object, byte_limit: int) -> None:
+        """Store a compact Preview model within an independent byte budget."""
+        size = retained_array_bytes(model)
+        self._models[cache_key] = model
+        self._sizes[cache_key] = size
+        self._preview_sizes[cache_key] = size
+        self._trim_preview_bytes(max(0, int(byte_limit)))
         self._trim_to_limit()
 
     def set_limit(self, limit: int) -> None:
@@ -41,9 +62,16 @@ class ModelCache:
         self.limit = max(0, int(limit))
         self._trim_to_limit()
 
+    def set_byte_limit(self, byte_limit: int) -> None:
+        """Update the retained-array budget and discard old models."""
+        self.byte_limit = max(0, int(byte_limit))
+        self._trim_to_byte_limit(preserve_newest=True)
+
     def clear(self) -> None:
         """Remove every cached model."""
         self._models.clear()
+        self._sizes.clear()
+        self._preview_sizes.clear()
 
     def build_key(
         self,
@@ -118,5 +146,20 @@ class ModelCache:
     def _trim_to_limit(self) -> None:
         while len(self._models) > self.limit:
             oldest_key = next(iter(self._models))
-            self._models.pop(oldest_key, None)
+            self._remove(oldest_key)
+
+    def _trim_preview_bytes(self, byte_limit: int) -> None:
+        while sum(self._preview_sizes.values()) > byte_limit and self._preview_sizes:
+            self._remove(next(iter(self._preview_sizes)))
+
+    def _trim_to_byte_limit(self, preserve_newest: bool) -> None:
+        while sum(self._sizes.values()) > self.byte_limit:
+            if preserve_newest and len(self._sizes) <= 1:
+                return
+            self._remove(next(iter(self._sizes)))
+
+    def _remove(self, cache_key: str) -> None:
+        self._models.pop(cache_key, None)
+        self._sizes.pop(cache_key, None)
+        self._preview_sizes.pop(cache_key, None)
 

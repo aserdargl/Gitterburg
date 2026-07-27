@@ -7,6 +7,7 @@ import numpy as np
 
 import core.analysis as analysis_module
 from core.analysis import extract_partitioned_solid_mesh, extract_solid_mesh_region, weld_vertices
+from core.mesh_extraction_constants import STREAMED_VERTEX_WELD_DECIMALS
 
 
 def _sphere_grid(n: int = 48):
@@ -96,6 +97,22 @@ class SlabMarchingTests(unittest.TestCase):
 
         self.assertGreater(len(vertices), 0)
         self.assertGreater(len(faces), 0)
+
+    def test_high_resolution_weld_preserves_nearby_surface_vertices(self) -> None:
+        vertices = np.array([
+            [0.0, 0.0, 0.0],
+            [0.00004, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0],
+        ], dtype=np.float32)
+        faces = np.array([[0, 1, 2], [3, 1, 2]], dtype=np.int32)
+
+        welded_vertices, welded_faces = weld_vertices(
+            vertices, faces, STREAMED_VERTEX_WELD_DECIMALS,
+        )
+
+        self.assertEqual(len(welded_vertices), 3)
+        self.assertFalse(np.any(welded_faces[:, 0] == welded_faces[:, 1]))
 
 
 if __name__ == "__main__":

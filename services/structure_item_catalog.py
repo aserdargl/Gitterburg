@@ -5,6 +5,8 @@ from constants import (
     LATTICE_STRUT_ITEMS,
     POROUS_ITEMS,
     RESEARCH_LATTICE_ITEMS,
+    TPMS_ITEM_TOOLTIPS,
+    TPMS_LEGACY_ALIASES,
     TPMS_ITEMS,
 )
 from core.libraries import AUXETIC_FUNCTIONS, TPMS_FUNCTIONS
@@ -35,6 +37,17 @@ def structure_items_for_family(family: str) -> list[str]:
 def lattice_items() -> list[str]:
     """Return the supported strut-based lattice names."""
     return _merged_items(LATTICE_STRUT_ITEMS, RESEARCH_LATTICE_ITEMS, _LATTICE_FAMILY)
+
+
+def canonical_structure_item(name: str) -> str:
+    """Return the current display name for a persisted structure name."""
+    return TPMS_LEGACY_ALIASES.get(str(name).strip(), str(name).strip())
+
+
+def structure_item_tooltip(name: str) -> str:
+    """Return the expanded scientific name for an abbreviated structure item."""
+    canonical = canonical_structure_item(name)
+    return TPMS_ITEM_TOOLTIPS.get(canonical, "")
 
 
 def _merged_items(

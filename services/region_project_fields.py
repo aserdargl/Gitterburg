@@ -6,6 +6,7 @@ from typing import Any
 import numpy as np
 
 from core.analysis import MeshStats
+from services.mesh_scalar_sampling import sample_volume_field
 from services.merge_methods import merge_method_by_display_name
 from services.merge_methods.no_merge_constants import NO_MERGE_KEY
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
@@ -114,35 +115,9 @@ def _model_visualization_values_for_vertices(model: GeneratedModel, vertices: np
     return np.full(len(vertices), np.nan, dtype=np.float32)
 
 def _sample_model_field_on_vertices(model: GeneratedModel, field: np.ndarray, vertices: np.ndarray) -> np.ndarray:
-    values = np.asarray(field, dtype=np.float32)
     grid_min = np.asarray(getattr(model, "grid_min", (0.0, 0.0, 0.0)), dtype=np.float32)
     grid_max = np.asarray(getattr(model, "grid_max", (1.0, 1.0, 1.0)), dtype=np.float32)
-    grid_shape = np.asarray(getattr(model, "grid_shape", values.shape), dtype=np.int32)
-    vertices = np.asarray(vertices, dtype=np.float32)
-    span = np.maximum(grid_max - grid_min, 1e-6)
-    coords = np.clip((vertices - grid_min) / span, 0.0, 1.0) * np.maximum(grid_shape - 1, 1)
-    lower = np.floor(coords).astype(np.int32)
-    upper = np.minimum(lower + 1, np.maximum(grid_shape - 1, 0))
-    lower = np.maximum(lower, 0)
-    weights = (coords - lower).astype(np.float32, copy=False)
-    x0, y0, z0 = lower[:, 0], lower[:, 1], lower[:, 2]
-    x1, y1, z1 = upper[:, 0], upper[:, 1], upper[:, 2]
-    wx, wy, wz = weights[:, 0], weights[:, 1], weights[:, 2]
-    c000 = values[x0, y0, z0]
-    c100 = values[x1, y0, z0]
-    c010 = values[x0, y1, z0]
-    c110 = values[x1, y1, z0]
-    c001 = values[x0, y0, z1]
-    c101 = values[x1, y0, z1]
-    c011 = values[x0, y1, z1]
-    c111 = values[x1, y1, z1]
-    c00 = c000 * (1.0 - wx) + c100 * wx
-    c10 = c010 * (1.0 - wx) + c110 * wx
-    c01 = c001 * (1.0 - wx) + c101 * wx
-    c11 = c011 * (1.0 - wx) + c111 * wx
-    c0 = c00 * (1.0 - wy) + c10 * wy
-    c1 = c01 * (1.0 - wy) + c11 * wy
-    return (c0 * (1.0 - wz) + c1 * wz).astype(np.float32, copy=False)
+    return sample_volume_field(field, vertices, grid_min, grid_max)
 
 def _points_inside_model(points: np.ndarray, model: GeneratedModel) -> np.ndarray | None:
     points = np.asarray(points, dtype=np.float32)

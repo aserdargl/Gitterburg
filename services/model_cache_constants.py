@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 MODEL_CACHE_DEFAULT_LIMIT = 64
+MODEL_CACHE_DEFAULT_BYTE_LIMIT = 512 * 1024 * 1024
 MODEL_CACHE_ENCODING = "utf-8"
 MODEL_CACHE_IMPORTED_GEOMETRY_KEY = "imported_geometry"
 MODEL_CACHE_IMPORTED_GEOMETRY_PATH_KEY = "imported_geometry_path"

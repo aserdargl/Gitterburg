@@ -418,7 +418,6 @@ def _stats_parts(
 def _project_profile(project: RegionProject, region_models: dict[str, GeneratedModel]) -> dict[str, float]:
     profile = {
         "regions": float(len(project.regions)),
-        "section_cap_solid": 1.0 if all(region.family.lower() == "solid" for region in project.regions) else 0.0,
     }
     profile.update(_combined_resolution_profile(region_models))
     return profile

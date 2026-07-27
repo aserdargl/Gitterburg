@@ -7,6 +7,11 @@ from services.generation_request_builder import (
     GenerationRequestBuildInput,
     GenerationRequestBuilder,
 )
+from services.model_service_constants import (
+    PREVIEW_MEMORY_OPTIMIZED_KEY,
+    RETAIN_MESH_CHUNKS_KEY,
+    STREAMED_GENERATION_REQUESTED_KEY,
+)
 
 
 @dataclass(frozen=True)
@@ -37,13 +42,14 @@ class CacheKeyRecorder:
 def build_input(
     values: dict,
     imported_geometry: object | None = None,
+    preview: bool = True,
 ) -> GenerationRequestBuildInput:
     """Build request input used in builder tests."""
     return GenerationRequestBuildInput(
         generation_id=7,
         mode="Normal",
         values=values,
-        preview=True,
+        preview=preview,
         mesh_override=20,
         point_budget=1000,
         performance_profile="Normal",
@@ -54,20 +60,36 @@ def build_input(
 class GenerationRequestBuilderTest(unittest.TestCase):
     """Regression tests for generation request construction."""
 
-    def test_builder_adds_preview_budget_and_cache_key(self) -> None:
-        """Builder must normalize request values before cache key generation."""
+    def test_builder_adds_coarse_preview_policy_before_cache_key(self) -> None:
+        """Preview must use coarse geometry without changing Generate settings."""
         recorder = CacheKeyRecorder()
-        request = GenerationRequestBuilder(recorder.build_key).build(build_input({"mesh": 16}))
+        request = GenerationRequestBuilder(recorder.build_key).build(build_input({"mesh": 0.05}))
         self.assertTrue(request.values["_preview"])
+        self.assertTrue(request.values[PREVIEW_MEMORY_OPTIMIZED_KEY])
+        self.assertAlmostEqual(0.05, request.values["mesh"])
+        self.assertNotIn("preview_preserve_mesh_spacing", request.values)
+        self.assertTrue(request.values[RETAIN_MESH_CHUNKS_KEY])
+        self.assertTrue(request.values[STREAMED_GENERATION_REQUESTED_KEY])
         self.assertEqual(1000, request.values["_point_budget"])
         self.assertEqual("Normal:20:False", request.cache_key)
         self.assertEqual(request.values, recorder.values)
+
+    def test_generate_does_not_inherit_preview_memory_policy(self) -> None:
+        """Generate must remain on its existing production request path."""
+        request = GenerationRequestBuilder(lambda *_args: "key").build(
+            build_input({"mesh": 16}, preview=False)
+        )
+        self.assertFalse(request.values["_preview"])
+        self.assertNotIn(PREVIEW_MEMORY_OPTIMIZED_KEY, request.values)
+        self.assertEqual(16, request.values["mesh"])
+        self.assertTrue(request.values[RETAIN_MESH_CHUNKS_KEY])
+        self.assertNotIn(STREAMED_GENERATION_REQUESTED_KEY, request.values)
 
     def test_builder_attaches_matching_imported_geometry(self) -> None:
         """Imported geometry must be attached only when boundary matches it."""
         geometry = Geometry("Custom Mesh")
         request = GenerationRequestBuilder(lambda *_args: "key").build(
-            build_input({"boundary": "Custom Mesh"}, geometry)
+            build_input({"boundary": "Custom Mesh", "mesh": 0.05}, geometry)
         )
         self.assertIs(geometry, request.values["imported_geometry"])
 

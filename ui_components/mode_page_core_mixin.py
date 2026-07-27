@@ -6,10 +6,18 @@ from PySide6.QtWidgets import (
 )
 
 from constants import (
+    LATTICE_LABEL,
     LIVE_SLIDER_COLLAPSED_HEIGHT,
+    TRUSS_LATTICE_LABEL,
 )
 from localization import PAGE_TITLES, UI_LABELS
-from mode_catalog import FUSION_GROUPS, FUSION_METHOD_DEFAULTS
+from mode_catalog import FUSION_GROUPS, FUSION_METHOD_DEFAULTS, TPMS_MODES
+from services.fusion_mode_constants import (
+    FUSION_NESTED_DEFAULT_MERGE_DISPLAY,
+    FUSION_NESTED_MODE,
+    FUSION_STANDARD_MODE,
+    is_fusion_mode,
+)
 from services.model_service_constants import CORE_LAYERS_MODE, DEFAULT_FIELD_THICKNESS_MM
 from ui_components.main_window_state_constants import (
     DEFAULT_ACTION_BUTTON_FONT_SIZE,
@@ -20,6 +28,7 @@ from ui_components.main_window_state_constants import (
 from services.merge_method_labels import short_merge_method_label
 from services.sandwich_axis import DEFAULT_SANDWICH_AXIS, SANDWICH_AXES
 from services.structure_item_catalog import lattice_items, structure_items_for_family
+from .compact_button_tooltips import set_axis_selection_purpose
 from .custom_widgets import (
     _DragScrollArea,
 )
@@ -37,6 +46,7 @@ from .density_thickness_memory import (
     initialize_density_thickness_memory,
     remember_density_thickness_text,
 )
+from .tpms_morphology_selector import TpmsMorphologySelector
 
 _SLIDER_MIN = -500   # → -5.00
 _SLIDER_MAX = 500    # →  5.00
@@ -77,14 +87,14 @@ class ModePageCoreMixin:
             return self.app._global_dropdown_style()
 
         def _is_fusion_mode(self, mode: str) -> bool:
-            return mode == "Fusion" or mode in FUSION_METHOD_DEFAULTS
+            return is_fusion_mode(mode)
 
         def _sequential_mode_prefix(self, mode: str) -> str:
             if mode == "Hybrid":
                 return "hybrid"
             if mode == CORE_LAYERS_MODE:
                 return "core_layers"
-            if mode == "Fusion":
+            if mode == FUSION_STANDARD_MODE:
                 return "fusion"
             if self._is_fusion_mode(mode):
                 slug = "".join(ch.lower() if ch.isalnum() else "_" for ch in mode).strip("_")
@@ -92,6 +102,8 @@ class ModePageCoreMixin:
             return mode.lower()
 
         def _default_merge_display_for_mode(self, mode: str) -> str:
+            if mode == FUSION_NESTED_MODE:
+                return FUSION_NESTED_DEFAULT_MERGE_DISPLAY
             return FUSION_METHOD_DEFAULTS.get(mode, "Hermite Interpolation / Smoothstep")
 
         def _merge_method_short_label(self, display_name: str) -> str:
@@ -139,6 +151,7 @@ class ModePageCoreMixin:
             axis_buttons = []
             for axis in SANDWICH_AXES:
                 button = QPushButton(axis.upper())
+                set_axis_selection_purpose(button, axis.upper())
                 button.setCheckable(True)
                 button.setFixedSize(24, 24)
                 button.setChecked(axis == DEFAULT_SANDWICH_AXIS)
@@ -468,6 +481,12 @@ class ModePageCoreMixin:
                 return lattice_items()
             return structure_items_for_family("tpms")
 
+        def _structure_selector_label(self, mode: str) -> str:
+            """Return the visible structure selector label for the active family."""
+            if self._family_for_mode(mode) == "lattice":
+                return TRUSS_LATTICE_LABEL
+            return LATTICE_LABEL
+
         def _hierarchic_secondary_items(self):
             family_widget = self.app.inputs.get("hi_family2")
             family_key = self._family_key_from_text(family_widget.currentText()) if family_widget is not None else self._family_for_mode("Hierarchic")
@@ -479,7 +498,7 @@ class ModePageCoreMixin:
             normalized = (text or "").strip().lower()
             if normalized == "auxetic":
                 return "auxetic"
-            if normalized == "lattice":
+            if normalized == TRUSS_LATTICE_LABEL.lower():
                 return "lattice"
             if normalized == "porous":
                 return "porous"
@@ -489,7 +508,7 @@ class ModePageCoreMixin:
             if family == "auxetic":
                 return "Auxetic"
             if family == "lattice":
-                return "Lattice"
+                return TRUSS_LATTICE_LABEL
             if family == "porous":
                 return "Porous"
             return "TPMS"
@@ -547,9 +566,27 @@ class ModePageCoreMixin:
             for widget in trailing_title_widgets:
                 title_row.addWidget(widget)
             layout.addLayout(title_row)
+            morphology_selector = self._create_tpms_morphology_selector(mode)
+            if morphology_selector is not None:
+                layout.addWidget(morphology_selector)
             if coordinate_selector:
                 self._add_coordinate_selector(layout, mode)
             return title, self._add_mode_page_subtitle(layout, subtitle_text)
+
+        def _create_tpms_morphology_selector(self, mode: str) -> QWidget | None:
+            """Create the shared selector on every TPMS sub-tab page."""
+            if mode not in TPMS_MODES:
+                return None
+            selector = TpmsMorphologySelector(
+                self.app.tpms_morphology,
+                self.app.tpms_solid_phase,
+                self.app._set_tpms_morphology,
+                FORM_LABEL_MIN_WIDTH,
+                FORM_ROW_SPACING,
+            )
+            self.app.tpms_morphology_selectors[mode] = selector
+            selector.setVisible(self.app.current_main_tab == "tpms")
+            return selector
 
         def _configure_mode_page_title(self, title: QLabel) -> None:
             """Apply one title font to every left-panel mode page."""
@@ -582,3 +619,11 @@ class ModePageCoreMixin:
             button = make_equation_toggle_button(UI_LABELS["EN"].get("equation_toggle", "Equation"), False)
             row.insertWidget(max(0, row.count() - 2), button)
             return button
+
+        def _bind_equation_structure_selector(self, mode: str, toggle: QPushButton) -> None:
+            """Disable the mode's lattice selector while a custom equation is active."""
+            selector = self.app.inputs.get(f"{mode}_type")
+            if selector is None:
+                return
+            toggle.toggled.connect(lambda checked, widget=selector: widget.setEnabled(not checked))
+            selector.setEnabled(not toggle.isChecked())

@@ -1,93 +1,73 @@
-# -*- coding: utf-8 -*-
-"""
-Gitterburg Texture Studio - Geometri Alt Bölümleme (Subdivision) Modülü
-"""
+"""Selected-face linear subdivision for Texture Studio meshes."""
+
+from __future__ import annotations
+
 import numpy as np
 import pyvista as pv
 
+from core.rust_backend import RustGridBackend, SubdivisionTuple
+
+
+_RUST_SUBDIVISION_BACKEND = RustGridBackend()
+
+
 def subdivide_selected_faces(mesh, selected_face_indices):
-    """
-    Seçili yüzeyleri (üçgenleri) 4 küçük üçgene böler (Linear Subdivision).
-    NumPy kullanarak hızlıca hesaplama yapar ve kenar orta noktalarını birleştirir.
-
-    Args:
-        mesh (pyvista.PolyData): İşlem yapılacak orijinal mesh.
-        selected_face_indices (set/list): Alt bölümlere ayrılacak yüzey indeksleri.
-
-    Returns:
-        tuple: (new_mesh, new_selected_face_indices)
-    """
+    """Split selected triangles into four children and return their new ids."""
     if not selected_face_indices:
         return mesh.copy(), set()
+    triangle_mesh = mesh.triangulate()
+    result = _native_subdivision(triangle_mesh, selected_face_indices)
+    if result is None:
+        result = _python_subdivision(triangle_mesh, selected_face_indices)
+    return _subdivision_mesh(result)
 
-    # Mesh'in sadece üçgenlerden oluştuğundan emin oluyoruz (VTK Triangulate)
-    tri_mesh = mesh.triangulate()
 
-    points = list(tri_mesh.points)
-    # faces formatı flat array'dir: [3, i0, i1, i2, 3, j0, j1, j2, ...]
-    faces = tri_mesh.faces.reshape(-1, 4)
-    triangles = faces[:, 1:]
+def _native_subdivision(mesh, selected_face_indices) -> SubdivisionTuple | None:
+    return _RUST_SUBDIVISION_BACKEND.subdivide_triangles(
+        np.asarray(mesh.points, dtype=np.float32),
+        np.asarray(mesh.regular_faces, dtype=np.int32),
+        sorted(int(index) for index in selected_face_indices),
+    )
 
-    new_faces = []
-    midpoint_cache = {}  # (idx_kucuk, idx_buyuk) -> yeni_nokta_indeksi
 
-    def get_or_create_midpoint(idx_a, idx_b):
-        """İki köşe arasındaki orta noktanın indeksini döndürür, yoksa oluşturur."""
-        key = tuple(sorted((idx_a, idx_b)))
-        if key in midpoint_cache:
-            return midpoint_cache[key]
+def _python_subdivision(mesh, selected_face_indices) -> SubdivisionTuple:
+    points = [np.asarray(point, dtype=np.float32) for point in mesh.points]
+    faces: list[list[int]] = []
+    selected: list[int] = []
+    midpoints: dict[tuple[int, int], int] = {}
+    for face_index, face in enumerate(np.asarray(mesh.regular_faces, dtype=np.int32)):
+        _append_face(face_index, face, selected_face_indices, points, faces, selected, midpoints)
+    return np.asarray(points, np.float32), np.asarray(faces, np.int32), np.asarray(selected, np.int64)
 
-        # Orta nokta koordinatlarını hesapla
-        pt_a = np.array(points[idx_a])
-        pt_b = np.array(points[idx_b])
-        pt_mid = (pt_a + pt_b) / 2.0
 
-        points.append(pt_mid)
-        new_idx = len(points) - 1
-        midpoint_cache[key] = new_idx
-        return new_idx
+def _append_face(face_index, face, selected_faces, points, faces, selected, midpoints) -> None:
+    if face_index not in selected_faces:
+        faces.append([int(value) for value in face])
+        return
+    midpoint_ids = [_midpoint(face[index], face[(index + 1) % 3], points, midpoints) for index in range(3)]
+    start = len(faces)
+    faces.extend(_child_faces(face, midpoint_ids))
+    selected.extend(range(start, start + 4))
 
-    new_selected_face_indices = set()
-    new_face_counter = 0
 
-    # Tüm yüzeyleri döngüyle tara
-    for f in range(len(triangles)):
-        idx0, idx1, idx2 = triangles[f]
+def _midpoint(left, right, points, midpoints) -> int:
+    key = tuple(sorted((int(left), int(right))))
+    if key in midpoints:
+        return midpoints[key]
+    midpoints[key] = len(points)
+    points.append((points[key[0]] + points[key[1]]) * np.float32(0.5))
+    return midpoints[key]
 
-        if f in selected_face_indices:
-            # Seçili üçgen yüzey: 4 adet yeni üçgene bölünür
-            m01 = get_or_create_midpoint(idx0, idx1)
-            m12 = get_or_create_midpoint(idx1, idx2)
-            m20 = get_or_create_midpoint(idx2, idx0)
 
-            # 4 Yeni Üçgen Ekle
-            new_faces.append([3, idx0, m01, m20])
-            new_selected_face_indices.add(new_face_counter)
-            new_face_counter += 1
+def _child_faces(face, midpoint_ids) -> list[list[int]]:
+    a, b, c = (int(value) for value in face)
+    ab, bc, ca = midpoint_ids
+    return [[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]
 
-            new_faces.append([3, idx1, m12, m01])
-            new_selected_face_indices.add(new_face_counter)
-            new_face_counter += 1
 
-            new_faces.append([3, idx2, m20, m12])
-            new_selected_face_indices.add(new_face_counter)
-            new_face_counter += 1
-
-            new_faces.append([3, m01, m12, m20])
-            new_selected_face_indices.add(new_face_counter)
-            new_face_counter += 1
-        else:
-            # Seçili olmayan yüzey: Aynen korunur
-            new_faces.append([3, idx0, idx1, idx2])
-            new_face_counter += 1
-
-    # Yeni verilerle PolyData nesnesini yeniden oluştur
-    new_points = np.array(points, dtype=np.float32)
-    new_faces_flat = np.array(new_faces, dtype=np.int32).flatten()
-
-    subdivided_mesh = pv.PolyData(new_points, new_faces_flat)
-
-    # Vertex normallerini yeniden hesapla
-    subdivided_mesh.compute_normals(cell_normals=False, point_normals=True, inplace=True)
-
-    return subdivided_mesh, new_selected_face_indices
+def _subdivision_mesh(result: SubdivisionTuple):
+    points, faces, selected = result
+    padded_faces = np.column_stack((np.full(len(faces), 3, dtype=np.int32), faces)).ravel()
+    mesh = pv.PolyData(points, padded_faces)
+    mesh.compute_normals(cell_normals=False, point_normals=True, inplace=True)
+    return mesh, set(int(index) for index in selected)

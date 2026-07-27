@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 
@@ -33,6 +33,18 @@ from services.advanced_porous_mode_constants import (
     STOCHASTIC_RECONSTRUCTION_MODE,
     WANG_TILE_MODE,
 )
+from services.advanced_porous_connectivity_constants import (
+    BUILD_DIRECTIONS,
+    BUILD_DIRECTION_KEY,
+    CONNECTIVITY_METHOD_KEY,
+    CONNECTIVITY_METHODS,
+    COMPONENT_COUNT_PROFILE_KEY,
+    DEFAULT_BUILD_DIRECTION,
+    DEFAULT_CONNECTIVITY_METHOD,
+    REMOVED_VOXELS_PROFILE_KEY,
+    BRIDGE_VOXELS_PROFILE_KEY,
+)
+from services.advanced_porous_print_connectivity import enforce_print_connectivity
 from services.advanced_porous_reaction_diffusion import (
     ReactionDiffusionDependencies,
     generate_reaction_diffusion_field,
@@ -57,6 +69,8 @@ from services.advanced_porous_spinodal import (
     generate_spinodal_cahn_hilliard_field,
 )
 from services.advanced_porous_spinodal_constants import (
+    CH_PROGRESS_STAGE_TEMPLATE,
+    CONNECTIVITY_STAGE,
     FULL_RESOLUTION as SPINODAL_FULL_RESOLUTION,
     PREVIEW_RESOLUTION as SPINODAL_PREVIEW_RESOLUTION,
 )
@@ -65,14 +79,20 @@ from services.advanced_porous_wang_tile import (
     generate_wang_tile_field,
 )
 from services.mesh_spacing import normalized_mesh_spacing
+from services.model_service_fields import GenerationCancelledError
+from services.worker_messages import GENERATION_CANCELLED_MESSAGE
+
+CancelCheck = Callable[[], bool] | None
+StageReporter = Callable[[str], None] | None
 
 
 @dataclass(frozen=True)
 class AdvancedPorousParameter:
     key: str
     label: str
-    default: float
+    default: float | str
     unit: str = ""
+    choices: tuple[str, ...] = ()
 
 
 def _normalize_field(field: np.ndarray) -> np.ndarray:
@@ -204,7 +224,12 @@ class AdvancedPorousGenerator(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def generate(self, values: dict[str, Any]) -> AdvancedPorousModel:
+    def generate(
+        self,
+        values: dict[str, Any],
+        cancel_check: CancelCheck = None,
+        stage_reporter: StageReporter = None,
+    ) -> AdvancedPorousModel:
         raise NotImplementedError
 
     def build_placeholder_model(self, values: dict[str, Any], description: str) -> AdvancedPorousModel:
@@ -251,7 +276,10 @@ class GaussianRandomFieldGenerator(AdvancedPorousGenerator):
             AdvancedPorousParameter("threshold", "Threshold", 0.0, ""),
         )
 
-    def generate(self, values: dict[str, Any]) -> AdvancedPorousModel:
+    def generate(
+        self, values: dict[str, Any], _cancel_check: CancelCheck = None,
+        _stage_reporter: StageReporter = None,
+    ) -> AdvancedPorousModel:
         base_resolution = self._base_resolution(values, GAUSSIAN_RANDOM_FIELD_RESOLUTION)
         field = generate_gaussian_random_field(values, base_resolution, _gaussian_random_field_dependencies())
         return _build_model_from_binary(
@@ -296,7 +324,10 @@ class ReactionDiffusionGenerator(AdvancedPorousGenerator):
             AdvancedPorousParameter("threshold", "Threshold", 0.0, ""),
         )
 
-    def generate(self, values: dict[str, Any]) -> AdvancedPorousModel:
+    def generate(
+        self, values: dict[str, Any], _cancel_check: CancelCheck = None,
+        _stage_reporter: StageReporter = None,
+    ) -> AdvancedPorousModel:
         preview = self._preview_mode(values)
         default_resolution = _reaction_diffusion_default_resolution(preview)
         base_resolution = self._base_resolution(values, default_resolution)
@@ -356,7 +387,10 @@ class WangTileGenerator(AdvancedPorousGenerator):
             AdvancedPorousParameter("porosity_bias", "Porosity Bias", 0.0, ""),
         )
 
-    def generate(self, values: dict[str, Any]) -> AdvancedPorousModel:
+    def generate(
+        self, values: dict[str, Any], _cancel_check: CancelCheck = None,
+        _stage_reporter: StageReporter = None,
+    ) -> AdvancedPorousModel:
         preview = self._preview_mode(values)
         field = generate_wang_tile_field(values, preview, _wang_tile_dependencies())
         return _build_model_from_binary(
@@ -402,7 +436,10 @@ class StochasticReconstructionGenerator(AdvancedPorousGenerator):
             AdvancedPorousParameter("random_seed", "Random Seed", 42, ""),
         )
 
-    def generate(self, values: dict[str, Any]) -> AdvancedPorousModel:
+    def generate(
+        self, values: dict[str, Any], _cancel_check: CancelCheck = None,
+        _stage_reporter: StageReporter = None,
+    ) -> AdvancedPorousModel:
         preview = self._preview_mode(values)
         default_resolution = _stochastic_reconstruction_default_resolution(preview)
         base_resolution = self._base_resolution(values, default_resolution)
@@ -448,35 +485,51 @@ def _stochastic_reconstruction_dependencies() -> StochasticReconstructionDepende
 class SpinodalCahnHilliardGenerator(AdvancedPorousGenerator):
     key = SPINODAL_CAHN_HILLIARD_MODE
     display_name = "Spinodal / Cahn-Hilliard"
-    summary = "3D phase-field separation prototype for bicontinuous porous geometry."
-    preview_hint = "Preview colors the mesh with the phase field from an intermediate snapshot."
+    summary = "Mass-conserving periodic 3D phase-field separation for bicontinuous porous geometry."
+    preview_hint = "The periodic bulk field is cropped by the selected sample boundary."
 
     def parameter_definitions(self) -> tuple[AdvancedPorousParameter, ...]:
         return (
             AdvancedPorousParameter("grid_size", "Grid Size", 26, "vox"),
             AdvancedPorousParameter("mobility", "Mobility", 1.0, ""),
-            AdvancedPorousParameter("epsilon", "Epsilon", 1.0, ""),
-            AdvancedPorousParameter("time_step", "dt", 0.12, ""),
-            AdvancedPorousParameter("iteration_count", "Iterations", 80, ""),
+            AdvancedPorousParameter("epsilon", "Epsilon", 0.5, "vox"),
+            AdvancedPorousParameter("time_step", "dt", 1.0, ""),
+            AdvancedPorousParameter("iteration_count", "Iterations", 200, ""),
             AdvancedPorousParameter("initial_noise", "Initial Noise", 0.05, ""),
             AdvancedPorousParameter("random_seed", "Random Seed", 42, ""),
-            AdvancedPorousParameter("threshold", "Threshold", 0.0, ""),
+            AdvancedPorousParameter(
+                CONNECTIVITY_METHOD_KEY,
+                "Connectivity",
+                DEFAULT_CONNECTIVITY_METHOD,
+                choices=CONNECTIVITY_METHODS,
+            ),
+            AdvancedPorousParameter(
+                BUILD_DIRECTION_KEY,
+                "Build Direction",
+                DEFAULT_BUILD_DIRECTION,
+                choices=BUILD_DIRECTIONS,
+            ),
         )
 
-    def generate(self, values: dict[str, Any]) -> AdvancedPorousModel:
+    def generate(
+        self, values: dict[str, Any], cancel_check: CancelCheck = None,
+        stage_reporter: StageReporter = None,
+    ) -> AdvancedPorousModel:
+        """Generate a connected Spinodal model with cancellable progress."""
         preview = self._preview_mode(values)
+        base_resolution = self._spinodal_resolution(values, preview)
+        progress = _spinodal_progress_callback(stage_reporter)
+        cancellation = _spinodal_cancellation_probe(cancel_check)
+        field = _spinodal_field(values, preview, base_resolution, progress, cancellation)
+        if stage_reporter is not None:
+            stage_reporter(CONNECTIVITY_STAGE)
+        field = _printable_spinodal_field(field, values)
+        return _spinodal_model(field, values, self.display_name)
+
+    def _spinodal_resolution(self, values: dict[str, Any], preview: bool) -> int:
         default_resolution = _spinodal_default_resolution(preview)
-        base_resolution = self._base_resolution(values, default_resolution)
-        field = _spinodal_field(values, preview, base_resolution)
-        return _build_model_from_binary(
-            field.binary,
-            values,
-            self.display_name,
-            field.description,
-            visualization_field=field.visualization_field,
-            visualization_label=field.visualization_label,
-            profile=field.profile,
-        )
+        requested = self._base_resolution(values, default_resolution)
+        return min(requested, SPINODAL_PREVIEW_RESOLUTION) if preview else requested
 
 
 def _spinodal_default_resolution(preview: bool) -> int:
@@ -487,8 +540,60 @@ def _spinodal_field(
     values: dict[str, Any],
     preview: bool,
     base_resolution: int,
+    progress_callback: Callable[[int, int], None] | None,
+    cancellation_probe: Callable[[], None] | None,
 ) -> AdvancedPorousBinaryField:
-    return generate_spinodal_cahn_hilliard_field(values, preview, base_resolution, _spinodal_dependencies())
+    return generate_spinodal_cahn_hilliard_field(
+        values, preview, base_resolution, _spinodal_dependencies(),
+        progress_callback, cancellation_probe,
+    )
+
+
+def _spinodal_model(
+    field: AdvancedPorousBinaryField,
+    values: dict[str, Any],
+    display_name: str,
+) -> AdvancedPorousModel:
+    return _build_model_from_binary(
+        field.binary, values, display_name, field.description,
+        visualization_field=field.visualization_field,
+        visualization_label=field.visualization_label,
+        profile=field.profile,
+    )
+
+
+def _spinodal_progress_callback(stage_reporter: StageReporter):
+    if stage_reporter is None:
+        return None
+    return lambda step, total: stage_reporter(CH_PROGRESS_STAGE_TEMPLATE.format(step=step, total=total))
+
+
+def _spinodal_cancellation_probe(cancel_check: CancelCheck):
+    if cancel_check is None:
+        return None
+
+    def probe() -> None:
+        if cancel_check():
+            raise GenerationCancelledError(GENERATION_CANCELLED_MESSAGE)
+
+    return probe
+
+
+def _printable_spinodal_field(
+    field: AdvancedPorousBinaryField,
+    values: dict[str, Any],
+) -> AdvancedPorousBinaryField:
+    method = str(values.get(CONNECTIVITY_METHOD_KEY, DEFAULT_CONNECTIVITY_METHOD))
+    direction = str(values.get(BUILD_DIRECTION_KEY, DEFAULT_BUILD_DIRECTION))
+    result = enforce_print_connectivity(field.binary, method, direction)
+    description = f"{field.description} | {method} | Build={direction}"
+    profile = {
+        **field.profile,
+        COMPONENT_COUNT_PROFILE_KEY: float(result.component_count),
+        REMOVED_VOXELS_PROFILE_KEY: float(result.removed_voxels),
+        BRIDGE_VOXELS_PROFILE_KEY: float(result.bridge_voxels),
+    }
+    return AdvancedPorousBinaryField(result.binary, field.visualization_field, field.visualization_label, description, profile)
 
 
 def _spinodal_dependencies() -> SpinodalDependencies:
@@ -496,8 +601,7 @@ def _spinodal_dependencies() -> SpinodalDependencies:
         scaled_shape=_scaled_shape,
         real_coordinate_grids=_real_coordinate_grids,
         boundary_mask=_boundary_mask,
-        normalize_field=_normalize_field,
-        binary_from_threshold=_binary_from_threshold,
+        binary_from_volume_fraction=_binary_from_volume_fraction,
     )
 
 

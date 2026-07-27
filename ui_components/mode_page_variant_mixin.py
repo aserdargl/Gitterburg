@@ -1,14 +1,8 @@
 from PySide6.QtCore import QLocale, Qt
 from PySide6.QtGui import QDoubleValidator
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QWidget
 
-from constants import (
-    TWIST_SOLID_BUTTON_HEIGHT,
-    TWIST_SOLID_BUTTON_WIDTH,
-)
 from localization import PAGE_TITLES
-from services.solid_phase_mesh_quality_constants import SOLID_PHASE_BUTTON_TEXT
-from .button_styles import solid_phase_toggle_button_style
 from .parameter_menu_group import create_parameter_menu_group
 
 _SLIDER_MIN = -500   # → -5.00
@@ -76,31 +70,8 @@ class ModePageVariantMixin:
             for row, (_axis_key, label_key) in zip(controls["rows"], self._twist_axes_for_system(self._coordinate_system_for_mode(mode))):
                 row["label"].setText(label_sets["TR" if is_tr else "EN"][label_key])
 
-        def _build_twist_header_actions(self):
-            return (self._make_twist_solid_phase_button(),)
-
-        def _make_twist_solid_phase_button(self):
-            active = getattr(self.app, "current_solid_mesh", None) is not None
-            button = QPushButton(SOLID_PHASE_BUTTON_TEXT)
-            button.setCheckable(True)
-            button.setChecked(active)
-            button.setFixedSize(TWIST_SOLID_BUTTON_WIDTH, TWIST_SOLID_BUTTON_HEIGHT)
-            button.setStyleSheet(solid_phase_toggle_button_style(active))
-            self._register_twist_action_button("solid_phase_buttons", "sticky_solid_phase_btn", button)
-            button.toggled.connect(self.app._on_solid_phase_button_toggled)
-            if hasattr(self.app, "_set_solid_phase_button_strikeout"):
-                self.app._set_solid_phase_button_strikeout(not active)
-            return button
-
-        def _register_twist_action_button(self, collection_name, legacy_name, button):
-            buttons = list(getattr(self.app, collection_name, []) or [])
-            buttons.append(button)
-            setattr(self.app, collection_name, buttons)
-            if getattr(self.app, legacy_name, None) is None:
-                setattr(self.app, legacy_name, button)
-
         def _add_twist_fields(self, mode):
-            host, menu_layout, menu_button = create_parameter_menu_group("Twist", actions=self._build_twist_header_actions())
+            host, menu_layout, menu_button = create_parameter_menu_group("Twist")
             group = self._make_group(PAGE_TITLES["EN"]["twist"])
             menu_layout.addWidget(group)
             toggles_row = QWidget()

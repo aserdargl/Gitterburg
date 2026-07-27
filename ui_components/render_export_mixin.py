@@ -25,10 +25,11 @@ from ui_components.main_window_state_constants import (
     DEFAULT_MATERIAL_METALLIC,
     DEFAULT_MATERIAL_ROUGHNESS,
     DEFAULT_SECTION_AXIS,
-    DEFAULT_SECTION_CAP_COLOR,
-    DEFAULT_SECTION_SOLID_VIEW_ENABLED,
 )
-from ui_components.render_style_constants import SURFACE_MESH_EDGE_COLOR, SURFACE_MESH_EDGE_OPACITY
+from ui_components.render_style_constants import (
+    SURFACE_MESH_EDGE_COLOR,
+    SURFACE_MESH_EDGE_OPACITY,
+)
 from constants import (
     VIEWPORT_EXPORT_DIALOG_CANCEL_BUTTON,
     VIEWPORT_EXPORT_DIALOG_CHOICE_CARD_OBJECT_NAME,
@@ -99,8 +100,6 @@ class RenderExportMixin:
             self.field_view_enabled = False
             self.section_enabled = False
             self.section_axis = DEFAULT_SECTION_AXIS
-            self.section_cap_enabled = DEFAULT_SECTION_SOLID_VIEW_ENABLED
-            self.section_cap_color = DEFAULT_SECTION_CAP_COLOR
             self.surface_mesh_edge_color = SURFACE_MESH_EDGE_COLOR
             self.surface_mesh_edge_opacity = SURFACE_MESH_EDGE_OPACITY
 
@@ -140,6 +139,9 @@ class RenderExportMixin:
             color = render_color or self._current_material_render_color()
             self._sync_dialog_color_button(color)
             self._sync_material_color_button(color)
+            sync_swatches = getattr(self, "_sync_material_color_swatches", None)
+            if callable(sync_swatches):
+                sync_swatches()
 
         def _sync_dialog_color_button(self, render_color: str) -> None:
             button = getattr(self, "color_pick_button", None)
@@ -247,9 +249,6 @@ class RenderExportMixin:
             prop.SetColor(*rgb)
             prop.SetRoughness(roughness)
             prop.SetMetallic(metallic)
-            refresh_section = getattr(self, "_refresh_section_cap_for_material_color", None)
-            if callable(refresh_section):
-                refresh_section(render=False)
             self.plotter.render()
 
         def _render_export_scalar_overlay_enabled(self) -> bool:
@@ -423,81 +422,35 @@ class RenderExportMixin:
             except Exception as exc:
                 self.status.setText(f"Export failed: {exc}")
 
-        def _close_compare_windows(self) -> None:
-            for window in self.compare_windows:
-                try:
-                    window.close()
-                except Exception:
-                    pass
-            self.compare_windows = []
-
-        def _open_single_renderer(self, factory) -> None:
-            try:
-                win = factory()
-                win.move(self.x() + 80, self.y() + 80)
-                win.show()
-                self.compare_windows.append(win)
-            except Exception as exc:
-                self.status.setText(str(exc))
-
-        def show_vedo(self) -> None:
+        def show_render_settings(self) -> None:
+            """Open settings that render directly in the main viewport."""
             if self.current_model is None:
                 self.status.setText(self.tr("gen_first"))
                 return
-            from .compare_windows import _VedoCompareWindow
+            self._show_main_render_settings()
 
-            vertices = np.asarray(self.current_model.vertices, dtype=float)
-            faces    = np.asarray(self.current_model.faces,    dtype=int)
-            self._open_single_renderer(lambda: _VedoCompareWindow(
-                "Vedo Preview", vertices, faces,
-                self.current_color, self.current_tone,
-                self.roughness_slider.value(), self.metallic_slider.value(),
-                self.light_az_slider.value(), self.light_el_slider.value(),
-                getattr(self.current_model, "visualization_field", None),
-                getattr(self.current_model, "visualization_label", None),
-                getattr(self.current_model, "grid_min", None),
-                getattr(self.current_model, "grid_max", None),
-                getattr(self.current_model, "grid_shape", None),
-            ))
+        def _show_main_render_settings(self) -> None:
+            from .main_render_settings_window import MainRenderSettingsWindow
 
-        def compare_renderers(self) -> None:
-            if self.current_model is None or self.current_mesh is None:
-                self.status.setText(self.tr("gen_first"))
-                return
-            self._close_compare_windows()
-            from .compare_windows import _VedoCompareWindow
+            window = getattr(self, "main_render_settings_window", None)
+            if window is None:
+                window = MainRenderSettingsWindow(self)
+                self.main_render_settings_window = window
+            else:
+                window.refresh_target()
+            window.show()
+            window.raise_()
+            window.activateWindow()
 
-            vertices = np.asarray(self.current_model.vertices, dtype=float)
-            faces    = np.asarray(self.current_model.faces, dtype=int)
-            window_factories = [
-                lambda: _VedoCompareWindow(
-                    "Vedo Preview", vertices, faces,
-                    self.current_color, self.current_tone,
-                    self.roughness_slider.value(), self.metallic_slider.value(),
-                    self.light_az_slider.value(), self.light_el_slider.value(),
-                    getattr(self.current_model, "visualization_field", None),
-                    getattr(self.current_model, "visualization_label", None),
-                    getattr(self.current_model, "grid_min", None),
-                    getattr(self.current_model, "grid_max", None),
-                    getattr(self.current_model, "grid_shape", None),
-                ),
-            ]
-            errors = []
-            opened_count = 0
-            for index, factory in enumerate(window_factories):
-                try:
-                    window = factory()
-                    window.move(self.x() + 60 + (opened_count * 40), self.y() + 60 + (opened_count * 40))
-                    window.show()
-                    self.compare_windows.append(window)
-                    opened_count += 1
-                except Exception as exc:
-                    errors.append(str(exc))
-            if opened_count == 0:
-                detail = errors[0] if errors else "Visualization windows could not be created."
-                self.status.setText(detail)
-                return
-            if errors:
-                self.status.setText(f"Opened {opened_count} visualization windows. Some failed: {errors[0]}")
-                return
-            self.status.setText(self.tr("compare_opened"))
+        def _refresh_main_render_settings_target(self) -> None:
+            window = getattr(self, "main_render_settings_window", None)
+            if window is not None:
+                window.refresh_target()
+
+        def _close_main_render_settings(self) -> None:
+            window = getattr(self, "main_render_settings_window", None)
+            if window is not None:
+                window.close()
+                window.deleteLater()
+            self.main_render_settings_window = None
+            self.render_settings_axes_actor = None

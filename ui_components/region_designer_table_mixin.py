@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from services.file_dialog_history import get_open_file_name, get_open_file_names, get_save_file_name
+from .compact_button_tooltips import set_color_swatch_purpose
 from services.import_geometry_constants import IMPORT_GEOMETRY_FILTER
 from services.mesh_spacing import (
     mesh_spacing_from_mm,
@@ -26,7 +27,8 @@ from services.merge_method_labels import short_merge_method_label
 
 from services.region_project_domain import DEFAULT_STRUCTURE_BY_FAMILY, CAD_BOUNDARY_PADDING_MM
 from services.region_project_repository import load_region_project, save_region_project
-from services.structure_item_catalog import structure_items_for_family
+from services.structure_item_catalog import canonical_structure_item, structure_items_for_family
+from ui_components.structure_combo_tooltips import apply_structure_item_tooltips
 from ui_components.custom_widgets import _fit_combo_popup_width
 from constants import (
     C_BTN_BEIGE,
@@ -321,6 +323,7 @@ class RegionDesignerTableMixin:
             ]
             for index, color in enumerate(swatches):
                 button = QPushButton("")
+                set_color_swatch_purpose(button, "region", color)
                 button.setFixedSize(25, 25)
                 button.setStyleSheet(
                     f"QPushButton {{ background: {color}; border: 1px solid {ALD_FIELD_BORDER}; "
@@ -443,7 +446,7 @@ class RegionDesignerTableMixin:
             dialog_class = globals().get("RegionDesignerDialog")
             if dialog_class is not None:
                 dialog_class._apply_combo_item_roles(combo)
-            target = current or DEFAULT_STRUCTURE_BY_FAMILY.get(family, "Gyroid")
+            target = canonical_structure_item(current or DEFAULT_STRUCTURE_BY_FAMILY.get(family, "Gyroid"))
             target_index = combo.findText(target)
             if target_index < 0:
                 target_key = _structure_key(target)
@@ -452,6 +455,7 @@ class RegionDesignerTableMixin:
                     -1,
                 )
             combo.setCurrentIndex(target_index if target_index >= 0 else 0)
+            apply_structure_item_tooltips(combo)
             combo.blockSignals(False)
             _fit_combo_popup_width(combo)
 

@@ -1,0 +1,69 @@
+from __future__ import annotations
+
+from collections.abc import Iterator
+from typing import Any
+
+import numpy as np
+
+from core.analysis import weld_vertices
+from core.mesh_extraction_constants import STREAMED_VERTEX_WELD_DECIMALS
+from services.mesh_chunk import MeshChunk
+from services.mesh_chunk_constants import (
+    MESH_CHUNK_DEFAULT_SPACING_MM,
+    MESH_CHUNK_VECTOR_SIZE,
+)
+from services.streamed_mesh_stitcher import stitch_streamed_mesh
+
+
+def iter_model_mesh_parts(model: Any) -> Iterator[MeshChunk]:
+    """Yield stored mesh chunks, or the model's conventional single mesh."""
+    chunks = tuple(getattr(model, "mesh_chunks", ()) or ())
+    if chunks:
+        yield from chunks
+        return
+    vertices = np.asarray(model.vertices, dtype=np.float32)
+    faces = np.asarray(model.faces, dtype=np.int32)
+    if len(vertices) and len(faces):
+        yield MeshChunk(vertices, faces)
+
+
+def model_uses_mesh_chunks(model: Any) -> bool:
+    """Return whether a model retains independently renderable mesh parts."""
+    return bool(tuple(getattr(model, "mesh_chunks", ()) or ()))
+
+
+def materialize_model_mesh(model: Any) -> tuple[np.ndarray, np.ndarray]:
+    """Consolidate model chunks only when an operation requires one mesh."""
+    chunks = tuple(iter_model_mesh_parts(model))
+    if not model_uses_mesh_chunks(model):
+        return _stored_arrays(model)
+    vertices = np.concatenate([chunk.vertices for chunk in chunks])
+    faces = _offset_faces(chunks)
+    setattr(model, "mesh_chunks", ())
+    del chunks
+    vertices, faces = weld_vertices(vertices, faces, STREAMED_VERTEX_WELD_DECIMALS)
+    vertices, faces = stitch_streamed_mesh(vertices, faces, _mesh_spacing(model))
+    setattr(model, "vertices", vertices)
+    setattr(model, "faces", faces)
+    return vertices, faces
+
+
+def _stored_arrays(model: Any) -> tuple[np.ndarray, np.ndarray]:
+    return (
+        np.asarray(model.vertices, dtype=np.float32),
+        np.asarray(model.faces, dtype=np.int32),
+    )
+
+
+def _offset_faces(chunks: tuple[MeshChunk, ...]) -> np.ndarray:
+    offset = 0
+    parts: list[np.ndarray] = []
+    for chunk in chunks:
+        parts.append(np.asarray(chunk.faces, dtype=np.int32) + offset)
+        offset += len(chunk.vertices)
+    return np.concatenate(parts) if parts else np.empty((0, MESH_CHUNK_VECTOR_SIZE), dtype=np.int32)
+
+
+def _mesh_spacing(model: Any) -> float:
+    profile = getattr(model, "profile", {})
+    return float(profile.get("resolution_applied_spacing_mm", MESH_CHUNK_DEFAULT_SPACING_MM))

@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QPushButton, QSpinBox, QSlider, QVBoxLayout,
 )
 from services.window_size_state import bind_window_size_state
+from services.fusion_mode_constants import FUSION_WORKSPACE_MODES
 
 from constants import (
     INPUT_PANEL_CONTROL_MAX_WIDTH,
@@ -14,13 +15,9 @@ from constants import (
     INPUT_PANEL_WIDTH_SLIDER_WIDTH,
     INPUT_PANEL_WIDTH_SPIN_WIDTH,
     SECTION_AXIS_ITEMS, WINDOW_GEOMETRY_KEY_THEME_DIALOG,
-    RUST_ACCELERATION_SETTINGS_LABEL,
-    RUST_ACCELERATION_SETTINGS_TOOLTIP,
+    SUB_TABS_PERSISTENT_LABEL,
     C_BG_MAIN, C_BG_SOFT, C_BG_PANEL, C_BG_HEADER_DARK, C_BORDER,
     C_BTN_GREEN, C_BTN_BEIGE, C_BTN_RED, C_BTN_BLUE, C_TEXT_BLUE, MODEL_COLOR,
-)
-from services.acceleration_settings import (
-    set_rust_acceleration_enabled,
 )
 from ui_components.main_window_startup_constants import (
     INPUT_BUTTON_FONT_SIZE_PROPERTY,
@@ -67,8 +64,8 @@ class _SectionProfileWorker(QObject):
                 return
             ratio = index / (self.steps - 1)
             normal, origin = self.app._section_profile_origin(self.axis, ratio)
-            cap_mesh, area_is_exact = self.app._section_cap_mesh_with_quality(normal, origin)
-            area = self._area_value(cap_mesh, area_is_exact)
+            section_mesh, area_is_exact = self.app._cross_section_mesh_with_quality(normal, origin)
+            area = self._area_value(section_mesh, area_is_exact)
             profile.append((ratio * 100.0, area))
             self.progress.emit(self.run_id, index + 1, self.steps)
         self.profile_ready.emit(self.run_id, profile)
@@ -77,10 +74,10 @@ class _SectionProfileWorker(QObject):
     def request_cancel(self) -> None:
         self._cancel_requested = True
 
-    def _area_value(self, cap_mesh, area_is_exact: bool) -> float | None:
-        if not area_is_exact or cap_mesh is None:
+    def _area_value(self, section_mesh, area_is_exact: bool) -> float | None:
+        if not area_is_exact or section_mesh is None:
             return None
-        return self.app._section_cap_area(cap_mesh)
+        return self.app._cross_section_area(section_mesh)
 
 
 class _SettingsWheelBlocker(QObject):
@@ -269,13 +266,12 @@ class AppearanceThemeMixin:
             ui_layout.addWidget(QLabel("Text Selection"), 7, 0)
             ui_layout.addWidget(text_select_cb, 7, 1, 1, 2)
 
-            rust_acceleration_cb = QCheckBox(RUST_ACCELERATION_SETTINGS_LABEL)
-            rust_acceleration_cb.setChecked(bool(self.rust_acceleration_enabled))
-            rust_acceleration_cb.setToolTip(RUST_ACCELERATION_SETTINGS_TOOLTIP)
-            rust_acceleration_cb.toggled.connect(self._on_rust_acceleration_toggled)
-            self.rust_acceleration_checkbox = rust_acceleration_cb
-            ui_layout.addWidget(QLabel("Native Backend"), 8, 0)
-            ui_layout.addWidget(rust_acceleration_cb, 8, 1, 1, 2)
+            sub_tabs_persistent_cb = QCheckBox(SUB_TABS_PERSISTENT_LABEL)
+            sub_tabs_persistent_cb.setChecked(bool(self.sub_tabs_persistent))
+            sub_tabs_persistent_cb.toggled.connect(self._on_sub_tabs_persistent_toggled)
+            self.sub_tabs_persistent_checkbox = sub_tabs_persistent_cb
+            ui_layout.addWidget(QLabel("Sub Tabs"), 8, 0)
+            ui_layout.addWidget(sub_tabs_persistent_cb, 8, 1, 1, 2)
 
             left_column.addStretch(1)
 
@@ -445,16 +441,11 @@ class AppearanceThemeMixin:
             edit_layout.addWidget(QLabel("Colors"), 16, 0)
             edit_layout.addLayout(color_row, 16, 1, 1, 2)
 
-            export_btn = QPushButton("Export All UI Changes")
-            export_btn.clicked.connect(self.export_ui_edit_changes)
-            self.ui_edit_export_btn = export_btn
-            edit_layout.addWidget(export_btn, 17, 1, 1, 2)
-
             self.ui_edit_changes_label = QLabel("Changed widgets: 0")
             self.ui_edit_status_label = QLabel("Edit mode is OFF")
             self.ui_edit_status_label.setWordWrap(True)
-            edit_layout.addWidget(self.ui_edit_changes_label, 18, 0, 1, 3)
-            edit_layout.addWidget(self.ui_edit_status_label, 19, 0, 1, 3)
+            edit_layout.addWidget(self.ui_edit_changes_label, 17, 0, 1, 3)
+            edit_layout.addWidget(self.ui_edit_status_label, 18, 0, 1, 3)
             self._install_settings_wheel_blocker()
 
         def _install_settings_wheel_blocker(self) -> None:
@@ -467,9 +458,10 @@ class AppearanceThemeMixin:
             self.text_selection_enabled = enabled
             self._apply_text_selection(enabled)
 
-        def _on_rust_acceleration_toggled(self, enabled: bool) -> None:
-            self.rust_acceleration_enabled = bool(enabled)
-            set_rust_acceleration_enabled(self.rust_acceleration_enabled)
+        def _on_sub_tabs_persistent_toggled(self, enabled: bool) -> None:
+            self.sub_tabs_persistent = bool(enabled)
+            if enabled and hasattr(self, "sub_tabs_frame"):
+                self.sub_tabs_frame.show()
             if hasattr(self, "_schedule_left_panel_state_save"):
                 self._schedule_left_panel_state_save()
 
@@ -598,7 +590,7 @@ class AppearanceThemeMixin:
             merge_groups = [("Hybrid", getattr(self, "hybrid_merge_widgets", []))]
             merge_groups.extend(
                 (mode, getattr(self, self._sequential_mode_state(mode)["merge_widgets_attr"], []))
-                for mode in ["Fusion"]
+                for mode in FUSION_WORKSPACE_MODES
             )
             for mode, merge_widgets in merge_groups:
                 for merge_widget in merge_widgets:
@@ -619,14 +611,15 @@ class AppearanceThemeMixin:
         def _refresh_action_button_styles(self) -> None:
             if hasattr(self, "sticky_generate_btn"):
                 self.sticky_generate_btn.setStyleSheet(self.page_builder._action_button_style(C_BTN_GREEN))
-                self.sticky_preview_btn.setStyleSheet(self.page_builder._action_button_style(C_BTN_BLUE))
-                self.sticky_save_btn.setStyleSheet(self.page_builder._action_button_style(C_BTN_BEIGE))
-                self.sticky_stop_btn.setStyleSheet(self.page_builder._action_button_style(C_BTN_RED))
+                self.sticky_save_btn.setStyleSheet(self.page_builder._action_button_style(C_BTN_BLUE))
+                if hasattr(self, "sticky_fem_mesh_btn"):
+                    self.sticky_fem_mesh_btn.setStyleSheet(self.page_builder._action_button_style(C_BTN_BEIGE))
+                    self.sticky_step_solid_btn.setStyleSheet(self.page_builder._action_button_style(C_BTN_BEIGE))
 
         def _refresh_input_button_styles(self) -> None:
             self.page_builder.refresh_lattice_family_ui()
-            for combo in getattr(self, "coordinate_selector_combos", {}).values():
-                combo.setStyleSheet(self.page_builder._coordinate_combo_style())
+            for selector in getattr(self, "coordinate_system_selectors", {}).values():
+                selector.refresh_style()
             if hasattr(self, "_gradient_btn_density") and hasattr(self, "_set_gradient_mode"):
                 self.page_builder._set_gradient_coordinate_system(getattr(self, "_gradient_coord_system", "cartesian"))
                 self._set_gradient_mode(getattr(self, "_gradient_mode", "density"))

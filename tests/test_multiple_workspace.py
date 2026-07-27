@@ -82,10 +82,11 @@ class MultipleWorkspaceTest(unittest.TestCase):
         self.assertNotIn(MULTIPLE_MODE, NON_GENERATIVE_MODES)
         self.assertNotIn(MULTIPLE_MODE, PLACEHOLDER_MODES)
         source = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
+        registry = Path("ui_components/mode_page_registry.py").read_text(encoding="utf-8")
         self.assertIn("MultiplePageMixin", source)
-        self.assertIn("return self._create_multiple_page()", source)
+        self.assertIn('exact_route(MULTIPLE_MODE, "_create_multiple_page")', registry)
         navigation = Path("ui_components/navigation.py").read_text(encoding="utf-8")
-        self.assertIn("_refresh_multiple_tools_bar", navigation)
+        self.assertIn("_refresh_workspace_tools", navigation)
 
     def test_multiple_grid_tools_use_shared_compact_stepper(self) -> None:
         """Multiple toolbar X/Y/Z controls must not return to the wide QSpinBox path."""

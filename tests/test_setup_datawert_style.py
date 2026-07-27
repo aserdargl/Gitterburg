@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import build_setup
+from setup_builder_ui import start_build_process
 from setup_build_status import pyinstaller_status
 
 
@@ -69,6 +70,17 @@ class DataWertStyleSetupTests(unittest.TestCase):
         self.assertIn("bagimliliklar analiz ediliyor", pyinstaller_status("checking Analysis").lower())
         self.assertIn("son klasorde", pyinstaller_status("Building COLLECT").lower())
         self.assertIn('line.startswith("DETAIL|")', self.builder_source)
+
+    def test_setup_builder_decodes_utf8_rust_output(self):
+        """Maturin emoji output must not revive the Windows charmap failure."""
+        command = [
+            sys.executable, "-c",
+            "import sys; sys.stdout.buffer.write('🐍 Rust hazır'.encode('utf-8'))",
+        ]
+        process = start_build_process(command, ROOT)
+        stdout, _ = process.communicate()
+        self.assertEqual(process.returncode, 0)
+        self.assertEqual(stdout, "🐍 Rust hazır")
 
     def test_pyinstaller_specs_required_by_builder_paths_exist(self):
         self.assertTrue((ROOT / "Gitterburg.spec").is_file())

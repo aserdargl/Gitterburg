@@ -7,10 +7,12 @@ from typing import Any, cast
 
 
 ROOT = Path(__file__).resolve().parents[1]
+CONSTANTS_PATH = ROOT / "constants.py"
 LAYOUT_PATH = ROOT / "ui_components" / "main_window_layout.py"
 DIALOG_PATH = ROOT / "ui_components" / "section_control_dialog.py"
 RENDER_PATH = ROOT / "ui_components" / "render_mixin.py"
 RENDER_SECTION_PATH = ROOT / "ui_components" / "render_section_mixin.py"
+RENDER_SCALAR_PATH = ROOT / "ui_components" / "render_scalar_mixin.py"
 APPEARANCE_SECTION_PATH = ROOT / "ui_components" / "appearance_section_mixin.py"
 PROJECT_STATE_PATH = ROOT / "ui_components" / "main_window_geometry_project_mixin.py"
 COPYABLE_TABLE_PATH = ROOT / "ui_components" / "copyable_table_widget.py"
@@ -33,41 +35,40 @@ class SectionControlsTest(unittest.TestCase):
         self.assertIn("class SectionControlDialog", dialog_source)
         self.assertIn("_NoScrollSlider", dialog_source)
 
-    def test_section_dialog_uses_color_preview_as_picker(self) -> None:
-        """The cut color picker should be opened from the swatch in the dialog."""
+    def test_section_dialog_has_no_removed_cap_color_controls(self) -> None:
+        """The removed section fill must not return through color controls."""
         dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
-        self.assertIn("color_preview = QPushButton()", dialog_source)
-        self.assertIn("self.color_preview.clicked.connect(self._on_color_pick)", dialog_source)
-        self.assertNotIn("sectionRainbowButton", dialog_source)
+        self.assertNotIn("Cut color", dialog_source)
+        self.assertNotIn("_on_color_pick", dialog_source)
+        self.assertNotIn("_sync_color", dialog_source)
 
-    def test_render_mixin_owns_cut_face_actor(self) -> None:
-        """Cut-face color must be rendered through one central actor path."""
+    def test_render_mixin_has_no_removed_cap_actor(self) -> None:
+        """The removed section fill actor must not return through rendering."""
         render_source = RENDER_SECTION_PATH.read_text(encoding="utf-8")
-        self.assertIn("current_section_cap_actor", render_source)
-        self.assertIn("_sync_section_cap_actor", render_source)
-        self.assertIn("vedo.Mesh", render_source)
-        self.assertIn("self.plotter.add(actor_mesh)", render_source)
-        self.assertNotIn("self.plotter.add_mesh(\n                cap_mesh", render_source)
+        removed_name = "section_" + "cap"
+        self.assertNotIn(removed_name, render_source.lower())
+        self.assertNotIn("vedo.Mesh", render_source)
 
-    def test_section_cap_button_sits_beside_subd(self) -> None:
-        """Section cap view must be exposed next to SubD in the display row."""
+    def test_tetrahedral_section_always_uses_cell_edges(self) -> None:
+        """Volume sections must keep visible cut-cell evidence."""
+        camera_source = (ROOT / "ui_components" / "render_camera_scene_mixin.py").read_text(encoding="utf-8")
+        render_source = RENDER_SECTION_PATH.read_text(encoding="utf-8")
+
+        self.assertIn("_sync_solid_volume_section()", camera_source)
+        self.assertIn("current_section_volume_edges_actor", camera_source)
+        self.assertIn("_sync_volume_section_edges_actor(normal, origin)", camera_source)
+        self.assertIn("tetrahedral_section_edges", camera_source)
+        self.assertNotIn("tetrahedral_section_edges", render_source)
+
+    def test_removed_cap_does_not_return_through_ui_or_state(self) -> None:
+        """The old path must stay absent from layout, state, project, and constants."""
         layout_source = LAYOUT_PATH.read_text(encoding="utf-8")
-        self.assertIn("SECTION_CAP_BUTTON_TEXT", layout_source)
-        self.assertIn("self.section_cap_button.toggled.connect(self._on_section_cap_toggle_changed)", layout_source)
-        self.assertNotIn("section_solid_button", layout_source)
-        self.assertLess(layout_source.index("addWidget(self.subd_button)"), layout_source.index("addWidget(self.section_cap_button)"))
-        self.assertNotIn("addWidget(self.designer_render_button)", layout_source)
-
-    def test_solid_section_view_defaults_off(self) -> None:
-        """New projects must not select Solid section cuts by default."""
         state_source = STATE_PATH.read_text(encoding="utf-8")
         constants_source = STATE_CONSTANTS_PATH.read_text(encoding="utf-8")
-        layout_source = LAYOUT_PATH.read_text(encoding="utf-8")
-        self.assertIn("DEFAULT_SECTION_SOLID_VIEW_ENABLED = False", constants_source)
-        self.assertIn("section_solid_view_enabled: bool = DEFAULT_SECTION_SOLID_VIEW_ENABLED", state_source)
-        self.assertIn("window.section_cap_enabled = state.section_solid_view_enabled", state_source)
-        self.assertIn('getattr(self, "section_cap_enabled", False)', layout_source)
-        self.assertNotIn('getattr(self, "section_cap_enabled", True)', layout_source)
+        project_source = (ROOT / "ui_components" / "main_window_project_state_mixin.py").read_text(encoding="utf-8")
+        removed_name = "section_" + "cap"
+        for source in (layout_source, state_source, constants_source, project_source):
+            self.assertNotIn(removed_name, source.lower())
 
     def test_old_highlight_and_solid_dialog_paths_do_not_return(self) -> None:
         """The dialog must not restore old Highlight or misleading Solid controls."""
@@ -109,7 +110,7 @@ class SectionControlsTest(unittest.TestCase):
 
         dummy = cast(Any, type("DummyRender", (RenderMixin,), {})())
         dummy.current_mesh = pv.Cube().triangulate()
-        cap = dummy._section_cap_mesh((0.0, 0.0, 1.0), (0.0, 0.0, 0.0))
+        cap = dummy._cross_section_mesh((0.0, 0.0, 1.0), (0.0, 0.0, 0.0))
         self.assertIsNotNone(cap)
         cap = cast(Any, cap)
         self.assertGreater(cap.n_cells, 0)
@@ -134,7 +135,7 @@ class SectionControlsTest(unittest.TestCase):
                 return None
 
         probe = ProbeRender()
-        cap = probe._section_cap_mesh((0.0, 0.0, 1.0), (0.0, 0.0, 0.0))
+        cap = probe._cross_section_mesh((0.0, 0.0, 1.0), (0.0, 0.0, 0.0))
         self.assertIsNotNone(cap)
         self.assertEqual(calls["fallback"], 0)
 
@@ -157,59 +158,12 @@ class SectionControlsTest(unittest.TestCase):
             grid_shape=(3, 3, 3),
             vertices=np.zeros((0, 3), dtype=np.float32),
         )
-        cap = dummy._section_cap_mesh((0.0, 0.0, 1.0), (0.5, 0.5, 0.5))
+        cap = dummy._cross_section_mesh((0.0, 0.0, 1.0), (0.5, 0.5, 0.5))
         self.assertIsNotNone(cap)
         cap = cast(Any, cap)
         self.assertGreater(cap.n_cells, 0)
         self.assertEqual(cap.n_points, 25)
         self.assertAlmostEqual(float(cap.area), 1.0, places=6)
-
-    def test_core_layers_section_cap_uses_material_cell_colors(self) -> None:
-        """Core Layers cut caps must not use one outer/highlight color."""
-        try:
-            import numpy as np
-            import pyvista as pv
-            import vedo
-        except Exception as exc:
-            self.skipTest(f"render dependencies are unavailable: {exc}")
-        from services.model_service_constants import (
-            CORE_LAYER_BOX_SHELL,
-            CORE_LAYER_CENTER_X_KEY,
-            CORE_LAYER_CENTER_Y_KEY,
-            CORE_LAYER_CENTER_Z_KEY,
-            CORE_LAYER_HEIGHT_KEY,
-            CORE_LAYER_LENGTH_X_KEY,
-            CORE_LAYER_WIDTH_Y_KEY,
-        )
-        from ui_components.render_mixin import RenderMixin
-
-        class ProbeRender(RenderMixin):
-            def _sequential_overlay_for_display(self):
-                return {
-                    "axis": CORE_LAYER_BOX_SHELL,
-                    "structures": [_box("#0000FF", 10.0), _box("#FF8000", 5.0)],
-                }
-
-        def _box(color: str, size: float) -> dict[str, object]:
-            return {
-                "color": color,
-                CORE_LAYER_CENTER_X_KEY: 0.0,
-                CORE_LAYER_CENTER_Y_KEY: 0.0,
-                CORE_LAYER_CENTER_Z_KEY: 0.0,
-                CORE_LAYER_LENGTH_X_KEY: size,
-                CORE_LAYER_WIDTH_Y_KEY: size,
-                CORE_LAYER_HEIGHT_KEY: 10.0,
-            }
-
-        cap = pv.Plane(center=(0, 0, 4.5), direction=(0, 0, 1), i_size=10, j_size=10).triangulate()
-        actor_mesh = ProbeRender()._section_cap_actor_mesh(vedo, cap)
-        colors = np.asarray(actor_mesh.cellcolors, dtype=np.uint8)
-        mapper = actor_mesh.actor.GetMapper()
-        scalars = mapper.GetInput().GetCellData().GetScalars()
-
-        self.assertTrue(np.any(np.all(colors[:, :3] == np.asarray([255, 128, 0], dtype=np.uint8), axis=1)))
-        self.assertTrue(np.any(np.all(colors[:, :3] == np.asarray([0, 0, 255], dtype=np.uint8), axis=1)))
-        self.assertEqual(4, scalars.GetNumberOfComponents())
 
     def test_cut_face_signed_field_uses_mask_before_polygon_slice(self) -> None:
         """Signed-field cut-face highlight must prefer the complete mask surface."""
@@ -234,15 +188,15 @@ class SectionControlsTest(unittest.TestCase):
                     vertices=np.zeros((0, 3), dtype=np.float32),
                 )
 
-            def _section_cap_field_mesh(self, normal, origin):
+            def _cross_section_field_mesh(self, normal, origin):
                 calls["field"] += 1
-                return super()._section_cap_field_mesh(normal, origin)
+                return super()._cross_section_field_mesh(normal, origin)
 
             def _section_fill_polygon_mesh(self, _section_lines, _normal):
                 calls["polygon"] += 1
                 return None
 
-        cap = ProbeRender()._section_cap_mesh((0.0, 0.0, 1.0), (0.5, 0.5, 0.5))
+        cap = ProbeRender()._cross_section_mesh((0.0, 0.0, 1.0), (0.5, 0.5, 0.5))
         self.assertIsNotNone(cap)
         self.assertEqual(calls["field"], 1)
         self.assertEqual(calls["polygon"], 0)
@@ -271,7 +225,7 @@ class SectionControlsTest(unittest.TestCase):
             def _sample_scalar_field_on_vertices(self, _field, _vertices=None):
                 raise AssertionError("slow vertex sampling path was used")
 
-        cap = ProbeRender()._section_cap_mesh((0.0, 0.0, 1.0), (0.5, 0.5, 0.5))
+        cap = ProbeRender()._cross_section_mesh((0.0, 0.0, 1.0), (0.5, 0.5, 0.5))
         self.assertIsNotNone(cap)
         cap = cast(Any, cap)
         self.assertGreater(cap.n_cells, 0)
@@ -297,11 +251,11 @@ class SectionControlsTest(unittest.TestCase):
         )
         self.assertTrue(np.allclose(values, 0.0))
 
-    def test_section_cap_field_uses_subcell_sampling(self) -> None:
-        """Field caps should sample inside grid cells for smoother area estimates."""
+    def test_cross_section_field_uses_subcell_sampling(self) -> None:
+        """Cross-sections should sample inside grid cells for smoother area estimates."""
         constants_source = (ROOT / "constants.py").read_text(encoding="utf-8")
         render_source = RENDER_SECTION_PATH.read_text(encoding="utf-8")
-        self.assertIn("SECTION_CAP_FIELD_UPSCALE = 2", constants_source)
+        self.assertIn("SECTION_CROSS_SECTION_FIELD_UPSCALE = 2", constants_source)
         self.assertIn("_section_sampled_slice_values", render_source)
 
     def test_section_bounds_prefer_model_grid_over_mesh_bounds(self) -> None:
@@ -333,11 +287,11 @@ class SectionControlsTest(unittest.TestCase):
                 self.current_mesh = pv.Cube().triangulate()
                 self.current_model = SimpleNamespace(field_view_field=None, field_view_label="")
 
-            def _section_cap_field_mesh(self, _normal, _origin):
+            def _cross_section_field_mesh(self, _normal, _origin):
                 calls["field"] += 1
                 return None
 
-        cap = ProbeRender()._section_cap_mesh((0.0, 0.0, 1.0), (0.0, 0.0, 0.0))
+        cap = ProbeRender()._cross_section_mesh((0.0, 0.0, 1.0), (0.0, 0.0, 0.0))
         self.assertIsNotNone(cap)
         self.assertEqual(calls["field"], 1)
 
@@ -347,55 +301,17 @@ class SectionControlsTest(unittest.TestCase):
         self.assertNotIn("fill_holes", render_source)
         self.assertIn("_section_fill_polygon_mesh", render_source)
 
-    def test_cut_face_color_is_user_selectable_and_persisted(self) -> None:
-        """Section highlight color must be selectable and saved with projects."""
+    def test_removed_cap_state_is_not_persisted(self) -> None:
+        """Removed section-fill settings must not return through project state."""
         dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
         render_source = RENDER_SECTION_PATH.read_text(encoding="utf-8")
-        project_source = PROJECT_STATE_PATH.read_text(encoding="utf-8")
-        self.assertIn("SECTION_CAP_COLOR_OPTIONS", dialog_source)
-        self.assertIn("_set_section_cap_color", dialog_source)
-        self.assertIn("section_cap_color", render_source)
-        self.assertIn('"section_cap_color": self.section_cap_color', project_source)
+        project_source = (ROOT / "ui_components" / "main_window_project_state_mixin.py").read_text(encoding="utf-8")
+        removed_name = "section_" + "cap"
+        self.assertNotIn(removed_name, dialog_source.lower())
+        self.assertNotIn(removed_name, render_source.lower())
+        self.assertNotIn(removed_name, project_source.lower())
         self.assertIn('"surface_mesh_edge_color": self.surface_mesh_edge_color', project_source)
         self.assertIn('"surface_mesh_edge_opacity": self.surface_mesh_edge_opacity', project_source)
-
-    def test_default_section_cap_follows_material_color(self) -> None:
-        """Section cap must not switch away from material color by default."""
-        from constants import SECTION_CAP_COLOR, SECTION_CAP_MATERIAL_COLOR
-        from ui_components.render_mixin import RenderMixin
-
-        probe = cast(Any, RenderMixin())
-        probe.current_color = "#123456"
-        probe.current_tone = 0
-        probe.current_model = SimpleNamespace(overlay_info=None)
-        probe.section_cap_color = SECTION_CAP_COLOR
-        actor_mesh = probe._section_cap_actor_mesh(_FakeVedo, object())
-
-        self.assertEqual(SECTION_CAP_MATERIAL_COLOR, SECTION_CAP_COLOR)
-        self.assertEqual("#123456", actor_mesh.color)
-
-    def test_user_selected_section_cap_color_stays_custom(self) -> None:
-        """User-selected section cut color must still override material color."""
-        from ui_components.render_mixin import RenderMixin
-
-        probe = cast(Any, RenderMixin())
-        probe.current_color = "#123456"
-        probe.current_tone = 0
-        probe.current_model = SimpleNamespace(overlay_info=None)
-        probe.section_cap_color = "#9E3828"
-        actor_mesh = probe._section_cap_actor_mesh(_FakeVedo, object())
-
-        self.assertEqual("#9E3828", actor_mesh.color)
-
-    def test_legacy_default_section_cap_color_loads_as_material(self) -> None:
-        """Old saved default cap color must not restore the legacy color path."""
-        from constants import LEGACY_SECTION_CAP_DEFAULT_COLOR, SECTION_CAP_COLOR
-        from ui_components.main_window_geometry_project_mixin import _section_cap_color_from_project
-
-        self.assertEqual(
-            SECTION_CAP_COLOR,
-            _section_cap_color_from_project(LEGACY_SECTION_CAP_DEFAULT_COLOR, "#123456"),
-        )
 
     def test_section_percent_control_uses_zero_to_hundred(self) -> None:
         """Section percent controls must not collapse 0-100 into 0-1."""
@@ -431,9 +347,27 @@ class SectionControlsTest(unittest.TestCase):
         button_block = appearance_source.split("def _on_section_button_toggled", maxsplit=1)[1]
         button_block = button_block.split("def _on_section_toggle_changed", maxsplit=1)[0]
         self.assertIn("self.open_section_control_dialog()", button_block)
-        self.assertIn("self._schedule_section_render()", button_block)
+        self.assertIn("QTimer.singleShot(0, self._apply_section_plane_now)", button_block)
         self.assertNotIn("self._apply_fast_section_plane()", button_block)
         self.assertIn("timer.timeout.connect(self._render_section_from_timer)", appearance_source)
+
+    def test_section_drag_debounce_stays_below_visible_latency_threshold(self) -> None:
+        """Section and preview controls must react without a perceptible fixed delay."""
+        constants_source = CONSTANTS_PATH.read_text(encoding="utf-8")
+        self.assertIn("SECTION_RENDER_DEBOUNCE_MS = 35", constants_source)
+        self.assertIn("SECTION_PREVIEW_RENDER_DEBOUNCE_MS = 60", constants_source)
+
+    def test_section_drag_throttles_without_restarting_active_frame(self) -> None:
+        """Continuous slider events must not postpone every frame until release."""
+        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
+        schedule_block = appearance_source.split("def _schedule_section_render", maxsplit=1)[1]
+        schedule_block = schedule_block.split("def _render_section_from_timer", maxsplit=1)[0]
+        refresh_source = RENDER_SCALAR_PATH.read_text(encoding="utf-8")
+        refresh_block = refresh_source.split("def _refresh_embedded_preview", maxsplit=1)[1]
+        refresh_block = refresh_block.split("def _gradient_data_available", maxsplit=1)[0]
+        self.assertIn("if not timer.isActive():", schedule_block)
+        self.assertNotIn("timer.stop()", schedule_block)
+        self.assertNotIn("GetRenderWindow().Render()", refresh_block)
 
     def test_section_profile_keeps_sub_percent_positions(self) -> None:
         """Precision samples should keep intermediate positions instead of rounding to whole percents."""
@@ -492,7 +426,7 @@ class SectionControlsTest(unittest.TestCase):
         appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
         self.assertIn("def _multiple_section_profile_region", appearance_source)
         self.assertIn("mesh.extract_cells(range(start, end))", appearance_source)
-        self.assertIn("self.app._section_profile_cap_mesh_with_quality(", appearance_source)
+        self.assertIn("self.app._section_profile_mesh_with_quality(", appearance_source)
         self.assertIn("normal, origin, self.sample_index", appearance_source)
         self.assertIn("if sample_index is None:", appearance_source)
 
@@ -588,13 +522,13 @@ class SectionControlsTest(unittest.TestCase):
         self.assertIn("padding: 0px;", styles_source)
         self.assertIn("QSpinBox#sectionAdvancedPrecisionSpin::up-button", styles_source)
         self.assertIn("QSpinBox#sectionAdvancedRangeSpin::down-button", styles_source)
-        self.assertIn('spin.setProperty("stepperFamily", "DataWertStepper")', dialog_source)
+        self.assertIn('spin.setProperty("stepperFamily", "GitterburgCompactStepper")', dialog_source)
         self.assertIn("line_edit.setTextMargins(0, 0, 0, 0)", dialog_source)
         self.assertIn("spin-up-blue.svg", styles_source)
         self.assertIn("spin-down-blue.svg", styles_source)
 
-    def test_section_advanced_datawert_stepper_assets_exist(self) -> None:
-        """Section Advanced should reuse DataWert-style blue stepper arrows."""
+    def test_section_advanced_compact_stepper_assets_exist(self) -> None:
+        """Section Advanced should reuse compact blue stepper arrows."""
         self.assertTrue((ROOT / "assets" / "images" / "spin-up-blue.svg").exists())
         self.assertTrue((ROOT / "assets" / "images" / "spin-down-blue.svg").exists())
 
@@ -620,20 +554,6 @@ class SectionControlsTest(unittest.TestCase):
         self.assertIn("def _draw_axis_labels", dialog_source)
         self.assertIn("def _draw_markers", dialog_source)
         self.assertIn("QPainterPath()", dialog_source)
-
-
-class _FakeVedoMesh:
-    """Small vedo.Mesh stand-in that captures the requested color."""
-
-    def __init__(self, _mesh, c: str, alpha: float) -> None:
-        self.color = c
-        self.alpha = alpha
-        self.actor = object()
-
-
-class _FakeVedo:
-    Mesh = _FakeVedoMesh
-
 
 if __name__ == "__main__":
     unittest.main()

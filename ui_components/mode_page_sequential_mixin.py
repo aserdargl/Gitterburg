@@ -15,6 +15,11 @@ from services.merge_parameter_presentation import (
     merge_parameter_detail,
     merge_parameter_equation_symbol,
 )
+from services.fusion_mode_constants import (
+    FUSION_NESTED_MODE,
+    FUSION_NESTED_PARTITION_CENTER_DEFAULT,
+    FUSION_NESTED_PARTITION_CENTER_KEY,
+)
 from .custom_widgets import (
     _ChoiceButtonGroup,
 )
@@ -80,6 +85,11 @@ class ModePageSequentialMixin:
             scale = 1 if integer else max(10, 10 ** max(1, int(parameter.decimals)))
             return minimum, maximum, scale, integer
 
+        def _merge_parameter_default(self, mode: str, parameter) -> object:
+            if mode == FUSION_NESTED_MODE and parameter.key == FUSION_NESTED_PARTITION_CENTER_KEY:
+                return FUSION_NESTED_PARTITION_CENTER_DEFAULT
+            return parameter.default
+
         def _populate_merge_parameter_panel(self, mode: str, merge_widget: dict, preserved: dict | None = None):
             container = merge_widget["params_container"]
             layout = merge_widget["params_layout"]
@@ -119,7 +129,8 @@ class ModePageSequentialMixin:
                     lbl.setToolTip(tooltip)
                     choice_layout.addWidget(lbl)
                     control = _ChoiceButtonGroup(list(parameter.options))
-                    control.setCurrentText(str(preserved_values.get(parameter.key, parameter.default)))
+                    default = self._merge_parameter_default(mode, parameter)
+                    control.setCurrentText(str(preserved_values.get(parameter.key, default)))
                     control.setFixedHeight(control_height)
                     control.setToolTip(tooltip)
                     control.currentTextChanged.connect(lambda _text, m=mode: self._refresh_sequential_ui(m))
@@ -147,7 +158,8 @@ class ModePageSequentialMixin:
                     label.setStyleSheet(label_style)
                     label.setFixedWidth(compact_width)
                     label.setFixedHeight(label_height)
-                    control = QLineEdit(str(preserved_values.get(parameter.key, parameter.default)))
+                    default = self._merge_parameter_default(mode, parameter)
+                    control = QLineEdit(str(preserved_values.get(parameter.key, default)))
                     control.setAlignment(Qt.AlignRight)
                     control.setStyleSheet(self.app._global_line_edit_style())
                     control.setFixedWidth(input_width)

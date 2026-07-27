@@ -13,6 +13,7 @@ from services.hybrid_structure_metrics_constants import (
     METRIC_SURFACE_AREA_KEY,
 )
 from services.model_service import generate_model
+from services.tpms_morphology import TPMS_MORPHOLOGY_KEY, TPMS_SURFACE
 from ui_components.hybrid_metrics_status_formatter import format_hybrid_metrics
 from ui_components.generation_status_formatter import GenerationStatusFormatter, GenerationStatusInput
 
@@ -40,6 +41,14 @@ class HybridStructureMetricsTest(unittest.TestCase):
         self.assertIn("S1 (Gyroid): Solid Volume=2.6667 mm^3", text)
         self.assertIn("S2 (Schwarz P):", text)
 
+    def test_surface_metrics_do_not_restore_negative_phase_volume(self) -> None:
+        """Hybrid Surface metrics must report no material-filled labyrinth."""
+        input_data = _metrics_input()
+        input_data.values[TPMS_MORPHOLOGY_KEY] = TPMS_SURFACE
+        metrics = calculate_hybrid_structure_metrics(input_data)
+        self.assertTrue(all(item[METRIC_SOLID_VOLUME_KEY] == 0.0 for item in metrics))
+        self.assertTrue(all(item[METRIC_POROSITY_KEY] == 1.0 for item in metrics))
+
     def test_generated_hybrid_profile_keeps_per_structure_metrics(self) -> None:
         """Final Hybrid generation must persist metrics for the status formatter."""
         model = generate_model("Hybrid", _generation_values(), mesh_pts_override=8)
@@ -50,6 +59,18 @@ class HybridStructureMetricsTest(unittest.TestCase):
         self.assertAlmostEqual(model.stats.surface_area, sum(item[METRIC_SURFACE_AREA_KEY] for item in metrics), places=4)
         status = GenerationStatusFormatter().status_text(_status_input(model))
         self.assertTrue(status.startswith("Combined:"))
+
+    def test_generated_hybrid_surface_remains_zero_thickness(self) -> None:
+        """The shared Surface selection must also control Hybrid generation."""
+        values = _generation_values()
+        values[TPMS_MORPHOLOGY_KEY] = TPMS_SURFACE
+        for structure in values["structures"]:
+            structure[TPMS_MORPHOLOGY_KEY] = TPMS_SURFACE
+        model = generate_model("Hybrid", values, mesh_pts_override=8)
+        metrics = model.profile.get(HYBRID_STRUCTURE_METRICS_KEY, [])
+        self.assertEqual(0.0, model.stats.solid_volume)
+        self.assertIsNone(model.solid_signed_field)
+        self.assertTrue(all(item[METRIC_POROSITY_KEY] == 1.0 for item in metrics))
 
 
 def _metrics_input() -> HybridMetricsInput:

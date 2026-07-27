@@ -16,6 +16,7 @@ from services.fdm_surface_effect_constants import (
     FDM_RIDGE_NOZZLE_RATIO,
 )
 from services.model_entities import GeneratedModel
+from services.model_mesh_parts import materialize_model_mesh
 
 
 @dataclass(frozen=True)
@@ -28,9 +29,10 @@ class FdmSurfaceEffectResult:
 
 def apply_fdm_surface_effect(model: GeneratedModel, profile: dict) -> FdmSurfaceEffectResult:
     """Apply layer-thickness stair steps and nozzle-scale surface ridges."""
+    vertices, _faces = materialize_model_mesh(model)
     layer_thickness = _positive_profile_value(profile, FDM_PROFILE_LAYER_THICKNESS, FDM_DEFAULT_LAYER_THICKNESS)
     nozzle_diameter = _positive_profile_value(profile, FDM_PROFILE_NOZZLE_DIAMETER, FDM_DEFAULT_NOZZLE_DIAMETER)
-    vertices, metrics = _effect_vertices(model.vertices, layer_thickness, nozzle_diameter)
+    vertices, metrics = _effect_vertices(vertices, layer_thickness, nozzle_diameter)
     result_model = _model_with_effect(model, vertices, profile, metrics)
     return FdmSurfaceEffectResult(result_model, metrics)
 

@@ -16,6 +16,7 @@ class FakeThread:
         self.quit_requested = False
         self.terminated = False
         self.wait_results = [True]
+        self.wait_calls = 0
 
     def requestInterruption(self) -> None:
         """Record that interruption was requested."""
@@ -31,6 +32,7 @@ class FakeThread:
 
     def wait(self, _msecs: int) -> bool:
         """Return the next configured wait result."""
+        self.wait_calls += 1
         return self.wait_results.pop(0) if self.wait_results else True
 
 
@@ -62,8 +64,8 @@ def make_request(generation_id: int, preview: bool = False) -> GenerationRequest
 class GenerationLifecycleTest(unittest.TestCase):
     """Regression tests for generation request lifecycle state."""
 
-    def test_cancel_marks_request_and_interrupts_handles(self) -> None:
-        """Cancellation must touch the worker and thread through one service."""
+    def test_cancel_is_cooperative_and_non_blocking(self) -> None:
+        """Interactive cancellation must never wait on the UI thread."""
         lifecycle = GenerationLifecycle()
         thread = FakeThread()
         worker = FakeWorker()
@@ -75,19 +77,22 @@ class GenerationLifecycleTest(unittest.TestCase):
         self.assertTrue(thread.interrupted)
         self.assertTrue(thread.quit_requested)
         self.assertFalse(thread.terminated)
+        self.assertEqual(0, thread.wait_calls)
         self.assertTrue(worker.cancelled)
         self.assertTrue(lifecycle.should_ignore_result(1))
 
-    def test_cancel_terminates_thread_when_graceful_stop_fails(self) -> None:
-        """Cancellation must force-stop a thread that ignores graceful stop."""
+    def test_shutdown_terminates_thread_when_graceful_stop_fails(self) -> None:
+        """Application shutdown may force-stop an unresponsive worker."""
         lifecycle = GenerationLifecycle()
         thread = FakeThread()
         thread.wait_results = [False, True]
         lifecycle.start(make_request(1), thread, FakeWorker())
 
         lifecycle.cancel()
+        lifecycle.stop_thread_for_shutdown()
 
         self.assertTrue(thread.terminated)
+        self.assertEqual(2, thread.wait_calls)
 
     def test_finish_thread_returns_queued_request(self) -> None:
         """A pending request must be returned after active cleanup."""

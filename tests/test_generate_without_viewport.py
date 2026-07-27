@@ -13,7 +13,7 @@ class GenerateWithoutViewportTests(unittest.TestCase):
         body = source[start:end]
 
         self.assertLess(
-            body.index("mesh_result = self._prepare_current_mesh_for_render()"),
+            body.index("mesh_result = self._prepare_render_mesh_with_progress()"),
             body.index('if getattr(self, "plotter", None) is None:'),
         )
         self.assertIn("self._build_pyvista_mesh(self.current_model)", body)

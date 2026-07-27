@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from constants import DISPLAY_TONE_SLIDER_ABS_MAX, MODEL_COLOR
+from constants import DISPLAY_TONE_SLIDER_ABS_MAX, MATERIAL_COLOR_SWATCHES, MODEL_COLOR
+from ui_components.appearance_section_mixin import AppearanceSectionMixin
 from ui_components.custom_widgets import _azimuth_to_slider, _compute_display_color, _elevation_to_slider
 from ui_components.main_window_state_constants import (
     DEFAULT_CURRENT_LIGHTING,
@@ -15,8 +16,6 @@ from ui_components.main_window_state_constants import (
     DEFAULT_MATERIAL_METALLIC,
     DEFAULT_MATERIAL_ROUGHNESS,
     DEFAULT_SECTION_AXIS,
-    DEFAULT_SECTION_CAP_COLOR,
-    DEFAULT_SECTION_SOLID_VIEW_ENABLED,
 )
 from ui_components.render_style_constants import SURFACE_MESH_EDGE_COLOR, SURFACE_MESH_EDGE_OPACITY
 from ui_components.render_export_mixin import RenderExportMixin
@@ -33,14 +32,14 @@ class MaterialColorDisplayTest(unittest.TestCase):
     def test_display_panel_exposes_material_color_button(self) -> None:
         """Material color must be available directly under the Display group."""
         source = LAYOUT_PATH.read_text(encoding="utf-8")
-        display_block = source.split("self.display_group = _ClickableGroupBox", maxsplit=1)[1]
+        display_block = source.split("self.display_group = ClickableGroupBox", maxsplit=1)[1]
         self.assertIn("self.material_color_button.clicked.connect(self.open_appearance_dialog)", source)
         self.assertNotIn("appearance_button", source)
         self.assertIn("material_color_group_layout.addWidget(self.material_color_button", display_block)
         self.assertNotIn("material_color_default_button", display_block)
         self.assertLess(display_block.index("material_color_group"), display_block.index("self.gradient_button"))
         self.assertLess(display_block.index("material_color_group"), display_block.index("self.field_view_button"))
-        self.assertLess(display_block.index("material_color_group"), display_block.index("self.trap_analysis_button"))
+        self.assertLess(display_block.index("material_color_group"), display_block.index("self.section_button"))
 
     def test_display_dialog_owns_color_pick_and_default_controls(self) -> None:
         """Display dialog must own the color picker after the header Display button removal."""
@@ -55,6 +54,19 @@ class MaterialColorDisplayTest(unittest.TestCase):
         self.assertNotIn("self.color_preview = QPushButton()", source)
         self.assertNotIn("MATERIAL_COLOR_PICK_BUTTON_TEXT", constants_source)
         self.assertNotIn("_sync_color_preview", render_source)
+
+    def test_basic_material_colors_use_the_canonical_render_path(self) -> None:
+        """Basic swatches must not restore a separate legacy color path."""
+        colors = dict(MATERIAL_COLOR_SWATCHES)
+        self.assertEqual("#FFFFFF", colors["White"])
+        self.assertEqual("#0000FF", colors["Blue"])
+        self.assertEqual("#008000", colors["Green"])
+        self.assertEqual("#FFFF00", colors["Yellow"])
+        self.assertEqual("#FF0000", colors["Red"])
+        probe = _PaletteProbe()
+        AppearanceSectionMixin._select_material_color(probe, colors["Blue"])
+        self.assertEqual(colors["Blue"], probe.current_color)
+        self.assertEqual([False], probe.update_surface_material_values)
 
     def test_display_dialog_field_labels_are_not_bold(self) -> None:
         """Display dialog field labels must not return to the old bold style."""
@@ -89,8 +101,6 @@ class MaterialColorDisplayTest(unittest.TestCase):
         self.assertFalse(probe.field_view_enabled)
         self.assertFalse(probe.section_enabled)
         self.assertEqual(DEFAULT_SECTION_AXIS, probe.section_axis)
-        self.assertEqual(DEFAULT_SECTION_SOLID_VIEW_ENABLED, probe.section_cap_enabled)
-        self.assertEqual(DEFAULT_SECTION_CAP_COLOR, probe.section_cap_color)
         self.assertEqual(SURFACE_MESH_EDGE_COLOR, probe.surface_mesh_edge_color)
         self.assertEqual(SURFACE_MESH_EDGE_OPACITY, probe.surface_mesh_edge_opacity)
         self.assertEqual(DEFAULT_MATERIAL_ROUGHNESS, probe.roughness_slider.value)
@@ -157,6 +167,15 @@ class MaterialColorDisplayTest(unittest.TestCase):
         self.assertNotIn("hsv_to_rgb", block)
 
 
+class _PaletteProbe:
+    def __init__(self) -> None:
+        self.current_color = MODEL_COLOR
+        self.update_surface_material_values: list[bool] = []
+
+    def _fast_update_color(self, _=None, update_surface_material: bool = True) -> None:
+        self.update_surface_material_values.append(update_surface_material)
+
+
 class _ProbeRender(RenderExportMixin):
     def __init__(self) -> None:
         self.current_language = "EN"
@@ -168,8 +187,6 @@ class _ProbeRender(RenderExportMixin):
         self.field_view_enabled = True
         self.section_enabled = True
         self.section_axis = "X"
-        self.section_cap_enabled = False
-        self.section_cap_color = "#ABCDEF"
         self.current_mesh = None
         self.current_model = None
         self.current_mesh_actor = None

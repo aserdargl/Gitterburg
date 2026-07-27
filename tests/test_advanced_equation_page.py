@@ -5,7 +5,6 @@ import unittest
 import numpy as np
 
 from mode_catalog import MAIN_TABS, MODE_TITLES, NON_GENERATIVE_MODES, SUB_TABS
-from services.texture.surface_style_catalog import SURFACE_FINISH_MODE
 from services.model_service import generate_model
 from services.advanced_equation_notes import (
     DEFAULT_ADVANCED_EQUATION,
@@ -37,9 +36,11 @@ class AdvancedEquationPageTest(unittest.TestCase):
     def test_texture_main_tab_keeps_a_compact_texture_sub_tab(self) -> None:
         """Texture must remain a separate main workspace with its short sub-tab label."""
         self.assertIn(("texture", "Texture"), MAIN_TABS)
-        self.assertEqual(["Texture Studio", SURFACE_FINISH_MODE], SUB_TABS["texture"])
+        self.assertEqual(["Texture Studio", "Pattern"], SUB_TABS["texture"])
         self.assertEqual("Texture", MODE_TITLES["Texture Studio"])
-        self.assertEqual("Surface", MODE_TITLES[SURFACE_FINISH_MODE])
+        self.assertEqual("Pattern", MODE_TITLES["Pattern"])
+        self.assertIn("Texture Studio", NON_GENERATIVE_MODES)
+        self.assertIn("Pattern", NON_GENERATIVE_MODES)
 
     def test_equation_mode_generates_custom_surface_mesh(self) -> None:
         """Equation diagnostics must still generate the entered F=0 surface."""
@@ -76,8 +77,9 @@ class AdvancedEquationPageTest(unittest.TestCase):
         """Implicit examples must include standard TPMS starters."""
         names = [template.name for template in templates_for_equation_type("Implicit")]
         self.assertIn("Gyroid", names)
-        self.assertIn("Schwarz P", names)
-        self.assertIn("Schwarz D", names)
+        self.assertIn("S. Primitive", names)
+        self.assertIn("S. Diamond Surface", names)
+        self.assertIn("S. Diamond", names)
 
     def test_parametric_equation_type_reports_generate_gap(self) -> None:
         """Parametric type must not pretend to be an implicit equation."""

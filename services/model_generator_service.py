@@ -2,9 +2,16 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+from services.generation_progress import (
+    DEFAULT_GENERATION_PROGRESS,
+    GenerationProgress,
+    GenerationProgressReader,
+)
+from services.mesh_chunk_progress import MeshChunkProgress
 from services.model_generation_result import generate_model_result
-from services.model_service import current_generation_stage
 from services.result import Result
+
+GenerateHandler = Callable[..., Result[object]]
 
 
 class ModelGeneratorService:
@@ -12,11 +19,11 @@ class ModelGeneratorService:
 
     def __init__(
         self,
-        generate_handler: Callable[[str, dict[str, Any], int | None, int | None, Any, bool], Result[object]] = generate_model_result,
-        stage_handler: Callable[[], str] = current_generation_stage,
+        generate_handler: GenerateHandler = generate_model_result,
+        progress_reader: GenerationProgressReader = DEFAULT_GENERATION_PROGRESS,
     ):
         self._generate_handler = generate_handler
-        self._stage_handler = stage_handler
+        self._progress_reader = progress_reader
 
     def generate(
         self,
@@ -26,10 +33,18 @@ class ModelGeneratorService:
         point_budget: int | None,
         cancel_check: Any,
         is_preview: bool,
+        mesh_chunk_reporter: Callable[[MeshChunkProgress], None] | None = None,
     ) -> Result[object]:
         """Generate a model through the core model service."""
-        return self._generate_handler(mode, values, mesh_pts_override, point_budget, cancel_check, is_preview)
+        return self._generate_handler(
+            mode, values, mesh_pts_override, point_budget, cancel_check,
+            is_preview, mesh_chunk_reporter,
+        )
 
     def current_stage(self) -> str:
         """Return the current model generation stage."""
-        return self._stage_handler()
+        return self._progress_reader.current_stage()
+
+    def current_progress(self) -> GenerationProgress:
+        """Return the current model generation stage and percentage."""
+        return self._progress_reader.current_progress()

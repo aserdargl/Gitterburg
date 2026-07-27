@@ -4,7 +4,8 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
-from ui_components.language_update_helpers import TEXTURE_STUDIO_PATTERN_ITEMS, apply_mode_page_language
+from services.texture.surface_style_catalog import TEXTURE_RELIEF_OPTIONS, TEXTURE_ROUGHNESS_OPTIONS
+from ui_components.language_update_helpers import apply_mode_page_language
 
 
 class _PageBuilder:
@@ -34,9 +35,9 @@ class LanguageUpdateHelpersTest(unittest.TestCase):
         self.assertNotIn("sequential_groups = [", source)
 
     def test_texture_pattern_labels_are_single_source(self) -> None:
-        """Texture pattern labels must be held in one helper source."""
-        self.assertEqual("Perlin Noise", TEXTURE_STUDIO_PATTERN_ITEMS[False][0])
-        self.assertEqual("Perlin Gurultusu", TEXTURE_STUDIO_PATTERN_ITEMS[True][0])
+        """Relief and Roughness labels must remain purpose-specific."""
+        self.assertEqual("Striped Wave", TEXTURE_RELIEF_OPTIONS[0])
+        self.assertEqual("Perlin Noise", TEXTURE_ROUGHNESS_OPTIONS[0])
 
     def test_mode_language_allows_pages_without_optional_meta(self) -> None:
         """Mode language updates must allow pages without subtitle metadata."""

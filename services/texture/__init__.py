@@ -2,3 +2,7 @@ from .subdivision import subdivide_selected_faces
 from .displacement import apply_displacement
 from .selection import SelectionController
 from .history import TextureGeometryHistory
+from .selected_surface_remesh import remesh_selected_surface
+from .advanced_brick_stl_applier import apply_bricks_to_stl_mesh
+from .advanced_brick_pattern_definition import AdvancedBrickPattern
+from .advanced_brick_visual_preview import build_advanced_brick_visual_patches

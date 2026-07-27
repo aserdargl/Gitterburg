@@ -65,7 +65,7 @@ def _solid_region_model(recipe: RegionRecipe, imported_geometry: Any, mins: np.n
         visualization_label="Regions",
         title=recipe.name,
         description=f"{recipe.family}:Solid | original mesh",
-        profile={"solid": 1.0, "section_cap_solid": 1.0},
+        profile={"solid": 1.0},
         grid_min=_float3(mins),
         grid_max=_float3(maxs),
         grid_shape=(1, 1, 1),

@@ -2,7 +2,13 @@ import unittest
 
 import numpy as np
 
-from constants import EXPERIMENTAL_REFERENCE_SUFFIX, TPMS_ITEMS
+from constants import (
+    EXPERIMENTAL_REFERENCE_SUFFIX,
+    SCHWARZ_DIAMOND_NAME,
+    SCHWARZ_DIAMOND_SURFACE_NAME,
+    SCHWARZ_PRIMITIVE_NAME,
+    TPMS_ITEMS,
+)
 from core.jit_kernels import JIT_TPMS_FUNCTIONS
 from core.libraries import LATTICE_EQUATIONS, TPMS_EQUATIONS, TPMS_FUNCTIONS, get_lattice_equation, tpms_library
 
@@ -23,7 +29,12 @@ FISCHER_KOCH_Y_EQUATION = (
 class TpmsEquationCatalogTest(unittest.TestCase):
     def test_tpms_items_do_not_show_reference_warning(self) -> None:
         self.assertFalse(any(EXPERIMENTAL_REFERENCE_SUFFIX in item for item in TPMS_ITEMS))
-        self.assertIn("Diamond", TPMS_ITEMS)
+        self.assertIn(SCHWARZ_DIAMOND_NAME, TPMS_ITEMS)
+        self.assertIn(SCHWARZ_DIAMOND_SURFACE_NAME, TPMS_ITEMS)
+        self.assertIn(SCHWARZ_PRIMITIVE_NAME, TPMS_ITEMS)
+        self.assertNotIn("Schwarz P", TPMS_ITEMS)
+        self.assertNotIn("Schwarz D", TPMS_ITEMS)
+        self.assertNotIn("Diamond", TPMS_ITEMS)
         self.assertIn("Lidinoid", TPMS_ITEMS)
         self.assertIn("Fischer Koch Y", TPMS_ITEMS)
         self.assertIn("Schwarz CLP", TPMS_ITEMS)
@@ -53,6 +64,20 @@ class TpmsEquationCatalogTest(unittest.TestCase):
         x, y, z = _sample_grids()
         np.testing.assert_allclose(tpms_library("BCC", x, y, z), tpms_library("KP Minimal", x, y, z))
         self.assertEqual(get_lattice_equation("KP Minimal"), get_lattice_equation("BCC"))
+
+    def test_diamond_forms_keep_their_respective_legacy_fields(self) -> None:
+        """Surface and alternate nodal labels must retain their intended fields."""
+        x, y, z = _sample_grids()
+        surface = tpms_library(SCHWARZ_DIAMOND_SURFACE_NAME, x, y, z)
+        alternate = tpms_library(SCHWARZ_DIAMOND_NAME, x, y, z)
+        np.testing.assert_allclose(tpms_library("Schwarz D", x, y, z), surface)
+        np.testing.assert_allclose(tpms_library("Diamond", x, y, z), alternate)
+        self.assertFalse(np.allclose(surface, alternate))
+
+    def test_schwarz_p_legacy_name_uses_the_short_display_name(self) -> None:
+        """The compact Primitive label must retain the original field."""
+        x, y, z = _sample_grids()
+        np.testing.assert_allclose(tpms_library("Schwarz P", x, y, z), tpms_library(SCHWARZ_PRIMITIVE_NAME, x, y, z))
 
     def test_legacy_reference_suffix_still_resolves_equation(self) -> None:
         legacy_name = f"Lidinoid{EXPERIMENTAL_REFERENCE_SUFFIX}"

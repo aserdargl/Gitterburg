@@ -13,6 +13,7 @@ from services.cad_structure_modes import (
 
 ROOT = Path(__file__).resolve().parents[1]
 MODE_STATE_PATH = ROOT / "ui_components" / "main_window_mode_state_mixin.py"
+MODE_VALUE_PATH = ROOT / "ui_components" / "main_window_mode_value_mixin.py"
 MODE_PAGES_PATH = ROOT / "ui_components" / "mode_pages.py"
 GENERATION_CONSTANTS_PATH = ROOT / "ui_components" / "main_window_generation_constants.py"
 
@@ -29,9 +30,9 @@ class CadStructureModeTests(unittest.TestCase):
         self.assertEqual("tpms", definition.family)
 
     def test_collector_uses_cad_definition_before_generic_family_path(self) -> None:
-        source = MODE_STATE_PATH.read_text(encoding="utf-8")
+        source = MODE_VALUE_PATH.read_text(encoding="utf-8")
         cad_branch = source.index("if mode in CAD_STRUCTURE_MODE_DEFINITIONS:")
-        generic_branch = source.index('family_modes = {"Auxetic"')
+        generic_branch = source.index("self._collect_family_mode_values(mode)")
         self.assertLess(cad_branch, generic_branch)
         self.assertIn('"lattice_family": definition.family', source)
         self.assertIn("CAD_STRUCTURE_MODE_DEFINITIONS", source)
@@ -47,7 +48,7 @@ class CadStructureModeTests(unittest.TestCase):
 
     def test_cad_tabs_generate_from_imported_region_project(self) -> None:
         source = GENERATION_CONSTANTS_PATH.read_text(encoding="utf-8")
-        state_source = MODE_STATE_PATH.read_text(encoding="utf-8")
+        state_source = MODE_VALUE_PATH.read_text(encoding="utf-8")
 
         self.assertIn("*CAD_STRUCTURE_MODES", source)
         self.assertIn("def _prepare_cad_region_generation", state_source)
@@ -69,7 +70,7 @@ class CadStructureModeTests(unittest.TestCase):
 
     def test_cad_structure_tabs_use_density_thickness_toggle(self) -> None:
         page_source = MODE_PAGES_PATH.read_text(encoding="utf-8")
-        state_source = MODE_STATE_PATH.read_text(encoding="utf-8")
+        state_source = MODE_VALUE_PATH.read_text(encoding="utf-8")
         cad_block = page_source.split("def _add_cad_structure_parameters", 1)[1].split("def _register_cad_structure_live_widgets", 1)[0]
         apply_block = state_source.split("def _apply_cad_structure_mode_to_regions", 1)[1]
 

@@ -131,13 +131,14 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         """FDM Generate must store selected settings on the printing target path."""
         page_source = FDM_PAGE_PATH.read_text(encoding="utf-8")
         mode_source = MODE_STATE_PATH.read_text(encoding="utf-8")
+        background_source = (ROOT / "ui_components" / "fdm_background_operations_mixin.py").read_text(encoding="utf-8")
         self.assertIn('"Generate"', page_source)
         self.assertIn('"Import"', page_source)
         self.assertIn('"Export"', page_source)
         self.assertNotIn('"Apply"', page_source)
         self.assertNotIn('"Solidify Layers"', page_source)
         self.assertNotIn('"Complete Solid"', page_source)
-        self.assertIn("save_current_stl", page_source)
+        self.assertIn("save_current_surface_mesh", page_source)
         self.assertIn("apply_fdm_printing_settings", page_source)
         self.assertIn("import_gcode_for_fdm", page_source)
         self.assertNotIn("self.app.solidify_gcode_layers_for_fdm", page_source)
@@ -149,13 +150,13 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         self.assertNotIn("def solidify_gcode_layers_for_fdm", mode_source)
         self.assertIn("def stop_fdm_printing_operation", mode_source)
         self.assertNotIn("def complete_solidify_gcode_layers_for_fdm", mode_source)
-        self.assertIn("import_gcode_as_fdm_model", mode_source)
-        self.assertIn("solidify_gcode_layers", mode_source)
+        self.assertIn("import_gcode_as_fdm_model", background_source)
+        self.assertIn("solidify_gcode_layers", background_source)
         self.assertNotIn("complete_solidify_gcode_layers", mode_source)
         self.assertIn("printing_target_fdm_profile", mode_source)
         self.assertIn("_collect_fdm_printing_profile", mode_source)
-        self.assertIn("apply_fdm_surface_effect", mode_source)
-        self.assertIn('self._render_current_model("FDM", preview=True)', mode_source)
+        self.assertIn("apply_fdm_surface_effect", background_source)
+        self.assertIn('self._render_current_model("FDM", preview=True)', background_source)
         self.assertIn("_begin_fdm_apply_feedback", mode_source)
         self.assertIn("_finish_fdm_apply_feedback", mode_source)
 
@@ -198,15 +199,15 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         self.assertAlmostEqual((1.0 / MESH_AUTO_TARGET_POINTS) ** (1.0 / 3.0), profile["mesh_size"])
         self.assertEqual(f"{profile['mesh_size']:.4g}", window.inputs["printing_fdm_mesh_size"].text())
 
-    def test_fdm_stop_clears_current_model(self) -> None:
-        """FDM Stop must use the shared clear path when no generation is active."""
+    def test_fdm_stop_preserves_current_model(self) -> None:
+        """FDM Stop must cancel work without clearing the current model."""
         window = _FdmApplyWindow()
         window.current_model = window.printing_target_model
 
         window.stop_fdm_printing_operation()
 
-        self.assertIsNone(window.current_model)
-        self.assertTrue(window.clear_called)
+        self.assertIs(window.printing_target_model, window.current_model)
+        self.assertFalse(window.clear_called)
         self.assertIn("FDM operation stopped", window.status_text)
 
     def test_fdm_apply_uses_current_model_when_target_state_is_missing(self) -> None:
@@ -404,6 +405,14 @@ class _FdmApplyWindow(MainWindowModeStateMixin):
 
     def _render_current_model(self, mode: str, preview: bool) -> None:
         self.render_call = (mode, preview)
+
+    def _start_background_task(self, _task_id, _status, task, on_success, on_failure, **_kwargs) -> bool:
+        """Run worker payloads immediately in this focused unit-test host."""
+        try:
+            on_success(task())
+        except Exception as error:
+            on_failure(str(error))
+        return True
 
     def cancel_active_generation(self) -> bool:
         return False

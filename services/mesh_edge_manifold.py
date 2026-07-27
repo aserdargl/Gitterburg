@@ -1,0 +1,15 @@
+from __future__ import annotations
+
+import numpy as np
+
+
+def has_nonmanifold_edges(faces: np.ndarray) -> bool:
+    """Return whether any undirected edge belongs to more than two faces."""
+    if len(faces) == 0:
+        return False
+    edges = np.concatenate(
+        (faces[:, (0, 1)], faces[:, (1, 2)], faces[:, (2, 0)]),
+    )
+    _unique, counts = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
+    return bool(np.any(counts > 2))
+

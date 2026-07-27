@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from copy import deepcopy
 
 from PySide6.QtCore import QPoint, QTimer, Qt
 from PySide6.QtGui import QColor, QPalette
@@ -15,6 +16,10 @@ from ui_components.mesh_export_dialog import select_mesh_export_path
 from ui_components.message_dialogs import show_error_box
 
 from services.mesh_exporter import export_mesh
+from services.responsiveness_constants import (
+    REGION_DESIGNER_EXPORT_STATUS,
+    REGION_DESIGNER_EXPORT_TASK_ID,
+)
 from services.region_project_domain import CAD_BOUNDARY_PADDING_MM
 from constants import (
     C_BG_SOFT,
@@ -194,11 +199,6 @@ class RegionDesignerPreviewMixin:
                     recipe.density = self._float_item(row, 4, recipe.density)
                     recipe.mesh = shared_mesh if shared_mesh is not None else normalized_mesh_spacing(self._float_item(row, 5, recipe.mesh))
 
-            self._update_merge_titles()
-
-        def _global_mesh_value_mm(self) -> float:
-            unit = self._global_mesh_unit() if hasattr(self, "_global_mesh_unit") else "mm"
-            return normalized_mesh_spacing(self.mesh_value_input.value(), unit)
             for index, transition in enumerate(self.project.transitions):
                 control = self.merge_controls[index] if index < len(self.merge_controls) else {}
                 method_widget = control.get("method")
@@ -234,6 +234,11 @@ class RegionDesignerPreviewMixin:
                     if index < len(self.project.transitions)
                     else 0.0
                 )
+            self._update_merge_titles()
+
+        def _global_mesh_value_mm(self) -> float:
+            unit = self._global_mesh_unit() if hasattr(self, "_global_mesh_unit") else "mm"
+            return normalized_mesh_spacing(self.mesh_value_input.value(), unit)
 
         def _item_text(self, row: int, col: int, fallback: str) -> str:
             item = self.table.item(row, col)
@@ -641,24 +646,39 @@ class RegionDesignerPreviewMixin:
             self._set_host_status("Region Designer model sent to Gitterburg viewport.")
 
         def export_stl(self) -> None:
-            try:
-                self._sync_project_from_table()
-                output = self.project.output or "ald_region_lattice.stl"
-                mesh_format, path = select_mesh_export_path(self, output)
-                if not mesh_format or not path:
-                    return
-                from services.region_project_generation import generate_region_project
+            self._sync_project_from_table()
+            output = self.project.output or "ald_region_lattice.stl"
+            mesh_format, path = select_mesh_export_path(self, output)
+            if not mesh_format or not path:
+                return
+            if self.app_window is None or not hasattr(self.app_window, "_start_background_task"):
+                show_error_box(self, "Region Designer", "Background task service is unavailable.")
+                return
+            project = deepcopy(self.project)
+            self._start_region_export(project, path, mesh_format)
 
-                model = generate_region_project(self.project, preview=False)
-                export_mesh(path, model.vertices, model.faces, mesh_format)
-                self.project.output = str(Path(path))
-                self._set_host_status(f"Region mesh exported: {path}")
-                if self.app_window is not None and hasattr(self.app_window, "_show_export_notification"):
-                    self.app_window._show_export_notification(path)
-                else:
-                    show_export_notification(self, path)
-            except Exception as exc:
-                show_error_box(self, "Region Designer", str(exc))
+        def _start_region_export(self, project, path: str, mesh_format: str) -> None:
+            """Dispatch Region Designer generation and export."""
+            self.app_window._start_background_task(
+                REGION_DESIGNER_EXPORT_TASK_ID,
+                REGION_DESIGNER_EXPORT_STATUS,
+                lambda: _generate_and_export_region_project(project, path, mesh_format),
+                self._handle_region_exported,
+                self._handle_region_export_failed,
+            )
+
+        def _handle_region_exported(self, path: str) -> None:
+            """Publish a completed Region Designer export."""
+            self.project.output = str(Path(path))
+            self._set_host_status(f"Region mesh exported: {path}")
+            if hasattr(self.app_window, "_show_export_notification"):
+                self.app_window._show_export_notification(path)
+            else:
+                show_export_notification(self, path)
+
+        def _handle_region_export_failed(self, reason: str) -> None:
+            """Report a failed Region Designer background export."""
+            show_error_box(self, "Region Designer", reason)
 
         def _set_host_status(self, text: str) -> None:
             status = getattr(self.app_window, "status", None)
@@ -672,3 +692,12 @@ class RegionDesignerPreviewMixin:
             except Exception:
                 pass
             super().closeEvent(event)
+
+
+def _generate_and_export_region_project(project, path: str, mesh_format: str) -> str:
+    """Generate and write a Region Designer project in a worker."""
+    from services.region_project_generation import generate_region_project
+
+    model = generate_region_project(project, preview=False)
+    export_mesh(path, model.vertices, model.faces, mesh_format)
+    return path

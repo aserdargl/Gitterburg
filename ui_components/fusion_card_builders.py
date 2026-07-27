@@ -3,7 +3,6 @@ from __future__ import annotations
 from PySide6.QtCore import QLocale, Qt
 from PySide6.QtGui import QColor, QDoubleValidator, QIcon, QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QFrame,
     QGridLayout,
@@ -18,24 +17,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from constants import C_BG_SOFT, C_BORDER
+from constants import C_BG_SOFT, C_BORDER, TRUSS_LATTICE_LABEL
 from services.merge_methods import merge_method_by_display_name, merge_method_options
 from services.structure_family_visibility import VISIBLE_INTERPHASE_LABELS, VISIBLE_STRUCTURE_FAMILIES, VISIBLE_STRUCTURE_LABELS
+from services.lattice_variant_constants import LATTICE_VARIANT_KEY, LATTICE_VARIANTS
 from services.model_service_constants import (
-    CORE_LAYER_BOUNDARY_TOOLTIP,
     CORE_LAYER_CENTER_X_KEY,
     CORE_LAYER_CENTER_Y_KEY,
     CORE_LAYER_CENTER_Z_KEY,
-    CORE_LAYER_DEFAULT_SPAN_MM,
-    CORE_LAYER_DISTANCE_MAX_MM,
-    CORE_LAYER_DISTANCE_MIN_MM,
     CORE_LAYER_ENABLED_KEY,
     CORE_LAYER_HEIGHT_KEY,
-    CORE_LAYER_HEIGHT_Z_KEY,
     CORE_LAYER_LENGTH_X_KEY,
     CORE_LAYERS_MODE,
-    CORE_LAYER_RANGE_FROM_KEY,
-    CORE_LAYER_RANGE_TO_KEY,
     CORE_LAYER_SUBTRACT_CENTER_X_KEY,
     CORE_LAYER_SUBTRACT_CENTER_Y_KEY,
     CORE_LAYER_SUBTRACT_CENTER_Z_KEY,
@@ -50,6 +43,7 @@ from services.model_service_constants import (
     HYBRID_MODE,
     THICKNESS_CONTROL_MODE_KEY,
 )
+from services.fusion_mode_constants import is_fusion_mode
 from ui_components.custom_widgets import _EditableLabel
 from ui_components.numeric_stepper import NumericStepper
 from ui_components.button_styles import (
@@ -69,7 +63,6 @@ from ui_components.density_thickness_memory import (
     initialize_density_thickness_memory,
     remember_density_thickness_text,
 )
-from ui_components.core_layer_range_controls import CoreBoundaryInput
 from .button_factory import make_display_toggle_button, make_equation_toggle_button
 from .equation_editor_factory import create_custom_equation_editor
 
@@ -79,6 +72,10 @@ STRUCTURE_CELL_WIDTH = 46
 STRUCTURE_MODE_WIDTH = 76
 STRUCTURE_CONTROL_HEIGHT = 24
 INTERPHASE_STEPPER_WIDTH = 70
+FUSION_HEADER_NAME_WIDTH = 76
+FUSION_HEADER_DENSITY_WIDTH = 42
+FUSION_HEADER_CELL_WIDTH = 42
+FUSION_HEADER_MODE_WIDTH = 64
 
 class _InterphaseThicknessEdit(NumericStepper):
     def __init__(self, value: float, unit_label: QLabel):
@@ -93,18 +90,12 @@ class _InterphaseThicknessEdit(NumericStepper):
         super().setValue(max(float(value), 0.0))
 
 
-def _make_boundary_position_spin(value: float) -> CoreBoundaryInput:
-    field = CoreBoundaryInput(value, CORE_LAYER_DISTANCE_MIN_MM, CORE_LAYER_DISTANCE_MAX_MM)
-    field.setToolTip(CORE_LAYER_BOUNDARY_TOOLTIP)
-    return field
-
-
 def _core_structure_controls_enabled(mode: str, preserved: dict | None) -> bool:
     return mode == CORE_LAYERS_MODE or bool((preserved or {}).get(CORE_LAYER_ENABLED_KEY, False))
 
 
 def _structure_thickness_control_enabled(mode: str, preserved: dict | None) -> bool:
-    return mode == HYBRID_MODE or _core_structure_controls_enabled(mode, preserved)
+    return mode == HYBRID_MODE or _core_structure_controls_enabled(mode, preserved) or is_fusion_mode(mode)
 
 
 def _compact_line_edit(text: object, width: int, minimum: float, maximum: float, decimals: int) -> QLineEdit:
@@ -194,6 +185,7 @@ def hybrid_structure_items(builder) -> list[str]:
 def _make_structure_cell_input(preserved: dict | None) -> QLineEdit:
     value = (preserved or {}).get("cell", DEFAULT_STRUCTURE_CELL)
     field = _compact_line_edit(value, STRUCTURE_CELL_WIDTH, 0.001, 9999.0, 3)
+    field.setPlaceholderText("Cell")
     field.setToolTip("Unit cell size for this structure in millimeters.")
     return field
 
@@ -222,6 +214,7 @@ def _initialize_structure_density_values(field: QLineEdit, preserved: dict | Non
 def _sync_structure_density_mode(builder, button: QPushButton, field: QLineEdit, label: QLabel, is_density: bool) -> None:
     _set_structure_density_validator(field, is_density)
     label.setText("Density" if is_density else "Thick.")
+    field.setPlaceholderText("Density" if is_density else "Thick.")
     button.setText("Density" if is_density else "Thickness")
     button.setStyleSheet(builder._density_thickness_mode_button_style(is_density))
     _set_structure_density_text(field, density_thickness_memory_key(is_density))
@@ -242,6 +235,15 @@ def _set_structure_density_text(field: QLineEdit, property_name: str) -> None:
 
 def _remember_structure_density_text(button: QPushButton, field: QLineEdit, text: str) -> None:
     remember_density_thickness_text(field, button.isChecked(), text)
+
+
+def _add_fusion_structure_header_controls(header_row, density_mode, density_input, cell_input, field_label) -> None:
+    header_row.addWidget(density_mode)
+    header_row.addWidget(density_input)
+    if cell_input is not None:
+        header_row.addWidget(field_label("Cell", "Unit cell size in millimeters"))
+        header_row.addWidget(cell_input)
+    header_row.addStretch()
 
 
 def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
@@ -296,19 +298,15 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     type_combo.setMinimumWidth(builder._combo_width_px())
     type_combo.setMaximumWidth(builder._combo_width_px())
     selected_tpms = str((preserved or {}).get("tpms", structure_name))
-    if mode == "Hybrid":
-        custom_check = make_equation_toggle_button(
-            "Equation",
-            bool((preserved or {}).get("custom_enabled", False)),
-            font_px=builder._input_button_font_px(),
-        )
-        custom_check.setFixedHeight(24)
-    else:
-        custom_check = QCheckBox("Custom Eq.")
-        custom_check.setChecked(bool((preserved or {}).get("custom_enabled", False)))
-
-    if isinstance(custom_check, QCheckBox):
-        custom_check.setStyleSheet(f"QCheckBox {{ font-size: {builder._input_text_font_px()}px; }}")
+    variant_combo = builder._make_combo(list(LATTICE_VARIANTS))
+    variant_combo.setCurrentText(str((preserved or {}).get(LATTICE_VARIANT_KEY, "Strut")))
+    variant_combo.setFixedWidth(72)
+    custom_check = make_equation_toggle_button(
+        "Equation",
+        bool((preserved or {}).get("custom_enabled", False)),
+        font_px=builder._input_button_font_px(),
+    )
+    custom_check.setFixedHeight(24)
 
     builder._replace_combo_items(
         type_combo,
@@ -345,12 +343,14 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     dens_input.setPlaceholderText("Density")
     cell_input = _make_structure_cell_input(preserved) if core_controls_enabled else None
     density_mode = _make_structure_density_mode_button(builder, preserved, dens_input, dens_lbl) if _structure_thickness_control_enabled(mode, preserved) else None
+    variant_label = None
 
     if mode == "Hybrid":
         header.setFixedWidth(44)
         type_combo.setFixedWidth(116)
         header_row.insertWidget(0, color_chip)
         header_row.addWidget(type_combo)
+        header_row.addWidget(variant_combo)
         header_row.addStretch()
         header_row.addWidget(custom_check, 0, Qt.AlignBottom)
         fl.addLayout(header_row)
@@ -362,22 +362,36 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         hybrid_row.addWidget(dens_input)
         fl.addLayout(hybrid_row)
     else:
+        header.setFixedWidth(FUSION_HEADER_NAME_WIDTH)
+        header_row.setSpacing(4)
+        dens_input.setFixedWidth(FUSION_HEADER_DENSITY_WIDTH)
+        if cell_input is not None:
+            cell_input.setFixedWidth(FUSION_HEADER_CELL_WIDTH)
+        if density_mode is not None:
+            density_mode.setFixedWidth(STRUCTURE_MODE_WIDTH)
+        custom_check.setFixedSize(FUSION_HEADER_MODE_WIDTH, STRUCTURE_CONTROL_HEIGHT)
         header_row.insertWidget(0, color_chip)
-        header_row.addWidget(custom_check)
-        header_row.addStretch()
-        fl.addLayout(header_row)
+        if builder._is_fusion_mode(mode):
+            _add_fusion_structure_header_controls(
+                header_row, density_mode, dens_input, cell_input, _field_label
+            )
+            fl.addLayout(header_row)
+        else:
+            header_row.addWidget(dens_input)
+            if cell_input is not None:
+                header_row.addWidget(cell_input)
+            if density_mode is not None:
+                header_row.addWidget(density_mode)
+            header_row.addWidget(custom_check)
+            header_row.addStretch()
+            fl.addLayout(header_row)
 
         # Grid columns: name column removed (now the editable header label in header_row).
-        # Col layout: 0=Density, [1=Family (fusion only), 2=spacer (fusion only)], next=Structure
+        # Fusion keeps density by the structure name and Equation by the selectors.
         family_combo_width = 110
         structure_combo_width = 110
-        next_col = 1
-        fields.addWidget(dens_lbl, 0, 0)
-        structure_col = next_col
-        if core_controls_enabled and cell_input is not None and density_mode is not None:
-            fields.addWidget(_field_label("Cell", "Unit cell size in millimeters", width=STRUCTURE_CELL_WIDTH), 0, 1)
-            fields.addWidget(_field_label("Mode", "Density or thickness control", width=STRUCTURE_MODE_WIDTH), 0, 2)
-            structure_col = 3
+        next_col = 0
+        structure_col = 0
         if builder._is_fusion_mode(mode):
             fields.addWidget(_field_label("Family", width=family_combo_width), 0, structure_col)
             fields.setColumnMinimumWidth(structure_col + 1, 6)
@@ -386,18 +400,21 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
             next_col = structure_col
         fields.addWidget(_field_label("Structure", width=structure_combo_width), 0, next_col)
 
-        fields.addWidget(dens_input, 1, 0)
-        if core_controls_enabled and cell_input is not None and density_mode is not None:
-            fields.addWidget(cell_input, 1, 1)
-            fields.addWidget(density_mode, 1, 2)
         if builder._is_fusion_mode(mode):
             family_combo.setFixedWidth(family_combo_width)
             type_combo.setFixedWidth(structure_combo_width)
             fields.addWidget(family_combo, 1, structure_col)
             fields.addWidget(type_combo, 1, next_col)
+            equation_col = next_col + 2
+            fields.addWidget(custom_check, 1, equation_col)
         else:
             type_combo.setFixedWidth(structure_combo_width)
             fields.addWidget(type_combo, 1, next_col)
+            equation_col = next_col
+        form_col = equation_col + 2
+        variant_label = _field_label("Form", width=72)
+        fields.addWidget(variant_label, 0, form_col)
+        fields.addWidget(variant_combo, 1, form_col)
 
         fields.setColumnStretch(0, 0)
         if builder._is_fusion_mode(mode):
@@ -417,8 +434,10 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     def _toggle_custom(checked):
         eq_editor.setVisible(checked)
         eq_editor.setEnabled(checked)
-        if mode == "Hybrid":
-            custom_check.setStyleSheet(equation_toggle_button_style(bool(checked), builder._input_button_font_px()))
+        family_combo.setEnabled(not checked)
+        type_combo.setEnabled(not checked)
+        variant_combo.setEnabled(not checked)
+        custom_check.setStyleSheet(equation_toggle_button_style(bool(checked), builder._input_button_font_px()))
 
     def _choose_color():
         nonlocal structure_color
@@ -457,7 +476,17 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         )
         idx = type_combo.findText(current)
         type_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        _sync_variant_visibility()
         builder._refresh_sequential_ui(mode)
+
+    def _sync_variant_visibility() -> None:
+        family = builder._family_key_from_text(family_combo.currentText())
+        if mode == "Hybrid":
+            family = builder._family_for_mode("Hybrid")
+        visible = family == "lattice"
+        variant_combo.setVisible(visible)
+        if variant_label is not None:
+            variant_label.setVisible(visible)
 
     custom_check.toggled.connect(_toggle_custom)
     color_chip.clicked.connect(_choose_color)
@@ -466,9 +495,10 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     else:
         family_combo.setVisible(False)
     _toggle_custom(custom_check.isChecked())
+    _sync_variant_visibility()
     # header (_EditableLabel) is a QLineEdit subclass → textChanged fires on rename
     header.editingFinished.connect(lambda m=mode: builder._refresh_sequential_ui(m))
-    for widget in [type_combo, dens_input, cell_input, density_mode, custom_check, eq_editor]:
+    for widget in [type_combo, variant_combo, dens_input, cell_input, density_mode, custom_check, eq_editor]:
         if widget is None:
             continue
         if isinstance(widget, QLineEdit):
@@ -485,6 +515,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         "name": header,   # alias: code that reads widget["name"].text() still works
         "family": family_combo,
         "tpms": type_combo,
+        LATTICE_VARIANT_KEY: variant_combo,
         "cell": cell_input,
         "density_mode": density_mode,
         "density": dens_input,
@@ -495,14 +526,11 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         "color": structure_color,
         "color_chip": color_chip,
         "color_chip_style": _color_chip_style,
-        **_preserved_core_volume_state(preserved),
-        CORE_LAYER_RANGE_FROM_KEY: (preserved or {}).get(CORE_LAYER_RANGE_FROM_KEY),
-        CORE_LAYER_RANGE_TO_KEY: (preserved or {}).get(CORE_LAYER_RANGE_TO_KEY),
-        CORE_LAYER_HEIGHT_Z_KEY: (preserved or {}).get(CORE_LAYER_HEIGHT_Z_KEY),
+        "_core_geometry_state": _preserved_core_geometry_state(preserved),
     }
 
 
-def _preserved_core_volume_state(preserved: dict | None) -> dict[str, object]:
+def _preserved_core_geometry_state(preserved: dict | None) -> dict[str, object]:
     keys = (
         CORE_LAYER_VOLUME_SHAPE_KEY,
         CORE_LAYER_CENTER_X_KEY, CORE_LAYER_CENTER_Y_KEY, CORE_LAYER_CENTER_Z_KEY,
@@ -513,7 +541,7 @@ def _preserved_core_volume_state(preserved: dict | None) -> dict[str, object]:
         CORE_LAYER_SUBTRACT_LENGTH_X_KEY, CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
         CORE_LAYER_SUBTRACT_HEIGHT_KEY,
     )
-    return {key: (preserved or {}).get(key) for key in keys}
+    return {key: (preserved or {}).get(key) for key in keys if (preserved or {}).get(key) is not None}
 
 
 def _merge_button_font_px(builder) -> int:
@@ -578,8 +606,6 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
     interphase_cell = None
     interphase_density = None
     interphase_panel = None
-    boundary_position = None
-    core_layer_enabled = mode != CORE_LAYERS_MODE and bool((preserved or {}).get(CORE_LAYER_ENABLED_KEY, False))
     if mode == "Hybrid":
         interphase_btn = make_display_toggle_button("Interphase", width=85, height=25)
         interphase_btn.setCheckable(True)
@@ -589,10 +615,6 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
 
         title_column.addWidget(interphase_btn, 0, Qt.AlignLeft)
 
-    if core_layer_enabled:
-        boundary_position = _make_boundary_position_spin(
-            float((preserved or {}).get("boundary_position", CORE_LAYER_DEFAULT_SPAN_MM))
-        )
     title_row.addStretch()
     fl.addLayout(title_row)
 
@@ -646,14 +668,14 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
             "blend": "Blend",
             "solid": "Solid",
             "tpms": "TPMS",
-            "lattice": "Lattice",
+            "lattice": TRUSS_LATTICE_LABEL,
             "porous": "Porous",
         }.get(family_value, "Solid"))
         interphase_family.setCurrentIndex(family_index if family_index >= 0 else 0)
 
         interphase_structure = builder._make_combo([])
         interphase_structure.setFixedWidth(120)
-        interphase_structure.setToolTip("Structure used inside the interphase band when TPMS, Lattice, or Porous is selected.")
+        interphase_structure.setToolTip("Structure used inside the interphase band when TPMS, Truss Lattice, or Porous is selected.")
 
         interphase_cell = NumericStepper(0.001, 9999.0, 3, 0.1)
         interphase_cell.setFixedSize(INTERPHASE_STEPPER_WIDTH, 25)
@@ -731,7 +753,6 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         "title": title,
         "method": method_combo,
         "method_buttons": method_buttons,
-        "boundary_position": boundary_position,
         "interphase_enabled": interphase_btn,
         "interphase_thickness": interphase_thickness,
         "interphase_family": interphase_family,
@@ -758,8 +779,6 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         builder._refresh_sequential_ui(mode)
 
     method_combo.currentTextChanged.connect(_on_method_changed)
-    if boundary_position is not None:
-        boundary_position.valueChanged.connect(lambda _value, m=mode: builder._refresh_sequential_ui(m))
     _on_method_changed(method_combo.currentText())
     if preserved:
         builder._populate_merge_parameter_panel(mode, merge_widget, preserved)

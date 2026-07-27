@@ -7,13 +7,23 @@ import vtk
 import vedo
 from typing import Any, cast
 
+from services.texture.face_selection import valid_face_indices
+
 from services.texture.selection_constants import (
     BRUSH_MODEL_RADIUS_DIVISOR,
     CELL_PICKER_TOLERANCE,
+    CTRL_SELECTION_MODES,
     DEFAULT_BRUSH_RADIUS_PX,
+    DEFAULT_FEATURE_ANGLE_DEGREES,
+    SELECTION_MODE_FEATURE,
     SELECTION_MODE_PAINT,
     SELECTION_MODE_SINGLE,
     SELECTION_MODE_SURFACE,
+    SELECTION_MODIFIER_INSTRUCTION_EN,
+    SELECTION_OVERLAY_COLOR,
+    SELECTION_OVERLAY_LINE_COLOR,
+    SELECTION_OVERLAY_LINE_WIDTH,
+    SELECTION_OVERLAY_OPACITY,
     VTK_LEFT_BUTTON_PRESS_EVENT,
     VTK_LEFT_BUTTON_RELEASE_EVENT,
     VTK_MOUSE_MOVE_EVENT,
@@ -24,17 +34,20 @@ class SelectionController:
     VTK vtkCellPicker sistemini kullanarak Vedo/VTK üzerinde
     etkileşimli tekil yüzey tıklama ve fırça ile 3D boyama işlemlerini yönetir.
     """
-    def __init__(self, plotter, interactor=None, on_selection_changed_cb=None):
+    def __init__(self, plotter, interactor=None, on_selection_changed_cb=None, on_selection_instruction_cb=None):
         self.plotter = plotter
         self.interactor = interactor
         self.mesh = None
         self.on_selection_changed_cb = on_selection_changed_cb
+        self.on_selection_instruction_cb = on_selection_instruction_cb
 
         # Seçim durumu
         self.selected_face_indices = set()
         self.selection_mode = SELECTION_MODE_SINGLE
         self.brush_radius = DEFAULT_BRUSH_RADIUS_PX
+        self.feature_angle_degrees = DEFAULT_FEATURE_ANGLE_DEGREES
         self.is_painting = False
+        self._capture_callback = None
 
         # Seçilen hücrelerin görsel aktörü ve vedo mesh'i
         self.selection_vedo_mesh = None
@@ -51,38 +64,59 @@ class SelectionController:
         """vtkCellPicker kurar ve plotter'a bağlar."""
         self.picker = vtk.vtkCellPicker()
         self.picker.SetTolerance(CELL_PICKER_TOLERANCE)
-        self.interactor = self._resolve_interactor()
+        plotter, interactor = self.plotter, self.interactor
+        self.plotter = None
+        self.interactor = None
+        self.bind_viewport(plotter, interactor)
 
         # VTK interaktör olaylarını gözlemle
+    def bind_viewport(self, plotter, interactor=None):
+        """Bind picking to the active preview viewport after lazy initialization."""
+        resolved = interactor or self._resolve_interactor_for(plotter)
+        if plotter is self.plotter and resolved is self.interactor:
+            return
+        self._remove_observers()
+        self.plotter = plotter
+        self.interactor = resolved
+        self._attach_observers()
+
+    def _attach_observers(self):
+        """Attach VTK input observers to the currently active interactor."""
         if self.interactor:
             self.observers.append(self.interactor.AddObserver(VTK_LEFT_BUTTON_PRESS_EVENT, self.on_left_button_press))
             self.observers.append(self.interactor.AddObserver(VTK_MOUSE_MOVE_EVENT, self.on_mouse_move))
             self.observers.append(self.interactor.AddObserver(VTK_LEFT_BUTTON_RELEASE_EVENT, self.on_left_button_release))
 
-    def _resolve_interactor(self):
-        """Resolve the active VTK interactor from DI or supported plotter APIs."""
-        if self.interactor:
-            return self.interactor
-        if not self.plotter:
+    @staticmethod
+    def _resolve_interactor_for(plotter):
+        """Resolve an interactor from supported plotter APIs."""
+        if not plotter:
             return None
-        return getattr(self.plotter, "iren", None) or getattr(self.plotter, "interactor", None)
+        return getattr(plotter, "iren", None) or getattr(plotter, "interactor", None)
+
+    def _remove_observers(self):
+        """Detach input observers before replacing the viewport."""
+        if self.interactor:
+            for observer_id in self.observers:
+                self.interactor.RemoveObserver(observer_id)
+        self.observers.clear()
 
     def cleanup(self):
         """Kayıtlı VTK observer'larını ve görsel aktörleri temizler."""
-        if self.interactor:
-            for obs_id in self.observers:
-                self.interactor.RemoveObserver(obs_id)
-            self.observers.clear()
+        self._remove_observers()
         self.remove_selection_visual()
         if self.plotter:
             self.plotter.render()
 
-    def set_mesh(self, mesh):
-        """Üzerinde seçim yapılacak aktif mesh'i ayarlar."""
+    def set_mesh(self, mesh, preserve_selection: bool = False):
+        """Set the editable mesh and optionally retain stable preview cell ids."""
         if mesh is self.mesh:
             return
         self.mesh = mesh
-        self.selected_face_indices.clear()
+        if not preserve_selection:
+            self.selected_face_indices.clear()
+        else:
+            self.selected_face_indices = self._selectable_faces(self.selected_face_indices)
         self.remove_selection_visual()
 
         # Performans için hücre merkezlerini (cell centers) önceden hesaplayıp saklayalım (Fırça boyama için)
@@ -119,15 +153,16 @@ class SelectionController:
             selection_mesh = self.mesh.extract_cells(list(self.selected_face_indices))
 
             # Vedo mesh olarak mor yarı saydam olarak sahneye ekle
-            self.selection_vedo_mesh = vedo.Mesh(selection_mesh, c='#a855f7', alpha=cast(Any, 0.6))
-            self.selection_vedo_mesh.lw(1).lc('white')
+            self.selection_vedo_mesh = vedo.Mesh(selection_mesh, c=SELECTION_OVERLAY_COLOR, alpha=cast(Any, SELECTION_OVERLAY_OPACITY))
+            self.selection_vedo_mesh.lw(SELECTION_OVERLAY_LINE_WIDTH).lc(SELECTION_OVERLAY_LINE_COLOR)
             self.selection_vedo_mesh.pickable(False)
 
             self.plotter.add(self.selection_vedo_mesh)
             self.selection_actor = self.selection_vedo_mesh.actor
 
-        except Exception as e:
-            print(f"Seçim görselleştirilirken hata oluştu: {e}")
+        except Exception:
+            self.selection_vedo_mesh = None
+            self.selection_actor = None
 
         if self.plotter:
             self.plotter.render()
@@ -146,20 +181,23 @@ class SelectionController:
         cell_id = self.picker.GetCellId()
 
         if cell_id >= 0:
+            remove = self._is_shift_pressed()
             if self.selection_mode == SELECTION_MODE_SINGLE:
                 # Tekil mod sürüklerken tetiklenmez
                 if not is_drag:
-                    self.selected_face_indices = {cell_id}
-                    self.update_selection_visual()
+                    self._update_selected_faces({cell_id}, remove)
             elif self.selection_mode == SELECTION_MODE_SURFACE:
                 if not is_drag:
-                    self.select_connected_surface(cell_id)
+                    self.select_connected_surface(cell_id, remove)
+            elif self.selection_mode == SELECTION_MODE_FEATURE:
+                if not is_drag:
+                    self.select_feature_surface(cell_id, remove)
             elif self.selection_mode == SELECTION_MODE_PAINT:
                 # Fırça modu: Çarpışma noktası etrafındaki hücreleri seçer
                 hit_pt = np.array(self.picker.GetPickPosition())
-                self.paint_select_world_space(hit_pt)
+                self.paint_select_world_space(hit_pt, remove)
 
-    def paint_select_world_space(self, hit_pt):
+    def paint_select_world_space(self, hit_pt, remove: bool = False):
         """Dünya uzayında fırça boyutu yarıçapına göre dairesel seçim yapar."""
         if self.cell_centers is None or self.mesh is None:
             return
@@ -177,24 +215,48 @@ class SelectionController:
         # Yarıçap içerisindeki tüm hücrelerin indekslerini bul
         indices_in_radius = np.where(distances <= world_radius)[0]
 
-        changed = False
-        for idx in indices_in_radius:
-            if idx not in self.selected_face_indices:
-                self.selected_face_indices.add(idx)
-                changed = True
+        self._update_selected_faces(set(indices_in_radius.tolist()), remove)
 
-        if changed:
-            self.update_selection_visual()
-
-    def select_connected_surface(self, cell_id):
+    def select_connected_surface(self, cell_id, remove: bool = False):
         """Select the connected surface containing the picked face."""
         if not self.mesh:
             return
         connected_mesh = self.mesh.connectivity()
         region_ids = connected_mesh.cell_data["RegionId"]
         selected_region = region_ids[cell_id]
-        self.selected_face_indices = set(np.where(region_ids == selected_region)[0])
-        self.update_selection_visual()
+        self._update_selected_faces(set(np.where(region_ids == selected_region)[0]), remove)
+
+    def select_feature_surface(self, cell_id: int, remove: bool = False) -> None:
+        """Select the smooth feature patch that contains the picked triangle."""
+        if self.mesh is None:
+            return
+        from services.texture.feature_surface import select_feature_surface
+
+        selected = select_feature_surface(self.mesh, cell_id, self.feature_angle_degrees)
+        self._update_selected_faces(selected, remove)
+
+    def _update_selected_faces(self, faces: set[int], remove: bool) -> None:
+        """Add or remove a face set and redraw only when selection changes."""
+        faces = self._selectable_faces(faces)
+        before = set(self.selected_face_indices)
+        if remove:
+            self.selected_face_indices.difference_update(faces)
+        else:
+            self.selected_face_indices.update(faces)
+        if self.selected_face_indices != before:
+            self.update_selection_visual()
+
+    def _selectable_faces(self, faces: set[int]) -> set[int]:
+        """Exclude previously generated brick shells from Texture Studio selection."""
+        if self.mesh is None:
+            return set()
+        valid_faces = valid_face_indices(self.mesh, faces)
+        from services.texture.advanced_brick_visual_constants import ADVANCED_BRICK_REGION_ARRAY, ADVANCED_BRICK_REGION_BASE
+        cell_data = getattr(self.mesh, "cell_data", None)
+        if cell_data is None or ADVANCED_BRICK_REGION_ARRAY not in cell_data:
+            return valid_faces
+        regions = cell_data[ADVANCED_BRICK_REGION_ARRAY]
+        return {face_id for face_id in valid_faces if face_id < len(regions) and regions[face_id] == ADVANCED_BRICK_REGION_BASE}
 
     def set_pick_actor(self, actor):
         """Restrict cell picking to the rendered editable mesh actor."""
@@ -206,6 +268,22 @@ class SelectionController:
         self.picker.PickFromListOn()
         self.picker.AddPickList(actor)
 
+    def begin_surface_capture(self, callback) -> None:
+        """Capture the next visible surface hit without changing face selection."""
+        self._capture_callback = callback
+
+    def _capture_surface_hit(self, click_pos) -> bool:
+        """Deliver one picked cell and world position to a pending callback."""
+        if self._capture_callback is None:
+            return False
+        x, y = click_pos
+        self.picker.Pick(x, y, 0, self.plotter.renderer)
+        if self.picker.GetCellId() < 0:
+            return True
+        callback, self._capture_callback = self._capture_callback, None
+        callback(self.picker.GetCellId(), tuple(float(value) for value in self.picker.GetPickPosition()))
+        return True
+
     # ==========================================================================
     # VTK OBSERVERS (FARE ETKİLEŞİMLERİ)
     # ==========================================================================
@@ -215,34 +293,52 @@ class SelectionController:
         if not self.mesh or not self.plotter or not self.interactor:
             return
 
-        if self.selection_mode == SELECTION_MODE_PAINT:
-            self.is_painting = False
+        if self._capture_surface_hit(self.interactor.GetEventPosition()):
             return
 
+        if self._requires_ctrl_selection() and not self._has_selection_modifier():
+            self._show_ctrl_instruction()
+            return
+        self._clear_selection_instruction()
         self.is_painting = True
         click_pos = self.interactor.GetEventPosition()
         self.perform_raycast(click_pos, is_drag=False)
 
     def on_mouse_move(self, obj, event):
         """Ctrl basılıyken Paint Brush seçimini hover ile uygular."""
-        if not self._can_paint_on_hover():
-            self.is_painting = False
+        if self.selection_mode != SELECTION_MODE_PAINT or not self.is_painting:
             return
-        self.is_painting = True
+        if not self._has_selection_modifier():
+            self.is_painting = False
+            self._show_ctrl_instruction()
+            return
         self.perform_raycast(self.interactor.GetEventPosition(), is_drag=True)
 
-    def _can_paint_on_hover(self) -> bool:
-        """Return whether paint mode should react to mouse hover."""
-        return (
-            bool(self.mesh and self.plotter and self.interactor)
-            and self.selection_mode == SELECTION_MODE_PAINT
-            and self._is_ctrl_pressed()
-        )
+    def _requires_ctrl_selection(self) -> bool:
+        """Return whether the active mode requires Ctrl-modified input."""
+        return self.selection_mode in CTRL_SELECTION_MODES
 
     def _is_ctrl_pressed(self) -> bool:
-        """Read the VTK Control-key state when the interactor exposes it."""
-        get_control_key = getattr(self.interactor, "GetControlKey", None)
-        return bool(get_control_key()) if get_control_key is not None else False
+        """Read the current VTK Control-key state."""
+        return bool(self.interactor.GetControlKey())
+
+    def _is_shift_pressed(self) -> bool:
+        """Read the current VTK Shift-key state."""
+        return bool(self.interactor.GetShiftKey())
+
+    def _has_selection_modifier(self) -> bool:
+        """Return whether the current pointer action adds or removes faces."""
+        return self._is_ctrl_pressed() or self._is_shift_pressed()
+
+    def _show_ctrl_instruction(self) -> None:
+        """Request Ctrl without placing an overlay above the model."""
+        if self.on_selection_instruction_cb is not None:
+            self.on_selection_instruction_cb(SELECTION_MODIFIER_INSTRUCTION_EN)
+
+    def _clear_selection_instruction(self) -> None:
+        """Clear the selection instruction after modified input begins."""
+        if self.on_selection_instruction_cb is not None:
+            self.on_selection_instruction_cb("")
 
     def on_left_button_release(self, obj, event):
         """Fare sol tuşu bırakıldığında tetiklenir."""
@@ -252,7 +348,7 @@ class SelectionController:
         """Tüm poligonları seçer."""
         if not self.mesh:
             return
-        self.selected_face_indices = set(range(self.mesh.n_cells))
+        self.selected_face_indices = self._selectable_faces(set(range(self.mesh.n_cells)))
         self.update_selection_visual()
 
     def clear_selection(self):

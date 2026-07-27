@@ -26,7 +26,7 @@ class AcademicNotesExtractionTest(unittest.TestCase):
     def test_academic_notes_keep_expected_sections(self) -> None:
         """Academic notes must keep the core Science dialog sections."""
         notes = build_academic_notes_text()
-        self.assertIn("LATTICE DESIGNER - ACADEMIC NOTES", notes)
+        self.assertIn("GITTERBURG - ACADEMIC NOTES", notes)
         self.assertIn("Merge methods:", notes)
         self.assertIn("Structure families and equations", notes)
         self.assertIn("Advanced Equation workspace", notes)

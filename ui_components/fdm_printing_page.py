@@ -84,7 +84,7 @@ class FdmPrintingPageMixin:
         generate_button.clicked.connect(self.app.apply_fdm_printing_settings)
         export_button = self._make_fdm_action_button("Export", C_BTN_BEIGE)
         export_button.setToolTip("Export mesh as STL")
-        export_button.clicked.connect(self.app.save_current_stl)
+        export_button.clicked.connect(self.app.save_current_surface_mesh)
         stop_button = self._make_fdm_action_button("Stop", C_BTN_RED)
         stop_button.clicked.connect(self.app.stop_fdm_printing_operation)
         layout.addWidget(generate_button)

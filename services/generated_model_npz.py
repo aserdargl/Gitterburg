@@ -8,6 +8,7 @@ import numpy as np
 
 from core.analysis import MeshStats
 from services.model_entities import GeneratedModel
+from services.model_mesh_parts import materialize_model_mesh
 from services.solid_volume_constants import SIGNED_FIELD_ATTRIBUTE, SOLID_TRANSFORM_ATTRIBUTE
 
 
@@ -22,10 +23,11 @@ VISUALIZATION_FIELD_KEY = "visualization_field"
 
 def save_generated_model_npz(model: GeneratedModel, path: str | Path) -> None:
     """Persist a generated model as a compressed NPZ payload."""
+    vertices, faces = materialize_model_mesh(model)
     np.savez_compressed(
         path,
-        vertices=np.asarray(model.vertices, dtype=np.float32),
-        faces=np.asarray(model.faces, dtype=np.int32),
+        vertices=np.asarray(vertices, dtype=np.float32),
+        faces=np.asarray(faces, dtype=np.int32),
         stats=_stats_payload(model),
         visualization_field=_field_payload(model.visualization_field)[1],
         field_view_field=_field_payload(getattr(model, FIELD_VIEW_FIELD_KEY, None))[1],

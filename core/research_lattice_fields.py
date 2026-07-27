@@ -15,7 +15,6 @@ from core.research_lattice_graphs import (
     tetrahedral_edges,
     x_braced_cubic_edges,
 )
-from services.custom_strut_graph import load_custom_strut_edges
 
 _PERIOD = 2.0 * np.pi
 
@@ -66,5 +65,4 @@ RESEARCH_LATTICE_FUNCTIONS = {
     "X-Braced Cubic": _field(x_braced_cubic_edges),
     "Pyramidal Lattice": _field(pyramidal_edges),
     "Kagome-type Lattice": _field(kagome_type_edges),
-    "Custom Strut Designer": _field(load_custom_strut_edges),
 }

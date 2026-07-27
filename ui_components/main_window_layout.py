@@ -1,18 +1,16 @@
-import math
 import os
 import traceback
 from importlib import metadata
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QMouseEvent, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QProgressBar, QPushButton,
     QScrollArea, QSizePolicy, QSpacerItem, QSplitter, QStackedWidget, QStyle, QVBoxLayout, QWidget,
 )
 
 from constants import (
-    C_BG_PANEL,
     C_BTN_BEIGE,
     C_BTN_BLUE,
     C_BTN_GREEN,
@@ -24,7 +22,7 @@ from constants import (
     DISPLAY_MESH_EDGES_BUTTON_TOOLTIP,
     DISPLAY_MESH_EDGES_BUTTON_WIDTH,
     MATERIAL_COLOR_DISPLAY_BUTTON_TOOLTIP,
-    SECTION_CAP_BUTTON_TEXT,
+    VIEWPORT_EXPORT_DIALOG_TITLE,
 )
 from constants import (
     INPUT_PANEL_DEFAULT_WIDTH,
@@ -34,14 +32,28 @@ from constants import (
     INPUT_PANEL_SPLITTER_INITIAL_TOTAL_WIDTH,
     LEFT_PANEL_STACK_ACTION_GAP,
 )
-from services.model_service_constants import GENERATION_COMPLETED_STAGE
-from services.printability_constants import (
-    TRAP_ANALYSIS_BUTTON_TEXT,
-    TRAP_ANALYSIS_BUTTON_TOOLTIP,
+from services.fusion_mode_constants import is_fusion_mode
+from services.generation_progress import GenerationProgress
+from services.generation_progress_parser import generation_stage_percent
+from services.ui_performance_constants import (
+    UI_STEP_MODE_PAGE_CREATED,
+    UI_STEP_MODE_PAGE_INSTALLED,
+    UI_STEP_MODE_PAGE_REUSED,
+    UI_STEP_PAGE_LAYOUT_SYNCHRONIZED,
+    UI_STEP_RESTORED_STATE_APPLIED,
+    UI_STEP_STATE_BINDINGS_CREATED,
 )
+from services.ui_performance_log import record_ui_performance_step
+from ui_components.main_window_generation_constants import (
+    GENERATION_PROGRESS_BAR_HEIGHT,
+    GENERATION_PROGRESS_BAR_WIDTH,
+    GENERATION_PROGRESS_FORMAT,
+)
+from services.application_edition_constants import PUBLIC_RELEASE_CAD_MAIN_TAB_ID
+from services.application_edition_policy import is_main_tab_available
 from localization import UI_LABELS
 from resources import font_asset_path, image_asset_path
-from .navigation import MAIN_TAB_HEIGHT, SUB_TABS_DISPLAY_CONTAINER_WIDTH
+from .navigation import MAIN_TAB_HEIGHT
 from .button_styles import (
     ButtonFamily,
     DISPLAY_CONTROL_FONT_SIZE,
@@ -50,48 +62,45 @@ from .button_styles import (
     display_toggle_button_style,
     header_button_style,
     set_button_family,
-    vedo_button_style,
     view_tool_button_style,
 )
-from .button_factory import make_display_toggle_button, make_header_button, make_view_tool_button
+from .button_factory import make_display_toggle_button, make_header_button, make_header_icon_button, make_view_tool_button
+from .compact_button_tooltips import set_axis_view_purpose, set_language_button_purpose
+from .icon_button_constants import IconName, header_icon_purpose
 from .scrolling_status_label import ScrollingStatusLabel
-from .render_camera_constants import CAMERA_VIEW_BUTTON_NAMES
-from .scalar_bar_title_editor import ScalarBarTitleEditFilter
+from .render_camera_constants import (
+    CAMERA_VIEW_ACTION_ICON_SIZE,
+    CAMERA_VIEW_BUTTON_HEIGHT,
+    CAMERA_VIEW_BUTTON_ICONS,
+    CAMERA_VIEW_BUTTON_LABELS,
+    CAMERA_VIEW_BUTTON_NAMES,
+    CAMERA_VIEW_CONTROL_WIDTH,
+    CAMERA_VIEW_ICON_SIZE,
+    CAMERA_VIEW_PAIR_BUTTON_WIDTH,
+    CAMERA_VIEW_PAIR_SPACING,
+    CURSOR_ZOOM_MIN_PARALLEL_SCALE,
+    CURSOR_ZOOM_STEP_FACTOR,
+    CURSOR_ZOOM_WHEEL_DELTA,
+    RENDER_VIEW_BUTTON_LABEL,
+    RENDER_VIEW_BUTTON_TOOLTIP,
+)
+from .scalar_bar_interaction_filter import ScalarBarInteractionFilter
 from .sticky_actions_bar import build_sticky_actions_bar
 from .status_message_dialog import show_status_message
 from .status_message_dialog_constants import STATUS_MESSAGE_BUTTON_TOOLTIP
-
-RIGHT_TOOLBAR_CONTROLS_OBJECT_NAME = "rightToolbarControls"
-RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN = 6
-RIGHT_TOOLBAR_SCROLL_OBJECT_NAME = "rightToolbarScroll"
-
-
-def _right_toolbar_background_style() -> str:
-    return (
-        f"QScrollArea#{RIGHT_TOOLBAR_SCROLL_OBJECT_NAME} {{ "
-        f"background: {C_BG_PANEL}; border: none; "
-        "}"
-        f"QScrollArea#{RIGHT_TOOLBAR_SCROLL_OBJECT_NAME} > QWidget {{ "
-        f"background: {C_BG_PANEL}; "
-        "}"
-        f"QWidget#{RIGHT_TOOLBAR_CONTROLS_OBJECT_NAME} {{ "
-        f"background: {C_BG_PANEL}; "
-        "}"
-    )
-
-
-class _ClickableGroupBox(QGroupBox):
-    def __init__(self, title: str, title_callback, parent=None):
-        super().__init__(title, parent)
-        self._title_callback = title_callback
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-
-    def mousePressEvent(self, event: QMouseEvent) -> None:
-        if event.button() == Qt.MouseButton.LeftButton and event.position().y() <= 20:
-            self._title_callback(self.mapToGlobal(event.position().toPoint()))
-            event.accept()
-            return
-        super().mousePressEvent(event)
+from .status_notification_controller import StatusNotificationController
+from .status_notification_model import StatusSeverity
+from .status_product_information import format_status_product_information
+from .right_toolbar_controls import (
+    CameraViewButton,
+    ClickableGroupBox,
+    RIGHT_TOOLBAR_CONTROLS_OBJECT_NAME,
+    RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN,
+    RIGHT_TOOLBAR_SCROLL_OBJECT_NAME,
+    fit_group_box_to_contents,
+    right_toolbar_background_style,
+)
+from .viewport_cursor_zoom import ViewportCursorZoomController
 
 
 class _GothicHeaderFrame(QFrame):
@@ -182,43 +191,6 @@ class _GothicHeaderFrame(QFrame):
             x += step
 
 
-class _CameraViewButton(QPushButton):
-    def __init__(self, owner, view_name: str):
-        super().__init__(view_name)
-        self._owner = owner
-        self._view_name = view_name
-        if view_name in {"Front", "R-Side", "Top"}:
-            self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-            self.customContextMenuRequested.connect(self._show_default_menu)
-
-    def _show_default_menu(self, pos) -> None:
-        self._owner.show_camera_default_menu(self._view_name, self, pos)
-
-    def mousePressEvent(self, event: QMouseEvent) -> None:
-        if self._view_name in {"Front", "R-Side", "Top"} and event.button() == Qt.MouseButton.RightButton:
-            self._owner.show_camera_default_menu(self._view_name, self, event.pos())
-            event.accept()
-            return
-        super().mousePressEvent(event)
-
-    def contextMenuEvent(self, event) -> None:
-        if self._view_name in {"Front", "R-Side", "Top"}:
-            self._owner.show_camera_default_menu(self._view_name, self, event.pos())
-            event.accept()
-            return
-        super().contextMenuEvent(event)
-
-
-def _fit_group_box_to_contents(group: QGroupBox) -> None:
-    """Keep a toolbar group at its content height."""
-    group.ensurePolished()
-    group.layout().activate()
-    height = group.sizeHint().height()
-    group.setMinimumHeight(height)
-    group.setMaximumHeight(height)
-    group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-
-
 class MainWindowLayoutMixin:
     _gitterburg_title_font_family: str | None = None
 
@@ -233,7 +205,7 @@ class MainWindowLayoutMixin:
 
     def _fit_right_toolbar_groups_to_contents(self) -> None:
         for group in (self.view_group, self.axes_group, self.display_group):
-            _fit_group_box_to_contents(group)
+            fit_group_box_to_contents(group)
 
     def _initialize_preview_viewport(self) -> None:
         if getattr(self, "preview_vtk_widget", None) is not None:
@@ -243,12 +215,17 @@ class MainWindowLayoutMixin:
             self.preview_loading_label.show()
             import vedo
             import vtk
-            from vtkmodules.qt.QVTKRenderWindowInteractor import QVTKRenderWindowInteractor
+            from .cursor_zoom_vtk_interactor import CursorZoomVTKInteractor
 
             self._ensure_vedo_version_string(vedo)
-            self.preview_vtk_widget = QVTKRenderWindowInteractor(self.preview_container)
-            self._scalar_bar_title_edit_filter = ScalarBarTitleEditFilter(self)
-            self.preview_vtk_widget.installEventFilter(self._scalar_bar_title_edit_filter)
+            zoom_controller = ViewportCursorZoomController(
+                CURSOR_ZOOM_STEP_FACTOR,
+                CURSOR_ZOOM_WHEEL_DELTA,
+                CURSOR_ZOOM_MIN_PARALLEL_SCALE,
+            )
+            self.preview_vtk_widget = CursorZoomVTKInteractor(self.preview_container, zoom_controller)
+            self._scalar_bar_interaction_filter = ScalarBarInteractionFilter(self)
+            self.preview_vtk_widget.installEventFilter(self._scalar_bar_interaction_filter)
             self.plotter = vedo.Plotter(qt_widget=self.preview_vtk_widget, bg="white", interactive=False)
             self.preview_layout.addWidget(self.preview_vtk_widget, 0, 0)
 
@@ -368,7 +345,7 @@ class MainWindowLayoutMixin:
         button.setFixedHeight(25)
 
     def _make_display_mesh_edges_button(self) -> QPushButton:
-        active = bool(getattr(self, "surface_mesh_edges_enabled", True))
+        active = bool(getattr(self, "surface_mesh_edges_enabled", False))
         button = make_display_toggle_button(
             DISPLAY_MESH_EDGES_BUTTON_TEXT,
             active=False,
@@ -427,24 +404,25 @@ class MainWindowLayoutMixin:
         title_wrap.addWidget(self.imported_geometry_label)
         layout.addLayout(title_wrap)
         layout.addStretch()
-        self.btn_open_project = self._make_header_button("Open", C_BTN_BLUE, 88)
+        self.btn_open_project = self._make_header_icon_button(IconName.OPEN_PROJECT, C_BTN_BLUE)
         self.btn_open_project.clicked.connect(self.open_project)
-        self.btn_save_project = self._make_header_button("Save", C_BTN_BEIGE, 88)
+        self.btn_save_project = self._make_header_icon_button(IconName.SAVE_PROJECT, C_BTN_BEIGE)
         self.btn_save_project.clicked.connect(self.save_project)
-        self.btn_upload_geometry = self._make_header_button("Upload", C_BTN_GREEN, 88)
+        self.btn_upload_geometry = self._make_header_icon_button(IconName.UPLOAD_GEOMETRY, C_BTN_GREEN)
         self.btn_upload_geometry.clicked.connect(self.upload_custom_geometry)
-        self.btn_clear_geometry = self._make_header_button("Clear", C_BTN_RED, 88)
-        self.btn_clear_geometry.clicked.connect(self.clear_imported_geometry)
+        self.btn_clear_geometry = self._make_header_icon_button(IconName.CLEAR_WORKSPACE, C_BTN_RED)
+        self.btn_clear_geometry.clicked.connect(self.clear_active_workspace)
         self.btn_en = self._make_header_button("EN", C_BTN_GREEN, 62)
+        set_language_button_purpose(self.btn_en, "EN")
         self.btn_en.clicked.connect(lambda: self.set_language("EN"))
         self.btn_tr = self._make_header_button("TR", C_BTN_BEIGE, 62)
+        set_language_button_purpose(self.btn_tr, "TR")
         self.btn_tr.clicked.connect(lambda: self.set_language("TR"))
         self.btn_region_designer = self._make_header_button("Regions", C_BTN_BLUE, 90)
         self.btn_region_designer.clicked.connect(self.open_region_designer)
-        self.btn_settings = self._make_header_button("", C_BTN_BEIGE, MAIN_TAB_HEIGHT)
-        self.btn_settings.setToolTip("Settings")
-        self.btn_settings.setIcon(self._settings_button_icon())
-        self.btn_settings.setIconSize(QSize(22, 22))
+        self.btn_region_designer.setVisible(is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID))
+        self.btn_region_designer.setEnabled(is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID))
+        self.btn_settings = self._make_header_icon_button(IconName.SETTINGS, C_BTN_BEIGE)
         self.btn_settings.clicked.connect(self.open_theme_dialog)
         self.btn_academics = self._make_header_button("Science", C_BTN_GREEN, 104)
         self.btn_academics.clicked.connect(self.show_academics)
@@ -460,26 +438,10 @@ class MainWindowLayoutMixin:
     def _make_header_button(self, text: str, color: str, width: int) -> QPushButton:
         return make_header_button(text, color, width, height=MAIN_TAB_HEIGHT)
 
-    @staticmethod
-    def _settings_button_icon() -> QIcon:
-        size = 24
-        pixmap = QPixmap(size, size)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        center = QPointF(size / 2, size / 2)
-        pen = QPen(QColor("#FFFFFF"), 2)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        painter.setPen(pen)
-        for index in range(8):
-            angle = math.radians(index * 45)
-            inner = QPointF(center.x() + math.cos(angle) * 7, center.y() + math.sin(angle) * 7)
-            outer = QPointF(center.x() + math.cos(angle) * 10, center.y() + math.sin(angle) * 10)
-            painter.drawLine(inner, outer)
-        painter.drawEllipse(center, 7, 7)
-        painter.drawEllipse(center, 2.2, 2.2)
-        painter.end()
-        return QIcon(pixmap)
+    def _make_header_icon_button(self, icon: IconName, color: str) -> QPushButton:
+        """Build a shared icon-only header command."""
+        purpose = header_icon_purpose(icon, getattr(self, "current_language", "EN"))
+        return make_header_icon_button(icon, purpose, color)
 
     @staticmethod
     def _header_button_style(color: str, font_size: int | str = 14, font_weight: int = 400) -> str:
@@ -488,6 +450,7 @@ class MainWindowLayoutMixin:
     def build_tabs(self) -> None:
         self.main_layout.addWidget(self.navigation_builder.build_main_tabs())
         self.main_layout.addWidget(self.navigation_builder.build_sub_tabs())
+        self.main_layout.addWidget(self.navigation_builder.build_workspace_tools())
 
     def build_content(self) -> None:
         self.content_layout = QHBoxLayout()
@@ -521,7 +484,6 @@ class MainWindowLayoutMixin:
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
-
         self.stacked_widget = QStackedWidget()
         self.page_index_by_mode = {}
         self._created_mode_pages = set()
@@ -538,13 +500,26 @@ class MainWindowLayoutMixin:
 
     def _ensure_mode_page(self, mode: str) -> None:
         if mode in getattr(self, "_created_mode_pages", set()):
+            record_ui_performance_step(UI_STEP_MODE_PAGE_REUSED)
             return
         index = self.page_index_by_mode.get(mode)
         if index is None:
             return
-        old_widget = self.stacked_widget.widget(index)
+        page, new_input_keys = self._create_timed_mode_page(mode)
+        self._install_mode_page(mode, index, page)
+        self._bind_mode_page_state(mode, new_input_keys)
+        self._finalize_mode_page_layout(mode)
+
+    def _create_timed_mode_page(self, mode: str) -> tuple[QWidget, set[str]]:
+        """Create one lazy mode page and report its construction time."""
         previous_input_keys = set(self.inputs)
         page = self.page_builder.create_mode_page(mode)
+        record_ui_performance_step(UI_STEP_MODE_PAGE_CREATED)
+        return page, set(self.inputs) - previous_input_keys
+
+    def _install_mode_page(self, mode: str, index: int, page: QWidget) -> None:
+        """Replace a lazy placeholder with its completed mode page."""
+        old_widget = self.stacked_widget.widget(index)
         self.stacked_widget.removeWidget(old_widget)
         old_widget.deleteLater()
         self.stacked_widget.insertWidget(index, page)
@@ -553,17 +528,24 @@ class MainWindowLayoutMixin:
         page.updateGeometry()
         self.stacked_widget.updateGeometry()
         self._created_mode_pages.add(mode)
-        new_input_keys = set(self.inputs) - previous_input_keys
+        record_ui_performance_step(UI_STEP_MODE_PAGE_INSTALLED)
 
+    def _bind_mode_page_state(self, mode: str, new_input_keys: set[str]) -> None:
+        """Restore persisted values and attach future state-save bindings."""
         if hasattr(self, "_apply_pending_left_panel_state_for_mode"):
             self._apply_pending_left_panel_state_for_mode(mode, new_input_keys)
+        record_ui_performance_step(UI_STEP_RESTORED_STATE_APPLIED)
         if hasattr(self, "_bind_left_panel_state_save_for_mode"):
             self._bind_left_panel_state_save_for_mode(mode, new_input_keys)
+        record_ui_performance_step(UI_STEP_STATE_BINDINGS_CREATED)
 
+    def _finalize_mode_page_layout(self, mode: str) -> None:
+        """Synchronize the left-panel geometry for a newly created page."""
         self._sync_left_panel_stack_height()
         mesh_row = self.input_meta.get(f"{mode}_mesh", {}).get("row")
         if mesh_row is not None:
             mesh_row.hide()
+        record_ui_performance_step(UI_STEP_PAGE_LAYOUT_SYNCHRONIZED)
 
     def _sync_left_panel_stack_height(self) -> None:
         page = self.stacked_widget.currentWidget()
@@ -582,9 +564,13 @@ class MainWindowLayoutMixin:
         page.setGeometry(self.stacked_widget.contentsRect())
 
     def _target_stack_height(self, content_height: int, available_height: int) -> int:
-        if getattr(self, "current_mode", "") == "FDM" and available_height:
+        if self._mode_page_fills_available_height() and available_height:
             return available_height
         return min(content_height, available_height) if available_height else content_height
+
+    def _mode_page_fills_available_height(self) -> bool:
+        mode = getattr(self, "current_mode", "")
+        return mode == "FDM" or is_fusion_mode(mode)
 
     def _visible_sticky_actions_height(self) -> int:
         if not self.sticky_actions_group.isVisible():
@@ -595,7 +581,7 @@ class MainWindowLayoutMixin:
         spacer = getattr(self, "left_panel_content_spacer", None)
         if spacer is None:
             return
-        policy = QSizePolicy.Policy.Fixed if getattr(self, "current_mode", "") == "FDM" else QSizePolicy.Policy.Expanding
+        policy = QSizePolicy.Policy.Fixed if self._mode_page_fills_available_height() else QSizePolicy.Policy.Expanding
         spacer.changeSize(0, 0, QSizePolicy.Policy.Minimum, policy)
         self.left_panel.layout().invalidate()
 
@@ -639,9 +625,14 @@ class MainWindowLayoutMixin:
         )
         self.preview_layout.addWidget(self.preview_loading_label, 0, 0)
         self.preview_loading_label.hide()
-        self.export_btn = QPushButton("Export", self.preview_container)
+        self.export_btn = QPushButton(self.preview_container)
         self.export_btn.setParent(None)
-        self.export_btn.setFixedSize(74, 28)
+        self.export_btn.setFixedSize(CAMERA_VIEW_PAIR_BUTTON_WIDTH, CAMERA_VIEW_BUTTON_HEIGHT)
+        self.export_btn.setIcon(QIcon(str(image_asset_path("camera_export.svg"))))
+        self.export_btn.setIconSize(QSize(CAMERA_VIEW_ACTION_ICON_SIZE, CAMERA_VIEW_ACTION_ICON_SIZE))
+        self.export_btn.setToolTip(VIEWPORT_EXPORT_DIALOG_TITLE)
+        self.export_btn.setAccessibleName(VIEWPORT_EXPORT_DIALOG_TITLE)
+        set_button_family(self.export_btn, ButtonFamily.VIEW_TOOL)
         self.export_btn.setStyleSheet(self._header_button_style(C_BTN_BLUE, font_size=DISPLAY_CONTROL_FONT_SIZE, font_weight=400))
         self.export_btn.clicked.connect(self.open_export_dialog)
 
@@ -656,12 +647,6 @@ class MainWindowLayoutMixin:
 
         self.viewport_view_buttons = {}
 
-        self.sub_tabs_display_container = QWidget()
-        self.sub_tabs_display_container.setFixedWidth(SUB_TABS_DISPLAY_CONTAINER_WIDTH)
-        self.sub_tabs_display_container.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        sub_tabs_display_layout = QHBoxLayout(self.sub_tabs_display_container)
-        sub_tabs_display_layout.setContentsMargins(0, 0, 0, 0)
-        sub_tabs_display_layout.setSpacing(4)
         self.gradient_button = make_view_tool_button(UI_LABELS["EN"]["gradient_button"], width=75)
         self.gradient_button.setEnabled(False)
         self.gradient_button.clicked.connect(self.toggle_gradient_overlay)
@@ -693,33 +678,11 @@ class MainWindowLayoutMixin:
         self.material_color_button.clicked.connect(self.open_appearance_dialog)
         self._sync_material_color_controls()
         self.display_mesh_edges_button = self._make_display_mesh_edges_button()
-        # --- Display toggles ---
-        self.subd_button = make_display_toggle_button("SubD", checked_color=C_BTN_GREEN)
-        self.subd_button.setCheckable(True)
-        self._mark_sub_tabs_display_button(self.subd_button)
-        self.subd_button.toggled.connect(self.on_subd_toggled)
-        self.section_cap_button = make_display_toggle_button(SECTION_CAP_BUTTON_TEXT, checked_color=C_BTN_GREEN)
-        self.section_cap_button.setCheckable(True)
-        self.section_cap_button.setChecked(bool(getattr(self, "section_cap_enabled", False)))
-        self._mark_sub_tabs_display_button(self.section_cap_button)
-        self.section_cap_button.toggled.connect(self._on_section_cap_toggle_changed)
-        display_toggle_row = QWidget()
-        display_toggle_row.setFixedSize(140, 25)
-        display_toggle_row_layout = QHBoxLayout(display_toggle_row)
-        display_toggle_row_layout.setContentsMargins(0, 0, 0, 0)
-        display_toggle_row_layout.setSpacing(4)
-        display_toggle_row_layout.addWidget(self.subd_button)
-        display_toggle_row_layout.addWidget(self.section_cap_button)
-        sub_tabs_display_layout.addWidget(display_toggle_row, 0, Qt.AlignmentFlag.AlignRight)
         self.section_button = make_view_tool_button("Section", width=75)
         self.section_button.clicked.connect(self._on_section_button_toggled)
-        self.trap_analysis_button = make_view_tool_button(TRAP_ANALYSIS_BUTTON_TEXT, width=75)
-        self.trap_analysis_button.setToolTip(TRAP_ANALYSIS_BUTTON_TOOLTIP)
-        self.trap_analysis_button.clicked.connect(self.run_trap_analysis)
         cam_col = QVBoxLayout()
         cam_col.setSpacing(5)
         cam_col.setContentsMargins(0, 0, 0, 0)
-
         self.view_group = QGroupBox("View")
         self.view_group.setStyleSheet(display_control_group_style())
         view_group_layout = QVBoxLayout(self.view_group)
@@ -727,17 +690,17 @@ class MainWindowLayoutMixin:
         view_group_layout.setSpacing(3)
         view_group_layout.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         rotate_wrap = QWidget()
-        rotate_wrap.setFixedWidth(65)
+        rotate_wrap.setFixedWidth(CAMERA_VIEW_CONTROL_WIDTH)
         rotate_row = QHBoxLayout(rotate_wrap)
         rotate_row.setContentsMargins(0, 0, 0, 0)
-        rotate_row.setSpacing(3)
+        rotate_row.setSpacing(CAMERA_VIEW_PAIR_SPACING)
         self.view_rotate_minus_btn = QPushButton("←")
         self.view_rotate_plus_btn = QPushButton("→")
         for btn, angle, tooltip in (
             (self.view_rotate_minus_btn, 90, "Rotate view left"),
             (self.view_rotate_plus_btn, -90, "Rotate view right"),
         ):
-            btn.setFixedSize(30, 25)
+            btn.setFixedSize(CAMERA_VIEW_PAIR_BUTTON_WIDTH, CAMERA_VIEW_BUTTON_HEIGHT)
             btn.setToolTip(tooltip)
             btn.setStyleSheet(
                 self._modern_view_button_style()
@@ -747,50 +710,72 @@ class MainWindowLayoutMixin:
             rotate_row.addWidget(btn)
         view_group_layout.addWidget(rotate_wrap, alignment=Qt.AlignmentFlag.AlignHCenter)
         self.view_buttons = {}
-        for name in CAMERA_VIEW_BUTTON_NAMES:
-            btn = _CameraViewButton(self, name)
+        camera_view_layout = QVBoxLayout()
+        camera_view_layout.setContentsMargins(0, 0, 0, 0)
+        camera_view_layout.setSpacing(3)
+        camera_view_rows = []
+        for _ in range(len(CAMERA_VIEW_BUTTON_NAMES) // 2):
+            row_wrap = QWidget()
+            row_wrap.setFixedWidth(CAMERA_VIEW_CONTROL_WIDTH)
+            row_layout = QHBoxLayout(row_wrap)
+            row_layout.setContentsMargins(0, 0, 0, 0)
+            row_layout.setSpacing(CAMERA_VIEW_PAIR_SPACING)
+            camera_view_rows.append(row_layout)
+            camera_view_layout.addWidget(row_wrap, alignment=Qt.AlignmentFlag.AlignHCenter)
+        for index, name in enumerate(CAMERA_VIEW_BUTTON_NAMES):
+            btn = CameraViewButton(self, name)
             btn.setCheckable(True)
-            btn.setFixedSize(65, 30)
+            set_button_family(btn, ButtonFamily.VIEW_TOOL)
+            icon_name = CAMERA_VIEW_BUTTON_ICONS.get(name)
+            btn.setText("" if icon_name else CAMERA_VIEW_BUTTON_LABELS[name])
+            if icon_name:
+                btn.setIcon(QIcon(str(image_asset_path(icon_name))))
+                btn.setIconSize(QSize(CAMERA_VIEW_ICON_SIZE, CAMERA_VIEW_ICON_SIZE))
+            btn.setToolTip(name)
+            btn.setAccessibleName(CAMERA_VIEW_BUTTON_LABELS[name])
+            btn.setFixedSize(CAMERA_VIEW_PAIR_BUTTON_WIDTH, CAMERA_VIEW_BUTTON_HEIGHT)
             btn.setStyleSheet(self._modern_view_button_style())
             btn.clicked.connect(lambda _, v=name: self.set_camera_view(v))
             self.view_buttons[name] = btn
-            view_group_layout.addWidget(btn, alignment=Qt.AlignmentFlag.AlignHCenter)
+            camera_view_rows[index // 2].addWidget(btn)
+        view_group_layout.addLayout(camera_view_layout)
+        self.render_button = make_view_tool_button(
+            RENDER_VIEW_BUTTON_LABEL,
+            width=CAMERA_VIEW_CONTROL_WIDTH,
+        )
+        self.render_button.setFixedHeight(CAMERA_VIEW_BUTTON_HEIGHT)
+        self.render_button.setToolTip(RENDER_VIEW_BUTTON_TOOLTIP)
+        self.render_button.clicked.connect(self.show_render_settings)
+        view_group_layout.addWidget(self.render_button, alignment=Qt.AlignmentFlag.AlignHCenter)
 
         self.axes_group = QGroupBox("Axes")
         self.axes_group.setStyleSheet(display_control_group_style())
-        axes_layout = QGridLayout(self.axes_group)
-        axes_layout.setContentsMargins(5, 11, 5, 8)
+        axes_layout = QVBoxLayout(self.axes_group)
+        axes_layout.setContentsMargins(5, 10, 5, RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN)
         axes_layout.setSpacing(3)
         self.axis_view_buttons = {}
-        for row, (name, opposite_name) in enumerate([("X", "X'"), ("Y", "Y'"), ("Z", "Z'")]):
-            for column, axis_name in enumerate([name, opposite_name]):
+        for name, opposite_name in [("X", "X'"), ("Y", "Y'"), ("Z", "Z'")]:
+            row_wrap = QWidget()
+            row_wrap.setFixedWidth(CAMERA_VIEW_CONTROL_WIDTH)
+            row_layout = QHBoxLayout(row_wrap)
+            row_layout.setContentsMargins(0, 0, 0, 0)
+            row_layout.setSpacing(CAMERA_VIEW_PAIR_SPACING)
+            for axis_name in (name, opposite_name):
                 btn = QPushButton(axis_name)
+                set_axis_view_purpose(btn, axis_name)
                 btn.setCheckable(True)
-                btn.setFixedSize(30, 25)
+                btn.setFixedSize(CAMERA_VIEW_PAIR_BUTTON_WIDTH, CAMERA_VIEW_BUTTON_HEIGHT)
                 set_button_family(btn, ButtonFamily.AXIS)
                 btn.setStyleSheet(axis_button_style(checked=False, radius=8, font_weight=400))
                 btn.clicked.connect(lambda _, v=axis_name: self.set_camera_view(v))
                 self.axis_view_buttons[axis_name] = btn
-                axes_layout.addWidget(btn, row, column)
-        _fit_group_box_to_contents(self.axes_group)
+                row_layout.addWidget(btn)
+            axes_layout.addWidget(row_wrap, alignment=Qt.AlignmentFlag.AlignHCenter)
+        fit_group_box_to_contents(self.axes_group)
 
-        _divider = QFrame()
-        _divider.setFrameShape(QFrame.Shape.HLine)
-        _divider.setFixedWidth(65)
-        _divider.setStyleSheet("color: #D8E0EA; margin: 2px 4px;")
-        view_group_layout.addWidget(_divider, alignment=Qt.AlignmentFlag.AlignHCenter)
+        fit_group_box_to_contents(self.view_group)
 
-        for label, slot, bg, hover in [
-            ("Vedo", self.show_vedo, "#7A4020", "#9A5030"),
-        ]:
-            btn = QPushButton(label)
-            btn.setFixedSize(65, 25)
-            btn.setStyleSheet(vedo_button_style())
-            btn.clicked.connect(slot)
-            view_group_layout.addWidget(btn, alignment=Qt.AlignmentFlag.AlignHCenter)
-        _fit_group_box_to_contents(self.view_group)
-
-        self.display_group = _ClickableGroupBox(
+        self.display_group = ClickableGroupBox(
             "Display >",
             lambda global_pos: self._show_display_scalar_settings_menu(global_pos),
         )
@@ -813,11 +798,9 @@ class MainWindowLayoutMixin:
         gradient_field_layout.addWidget(self.csa_button, alignment=Qt.AlignmentFlag.AlignCenter)
         gradient_field_layout.addWidget(self.field_view_button, alignment=Qt.AlignmentFlag.AlignCenter)
         display_layout.addWidget(gradient_field_group, alignment=Qt.AlignmentFlag.AlignCenter)
-        display_layout.addWidget(self.trap_analysis_button, alignment=Qt.AlignmentFlag.AlignCenter)
         display_layout.addWidget(self.section_button, alignment=Qt.AlignmentFlag.AlignCenter)
-        _fit_group_box_to_contents(self.display_group)
+        fit_group_box_to_contents(self.display_group)
         viewer_row.addWidget(self.preview_container, stretch=1)
-        cam_col.addWidget(self.export_btn, alignment=Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         cam_col.addWidget(self.view_group, alignment=Qt.AlignmentFlag.AlignTop)
         cam_col.addWidget(self.axes_group, alignment=Qt.AlignmentFlag.AlignTop)
         cam_col.addWidget(self.display_group, alignment=Qt.AlignmentFlag.AlignTop)
@@ -833,7 +816,7 @@ class MainWindowLayoutMixin:
         cam_scroll.setWidgetResizable(True)
         cam_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         cam_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        cam_scroll.setStyleSheet(_right_toolbar_background_style())
+        cam_scroll.setStyleSheet(right_toolbar_background_style())
         cam_scroll.setWidget(cam_controls)
         cam_scroll.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
         cam_scroll.setFixedWidth(cam_controls.sizeHint().width() + cam_scroll.verticalScrollBar().sizeHint().width())
@@ -850,6 +833,7 @@ class MainWindowLayoutMixin:
 
         self._build_appearance_dialog()
         self._build_theme_dialog()
+        self.navigation_builder.attach_viewport_actions()
         self.right_panel = panel
 
     def resizeEvent(self, event) -> None:
@@ -895,16 +879,9 @@ class MainWindowLayoutMixin:
     def build_status_bar(self) -> None:
         frame = QFrame()
         frame.setObjectName("PanelFrame")
-        frame.setStyleSheet(
-            "QFrame#PanelFrame { "
-            "background: qlineargradient(x1:0, y1:0, x2:0, y2:1, "
-            "stop:0 #E2C86C, stop:1 #CCB050); "
-            "border: 1px solid #B89A40; border-radius: 8px; }"
-        )
         layout = QHBoxLayout(frame)
         layout.setContentsMargins(14, 5, 14, 5)
         self.status = ScrollingStatusLabel(self.tr("ready"))
-        self.status.setTextStyleSheet("font-weight: 600; color: #261E08; font-size: 12px;")
         self.status.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse |
             Qt.TextInteractionFlag.TextSelectableByKeyboard
@@ -915,7 +892,10 @@ class MainWindowLayoutMixin:
         self.spinner = QProgressBar()
         self.spinner.setRange(0, 100)
         self.spinner.setValue(0)
-        self.spinner.setFixedSize(120, 16)
+        self.spinner.setFixedSize(
+            GENERATION_PROGRESS_BAR_WIDTH,
+            GENERATION_PROGRESS_BAR_HEIGHT,
+        )
         self.spinner.setTextVisible(True)
         self.spinner.setFormat("%p%")
         self.spinner.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -929,11 +909,6 @@ class MainWindowLayoutMixin:
         self.status_message_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxInformation))
         self.status_message_button.setIconSize(QSize(16, 16))
         self.status_message_button.setToolTip(STATUS_MESSAGE_BUTTON_TOOLTIP)
-        self.status_message_button.setStyleSheet(
-            "QPushButton { background: #F7F4E8; color: #261E08; border: 1px solid #9D8740; "
-            "border-radius: 6px; padding: 0px; }"
-            "QPushButton:hover { background: #FFF9DC; border: 1px solid #6F5B1E; }"
-        )
         self.status_message_button.clicked.connect(self._show_status_message)
         self.sound_button = QPushButton("")
         self.sound_button.setFixedSize(30, 25)
@@ -948,26 +923,70 @@ class MainWindowLayoutMixin:
         )
         self.sound_button.setCheckable(True)
         self.sound_button.clicked.connect(self.toggle_music)
+        self.status_stop_button = QPushButton(UI_LABELS["EN"]["stop_operation"])
+        self.status_stop_button.setFixedSize(56, 25)
+        self.status_stop_button.setToolTip("Stop the active operation")
+        self.status_stop_button.setStyleSheet(
+            f"QPushButton {{ background: {C_BTN_RED}; color: #FFFFFF; border: 1px solid #702419; "
+            "border-radius: 6px; padding: 0px 8px; font-size: 11px; font-weight: 800; }"
+            "QPushButton:hover { background: #B74735; border: 1px solid #5C1D14; }"
+            "QPushButton:pressed { background: #702419; }"
+        )
+        self.status_stop_button.clicked.connect(self.stop_active_operations)
 
         self._progress_timer = QTimer(self)
-        self._progress_timer.timeout.connect(self._simulate_progress)
+        self._progress_timer.timeout.connect(self._update_generation_progress)
 
         layout.addWidget(self.status, 1)
         layout.addWidget(self.spinner)
         layout.addWidget(self.status_message_button)
         layout.addWidget(self.sound_button)
+        layout.addWidget(self.status_stop_button)
         self.main_layout.addWidget(frame)
+        self.status_notifications = StatusNotificationController(
+            frame, self.status, self.status_message_button
+        )
 
     def _show_status_message(self) -> None:
-        show_status_message(self, self.status.text())
+        message = self.status_notifications.history_text() or self.status.text()
+        product_information = format_status_product_information(
+            getattr(self, "current_model", None),
+            getattr(self, "current_mesh", None),
+            bool(getattr(self, "current_model_is_visual_preview", False)),
+        )
+        self.status_notifications.mark_read()
+        show_status_message(self, message, product_information)
 
-    def _simulate_progress(self):
-        from services.model_service_fields import current_generation_stage
-        val = self.spinner.value()
-        if val < 95:
-            # Gradually slow down as it approaches 95%
-            step = max(1, (95 - val) // 10)
-            self.spinner.setValue(val + step)
-        stage = current_generation_stage()
-        if stage and stage != GENERATION_COMPLETED_STAGE:
-            self.status.setText(stage + "...")
+    def publish_status_notification(
+        self,
+        message: str,
+        severity: StatusSeverity = StatusSeverity.INFORMATION,
+    ) -> None:
+        """Publish a retained status notification with semantic styling."""
+        self.status_notifications.publish(message, severity)
+
+    def _update_generation_progress(self) -> None:
+        progress = self._active_generation_progress()
+        if not progress.stage or progress.percent >= 100:
+            return
+        self.spinner.setValue(progress.percent)
+        self.spinner.setFormat(self._generation_progress_text(progress))
+        self.status.setText(progress.stage + "...")
+
+    @staticmethod
+    def _generation_progress_text(progress: GenerationProgress) -> str:
+        return GENERATION_PROGRESS_FORMAT.format(
+            percent=progress.percent,
+            stage=progress.stage,
+        )
+
+    def _active_generation_progress(self) -> GenerationProgress:
+        """Read real progress from the active injected generation worker."""
+        worker = getattr(getattr(self, "generation_lifecycle", None), "active_worker", None)
+        generator = getattr(worker, "model_generator", None)
+        if generator is None:
+            return GenerationProgress("", 0)
+        if hasattr(generator, "current_progress"):
+            return generator.current_progress()
+        stage = generator.current_stage()
+        return GenerationProgress(stage, generation_stage_percent(stage))

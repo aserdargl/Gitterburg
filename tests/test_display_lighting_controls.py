@@ -40,6 +40,7 @@ class DisplayLightingControlsTest(unittest.TestCase):
         probe.current_mesh_actor = _FakeActor(probe.prop)
         probe.on_lighting_changed(50)
         expected = main_material_lighting(50)
+        self.assertEqual("flat", probe.prop.interpolation)
         self.assertAlmostEqual(expected.ambient, probe.prop.ambient)
         self.assertAlmostEqual(expected.diffuse, probe.prop.diffuse)
         self.assertEqual(1, probe.plotter.render_count)
@@ -102,12 +103,13 @@ class _FakeActorProperty:
         self.ambient = None
         self.diffuse = None
         self.specular = None
+        self.interpolation = None
 
     def EdgeVisibilityOff(self) -> None:
         pass
 
     def SetInterpolationToFlat(self) -> None:
-        pass
+        self.interpolation = "flat"
 
     def SetAmbient(self, value: float) -> None:
         self.ambient = value

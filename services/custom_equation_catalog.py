@@ -6,20 +6,23 @@ from pathlib import Path
 from typing import Any
 
 from constants import (
+    AUXETIC_ITEMS,
     CUSTOM_EQUATION_CATALOG_FILE,
     LATTICE_ITEMS,
     POROUS_ITEMS,
     RESEARCH_LATTICE_ITEMS,
     TPMS_ITEMS,
     TPMS_LEGACY_ALIASES,
+    TRUSS_LATTICE_LABEL,
 )
 from services.app_data_paths import app_data_file
 
-CUSTOM_EQUATION_FAMILIES = ("tpms", "lattice", "porous")
+CUSTOM_EQUATION_FAMILIES = ("tpms", "lattice", "porous", "auxetic")
 CUSTOM_EQUATION_FAMILY_LABELS = {
     "tpms": "TPMS",
-    "lattice": "Lattice",
+    "lattice": TRUSS_LATTICE_LABEL,
     "porous": "Porous",
+    "auxetic": "Auxetic",
 }
 _CATALOG_VERSION = 1
 _ITEMS_KEY = "items"
@@ -172,6 +175,7 @@ def _reserved_names(family: str) -> set[str]:
         "tpms": [*TPMS_ITEMS, *TPMS_LEGACY_ALIASES],
         "lattice": [*LATTICE_ITEMS, *RESEARCH_LATTICE_ITEMS],
         "porous": POROUS_ITEMS,
+        "auxetic": AUXETIC_ITEMS,
     }
     return {_normalized_name(name) for name in lookup.get(family, [])}
 

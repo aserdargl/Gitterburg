@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Sequence, Union
@@ -9,10 +8,14 @@ import numpy as np
 import vtk
 from vtkmodules.util.numpy_support import numpy_to_vtk, vtk_to_numpy
 
-from core.mesh_extraction_constants import PARALLEL_SURFACE_MAX_WORKERS, PARALLEL_SURFACE_MIN_SLAB_CELLS
+from core.mesh_extraction_constants import (
+    DEFAULT_VERTEX_WELD_DECIMALS,
+)
 from core.rust_backend import RustGridBackend
+from core.surface_extraction_policy import surface_worker_count
 
 _RUST_ANALYSIS_BACKEND = RustGridBackend()
+_SIGNED_FIELD_ARRAY_NAME = "signed_field"
 
 
 @dataclass
@@ -70,7 +73,16 @@ def extract_solid_mesh(
     real_y: np.ndarray,
     real_z: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Extract a surface mesh with VTK FlyingEdges and return mm-space vertices/faces."""
+    """Extract a solid surface with the proven VTK Flying Edges path."""
+    return _extract_solid_mesh_vtk(signed_field, real_x, real_y, real_z)
+
+
+def _extract_solid_mesh_vtk(
+    signed_field: np.ndarray,
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    real_z: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
     inside = signed_field <= 0
     bounds = _inside_bounds(inside)
     if bounds is None:
@@ -129,44 +141,81 @@ def extract_solid_mesh_region(
     seal_zmin: bool = True,
     seal_zmax: bool = True,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Extract a surface mesh for one z-slab of a volume.
-
-    Like :func:`extract_solid_mesh` but the ``z`` faces can be left *open* so
-    that adjacent slabs stitch together without an artificial interior wall.
-    The ``x`` and ``y`` faces are always sealed (they are the global boundary
-    for a z-partitioned grid).  Slabs must share their boundary z-plane so that
-    coincident seam vertices can be welded by the caller.
-
-    No bounding-box crop is performed in ``z`` (it would shift the shared plane
-    and break welding); callers pass slabs that are already thin in ``z``.
-    """
-    inside = signed_field <= 0
-    if not np.any(inside):
-        return np.empty((0, 3), dtype=np.float32), np.empty((0, 3), dtype=np.int32)
-
-    signed_field = signed_field.astype(np.float32, copy=False)
-    nx, ny, nz = signed_field.shape
-    dx = float(real_x[1, 0, 0] - real_x[0, 0, 0]) if nx > 1 else 1.0
-    dy = float(real_y[0, 1, 0] - real_y[0, 0, 0]) if ny > 1 else 1.0
-    dz = float(real_z[0, 0, 1] - real_z[0, 0, 0]) if nz > 1 else 1.0
-
-    z_lo = 1 if seal_zmin else 0
-    z_hi = 1 if seal_zmax else 0
-    padded = np.pad(signed_field, pad_width=((1, 1), (1, 1), (z_lo, z_hi)), mode="constant", constant_values=1.0)
-
-    image = vtk.vtkImageData()
-    image.SetDimensions(*padded.shape)
-    image.SetSpacing(dx, dy, dz)
-    image.SetOrigin(
-        float(real_x[0, 0, 0] - dx),
-        float(real_y[0, 0, 0] - dy),
-        float(real_z[0, 0, 0] - z_lo * dz),
+    """Extract a surface mesh for one z-slab of a volume."""
+    return _extract_sealable_mesh_region(
+        signed_field, real_x, real_y, real_z,
+        True, True, True, True, seal_zmin, seal_zmax,
     )
 
-    vtk_array = numpy_to_vtk(padded.ravel(order="F"), deep=True)
-    vtk_array.SetName("signed_field")
-    image.GetPointData().SetScalars(vtk_array)
 
+def extract_solid_mesh_partition(
+    signed_field: np.ndarray,
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    real_z: np.ndarray,
+    seal_flags: tuple[bool, bool, bool, bool, bool, bool],
+) -> tuple[np.ndarray, np.ndarray]:
+    """Extract one XYZ partition with only global boundaries sealed."""
+    return _extract_sealable_mesh_region(
+        signed_field, real_x, real_y, real_z, *seal_flags,
+    )
+
+
+def _extract_sealable_mesh_region(
+    signed_field, real_x, real_y, real_z, *seal_flags,
+) -> tuple[np.ndarray, np.ndarray]:
+    if not np.any(signed_field <= 0):
+        return _empty_surface_mesh()
+    coordinates = (real_x, real_y, real_z)
+    padding = _seal_padding(seal_flags)
+    spacing = _grid_spacing(coordinates)
+    padded = np.pad(
+        signed_field.astype(np.float32, copy=False),
+        padding, mode="constant", constant_values=1.0,
+    )
+    image = _partition_image(padded, coordinates, padding, spacing)
+    return _flying_edges_mesh(image)
+
+
+def _seal_padding(flags):
+    values = tuple(int(flag) for flag in flags)
+    return tuple(zip(values[::2], values[1::2]))
+
+
+def _grid_spacing(coordinates):
+    return tuple(
+        _axis_spacing(coordinate, axis)
+        for axis, coordinate in enumerate(coordinates)
+    )
+
+
+def _axis_spacing(coordinate, axis):
+    if coordinate.shape[axis] <= 1:
+        return 1.0
+    origin = (0, 0, 0)
+    adjacent = tuple(1 if index == axis else 0 for index in range(3))
+    return float(coordinate[adjacent] - coordinate[origin])
+
+
+def _partition_image(padded, coordinates, padding, spacing):
+    image = vtk.vtkImageData()
+    image.SetDimensions(*padded.shape)
+    image.SetSpacing(*spacing)
+    image.SetOrigin(*_partition_origin(coordinates, padding, spacing))
+    vtk_array = numpy_to_vtk(padded.ravel(order="F"), deep=True)
+    vtk_array.SetName(_SIGNED_FIELD_ARRAY_NAME)
+    image.GetPointData().SetScalars(vtk_array)
+    return image
+
+
+def _partition_origin(coordinates, padding, spacing):
+    return tuple(
+        float(coordinate[0, 0, 0] - bounds[0] * delta)
+        for coordinate, bounds, delta in zip(coordinates, padding, spacing)
+    )
+
+
+def _flying_edges_mesh(image):
     extractor = vtk.vtkFlyingEdges3D()
     extractor.SetInputData(image)
     extractor.SetValue(0, 0.0)
@@ -174,17 +223,23 @@ def extract_solid_mesh_region(
     extractor.ComputeGradientsOff()
     extractor.ComputeScalarsOff()
     extractor.Update()
+    return _polydata_mesh(extractor.GetOutput())
 
-    poly = extractor.GetOutput()
+
+def _polydata_mesh(poly):
     if poly.GetNumberOfPoints() == 0 or poly.GetNumberOfPolys() == 0:
-        return np.empty((0, 3), dtype=np.float32), np.empty((0, 3), dtype=np.int32)
-
-    vertices = vtk_to_numpy(poly.GetPoints().GetData()).astype(np.float32, copy=False)
+        return _empty_surface_mesh()
+    vertices = vtk_to_numpy(poly.GetPoints().GetData()).astype(
+        np.float32, copy=False,
+    )
     legacy_polys = vtk.vtkIdTypeArray()
     poly.GetPolys().ExportLegacyFormat(legacy_polys)
-    polys = vtk_to_numpy(legacy_polys)
-    faces = polys.reshape(-1, 4)[:, 1:4].astype(np.int32, copy=False)
-    return vertices, faces
+    faces = vtk_to_numpy(legacy_polys).reshape(-1, 4)[:, 1:4]
+    return vertices, faces.astype(np.int32, copy=False)
+
+
+def _empty_surface_mesh():
+    return np.empty((0, 3), np.float32), np.empty((0, 3), np.int32)
 
 
 def extract_partitioned_solid_mesh(
@@ -192,30 +247,26 @@ def extract_partitioned_solid_mesh(
     real_x: np.ndarray,
     real_y: np.ndarray,
     real_z: np.ndarray,
+    worker_count: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Extract a surface mesh through weldable z-partitions when useful."""
-    slab_bounds = _surface_slab_bounds(signed_field.shape[2])
+    """Extract an exact surface using the measured worker policy."""
+    slab_bounds = _surface_slab_bounds(signed_field.shape[2], worker_count)
     if len(slab_bounds) <= 1:
-        return extract_solid_mesh(signed_field, real_x, real_y, real_z)
+        return _extract_solid_mesh_vtk(signed_field, real_x, real_y, real_z)
     parts = _extract_surface_slab_parts(signed_field, real_x, real_y, real_z, slab_bounds)
     return _weld_surface_slab_parts(parts)
 
 
-def _surface_slab_bounds(z_points: int) -> list[tuple[int, int]]:
+def _surface_slab_bounds(
+    z_points: int,
+    requested_workers: int | None = None,
+) -> list[tuple[int, int]]:
     z_cells = max(0, int(z_points) - 1)
-    workers = _surface_worker_count(z_cells)
+    workers = surface_worker_count(z_cells, requested_workers)
     if workers <= 1:
         return []
     edges = np.linspace(0, z_points - 1, workers + 1, dtype=np.int32)
     return [(int(edges[index]), int(edges[index + 1]) + 1) for index in range(workers)]
-
-
-def _surface_worker_count(z_cells: int) -> int:
-    if z_cells < PARALLEL_SURFACE_MIN_SLAB_CELLS * 2:
-        return 1
-    cpu_workers = max(1, os.cpu_count() or 1)
-    size_workers = max(1, z_cells // PARALLEL_SURFACE_MIN_SLAB_CELLS)
-    return min(cpu_workers, size_workers, PARALLEL_SURFACE_MAX_WORKERS)
 
 
 def _extract_surface_slab_parts(
@@ -273,7 +324,7 @@ def _offset_surface_slab_faces(parts: list[tuple[np.ndarray, np.ndarray]]) -> np
 def weld_vertices(
     vertices: np.ndarray,
     faces: np.ndarray,
-    decimals: int = 4,
+    decimals: int = DEFAULT_VERTEX_WELD_DECIMALS,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Merge coincident vertices (rounded to *decimals*) and reindex *faces*.
 
@@ -282,6 +333,19 @@ def weld_vertices(
     """
     if len(vertices) == 0:
         return vertices, faces
+    rust_weld = getattr(_RUST_ANALYSIS_BACKEND, "weld_vertices", None)
+    rust_mesh = None if rust_weld is None else rust_weld(vertices, faces, decimals)
+    if rust_mesh is not None:
+        return rust_mesh
+    return _weld_vertices_numpy(vertices, faces, decimals)
+
+
+def _weld_vertices_numpy(
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    decimals: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Preserve the NumPy vertex-welding fallback."""
     # ``+ 0.0`` normalizes any ``-0.0`` to ``0.0`` so the byte-wise view groups
     # them together, matching numeric ``np.unique(axis=0)`` semantics.
     quantized = np.ascontiguousarray(np.round(vertices.astype(np.float64), decimals) + 0.0)

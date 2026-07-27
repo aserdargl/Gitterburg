@@ -10,28 +10,29 @@ TEXTURE_STUDIO_BUTTON_LABELS = {
     "mode_single": ("Single", "Tekil"),
     "mode_brush": ("Brush", "Fircasi"),
     "mode_surface": ("Surface", "Yuzey"),
+    "mode_feature": ("Feature", "Ozellik"),
     "mode_solid": ("Solid", "Kati"),
+    "feature_angle": ("Edge Angle", "Kenar Acisi"),
     "import_btn": ("Import", "Ice Aktar"),
     "undo_btn": ("Undo", "Geri Al"),
     "redo_btn": ("Redo", "Yinele"),
     "clear_btn": ("Clear", "Temizle"),
     "subdivide_btn": ("Subdivide", "Subdivide"),
     "load_image": ("Load Image", "Gorsel Yukle"),
-}
-TEXTURE_STUDIO_PATTERN_ITEMS = {
-    False: ["Perlin Noise", "Striped Wave", "Brick Pattern", "Custom Image..."],
-    True: ["Perlin Gurultusu", "Cizgili Dalga", "Tugla Deseni", "Ozel Gorsel..."],
+    "operation_relief": ("Relief", "Kabartma"),
+    "operation_roughness": ("Roughness", "Puruzluluk"),
+    "operation_equation": ("Equation", "Denklem"),
 }
 TEXTURE_STUDIO_PROJECTION_ITEMS = {
-    False: ["Triplanar (Recommended)", "3D Volume Coordinate", "Z-Axis Projection", "Y-Axis Projection", "X-Axis Projection"],
-    True: ["Triplanar (Onerilen)", "3B Hacim Koordinati", "Z-Ekseni Projeksiyonu", "Y-Ekseni Projeksiyonu", "X-Ekseni Projeksiyonu"],
+    False: ["Triplanar", "Volume 3D", "Z Axis", "Y Axis", "X Axis"],
+    True: ["Triplanar", "Hacim 3B", "Z Ekseni", "Y Ekseni", "X Ekseni"],
 }
 
 
-def apply_sequential_region_language(app: Any, ui: dict[str, str], field_labels: dict[str, str], is_tr: bool) -> None:
+def apply_sequential_region_language(app: Any, ui: dict[str, str], is_tr: bool) -> None:
     """Apply language labels to hybrid and fusion sequential region widgets."""
     for group_name in _sequential_group_names(app):
-        _apply_region_group_language(app, group_name, ui, field_labels, is_tr)
+        _apply_region_group_language(app, group_name, ui, is_tr)
 
 
 def apply_texture_studio_language(app: Any, is_tr: bool) -> None:
@@ -40,7 +41,6 @@ def apply_texture_studio_language(app: Any, is_tr: bool) -> None:
         return
     app.page_meta[TEXTURE_STUDIO_MODE]["title"].setText("Doku Studyosu" if is_tr else "Texture Studio")
     _apply_texture_button_labels(app, is_tr)
-    _replace_combo_items(app.inputs.get(f"{TEXTURE_STUDIO_MODE}_pattern"), TEXTURE_STUDIO_PATTERN_ITEMS[is_tr])
     _replace_combo_items(app.inputs.get(f"{TEXTURE_STUDIO_MODE}_projection"), TEXTURE_STUDIO_PROJECTION_ITEMS[is_tr])
 
 
@@ -66,12 +66,11 @@ def _apply_region_group_language(
     app: Any,
     group_name: str,
     ui: dict[str, str],
-    field_labels: dict[str, str],
     is_tr: bool,
 ) -> None:
     for index, region in enumerate(getattr(app, group_name, []), start=1):
         _apply_region_name_language(region, group_name, index, is_tr)
-        _apply_region_custom_label(region, group_name, ui, field_labels)
+        _apply_region_custom_label(region, ui)
 
 
 def _apply_region_name_language(region: dict[str, Any], group_name: str, index: int, is_tr: bool) -> None:
@@ -84,14 +83,9 @@ def _apply_region_name_language(region: dict[str, Any], group_name: str, index: 
 
 def _apply_region_custom_label(
     region: dict[str, Any],
-    group_name: str,
     ui: dict[str, str],
-    field_labels: dict[str, str],
 ) -> None:
-    if group_name == "hybrid_region_widgets":
-        region["custom"].setText(ui.get("equation_toggle", "Equation"))
-        return
-    region["custom"].setText(field_labels.get("Custom Eq.", "Custom Eq."))
+    region["custom"].setText(ui.get("equation_toggle", "Equation"))
 
 
 def _region_default_names(group_name: str, index: int) -> tuple[str, str]:
@@ -102,9 +96,15 @@ def _region_default_names(group_name: str, index: int) -> tuple[str, str]:
 
 def _apply_texture_button_labels(app: Any, is_tr: bool) -> None:
     for key, labels in TEXTURE_STUDIO_BUTTON_LABELS.items():
-        button = app.inputs.get(f"{TEXTURE_STUDIO_MODE}_{key}")
-        if button:
-            button.setText(labels[1] if is_tr else labels[0])
+        widget = app.inputs.get(f"{TEXTURE_STUDIO_MODE}_{key}")
+        if widget is not None:
+            _set_texture_widget_text(app, key, widget, labels[1] if is_tr else labels[0])
+
+
+def _set_texture_widget_text(app: Any, key: str, widget: Any, text: str) -> None:
+    """Set a Texture control or its registered field label text."""
+    label = app.input_meta.get(f"{TEXTURE_STUDIO_MODE}_{key}", {}).get("label")
+    (label or widget).setText(text)
 
 
 def _replace_combo_items(combo: Any, labels: list[str]) -> None:

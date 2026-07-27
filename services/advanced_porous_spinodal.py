@@ -9,9 +9,8 @@ import numpy as np
 from services.advanced_porous_field_result import AdvancedPorousBinaryField
 from services.advanced_porous_spinodal_constants import (
     BOUNDARY_KEY,
-    CLIP_MAX,
-    CLIP_MIN,
     DEFAULT_BOUNDARY,
+    DEFAULT_DENSITY_PERCENT,
     DEFAULT_EPSILON,
     DEFAULT_INITIAL_NOISE,
     DEFAULT_ITERATION_COUNT,
@@ -19,27 +18,38 @@ from services.advanced_porous_spinodal_constants import (
     DEFAULT_MOBILITY,
     DEFAULT_RADIUS,
     DEFAULT_RANDOM_SEED,
-    DEFAULT_THRESHOLD,
     DEFAULT_TIME_STEP,
+    DENSITY_KEY,
     EPSILON_KEY,
     FIELD_LABEL,
     FIELD_PROFILE_KEY,
     HEIGHT_KEY,
     INITIAL_NOISE_KEY,
     ITERATION_COUNT_KEY,
-    LAPLACIAN_CENTER_WEIGHT,
     LENGTH_KEY,
     MIN_ITERATIONS,
     MOBILITY_KEY,
-    PREVIEW_ITERATION_DIVISOR,
-    PREVIEW_MIN_ITERATIONS,
     PREVIEW_STEP_DIVISOR,
+    PREVIEW_ITERATION_DIVISOR,
     RADIUS_KEY,
     RANDOM_SEED_KEY,
-    THRESHOLD_KEY,
+    SPECTRAL_STABILIZATION,
     TIME_STEP_KEY,
     TOTAL_PROFILE_KEY,
     WIDTH_KEY,
+)
+from services.advanced_porous_spinodal_solver import (
+    CahnHilliardSolverSettings,
+)
+from services.cahn_hilliard_compute_service import (
+    DEFAULT_CAHN_HILLIARD_COMPUTE_SERVICE,
+)
+from services.cahn_hilliard_compute_request import (
+    CahnHilliardComputeRequest,
+)
+from services.compute_backend_constants import (
+    COMPUTE_BACKEND_AUTO,
+    COMPUTE_BACKEND_PREFERENCE_KEY,
 )
 
 ShapeResolver = Callable[[tuple[float, float, float], int], tuple[int, int, int]]
@@ -51,8 +61,7 @@ BoundaryMaskBuilder = Callable[
     [np.ndarray, np.ndarray, np.ndarray, tuple[float, float, float], str, float],
     np.ndarray,
 ]
-NormalizeField = Callable[[np.ndarray], np.ndarray]
-ThresholdBinaryBuilder = Callable[[np.ndarray, np.ndarray, float], np.ndarray]
+VolumeFractionBinaryBuilder = Callable[[np.ndarray, np.ndarray, float], tuple[np.ndarray, float]]
 
 
 @dataclass(frozen=True)
@@ -62,8 +71,7 @@ class SpinodalDependencies:
     scaled_shape: ShapeResolver
     real_coordinate_grids: GridBuilder
     boundary_mask: BoundaryMaskBuilder
-    normalize_field: NormalizeField
-    binary_from_threshold: ThresholdBinaryBuilder
+    binary_from_volume_fraction: VolumeFractionBinaryBuilder
 
 
 @dataclass(frozen=True)
@@ -74,12 +82,13 @@ class _SpinodalSettings:
     epsilon: float
     time_step: float
     iterations: int
-    threshold: float
+    density_fraction: float
 
 
 @dataclass(frozen=True)
 class _SpinodalGeometry:
     shape: tuple[int, int, int]
+    lengths: tuple[float, float, float]
     mask: np.ndarray
 
 
@@ -88,15 +97,22 @@ def generate_spinodal_cahn_hilliard_field(
     preview: bool,
     base_resolution: int,
     dependencies: SpinodalDependencies,
+    progress_callback: Callable[[int, int], None] | None = None,
+    cancellation_probe: Callable[[], None] | None = None,
 ) -> AdvancedPorousBinaryField:
     """Generate the Spinodal / Cahn-Hilliard binary and visualization fields."""
     started_at = perf_counter()
     settings = _settings(values, preview)
     geometry = _geometry(values, base_resolution, dependencies)
-    phi = _initial_phi(geometry.shape, settings)
-    preview_field = _simulate(phi, settings)
+    initial_field = _initial_phi(geometry.shape, settings)
+    phi, preview_field, backend = _simulate(
+        initial_field, settings, geometry, values,
+        progress_callback, cancellation_probe,
+    )
     binary, visual = _binary_visual_fields(phi, preview_field, preview, settings, geometry, dependencies)
-    return _result(binary, visual, settings.iterations, started_at)
+    return _result(
+        binary, visual, settings.iterations, started_at, backend,
+    )
 
 
 def _settings(values: dict[str, Any], preview: bool) -> _SpinodalSettings:
@@ -107,15 +123,15 @@ def _settings(values: dict[str, Any], preview: bool) -> _SpinodalSettings:
         epsilon=float(values.get(EPSILON_KEY, DEFAULT_EPSILON)),
         time_step=float(values.get(TIME_STEP_KEY, DEFAULT_TIME_STEP)),
         iterations=_iterations(values, preview),
-        threshold=float(values.get(THRESHOLD_KEY, DEFAULT_THRESHOLD)),
+        density_fraction=float(values.get(DENSITY_KEY, DEFAULT_DENSITY_PERCENT)) / 100.0,
     )
 
 
 def _iterations(values: dict[str, Any], preview: bool) -> int:
-    iterations = int(max(MIN_ITERATIONS, round(values.get(ITERATION_COUNT_KEY, DEFAULT_ITERATION_COUNT))))
-    if preview:
-        return max(PREVIEW_MIN_ITERATIONS, iterations // PREVIEW_ITERATION_DIVISOR)
-    return iterations
+    full_iterations = int(max(MIN_ITERATIONS, round(values.get(ITERATION_COUNT_KEY, DEFAULT_ITERATION_COUNT))))
+    if not preview:
+        return full_iterations
+    return max(MIN_ITERATIONS, full_iterations // PREVIEW_ITERATION_DIVISOR)
 
 
 def _geometry(
@@ -127,7 +143,7 @@ def _geometry(
     shape = dependencies.scaled_shape(lengths, base_resolution)
     coordinates = dependencies.real_coordinate_grids(shape, lengths)
     mask = _boundary_mask(values, lengths, coordinates, dependencies)
-    return _SpinodalGeometry(shape, mask)
+    return _SpinodalGeometry(shape, lengths, mask)
 
 
 def _lengths(values: dict[str, Any]) -> tuple[float, float, float]:
@@ -153,17 +169,39 @@ def _boundary_settings(values: dict[str, Any]) -> tuple[str, float]:
 
 
 def _initial_phi(shape: tuple[int, int, int], settings: _SpinodalSettings) -> np.ndarray:
-    return settings.initial_noise * settings.rng.standard_normal(shape, dtype=np.float32)
+    field = settings.initial_noise * settings.rng.standard_normal(shape)
+    phase_mean = 2.0 * settings.density_fraction - 1.0
+    return field - float(np.mean(field)) + phase_mean
 
 
-def _simulate(phi: np.ndarray, settings: _SpinodalSettings) -> np.ndarray | None:
-    preview_field = None
-    preview_step = max(1, settings.iterations // PREVIEW_STEP_DIVISOR)
-    for step in range(settings.iterations):
-        _advance(phi, settings)
-        if step == preview_step:
-            preview_field = phi.copy()
-    return preview_field
+def _simulate(
+    phi: np.ndarray,
+    settings: _SpinodalSettings,
+    geometry: _SpinodalGeometry,
+    values: dict[str, Any],
+    progress_callback: Callable[[int, int], None] | None,
+    cancellation_probe: Callable[[], None] | None,
+) -> tuple[np.ndarray, np.ndarray | None, str]:
+    solver_settings = _solver_settings(settings)
+    snapshot_step = max(1, settings.iterations // PREVIEW_STEP_DIVISOR)
+    computational_lengths = tuple(float(size) for size in geometry.shape)
+    request = CahnHilliardComputeRequest(
+        phi, computational_lengths, solver_settings, settings.iterations,
+        snapshot_step,
+        str(values.get(COMPUTE_BACKEND_PREFERENCE_KEY, COMPUTE_BACKEND_AUTO)),
+        progress_callback, cancellation_probe,
+    )
+    result = DEFAULT_CAHN_HILLIARD_COMPUTE_SERVICE.simulate(request)
+    return result.field, result.snapshot, result.backend
+
+
+def _solver_settings(settings: _SpinodalSettings) -> CahnHilliardSolverSettings:
+    return CahnHilliardSolverSettings(
+        settings.mobility,
+        settings.epsilon,
+        settings.time_step,
+        SPECTRAL_STABILIZATION,
+    )
 
 
 def _binary_visual_fields(
@@ -174,35 +212,18 @@ def _binary_visual_fields(
     geometry: _SpinodalGeometry,
     dependencies: SpinodalDependencies,
 ) -> tuple[np.ndarray, np.ndarray]:
-    final_field = dependencies.normalize_field(phi)
-    binary = dependencies.binary_from_threshold(final_field, geometry.mask, settings.threshold)
-    visual = _visualization_field(final_field, preview_field, preview, dependencies)
+    binary, _threshold = dependencies.binary_from_volume_fraction(phi, geometry.mask, settings.density_fraction)
+    visual = _visualization_field(phi, preview_field, preview)
     return binary, visual
-
-
-def _advance(phi: np.ndarray, settings: _SpinodalSettings) -> None:
-    chemical_potential = phi ** 3 - phi - (settings.epsilon ** 2) * _laplacian(phi)
-    phi += settings.time_step * settings.mobility * _laplacian(chemical_potential)
-    np.clip(phi, CLIP_MIN, CLIP_MAX, out=phi)
-
-
-def _laplacian(field: np.ndarray) -> np.ndarray:
-    return (
-        np.roll(field, 1, 0) + np.roll(field, -1, 0)
-        + np.roll(field, 1, 1) + np.roll(field, -1, 1)
-        + np.roll(field, 1, 2) + np.roll(field, -1, 2)
-        - LAPLACIAN_CENTER_WEIGHT * field
-    )
 
 
 def _visualization_field(
     final_field: np.ndarray,
     preview_field: np.ndarray | None,
     preview: bool,
-    dependencies: SpinodalDependencies,
 ) -> np.ndarray:
     selected = preview_field if preview and preview_field is not None else final_field
-    return dependencies.normalize_field(selected)
+    return np.asarray(selected, dtype=np.float32).copy()
 
 
 def _result(
@@ -210,13 +231,20 @@ def _result(
     visualization_field: np.ndarray,
     iterations: int,
     started_at: float,
+    backend: str,
 ) -> AdvancedPorousBinaryField:
     elapsed = perf_counter() - started_at
-    return AdvancedPorousBinaryField(binary, visualization_field, FIELD_LABEL, _description(iterations), _profile(elapsed))
+    return AdvancedPorousBinaryField(
+        binary, visualization_field, FIELD_LABEL,
+        _description(iterations, backend), _profile(elapsed),
+    )
 
 
-def _description(iterations: int) -> str:
-    return f"Spinodal / Cahn-Hilliard prototype | iter={iterations}"
+def _description(iterations: int, backend: str) -> str:
+    return (
+        f"Mass-conserving periodic Cahn-Hilliard | "
+        f"iter={iterations} | {backend}"
+    )
 
 
 def _profile(elapsed: float) -> dict[str, float]:

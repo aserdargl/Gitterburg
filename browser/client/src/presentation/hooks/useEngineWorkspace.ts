@@ -1,0 +1,221 @@
+import { useEffect, useState } from "react";
+
+import type { EngineGateway } from "../../application/EngineGateway";
+import type { EngineCapabilities } from "../../domain/EngineCapabilities";
+import type { FusionPreviewRequest } from "../../domain/FusionPreviewRequest";
+import type { OperationProgress } from "../../domain/OperationProgress";
+import type { PreviewMesh } from "../../domain/PreviewMesh";
+import type { PreviewRequest } from "../../domain/PreviewRequest";
+import { DEFAULT_PREVIEW_REQUEST } from "../constants/defaultPreviewRequest";
+import { DEFAULT_FUSION_REQUEST } from "../constants/defaultFusionRequest";
+import { requestForFamily } from "../structureNavigationPolicy";
+import { useGenerationProgress } from "./useGenerationProgress";
+
+export interface EngineWorkspace {
+  capabilities: EngineCapabilities | null;
+  request: PreviewRequest;
+  fusionRequest: FusionPreviewRequest;
+  mesh: PreviewMesh | null;
+  status: string;
+  isGenerating: boolean;
+  operationProgress: OperationProgress | null;
+  updateRequest: (next: PreviewRequest) => void;
+  updateFusionRequest: (next: FusionPreviewRequest) => void;
+  updateMesh: (next: PreviewMesh | null) => void;
+  updateStatus: (next: string) => void;
+  reset: () => void;
+  generate: () => Promise<void>;
+  generateFull: () => Promise<void>;
+  generateRequest: (next: PreviewRequest) => Promise<void>;
+  generateFusion: () => Promise<void>;
+  generateFusionFull: () => Promise<void>;
+}
+
+/** Coordinate engine state without coupling components to HTTP. */
+export function useEngineWorkspace(gateway: EngineGateway): EngineWorkspace {
+  const [capabilities, setCapabilities] = useState<EngineCapabilities | null>(null);
+  const [request, setRequest] = useState(DEFAULT_PREVIEW_REQUEST);
+  const [fusionRequest, setFusionRequest] = useState(DEFAULT_FUSION_REQUEST);
+  const [mesh, setMesh] = useState<PreviewMesh | null>(null);
+  const [status, setStatus] = useState("Connecting to local engine...");
+  const [isGenerating, setGenerating] = useState(false);
+  const operationProgress = useGenerationProgress(gateway, isGenerating, status);
+  useEffect(
+    () => void loadCapabilities(gateway, setCapabilities, setRequest, setStatus),
+    [gateway],
+  );
+  const generate = () => generatePreview(gateway, request, setMesh, setStatus, setGenerating);
+  const generateFull = () => generateModel(gateway, request, setMesh, setStatus, setGenerating);
+  const generateRequest = (next: PreviewRequest) => {
+    setRequest(next);
+    return generatePreview(gateway, next, setMesh, setStatus, setGenerating);
+  };
+  const generateFusion = () => generateFusionPreview(gateway, fusionRequest, setMesh, setStatus, setGenerating);
+  const generateFusionFull = () => generateFusionModel(gateway, fusionRequest, setMesh, setStatus, setGenerating);
+  const reset = () => resetWorkspace(capabilities, setRequest, setMesh, setStatus);
+  return {
+    capabilities, request, fusionRequest, mesh, status, isGenerating, operationProgress,
+    updateRequest: setRequest, updateFusionRequest: setFusionRequest,
+    updateMesh: setMesh, updateStatus: setStatus, reset, generate, generateFull,
+    generateRequest, generateFusion, generateFusionFull,
+  };
+}
+
+function resetWorkspace(
+  capabilities: EngineCapabilities | null,
+  setRequest: (value: PreviewRequest) => void,
+  setMesh: (value: PreviewMesh | null) => void,
+  setStatus: (value: string) => void,
+): void {
+  setRequest(initialPreviewRequest(capabilities));
+  setMesh(null);
+  setStatus("Workspace cleared");
+}
+
+async function loadCapabilities(
+  gateway: EngineGateway,
+  setCapabilities: (value: EngineCapabilities) => void,
+  setRequest: (value: PreviewRequest) => void,
+  setStatus: (value: string) => void,
+): Promise<void> {
+  try {
+    const capabilities = await gateway.getCapabilities();
+    setCapabilities(capabilities);
+    setRequest(initialPreviewRequest(capabilities));
+    setStatus("Local Rust-accelerated engine ready");
+  } catch (error) {
+    setStatus(errorMessage(error, "Start the local engine to generate previews."));
+  }
+}
+
+function initialPreviewRequest(capabilities: EngineCapabilities | null): PreviewRequest {
+  return requestForFamily(
+    DEFAULT_PREVIEW_REQUEST,
+    capabilities,
+    DEFAULT_PREVIEW_REQUEST.family,
+  );
+}
+
+async function generatePreview(
+  gateway: EngineGateway,
+  request: PreviewRequest,
+  setMesh: (value: PreviewMesh) => void,
+  setStatus: (value: string) => void,
+  setGenerating: (value: boolean) => void,
+): Promise<void> {
+  setGenerating(true);
+  setStatus("Generating preview with shared engine...");
+  await runPreview(gateway, request, setMesh, setStatus);
+  setGenerating(false);
+}
+
+async function runPreview(
+  gateway: EngineGateway,
+  request: PreviewRequest,
+  setMesh: (value: PreviewMesh) => void,
+  setStatus: (value: string) => void,
+): Promise<void> {
+  try {
+    setMesh(await gateway.generatePreview(request));
+    setStatus("Preview generated by the desktop engine core");
+  } catch (error) {
+    setStatus(errorMessage(error, "Preview generation failed."));
+  }
+}
+
+async function generateModel(
+  gateway: EngineGateway,
+  request: PreviewRequest,
+  setMesh: (value: PreviewMesh) => void,
+  setStatus: (value: string) => void,
+  setGenerating: (value: boolean) => void,
+): Promise<void> {
+  setGenerating(true);
+  setStatus(generationStatus(request));
+  await runModel(gateway, request, setMesh, setStatus);
+  setGenerating(false);
+}
+
+async function runModel(
+  gateway: EngineGateway,
+  request: PreviewRequest,
+  setMesh: (value: PreviewMesh) => void,
+  setStatus: (value: string) => void,
+): Promise<void> {
+  try {
+    setMesh(await gateway.generateModel(request));
+    setStatus(modelStatus(request));
+  } catch (error) {
+    setStatus(errorMessage(error, "Full model generation failed."));
+  }
+}
+
+function generationStatus(request: PreviewRequest): string {
+  return request.meshRepresentation === "tetrahedral"
+    ? "Generating tetrahedral material volume..."
+    : "Generating full model at requested mesh spacing...";
+}
+
+function modelStatus(request: PreviewRequest): string {
+  return request.meshRepresentation === "tetrahedral"
+    ? "Tetrahedral material volume generated"
+    : "Full surface model generated at requested mesh spacing";
+}
+
+async function generateFusionPreview(
+  gateway: EngineGateway,
+  request: FusionPreviewRequest,
+  setMesh: (value: PreviewMesh) => void,
+  setStatus: (value: string) => void,
+  setGenerating: (value: boolean) => void,
+): Promise<void> {
+  setGenerating(true);
+  setStatus("Generating Fusion preview with shared engine...");
+  await runFusionPreview(gateway, request, setMesh, setStatus);
+  setGenerating(false);
+}
+
+async function runFusionPreview(
+  gateway: EngineGateway,
+  request: FusionPreviewRequest,
+  setMesh: (value: PreviewMesh) => void,
+  setStatus: (value: string) => void,
+): Promise<void> {
+  try {
+    setMesh(await gateway.generateFusionPreview(request));
+    setStatus("Fusion preview generated by the desktop engine core");
+  } catch (error) {
+    setStatus(errorMessage(error, "Fusion preview generation failed."));
+  }
+}
+
+async function generateFusionModel(
+  gateway: EngineGateway,
+  request: FusionPreviewRequest,
+  setMesh: (value: PreviewMesh) => void,
+  setStatus: (value: string) => void,
+  setGenerating: (value: boolean) => void,
+): Promise<void> {
+  setGenerating(true);
+  setStatus(generationStatus(request));
+  await runFusionModel(gateway, request, setMesh, setStatus);
+  setGenerating(false);
+}
+
+async function runFusionModel(
+  gateway: EngineGateway,
+  request: FusionPreviewRequest,
+  setMesh: (value: PreviewMesh) => void,
+  setStatus: (value: string) => void,
+): Promise<void> {
+  try {
+    setMesh(await gateway.generateFusionModel(request));
+    setStatus(modelStatus(request));
+  } catch (error) {
+    setStatus(errorMessage(error, "Full Fusion generation failed."));
+  }
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}

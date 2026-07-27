@@ -7,11 +7,12 @@ import unittest
 import numpy as np
 
 from mode_catalog import FUSION_METHOD_DEFAULTS, SUB_TABS
+from services.fusion_mode_constants import FUSION_ARRANGEMENT_KEY, FUSION_NESTED_MERGE_AXIS, FUSION_NESTED_MODE
 from services.merge_coordinate import build_merge_coordinate
 from services.merge_methods import get_merge_method, merge_method_options
 from services.merge_methods.advanced_blend_constants import WENDLAND_BLEND_DISPLAY_NAME
 from services.merge_methods.no_merge_constants import NO_MERGE_DISPLAY_NAME, NO_MERGE_KEY
-from services.core_layer_geometry import apply_core_layer_dimensions
+from services.core_layer_geometry import apply_core_layer_dimensions, core_layer_volume_coordinate
 from services.model_field_evaluator import FieldEvaluationInput, evaluate_model_field
 from services.model_generation_settings import resolve_generation_resolution
 from services.model_service_constants import (
@@ -90,6 +91,42 @@ class CoreLayersTest(unittest.TestCase):
         )
         np.testing.assert_allclose(coordinate.values, np.asarray([0.5, 0.5, 0.5]))
 
+    def test_nested_xy_axis_fallback_cannot_normalize_back_to_z(self) -> None:
+        """The collected Nested axis must stay planar even outside the volume path."""
+        coordinate = build_merge_coordinate(
+            FUSION_NESTED_MERGE_AXIS,
+            np.asarray([7.5, 7.5, 7.5]),
+            np.asarray([5.0, 5.0, 5.0]),
+            np.asarray([0.0, 5.0, 10.0]),
+            [10.0, 10.0, 10.0],
+        )
+
+        np.testing.assert_allclose(coordinate.values, np.asarray([0.5, 0.5, 0.5]))
+        self.assertEqual(FUSION_NESTED_MERGE_AXIS, coordinate.label)
+
+    def test_nested_volume_coordinate_reaches_every_touching_face(self) -> None:
+        """Nested merge weighting must include side and top contact faces."""
+        structure = {
+            CORE_LAYER_CENTER_X_KEY: 5.0, CORE_LAYER_CENTER_Y_KEY: 5.0,
+            CORE_LAYER_CENTER_Z_KEY: 2.0,
+            CORE_LAYER_LENGTH_X_KEY: 10.0, CORE_LAYER_WIDTH_Y_KEY: 10.0,
+            CORE_LAYER_HEIGHT_KEY: 4.0,
+        }
+        coordinate = core_layer_volume_coordinate(
+            np.asarray([7.5, 7.5, 10.0]),
+            np.asarray([5.0, 5.0, 5.0]),
+            np.asarray([2.0, 4.0, 2.0]),
+            structure,
+        )
+
+        np.testing.assert_allclose(coordinate, np.asarray([0.5, 1.0, 1.0]))
+
+    def test_nested_xy_only_coordinate_path_stays_removed(self) -> None:
+        """The former XY-only fallback must not bypass Z contact merging again."""
+        from services import core_layer_geometry
+
+        self.assertFalse(hasattr(core_layer_geometry, "core_layer_volume_xy_coordinate"))
+
     def test_core_layer_coordinate_options_are_modern_names_only(self) -> None:
         """Core Layer shape choices must not restore old Box Shell or Radial Sphere labels."""
         self.assertEqual((CORE_LAYER_CARTESIAN, CORE_LAYER_CYLINDRICAL, CORE_LAYER_SPHERICAL), CORE_LAYER_COORDINATES)
@@ -147,6 +184,13 @@ class CoreLayersTest(unittest.TestCase):
         values = result.field_values.reshape(-1)
 
         np.testing.assert_allclose(values, np.asarray([1.0, 2.0], dtype=np.float32))
+
+    def test_nested_mode_uses_the_physical_sequential_field_path(self) -> None:
+        """Nested Fusion must evaluate every selected volume, not the fallback lattice field."""
+        result = evaluate_model_field(replace(_physical_field_input(), mode=FUSION_NESTED_MODE))
+
+        self.assertEqual("Fusion Merge", result.visualization_label)
+        self.assertEqual((4, 1, 1), result.field_values.shape)
 
     def test_physical_core_layers_apply_selected_merge_method(self) -> None:
         """Nested physical volumes must route their boundary through the selected merge method."""
@@ -239,15 +283,15 @@ class CoreLayersTest(unittest.TestCase):
 
     def test_core_layers_state_does_not_read_old_cell_input(self) -> None:
         """Core Layers state must derive grid cell size from structures."""
-        source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
+        source = Path("ui_components/main_window_mode_value_mixin.py").read_text(encoding="utf-8")
         self.assertIn("core_layer_grid_cell_size(structures)", source)
 
     def test_core_layers_live_preview_does_not_require_old_cell_input(self) -> None:
         """Core Layers live preview must not require the removed top unit-cell input."""
         source = Path("ui_components/fusion_pages.py").read_text(encoding="utf-8")
         self.assertNotIn("builder.app.inputs[cell_key],", source)
-        self.assertIn("live_widgets.append(builder.app.inputs[cell_key])", source)
-        self.assertIn("live_keys.insert(0, cell_key)", source)
+        self.assertIn("live_widgets.extend([builder.app.inputs[f\"{mode}_lz\"], builder.app.inputs[cell_key]])", source)
+        self.assertIn("if mode != CORE_LAYERS_MODE and not is_fusion:", source)
 
     def test_core_layers_page_uses_volume_controls_not_global_z(self) -> None:
         """Core Layers must expose material volume controls instead of global Z."""
@@ -302,21 +346,39 @@ class CoreLayersTest(unittest.TestCase):
 
     def test_core_layers_state_does_not_apply_global_z_height(self) -> None:
         """Core Layers state must not write the removed global Z height."""
-        source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
+        source = Path("ui_components/main_window_mode_value_mixin.py").read_text(encoding="utf-8")
         self.assertNotIn("CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX", source)
         self.assertNotIn("structure[CORE_LAYER_HEIGHT_Z_KEY] = height", source)
 
-    def test_fusion_core_toggle_reuses_core_boundary_validation(self) -> None:
-        """Fusion modes must validate layer boundaries when Core is active."""
+    def test_fusion_volume_path_reuses_core_boundary_validation(self) -> None:
+        """Fusion physical volumes must retain core boundary validation."""
         values = _core_layer_values([0.8, 0.3])
         values[CORE_LAYER_ENABLED_KEY] = True
         with self.assertRaisesRegex(ValueError, "must increase"):
             validate_model_values("Linear", values)
 
-    def test_fusion_without_core_toggle_keeps_old_boundary_validation(self) -> None:
-        """Fusion modes without Core must not inherit layer-only validation."""
-        values = _core_layer_values([0.8, 0.3])
-        validate_model_values("Linear", values)
+    def test_fusion_collection_always_selects_automatic_z_stack(self) -> None:
+        """Fusion collection must not restore the former coordinate toggle path."""
+        source = Path("ui_components/main_window_mode_value_mixin.py").read_text(encoding="utf-8")
+        self.assertIn("CORE_LAYER_COORDINATES_ENABLED_KEY: mode == CORE_LAYERS_MODE", source)
+        self.assertNotIn("_fusion_coordinates_enabled", source)
+
+    def test_nested_fusion_collection_marks_nested_arrangement(self) -> None:
+        """Nested Fusion must not fall through to automatic Z stacking."""
+        source = Path("ui_components/main_window_mode_value_mixin.py").read_text(encoding="utf-8")
+        self.assertIn(FUSION_ARRANGEMENT_KEY, source)
+        self.assertIn("FUSION_NESTED_MODE", source)
+
+    def test_fusion_core_ranges_use_the_physical_core_field_path(self) -> None:
+        """Fusion Core must evaluate its millimeter ranges without axis fallback."""
+        values = _field_values()
+        values["structures"] = [
+            {"name": "Core", "density": 30, "cell": 5, "range_from": 0.0, "range_to": 4.0, "height_z": 4.0},
+            {"name": "Shell", "density": 35, "cell": 5, "range_from": 4.0, "range_to": 10.0, "height_z": 10.0},
+        ]
+        result = evaluate_model_field(replace(_field_input(), mode="Fusion", values=values))
+
+        self.assertEqual("Fusion Merge", result.visualization_label)
 
 
 def _core_layer_values(boundaries: list[float]) -> dict[str, object]:

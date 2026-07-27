@@ -44,6 +44,13 @@ class ModelFieldEvaluatorTest(unittest.TestCase):
                 result = evaluate_model_field(input_data)
             np.testing.assert_allclose(result.field_values, np.array([4.0, 4.0]))
 
+    def test_lattice_metric_transforms_lattice_phase_coordinates(self) -> None:
+        """Tetragonal metrics must reach the lattice evaluator."""
+        input_data = _input("Normal", {"unit_cell_system": "Tetragonal", "unit_cell_c_over_a": 2.0})
+        input_data = FieldEvaluationInput(**{**input_data.__dict__, "lattice_family": "lattice"})
+        result = evaluate_model_field(input_data)
+        np.testing.assert_allclose(result.field_values, np.array([1.0, 1.0]))
+
 
 def _input(mode: str, values: dict) -> FieldEvaluationInput:
     array = np.array([1.0, 1.0])

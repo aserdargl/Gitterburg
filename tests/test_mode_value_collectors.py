@@ -15,12 +15,15 @@ from ui_components.mode_value_collectors import (
     safe_float_text,
     structure_density_value,
 )
+from ui_components.unit_cell_geometry_controls import collect_unit_cell_metric
 from services.model_service_constants import (
     CORE_LAYER_CENTER_X_KEY,
     CORE_LAYER_CENTER_Y_KEY,
     CORE_LAYER_CENTER_Z_KEY,
     CORE_LAYER_HEIGHT_KEY,
     CORE_LAYER_LENGTH_X_KEY,
+    CORE_LAYER_RANGE_FROM_KEY,
+    CORE_LAYER_RANGE_TO_KEY,
     CORE_LAYER_SUBTRACT_ENABLED_KEY,
     CORE_LAYER_SUBTRACT_HEIGHT_KEY,
     CORE_LAYER_SUBTRACT_LENGTH_X_KEY,
@@ -40,7 +43,7 @@ class ModeValueCollectorsTest(unittest.TestCase):
 
     def test_main_ui_uses_shared_merge_collection(self) -> None:
         """Hybrid and fusion merge values must come from one shared helper."""
-        source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
+        source = Path("ui_components/main_window_mode_value_mixin.py").read_text(encoding="utf-8")
         self.assertIn("collect_merge_region_values", source)
         self.assertIn("collect_boundary_base_values", source)
         self.assertNotIn('"interphase_enabled": bool(merge.get("interphase_enabled").isChecked())', source)
@@ -51,7 +54,8 @@ class ModeValueCollectorsTest(unittest.TestCase):
         """Displayed family text must normalize to generation keys."""
         self.assertEqual("porous", normalize_family_text("Porous"))
         self.assertEqual("auxetic", normalize_family_text("Auxetic"))
-        self.assertEqual("lattice", normalize_family_text("Lattice"))
+        self.assertEqual("lattice", normalize_family_text("Truss Lattice"))
+        self.assertEqual("tpms", normalize_family_text("Lattice"))
         self.assertEqual("tpms", normalize_family_text("TPMS"))
 
     def test_main_tab_family_resolution_matches_existing_behavior(self) -> None:
@@ -59,6 +63,22 @@ class ModeValueCollectorsTest(unittest.TestCase):
         self.assertEqual("lattice", family_from_main_tab("lattice"))
         self.assertEqual("auxetic", family_from_main_tab("auxetic"))
         self.assertEqual("tpms", family_from_main_tab("tpms"))
+
+    def test_hybrid_lattice_does_not_require_removed_metric_controls(self) -> None:
+        """Hybrid must not restore the standalone unit-cell metric input path."""
+        self.assertEqual({}, collect_unit_cell_metric(_MetricPage({}), "Hybrid"))
+
+    def test_lattice_page_still_collects_available_metric_controls(self) -> None:
+        """Regular lattice pages must keep collecting their shared metric values."""
+        controls = {
+            "Normal_unit_cell_system": _TextControl("Tetragonal"),
+            "Normal_unit_cell_b_over_a": _TextControl("1.25"),
+            "Normal_unit_cell_c_over_a": _TextControl("1.5"),
+        }
+        self.assertEqual(
+            {"unit_cell_system": "Tetragonal", "unit_cell_b_over_a": 1.25, "unit_cell_c_over_a": 1.5},
+            collect_unit_cell_metric(_MetricPage(controls), "Normal"),
+        )
 
     def test_safe_float_keeps_sequential_fusion_fallback(self) -> None:
         """Sequential fusion invalid density text must keep the old 30 fallback."""
@@ -117,6 +137,17 @@ class ModeValueCollectorsTest(unittest.TestCase):
         self.assertEqual(CORE_LAYER_VOLUME_CYLINDER, values[0][CORE_LAYER_VOLUME_SHAPE_KEY])
         self.assertEqual(CORE_LAYER_VOLUME_SPHERE, values[0][CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY])
 
+    def test_fusion_size_controls_collect_box_with_stack_placeholders(self) -> None:
+        """Fusion cards must collect only XYZ size values before automatic stacking."""
+        region = _core_structure_region()
+        spans = {CORE_LAYER_LENGTH_X_KEY: 10.0, CORE_LAYER_WIDTH_Y_KEY: 6.0, CORE_LAYER_HEIGHT_KEY: 8.0}
+        region.update({key: _ValueControl(value) for key, value in spans.items()})
+
+        values = collect_structure_values([region], lambda _region: "tpms", lambda _region, _index: "#fff", structure_density_value)
+
+        self.assertEqual((0.0, 0.0, 0.0), tuple(values[0][key] for key in (CORE_LAYER_CENTER_X_KEY, CORE_LAYER_CENTER_Y_KEY, CORE_LAYER_CENTER_Z_KEY)))
+        self.assertEqual((10.0, 6.0, 8.0), tuple(values[0][key] for key in spans))
+
     def test_structure_collection_does_not_fallback_to_old_ranges(self) -> None:
         """Core Layers volume collection must not require old From/To fields."""
         region = _core_structure_region()
@@ -126,6 +157,17 @@ class ModeValueCollectorsTest(unittest.TestCase):
 
         self.assertNotIn("range_from", values[0])
         self.assertNotIn("range_to", values[0])
+
+    def test_cached_coordinates_do_not_return_when_size_controls_are_active(self) -> None:
+        """Inactive cached From/To values must not leak into size-only generation."""
+        region = _core_structure_region()
+        region["_core_geometry_state"] = {CORE_LAYER_RANGE_FROM_KEY: 2.0, CORE_LAYER_RANGE_TO_KEY: 8.0}
+        _add_volume_controls(region)
+
+        values = collect_structure_values([region], lambda _region: "tpms", lambda _region, _index: "#fff", structure_density_value)
+
+        self.assertNotIn(CORE_LAYER_RANGE_FROM_KEY, values[0])
+        self.assertNotIn(CORE_LAYER_RANGE_TO_KEY, values[0])
 
     def test_mode_state_does_not_collect_old_fdm_values(self) -> None:
         """Mode pages must not keep the old hidden FDM parameter path alive."""
@@ -176,6 +218,14 @@ class _ValueControl:
 
     def value(self) -> float:
         return self._value
+
+
+class _MetricPage:
+    def __init__(self, inputs: dict) -> None:
+        self.inputs = inputs
+
+    def get_val(self, key: str) -> float:
+        return float(self.inputs[key].text())
 
 
 class _ComboControl:

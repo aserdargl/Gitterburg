@@ -25,6 +25,7 @@ from services.hybrid_structure_metrics_constants import (
 from services.merge_coordinate import build_merge_coordinate
 from services.model_service_constants import DENSITY_CONTROL_MODE, MERGE_AXIS_KEY, THICKNESS_CONTROL_MODE_KEY
 from services.sequential_structure_boundaries import structure_boundaries
+from services.tpms_morphology import is_zero_thickness_tpms_surface
 
 
 @dataclass(frozen=True)
@@ -98,9 +99,15 @@ def _structure_metrics(
     face_areas: np.ndarray,
 ) -> dict[str, Any]:
     valid = np.asarray(input_data.mask, dtype=bool) & (voxel_regions == index)
-    solid = valid & (np.asarray(input_data.signed_field) <= 0.0)
+    solid = _structure_solid_mask(input_data, valid)
     context = _StructureMetricContext(input_data, structure, index, valid, solid, face_regions, face_areas)
     return _metric_payload(context)
+
+
+def _structure_solid_mask(input_data: HybridMetricsInput, valid: np.ndarray) -> np.ndarray:
+    if is_zero_thickness_tpms_surface(input_data.values):
+        return np.zeros_like(valid, dtype=bool)
+    return valid & (np.asarray(input_data.signed_field) <= 0.0)
 
 
 def _metric_payload(context: _StructureMetricContext) -> dict[str, Any]:

@@ -78,10 +78,19 @@ class RegionSingleModelBuilderTest(unittest.TestCase):
         self.assertIsNone(deps.replace_call)
 
     def test_region_mixin_delegates_single_model_building(self) -> None:
-        """Region Studio mixin must not own replace/fallback decisions."""
+        """Region Studio mixin must delegate async model integration."""
         source = Path("ui_components/region_studio_generation_mixin.py").read_text(encoding="utf-8")
-        self.assertIn("self.app.region_single_model_builder.build", source)
+        self.assertIn("self.app.region_single_model_builder.integrate_generated_model", source)
         self.assertNotIn("replace_region_in_project_model", source)
+
+    def test_integrates_worker_model_without_regenerating_on_ui_thread(self) -> None:
+        """A worker model must replace the selected region without generation calls."""
+        deps = RegionModelDependencies()
+        current = Model({"mode": "regions", "regions": [{}, {}]})
+        result = _builder(deps).integrate_generated_model(_input(current), deps.generated_model)
+        self.assertIs(result, deps.replaced_model)
+        self.assertEqual(1, deps.replace_call[2])
+        self.assertIsNone(deps.project_call)
 
 
 def _builder(deps: RegionModelDependencies) -> RegionSingleModelBuilder:

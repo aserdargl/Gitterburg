@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from constants import (
-    C_BTN_GREEN, C_BTN_RED,
+    C_BTN_GREEN, C_BTN_RED, TRUSS_LATTICE_LABEL,
 )
 from services.region_project_domain import RegionProject
 from .custom_widgets import _NoScrollSlider
@@ -42,7 +42,7 @@ class RegionStudioMixin(RegionStudioGenerationMixin, RegionStudioContactsMixin, 
         header_row = QHBoxLayout()
         header_row.setContentsMargins(0, 0, 0, 0)
         header_row.setSpacing(5)
-        title = QLabel("Region Studio")
+        title = QLabel("Studio")
         title.setProperty("role", "heading")
         header_row.addWidget(title)
         header_row.addSpacing(5)
@@ -64,7 +64,7 @@ class RegionStudioMixin(RegionStudioGenerationMixin, RegionStudioContactsMixin, 
         header_row.addStretch(1)
         subtitle = QLabel(
             "Import geometry and auto-detect separate regions.\n"
-            "Choose Solid, TPMS, Lattice, or Porous per region."
+            f"Choose Solid, TPMS, {TRUSS_LATTICE_LABEL}, or Porous per region."
         )
         subtitle.setProperty("role", "subtle")
         subtitle.setWordWrap(True)

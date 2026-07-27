@@ -11,6 +11,7 @@ from services.model_service_constants import (
     CORE_LAYER_SPHERICAL,
     DEFAULT_FUSION_AXIS,
 )
+from services.fusion_mode_constants import FUSION_NESTED_MERGE_AXIS
 
 
 MIN_COORDINATE_SPAN = 1e-9
@@ -37,6 +38,8 @@ def build_merge_coordinate(
     label = _normalized_label(axis)
     if label == CORE_LAYER_CARTESIAN:
         return _cartesian_coordinate(real_x, real_y, real_z, lengths)
+    if label == FUSION_NESTED_MERGE_AXIS:
+        return _nested_xy_coordinate(real_x, real_y, lengths)
     if label == CORE_LAYER_CYLINDRICAL:
         return _cylindrical_coordinate(real_x, real_y, lengths)
     if label == CORE_LAYER_SPHERICAL:
@@ -58,6 +61,8 @@ def _normalized_label(axis: str) -> str:
         return CORE_LAYER_CYLINDRICAL
     if lookup in {"SPHERICAL", "SPHERE", "RADIAL SPHERE"}:
         return CORE_LAYER_SPHERICAL
+    if lookup in {"XY", "NESTED XY"}:
+        return FUSION_NESTED_MERGE_AXIS
     return text.upper() if text.upper() in AXIS_INDEX_BY_LABEL else DEFAULT_FUSION_AXIS
 
 
@@ -87,6 +92,15 @@ def _cartesian_coordinate(
         np.abs(real_y - center_y) / half[1],
     ])
     return MergeCoordinate(CORE_LAYER_CARTESIAN, np.clip(coord, 0.0, 1.0), float(np.min(half[:2])))
+
+
+def _nested_xy_coordinate(
+    real_x: np.ndarray,
+    real_y: np.ndarray,
+    lengths: list[float] | tuple[float, float, float],
+) -> MergeCoordinate:
+    coordinate = _cartesian_coordinate(real_x, real_y, real_y, lengths)
+    return MergeCoordinate(FUSION_NESTED_MERGE_AXIS, coordinate.values, coordinate.physical_span)
 
 
 def _cylindrical_coordinate(

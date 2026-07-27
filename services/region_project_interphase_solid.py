@@ -18,7 +18,6 @@ from services.region_project_interphase_solid_constants import (
     GRID_SHAPE_SINGLE_CELL,
     INTERPHASE_FIELD_LABEL,
     PROFILE_INTERPHASE_SHAPE_KEY,
-    PROFILE_SECTION_CAP_SOLID_KEY,
     PROFILE_SOLID_KEY,
     SHAPE_CIRCULAR,
     SOLID_DESCRIPTION_TEMPLATE,
@@ -107,7 +106,6 @@ def _solid_render_payload(bounds: np.ndarray, title: str, shape: str) -> dict[st
 def _solid_profile(shape: str) -> dict[str, float | str]:
     return {
         PROFILE_SOLID_KEY: SOLID_PROFILE_VALUE,
-        PROFILE_SECTION_CAP_SOLID_KEY: SOLID_PROFILE_VALUE,
         PROFILE_INTERPHASE_SHAPE_KEY: shape,
     }
 

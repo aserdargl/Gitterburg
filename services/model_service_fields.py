@@ -1,20 +1,30 @@
 from __future__ import annotations
 
 import logging
-import threading
+from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 
 import numpy as np
 
+from constants import MODEL_FIELD_BACKEND_CPU
 _log = logging.getLogger(__name__)
-_stage_lock = threading.Lock()
-_current_stage: str = ""
-_stage_prefix: str = ""
+from services.generation_progress import DEFAULT_GENERATION_PROGRESS
+from services.generation_performance_log import record_generation_stage
+from services.lattice_variant import apply_lattice_variant
+from services.lattice_variant_constants import LATTICE_VARIANT_KEY
 
-from core.analysis import find_density_threshold
-from core.libraries import auxetic_library, evaluate_custom_equation, lattice_library, parse_custom_parameters, tpms_library
+from core.libraries import (
+    auxetic_library,
+    evaluate_custom_equation,
+    lattice_library as _lattice_library,
+    lattice_library_with_backend,
+    parse_custom_parameters,
+    tpms_library as _tpms_library,
+    tpms_library_with_backend,
+)
+from core.advanced_voronoi_field import build_advanced_voronoi_field_with_backend
 from core.porous import (
-    advanced_voronoi_field,
     stochastic_foam_field,
     voronoi_distance_field,
 )
@@ -26,10 +36,34 @@ from services.core_layer_geometry import (
     core_layer_volume_coordinate,
 )
 from services.custom_equation_evaluator import evaluate_saved_custom_equation
+from services.fusion_volume_contact import build_fusion_volume_contact_context, fusion_contact_merge_parameters
+from services.fusion_field_compute_composition import (
+    DEFAULT_FUSION_FIELD_COMPUTE_SERVICE,
+)
+from services.fusion_porous_compute_composition import (
+    DEFAULT_FUSION_POROUS_COMPUTE_SERVICE,
+)
+from services.fusion_mode_constants import (
+    FUSION_ARRANGEMENT_NESTED,
+    FUSION_NESTED_MASKING_METHOD_KEY,
+    FUSION_NESTED_MERGE_AXIS,
+    FUSION_NESTED_PARTITION_CENTER_DEFAULT,
+    FUSION_NESTED_PARTITION_CENTER_KEY,
+)
+from services.fusion_parallel_constants import (
+    FUSION_STRUCTURE_CONCURRENCY_PROFILE_KEY,
+    FUSION_STRUCTURE_SECONDS_PROFILE_KEY,
+    FUSION_STRUCTURE_TASK_SECONDS_PROFILE_KEY,
+    FUSION_STRUCTURE_WORKERS_PROFILE_KEY,
+)
+from services.fusion_structure_executor import (
+    FusionStructureBatch,
+    evaluate_fusion_structures,
+)
+from services.generation_phase_profiler import GenerationPhaseProfiler
 from services.merge_methods import MergeContext, MergeFieldState, get_merge_method
 from services.merge_coordinate import build_merge_coordinate
 from services.model_service_constants import (
-    CORE_LAYERS_MODE,
     DENSITY_CONTROL_MODE,
     FIELD_THICKNESS_KEY,
     HYBRID_MODE,
@@ -41,8 +75,18 @@ from services.model_physical_thickness import (
     threshold_for_physical_thickness,
 )
 from services.negative_geometry_constants import NEGATIVE_GEOMETRY_KEY
+from services.tpms_morphology import (
+    morphology_density_threshold,
+    morphology_signed_field,
+    normalized_tpms_morphology,
+    normalized_tpms_solid_phase,
+)
 from services.sequential_structure_boundaries import structure_boundaries as _sequential_boundaries
 from typing import Any
+
+lattice_library = _lattice_library
+tpms_library = _tpms_library
+
 
 def _float3(values: Any) -> tuple[float, float, float]:
     array = np.asarray(values, dtype=float).reshape(-1)
@@ -60,33 +104,27 @@ class GenerationCancelledError(RuntimeError):
     pass
 
 def set_generation_stage(stage: str) -> None:
-    global _current_stage
-    with _stage_lock:
-        _current_stage = _stage_text(stage)
+    """Record the active generation stage in the composed reporter."""
+    DEFAULT_GENERATION_PROGRESS.set_stage(stage)
+    record_generation_stage(DEFAULT_GENERATION_PROGRESS.current_stage())
+
+
+def set_generation_progress(stage: str, percent: int) -> None:
+    """Record explicit progress inside one long-running generation stage."""
+    DEFAULT_GENERATION_PROGRESS.set_progress(stage, percent)
+
 
 def current_generation_stage() -> str:
-    with _stage_lock:
-        return _current_stage
+    """Return the stage recorded by the default generation reporter."""
+    return DEFAULT_GENERATION_PROGRESS.current_stage()
 
 def set_generation_stage_prefix(prefix: str) -> None:
     """Apply a prefix to later generation stage updates."""
-    global _stage_prefix
-    with _stage_lock:
-        _stage_prefix = str(prefix or "").strip()
+    DEFAULT_GENERATION_PROGRESS.set_prefix(prefix)
 
 def clear_generation_stage_prefix() -> None:
     """Clear the active generation stage prefix."""
-    global _stage_prefix
-    with _stage_lock:
-        _stage_prefix = ""
-
-def _stage_text(stage: str) -> str:
-    stage_text = str(stage)
-    if not _stage_prefix:
-        return stage_text
-    if stage_text.startswith(_stage_prefix):
-        return stage_text
-    return f"{_stage_prefix} | {stage_text}"
+    DEFAULT_GENERATION_PROGRESS.clear_prefix()
 
 def _raise_if_cancelled(cancel_check: Any | None) -> None:
     if cancel_check is not None and bool(cancel_check()):
@@ -101,14 +139,30 @@ def _evaluate_family_field(
     y_grid: np.ndarray,
     z_grid: np.ndarray,
 ) -> np.ndarray:
+    return _evaluate_family_field_with_backend(
+        family, name, x_grid, y_grid, z_grid,
+    )[0]
+
+
+def _evaluate_family_field_with_backend(
+    family: str,
+    name: str,
+    x_grid: np.ndarray,
+    y_grid: np.ndarray,
+    z_grid: np.ndarray,
+) -> tuple[np.ndarray, str, str]:
     if family == "auxetic":
-        return auxetic_library(name, x_grid, y_grid, z_grid)
+        return auxetic_library(name, x_grid, y_grid, z_grid), MODEL_FIELD_BACKEND_CPU
     custom = evaluate_saved_custom_equation(family, name, x_grid, y_grid, z_grid)
     if custom is not None:
-        return custom
+        return custom, MODEL_FIELD_BACKEND_CPU
     if family == "lattice":
-        return lattice_library(name, x_grid, y_grid, z_grid)
-    return tpms_library(name, x_grid, y_grid, z_grid)
+        if lattice_library is not _lattice_library:
+            return lattice_library(name, x_grid, y_grid, z_grid), MODEL_FIELD_BACKEND_CPU
+        return lattice_library_with_backend(name, x_grid, y_grid, z_grid)
+    if tpms_library is not _tpms_library:
+        return tpms_library(name, x_grid, y_grid, z_grid), MODEL_FIELD_BACKEND_CPU
+    return tpms_library_with_backend(name, x_grid, y_grid, z_grid)
 
 def _evaluate_porous_field(
     name: str,
@@ -129,27 +183,20 @@ def _evaluate_porous_field(
     scale = max(float(scale), 1e-6)
     if name == "Stochastic Foam":
         sigma = max(float(foam_sigma) / scale, 0.25)
-        return stochastic_foam_field(shape, sigma, random_seed), "Foam Field"
+        return stochastic_foam_field(shape, sigma, random_seed), "Foam Field", MODEL_FIELD_BACKEND_CPU
     if name == "Advanced Voronoi":
-        return (
-            advanced_voronoi_field(
-                real_x * scale,
-                real_y * scale,
-                real_z * scale,
-                (np.asarray(lengths, dtype=np.float32) * scale).tolist(),
-                seed_count,
-                random_seed,
-                weight_scale=weight_scale,
-                centroidal_iterations=centroidal_iterations,
-                weighted=weighted_voronoi,
-                centroidal=centroidal_voronoi,
-            ),
-            "Advanced Voronoi",
+        field, backend = build_advanced_voronoi_field_with_backend(
+            (real_x * scale, real_y * scale, real_z * scale),
+            tuple(np.asarray(lengths, dtype=np.float32) * scale),
+            seed_count, random_seed, weight_scale, centroidal_iterations,
+            weighted_voronoi, centroidal_voronoi,
         )
+        return field, "Advanced Voronoi", backend
     scaled_lengths = (np.asarray(lengths, dtype=np.float32) * scale).tolist()
     return (
         voronoi_distance_field(real_x * scale, real_y * scale, real_z * scale, scaled_lengths, seed_count, random_seed),
         "Voronoi Metric",
+        MODEL_FIELD_BACKEND_CPU,
     )
 
 def _evaluate_structure_field(
@@ -161,25 +208,41 @@ def _evaluate_structure_field(
     real_y: np.ndarray,
     real_z: np.ndarray,
     lengths: list[float] | tuple[float, float, float],
+    mask: np.ndarray | None = None,
+    compute_backend_preference: str | None = None,
+    backend_reporter: Callable[[str], None] | None = None,
 ) -> tuple[np.ndarray, str | None]:
     family = structure.get("family", "tpms")
     generator_name = str(structure.get("tpms", structure.get("name", "Gyroid")))
     if structure.get("custom_enabled") and structure.get("custom_equation", "").strip():
-        return (
-            evaluate_custom_equation(
-                structure["custom_equation"],
-                x_grid,
-                y_grid,
-                z_grid,
-                parse_custom_parameters(structure.get("custom_parameters", "")),
-            ),
-            None,
+        field = evaluate_custom_equation(
+            structure["custom_equation"], x_grid, y_grid, z_grid,
+            parse_custom_parameters(structure.get("custom_parameters", "")),
         )
+        _report_backend(backend_reporter, MODEL_FIELD_BACKEND_CPU)
+        return _with_structure_variant(structure, field), None
     saved_custom = evaluate_saved_custom_equation(family, generator_name, x_grid, y_grid, z_grid)
     if saved_custom is not None:
-        return saved_custom, None
+        _report_backend(backend_reporter, MODEL_FIELD_BACKEND_CPU)
+        return _with_structure_variant(structure, saved_custom), None
+    accelerated = None
+    if not _family_evaluator_overridden(family):
+        accelerated = _accelerated_structure_field(
+            structure, x_grid, y_grid, z_grid, real_x, real_y, real_z,
+            mask, compute_backend_preference,
+        )
+    if accelerated is not None:
+        _report_backend(backend_reporter, accelerated.backend)
+        return accelerated.field, None
     if family == "porous":
-        return _evaluate_porous_field(
+        porous = _accelerated_porous_structure_field(
+            structure, real_x, real_y, real_z, lengths,
+            x_grid.shape, compute_backend_preference,
+        )
+        if porous is not None:
+            _report_backend(backend_reporter, porous.backend)
+            return porous.field, None
+        field, label, backend = _evaluate_porous_field(
             generator_name,
             real_x,
             real_y,
@@ -195,7 +258,58 @@ def _evaluate_structure_field(
             weighted_voronoi=bool(structure.get("weighted_voronoi", True)),
             centroidal_voronoi=bool(structure.get("centroidal_voronoi", True)),
         )
-    return _evaluate_family_field(family, generator_name, x_grid, y_grid, z_grid), None
+        _report_backend(backend_reporter, backend)
+        return field, label
+    field, backend = _evaluate_family_field_with_backend(
+        family, generator_name, x_grid, y_grid, z_grid,
+    )
+    _report_backend(backend_reporter, backend)
+    return _with_structure_variant(structure, field), None
+
+
+def _family_evaluator_overridden(family: str) -> bool:
+    if family == "lattice":
+        return lattice_library is not _lattice_library
+    return family == "tpms" and tpms_library is not _tpms_library
+
+
+def _accelerated_structure_field(
+    structure, x_grid, y_grid, z_grid, real_x, real_y, real_z,
+    mask, preference,
+):
+    if preference is None or mask is None:
+        return None
+    result = DEFAULT_FUSION_FIELD_COMPUTE_SERVICE.evaluate(
+        structure, (x_grid, y_grid, z_grid),
+        (real_x, real_y, real_z), mask, preference,
+    )
+    return result.value if result.is_success else None
+
+
+def _report_backend(
+    reporter: Callable[[str], None] | None,
+    backend: str,
+) -> None:
+    if reporter is not None:
+        reporter(backend)
+
+
+def _accelerated_porous_structure_field(
+    structure, real_x, real_y, real_z, lengths, shape, preference,
+):
+    if preference is None:
+        return None
+    result = DEFAULT_FUSION_POROUS_COMPUTE_SERVICE.evaluate(
+        structure, (real_x, real_y, real_z), _float3(lengths),
+        shape, preference,
+    )
+    return result.value if result.is_success else None
+
+
+def _with_structure_variant(structure: dict[str, Any], field: np.ndarray) -> np.ndarray:
+    if structure.get("family") != "lattice":
+        return field
+    return apply_lattice_variant(field, structure.get(LATTICE_VARIANT_KEY))
 
 def _evaluate_merge_structure(
     structure: dict[str, Any],
@@ -207,6 +321,8 @@ def _evaluate_merge_structure(
     eval_real_z: np.ndarray,
     lengths: list[float] | tuple[float, float, float],
     mask: np.ndarray,
+    compute_backend_preference: str | None = None,
+    backend_reporter: Callable[[str], None] | None = None,
 ) -> MergeFieldState:
     cell = structure.get("cell")
     if cell is not None:
@@ -225,6 +341,9 @@ def _evaluate_merge_structure(
         eval_real_y,
         eval_real_z,
         lengths,
+        mask,
+        compute_backend_preference,
+        backend_reporter,
     )
     threshold = _structure_threshold(
         structure,
@@ -235,7 +354,9 @@ def _evaluate_merge_structure(
         eval_real_z,
     )
     threshold_field = np.full(field_values.shape, threshold, dtype=np.float32)
-    signed_field = np.abs(np.asarray(field_values, dtype=np.float32)) - threshold_field
+    morphology = normalized_tpms_morphology(structure)
+    phase = normalized_tpms_solid_phase(structure)
+    signed_field = morphology_signed_field(field_values, threshold_field, morphology, phase)
     if structure.get(NEGATIVE_GEOMETRY_KEY):
         signed_field = np.negative(signed_field, dtype=np.float32)
     return MergeFieldState(
@@ -259,7 +380,13 @@ def _structure_threshold(
     if str(structure.get(THICKNESS_CONTROL_MODE_KEY, "density")) == THICKNESS_CONTROL_MODE:
         thickness = max(float(structure.get(FIELD_THICKNESS_KEY, 0.0) or 0.0), 0.0)
         return threshold_for_physical_thickness(field_values, mask, real_x, real_y, real_z, thickness)
-    return find_density_threshold(field_values, mask, float(structure.get("density", 30.0)))
+    return morphology_density_threshold(
+        field_values,
+        mask,
+        float(structure.get("density", 30.0)),
+        normalized_tpms_morphology(structure),
+        normalized_tpms_solid_phase(structure),
+    )
 
 
 def _solid_merge_structure(
@@ -278,6 +405,53 @@ def _solid_merge_structure(
     )
 
 
+def _evaluate_merge_structure_batch(
+    structures, x_grid, y_grid, z_grid, real_x, real_y, real_z,
+    lengths, mask, compute_backend_preference,
+) -> FusionStructureBatch:
+    task = partial(
+        _evaluate_merge_structure_task,
+        grids=(x_grid, y_grid, z_grid),
+        real_grids=(real_x, real_y, real_z),
+        lengths=lengths,
+        mask=mask,
+        preference=compute_backend_preference,
+    )
+    return evaluate_fusion_structures(structures, x_grid.size, task)
+
+
+def _evaluate_merge_structure_task(
+    structure, *, grids, real_grids, lengths, mask, preference,
+):
+    backends: list[str] = []
+    state = _evaluate_merge_structure(
+        structure, *grids, *real_grids, lengths, mask,
+        preference, backends.append,
+    )
+    return state, tuple(backends)
+
+
+def _report_batch_backends(
+    batch: FusionStructureBatch,
+    reporter: Callable[[str], None] | None,
+) -> None:
+    for backend in batch.backends:
+        _report_backend(reporter, backend)
+
+
+def _record_fusion_batch(
+    batch: FusionStructureBatch,
+    profiler: GenerationPhaseProfiler | None,
+) -> None:
+    if profiler is None:
+        return
+    profiler.set(FUSION_STRUCTURE_WORKERS_PROFILE_KEY, batch.worker_count)
+    profiler.set(FUSION_STRUCTURE_SECONDS_PROFILE_KEY, batch.elapsed_seconds)
+    profiler.set(FUSION_STRUCTURE_TASK_SECONDS_PROFILE_KEY, batch.task_seconds)
+    ratio = batch.task_seconds / max(batch.elapsed_seconds, 1e-9)
+    profiler.set(FUSION_STRUCTURE_CONCURRENCY_PROFILE_KEY, ratio)
+
+
 def _build_sequential_merge(
     mode: str,
     structures: list[dict[str, Any]],
@@ -291,29 +465,33 @@ def _build_sequential_merge(
     eval_real_z: np.ndarray,
     lengths: list[float] | tuple[float, float, float],
     mask: np.ndarray,
+    coordinates_enabled: bool | None = None,
+    fusion_arrangement: str | None = None,
+    compute_backend_preference: str | None = None,
+    backend_reporter: Callable[[str], None] | None = None,
+    profiler: GenerationPhaseProfiler | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, str, str, tuple[float, ...]]:
     if len(structures) < 2:
         raise ValueError(f"{mode} requires at least 2 structures.")
 
-    structure_states = [
-        _evaluate_merge_structure(
-            structure,
-            eval_x_grid,
-            eval_y_grid,
-            eval_z_grid,
-            eval_real_x,
-            eval_real_y,
-            eval_real_z,
-            lengths,
-            mask,
-        )
-        for structure in structures
-    ]
-    if mode == CORE_LAYERS_MODE and core_layer_structures_have_volumes(structures):
+    batch = _evaluate_merge_structure_batch(
+        structures, eval_x_grid, eval_y_grid, eval_z_grid,
+        eval_real_x, eval_real_y, eval_real_z, lengths, mask,
+        compute_backend_preference,
+    )
+    structure_states = list(batch.states)
+    _report_batch_backends(batch, backend_reporter)
+    _record_fusion_batch(batch, profiler)
+    if core_layer_structures_have_volumes(structures):
         return (*_build_physical_core_layer_volumes(
-            structure_states, structures, merge_regions, eval_real_x, eval_real_y, eval_real_z, lengths
+            structure_states, structures, merge_regions, eval_real_x, eval_real_y, eval_real_z, lengths,
+            contact_aware=(
+                coordinates_enabled is not None
+                and fusion_arrangement != FUSION_ARRANGEMENT_NESTED
+            ),
+            arrangement=fusion_arrangement,
         ), ())
-    if mode == CORE_LAYERS_MODE and core_layer_structures_have_physical_ranges(structures):
+    if core_layer_structures_have_physical_ranges(structures):
         return (*_build_physical_core_layers(structure_states, structures, eval_real_x, eval_real_y, eval_real_z, lengths), ())
     merge_coordinate = build_merge_coordinate(axis, eval_real_x, eval_real_y, eval_real_z, lengths)
     coord = merge_coordinate.values.astype(np.float32, copy=False)
@@ -371,6 +549,8 @@ def _build_sequential_merge(
                     eval_real_z,
                     lengths,
                     mask,
+                    compute_backend_preference,
+                    backend_reporter,
                 )
             half_params = dict(params)
             for width_key in ("blend_width", "grading_width", "transition_width"):
@@ -392,10 +572,11 @@ def _build_sequential_merge(
         )
 
     description, structure_thicknesses = _sequential_metadata(mode, structures, structure_states, mask, eval_real_x, eval_real_y, eval_real_z)
+    signed_field = _sequential_signed_field(composite, structures)
     return (
         composite.raw_field.astype(np.float32, copy=False),
         composite.threshold.astype(np.float32, copy=False),
-        composite.as_signed().astype(np.float32, copy=False),
+        signed_field.astype(np.float32, copy=False),
         description,
         "\n\n".join(equation_blocks),
         structure_thicknesses,
@@ -465,19 +646,101 @@ def _build_physical_core_layer_volumes(
     real_y: np.ndarray,
     real_z: np.ndarray,
     lengths: list[float] | tuple[float, float, float],
+    contact_aware: bool = False,
+    arrangement: str | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, str, str]:
     composite = states[0]
     equation_blocks = []
     for index, right_state in enumerate(states[1:]):
+        left_state = composite
         config = merge_regions[index] if index < len(merge_regions) else {}
         method = get_merge_method(str(config.get("method", "smoothstep")))
         params = {**method.default_parameters(), **config.get("parameters", {})}
-        context = _core_layer_volume_merge_context(structures[index], real_x, real_y, real_z, lengths, index, len(states) - 1)
-        composite = method.apply(composite, right_state, context, params)
+        params = _nested_merge_parameters(params, method.key, config, arrangement)
+        context = _physical_volume_merge_context(
+            structures, index, real_x, real_y, real_z, lengths,
+            len(states) - 1, contact_aware, arrangement,
+        )
+        params = fusion_contact_merge_parameters(method.key, params, context)
+        composite = method.apply(left_state, right_state, context, params)
+        if arrangement == FUSION_ARRANGEMENT_NESTED:
+            composite = _nested_volume_owned_state(
+                composite, left_state, right_state, structures, index, real_x, real_y, real_z,
+            )
         equation_blocks.append(method.description_block(f"Merge Region {index + 1}", states[index].name, right_state.name, params))
     domain_mask = np.logical_or.reduce([core_layer_volume_mask(real_x, real_y, real_z, item) for item in structures])
+    composite.signed_field = _sequential_signed_field(composite, structures)
     raw, threshold, signed = _mask_core_layer_composite(composite, domain_mask)
     return raw, threshold, signed, _core_layer_description(structures), "\n\n".join(equation_blocks)
+
+
+def _nested_merge_parameters(
+    params: dict[str, Any], method_key: str, config: dict[str, Any], arrangement: str | None,
+) -> dict[str, Any]:
+    if arrangement != FUSION_ARRANGEMENT_NESTED or method_key != FUSION_NESTED_MASKING_METHOD_KEY:
+        return params
+    provided = config.get("parameters", {}) or {}
+    if FUSION_NESTED_PARTITION_CENTER_KEY in provided:
+        return params
+    adjusted = dict(params)
+    adjusted[FUSION_NESTED_PARTITION_CENTER_KEY] = FUSION_NESTED_PARTITION_CENTER_DEFAULT
+    return adjusted
+
+
+def _physical_volume_merge_context(
+    structures: list[dict[str, Any]], index: int, real_x: np.ndarray, real_y: np.ndarray,
+    real_z: np.ndarray, lengths, count: int, contact_aware: bool, arrangement: str | None,
+) -> MergeContext:
+    if arrangement == FUSION_ARRANGEMENT_NESTED:
+        return _nested_volume_merge_context(structures[index], real_x, real_y, real_z, lengths, index, count)
+    if contact_aware:
+        return build_fusion_volume_contact_context(
+            structures[index], structures[index + 1], (real_x, real_y, real_z), _float3(lengths), index, count
+        )
+    return _core_layer_volume_merge_context(structures[index], real_x, real_y, real_z, lengths, index, count)
+
+
+def _nested_volume_merge_context(
+    structure: dict[str, Any], real_x: np.ndarray, real_y: np.ndarray,
+    real_z: np.ndarray, lengths, index: int, count: int,
+) -> MergeContext:
+    return MergeContext(
+        axis=FUSION_NESTED_MERGE_AXIS,
+        coord=core_layer_volume_coordinate(real_x, real_y, real_z, structure),
+        real_x=real_x, real_y=real_y, real_z=real_z, lengths=_float3(lengths),
+        boundary_position=1.0, region_index=index, total_regions=count,
+    )
+
+
+def _nested_volume_owned_state(
+    merged: MergeFieldState, left: MergeFieldState, right: MergeFieldState,
+    structures: list[dict[str, Any]], index: int,
+    real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray,
+) -> MergeFieldState:
+    """Keep each Nested field inside its own height while blending on XY overlap."""
+    left_mask = _combined_volume_mask(structures[:index + 1], real_x, real_y, real_z)
+    right_mask = core_layer_volume_mask(real_x, real_y, real_z, structures[index + 1])
+    raw = _owned_values(merged.raw_field, left.raw_field, right.raw_field, left_mask, right_mask)
+    threshold = _owned_values(merged.threshold, left.threshold, right.threshold, left_mask, right_mask)
+    signed = _owned_values(merged.as_signed(), left.as_signed(), right.as_signed(), left_mask, right_mask)
+    return MergeFieldState(right.name, right.family, raw, threshold, signed, signed_field_authoritative=True)
+
+
+def _combined_volume_mask(
+    structures: list[dict[str, Any]], real_x: np.ndarray,
+    real_y: np.ndarray, real_z: np.ndarray,
+) -> np.ndarray:
+    masks = [core_layer_volume_mask(real_x, real_y, real_z, item) for item in structures]
+    return np.logical_or.reduce(masks)
+
+
+def _owned_values(
+    merged: np.ndarray, left: np.ndarray, right: np.ndarray,
+    left_mask: np.ndarray, right_mask: np.ndarray,
+) -> np.ndarray:
+    values = np.where(left_mask & ~right_mask, left, merged)
+    values = np.where(right_mask & ~left_mask, right, values)
+    return values.astype(np.float32, copy=False)
 
 
 def _core_layer_volume_merge_context(
@@ -496,6 +759,29 @@ def _mask_core_layer_composite(state: MergeFieldState, mask: np.ndarray) -> tupl
     threshold = np.where(mask, state.threshold, 0.0).astype(np.float32, copy=False)
     signed = np.where(mask, state.as_signed(), 1.0).astype(np.float32, copy=False)
     return raw, threshold, signed
+
+
+def _sequential_signed_field(state: MergeFieldState, structures: list[dict[str, Any]]) -> np.ndarray:
+    """Apply one shared TPMS morphology after mathematical field blending."""
+    if state.signed_field_authoritative:
+        return state.as_signed()
+    if not _has_shared_tpms_morphology(structures):
+        return state.as_signed()
+    values = structures[0]
+    return morphology_signed_field(
+        state.raw_field,
+        state.threshold,
+        normalized_tpms_morphology(values),
+        normalized_tpms_solid_phase(values),
+    )
+
+
+def _has_shared_tpms_morphology(structures: list[dict[str, Any]]) -> bool:
+    if not structures or any(str(item.get("family", "tpms")) != "tpms" for item in structures):
+        return False
+    morphologies = {normalized_tpms_morphology(item) for item in structures}
+    phases = {normalized_tpms_solid_phase(item) for item in structures}
+    return len(morphologies) == 1 and len(phases) == 1
 
 
 def _empty_core_layer_fields(template: MergeFieldState) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
