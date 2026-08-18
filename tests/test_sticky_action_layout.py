@@ -16,8 +16,9 @@ from constants import (
     STICKY_ACTION_BUTTON_WIDTH,
     STICKY_ACTIONS_WIDTH,
     STICKY_CAD_MESH_BUTTON_WIDTH,
-    STICKY_GENERATE_ALL_BUTTON_TEXT,
+    STICKY_GENERATE_ACTIVE_BUTTON_TEXT,
     STICKY_MESH_INPUT_WIDTH,
+    STICKY_PREVIEW_BUTTON_WIDTH,
 )
 from ui_components.sticky_actions_bar_constants import (
     STICKY_ACTION_ROW_SPACING,
@@ -27,6 +28,8 @@ from ui_components.sticky_actions_bar_constants import (
     STICKY_MESH_LABEL_TEXT,
     STICKY_REPRESENTATION_ITEMS,
     STICKY_REPRESENTATION_LABEL_TEXT,
+    STICKY_PREVIEW_BUTTON_TEXT,
+    STICKY_PREVIEW_BUTTON_TOOLTIP,
     STICKY_SURFACE_EXPORT_BUTTON_TEXT,
     STICKY_FEM_MESH_BUTTON_TEXT,
     STICKY_STEP_SOLID_BUTTON_TEXT,
@@ -36,25 +39,28 @@ from ui_components.sticky_actions_bar_constants import (
 class StickyActionLayoutTest(unittest.TestCase):
     """Regression tests for the sticky Generate/Export action row."""
 
-    def test_sticky_action_row_has_room_for_four_actions(self) -> None:
-        """The four product actions must fit without the removed Preview button."""
-        action_count = 4
+    def test_sticky_action_row_has_room_for_preview_and_four_actions(self) -> None:
+        """Compact P and the four product actions must fit the sticky dock."""
+        action_count = 5
         spacing_count = action_count - 1
         required_width = (
-            action_count * STICKY_ACTION_BUTTON_WIDTH
+            STICKY_PREVIEW_BUTTON_WIDTH + 4 * STICKY_ACTION_BUTTON_WIDTH
             + spacing_count * STICKY_ACTION_ROW_SPACING
         )
         self.assertGreaterEqual(STICKY_ACTIONS_WIDTH, required_width)
 
-    def test_removed_p_preview_cannot_return_to_the_action_row(self) -> None:
-        """The deleted P action and its old manual preview path must stay absent."""
+    def test_p_preview_precedes_generate_and_uses_preview_path(self) -> None:
+        """The compact blue P action must trigger direct production before Generate."""
         source = _source("ui_components/sticky_actions_bar.py")
         connect_block = source.split("def _connect_action_buttons", 1)[1].split("def _append_action_buttons", 1)[0]
-        constants_source = _source("ui_components/sticky_actions_bar_constants.py")
+        action_block = source.split("def _action_buttons", 1)[1]
 
-        self.assertNotIn("sticky_preview_btn", source)
+        self.assertEqual("P", STICKY_PREVIEW_BUTTON_TEXT)
+        self.assertIn("mesh-free beam geometry", STICKY_PREVIEW_BUTTON_TOOLTIP)
+        self.assertIn("owner.run_parametric_generator(owner.current_mode)", connect_block)
         self.assertNotIn("preview=True", connect_block)
-        self.assertNotIn("STICKY_PREVIEW_BUTTON", source + constants_source)
+        self.assertLess(action_block.index("owner.sticky_preview_btn"), action_block.index("owner.sticky_generate_btn"))
+        self.assertIn("_make_action_button(STICKY_PREVIEW_BUTTON_TEXT, C_BTN_BLUE)", source)
 
     def test_generate_aligns_below_auto_mesh_without_a_legacy_offset(self) -> None:
         """Generate must sit directly below the left-aligned Auto Mesh button."""
@@ -175,26 +181,26 @@ class StickyActionLayoutTest(unittest.TestCase):
         self.assertIn("_make_adaptive_interior_checkbox(owner)", representation)
         self.assertIn("_add_representation_row(owner, outer)", source)
 
-    def test_multiple_generate_all_lives_above_generate(self) -> None:
-        """Multiple Generate All must stay in the shared sticky bar header."""
+    def test_multiple_active_generate_lives_above_generate(self) -> None:
+        """Multiple A.Generate must stay in the shared sticky bar header."""
         source = _source("ui_components/sticky_actions_bar.py")
         state_source = _source("ui_components/main_window_mode_state_mixin.py")
         header_block = source.split("def _add_header_row", 1)[1].split("def _row_widget", 1)[0]
 
-        self.assertEqual("A.Generate", STICKY_GENERATE_ALL_BUTTON_TEXT)
-        self.assertIn("_make_generate_all_button(owner)", header_block)
-        self.assertLess(header_block.index("_make_auto_mesh_button"), header_block.index("_make_generate_all_button"))
-        self.assertIn("owner.sticky_generate_all_btn.clicked.connect(owner.generate_all_current_mode)", source)
-        self.assertIn("def generate_all_current_mode(self) -> None:", state_source)
+        self.assertEqual("A.Generate", STICKY_GENERATE_ACTIVE_BUTTON_TEXT)
+        self.assertIn("_make_generate_active_button(owner)", header_block)
+        self.assertLess(header_block.index("_make_auto_mesh_button"), header_block.index("_make_generate_active_button"))
+        self.assertIn("button.clicked.connect(owner.generate_active_multiple_sample)", source)
+        self.assertIn("def generate_active_multiple_sample(self) -> None:", state_source)
         self.assertIn("button.setVisible(self.current_mode == MULTIPLE_MODE)", state_source)
-        self.assertIn("_sync_sticky_generate_all_button()", state_source)
+        self.assertIn("_sync_sticky_generate_active_button()", state_source)
 
-    def test_multiple_page_does_not_own_generate_all_button(self) -> None:
-        """Generate All must not return as a local Multiple page patch."""
+    def test_multiple_page_does_not_own_active_generate_button(self) -> None:
+        """A.Generate must not return as a local Multiple page patch."""
         multiple_source = _source("ui_components/multiple_page.py")
 
-        self.assertNotIn("Generate All", multiple_source)
-        self.assertNotIn("sticky_generate_all_btn", multiple_source)
+        self.assertNotIn("A.Generate", multiple_source)
+        self.assertNotIn("sticky_generate_active_btn", multiple_source)
 
     def test_sticky_actions_divider_sits_above_auto_mesh_row(self) -> None:
         """A thin divider must separate mode content from the sticky action controls."""

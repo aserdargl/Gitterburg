@@ -53,7 +53,6 @@ class ModeValueCollectorsTest(unittest.TestCase):
     def test_family_normalization_matches_existing_modes(self) -> None:
         """Displayed family text must normalize to generation keys."""
         self.assertEqual("porous", normalize_family_text("Porous"))
-        self.assertEqual("auxetic", normalize_family_text("Auxetic"))
         self.assertEqual("lattice", normalize_family_text("Truss Lattice"))
         self.assertEqual("tpms", normalize_family_text("Lattice"))
         self.assertEqual("tpms", normalize_family_text("TPMS"))
@@ -61,7 +60,6 @@ class ModeValueCollectorsTest(unittest.TestCase):
     def test_main_tab_family_resolution_matches_existing_behavior(self) -> None:
         """Hybrid tab family fallback must preserve existing main-tab behavior."""
         self.assertEqual("lattice", family_from_main_tab("lattice"))
-        self.assertEqual("auxetic", family_from_main_tab("auxetic"))
         self.assertEqual("tpms", family_from_main_tab("tpms"))
 
     def test_hybrid_lattice_does_not_require_removed_metric_controls(self) -> None:

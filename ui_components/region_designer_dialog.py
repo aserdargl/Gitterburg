@@ -21,7 +21,6 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QScrollArea,
     QSplitter,
-    QSlider,
     QTableWidget,
     QVBoxLayout,
     QWidget,
@@ -30,7 +29,7 @@ from services.window_size_state import bind_window_size_state
 from services.mesh_spacing import mesh_spacing_unit_items
 
 from services.region_project_domain import RegionProject, CAD_BOUNDARY_PADDING_MM
-from ui_components.custom_widgets import _fit_combo_popup_width
+from ui_components.custom_widgets import _fit_combo_popup_width, _NoScrollSlider
 from ui_components.compact_button_tooltips import set_axis_selection_purpose
 from resources import image_asset_path
 from constants import (
@@ -177,7 +176,6 @@ FAMILY_LABELS = {
     "tpms": "TPMS",
     "lattice": "LATTICE",
     "porous": "POROUS",
-    "auxetic": "AUXETIC",
 }
 
 
@@ -542,7 +540,7 @@ class RegionDesignerDialog(RegionDesignerTableMixin, RegionDesignerMergeMixin, R
             axis_button.clicked.connect(lambda _checked=False, value=axis: self._set_preview_section_axis(value))
             camera_layout.addWidget(axis_button)
             self.preview_section_axis_buttons[axis] = axis_button
-        self.section_position_slider = QSlider(Qt.Orientation.Horizontal)
+        self.section_position_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
         self.section_position_slider.setRange(-100, 100)
         self.section_position_slider.setValue(self.preview_section_position)
         self.section_position_slider.setFixedSize(150, 30)

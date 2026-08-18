@@ -136,8 +136,7 @@ def create_plate_page(builder, mode):
             builder.app.inputs["shell_thickness"],
             builder.app.inputs["shell_rise"],
         ])
-    live_group, live_toggle, _live_controls_layout = builder._add_live_slider_panel(layout, mode, live_keys, live_widgets)
-    layout.addWidget(live_group)
+    _live_group, live_toggle, _live_controls_layout = builder._add_live_slider_panel(layout, mode, live_keys, live_widgets)
 
     equation_group, equation_box = builder._create_equation_group()
     equation_box.setPlainText(plate_equation_text(builder, mode))
@@ -150,10 +149,9 @@ def create_plate_page(builder, mode):
             "pattern": pattern,
             "sample": sample,
             "preview": preview_group,
-            "live": live_group,
             "equation": equation_group,
         },
-        "groups": [parameters, sample, pattern, preview_group, live_group, equation_group],
+        "groups": [parameters, sample, pattern, preview_group, equation_group],
         "equation_group": equation_group,
         "equation_box": equation_box,
         "live_toggle": live_toggle,

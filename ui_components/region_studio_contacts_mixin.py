@@ -74,8 +74,20 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
             self.app.region_studio_project.regions.extend(added.regions)
             self._region_studio_refresh_table()
             self._region_contacts_refresh()
+            self._show_region_import_preview()
             self.app.region_studio_status.setText(f"Imported {len(added.regions)} region(s) from {len(paths)} file(s).")
             self.app.status.setText(self.app.region_studio_status.text())
+
+        def _show_region_import_preview(self) -> None:
+            """Show newly imported Region Studio geometry before generation."""
+            from services.import_preview_mesh import load_region_import_preview
+
+            preview = load_region_import_preview(self.app.region_studio_project.regions)
+            self.app._show_imported_mesh(
+                preview.mesh,
+                reset_camera=True,
+                overlay_info=preview.overlay_info,
+            )
 
         def _region_studio_clear(self) -> None:
             self.app.stop_active_operations()
@@ -142,14 +154,6 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
             name.setFixedWidth(60)
             title_row.addWidget(color_chip)
             title_row.addWidget(name)
-            quick_buttons = {}
-            for key, label in family_items:
-                quick_btn = QPushButton(label)
-                quick_btn.setFixedSize(50 if key != "lattice" else 55, 20)
-                quick_btn.setToolTip(f"Set region type to {label}")
-                quick_btn.clicked.connect(lambda _checked=False, value=key, combo=family: combo.setCurrentIndex(max(0, combo.findData(value))))
-                quick_buttons[key] = quick_btn
-                title_row.addWidget(quick_btn)
             transparent_btn = QPushButton("Transp")
             invisible_btn = QPushButton("Hide")
             for button in (transparent_btn, invisible_btn):
@@ -254,7 +258,6 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
                 "card": card,
                 "color": color,
                 "color_chip": color_chip,
-                "quick_buttons": quick_buttons,
                 "transparent": transparent_btn,
                 "hidden": invisible_btn,
                 "invisibility": invisibility_slider,

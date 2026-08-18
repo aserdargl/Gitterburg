@@ -33,18 +33,34 @@ MODE_EQUATION_NOTES = {
     ),
 }
 
-TWIST_FIELD_NOTE = (
+TWIST_FIELD_HEADER = (
     "Twist (Field-Space Coordinate Transformation)\n"
-    "The local rotation is theta(s) = theta_max s, where s is normalized axial position. "
-    "The relevant coordinate pair is rotated by [u'; v'] = "
+)
+
+TWIST_MESH_HEADER = (
+    "Generated Twist (Post-Mesh Coordinate Transformation)\n"
+    "After iso-surface extraction, every vertex uses the selected coordinate-space rotation. "
+)
+
+TWIST_ROTATION_NOTE = (
+    "The rotated pair follows [u'; v'] = "
     "[cos(theta)u - sin(theta)v; sin(theta)u + cos(theta)v] before field evaluation."
 )
 
-TWIST_MESH_NOTE = (
-    "Generated Twist (Post-Mesh Coordinate Transformation)\n"
-    "After iso-surface extraction, each vertex uses the same progressive rotation "
-    "theta(s) = theta_max s. This deforms the realized mesh without redefining its implicit field."
-)
+TWIST_SYSTEM_NOTES = {
+    "cartesian": (
+        "Each enabled Cartesian component uses theta_i = theta_i,max(q_i/L_i) "
+        "and rotates the coordinate pair perpendicular to axis i."
+    ),
+    "cylindrical": (
+        "Azimuth is rotated by theta = theta_r(r/r_max) + theta_z(z/L_z) "
+        "+ theta_phi((phi+pi)/(2pi))."
+    ),
+    "spherical": (
+        "Azimuth is rotated by theta = theta_r(r/r_max) + theta_polar(polar/pi) "
+        "+ theta_azimuth((azimuth+pi)/(2pi))."
+    ),
+}
 
 
 def mode_equation_note(mode: str) -> str:
@@ -52,12 +68,12 @@ def mode_equation_note(mode: str) -> str:
     return MODE_EQUATION_NOTES.get(mode, "")
 
 
-def twist_equation_note(field_enabled: bool, mesh_enabled: bool) -> str:
+def twist_equation_note(field_enabled: bool, mesh_enabled: bool, system: str = "cartesian") -> str:
     """Return mathematical notes for the enabled twist stages."""
-    notes = []
+    semantics = TWIST_SYSTEM_NOTES.get(system, TWIST_SYSTEM_NOTES["cartesian"])
+    notes: list[str] = []
     if field_enabled:
-        notes.append(TWIST_FIELD_NOTE)
+        notes.append(f"{TWIST_FIELD_HEADER}{semantics} {TWIST_ROTATION_NOTE}")
     if mesh_enabled:
-        notes.append(TWIST_MESH_NOTE)
+        notes.append(f"{TWIST_MESH_HEADER}{semantics} This deforms the realized mesh.")
     return "\n\n".join(notes)
-

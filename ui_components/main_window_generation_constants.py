@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from services.cad_structure_modes import CAD_STRUCTURE_MODES
 from services.model_service_constants import (
     PHYSICAL_THICKNESS_APPROXIMATE_PROFILE_KEY,
     PHYSICAL_THICKNESS_PROFILE_KEY,
@@ -60,7 +59,7 @@ MULTIPLE_STATUS_SAMPLE_TEMPLATE = (
 PREVIEW_LABEL = "preview"
 REGION_GENERATION_ERROR_HEADLINE = "Failed to generate Region Studio."
 REGION_GENERATION_ERROR_MODE = "Region Studio"
-REGION_GENERATION_MODES = {"Region Studio", "Contacts", *CAD_STRUCTURE_MODES}
+REGION_GENERATION_MODES = {"Region Studio", "Contacts"}
 RUST_ACCELERATION_NOTIFICATION_TEMPLATE = "Rust Acceleration error: {warning}"
 TURKISH_GENERATION_ERROR_HEADLINE_TEMPLATE = "{label} olusturulamadi."
 TURKISH_GENERATION_ERROR_TITLE = "Olusturma Hatasi"

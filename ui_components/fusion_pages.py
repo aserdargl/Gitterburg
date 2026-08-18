@@ -22,8 +22,6 @@ from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X
 from services.merge_coordinate import normalized_merge_axis_label
 from services.merge_methods import merge_method_by_display_name
 from services.lattice_variant_constants import LATTICE_VARIANT_KEY
-from services.structure_family_visibility import VISIBLE_STRUCTURE_FAMILIES
-from .collapsible_group_box import create_collapsible_group_box
 from services.model_service_constants import (
     CORE_LAYER_AXIS_LABEL,
     CORE_LAYER_CARTESIAN,
@@ -162,17 +160,6 @@ def sequential_mode_state(builder, mode: str) -> dict:
 def fusion_core_layers_enabled(builder, mode: str) -> bool:
     """Return whether the mode owns per-structure physical volumes."""
     return mode == CORE_LAYERS_MODE or builder._is_fusion_mode(mode)
-
-
-def sequential_structure_defaults(builder, mode: str, index: int) -> tuple[str, str]:
-    if builder._is_fusion_mode(mode):
-        family_defaults = list(VISIBLE_STRUCTURE_FAMILIES)
-        family = family_defaults[index % len(family_defaults)]
-    else:
-        family = builder._family_for_mode("Hybrid")
-    items = builder._fusion_items_for_family(family)
-    name = items[index % len(items)] if items else "Gyroid"
-    return family, name
 
 
 def hybrid_structure_items(builder) -> list[str]:
@@ -389,80 +376,6 @@ def refresh_sequential_ui(builder, mode: str):
         ]
         debug_parts.append(_sequential_axis_debug_label(builder, mode, axis))
         debug_label.setText(" | ".join(debug_parts))
-    builder._rebuild_sequential_live_controls(mode)
-
-
-def rebuild_sequential_live_controls(builder, mode: str):
-    meta = builder.app.page_meta.get(mode, {})
-    dynamic_layout = meta.get("live_dynamic_layout")
-    dynamic_group = meta.get("live_dynamic_group")
-    if dynamic_layout is None or dynamic_group is None:
-        return
-    if not isValid(dynamic_layout) or not isValid(dynamic_group):
-        return
-
-    while dynamic_layout.count():
-        item = dynamic_layout.takeAt(0)
-        if item.widget():
-            item.widget().deleteLater()
-
-    slider_count = 0
-    state = sequential_mode_state(builder, mode)
-
-    density_group = create_collapsible_group_box("Structure Sliders")
-    density_layout = density_group.layout()
-    density_layout.setSpacing(4)
-    for index, structure in enumerate(getattr(builder.app, state["structure_widgets_attr"], []), start=1):
-        slider_count += _add_structure_sliders(builder, density_layout, structure, index, mode)
-    dynamic_layout.addWidget(density_group)
-
-    for index, merge in enumerate(getattr(builder.app, state["merge_widgets_attr"], []), start=1):
-        method = merge_method_by_display_name(merge["method"].currentText())
-        method_group = create_collapsible_group_box(f"Merge {index} Sliders")
-        method_layout = method_group.layout()
-        method_layout.setSpacing(4)
-        local_count = 0
-        for definition in method.parameter_definitions():
-            control = merge.get("param_widgets", {}).get(definition.key)
-            spec = builder._merge_parameter_slider_spec(definition)
-            if control is None or spec is None or not isinstance(control, QLineEdit):
-                continue
-            minimum, maximum, scale, integer = spec
-            builder._add_external_bound_slider(
-                method_layout,
-                control,
-                f"M{index} {builder._compact_merge_parameter_caption(definition.key, definition.label)}",
-                minimum,
-                maximum,
-                scale,
-                mode,
-                integer=integer,
-            )
-            local_count += 1
-            slider_count += 1
-        method_group.setVisible(local_count > 0)
-        if local_count > 0:
-            dynamic_layout.addWidget(method_group)
-
-    dynamic_group.setVisible(slider_count > 0)
-
-
-def _add_structure_sliders(builder, layout: QVBoxLayout, structure: dict, index: int, mode: str) -> int:
-    count = 0
-    if structure.get("cell") is not None:
-        builder._add_external_bound_slider(layout, structure["cell"], f"S{index} Cell", 0.1, 20.0, 100, mode, integer=False)
-        count += 1
-    label, minimum, maximum = _structure_value_slider_spec(structure, index)
-    builder._add_external_bound_slider(layout, structure["density"], label, minimum, maximum, 100, mode, integer=False)
-    return count + 1
-
-
-def _structure_value_slider_spec(structure: dict, index: int) -> tuple[str, float, float]:
-    if structure_thickness_control_mode(structure) == STRUCTURE_THICKNESS_MODE:
-        return f"S{index} Thickness", 0.01, 20.0
-    return f"S{index} Density", 5.0, 95.0
-
-
 def update_hybrid_card_opacity(builder, value: int, value_label: QLabel | None = None):
     builder.app.hybrid_card_alpha = int(max(0, min(120, int(value))))
     if value_label is not None:
@@ -471,6 +384,38 @@ def update_hybrid_card_opacity(builder, value: int, value_label: QLabel | None =
     for index, widget in enumerate(getattr(builder.app, state["structure_widgets_attr"], [])):
         color = _structure_color(widget, index)
         _apply_hybrid_structure_card_color(builder, widget, color)
+
+
+def bind_sequential_inline_sliders(builder, mode: str, toggle) -> None:
+    state = sequential_mode_state(builder, mode)
+    structures = getattr(builder.app, state["structure_widgets_attr"], [])
+    for structure in structures:
+        _bind_structure_inline_sliders(builder, mode, toggle, structure)
+    merges = getattr(builder.app, state["merge_widgets_attr"], [])
+    for merge in merges:
+        _bind_merge_inline_sliders(builder, mode, toggle, merge)
+
+
+def _bind_structure_inline_sliders(builder, mode: str, toggle, structure: dict) -> None:
+    builder._bind_external_inline_live_slider(
+        mode, structure["density_label"], structure["density"],
+        "Density / Thickness", (0.01, 95.0, 100, False), toggle,
+    )
+    if structure.get("cell") is not None:
+        builder._bind_external_inline_live_slider(
+            mode, structure["cell_label"], structure["cell"], "Cell", (0.1, 20.0, 100, False), toggle,
+        )
+
+
+def _bind_merge_inline_sliders(builder, mode: str, toggle, merge: dict) -> None:
+    method = merge_method_by_display_name(builder._selected_merge_display_name(merge["method"]))
+    for definition in method.parameter_definitions():
+        control = merge.get("param_widgets", {}).get(definition.key)
+        label = merge.get("param_labels", {}).get(definition.key)
+        spec = builder._merge_parameter_slider_spec(definition)
+        if label is not None and isinstance(control, QLineEdit) and spec is not None:
+            text = builder._compact_merge_parameter_caption(definition.key, definition.label)
+            builder._bind_external_inline_live_slider(mode, label, control, text, spec, toggle)
 
 
 def collect_sequential_merge_parameters(builder, merge_widget: dict) -> dict:
@@ -837,12 +782,8 @@ def create_sequential_merge_page(builder, mode: str):
         live_keys.append(f"{mode}_lz")
     if mode != CORE_LAYERS_MODE and not is_fusion:
         live_keys.insert(0, cell_key)
-    live_group, live_toggle, live_controls_layout = builder._add_live_slider_panel(layout, mode, live_keys, live_widgets)
-    live_dynamic_group = create_collapsible_group_box("Hybrid / Fusion Sliders")
-    live_dynamic_layout = live_dynamic_group.layout()
-    live_dynamic_layout.setSpacing(6)
-    live_controls_layout.addWidget(live_dynamic_group)
-    layout.addWidget(live_group)
+    _live_group, live_toggle, _live_controls_layout = builder._add_live_slider_panel(layout, mode, live_keys, live_widgets)
+    bind_sequential_inline_sliders(builder, mode, live_toggle)
 
     equation_group, equation_box = builder._create_equation_group()
     layout.addWidget(equation_group)
@@ -856,18 +797,14 @@ def create_sequential_merge_page(builder, mode: str):
             "regions": regions_group,
             "twist": twist_group,
             "sample": sample,
-            "live": live_group,
             "equation": equation_group,
         },
-        "groups": [g for g in [unit_cell_group, params, regions_group, twist_group, sample, live_group, equation_group] if g is not None],
+        "groups": [g for g in [unit_cell_group, params, regions_group, twist_group, sample, equation_group] if g is not None],
         "equation_group": equation_group,
         "equation_box": equation_box,
         "live_toggle": live_toggle,
-        "live_dynamic_group": live_dynamic_group,
-        "live_dynamic_layout": live_dynamic_layout,
         "debug_label": debug_label,
     }
-    rebuild_sequential_live_controls(builder, mode)
     refresh_sequential_ui(builder, mode)
     if not is_fusion:
         builder.app.update_radius_state(mode)

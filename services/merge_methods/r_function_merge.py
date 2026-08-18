@@ -9,6 +9,7 @@ from .base_merge_method import (
     MergeContext,
     MergeFieldState,
     MergeMethodParameter,
+    interpolated_threshold,
     transition_coordinate,
 )
 from .r_function_constants import (
@@ -79,7 +80,7 @@ class RFunctionMergeMethod(BaseMergeMethod):
         right_signed = right.as_signed()
         fused = _selected_r_function(left_signed, right_signed, params)
         signed = np.where(t <= 0.0, left_signed, np.where(t >= 1.0, right_signed, fused))
-        return _signed_state(right, signed.astype(np.float32, copy=False))
+        return _signed_state(left, right, signed.astype(np.float32, copy=False), t)
 
 
 def _selected_r_function(
@@ -92,8 +93,13 @@ def _selected_r_function(
     return _r_union(left, right, sharpness, emphasis)
 
 
-def _signed_state(right: MergeFieldState, signed: np.ndarray) -> MergeFieldState:
+def _signed_state(
+    left: MergeFieldState,
+    right: MergeFieldState,
+    signed: np.ndarray,
+    weight: np.ndarray,
+) -> MergeFieldState:
     return MergeFieldState(
-        right.name, right.family, signed, np.zeros_like(signed, dtype=np.float32),
+        right.name, right.family, signed, interpolated_threshold(left, right, weight),
         signed, signed_field_authoritative=True,
     )

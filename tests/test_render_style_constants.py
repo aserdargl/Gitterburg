@@ -205,6 +205,7 @@ class _FakeActorProperty:
         self.edge_color = None
         self.edge_opacity = None
         self.line_width = None
+        self.opacity = None
 
     def EdgeVisibilityOn(self) -> None:
         self.edge_visible = True
@@ -220,6 +221,9 @@ class _FakeActorProperty:
 
     def SetEdgeOpacity(self, opacity: float) -> None:
         self.edge_opacity = opacity
+
+    def SetOpacity(self, opacity: float) -> None:
+        self.opacity = opacity
 
     def SetInterpolationToFlat(self) -> None:
         pass

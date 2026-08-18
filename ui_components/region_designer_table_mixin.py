@@ -35,6 +35,7 @@ from constants import (
     C_BTN_BLUE,
     C_BTN_GREEN,
     C_BTN_RED,
+    DEFAULT_TPMS_ITEM,
     EXPERIMENTAL_REFERENCE_SUFFIX,
     MESH_INPUT_DEFAULT_POINTS,
 )
@@ -171,7 +172,6 @@ FAMILY_LABELS = {
     "tpms": "TPMS",
     "lattice": "LATTICE",
     "porous": "POROUS",
-    "auxetic": "AUXETIC",
 }
 
 class RegionDesignerTableMixin:
@@ -208,7 +208,14 @@ class RegionDesignerTableMixin:
             self.project.regions.extend(added.regions)
             self.project.transitions.extend(added.transitions)
             self._populate_table()
+            self._show_imported_regions()
             self._set_host_status(f"Imported {len(added.regions)} region(s) from {len(paths)} file(s).")
+
+        def _show_imported_regions(self) -> None:
+            """Render newly imported Region Designer geometry immediately."""
+            from services.import_preview_mesh import load_region_import_preview
+
+            self._render_imported_preview(load_region_import_preview(self.project.regions))
 
         def load_project(self, path: str) -> None:
             self.project = load_region_project(path)
@@ -446,7 +453,7 @@ class RegionDesignerTableMixin:
             dialog_class = globals().get("RegionDesignerDialog")
             if dialog_class is not None:
                 dialog_class._apply_combo_item_roles(combo)
-            target = canonical_structure_item(current or DEFAULT_STRUCTURE_BY_FAMILY.get(family, "Gyroid"))
+            target = canonical_structure_item(current or DEFAULT_STRUCTURE_BY_FAMILY.get(family, DEFAULT_TPMS_ITEM))
             target_index = combo.findText(target)
             if target_index < 0:
                 target_key = _structure_key(target)

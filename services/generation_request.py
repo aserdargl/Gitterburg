@@ -16,3 +16,4 @@ class GenerationRequest:
     point_budget: int | None
     performance_profile: str
     cache_key: str
+    direct_geometry: bool = False

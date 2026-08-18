@@ -204,6 +204,7 @@ class NavigationBuilder:
             item = layout.takeAt(0)
             widget = item.widget()
             if widget is not None and delete_widgets:
+                widget.hide()
                 widget.deleteLater()
 
     def refresh_theme(self):

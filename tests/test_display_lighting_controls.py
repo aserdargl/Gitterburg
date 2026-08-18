@@ -108,6 +108,9 @@ class _FakeActorProperty:
     def EdgeVisibilityOff(self) -> None:
         pass
 
+    def SetOpacity(self, _value: float) -> None:
+        pass
+
     def SetInterpolationToFlat(self) -> None:
         self.interpolation = "flat"
 

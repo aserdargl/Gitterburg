@@ -160,7 +160,6 @@ FAMILY_LABELS = {
     "tpms": "TPMS",
     "lattice": "LATTICE",
     "porous": "POROUS",
-    "auxetic": "AUXETIC",
 }
 
 class RegionDesignerMergeMixin:

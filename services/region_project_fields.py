@@ -5,6 +5,7 @@ from typing import Any
 
 import numpy as np
 
+from constants import DEFAULT_TPMS_ITEM
 from core.analysis import MeshStats
 from services.mesh_scalar_sampling import sample_volume_field
 from services.merge_methods import merge_method_by_display_name
@@ -407,7 +408,7 @@ def _combined_imported_geometry(project: RegionProject) -> tuple[ImportedGeometr
 
 def _structure_from_recipe(recipe: RegionRecipe) -> dict[str, Any]:
     family = recipe.family.lower()
-    structure = recipe.structure or DEFAULT_STRUCTURE_BY_FAMILY.get(family, "Gyroid")
+    structure = recipe.structure or DEFAULT_STRUCTURE_BY_FAMILY.get(family, DEFAULT_TPMS_ITEM)
     data = {
         "name": recipe.name,
         "family": family,

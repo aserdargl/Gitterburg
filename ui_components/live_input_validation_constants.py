@@ -1,0 +1,9 @@
+"""Presentation constants for contextual Live input validation."""
+
+LIVE_INPUT_ERROR_OBJECT_NAME = "LiveInputValidationPopup"
+LIVE_INPUT_ERROR_OFFSET_PX = 6
+LIVE_INPUT_ERROR_MARGIN_HORIZONTAL_PX = 8
+LIVE_INPUT_ERROR_MARGIN_VERTICAL_PX = 5
+LIVE_INPUT_ERROR_MAX_WIDTH = 320
+LIVE_INPUT_INVALID_PROPERTY = "liveInputInvalid"
+

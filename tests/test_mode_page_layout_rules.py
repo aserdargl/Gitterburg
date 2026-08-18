@@ -48,7 +48,6 @@ class ModePageLayoutRulesTest(unittest.TestCase):
             Path(file_name).read_text(encoding="utf-8")
             for file_name in [
                 "ui_components/advanced_pages.py",
-                "ui_components/cad_sketch_page.py",
                 "ui_components/custom_pages.py",
                 "ui_components/fdm_printing_page.py",
                 "ui_components/fusion_pages.py",
@@ -317,12 +316,14 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertIn("QSizePolicy.Policy.Expanding", spacer_block)
         self.assertIn("self._sync_left_panel_content_spacer()", sticky_block)
 
-    def test_porous_equations_precede_live_panel(self) -> None:
-        """Porous definitions must stay above the compact live panel."""
+    def test_porous_page_does_not_restore_bottom_live_panel(self) -> None:
+        """Porous definitions must not be followed by the removed Live panel."""
         source = Path("ui_components/porous_pages.py").read_text(encoding="utf-8")
         block = source.split("def _create_porous_page", 1)[1].split("def _porous_equation_text", 1)[0]
 
-        self.assertLess(block.index("layout.addWidget(equation_group)"), block.index("layout.addWidget(live_group)"))
+        self.assertIn("layout.addWidget(equation_group)", block)
+        self.assertNotIn("layout.addWidget(live_group)", block)
+        self.assertIn("_add_live_slider_panel", block)
 
     def test_fdm_main_toggle_file_is_removed(self) -> None:
         """Removed Send 3D button must not survive as a stale helper file."""
@@ -405,18 +406,32 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertNotIn("setMaximumHeight(86)", source)
         self.assertNotIn("setMaximumHeight(72)", source)
 
-    def test_closed_live_slider_panel_stays_compact(self) -> None:
-        """Closed 3D Live groups must not expand into a blank lower panel."""
+    def test_live_slider_uses_header_toggle_without_old_bottom_panel(self) -> None:
+        """Live controls must use the mode header and contextual slider path."""
         source = Path("ui_components/mode_page_core_mixin.py").read_text(encoding="utf-8")
 
-        self.assertIn('live_group = self._make_group("3D Live")', source)
-        self.assertIn("live_group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)", source)
-        self.assertIn("controls_container.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)", source)
-        self.assertIn("def _sync_live_group_height", source)
-        self.assertIn("LIVE_SLIDER_COLLAPSED_HEIGHT", Path("constants.py").read_text(encoding="utf-8"))
-        self.assertIn("live_group.setFixedHeight(LIVE_SLIDER_COLLAPSED_HEIGHT)", source)
-        self.assertIn("live_group.setMaximumHeight(live_group.sizeHint().height())", source)
-        self.assertIn("live_group.updateGeometry()", source)
+        self.assertIn("header.insertWidget(1, toggle)", source)
+        self.assertIn("_activate_inline_live_sliders", source)
+        self.assertIn("inline_live_slider_controller.bind", source)
+        self.assertNotIn('self._make_group("3D Live")', source)
+        self.assertNotIn("LIVE_SLIDER_COLLAPSED_HEIGHT", Path("constants.py").read_text(encoding="utf-8"))
+
+    def test_old_fusion_live_slider_group_cannot_return(self) -> None:
+        """Fusion refresh must not rebuild the removed duplicate slider groups."""
+        source = Path("ui_components/fusion_pages.py").read_text(encoding="utf-8")
+
+        self.assertNotIn("Hybrid / Fusion Sliders", source)
+        self.assertNotIn("rebuild_sequential_live_controls", source)
+        self.assertIn("bind_sequential_inline_sliders", source)
+
+    def test_standard_modes_all_receive_header_live_controls(self) -> None:
+        """Normal and sibling generator pages must not retain a Hierarchic-only gate."""
+        source = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
+        block = source.split("def create_mode_page", 1)[1].split("def _add_custom_strut_editor_button", 1)[0]
+
+        self.assertNotIn('if mode == "Hierarchic"', block)
+        self.assertIn("existing_input_keys = set(self.app.inputs)", block)
+        self.assertIn("self._add_live_slider_panel(", block)
 
     def test_core_layers_radius_state_does_not_require_old_lz_input(self) -> None:
         """Core Layers page creation must not revive the removed local Z input."""

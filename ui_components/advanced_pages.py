@@ -1,5 +1,5 @@
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QLineEdit, QPlainTextEdit, QVBoxLayout, QWidget
 
 from services.advanced_equation_notes import (
     DEFAULT_ADVANCED_EQUATION,
@@ -33,6 +33,7 @@ _IMPLICIT_BAR_HEIGHT = 58
 class AdvancedPageMixin:
     def _create_weierstrass_page(self, mode: str):
         scroll, _, layout = self._make_scroll_page()
+        existing_input_keys = set(self.app.inputs)
         title, _subtitle = self._add_mode_page_header(layout, mode, self._weierstrass_subtitle(mode))
         dimensions = self._make_group("Surface Parameters")
         self._add_weierstrass_controls(dimensions.layout(), mode)
@@ -41,7 +42,15 @@ class AdvancedPageMixin:
             self._add_weierstrass_equation(layout, mode)
         else:
             self._add_parametric_implicit_bar(layout, mode)
-        self.app.page_meta[mode] = {"title": title, "groups": [dimensions]}
+        new_keys = [key for key in self.app.inputs if key not in existing_input_keys]
+        slider_keys = [key for key in new_keys if isinstance(self.app.inputs[key], QLineEdit)]
+        live_widgets = [self.app.inputs[key] for key in new_keys]
+        _group, live_toggle, _controls = self._add_live_slider_panel(
+            layout, mode, slider_keys, live_widgets
+        )
+        self.app.page_meta[mode] = {
+            "title": title, "groups": [dimensions], "live_toggle": live_toggle,
+        }
         layout.addStretch()
         return scroll
 

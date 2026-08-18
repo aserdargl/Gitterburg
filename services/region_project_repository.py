@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from constants import DEFAULT_TPMS_ITEM
 from services.region_project_domain import (
     CAD_BOUNDARY_PADDING_MM,
     DEFAULT_STRUCTURE_BY_FAMILY,
@@ -68,7 +69,7 @@ def region_project_from_dict(raw: dict[str, Any]) -> RegionProject:
     regions = []
     for index, item in enumerate(raw.get("regions", []), start=1):
         family = _visible_family(item.get("family"))
-        structure = str(item.get("structure") or DEFAULT_STRUCTURE_BY_FAMILY.get(family, "Gyroid"))
+        structure = str(item.get("structure") or DEFAULT_STRUCTURE_BY_FAMILY.get(family, DEFAULT_TPMS_ITEM))
         transparent = bool(item.get("transparent", False))
         hidden = bool(item.get("hidden", False))
         regions.append(

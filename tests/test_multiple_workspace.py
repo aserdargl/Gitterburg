@@ -62,6 +62,7 @@ from services.multiple_design_model import generate_multiple_model
 from services.multiple_sample_selection import multiple_sample_index_for_face
 from services.multiple_viewport_selection import MultipleViewportSelectionController
 from ui_components.main_window_mode_state_mixin import MainWindowModeStateMixin
+from ui_components.main_window_mode_value_mixin import MainWindowModeValueMixin
 from ui_components.left_panel_state_mixin import LeftPanelStateMixin
 from ui_components.mode_value_collectors import STRUCTURE_DENSITY_PROPERTY
 from ui_components.multiple_page import MultiplePageMixin, _MultipleEmbeddedModeApp
@@ -186,7 +187,7 @@ class MultipleWorkspaceTest(unittest.TestCase):
         self.assertTrue(calls[0][1]["grad_z"])
         self.assertIn("structures", calls[1][1])
         self.assertEqual(1.5, calls[2][1]["cell_x"])
-        self.assertEqual("Schwarz P", calls[3][1]["tpms_secondary"])
+        self.assertEqual("Gyroid", calls[3][1]["tpms_secondary"])
 
     def test_multiple_chain_keeps_hybrid_mode_with_gradient_modifier(self) -> None:
         """Hybrid then Gradient must not fall back to generating only Gradient."""
@@ -850,13 +851,15 @@ class MultipleWorkspaceTest(unittest.TestCase):
         self.assertIn("if self.current_mode == MULTIPLE_MODE:", sticky_block)
         self.assertIn("self._store_current_multiple_sample()", sticky_block)
 
-    def test_generate_all_applies_sticky_mesh_to_every_sample(self) -> None:
-        """A.Generate must not keep using only the selected sample mesh."""
-        app = _MultipleGenerateAllProbe()
-        app.generate_all_current_mode()
-        self.assertEqual([(MULTIPLE_MODE, False)], app.run_generator_calls)
-        self.assertEqual([0.25, 0.25], [sample[MULTIPLE_SAMPLE_MESH_KEY] for sample in app.multiple_samples])
-        self.assertEqual("0.25", app.inputs["Multiple_mesh"].text())
+    def test_multiple_generate_buttons_keep_distinct_scopes(self) -> None:
+        """Generate must include all samples while A.Generate includes only the active sample."""
+        app = _MultipleGenerationProbe()
+
+        app.run_generator(MULTIPLE_MODE)
+        app.generate_active_multiple_sample()
+
+        self.assertEqual([(MULTIPLE_MODE, ["S1", "S2"]), (MULTIPLE_MODE, ["S2"])], app.run_generator_calls)
+        self.assertFalse(app._generate_active_multiple_sample_only)
 
     def test_add_sample_refreshes_multiple_preview(self) -> None:
         """Add must refresh the Multiple preview without requiring Generate."""
@@ -1123,18 +1126,24 @@ class _FakeMultipleApp:
         self.render_settings_calls.append(reset_camera)
 
 
-class _MultipleGenerateAllProbe(MainWindowModeStateMixin):
+class _MultipleGenerationProbe(MainWindowModeStateMixin, MainWindowModeValueMixin):
     def __init__(self) -> None:
         self.current_mode = MULTIPLE_MODE
         self.run_generator_calls = []
-        self.sticky_mesh_input = _FakeSpin(0.25)
-        self.sticky_mesh_unit_combo = _FakeCombo("mm")
-        self.inputs = {"Multiple_mesh": _FakeLineEdit("0.15")}
-        self.input_meta = {}
+        self.page_builder = object()
+        self.multiple_selected_index = 1
+        self.multiple_grid_x = 2
+        self.multiple_grid_y = 1
+        self.multiple_grid_z = 1
         self.multiple_samples = [_named_sample("S1"), _named_sample("S2")]
 
     def run_generator(self, mode: str, preview: bool = False) -> None:
-        self.run_generator_calls.append((mode, preview))
+        values = self._collect_mode_values(mode)
+        names = [sample[MULTIPLE_SAMPLE_NAME_KEY] for sample in values[MULTIPLE_SAMPLE_VALUES_KEY]]
+        self.run_generator_calls.append((mode, names))
+
+    def get_val(self, _key: str) -> float:
+        return 1.0
 
 
 class _LeftPanelMultipleSpacingProbe(LeftPanelStateMixin):

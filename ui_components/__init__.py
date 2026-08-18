@@ -1,19 +1,20 @@
-from .custom_widgets import (
-    _MeshRotationStyle,
-    _NoScrollComboBox,
-    _NoScrollSlider,
-    _ComboScrollFilter,
-    _fit_combo_popup_width,
-    _compute_display_color,
-    _slider_to_azimuth,
-    _slider_to_elevation,
-    _azimuth_to_slider,
-    _elevation_to_slider,
-)
-from .mode_pages import ModePageBuilder
-from .navigation import NavigationBuilder
-from .render_mixin import RenderMixin
-from .appearance_mixin import AppearanceMixin
-from .main_window_layout import MainWindowLayoutMixin
-from .ui_edit_mixin import UiEditMixin
-from .update_mixin import UpdateMixin
+"""Lazy public API for desktop UI components."""
+
+from importlib import import_module
+from typing import Any
+
+from .public_api_constants import UI_COMPONENT_PUBLIC_EXPORTS
+
+
+__all__ = list(UI_COMPONENT_PUBLIC_EXPORTS)
+
+
+def __getattr__(name: str) -> Any:
+    """Load a public UI component only when requested."""
+    target = UI_COMPONENT_PUBLIC_EXPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module_name, attribute_name = target
+    value = getattr(import_module(module_name, __name__), attribute_name)
+    globals()[name] = value
+    return value

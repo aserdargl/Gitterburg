@@ -39,7 +39,7 @@ class RegionProjectMeshGenerationTests(unittest.TestCase):
         self.assertIn("FIELD_THICKNESS_KEY", source)
 
     def test_region_model_passes_negative_geometry_value(self) -> None:
-        """CAD TPMS generation must use the shared negative field path."""
+        """TPMS region generation must use the shared negative field path."""
         recipe = RegionRecipe("R1", "part.stl", mesh=1.0, parameters={"negative_geometry": True})
         captured: dict[str, object] = {}
 
@@ -71,6 +71,19 @@ class RegionProjectMeshGenerationTests(unittest.TestCase):
         self.assertEqual(20.0, captured["width"])
         self.assertEqual(30.0, captured["height"])
         self.assertEqual(2.5, captured["cell"])
+
+    def test_region_model_translates_signed_field_bounds_with_mesh(self) -> None:
+        """CAD placement must keep generated signed-field coordinates aligned with vertices."""
+        recipe = RegionRecipe("R1", "part.stl", mesh=1.0)
+        generated = _minimal_model()
+        generated.grid_max = (10.0, 20.0, 30.0)
+
+        with patch.object(region_project_mesh, "_load_imported_geometry", return_value=_offset_mesh()):
+            with patch.object(region_project_mesh, "_generate_model", return_value=generated):
+                model = region_project_mesh.generate_region_model(recipe)
+
+        self.assertEqual((5.0, 6.0, 7.0), model.grid_min)
+        self.assertEqual((15.0, 26.0, 37.0), model.grid_max)
 
     def test_region_model_full_generation_keeps_manual_mesh_unbounded(self) -> None:
         """Imported CAD full generate must not restore the old safety point budget."""
@@ -144,6 +157,11 @@ def _large_mesh():
         ],
         dtype=np.float32,
     )
+    return _FakeGeometry(_FakeMesh(points))
+
+
+def _offset_mesh():
+    points = np.array([[5.0, 6.0, 7.0], [15.0, 6.0, 7.0], [5.0, 26.0, 7.0], [5.0, 6.0, 37.0]], dtype=np.float32)
     return _FakeGeometry(_FakeMesh(points))
 
 

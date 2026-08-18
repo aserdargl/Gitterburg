@@ -9,8 +9,14 @@ import numpy as np
 from services.texture.image_height_map import load_height_map, sample_height_map
 from services.texture.mask_falloff import selected_vertex_weights
 from services.texture.height_sampler_catalog import HEIGHT_SAMPLERS
+from services.texture.face_selection import valid_face_indices
 from services.texture.procedural_height import NOISE_ENGINE, brick_height, fur_height, stone_height, striped_height
 from services.texture.projection import TextureTransform, sample_projected_height
+
+
+NORMALS_ARRAY_NAME = "Normals"
+ORIGINAL_POINT_IDS_ARRAY_NAME = "vtkOriginalPointIds"
+SURFACE_EXTRACTION_ALGORITHM = "dataset_surface"
 
 
 def apply_displacement(
@@ -33,26 +39,56 @@ def apply_displacement(
 ):
     """Displace selected mesh vertices through the canonical texture pipeline."""
     displaced = mesh.copy()
+    selected_faces = valid_face_indices(displaced, selected_face_indices)
     vertex_ids, mask_weights = selected_vertex_weights(
-        displaced, selected_face_indices, mask_smoothing, allow_boundary_fallback=True
+        displaced, selected_faces, mask_smoothing, allow_boundary_fallback=True
     )
     if len(vertex_ids) == 0:
         return displaced
-    heights = _sample_heights(displaced, vertex_ids, texture_type, proj_mode, scale, custom_img_path, _transform(scale_u, scale_v, offset_u, offset_v, rotation_degrees), texture_smoothing, transition_smoothing)
+    normals = _surface_normals(displaced, selected_faces)
+    heights = _sample_heights(displaced, vertex_ids, normals, texture_type, proj_mode, scale, custom_img_path, _transform(scale_u, scale_v, offset_u, offset_v, rotation_degrees), texture_smoothing, transition_smoothing)
     points = np.asarray(displaced.points).copy()
-    points[vertex_ids] += displaced.point_normals[vertex_ids] * (_directed_offsets(heights, strength, direction) * mask_weights)[:, None]
+    points[vertex_ids] += normals[vertex_ids] * (_directed_offsets(heights, strength, direction) * mask_weights)[:, None]
     displaced.points = points
     displaced.compute_normals(cell_normals=False, point_normals=True, inplace=True)
     return displaced
 
 
-def _sample_heights(mesh, vertex_ids, texture_type, mode, scale, image_path, transform, smoothing, transition):
+def _surface_normals(mesh, selected_faces) -> np.ndarray:
+    """Return current normals perpendicular to the selected surface patch."""
+    if len(selected_faces) >= mesh.n_cells:
+        return _geometry_normals(mesh)
+    selected_cells = mesh.extract_cells(sorted(selected_faces))
+    original_ids = np.asarray(selected_cells.point_data[ORIGINAL_POINT_IDS_ARRAY_NAME], dtype=int)
+    patch = selected_cells.extract_surface(
+        algorithm=SURFACE_EXTRACTION_ALGORITHM,
+    )
+    surface_ids = np.asarray(patch.point_data[ORIGINAL_POINT_IDS_ARRAY_NAME], dtype=int)
+    point_ids = original_ids[surface_ids]
+    normals = np.zeros((mesh.n_points, 3), dtype=float)
+    normals[point_ids] = _geometry_normals(patch)
+    return normals
+
+
+def _geometry_normals(mesh) -> np.ndarray:
+    """Rebuild a coherent normal field without trusting cached arrays."""
+    normal_source = mesh.copy()
+    for attributes in (normal_source.point_data, normal_source.cell_data):
+        if NORMALS_ARRAY_NAME in attributes:
+            del attributes[NORMALS_ARRAY_NAME]
+    normalized = normal_source.compute_normals(
+        cell_normals=False, point_normals=True, consistent_normals=True,
+        auto_orient_normals=False, split_vertices=False, inplace=False,
+    )
+    return np.asarray(normalized.point_normals, dtype=float).copy()
+
+
+def _sample_heights(mesh, vertex_ids, normals, texture_type, mode, scale, image_path, transform, smoothing, transition):
     points = np.asarray(mesh.points)[vertex_ids]
     if mode == "3d_procedural":
         return NOISE_ENGINE.noise(points[:, 0] * scale * 0.5, points[:, 1] * scale * 0.5, points[:, 2] * scale * 0.5)
     sampler = _height_sampler(texture_type, scale, image_path, smoothing)
-    normals = np.asarray(mesh.point_normals)[vertex_ids]
-    return sample_projected_height(points, normals, mesh.bounds, mode, sampler, transform, transition)
+    return sample_projected_height(points, normals[vertex_ids], mesh.bounds, mode, sampler, transform, transition)
 
 
 def _height_sampler(texture_type: str, scale: float, image_path: str | None, smoothing: float):

@@ -18,6 +18,10 @@ from ui_components.button_styles import (
     multiple_variant_button_style,
     view_tool_button_style,
 )
+from ui_components.texture_studio_constants import (
+    TEXTURE_PREVIEW_BUTTON_TEXT,
+    TEXTURE_VISUAL_PREVIEW_BUTTON_WIDTH,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -216,12 +220,19 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         self.assertIn('button.setProperty("_gitterburg_keep_button_size", True)', source)
 
     def test_texture_actions_match_the_shared_action_contract(self) -> None:
-        """Texture Actions must not restore the duplicate subdivision button."""
+        """Texture actions must use the fixed dock and keep the manual preview path."""
         source = (ROOT / "ui_components" / "texture_studio_mixin.py").read_text(encoding="utf-8")
-        texture_page = source.split("def _create_texture_studio_page", 1)[1]
-        self.assertIn("STICKY_ACTION_BUTTON_WIDTH, ACTION_BUTTON_HEIGHT", source)
-        self.assertNotIn('"Refine"', texture_page)
-        self.assertIn('buttons["preview"].clicked.connect(self.app.preview_texture_operation)', texture_page)
+        dock = (ROOT / "ui_components" / "texture_actions_dock.py").read_text(encoding="utf-8")
+        self.assertNotIn("_make_texture_actions_group", source)
+        self.assertIn("STICKY_ACTION_BUTTON_WIDTH, ACTION_BUTTON_HEIGHT", dock)
+        self.assertIn('buttons["preview"].clicked.connect(owner.preview_texture_operation)', dock)
+        self.assertIn('for name in ("preview", "apply", "export")', dock)
+        self.assertNotIn('"live":', dock)
+        self.assertIn("QCheckBox(TEXTURE_LIVE_TOGGLE_TEXT)", source)
+        self.assertEqual("Visual Preview", TEXTURE_PREVIEW_BUTTON_TEXT)
+        self.assertIn("TEXTURE_VISUAL_PREVIEW_BUTTON_WIDTH", dock)
+        self.assertIn('button.setProperty("_gitterburg_keep_button_size", True)', dock)
+        self.assertGreater(TEXTURE_VISUAL_PREVIEW_BUTTON_WIDTH, 80)
 
     def test_texture_import_uses_the_central_stl_import_path(self) -> None:
         """Texture Studio must expose a localized STL import control."""
@@ -236,7 +247,8 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         self.assertIn("def import_texture_stl", selection)
         self.assertIn("load_imported_geometry", selection)
         self.assertIn('"import_btn"', labels)
-        self.assertIn('"mode_feature"', labels)
+        self.assertIn('"mode_surface"', labels)
+        self.assertIn('"mode_object"', labels)
 
     def test_active_texture_pages_use_the_shared_import_button(self) -> None:
         """Texture and Pattern must each expose the shared STL import action."""

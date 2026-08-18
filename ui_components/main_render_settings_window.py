@@ -1,7 +1,6 @@
 """Live render controls for the existing main viewport."""
 
-import numpy as np
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QGridLayout,
     QGroupBox,
@@ -12,6 +11,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from services.window_size_state import bind_window_size_state
+from services.render_preset_constants import BUILT_IN_RENDER_BACKGROUNDS
 from constants import (
     VEDO_COMPARE_ACTION_BUTTON_HEIGHT,
     VEDO_COMPARE_BUTTON_HEIGHT,
@@ -33,26 +33,25 @@ from .window_screen_placement import move_window_to_screen_right
 from .custom_widgets import _compute_display_color, _NoScrollSlider
 
 # â”€â”€ Background gradient presets â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-_BG_PRESETS: dict[str, tuple[tuple[float, ...], tuple[float, ...]]] = {
-    "Studio":  ((0.820, 0.835, 0.860), (0.955, 0.960, 0.968)),
-    "White":   ((0.960, 0.960, 0.960), (1.000, 1.000, 1.000)),
-    "Slate":   ((0.110, 0.125, 0.150), (0.240, 0.255, 0.285)),
-    "Dark":    ((0.045, 0.045, 0.055), (0.100, 0.105, 0.120)),
-}
-
-
 from .compare_render_controls_mixin import CompareRenderControlsMixin
 from .compare_camera_export_mixin import CompareCameraExportMixin
+from .render_preset_controls_mixin import RenderPresetControlsMixin
+from services.render_preset_repository import RenderPresetRepository
 
-class MainRenderSettingsWindow(CompareRenderControlsMixin, CompareCameraExportMixin, QWidget):
+class MainRenderSettingsWindow(
+    RenderPresetControlsMixin,
+    CompareRenderControlsMixin,
+    CompareCameraExportMixin,
+    QWidget,
+):
     """Control the existing main viewport without creating another renderer."""
 
-    def __init__(self, owner):
+    def __init__(self, owner, preset_repository: RenderPresetRepository):
         super().__init__(owner, Qt.WindowType.Window)
         self._owner = owner
         self._initialize_window()
-        self._initialize_model_state()
         self._initialize_render_state()
+        self._initialize_render_presets(preset_repository)
         self._build_settings_window()
         self._preview_state: MainRenderPreviewState | None = None
 
@@ -62,23 +61,16 @@ class MainRenderSettingsWindow(CompareRenderControlsMixin, CompareCameraExportMi
         self.resize(MAIN_RENDER_SETTINGS_WIDTH, MAIN_RENDER_SETTINGS_HEIGHT)
         bind_window_size_state(self, WINDOW_GEOMETRY_KEY_MAIN_RENDER_SETTINGS)
 
-    def _initialize_model_state(self) -> None:
-        model = self._owner.current_model
-        self._visualization_field = getattr(model, "visualization_field", None)
-        self._visualization_label = getattr(model, "visualization_label", None) or "Field"
-
     def _initialize_render_state(self) -> None:
-        self._color = _compute_display_color(self._owner.current_color, self._owner.current_tone)
+        self._sync_material_color_from_owner()
         self._bg_preset = "Studio"
+        self._custom_background_colors = None
         self._plotter = self._owner.plotter
         self._sync_render_target()
         self._axes_actor = getattr(self._owner, "render_settings_axes_actor", None)
         self._use_pbr = False
         self._current_view = "iso"
-        self._active_preset = "studio"
-        self._preset_buttons = {}
         self._bg_buttons: dict[str, QPushButton] = {}
-        self._sync_scalar_state()
 
     def _build_settings_window(self) -> None:
         root = QVBoxLayout(self)
@@ -89,16 +81,10 @@ class MainRenderSettingsWindow(CompareRenderControlsMixin, CompareCameraExportMi
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(self._build_ctrl_panel(*self._initial_control_values()))
         self._sync_mesh_capability_controls()
-        self._sync_scalar_buttons()
         root.addWidget(scroll)
 
     def _initial_control_values(self) -> tuple[int, int, int, int]:
-        return (
-            self._owner.roughness_slider.value(),
-            self._owner.metallic_slider.value(),
-            self._owner.light_az_slider.value(),
-            self._owner.light_el_slider.value(),
-        )
+        return self._owner._current_render_control_values()
 
     def _sync_render_target(self) -> None:
         meshes = list(getattr(self._owner, "current_region_vedo_meshes", []) or [])
@@ -123,13 +109,8 @@ class MainRenderSettingsWindow(CompareRenderControlsMixin, CompareCameraExportMi
             button.setEnabled(self._supports_numbered_axes)
             button.blockSignals(False)
 
-    def _sync_scalar_state(self) -> None:
-        self._gradient_enabled = bool(getattr(self._owner, "gradient_enabled", False))
-        self._field_enabled = bool(getattr(self._owner, "field_view_enabled", False))
-
     def refresh_target(self) -> None:
         """Reconnect controls after the main viewport replaces its actors."""
-        self._initialize_model_state()
         self._sync_render_target()
         self._sync_mesh_capability_controls()
         if self._preview_state is not None:
@@ -137,12 +118,10 @@ class MainRenderSettingsWindow(CompareRenderControlsMixin, CompareCameraExportMi
 
     def _full_refresh(self) -> None:
         self._sync_render_target()
-        self._sync_scalar_state()
         if self._plotter is None or self._vedo_mesh is None:
             return
         self._configure_main_renderer()
         self._apply_material()
-        self._apply_edge_visibility(self._cb_edges.isChecked())
         self._sync_axes_actor()
         self._add_lights()
         self._plotter.render()
@@ -151,32 +130,32 @@ class MainRenderSettingsWindow(CompareRenderControlsMixin, CompareCameraExportMi
         renderer = self._plotter.renderer
         renderer.RemoveAllLights()
         renderer.SetAutomaticLightCreation(False)
-        if self._active_preset == "publication":
-            renderer.GradientBackgroundOff()
-            renderer.SetBackground(1.0, 1.0, 1.0)
-            return
-        bottom, top = _BG_PRESETS.get(self._bg_preset, _BG_PRESETS["Studio"])
+        bottom, top = self._current_background_colors()
         renderer.GradientBackgroundOn()
         renderer.SetBackground(*bottom)
         renderer.SetBackground2(*top)
 
     def _apply_material(self) -> None:
+        self._sync_material_color_from_owner()
         primary = self._vedo_mesh
         for mesh in self._render_meshes:
             self._vedo_mesh = mesh
             super()._apply_material()
+            opacity = self._owner._actor_material_opacity_ratio(mesh.actor)
+            mesh.actor.GetProperty().SetOpacity(opacity)
         self._vedo_mesh = primary
 
-    def _apply_edge_visibility(self, show: bool) -> None:
-        primary = self._vedo_mesh
-        for mesh in self._render_meshes:
-            self._vedo_mesh = mesh
-            super()._apply_edge_visibility(show)
-        self._vedo_mesh = primary
-        self._owner.surface_mesh_edges_enabled = bool(show)
+    def _sync_material_color_from_owner(self) -> None:
+        color_provider = getattr(self._owner, "_current_material_render_color", None)
+        if callable(color_provider):
+            self._color = color_provider()
+            return
+        self._color = _compute_display_color(
+            self._owner.current_color,
+            self._owner.current_tone,
+        )
 
     def _sync_axes_actor(self) -> None:
-        self._set_orientation_axes_visible(self._cb_axes.isChecked())
         if self._cb_axes.isChecked():
             self._replace_axes_actor()
             return
@@ -213,13 +192,7 @@ class MainRenderSettingsWindow(CompareRenderControlsMixin, CompareCameraExportMi
         except Exception:
             pass
 
-    def _set_orientation_axes_visible(self, visible: bool) -> None:
-        widget = getattr(self._owner, "orientation_widget", None)
-        if widget is not None:
-            widget.SetEnabled(int(visible))
-
     def _toggle_axes(self, state: bool) -> None:
-        self._set_orientation_axes_visible(state)
         if state:
             self._replace_axes_actor()
         else:
@@ -232,31 +205,10 @@ class MainRenderSettingsWindow(CompareRenderControlsMixin, CompareCameraExportMi
         self._replace_axes_actor()
         self._plotter.render()
 
-    def _toggle_gradient(self, checked: bool) -> None:
-        self._owner.toggle_gradient_overlay(bool(checked))
-        QTimer.singleShot(0, self._sync_after_scalar_change)
-
-    def _toggle_field(self, checked: bool) -> None:
-        self._owner.toggle_field_view_overlay(bool(checked))
-        QTimer.singleShot(0, self._sync_after_scalar_change)
-
-    def _sync_after_scalar_change(self) -> None:
-        self._sync_scalar_state()
-        self._sync_render_target()
-        self._sync_scalar_buttons()
-
-    def _sync_scalar_buttons(self) -> None:
-        for button, checked in (
-            (self._cb_gradient, self._gradient_enabled),
-            (self._cb_field, self._field_enabled),
-        ):
-            button.blockSignals(True)
-            button.setChecked(checked)
-            button.blockSignals(False)
-
     def closeEvent(self, event) -> None:
         """Restore the main viewport before hiding temporary Render settings."""
         self._restore_preview_session()
+        self._owner._set_render_settings_button_active(False)
         self.hide()
         event.accept()
 
@@ -310,7 +262,7 @@ class MainRenderSettingsWindow(CompareRenderControlsMixin, CompareCameraExportMi
         bg_grid.setContentsMargins(8, 10, 8, 8)
         bg_grid.setHorizontalSpacing(5)
         bg_grid.setVerticalSpacing(5)
-        bg_names = list(_BG_PRESETS.keys())
+        bg_names = list(BUILT_IN_RENDER_BACKGROUNDS)
         for index, name in enumerate(bg_names):
             btn = QPushButton(name)
             btn.setCheckable(True)
@@ -320,29 +272,10 @@ class MainRenderSettingsWindow(CompareRenderControlsMixin, CompareCameraExportMi
             btn.clicked.connect(lambda _, n=name: self._apply_bg_preset(n))
             self._bg_buttons[name] = btn
             bg_grid.addWidget(btn, index // 2, index % 2)
+        self._add_render_preset_controls(bg_grid, len(bg_names))
         lay.addWidget(bg_box)
 
         # â”€â”€ Presets â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-        preset_box = QGroupBox("Lighting Preset")
-        preset_box.setStyleSheet(self._group_style())
-        preset_grid = QGridLayout(preset_box)
-        preset_grid.setContentsMargins(8, 10, 8, 8)
-        preset_grid.setHorizontalSpacing(5)
-        preset_grid.setVerticalSpacing(5)
-        preset_defs = [
-            ("Clean", "clean"),
-            ("Studio", "studio"),
-            ("Inspect", "inspect"),
-            ("Drama", "drama"),
-            ("Publish", "publication"),
-        ]
-        for index, (label, preset) in enumerate(preset_defs):
-            button = self._make_preset_button(label, preset == self._active_preset)
-            button.clicked.connect(lambda _, p=preset: self._apply_preset(p))
-            self._preset_buttons[preset] = button
-            preset_grid.addWidget(button, index // 2, index % 2)
-        lay.addWidget(preset_box)
-
         # â”€â”€ Material â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         mat_box = QGroupBox("Material")
         mat_box.setStyleSheet(self._group_style())
@@ -383,10 +316,6 @@ class MainRenderSettingsWindow(CompareRenderControlsMixin, CompareCameraExportMi
         self._cb_axes.setChecked(False)
         self._cb_axes.toggled.connect(self._toggle_axes)
 
-        self._cb_edges = self._make_toggle_button("Edges", False)
-        self._cb_edges.setChecked(False)
-        self._cb_edges.toggled.connect(self._toggle_edges)
-
         self._cb_planes = self._make_toggle_button("Planes", False)
         self._cb_planes.setChecked(False)
         self._cb_planes.toggled.connect(self._toggle_axis_planes)
@@ -395,20 +324,8 @@ class MainRenderSettingsWindow(CompareRenderControlsMixin, CompareCameraExportMi
         self._cb_ortho.setChecked(True)
         self._cb_ortho.toggled.connect(self._toggle_projection)
 
-        self._cb_gradient = self._make_toggle_button("Gradient", False)
-        self._cb_gradient.setToolTip("Color the Vedo mesh by the generated scalar/gradient field.")
-        self._cb_gradient.setEnabled(self._has_scalar_field())
-        self._cb_gradient.toggled.connect(self._toggle_gradient)
-
-        self._cb_field = self._make_toggle_button("Field", False)
-        self._cb_field.setToolTip("Show the model field colors in the Vedo renderer.")
-        self._cb_field.setEnabled(self._has_scalar_field())
-        self._cb_field.toggled.connect(self._toggle_field)
-
         for index, btn in enumerate([
-            self._cb_axes, self._cb_edges, self._cb_planes,
-            self._cb_ortho,
-            self._cb_gradient, self._cb_field,
+            self._cb_axes, self._cb_planes, self._cb_ortho,
         ]):
             toggle_grid.addWidget(btn, index // 3, index % 3)
         lay.addWidget(toggle_box)
@@ -431,6 +348,7 @@ class MainRenderSettingsWindow(CompareRenderControlsMixin, CompareCameraExportMi
         bottom_grid.addWidget(save_btn, 0, 1)
         lay.addLayout(bottom_grid)
         lay.addStretch(1)
+        self._restore_active_render_preset()
         return panel
 
     # â”€â”€ Style helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -519,27 +437,6 @@ class MainRenderSettingsWindow(CompareRenderControlsMixin, CompareCameraExportMi
             "QPushButton:pressed { padding:0px; }"
         )
         return btn
-
-    def _has_scalar_field(self) -> bool:
-        field = self._visualization_field
-        if field is None:
-            return False
-        if isinstance(field, np.ndarray):
-            finite = field[np.isfinite(field)]
-            return finite.size > 0 and float(np.max(finite) - np.min(finite)) > 1e-9
-        return False
-
-    @staticmethod
-    def _engineering_gradient_cmap() -> list[str]:
-        return ["#1F8A3B", "#7CB342", "#D6C445", "#E9862A", "#C62828"]
-
-    @staticmethod
-    def _field_view_cmap() -> list[str]:
-        return ["#2446A6", "#1AA3A3", "#4CAF50", "#FDD835", "#EF6C00", "#C62828"]
-
-    def _active_scalar_cmap(self) -> list[str]:
-        return self._field_view_cmap() if self._field_enabled else self._engineering_gradient_cmap()
-
 
     # â”€â”€ Preset definitions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+from constants import DEFAULT_TPMS_ITEM
 from services.multiple_design_constants import (
     MULTIPLE_DEFAULT_CELL_MM,
     MULTIPLE_DEFAULT_COLORS,
@@ -84,7 +85,7 @@ def _default_identity(index: int) -> dict:
     return {
         MULTIPLE_SAMPLE_NAME_KEY: f"S{index + 1}",
         MULTIPLE_SAMPLE_FAMILY_KEY: MULTIPLE_FAMILY_TPMS,
-        MULTIPLE_SAMPLE_STRUCTURE_KEY: "Gyroid",
+        MULTIPLE_SAMPLE_STRUCTURE_KEY: DEFAULT_TPMS_ITEM,
         MULTIPLE_SAMPLE_VARIANT_KEY: MULTIPLE_SAMPLE_VARIANT_NORMAL,
         MULTIPLE_SAMPLE_OPERATION_CHAIN_KEY: [],
         MULTIPLE_SAMPLE_COLOR_KEY: default_color(index),

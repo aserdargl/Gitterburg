@@ -66,10 +66,6 @@ class UiEditMixin(UiEditInspectorMixin):
         self._ui_edit_hover_style = ""
         self._ui_edit_inspector_dialog = None
         self._ui_edit_event_filter_installed = False
-        app = QApplication.instance()
-        if app is not None:
-            app.installEventFilter(self)
-            self._ui_edit_event_filter_installed = True
 
     def _set_ui_edit_mode(self, enabled: bool) -> None:
         self.ui_edit_mode_enabled = bool(enabled)

@@ -4,6 +4,7 @@ import importlib
 import numpy as np
 
 from services.core_layer_geometry import core_layer_volume_priority_items
+from services.import_preview_mesh import IMPORT_PREVIEW_PRESERVE_COLORS_KEY
 from services.merge_coordinate import build_merge_coordinate, normalized_merge_axis_label
 from services.model_service_constants import (
     CORE_LAYER_CARTESIAN,
@@ -300,7 +301,7 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
             self._set_direct_rgba_colors(mesh, colors, point_data=False)
             try:
                 prop = mesh.actor.GetProperty()
-                prop.SetOpacity(1.0)
+                prop.SetOpacity(self._actor_material_opacity_ratio(mesh.actor))
             except Exception:
                 pass
 
@@ -345,6 +346,8 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
 
         def _region_overlay_for_display(self) -> dict | None:
             overlay = getattr(self.current_model, "overlay_info", None)
+            if self.current_model is None:
+                overlay = getattr(self, "current_import_overlay_info", None)
             if not isinstance(overlay, dict) or overlay.get("mode") != "regions":
                 return None
             regions = overlay.get("regions", [])
@@ -410,11 +413,10 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
                     part = display_mesh.extract_cells(cells).extract_surface(algorithm="dataset_surface").triangulate().clean()
                     if part.n_points <= 0 or part.n_cells <= 0:
                         continue
-                    color = selected_region_highlight_color(color, index, self, pv)
+                    if not overlay.get(IMPORT_PREVIEW_PRESERVE_COLORS_KEY, False):
+                        color = selected_region_highlight_color(color, index, self, pv)
                     region_mesh = create_render_mesh(part, color, opacity)
-                    self._style_main_mesh_actor(region_mesh.actor)
-                    prop = region_mesh.actor.GetProperty()
-                    prop.SetOpacity(opacity)
+                    self._style_main_mesh_actor(region_mesh.actor, opacity)
                     self.plotter.add(region_mesh)
                     self.current_region_vedo_meshes.append(region_mesh)
                     self.current_region_mesh_actors.append(region_mesh.actor)
@@ -451,7 +453,8 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
                     invisibility = self._region_invisibility(region)
                     colors[start:end, 3] = int(round(255.0 * (100 - invisibility) / 100.0))
                     self._apply_region_subregion_cell_colors(colors, region, face_count, pv)
-                    apply_selected_region_highlight(colors, start, end, index, self)
+                    if not overlay.get(IMPORT_PREVIEW_PRESERVE_COLORS_KEY, False):
+                        apply_selected_region_highlight(colors, start, end, index, self)
                 self._set_direct_cell_rgba_colors(mesh, colors)
                 return True
             except Exception:

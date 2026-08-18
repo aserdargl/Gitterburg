@@ -8,11 +8,29 @@ from PySide6.QtCore import QTimer
 
 from services.texture.processing_constants import TEXTURE_PREVIEW_MAX_FACES, TEXTURE_PREVIEW_TASK_ID
 from services.texture.preview_task import build_texture_preview_task
-from ui_components.texture_gpu_preview_mixin import TextureGpuPreviewMixin
+from ui_components.texture_studio_constants import TEXTURE_LIVE_INPUT_KEY
 
 
-class TexturePreviewAsyncMixin(TextureGpuPreviewMixin):
+class TexturePreviewAsyncMixin:
     """Keep expensive preview proxy generation outside the UI thread."""
+
+    def preview_texture_operation(self, *_args) -> None:
+        """Preview the active Texture purpose without committing geometry."""
+        self._preview_texture_displacement()
+
+    def set_texture_live_preview_enabled(self, enabled: bool) -> None:
+        """Render immediately when automatic Texture preview is enabled."""
+        if enabled:
+            self._preview_texture_displacement()
+
+    def schedule_texture_preview(self, *_args) -> None:
+        """Render a Texture control change when Live preview is enabled."""
+        if self.current_mode != "Texture Studio":
+            return
+        toggle = self.inputs.get(TEXTURE_LIVE_INPUT_KEY)
+        if toggle is not None and not toggle.isChecked():
+            return
+        self._preview_texture_displacement()
 
     def _capture_texture_preview_source(self, selected_indices) -> None:
         """Keep a cheap immutable-by-contract source for reversible previews."""
@@ -56,7 +74,11 @@ class TexturePreviewAsyncMixin(TextureGpuPreviewMixin):
             self._cache_texture_preview_proxy(value)
         if result.is_success and not getattr(self, "_texture_preview_pending", False):
             mesh = self._texture_mesh_from_payload(value.preview_payload)
-            self._replace_texture_preview_mesh(mesh, set(value.selected_faces), show_selection=False)
+            self._show_texture_preview_overlay(
+                mesh,
+                set(value.selected_faces),
+                highlight_processed_surface=True,
+            )
         if getattr(self, "_texture_preview_pending", False):
             self._texture_preview_pending = False
             faces = set(self._texture_preview_pending_faces)

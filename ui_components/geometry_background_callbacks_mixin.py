@@ -24,7 +24,26 @@ class GeometryBackgroundCallbacksMixin:
         self._sync_imported_geometry_boundary_options(auto_select=True)
         self.imported_geometry_label.setText(geometry.name)
         self.imported_geometry_label.show()
+        self._show_imported_mesh(geometry.mesh, reset_camera=True)
         self.status.setText(f"Custom geometry loaded and selected as boundary: {geometry.name}")
+
+    def _show_imported_mesh(self, mesh, *, reset_camera: bool, overlay_info: dict | None = None) -> None:
+        """Display imported geometry immediately through the shared viewport path."""
+        self._prepare_imported_mesh_preview()
+        self.current_mesh = mesh
+        self.current_import_overlay_info = overlay_info
+        self.apply_render_settings(reset_camera=reset_camera)
+
+    def _prepare_imported_mesh_preview(self) -> None:
+        """Clear generated-model state that could obscure an imported surface."""
+        self.current_model = None
+        self.current_import_overlay_info = None
+        self.current_solid_mesh = None
+        self.current_mesh_parts = []
+        self.gradient_enabled = False
+        self.csa_enabled = False
+        self.field_view_enabled = False
+        self._update_gradient_button_state()
 
     def _handle_imported_geometry_failed(self, reason: str) -> None:
         """Report an imported-boundary worker failure."""
@@ -106,4 +125,3 @@ class GeometryBackgroundCallbacksMixin:
 
         log_advanced_brick_apply("UI visual preview failed: %s", reason)
         self.status.setText(reason)
-

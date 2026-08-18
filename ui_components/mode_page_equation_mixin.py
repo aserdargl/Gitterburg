@@ -113,8 +113,6 @@ class ModePageEquationMixin:
             return self._append_twist_note(text, mode)
 
         def _display_equation(self, name: str, family: str) -> str:
-            if family == "auxetic":
-                return get_lattice_equation(name, family)
             custom = get_custom_equation(family, name)
             return custom.equation if custom is not None else get_lattice_equation(name, family)
 
@@ -167,13 +165,24 @@ class ModePageEquationMixin:
             mode = self._active_gradient_mode()
             lines = ["Gradient method", f"Mode: {self._gradient_mode_label(mode)}"]
             lines.extend(self._gradient_equation_lines(mode))
-            lines.append(f"Coordinate system: {getattr(self.app, '_gradient_coord_system', 'cartesian')}")
+            system = getattr(self.app, "_gradient_coord_system", "cartesian")
+            lines.append(f"Coordinate system: {system}")
+            lines.extend(self._gradient_coordinate_notes(system))
             lines.append(f"Base cell size: {self._gradient_input_text('g_cell', '1')} mm")
             if mode == "cell_pitch":
                 lines.append(f"Fixed density for cell-pitch gradient: {self._gradient_input_text('g_cp_dens', '30')}%")
             lines.extend(self._gradient_axis_lines(mode))
             lines.extend(self._gradient_helical_lines())
             return "\n".join(lines)
+
+        @staticmethod
+        def _gradient_coordinate_notes(system: str) -> list[str]:
+            if system == "cartesian":
+                return []
+            return [
+                "Viewport and exported geometry remain in Cartesian XYZ coordinates.",
+                "Angular/Azimuth uses atan2 in [-180, 180]; unequal endpoint values create a branch-cut transition.",
+            ]
 
         @staticmethod
         def _gradient_equation_lines(mode: str) -> list[str]:

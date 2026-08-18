@@ -7,9 +7,10 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QColor
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QWidget, QWidgetAction
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QWidget, QWidgetAction
 
 from ui_components.compact_button_tooltips import set_color_swatch_purpose
+from ui_components.custom_widgets import _NoScrollSlider
 from ui_components.render_style_constants import (
     SCALAR_BAR_FONT_OPTIONS,
     SCALAR_BAR_FONT_SIZE_MAX,
@@ -210,7 +211,7 @@ class RenderScalarSettingsMixin:
         layout = QHBoxLayout(widget)
         layout.setContentsMargins(12, 4, 12, 4)
         layout.addWidget(QLabel("Mesh Line Opacity"))
-        slider = QSlider(Qt.Orientation.Horizontal)
+        slider = _NoScrollSlider(Qt.Orientation.Horizontal)
         slider.setRange(0, 100)
         slider.setValue(int(getattr(self, "surface_mesh_edge_opacity", SURFACE_MESH_EDGE_OPACITY)))
         slider.valueChanged.connect(self._set_surface_mesh_edge_opacity)
@@ -220,11 +221,18 @@ class RenderScalarSettingsMixin:
     def _set_surface_mesh_edge_color(self, color: str) -> None:
         selected = QColor(str(color))
         self.surface_mesh_edge_color = selected.name() if selected.isValid() else SURFACE_MESH_EDGE_COLOR
+        self._sync_fixed_display_opacity_controls()
         self._style_current_surface_mesh_actors()
 
     def _set_surface_mesh_edge_opacity(self, opacity: int) -> None:
         self.surface_mesh_edge_opacity = max(0, min(100, int(opacity)))
+        self._sync_fixed_display_opacity_controls()
         self._style_current_surface_mesh_actors()
+
+    def _sync_fixed_display_opacity_controls(self) -> None:
+        sync_controls = getattr(self, "_sync_display_opacity_controls", None)
+        if callable(sync_controls):
+            sync_controls()
 
     def _add_scalar_palette_actions(self, menu: QMenu) -> None:
         options = [

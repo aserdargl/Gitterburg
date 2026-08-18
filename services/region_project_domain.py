@@ -3,19 +3,19 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from constants import DEFAULT_TPMS_ITEM
 from services.model_service_constants import DEFAULT_FIELD_THICKNESS_MM, DENSITY_CONTROL_MODE
 
 
 DEFAULT_STRUCTURE_BY_FAMILY = {
     "solid": "Solid",
-    "tpms": "Gyroid",
+    "tpms": DEFAULT_TPMS_ITEM,
     "lattice": "BCC",
-    "auxetic": "Re-entrant Honeycomb",
     "porous": "Voronoi Cell",
 }
 
 CAD_BOUNDARY_PADDING_MM = 0.03
-STRUCTURED_INTERPHASE_FAMILIES = {"tpms", "lattice", "porous", "auxetic"}
+STRUCTURED_INTERPHASE_FAMILIES = {"tpms", "lattice", "porous"}
 STRUCTURED_INTERPHASE_MIN_EXTENT_MM = 0.04
 STRUCTURED_INTERPHASE_WORKER_TIMEOUT_SEC = 18
 STRUCTURED_INTERPHASE_THIN_ASPECT = 8.0
@@ -29,7 +29,7 @@ class RegionRecipe:
     name: str
     input: str
     family: str = "tpms"
-    structure: str = "Gyroid"
+    structure: str = DEFAULT_TPMS_ITEM
     cell: float = 1.0
     density: float = 30.0
     thickness_control_mode: str = DENSITY_CONTROL_MODE

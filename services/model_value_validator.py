@@ -3,7 +3,6 @@ from __future__ import annotations
 from math import isfinite, pi, sqrt
 from typing import Any
 
-from core.auxetic_reentrant import MAX_REENTRANT_ANGLE_DEG, MIN_REENTRANT_ANGLE_DEG
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from services.advanced_porous_connectivity_constants import (
     BUILD_DIRECTIONS,
@@ -436,8 +435,6 @@ def _validate_non_cuboid_radius(values: dict[str, Any]) -> None:
 
 
 def _validate_mode_specific_values(mode: str, values: dict[str, Any]) -> None:
-    if "auxetic_angle" in values:
-        _validate_auxetic_angle(values["auxetic_angle"])
     if mode == "Shift" and abs(values.get("shift_angle", 0)) >= 89.0:
         raise ValueError("Shift angle must stay below 89 degrees.")
     if mode == "Hierarchic":
@@ -470,11 +467,6 @@ def _validate_weierstrass_repeat_counts(values: dict[str, Any]) -> None:
         raise ValueError("Weierstrass repeat counts must be whole numbers.")
     if any(not MIN_REPEAT_COUNT <= count <= MAX_REPEAT_COUNT for count in counts):
         raise ValueError(f"Weierstrass repeat counts must be between {MIN_REPEAT_COUNT} and {MAX_REPEAT_COUNT}.")
-
-
-def _validate_auxetic_angle(angle: float) -> None:
-    if not MIN_REENTRANT_ANGLE_DEG <= float(angle) <= MAX_REENTRANT_ANGLE_DEG:
-        raise ValueError(f"Re-entrant angle must be between {MIN_REENTRANT_ANGLE_DEG:g} and {MAX_REENTRANT_ANGLE_DEG:g} degrees.")
 
 
 def _validate_hierarchic_values(values: dict[str, Any]) -> None:

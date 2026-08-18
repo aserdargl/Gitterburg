@@ -65,6 +65,10 @@ class TextureGeometryHistory:
         """Return whether an undone geometry change can be redone."""
         return bool(self._redo_states)
 
+    def discard_redo(self) -> None:
+        """Delete every state that belongs to an abandoned descendant branch."""
+        self._delete_all(self._redo_states)
+
     def _move_state(
         self,
         source: list[TextureHistoryReference],

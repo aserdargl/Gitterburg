@@ -21,13 +21,11 @@ FAMILY_MODE_COLLECTOR_METHODS = {
     "Hybrid": "_collect_hybrid_values",
     "Hierarchic": "_collect_hierarchic_values",
     "Shift": "_collect_shift_values",
-    "Auxetic": "_collect_auxetic_values",
 }
 
 FAMILY_MODES = frozenset({
-    "Anisotropic", "Auxetic", "Gradient", "Graded",
+    "Anisotropic", "Gradient", "Graded",
     "Hierarchic", "Hybrid", "Normal", "Shift",
 })
 
 WEIERSTRASS_IMPLICIT_MODE = "Weierstrass Implicit"
-

@@ -54,6 +54,7 @@ from ui_components.main_window_startup_constants import (
     MAIN_WINDOW_MIN_HEIGHT,
     MAIN_WINDOW_MIN_WIDTH,
     SLIDER_PREVIEW_INTERVAL_MS,
+    UPDATE_CHECK_DELAY_MS,
 )
 from ui_components.main_window_state import MainWindowInitialState, apply_main_window_initial_state
 
@@ -102,11 +103,11 @@ class GitterburgApp(
         self._initialize_theme_state()
         self._initialize_builders()
         self._initialize_mode_catalog(initial_state)
-        self._install_application_filters()
         self._configure_preview_timers()
         self._configure_window_shell()
         self._build_main_layout()
         self._build_main_content()
+        self._install_application_filters()
         self._finish_startup()
 
     def _bind_dependencies(
@@ -127,6 +128,8 @@ class GitterburgApp(
         self.generation_request_builder = dependencies.generation_request_builder
         self.live_preview_policy = dependencies.live_preview_policy
         self.live_preview_signal_binder = dependencies.live_preview_signal_binder
+        self.inline_live_slider_controller = dependencies.inline_live_slider_controller
+        self.live_input_validation_controller = dependencies.live_input_validation_controller
         self.scalar_overlay_policy = dependencies.scalar_overlay_policy
 
     def _bind_region_dependencies(self, dependencies) -> None:
@@ -139,7 +142,9 @@ class GitterburgApp(
 
     def _bind_workspace_state_dependencies(self, dependencies) -> None:
         self.left_panel_state_repository = dependencies.left_panel_state_repository
+        self.render_preset_repository = dependencies.render_preset_repository
         self.texture_history = dependencies.texture_history
+        self.texture_operation_tree = dependencies.texture_operation_tree
 
     def _initialize_main_window_state(self, initial_state: MainWindowInitialState) -> None:
         apply_main_window_initial_state(self, initial_state, APP_VERSION)
@@ -229,7 +234,7 @@ class GitterburgApp(
         self.build_status_bar()
 
     def _finish_startup(self) -> None:
-        self._init_audio_players()
+        self._refresh_sound_button()
         self.switch_main_tab(self.current_main_tab)
         self.apply_language()
         self._refresh_action_button_styles()
@@ -238,6 +243,7 @@ class GitterburgApp(
         self._apply_global_form_control_style()
         self._normalize_button_layout()
         self._restore_left_panel_state()
+        QTimer.singleShot(UPDATE_CHECK_DELAY_MS, self.check_for_updates_silent)
 
     # â”€â”€ Translation helper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 

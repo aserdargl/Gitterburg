@@ -64,10 +64,18 @@ def _sample_box_projection(points, normals, bounds, mode, sampler, transform, sm
 
 
 def _axis_coordinates(points, bounds):
-    x_values = _normalize(points[:, 0], bounds[0], bounds[1])
-    y_values = _normalize(points[:, 1], bounds[2], bounds[3])
-    z_values = _normalize(points[:, 2], bounds[4], bounds[5])
+    reference_length = _reference_length(bounds)
+    x_values = (points[:, 0] - bounds[0]) / reference_length
+    y_values = (points[:, 1] - bounds[2]) / reference_length
+    z_values = (points[:, 2] - bounds[4]) / reference_length
     return ((y_values, z_values), (x_values, z_values), (x_values, y_values))
+
+
+def _reference_length(bounds) -> float:
+    """Return the smallest physical model span shared by every projection axis."""
+    spans = np.asarray((bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4]), dtype=float)
+    positive_spans = spans[spans > 1.0e-5]
+    return float(np.min(positive_spans)) if len(positive_spans) else 1.0e-5
 
 
 def _axis_weights(normals, mode, smoothing):
@@ -112,4 +120,3 @@ def _spherical_coordinates(points, bounds):
 
 def _normalize(values, minimum, maximum):
     return (values - minimum) / max(float(maximum - minimum), 1.0e-5)
-

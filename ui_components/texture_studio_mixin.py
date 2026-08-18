@@ -8,13 +8,12 @@ from constants import ACTION_BUTTON_HEIGHT, C_BTN_BEIGE, C_BTN_BLUE, C_BTN_GREEN
 from localization import PAGE_TITLES
 from resources import image_asset_path
 from services.texture.selection_constants import (
-    DEFAULT_FEATURE_ANGLE_DEGREES,
-    FEATURE_ANGLE_MAX_DEGREES,
-    FEATURE_ANGLE_MIN_DEGREES,
-    SELECTION_MODE_FEATURE,
+    DEFAULT_SURFACE_ANGLE_DEGREES,
+    SELECTION_MODE_OBJECT,
     SELECTION_MODE_PAINT,
-    SELECTION_MODE_SINGLE,
     SELECTION_MODE_SURFACE,
+    SURFACE_ANGLE_MAX_DEGREES,
+    SURFACE_ANGLE_MIN_DEGREES,
 )
 from services.texture.equation_displacement_constants import (
     TEXTURE_EQUATION_DEFAULT,
@@ -49,6 +48,7 @@ from .button_styles import (
 from .custom_widgets import _NoScrollSlider
 from .compact_decimal_stepper import CompactDecimalStepper
 from .texture_effect_gallery import TextureEffectGallery
+from .texture_operation_tree_widget import TextureOperationTreeWidget
 from .texture_studio_constants import (
     TEXTURE_COMMAND_BUTTON_HEIGHT,
     TEXTURE_COMPACT_ROW_SPACING,
@@ -57,6 +57,9 @@ from .texture_studio_constants import (
     TEXTURE_HISTORY_BUTTON_HEIGHT,
     TEXTURE_HISTORY_BUTTON_WIDTH,
     TEXTURE_LOAD_IMAGE_BUTTON_WIDTH,
+    TEXTURE_LIVE_INPUT_KEY,
+    TEXTURE_LIVE_TOGGLE_TEXT,
+    TEXTURE_LIVE_TOGGLE_TOOLTIP,
     TEXTURE_MAPPING_SLIDER_SCALE,
     TEXTURE_STL_EXPORT_BUTTON_TEXT,
     TEXTURE_STL_EXPORT_BUTTON_TOOLTIP,
@@ -98,11 +101,11 @@ from .texture_studio_constants import (
 
 
 class TextureStudioPageMixin:
-    def _on_feature_angle_changed(self, value_label: QLabel, value: int) -> None:
+    def _on_surface_angle_changed(self, value_label: QLabel, value: int) -> None:
         """Show and propagate the active sharp-edge threshold."""
         value_label.setText(f"{value}°")
-        if hasattr(self.app, "on_feature_angle_changed"):
-            self.app.on_feature_angle_changed(value)
+        if hasattr(self.app, "on_surface_angle_changed"):
+            self.app.on_surface_angle_changed(value)
 
     """Builds the Texture Studio page."""
 
@@ -111,11 +114,13 @@ class TextureStudioPageMixin:
         scroll, container, layout = self._make_scroll_page()
 
         import_btn = self._make_texture_import_button()
+        live_toggle = self._make_texture_live_toggle()
 
         title, subtitle = self._add_mode_page_header(
             layout,
             mode,
             self._subtitle_for_mode(mode),
+            post_title_widgets=(live_toggle,),
             trailing_title_widgets=(self._texture_header_import_container(import_btn),),
         )
         if subtitle is not None:
@@ -127,17 +132,16 @@ class TextureStudioPageMixin:
 
         def _set_detail_visibility(selection_mode: str) -> None:
             brush_container_widget.setVisible(selection_mode == SELECTION_MODE_PAINT)
-            feature_container_widget.setVisible(selection_mode == SELECTION_MODE_FEATURE)
+            surface_container_widget.setVisible(selection_mode == SELECTION_MODE_SURFACE)
 
         selection_controls = self._add_texture_selection_controls(
             selection_layout,
             on_mode_changed=_set_detail_visibility,
         )
-        single_btn = selection_controls["single"]
         brush_btn = selection_controls["brush"]
         surface_btn = selection_controls["surface"]
-        feature_btn = selection_controls["feature"]
-        solid_btn = selection_controls["solid"]
+        object_btn = selection_controls["object"]
+        clear_btn = selection_controls["clear"]
 
         # Brush Radius Slider Row
         brush_container_widget = QWidget()
@@ -166,26 +170,26 @@ class TextureStudioPageMixin:
         brush_slider.valueChanged.connect(_on_brush_radius_changed)
         brush_slider_layout.addWidget(brush_slider)
         selection_layout.addWidget(brush_container_widget)
-        brush_container_widget.setVisible(False)
+        brush_container_widget.setVisible(True)
 
-        feature_container_widget = QWidget()
-        feature_layout = QVBoxLayout(feature_container_widget)
-        feature_layout.setContentsMargins(0, 4, 0, 0)
-        feature_layout.setSpacing(TEXTURE_COMPACT_ROW_SPACING)
-        feature_header = QHBoxLayout()
-        feature_label = QLabel("Edge Angle")
-        feature_value_label = QLabel(f"{DEFAULT_FEATURE_ANGLE_DEGREES}°")
-        feature_header.addWidget(feature_label)
-        feature_header.addWidget(feature_value_label)
-        feature_layout.addLayout(feature_header)
-        feature_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
-        feature_slider.setFixedSize(TEXTURE_SLIDER_WIDTH, TEXTURE_SLIDER_HEIGHT)
-        feature_slider.setRange(FEATURE_ANGLE_MIN_DEGREES, FEATURE_ANGLE_MAX_DEGREES)
-        feature_slider.setValue(DEFAULT_FEATURE_ANGLE_DEGREES)
-        feature_slider.valueChanged.connect(lambda value: self._on_feature_angle_changed(feature_value_label, value))
-        feature_layout.addWidget(feature_slider)
-        selection_layout.addWidget(feature_container_widget)
-        feature_container_widget.setVisible(False)
+        surface_container_widget = QWidget()
+        surface_layout = QVBoxLayout(surface_container_widget)
+        surface_layout.setContentsMargins(0, 4, 0, 0)
+        surface_layout.setSpacing(TEXTURE_COMPACT_ROW_SPACING)
+        surface_header = QHBoxLayout()
+        surface_label = QLabel("Edge Angle")
+        surface_value_label = QLabel(f"{DEFAULT_SURFACE_ANGLE_DEGREES}°")
+        surface_header.addWidget(surface_label)
+        surface_header.addWidget(surface_value_label)
+        surface_layout.addLayout(surface_header)
+        surface_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
+        surface_slider.setFixedSize(TEXTURE_SLIDER_WIDTH, TEXTURE_SLIDER_HEIGHT)
+        surface_slider.setRange(SURFACE_ANGLE_MIN_DEGREES, SURFACE_ANGLE_MAX_DEGREES)
+        surface_slider.setValue(DEFAULT_SURFACE_ANGLE_DEGREES)
+        surface_slider.valueChanged.connect(lambda value: self._on_surface_angle_changed(surface_value_label, value))
+        surface_layout.addWidget(surface_slider)
+        selection_layout.addWidget(surface_container_widget)
+        surface_container_widget.setVisible(False)
 
         layout.addWidget(selection_group)
 
@@ -193,13 +197,16 @@ class TextureStudioPageMixin:
         self.app.inputs.update({f"{mode}_operation_{name}": button for name, button in operation_buttons.items()})
         layout.addWidget(operation_group)
 
-        actions_group, action_buttons = self._make_texture_actions_group()
-        preview_btn = action_buttons["preview"]
-        apply_btn = action_buttons["apply"]
+        operation_tree_group = self._make_group("Element Tree")
+        operation_tree = TextureOperationTreeWidget(
+            self.app.edit_texture_operation_node,
+            self.app.delete_texture_operation_nodes,
+            self.app.undo_texture_operation_node,
+        )
+        operation_tree_group.layout().addWidget(operation_tree)
+        layout.addWidget(operation_tree_group)
 
         resolution_group, subd_btn, mesh_size = self._make_texture_resolution_group(mode, "3. Surface Quality")
-        resolution_group.setChecked(False)
-
         layout.addWidget(resolution_group)
 
         # 4. Displacement Parameters Group
@@ -243,19 +250,16 @@ class TextureStudioPageMixin:
 
         mapping_group = self._make_group("5. Mapping & Blend")
         mapping_controls = self._add_texture_mapping_controls(mapping_group.layout())
-        mapping_group.setChecked(False)
         layout.addWidget(mapping_group)
 
         equation_group = self._make_texture_equation_group()
         layout.addWidget(equation_group)
-        layout.addWidget(actions_group)
-        self.app.inputs[f"{mode}_mode_single"] = single_btn
         self.app.inputs[f"{mode}_mode_brush"] = brush_btn
         self.app.inputs[f"{mode}_mode_surface"] = surface_btn
-        self.app.inputs[f"{mode}_mode_feature"] = feature_btn
-        self.app.inputs[f"{mode}_mode_solid"] = solid_btn
+        self.app.inputs[f"{mode}_mode_object"] = object_btn
+        self.app.inputs[f"{mode}_clear_btn"] = clear_btn
         self.app.inputs[f"{mode}_brush_radius"] = brush_slider
-        self.app.inputs[f"{mode}_feature_angle"] = feature_slider
+        self.app.inputs[f"{mode}_surface_angle"] = surface_slider
         self.app.inputs[f"{mode}_import_btn"] = import_btn
         self.app.inputs[f"{mode}_subdivide_btn"] = subd_btn
         self.app.inputs[f"{mode}_mesh_size"] = mesh_size
@@ -265,16 +269,17 @@ class TextureStudioPageMixin:
         self.app.inputs[f"{mode}_feature_size"] = scale_control
         self.app.inputs[f"{mode}_depth"] = depth_control
         self.app.inputs[f"{mode}_direction"] = direction_combo
+        self.app.inputs[TEXTURE_LIVE_INPUT_KEY] = live_toggle
         self.app.inputs.update({f"{mode}_{name}": control for name, control in mapping_controls.items()})
+        live_toggle.toggled.connect(self.app.set_texture_live_preview_enabled)
         self._connect_texture_preview_controls(effect_gallery, projection_combo, scale_control, depth_control, direction_combo, mapping_controls)
 
-        self.app.input_meta[f"{mode}_mode_single"] = {"label": None, "unit": None, "base_text": "Single", "row": None}
         self.app.input_meta[f"{mode}_mode_brush"] = {"label": None, "unit": None, "base_text": "Brush", "row": None}
         self.app.input_meta[f"{mode}_mode_surface"] = {"label": None, "unit": None, "base_text": "Surface", "row": None}
-        self.app.input_meta[f"{mode}_mode_feature"] = {"label": None, "unit": None, "base_text": "Feature", "row": None}
-        self.app.input_meta[f"{mode}_mode_solid"] = {"label": None, "unit": None, "base_text": "Solid", "row": None}
+        self.app.input_meta[f"{mode}_mode_object"] = {"label": None, "unit": None, "base_text": "Object", "row": None}
+        self.app.input_meta[f"{mode}_clear_btn"] = {"label": None, "unit": None, "base_text": "Clear", "row": None}
         self.app.input_meta[f"{mode}_brush_radius"] = {"label": brush_lbl, "unit": None, "base_text": "Brush Radius", "row": None}
-        self.app.input_meta[f"{mode}_feature_angle"] = {"label": feature_label, "unit": None, "base_text": "Edge Angle", "row": None}
+        self.app.input_meta[f"{mode}_surface_angle"] = {"label": surface_label, "unit": None, "base_text": "Edge Angle", "row": None}
         self.app.input_meta[f"{mode}_import_btn"] = {"label": None, "unit": None, "base_text": "Import", "row": None}
         self.app.input_meta[f"{mode}_undo_btn"] = {"label": None, "unit": None, "base_text": "Undo", "row": None}
         self.app.input_meta[f"{mode}_redo_btn"] = {"label": None, "unit": None, "base_text": "Redo", "row": None}
@@ -285,6 +290,7 @@ class TextureStudioPageMixin:
         self.app.input_meta[f"{mode}_projection"] = {"label": None, "unit": None, "base_text": "Projection", "row": None}
         self.app.input_meta[f"{mode}_feature_size"] = {"label": None, "unit": None, "base_text": "Feature Size", "row": None}
         self.app.input_meta[f"{mode}_depth"] = {"label": None, "unit": None, "base_text": "Depth", "row": None}
+        self.app.input_meta[TEXTURE_LIVE_INPUT_KEY] = {"label": None, "unit": None, "base_text": TEXTURE_LIVE_TOGGLE_TEXT, "row": None}
         self._register_texture_mapping_meta(mode)
 
         self.app.page_meta[mode] = {
@@ -297,14 +303,21 @@ class TextureStudioPageMixin:
                 "displacement": disp_group,
                 "mapping": mapping_group,
                 "equation": equation_group,
-                "actions": actions_group,
+                "operation_tree": operation_tree_group,
             },
-            "groups": [selection_group, operation_group, resolution_group, disp_group, mapping_group, equation_group, actions_group],
+            "groups": [
+                selection_group,
+                operation_group,
+                resolution_group,
+                disp_group,
+                mapping_group,
+                equation_group,
+                operation_tree_group,
+            ],
         }
-        self.app.inputs[f"{mode}_preview_btn"] = preview_btn
-        self.app.inputs[f"{mode}_apply_btn"] = apply_btn
         self.app.inputs[f"{mode}_undo_btn"] = undo_btn
         self.app.inputs[f"{mode}_redo_btn"] = redo_btn
+        self.app.inputs[f"{mode}_operation_tree"] = operation_tree
         self.app._update_texture_history_controls()
         groups = (resolution_group, disp_group, mapping_group, equation_group)
         self.app.texture_operation_buttons = operation_buttons
@@ -315,33 +328,13 @@ class TextureStudioPageMixin:
         layout.addStretch()
         return scroll
 
-    def _make_texture_actions_group(self) -> tuple[QWidget, dict[str, QPushButton]]:
-        """Create the visible ordered Texture command row."""
-        group = self._make_group(PAGE_TITLES["EN"]["actions"])
-        grid = QGridLayout()
-        grid.setSpacing(TEXTURE_COMPACT_ROW_SPACING)
-        buttons = self._make_texture_action_buttons()
-        for column, name in enumerate(("preview", "apply", "export")):
-            grid.addWidget(buttons[name], 0, column)
-        group.layout().addLayout(grid)
-        return group, buttons
-
-    def _make_texture_action_buttons(self) -> dict[str, QPushButton]:
-        """Build and connect the three canonical Texture actions."""
-        buttons = {
-            "preview": self._make_action_button("Preview", C_BTN_BLUE),
-            "apply": self._make_action_button("Apply", C_BTN_GREEN),
-            "export": self._make_texture_stl_export_button(),
-        }
-        for button in buttons.values():
-            button.setFixedSize(STICKY_ACTION_BUTTON_WIDTH, ACTION_BUTTON_HEIGHT)
-        self._connect_texture_action_buttons(buttons)
-        return buttons
-
-    def _connect_texture_action_buttons(self, buttons: dict[str, QPushButton]) -> None:
-        """Connect Texture actions to their single shared behaviors."""
-        buttons["preview"].clicked.connect(self.app.preview_texture_operation)
-        buttons["apply"].clicked.connect(self.app.apply_texture_operation)
+    @staticmethod
+    def _make_texture_live_toggle() -> QCheckBox:
+        """Create the top-level automatic Texture preview toggle."""
+        toggle = QCheckBox(TEXTURE_LIVE_TOGGLE_TEXT)
+        toggle.setChecked(True)
+        toggle.setToolTip(TEXTURE_LIVE_TOGGLE_TOOLTIP)
+        return toggle
 
     def _make_texture_history_controls(self) -> tuple[QWidget, QPushButton, QPushButton]:
         """Create compact icon-only history controls below Surface Effect."""
@@ -430,7 +423,7 @@ class TextureStudioPageMixin:
             self.app.input_meta[f"{mode}_{name}"] = {"label": None, "unit": None, "base_text": label, "row": None}
 
     def _connect_texture_preview_controls(self, effect, projection, scale, depth, direction, mapping) -> None:
-        """Route every Texture parameter through the immediate preview path."""
+        """Preview effect choices first and Live-gate continuous parameter edits."""
         effect.currentIndexChanged.connect(self.app.preview_texture_operation)
         projection.currentIndexChanged.connect(self.app.schedule_texture_preview)
         direction.currentIndexChanged.connect(self.app.schedule_texture_preview)
@@ -584,6 +577,7 @@ class TextureStudioPageMixin:
         equation.setVisible(operation == TEXTURE_OPERATION_EQUATION)
         self._sync_texture_operation_buttons(buttons, operation)
         self._sync_texture_effect_items(operation)
+        self.app.schedule_texture_preview()
 
     def _sync_texture_operation_buttons(self, buttons, active) -> None:
         """Render the operation controls as one exclusive button family."""
@@ -784,9 +778,9 @@ class TextureStudioPageMixin:
     def _add_texture_selection_controls(self, layout, on_mode_changed=None) -> dict[str, QPushButton]:
         """Add the shared face-selection controls to a Texture workspace page."""
         controls = self._texture_selection_buttons()
-        self._add_selection_button_row(layout, controls, ("single", "brush", "surface"))
-        self._add_selection_button_row(layout, controls, ("feature", "solid"))
-        self._style_texture_selection(controls, "single")
+        self._add_selection_button_row(layout, controls, ("brush", "surface"))
+        self._add_selection_button_row(layout, controls, ("object", "clear"))
+        self._style_texture_selection(controls, "brush")
         self._connect_texture_selection(controls, on_mode_changed)
         self._register_texture_selection_controls(
             lambda mode: self._set_texture_selection(controls, mode, on_mode_changed)
@@ -806,39 +800,47 @@ class TextureStudioPageMixin:
 
     def _texture_selection_buttons(self) -> dict[str, QPushButton]:
         """Create consistently styled selection buttons."""
-        labels = {"single": "Face", "brush": "Brush", "surface": "Surface", "feature": "Feature", "solid": "Object"}
+        labels = {"brush": "Brush", "surface": "Surface", "object": "Object", "clear": "Clear"}
         buttons = {name: QPushButton(label) for name, label in labels.items()}
         for button in buttons.values():
             button.setCheckable(True)
             button.setFixedSize(TEXTURE_SELECTION_BUTTON_WIDTH, TEXTURE_SELECTION_BUTTON_HEIGHT)
             set_button_family(button, ButtonFamily.TEXTURE_SELECTION)
-        buttons["solid"].setCheckable(False)
-        buttons["single"].setChecked(True)
-        buttons["feature"].setToolTip("Select faces until a sharp edge is reached")
+        buttons["clear"].setCheckable(False)
+        buttons["brush"].setChecked(True)
+        buttons["surface"].setToolTip("Select the surface bounded by sharp edges")
         return buttons
 
     def _connect_texture_selection(self, buttons: dict[str, QPushButton], on_mode_changed=None) -> None:
         """Wire the selected finish-tab scope to the shared controller."""
-        modes = {"single": SELECTION_MODE_SINGLE, "brush": SELECTION_MODE_PAINT, "surface": SELECTION_MODE_SURFACE, "feature": SELECTION_MODE_FEATURE}
+        modes = {
+            "brush": SELECTION_MODE_PAINT,
+            "surface": SELECTION_MODE_SURFACE,
+            "object": SELECTION_MODE_OBJECT,
+        }
         for name, selection_mode in modes.items():
             buttons[name].clicked.connect(
                 lambda _checked, mode=selection_mode: self._set_texture_selection(buttons, mode, on_mode_changed)
             )
-        buttons["solid"].clicked.connect(lambda: self._select_texture_object(buttons))
+        buttons["clear"].clicked.connect(self._clear_texture_selection)
 
     def _set_texture_selection(self, buttons: dict[str, QPushButton], selection_mode: str, on_mode_changed=None) -> None:
         """Activate a face scope and forward it to the shared selection controller."""
-        active = {SELECTION_MODE_SINGLE: "single", SELECTION_MODE_PAINT: "brush", SELECTION_MODE_SURFACE: "surface", SELECTION_MODE_FEATURE: "feature"}[selection_mode]
+        active = {
+            SELECTION_MODE_PAINT: "brush",
+            SELECTION_MODE_SURFACE: "surface",
+            SELECTION_MODE_OBJECT: "object",
+        }[selection_mode]
         self._style_texture_selection(buttons, active)
         if on_mode_changed is not None:
             on_mode_changed(selection_mode)
         if hasattr(self.app, "set_selection_mode"):
             self.app.set_selection_mode(selection_mode)
 
-    def _select_texture_object(self, buttons: dict[str, QPushButton]) -> None:
-        """Select every face in the active object."""
-        if hasattr(self.app, "select_all_faces"):
-            self.app.select_all_faces()
+    def _clear_texture_selection(self) -> None:
+        """Clear every selected face through the shared selection command."""
+        if hasattr(self.app, "clear_faces"):
+            self.app.clear_faces()
 
     def _register_texture_selection_controls(self, synchronizer) -> None:
         """Register one Texture page to mirror the shared selection mode."""

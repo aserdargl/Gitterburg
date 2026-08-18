@@ -9,6 +9,7 @@ from .base_merge_method import (
     MergeContext,
     MergeFieldState,
     MergeMethodParameter,
+    interpolated_threshold,
     smoothstep,
     transition_coordinate,
 )
@@ -47,12 +48,17 @@ def _localized_smooth_union(
     return ((1.0 - envelope) * base + envelope * union).astype(np.float32, copy=False)
 
 
-def _iq_merge_state(right: MergeFieldState, signed: np.ndarray) -> MergeFieldState:
+def _iq_merge_state(
+    left: MergeFieldState,
+    right: MergeFieldState,
+    signed: np.ndarray,
+    weight: np.ndarray,
+) -> MergeFieldState:
     return MergeFieldState(
         name=right.name,
         family=right.family,
         raw_field=signed,
-        threshold=np.zeros_like(signed, dtype=np.float32),
+        threshold=interpolated_threshold(left, right, weight),
         signed_field=signed,
         signed_field_authoritative=True,
     )
@@ -89,4 +95,4 @@ class IQSmoothMinMergeMethod(BaseMergeMethod):
         right_signed = right.as_signed()
         smoothing = float(params.get("smoothing_k", IQ_DEFAULT_SMOOTHING))
         signed = _localized_smooth_union(left_signed, right_signed, weight, smoothing)
-        return _iq_merge_state(right, signed)
+        return _iq_merge_state(left, right, signed, weight)

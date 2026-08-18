@@ -30,6 +30,18 @@ class TextureGeometryHistoryTests(unittest.TestCase):
 
         self.assertFalse(history.can_redo())
 
+    def test_discard_redo_removes_abandoned_branch_files(self) -> None:
+        """Deleting a tree branch must physically remove its redo snapshots."""
+        repository, session = _Repository(), _Session()
+        history = TextureGeometryHistory(repository, session, 20, 1000)
+        history.record(_Mesh("original"), set())
+        history.undo(_Mesh("changed"), set())
+
+        history.discard_redo()
+
+        self.assertFalse(history.can_redo())
+        self.assertEqual({}, repository.states)
+
     def test_reset_discards_imported_mesh_history(self) -> None:
         """Importing a replacement STL must not expose the old undo path."""
         history = _history()

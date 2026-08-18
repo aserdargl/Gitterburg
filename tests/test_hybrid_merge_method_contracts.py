@@ -23,6 +23,9 @@ CORRIDOR_METHODS = {
     "gaussian_local", "periodic", "r_function", "masking_partition",
     "nothing", "gradient_normalized_distance", "wendland_c2",
 }
+SIGNED_VISUALIZATION_METHODS = (
+    "iq_smin", "r_function", "masking_partition", "gradient_normalized_distance",
+)
 
 
 def test_registry_round_trips_every_hybrid_method() -> None:
@@ -73,6 +76,27 @@ def test_r_function_preserves_boolean_sign_at_all_saved_emphasis_values(
     result = get_merge_method("r_function").apply(left, right, _mid_context(3), params)
     expected = BOOLEAN_EXPECTATIONS[operator_type.lower()]
     np.testing.assert_array_equal(np.sign(result.as_signed()), expected)
+
+
+@pytest.mark.parametrize("method_key", SIGNED_VISUALIZATION_METHODS)
+def test_signed_merge_methods_preserve_gradient_ruler_values(method_key: str) -> None:
+    """Signed-field merges must retain source thresholds for the Gradient ruler."""
+    left = _signed_state_with_threshold(-1.0, 0.2)
+    right = _signed_state_with_threshold(1.0, 0.8)
+    result = get_merge_method(method_key).apply(left, right, _context(), {})
+    assert float(np.ptp(result.threshold)) > 0.0
+
+
+@pytest.mark.parametrize("method_key", SIGNED_VISUALIZATION_METHODS)
+def test_real_hybrid_path_keeps_gradient_ruler_field(method_key: str) -> None:
+    """The shared Hybrid/Fusion path must return a nonconstant ruler field."""
+    x_grid, y_grid, z_grid = _regular_grids()
+    result = _build_sequential_merge(
+        "Hybrid", _hybrid_structures(), [{"method": method_key}], "X",
+        x_grid, y_grid, z_grid, x_grid, y_grid, z_grid,
+        [2.0, 2.0, 2.0], np.ones(x_grid.shape, dtype=bool),
+    )
+    assert float(np.ptp(result[1])) > 0.0
 
 
 def test_periodic_modulation_vanishes_at_both_corridor_endpoints() -> None:
@@ -134,6 +158,12 @@ def _right_state() -> MergeFieldState:
 def _signed_state(values: np.ndarray) -> MergeFieldState:
     zeros = np.zeros_like(values, dtype=np.float32)
     return MergeFieldState("Structure", "tpms", values, zeros, values)
+
+
+def _signed_state_with_threshold(value: float, threshold: float) -> MergeFieldState:
+    values = np.full(_coordinate().shape, value, dtype=np.float32)
+    thresholds = np.full_like(values, threshold)
+    return MergeFieldState("Structure", "tpms", values, thresholds, values)
 
 
 def _regular_grids() -> tuple[np.ndarray, np.ndarray, np.ndarray]:

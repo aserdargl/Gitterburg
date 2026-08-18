@@ -121,6 +121,28 @@ def interpolated_merge_state(
     return MergeFieldState(right.name, right.family, raw, threshold, signed)
 
 
+def interpolated_threshold(
+    left: MergeFieldState,
+    right: MergeFieldState,
+    weight: np.ndarray,
+) -> np.ndarray:
+    """Interpolate source thresholds for scalar visualization."""
+    left_threshold = _as_float_array(left.threshold, left.raw_field)
+    right_threshold = _as_float_array(right.threshold, right.raw_field)
+    return _interpolate(left_threshold, right_threshold, weight)
+
+
+def selected_threshold(
+    left: MergeFieldState,
+    right: MergeFieldState,
+    use_right: np.ndarray,
+) -> np.ndarray:
+    """Select the contributing source threshold for scalar visualization."""
+    left_threshold = _as_float_array(left.threshold, left.raw_field)
+    right_threshold = _as_float_array(right.threshold, right.raw_field)
+    return np.where(use_right, right_threshold, left_threshold).astype(np.float32, copy=False)
+
+
 def _interpolate(left: np.ndarray, right: np.ndarray, weight: np.ndarray) -> np.ndarray:
     return ((1.0 - weight) * left + weight * right).astype(np.float32, copy=False)
 

@@ -137,9 +137,8 @@ class PorousPageMixin:
             self.app.inputs[f"{mode}_sandwich_en"],
             self.app.inputs[f"{mode}_sandwich_thk"],
         ]
-        live_panel, live_toggle, _live_controls_layout = self._add_live_slider_panel(layout, mode, live_keys, live_widgets)
+        _live_panel, live_toggle, _live_controls_layout = self._add_live_slider_panel(layout, mode, live_keys, live_widgets)
         layout.addWidget(preview_group)
-        layout.addWidget(live_panel)
 
         equation_group, equation_box = self._create_equation_group()
         equation_box.setPlainText(self._advanced_porous_equation_text(mode))
@@ -151,14 +150,12 @@ class PorousPageMixin:
                 "parameters": parameters,
                 "sample": sample,
                 "preview": preview_group,
-                "live": live_panel,
                 "equation": equation_group,
             },
-            "groups": [parameters, sample, preview_group, live_panel, equation_group],
+            "groups": [parameters, sample, preview_group, equation_group],
             "equation_group": equation_group,
             "equation_box": equation_box,
             "preview_label": preview_label,
-            "live_group": live_panel,
             "live_toggle": live_toggle,
         }
         self.app.update_radius_state(mode)
@@ -273,18 +270,16 @@ class PorousPageMixin:
             equation_box.setPlainText("phi(X,Y,Z) = GaussianFilter(white_noise, sigma)\n\nA smoothed stochastic field is thresholded to reach the target porosity.")
         layout.addWidget(equation_group)
 
-        live_group, live_toggle, _live_controls_layout = self._add_live_slider_panel(layout, mode, live_keys, live_widgets)
-        layout.addWidget(live_group)
+        _live_group, live_toggle, _live_controls_layout = self._add_live_slider_panel(layout, mode, live_keys, live_widgets)
         self.app.page_meta[mode] = {
             "title": title,
             "subtitle": subtitle,
             "section_titles": {
                 "parameters": parameters,
                 "sample": sample,
-                "live": live_group,
                 "equation": equation_group,
             },
-            "groups": [parameters, sample, equation_group, live_group],
+            "groups": [parameters, sample, equation_group],
             "equation_group": equation_group,
             "equation_box": equation_box,
             "live_toggle": live_toggle,

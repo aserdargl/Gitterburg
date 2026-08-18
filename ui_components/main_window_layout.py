@@ -86,6 +86,7 @@ from .render_camera_constants import (
 )
 from .scalar_bar_interaction_filter import ScalarBarInteractionFilter
 from .sticky_actions_bar import build_sticky_actions_bar
+from .texture_actions_dock import build_texture_actions_dock
 from .status_message_dialog import show_status_message
 from .status_message_dialog_constants import STATUS_MESSAGE_BUTTON_TOOLTIP
 from .status_notification_controller import StatusNotificationController
@@ -344,7 +345,7 @@ class MainWindowLayoutMixin:
         set_button_family(button, ButtonFamily.DISPLAY_TOGGLE)
         button.setFixedHeight(25)
 
-    def _make_display_mesh_edges_button(self) -> QPushButton:
+    def _make_display_mesh_edges_button(self, register_as_sticky: bool = True) -> QPushButton:
         active = bool(getattr(self, "surface_mesh_edges_enabled", False))
         button = make_display_toggle_button(
             DISPLAY_MESH_EDGES_BUTTON_TEXT,
@@ -356,15 +357,16 @@ class MainWindowLayoutMixin:
         button.setCheckable(True)
         button.setChecked(active)
         button.setToolTip(DISPLAY_MESH_EDGES_BUTTON_TOOLTIP)
-        self._register_surface_mesh_edge_button(button)
+        self._register_surface_mesh_edge_button(button, register_as_sticky)
         button.toggled.connect(self.on_surface_mesh_edges_toggled)
         return button
 
-    def _register_surface_mesh_edge_button(self, button: QPushButton) -> None:
+    def _register_surface_mesh_edge_button(self, button: QPushButton, register_as_sticky: bool = True) -> None:
         buttons = list(getattr(self, "surface_mesh_edge_buttons", []) or [])
         buttons.append(button)
         self.surface_mesh_edge_buttons = buttons
-        self.sticky_mesh_edges_btn = button
+        if register_as_sticky:
+            self.sticky_mesh_edges_btn = button
 
     def build_header(self) -> None:
         self.header_frame = _GothicHeaderFrame()
@@ -494,6 +496,7 @@ class MainWindowLayoutMixin:
         self.left_panel_content_spacer = QSpacerItem(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
         layout.addItem(self.left_panel_content_spacer)
         build_sticky_actions_bar(self, layout)
+        build_texture_actions_dock(self, layout)
 
         self.left_panel_default_width = INPUT_PANEL_DEFAULT_WIDTH
         self.left_panel = panel
@@ -573,9 +576,8 @@ class MainWindowLayoutMixin:
         return mode == "FDM" or is_fusion_mode(mode)
 
     def _visible_sticky_actions_height(self) -> int:
-        if not self.sticky_actions_group.isVisible():
-            return 0
-        return self.sticky_actions_group.sizeHint().height()
+        docks = (self.sticky_actions_group, self.texture_actions_group)
+        return sum(dock.sizeHint().height() for dock in docks if dock.isVisible())
 
     def _sync_left_panel_content_spacer(self) -> None:
         spacer = getattr(self, "left_panel_content_spacer", None)
@@ -831,8 +833,6 @@ class MainWindowLayoutMixin:
         )
         outer.addWidget(self.preview_hint)
 
-        self._build_appearance_dialog()
-        self._build_theme_dialog()
         self.navigation_builder.attach_viewport_actions()
         self.right_panel = panel
 

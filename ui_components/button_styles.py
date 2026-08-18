@@ -294,6 +294,19 @@ def tpms_phase_button_style() -> str:
     return _compact_panel_button_style(C_BTN_BLUE, "white", "#1C3555", 9)
 
 
+def tpms_morphology_menu_button_style() -> str:
+    """Return the shared compact TPMS morphology menu-button style."""
+    return (
+        "QToolButton { background: #FFFFFF; color: #1E2E4A; border: 1px solid #9AA8B8; "
+        "border-radius: 3px; padding: 1px 7px; font-size: 10px; font-weight: 700; }"
+        "QToolButton:hover { background: #F3F6FA; border-color: #6E8F5B; }"
+        "QToolButton::menu-indicator { subcontrol-position: right center; subcontrol-origin: padding; }"
+        "QMenu { background: #FFFFFF; color: #1E2E4A; border: 1px solid #9AA8B8; }"
+        "QMenu::item { padding: 5px 18px 5px 8px; }"
+        "QMenu::item:selected { background: #DEE8D2; }"
+    )
+
+
 def local_action_button_style(color: str, text_color: str = "white", font_px: int = 10) -> str:
     """Return a compact local action button style."""
     return (

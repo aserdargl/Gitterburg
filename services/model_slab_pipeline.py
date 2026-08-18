@@ -7,7 +7,7 @@ keeps one brick plus the accumulating surface mesh at a time (approximately
 surface-sized), keeping peak RAM bounded even when a full XY plane is too large.
 
 v1 scope (everything else falls back to the full pipeline â€” see
-:func:`streaming_supported`): uniform grid, plain lattice/TPMS/Auxetic field,
+:func:`streaming_supported`): uniform grid, plain lattice/TPMS field,
 density-control thickness, no sandwich / boundary layers / wall layers /
 imported geometry / twist.
 """
@@ -162,7 +162,7 @@ from services.tpms_morphology import (
 
 # Modes whose scalar field is a pure per-voxel function and therefore safe to
 # evaluate partition-by-partition without global context.
-_STREAMABLE_MODES = {"Normal", "TPMS", "Auxetic", "Lattice", "Wall Layers", "Gradient"}
+_STREAMABLE_MODES = {"Normal", "TPMS", "Lattice", "Wall Layers", "Gradient"}
 _DENSITY_GRADIENT_MODE = "density"
 _PARTITION_FIELD_STATE = local()
 

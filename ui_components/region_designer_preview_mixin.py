@@ -156,7 +156,6 @@ FAMILY_LABELS = {
     "tpms": "TPMS",
     "lattice": "LATTICE",
     "porous": "POROUS",
-    "auxetic": "AUXETIC",
 }
 
 class RegionDesignerPreviewMixin:
@@ -564,6 +563,11 @@ class RegionDesignerPreviewMixin:
             except Exception:
                 self.preview_plotter.render()
             self.set_preview_camera_view(self.current_preview_view)
+
+        def _render_imported_preview(self, preview) -> None:
+            """Render imported R1, R2 surfaces with their assigned colors."""
+            self.current_model = preview
+            self._render_model(preview)
 
         def _region_preview_meshes(self, vedo, vertices, faces, overlay_info) -> list:
             if faces.size == 0:

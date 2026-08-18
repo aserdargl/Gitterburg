@@ -3,7 +3,6 @@ from __future__ import annotations
 from constants import LATTICE_ITEMS, POROUS_ITEMS, TPMS_ITEMS, TRUSS_LATTICE_LABEL
 from core.libraries import get_lattice_equation
 from mode_catalog import FUSION_GROUPS, MAIN_TABS, SUB_TABS
-from services.cad_structure_modes import CAD_STRUCTURE_MODE_DEFINITIONS
 from services.custom_equation_catalog import CUSTOM_EQUATION_FAMILY_LABELS
 from services.equation_templates import EQUATION_TEMPLATES
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
@@ -43,10 +42,10 @@ CORE_ACADEMIC_NOTE_LINES = (
     "Field uses a broad field palette, currently blue -> cyan -> green -> yellow -> orange -> red, so it reads like a scientific scalar-map view rather than a material color assignment.",
     "",
     "4. Gradient button",
-    "Gradient displays a diagnostic scalar overlay on the visible mesh. It samples the available visualization field at mesh vertices and maps the sampled values onto the extracted surface. In Hybrid/Fusion this is commonly the merge, blend, thickness, or transition scalar; in CAD it can be used to inspect overlap-aware contact or penetration effects when such a scalar is available.",
-    "Academically, Gradient is an interpretation layer for spatial variation on the final surface. It answers: how does the relevant density, transition, thickness, merge, or contact scalar vary across the visible mesh?",
+    "Gradient displays a diagnostic scalar overlay on the visible mesh. It samples the available visualization field at mesh vertices and maps the sampled values onto the extracted surface. In Hybrid/Fusion it shows local relative density calculated from the final solid/void field over an approximately unit-cell-sized representative volume; in CAD it can inspect overlap-aware contact or penetration effects when such a scalar is available.",
+    "Academically, Gradient is an interpretation layer for spatial variation on the final surface. In Hybrid/Fusion it answers: what percentage of the local representative volume is actually solid after the selected merge method is applied?",
     "Gradient uses the engineering ramp green -> yellow -> orange -> red. Low values are greenish; high values become warmer. It is not a separate material by itself and does not change the exported geometry.",
-    "Important distinction: in models that store only one visualization scalar, Field and Gradient may use the same numerical scalar values. In that case the main practical difference is the intended interpretation and color map. When separate raw-field and transition/gradient scalars are stored in future models, Field should show the raw generating field, while Gradient should show the derived engineering/transition diagnostic.",
+    "Important distinction: Field shows the generating scalar, while Gradient shows a derived engineering diagnostic when one is available. Hybrid/Fusion stores these separately: Field keeps the merged implicit field and Gradient keeps realized local solid-volume percentage.",
     "",
     "5. CAD Region Studio",
     f"Imported geometry is split into regions R1, R2, ... when separate mesh components can be detected. Each region can be kept Solid or converted to TPMS, {TRUSS_LATTICE_LABEL}, or Porous. Region color affects the card background and the rendered mesh region for easier inspection.",
@@ -63,7 +62,7 @@ HYBRID_ACADEMIC_NOTE_LINES = (
     "Hybrid/Fusion combine multiple structures along a selected merge axis. Each S region has its own structure type, density, optional custom equation, and color. The colored card background and rendered colored bands help track which scalar field belongs to which structure.",
     f"Hybrid Interphase creates a controlled transition band between adjacent scalar-field structures. The thickness is entered in millimeters and converted to a normalized merge width along the selected merge axis. Solid is the default because it represents a dense physical interphase layer. Blend remains available as a lightweight mathematical option: it widens and smooths the scalar transition only, without inserting an additional material structure. TPMS, {TRUSS_LATTICE_LABEL}, and Porous modes evaluate an intermediate structured field and merge through it in two stages.",
     "Hybrid does not use contact tolerance as physical penetration. CAD Contacts keep tolerance because they operate on explicit region contact pairs and can apply local penetration.",
-    "The Field button in Hybrid/Fusion shows the merge/thickness scalar, while normal color rendering shows assigned structure colors across the merge axis.",
+    "In Hybrid/Fusion, Field shows the merged implicit scalar, Gradient shows realized local relative density, and normal Color rendering shows assigned structure colors across the merge axis.",
     "",
     "8. Structure families and equations",
 )
@@ -76,7 +75,7 @@ MODE_ACADEMIC_NOTE_LINES = (
     f"{WALL_LAYERS_MODE} adds multiple concentric solid shells around the generated implicit structure. Each layer uses the entered thickness, and the layer count sets how many alternating solid shells are produced from the surface inward.",
     f"{CORE_LAYERS_MODE} builds explicit layer volumes for TPMS workflows. Cartesian uses rectangular layer volumes, Cylindrical uses radial XY bands, and Spherical uses full radial distance bands. Optional subtract volumes remove a local box-shaped area from a layer.",
     "Custom Field lets the user enter a direct implicit expression F(X,Y,Z) with safe math functions; the generated surface is extracted from that field.",
-    f"CAD structure tabs generate simple TPMS, {TRUSS_LATTICE_LABEL}, or Porous bodies without entering Region Studio first. They use cuboid, cylindrical, or spherical boundaries.",
+    f"CAD structure selection is centralized in Region Studio, where each imported region can be Solid, TPMS, {TRUSS_LATTICE_LABEL}, or Porous.",
     "Texture Studio operates on selected mesh faces through four purpose-specific workflows: solid geometric Pattern, projected Relief, stochastic Roughness, and safe equation-driven normal displacement. Surface preparation can locally remesh or subdivide the selected region before an effect is previewed and applied.",
     f"3D Printing / FDM is a post-processing workspace for a target model. It stores mesh size, layer thickness, and nozzle diameter settings; defaults are {FDM_DEFAULT_LAYER_THICKNESS} mm layer thickness and {FDM_DEFAULT_NOZZLE_DIAMETER} mm nozzle diameter.",
     "",
@@ -141,8 +140,6 @@ def build_academic_notes_text() -> str:
         build_mode_catalog_text(),
         "",
         *MODE_ACADEMIC_NOTE_LINES,
-        build_cad_structure_text(),
-        "",
         *ADVANCED_EQUATION_NOTE_LINES,
         build_equation_template_text(),
         "",
@@ -238,14 +235,6 @@ def build_mode_catalog_text() -> str:
     lines.append("Fusion method groups:")
     for group, modes in FUSION_GROUPS.items():
         lines.append(f"- {group}: {', '.join(modes)}")
-    return "\n".join(lines)
-
-
-def build_cad_structure_text() -> str:
-    """Build the academic notes section for CAD structure tabs."""
-    lines = ["CAD structure tabs:"]
-    for mode, definition in CAD_STRUCTURE_MODE_DEFINITIONS.items():
-        lines.append(f"- {mode}: {definition.title}; selector={definition.structure_label}; scale={definition.cell_label}.")
     return "\n".join(lines)
 
 

@@ -42,7 +42,9 @@ class TexturePatternCatalogTests(unittest.TestCase):
     def test_each_texture_sub_tab_uses_the_shared_stl_export_button(self) -> None:
         """Both Texture sub-tabs must retain the shared STL export action."""
         source = (ROOT / "ui_components" / "texture_studio_mixin.py").read_text(encoding="utf-8")
-        self.assertEqual(2, source.count("self._make_texture_stl_export_button()"))
+        dock = (ROOT / "ui_components" / "texture_actions_dock.py").read_text(encoding="utf-8")
+        self.assertEqual(1, source.count("self._make_texture_stl_export_button()"))
+        self.assertIn("TEXTURE_STL_EXPORT_BUTTON_TEXT", dock)
         self.assertIn("button.clicked.connect(self.app.save_current_surface_mesh)", source)
 
     def test_all_procedural_effects_return_normalized_height_values(self) -> None:

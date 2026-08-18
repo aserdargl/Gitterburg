@@ -1,13 +1,8 @@
-
 import numpy as np
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import (
-    QComboBox,
-    QWidget,
-)
+from PySide6.QtWidgets import QComboBox, QWidget
 
-from services.cad_structure_modes import CAD_STRUCTURE_MODE_DEFINITIONS
 from services.file_dialog_history import get_open_file_name
 from services.mesh_auto_spacing import auto_mesh_resolution, auto_mesh_spacing
 from services.mesh_spacing import (
@@ -34,6 +29,7 @@ from services.multiple_design_constants import (
     MULTIPLE_MODE,
     MULTIPLE_SAMPLE_MESH_KEY,
 )
+from services.texture.surface_style_catalog import TEXTURE_STUDIO_MODE
 from services.ui_performance_constants import (
     UI_ACTION_SUB_TAB_SWITCH,
     UI_STEP_ACTIVE_PAGE_SELECTED,
@@ -60,7 +56,7 @@ from constants import (
     STICKY_AUTO_MESH_BUTTON_TEXT,
 )
 from localization import UI_LABELS
-from mode_catalog import FUSION_METHOD_DEFAULTS, NON_GENERATIVE_MODES
+from mode_catalog import FUSION_METHOD_DEFAULTS, NON_GENERATIVE_MODES, TPMS_MAIN_TAB_ID
 from services.fusion_mode_constants import FUSION_STANDARD_MODE, is_fusion_mode
 from ui_components import (
     _NoScrollComboBox,
@@ -120,16 +116,12 @@ class MainWindowModeStateMixin(
             return bool(button is not None and hasattr(button, "isChecked") and button.isChecked())
 
         def _auto_mesh_spacing_for_key(self, key: str) -> float:
-            if self._is_cad_structure_mesh_key(key):
-                return auto_mesh_spacing(*self._cad_region_project_extents())
             return auto_mesh_resolution(
                 self._auto_mesh_preview_values(key),
                 self._auto_mesh_dimensions_for_key(key),
             ).spacing_mm
 
         def _auto_mesh_dimensions_for_key(self, key: str) -> tuple[object, object, object]:
-            if self._is_cad_structure_mesh_key(key):
-                return self._cad_region_project_extents()
             return tuple(self._input_text(item) for item in self._auto_mesh_dimension_keys(key))
 
         def _auto_mesh_dependency_keys(self, key: str) -> tuple[str, ...]:
@@ -165,20 +157,6 @@ class MainWindowModeStateMixin(
                 if value > 0.0:
                     values.append(value)
             return values
-
-        def _is_cad_structure_mesh_key(self, key: str) -> bool:
-            return key[:-5] in CAD_STRUCTURE_MODE_DEFINITIONS
-
-        def _cad_region_project_extents(self) -> tuple[float, float, float]:
-            regions = list(getattr(getattr(self, "region_studio_project", None), "regions", []) or [])
-            if not regions:
-                return 1.0, 1.0, 1.0
-            from services.region_project_mesh import _load_imported_geometry
-
-            boxes = [np.array(_load_imported_geometry(recipe.input).mesh.bounds, dtype=float) for recipe in regions]
-            mins = np.min([[box[0], box[2], box[4]] for box in boxes], axis=0)
-            maxs = np.max([[box[1], box[3], box[5]] for box in boxes], axis=0)
-            return tuple(float(max(value, 0.001)) for value in (maxs - mins))
 
         def _auto_mesh_dimension_keys(self, key: str) -> tuple[str, str, str]:
             mode = key[:-5]
@@ -267,8 +245,8 @@ class MainWindowModeStateMixin(
             button.setText(STICKY_AUTO_MESH_BUTTON_TEXT)
             button.setStyleSheet(tight_action_button_style(C_BTN_GREEN, self.page_builder._action_button_font_px()))
 
-        def _sync_sticky_generate_all_button(self) -> None:
-            button = getattr(self, "sticky_generate_all_btn", None)
+        def _sync_sticky_generate_active_button(self) -> None:
+            button = getattr(self, "sticky_generate_active_btn", None)
             if button is None:
                 return
             button.setVisible(self.current_mode == MULTIPLE_MODE)
@@ -424,14 +402,16 @@ class MainWindowModeStateMixin(
         def switch_main_tab(self, main_tab_id: str) -> None:
             if main_tab_id not in self.sub_tabs_by_main:
                 return
-            reset_tpms_selection = main_tab_id == "tpms" and self.current_main_tab != main_tab_id
-            self.current_main_tab = main_tab_id
-            self.page_builder.refresh_lattice_family_ui(reset_tpms_selection)
             available_modes = self.sub_tabs_by_main[main_tab_id]
+            entering_tpms = main_tab_id == TPMS_MAIN_TAB_ID and self.current_main_tab != main_tab_id
+            if entering_tpms:
+                self._tpms_default_pending_modes = set(available_modes)
+            self.current_main_tab = main_tab_id
             if self.current_mode not in available_modes:
                 self.current_mode = available_modes[0]
             self.navigation_builder.refresh_sub_tabs()
             self.switch_sub_tab(self.current_mode)
+            self.page_builder.refresh_lattice_family_ui()
             self._sync_tpms_morphology_selector_visibility()
 
         def _set_tpms_morphology(self, morphology: str, phase: str) -> None:
@@ -454,10 +434,19 @@ class MainWindowModeStateMixin(
             session = begin_ui_performance(UI_ACTION_SUB_TAB_SWITCH, mode)
             try:
                 self._run_sub_tab_switch(mode)
+                self._apply_pending_tpms_default(mode)
             except Exception as error:
                 finish_ui_performance(session, error)
                 raise
             finish_ui_performance(session)
+
+        def _apply_pending_tpms_default(self, mode: str) -> None:
+            """Apply Gyroid after a TPMS page has been created and restored."""
+            pending = getattr(self, "_tpms_default_pending_modes", set())
+            if self.current_main_tab != TPMS_MAIN_TAB_ID or mode not in pending:
+                return
+            self.page_builder.reset_tpms_mode_selection(mode)
+            pending.discard(mode)
 
         def _run_sub_tab_switch(self, mode: str) -> None:
             self._leave_current_mode(mode)
@@ -640,7 +629,8 @@ class MainWindowModeStateMixin(
                 hidden = self.current_mode in NON_GENERATIVE_MODES
                 self.sticky_actions_group.setMaximumHeight(0 if hidden else 16777215)
                 self.sticky_actions_group.setVisible(not hidden)
-                self._sync_sticky_generate_all_button()
+                self.texture_actions_group.setVisible(self.current_mode == TEXTURE_STUDIO_MODE)
+                self._sync_sticky_generate_active_button()
                 if hasattr(self, "_sync_left_panel_content_spacer"):
                     self._sync_left_panel_content_spacer()
                 self.left_panel.layout().activate()
@@ -967,21 +957,12 @@ class MainWindowModeStateMixin(
             if store is not None:
                 store()
 
-        def generate_all_current_mode(self) -> None:
-            """Generate the active mode after applying shared Multiple mesh state."""
-            if self.current_mode == MULTIPLE_MODE:
-                self._apply_sticky_mesh_to_multiple_samples()
-            self.run_generator(self.current_mode)
-
-        def _apply_sticky_mesh_to_multiple_samples(self) -> None:
-            spacing_mm = normalized_mesh_spacing(self.sticky_mesh_input.value(), self._sticky_mesh_unit())
-            for sample in getattr(self, "multiple_samples", []) or []:
-                sample[MULTIPLE_SAMPLE_MESH_KEY] = spacing_mm
-            self._sync_multiple_mesh_input(spacing_mm)
-
-        def _sync_multiple_mesh_input(self, spacing_mm: float) -> None:
-            key = f"{MULTIPLE_MODE}_mesh"
-            widget = self.inputs.get(key)
-            if widget is None or not hasattr(widget, "setText"):
+        def generate_active_multiple_sample(self) -> None:
+            """Generate only the selected Multiple sample."""
+            if self.current_mode != MULTIPLE_MODE:
                 return
-            widget.setText(mesh_spacing_text(spacing_mm, self._mesh_unit_for_key(key)))
+            self._generate_active_multiple_sample_only = True
+            try:
+                self.run_generator(MULTIPLE_MODE)
+            finally:
+                self._generate_active_multiple_sample_only = False

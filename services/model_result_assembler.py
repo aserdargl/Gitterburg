@@ -7,6 +7,7 @@ import numpy as np
 
 from core.analysis import MeshStats
 from services.fdm_printing_metadata import add_fdm_profile, append_fdm_description
+from services.fusion_density_field import build_fusion_density_field
 from services.merge_coordinate import normalized_merge_axis_label
 from services.mesh_chunk import MeshChunk
 from services.model_entities import GeneratedModel
@@ -34,6 +35,7 @@ from services.model_service_constants import (
     CORE_LAYER_ENABLED_KEY,
     CORE_LAYERS_MODE,
     DEFAULT_FUSION_AXIS,
+    DENSITY_VISUALIZATION_LABEL,
     FIELD_VIEW_LABEL_IMPLICIT,
     FUSION_AXIS_KEY,
     FUSION_RESULT_MODES,
@@ -117,15 +119,30 @@ def _solid_point_transform(input_data: ModelAssemblyInput) -> dict[str, Any] | N
 
 
 def _base_model_kwargs(input_data: ModelAssemblyInput) -> dict[str, Any]:
+    visualization_field, visualization_label = _visualization_data(input_data)
     return {
         "vertices": input_data.vertices,
         "faces": input_data.faces,
         "stats": input_data.stats,
         "thickness_field": input_data.thickness_field,
-        "visualization_field": input_data.visualization_field,
-        "visualization_label": input_data.visualization_label,
+        "visualization_field": visualization_field,
+        "visualization_label": visualization_label,
         "description": _base_description(input_data),
     }
+
+
+def _visualization_data(
+    input_data: ModelAssemblyInput,
+) -> tuple[np.ndarray | float | None, str]:
+    density_field = build_fusion_density_field(
+        input_data.mode,
+        input_data.values,
+        input_data.solid_signed_field,
+        tuple(float(value) for value in input_data.dims),
+    )
+    if density_field is None:
+        return input_data.visualization_field, input_data.visualization_label
+    return density_field, DENSITY_VISUALIZATION_LABEL
 
 
 def _base_description(input_data: ModelAssemblyInput) -> str:

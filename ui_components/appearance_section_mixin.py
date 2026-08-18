@@ -27,6 +27,10 @@ from constants import (
     APPEARANCE_DIALOG_HEIGHT,
     APPEARANCE_DIALOG_WIDTH,
     APPEARANCE_FIELD_LABEL_FONT_WEIGHT,
+    APPEARANCE_OPACITY_GROUP_HEIGHT,
+    DISPLAY_MATERIAL_OPACITY_LABEL,
+    DISPLAY_MESH_COLOR_LABEL,
+    DISPLAY_OPACITY_GROUP_TITLE,
     WINDOW_GEOMETRY_KEY_APPEARANCE_DIALOG,
     WINDOW_GEOMETRY_KEY_SECTION_ADVANCED_DIALOG,
     WINDOW_GEOMETRY_KEY_SECTION_CONTROL_DIALOG,
@@ -46,7 +50,17 @@ from ui_components.main_window_state_constants import (
 )
 from .button_styles import ButtonFamily, axis_button_style, display_toggle_button_style, set_button_family, view_tool_button_style
 from .custom_widgets import _NoScrollSlider, _azimuth_to_slider, _elevation_to_slider
-from .render_style_constants import LIGHTING_SLIDER_DEFAULT, LIGHTING_SLIDER_MAX, LIGHTING_SLIDER_MIN
+from .render_style_constants import (
+    LIGHTING_SLIDER_DEFAULT,
+    LIGHTING_SLIDER_MAX,
+    LIGHTING_SLIDER_MIN,
+    MATERIAL_OPACITY_DEFAULT,
+    MATERIAL_OPACITY_MAX,
+    MATERIAL_OPACITY_MIN,
+    SURFACE_MESH_EDGE_COLOR,
+    SURFACE_MESH_EDGE_COLOR_SWATCHES,
+    SURFACE_MESH_EDGE_OPACITY,
+)
 from .section_control_dialog import SectionAdvancedDialog, SectionControlDialog
 from services.multiple_design_constants import (
     MULTIPLE_MODE,
@@ -160,10 +174,12 @@ class AppearanceSectionMixin:
                 "QDialog#AppearanceDialog { background: #F7F3E6; }"
                 "QDialog#AppearanceDialog QLabel, QDialog#AppearanceDialog QPushButton, "
                 "QDialog#AppearanceDialog QGroupBox { font-family: Arial; }"
-                "QGroupBox#AppearanceControlsGroup, QGroupBox#AppearanceSectionGroup { "
+                "QGroupBox#AppearanceControlsGroup, QGroupBox#AppearanceOpacityGroup, "
+                "QGroupBox#AppearanceSectionGroup { "
                 "background: #FFFCF3; border: 1px solid #D0BF83; border-radius: 7px; "
                 "margin-top: 7px; font-size: 11px; font-weight: 800; color: #2A3C18; }"
-                "QGroupBox#AppearanceControlsGroup::title, QGroupBox#AppearanceSectionGroup::title { "
+                "QGroupBox#AppearanceControlsGroup::title, QGroupBox#AppearanceOpacityGroup::title, "
+                "QGroupBox#AppearanceSectionGroup::title { "
                 "subcontrol-origin: margin; left: 10px; padding: 0 4px; background: #FFFCF3; }"
                 f"QLabel#AppearanceFieldLabel {{ color: #283549; font-size: 10px; "
                 f"font-weight: {APPEARANCE_FIELD_LABEL_FONT_WEIGHT}; }}"
@@ -309,6 +325,7 @@ class AppearanceSectionMixin:
             if hasattr(self, "_refresh_designer_render_controls"):
                 self._refresh_designer_render_controls()
 
+            dialog_layout.addWidget(self._build_opacity_mesh_group())
             self.section_group = QGroupBox("Section Cut")
             self.section_group.setObjectName("AppearanceSectionGroup")
             self.section_group.setFixedHeight(APPEARANCE_SECTION_GROUP_HEIGHT)
@@ -363,6 +380,91 @@ class AppearanceSectionMixin:
             for widget in self.appearance_dialog.findChildren(QWidget):
                 widget.setFont(QFont("Arial", 9))
             self._refresh_section_controls()
+
+        def _build_opacity_mesh_group(self) -> QGroupBox:
+            group = QGroupBox(DISPLAY_OPACITY_GROUP_TITLE)
+            group.setObjectName("AppearanceOpacityGroup")
+            group.setFixedHeight(APPEARANCE_OPACITY_GROUP_HEIGHT)
+            layout = QGridLayout(group)
+            layout.setContentsMargins(10, 14, 10, 8)
+            layout.setHorizontalSpacing(8)
+            layout.setVerticalSpacing(5)
+            self._add_material_opacity_controls(layout)
+            self._add_mesh_opacity_controls(layout)
+            self._add_mesh_color_controls(layout)
+            self._sync_display_opacity_controls()
+            return group
+
+        def _add_material_opacity_controls(self, layout: QGridLayout) -> None:
+            self.material_opacity_label = QLabel(DISPLAY_MATERIAL_OPACITY_LABEL)
+            self.material_opacity_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
+            self.material_opacity_slider.setRange(MATERIAL_OPACITY_MIN, MATERIAL_OPACITY_MAX)
+            value = int(getattr(self, "material_opacity", MATERIAL_OPACITY_DEFAULT))
+            self.material_opacity_slider.setValue(value)
+            self.material_opacity_slider.valueChanged.connect(self.on_material_opacity_changed)
+            self.material_opacity_value_label = QLabel(f"{value}%")
+            self._add_opacity_row(layout, 0, self.material_opacity_label, self.material_opacity_slider, self.material_opacity_value_label)
+
+        def _add_mesh_opacity_controls(self, layout: QGridLayout) -> None:
+            self.appearance_mesh_edges_button = self._make_display_mesh_edges_button(False)
+            self.appearance_mesh_opacity_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
+            self.appearance_mesh_opacity_slider.setRange(MATERIAL_OPACITY_MIN, MATERIAL_OPACITY_MAX)
+            value = int(getattr(self, "surface_mesh_edge_opacity", SURFACE_MESH_EDGE_OPACITY))
+            self.appearance_mesh_opacity_slider.setValue(value)
+            self.appearance_mesh_opacity_slider.valueChanged.connect(self._set_surface_mesh_edge_opacity)
+            self.mesh_line_opacity_value_label = QLabel(f"{value}%")
+            self._add_opacity_row(layout, 1, self.appearance_mesh_edges_button, self.appearance_mesh_opacity_slider, self.mesh_line_opacity_value_label)
+
+        @staticmethod
+        def _add_opacity_row(layout, row: int, label, slider, value_label) -> None:
+            slider.setFixedHeight(16)
+            value_label.setMinimumWidth(34)
+            value_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            layout.addWidget(label, row, 0)
+            layout.addWidget(slider, row, 1)
+            layout.addWidget(value_label, row, 2)
+
+        def _add_mesh_color_controls(self, layout: QGridLayout) -> None:
+            label = QLabel(DISPLAY_MESH_COLOR_LABEL)
+            color_row = QHBoxLayout()
+            color_row.setContentsMargins(0, 0, 0, 0)
+            color_row.setSpacing(5)
+            self.mesh_color_swatch_buttons = {}
+            for color in SURFACE_MESH_EDGE_COLOR_SWATCHES:
+                button = self._create_mesh_color_swatch(color)
+                self.mesh_color_swatch_buttons[color] = button
+                color_row.addWidget(button)
+            color_row.addStretch()
+            layout.addWidget(label, 2, 0)
+            layout.addLayout(color_row, 2, 1, 1, 2)
+
+        def _create_mesh_color_swatch(self, color: str) -> QPushButton:
+            button = QPushButton()
+            set_color_swatch_purpose(button, "mesh line", color)
+            button.setFixedSize(22, 18)
+            button.clicked.connect(lambda _checked=False, value=color: self._set_surface_mesh_edge_color(value))
+            return button
+
+        def _sync_display_opacity_controls(self) -> None:
+            self._sync_opacity_slider("material_opacity_slider", "material_opacity_value_label", self.material_opacity)
+            self._sync_opacity_slider("appearance_mesh_opacity_slider", "mesh_line_opacity_value_label", self.surface_mesh_edge_opacity)
+            self._sync_mesh_color_swatches()
+
+        def _sync_opacity_slider(self, slider_name: str, label_name: str, value: int) -> None:
+            slider = getattr(self, slider_name, None)
+            label = getattr(self, label_name, None)
+            if slider is not None:
+                slider.blockSignals(True)
+                slider.setValue(int(value))
+                slider.blockSignals(False)
+            if label is not None:
+                label.setText(f"{int(value)}%")
+
+        def _sync_mesh_color_swatches(self) -> None:
+            selected = str(getattr(self, "surface_mesh_edge_color", SURFACE_MESH_EDGE_COLOR)).upper()
+            for color, button in getattr(self, "mesh_color_swatch_buttons", {}).items():
+                border = "#111827" if color.upper() == selected else "#CBD5E1"
+                button.setStyleSheet(f"background: {color}; border: 1px solid {border}; border-radius: 4px;")
 
         def _add_material_color_swatches(self, layout: QHBoxLayout) -> None:
             """Add the shared basic material colors to the Display dialog."""
@@ -818,7 +920,8 @@ class AppearanceSectionMixin:
 
         def open_appearance_dialog(self) -> None:
             if self.appearance_dialog is None:
-                return
+                self._build_appearance_dialog()
+                self.apply_language()
             self.appearance_dialog.show()
             self.appearance_dialog.raise_()
             self.appearance_dialog.activateWindow()

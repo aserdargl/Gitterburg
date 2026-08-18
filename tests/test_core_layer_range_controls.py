@@ -4,7 +4,8 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QGridLayout, QLabel, QVBoxLayout, QWidget
 
 from services.model_service_constants import (
     CORE_LAYER_CENTER_X_KEY,
@@ -21,6 +22,7 @@ from ui_components.core_layer_range_controls import (
     core_structure_range_bounds,
 )
 from ui_components.core_layer_volume_controls import CoreVolumeInput, attach_core_structure_volume_controls
+from ui_components.fusion_structure_size_controls import attach_fusion_structure_size_controls
 from services.fusion_mode_constants import nested_volume_default_size
 from services.nested_fusion_constants import NESTED_FUSION_VOLUME_SHAPES
 
@@ -51,6 +53,22 @@ class CoreLayerRangeControlsTest(unittest.TestCase):
         self.assertNotIn("attach_core_structure_range_controls(structure_widgets, merge_widgets)", fusion_source)
         self.assertNotIn('"boundary_position": boundary_position', card_source)
         self.assertNotIn("_make_boundary_position_spin", card_source)
+
+    def test_fusion_size_controls_are_left_aligned_and_compact(self) -> None:
+        """Fusion XYZ controls must start at the card edge with tight gaps."""
+        _ensure_app()
+        structures = _structure_widgets(1)
+
+        attach_fusion_structure_size_controls(structures)
+        layout = structures[0]["layout"]
+        row = layout.itemAt(layout.count() - 1).widget()
+        grid = row.layout()
+        labels = row.findChildren(QLabel)
+
+        self.assertIsInstance(grid, QGridLayout)
+        self.assertEqual(1, grid.horizontalSpacing())
+        self.assertTrue(grid.alignment() & Qt.AlignLeft)
+        self.assertTrue(all(label.alignment() & Qt.AlignLeft for label in labels))
 
     def test_core_layers_use_volume_controls_not_range_controls(self) -> None:
         """Core Layers page must not reattach the old From/To range controls."""

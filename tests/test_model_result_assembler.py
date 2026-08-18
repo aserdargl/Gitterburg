@@ -44,6 +44,15 @@ class ModelResultAssemblerTest(unittest.TestCase):
 
         self.assertTrue(result.overlay_info[FUSION_VOLUME_ORDER_KEY])
 
+    def test_fusion_visualization_uses_local_solid_fraction(self) -> None:
+        """Model assembly must derive density colors from final solid occupancy."""
+        result = assemble_generated_model(_input())
+
+        self.assertEqual("Local Density (%)", result.visualization_label)
+        self.assertEqual(result.field_view_field.shape, result.visualization_field.shape)
+        self.assertEqual(0.0, float(np.min(result.visualization_field)))
+        self.assertEqual(100.0, float(np.max(result.visualization_field)))
+
     def test_generated_twist_is_preserved_for_solid_volume_points(self) -> None:
         """Solid tetra points must receive the same generated twist as the surface."""
         input_data = _input()
@@ -61,7 +70,8 @@ class ModelResultAssemblerTest(unittest.TestCase):
 
 def _input() -> ModelAssemblyInput:
     field = np.ones((2, 2, 2), dtype=np.float32)
-    coords = np.array([0.0, 1.0], dtype=np.float32)
+    axis = np.array([0.0, 1.0], dtype=np.float32)
+    real_x, real_y, real_z = np.meshgrid(axis, axis, axis, indexing="ij", sparse=True)
     return ModelAssemblyInput(
         mode="Fusion",
         values=_values(),
@@ -82,10 +92,11 @@ def _input() -> ModelAssemblyInput:
         dims=np.array([1.0, 1.0, 1.0], dtype=float),
         point_counts=np.array([10, 10, 10], dtype=int),
         point_budget=None,
-        real_x=coords,
-        real_y=coords,
-        real_z=coords,
+        real_x=real_x,
+        real_y=real_y,
+        real_z=real_z,
         field_values=field,
+        solid_signed_field=_signed_field(),
     )
 
 
@@ -100,10 +111,16 @@ def _values() -> dict:
         "boundary_layers_enabled": True,
         "boundary_layer_thickness": 0.05,
         "structures": [
-            {"tpms": "Gyroid", "color": "#111111"},
-            {"name": "Schwarz", "color": "#222222"},
+            {"tpms": "Gyroid", "density": 20.0, "color": "#111111"},
+            {"name": "Schwarz", "density": 30.0, "color": "#222222"},
         ],
     }
+
+
+def _signed_field() -> np.ndarray:
+    values = np.ones((2, 2, 2), dtype=np.float32)
+    values[0, :, :] = -1.0
+    return values
 
 
 if __name__ == "__main__":

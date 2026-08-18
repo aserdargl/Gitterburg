@@ -18,6 +18,7 @@ from services.model_volume_mesh import attach_requested_volume_mesh
 from services.preview_generation_policy import memory_optimized_preview_requested
 from services.process_memory import memory_mib, process_memory_snapshot
 from services.result import Result
+from services.preview_strategy import PreviewStrategy, resolve_preview_strategy
 
 
 def generate_model_result(
@@ -68,6 +69,12 @@ def _generated_result(
     mode, values, mesh_override, point_budget, cancel_check,
     is_preview, optimized, start_memory, mesh_chunk_reporter,
 ) -> Result[object]:
+    direct_geometry = _direct_geometry_model(mode, values, cancel_check)
+    if direct_geometry is not None:
+        return _complete_generation_result(direct_geometry)
+    direct_preview = _direct_preview_model(mode, values, cancel_check, is_preview)
+    if direct_preview is not None:
+        return _complete_generation_result(direct_preview)
     model = generate_model(
         mode, values, mesh_override,
         point_budget, cancel_check, is_preview,
@@ -79,6 +86,28 @@ def _generated_result(
         return volume
     model = _finalize_preview_model(volume.value, start_memory) if optimized else volume.value
     return _complete_generation_result(model)
+
+
+def _direct_geometry_model(mode, values, cancel_check):
+    from services.generation_request_constants import GENERATION_DIRECT_GEOMETRY_VALUE_KEY
+
+    if not values.get(GENERATION_DIRECT_GEOMETRY_VALUE_KEY):
+        return None
+    if resolve_preview_strategy(mode, values) is not PreviewStrategy.BEAM_INSTANCES:
+        raise ValueError("Direct parametric production is not supported for this geometry yet.")
+    set_generation_stage("direct beam-lattice generation")
+    from services.beam_preview_builder import build_beam_preview_model
+
+    return build_beam_preview_model(values, cancel_check)
+
+
+def _direct_preview_model(mode, values, cancel_check, is_preview):
+    if not is_preview or resolve_preview_strategy(mode, values) is not PreviewStrategy.BEAM_INSTANCES:
+        return None
+    set_generation_stage("beam instance preview")
+    from services.beam_preview_builder import build_beam_preview_model
+
+    return build_beam_preview_model(values, cancel_check)
 
 
 def _attach_volume_mesh(model, values, is_preview, cancel_check) -> Result[object]:

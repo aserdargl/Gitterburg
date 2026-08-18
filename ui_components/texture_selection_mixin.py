@@ -4,9 +4,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PySide6.QtWidgets import QMessageBox
+
 from services.file_dialog_history import get_open_file_name
 from services.import_geometry_constants import IMPORT_GEOMETRY_FILTER
 from services.responsiveness_constants import TEXTURE_IMPORT_STATUS, TEXTURE_IMPORT_TASK_ID
+from services.texture.operation_descriptor import TextureOperationDescriptor
+from services.texture.operation_descriptor_factory import build_baked_operation_descriptor
+from ui_components.message_dialogs import show_question_box
+from ui_components.texture_operation_editor import restore_texture_operation_controls
 
 
 class TextureSelectionMixin:
@@ -50,11 +56,11 @@ class TextureSelectionMixin:
         if controller is not None:
             controller.brush_radius = value
 
-    def on_feature_angle_changed(self, value: int) -> None:
-        """Set the sharp-edge threshold used by Feature selection."""
+    def on_surface_angle_changed(self, value: int) -> None:
+        """Set the sharp-edge threshold used by Surface selection."""
         controller = getattr(self, "selection_controller", None)
         if controller is not None:
-            controller.feature_angle_degrees = value
+            controller.surface_angle_degrees = value
 
     def select_all_faces(self) -> None:
         controller = getattr(self, "selection_controller", None)
@@ -101,14 +107,11 @@ class TextureSelectionMixin:
 
     def _commit_texture_geometry(self, geometry) -> None:
         """Publish a worker-loaded Texture mesh from the UI thread."""
-        self.current_mesh = geometry.mesh
         self._reset_texture_history()
         self.texture_preview_source_mesh = None
         self._texture_apply_selected_faces = set()
         self._clear_texture_preview_cache()
-        self.current_model = None
-        self.current_solid_mesh = None
-        self.apply_render_settings(reset_camera=True)
+        self._show_imported_mesh(geometry.mesh, reset_camera=True)
         self._bind_imported_texture_selection()
         self.status.setText(f"STL imported: {Path(geometry.path).name}")
         self._update_texture_history_controls()
@@ -127,25 +130,33 @@ class TextureSelectionMixin:
 
     def undo_texture_geometry(self) -> None:
         """Restore the mesh before the last committed Texture operation."""
-        self._restore_texture_history_state(self.texture_history.undo, "Geometry undone.")
+        self._move_texture_history(self.texture_history.undo, self.texture_operation_tree.undo, "Geometry undone.")
 
     def redo_texture_geometry(self) -> None:
         """Restore the next committed Texture operation."""
-        self._restore_texture_history_state(self.texture_history.redo, "Geometry redone.")
+        self._move_texture_history(self.texture_history.redo, self.texture_operation_tree.redo, "Geometry redone.")
 
-    def _restore_texture_history_state(self, operation, status: str) -> None:
+    def _move_texture_history(self, operation, tree_move, status: str) -> bool:
+        if not self._restore_texture_history_state(operation, status):
+            return False
+        tree_move()
+        self._update_texture_history_controls()
+        return True
+
+    def _restore_texture_history_state(self, operation, status: str) -> bool:
         self._restore_texture_preview_mesh()
         controller = getattr(self, "selection_controller", None)
         if controller is None or self.current_mesh is None:
-            return
+            return False
         result = operation(self.current_mesh, controller.selected_face_indices)
         if not result.is_success:
             self.status.setText(f"Texture history unavailable: {result.error}")
-            return
+            return False
         state = result.value
         if state is None:
-            return
+            return False
         self._apply_texture_history_state(state, controller, status)
+        return True
 
     def _apply_texture_history_state(self, state, controller, status: str) -> None:
         """Publish a restored disk-backed geometry state."""
@@ -156,19 +167,29 @@ class TextureSelectionMixin:
         controller.selected_face_indices = set(state.selected_face_indices)
         controller.update_selection_visual()
         self.status.setText(status)
-        self._update_texture_history_controls()
 
-    def _record_texture_history(self, mesh, selected_indices: set[int]) -> None:
+    def _record_texture_history(
+        self,
+        mesh,
+        selected_indices: set[int],
+        descriptor: TextureOperationDescriptor | None = None,
+    ) -> bool:
         result = self.texture_history.record(mesh, selected_indices)
         if not result.is_success:
             self.status.setText(f"Texture history unavailable: {result.error}")
+            self._update_texture_history_controls()
+            return False
+        node = descriptor or build_baked_operation_descriptor("geometry", "Geometry operation")
+        self.texture_operation_tree.record(node)
         self._update_texture_history_controls()
+        return True
 
     def _reset_texture_history(self) -> None:
         """Remove every persisted state for the active Texture mesh."""
         result = self.texture_history.reset()
         if not result.is_success:
             self.status.setText(f"Texture history cleanup failed: {result.error}")
+        self.texture_operation_tree.reset()
         self._update_texture_history_controls()
 
     def _update_texture_history_controls(self) -> None:
@@ -179,6 +200,63 @@ class TextureSelectionMixin:
             button = self.inputs.get(key)
             if button is not None:
                 button.setEnabled(enabled)
+        tree = self.inputs.get("Texture Studio_operation_tree")
+        if tree is not None:
+            tree.set_operations(self.texture_operation_tree.nodes, self.texture_operation_tree.cursor)
+
+    def undo_texture_operation_node(self, identifier: str) -> None:
+        """Restore the state immediately before the selected tree node."""
+        self._navigate_before_texture_node(identifier)
+
+    def delete_texture_operation_nodes(self, identifiers: tuple[str, ...]) -> None:
+        """Delete selected operations and descendants of the earliest one."""
+        nodes = self.texture_operation_tree.nodes_for(identifiers)
+        if not nodes or not self._confirm_texture_nodes_delete(tuple(node.descriptor.title for node in nodes)):
+            return
+        identifier = nodes[0].identifier
+        if not self._navigate_before_texture_node(identifier):
+            return
+        self.texture_history.discard_redo()
+        self.texture_operation_tree.discard_from(identifier)
+        self.status.setText(f"{len(nodes)} selected operation(s) and dependent descendants deleted.")
+        self._update_texture_history_controls()
+
+    def edit_texture_operation_node(self, identifier: str) -> None:
+        """Restore one selected operation's source and load its controls."""
+        node = self.texture_operation_tree.node(identifier)
+        if node is None or not node.descriptor.editable:
+            return
+        if not self._navigate_before_texture_node(identifier):
+            return
+        restore_texture_operation_controls(self, node.descriptor)
+        if node.descriptor.kind == "texture":
+            self.preview_texture_operation()
+            self.status.setText("Operation loaded for editing. Apply replaces this branch.")
+            return
+        self.status.setText("Mesh operation loaded. Generate Mesh replaces this branch.")
+
+    def _navigate_before_texture_node(self, identifier: str) -> bool:
+        undo_count, redo_count = self.texture_operation_tree.moves_before(identifier)
+        for _index in range(undo_count):
+            if not self._move_texture_history(self.texture_history.undo, self.texture_operation_tree.undo, "Geometry undone."):
+                return False
+        for _index in range(redo_count):
+            if not self._move_texture_history(self.texture_history.redo, self.texture_operation_tree.redo, "Geometry redone."):
+                return False
+        return True
+
+    def _confirm_texture_nodes_delete(self, titles: tuple[str, ...]) -> bool:
+        title = titles[0]
+        message = f"Delete '{title}' and every operation that depends on it?"
+        if len(titles) > 1:
+            message = f"Delete {len(titles)} selected operations and every operation after the earliest selection?"
+        answer = show_question_box(
+            self,
+            "Delete Texture Operation",
+            message,
+            default_button=QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
 
     def on_selection_changed(self, count: int) -> None:
         label = f"Selected Faces: {count}"

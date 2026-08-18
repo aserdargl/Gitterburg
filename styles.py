@@ -1,6 +1,7 @@
 from constants import (
     C_BG_SOFT, C_BG_PANEL, C_BORDER,
-    C_BTN_GREEN, C_BTN_BEIGE, C_BTN_BLUE,
+    C_BTN_GREEN, C_BTN_BEIGE, C_BTN_BLUE, C_BTN_RED,
+    C_ERROR_BG, C_ERROR_TEXT,
     C_TEXT_BLUE,
     SECTION_ADVANCED_AXIS_MENU_BUTTON_WIDTH,
 )
@@ -37,6 +38,21 @@ def get_global_stylesheet(theme: dict | None = None) -> str:
             background: {c_bg_panel};
             border: 1px solid {c_border};
             border-radius: 16px;
+        }}
+        QFrame#InlineLiveSliderPopup {{
+            background: {c_bg_panel};
+            border: 1px solid {c_border};
+            border-radius: 8px;
+        }}
+        QFrame#LiveInputValidationPopup {{
+            background: {C_ERROR_BG};
+            border: 1px solid {C_BTN_RED};
+            border-radius: 6px;
+        }}
+        QFrame#LiveInputValidationPopup QLabel {{
+            background: transparent;
+            color: {C_ERROR_TEXT};
+            font-size: 12px;
         }}
         QGroupBox {{
             margin-top: 11px;
@@ -524,6 +540,12 @@ def get_export_dialog_stylesheet(theme: dict | None = None) -> str:
         QRadioButton::indicator:checked {{
             background: {c_btn_blue};
             border: 1.5px solid {c_btn_blue};
+        }}
+        QLineEdit[liveInputInvalid="true"],
+        QPlainTextEdit[liveInputInvalid="true"],
+        QSpinBox[liveInputInvalid="true"],
+        QDoubleSpinBox[liveInputInvalid="true"] {{
+            border: 1px solid {C_BTN_RED};
         }}
         QCheckBox#viewportExportBackgroundCheckbox {{
             color: {text_primary};

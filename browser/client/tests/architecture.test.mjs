@@ -111,6 +111,17 @@ test("browser structure controls expose engine-provided families", () => {
   assert.doesNotMatch(panel + fields + policy, /const families\s*=\s*\[/);
 });
 
+test("Gradient coordinates keep browser controls aligned with engine semantics", () => {
+  const fields = read("../src/presentation/components/GradientFields.tsx");
+  const coordinates = read("../src/presentation/constants/gradientCoordinatePresentation.ts");
+  assert.match(fields, /gradientControlModes\(system\)/);
+  assert.match(fields, /updateCoordinates\(props, value\)/);
+  assert.match(fields, /gradientAxisLabel\(system, axis\)/);
+  assert.match(coordinates, /cylindrical:\s*\{\s*x:\s*"Radial",\s*y:\s*"Axial",\s*z:\s*"Angular"/);
+  assert.match(coordinates, /spherical:\s*\{\s*x:\s*"Radial",\s*y:\s*"Polar",\s*z:\s*"Azimuth"/);
+  assert.match(coordinates, /system === "cartesian" \? \["density", "cell_pitch"\] : \["density"\]/);
+});
+
 test("browser sub-tab behavior follows the persistent-by-default setting", () => {
   const navigation = read("../src/presentation/components/WorkspaceNavigation.tsx");
   const defaults = read("../src/presentation/constants/defaultBrowserSettings.ts");

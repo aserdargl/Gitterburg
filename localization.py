@@ -99,6 +99,7 @@ PAGE_TITLES = {
         "selection": "1. Surface Selection Area",
         "resolution": "2. Geometric Resolution",
         "displacement": "3. Displacement Parameters",
+        "operation_tree": "Element Tree",
     },
     "TR": {
         "architecture": "Mimari",
@@ -119,6 +120,7 @@ PAGE_TITLES = {
         "selection": "1. Yüzey Seçim Alanı",
         "resolution": "2. Geometrik Detay Çözünürlüğü",
         "displacement": "3. Kabartma Parametreleri",
+        "operation_tree": "Unsur Agaci",
     },
 }
 

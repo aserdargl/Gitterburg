@@ -4,6 +4,7 @@ from typing import Any
 
 import numpy as np
 
+from constants import DEFAULT_TPMS_ITEM
 from services.compute_backend_constants import (
     COMPUTE_BACKEND_CUDA,
     COMPUTE_BACKEND_PREFERENCE_KEY,
@@ -62,7 +63,7 @@ def _backend_values(
 ) -> dict[str, Any]:
     values = dict(structure)
     values[TPMS_STRUCTURE_KEY] = str(
-        structure.get(TPMS_STRUCTURE_KEY, structure.get("name", "Gyroid"))
+        structure.get(TPMS_STRUCTURE_KEY, structure.get("name", DEFAULT_TPMS_ITEM))
     )
     values[COMPUTE_BACKEND_PREFERENCE_KEY] = preference
     return values

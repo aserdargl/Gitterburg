@@ -17,7 +17,8 @@ from ui_components.core_layer_volume_controls import CoreVolumeInput
 
 FUSION_SIZE_DEFAULT_MM = 10.0
 FUSION_SIZE_INSERT_INDEX = 2
-FUSION_SIZE_LABEL_WIDTH = 58
+FUSION_SIZE_LABEL_WIDTH = 54
+FUSION_SIZE_HORIZONTAL_SPACING = 1
 FUSION_SIZE_SPECS = (
     ("Length (X)", CORE_LAYER_LENGTH_X_KEY),
     ("Width (Y)", CORE_LAYER_WIDTH_Y_KEY),
@@ -41,8 +42,9 @@ def fusion_structure_size_widget_keys() -> tuple[str, ...]:
 def _make_size_row(structure: dict[str, Any]) -> QWidget:
     container = QWidget()
     grid = QGridLayout(container)
-    grid.setContentsMargins(0, 2, 0, 0)
-    grid.setHorizontalSpacing(3)
+    grid.setContentsMargins(0, 0, 0, 0)
+    grid.setHorizontalSpacing(FUSION_SIZE_HORIZONTAL_SPACING)
+    grid.setAlignment(Qt.AlignLeft | Qt.AlignTop)
     for index, (text, key) in enumerate(FUSION_SIZE_SPECS):
         _add_size_control(grid, structure, index, text, key)
     return container
@@ -65,7 +67,6 @@ def _preserved_value(structure: dict[str, Any], key: str) -> float:
 def _size_label(text: str) -> QLabel:
     label = QLabel(text)
     label.setFixedWidth(FUSION_SIZE_LABEL_WIDTH)
-    label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+    label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
     label.setStyleSheet("font-size: 10px; font-weight: 600; color: #334155; border: none; background: transparent;")
     return label
-

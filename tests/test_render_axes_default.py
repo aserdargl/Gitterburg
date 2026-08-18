@@ -18,6 +18,5 @@ def test_render_axes_toggle_starts_off() -> None:
 def test_mesh_refresh_does_not_force_axes_back_on() -> None:
     """Actor refresh must preserve the user's Axes choice."""
     source = RENDER_WINDOW_PATH.read_text(encoding="utf-8")
-    sync = source.split("def _sync_mesh_capability_controls", 1)[1].split("def _sync_scalar_state", 1)[0]
+    sync = source.split("def _sync_mesh_capability_controls", 1)[1].split("def refresh_target", 1)[0]
     assert "setChecked" not in sync
-

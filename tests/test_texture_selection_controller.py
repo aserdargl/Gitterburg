@@ -1,12 +1,12 @@
 import unittest
 
 import numpy as np
+import pyvista as pv
 
 from services.texture.selection import SelectionController
 from services.texture.selection_constants import (
-    SELECTION_MODE_FEATURE,
+    SELECTION_MODE_OBJECT,
     SELECTION_MODE_PAINT,
-    SELECTION_MODE_SINGLE,
     SELECTION_MODE_SURFACE,
     VTK_LEFT_BUTTON_PRESS_EVENT,
     VTK_LEFT_BUTTON_RELEASE_EVENT,
@@ -116,45 +116,13 @@ class TextureSelectionControllerTest(unittest.TestCase):
 
     def test_pick_actor_limits_raycast_to_the_editable_mesh(self) -> None:
         """Texture picks must ignore axes, overlays, and other scene actors."""
-        controller = _controller_for_pick(SELECTION_MODE_SINGLE)
+        controller = _controller_for_pick(SELECTION_MODE_PAINT)
         actor = object()
 
         controller.set_pick_actor(actor)
 
         self.assertTrue(controller.picker.pick_from_list)
         self.assertEqual([actor], controller.picker.pick_list)
-
-    def test_single_mode_left_click_without_ctrl_shows_instruction(self) -> None:
-        """Single Selection must not modify faces without Ctrl."""
-        controller = _controller_for_pick(SELECTION_MODE_SINGLE)
-        controller.selected_face_indices = {1}
-        messages = []
-        controller.on_selection_instruction_cb = messages.append
-
-        controller.on_left_button_press(None, None)
-
-        self.assertEqual({1}, controller.selected_face_indices)
-        self.assertEqual(["CTRL: Add to selection | SHIFT: Remove from selection"], messages)
-
-    def test_single_mode_ctrl_click_adds_to_previous_face_selection(self) -> None:
-        """Single Selection must retain earlier Ctrl-clicked faces."""
-        controller = _controller_for_pick(SELECTION_MODE_SINGLE)
-        controller.selected_face_indices = {1}
-        controller.interactor.control_key = True
-
-        controller.on_left_button_press(None, None)
-
-        self.assertEqual({1, 2}, controller.selected_face_indices)
-
-    def test_single_mode_shift_click_removes_the_clicked_face(self) -> None:
-        """Shift-click must remove an already selected face."""
-        controller = _controller_for_pick(SELECTION_MODE_SINGLE)
-        controller.selected_face_indices = {1, 2}
-        controller.interactor.shift_key = True
-
-        controller.on_left_button_press(None, None)
-
-        self.assertEqual({1}, controller.selected_face_indices)
 
     def test_paint_mode_left_click_without_ctrl_shows_instruction(self) -> None:
         """Paint Brush must not start without Ctrl."""
@@ -220,7 +188,7 @@ class TextureSelectionControllerTest(unittest.TestCase):
 
     def test_all_selection_modes_require_ctrl_before_modifying_faces(self) -> None:
         """Every Texture Studio face-selection mode must require Ctrl input."""
-        for mode in (SELECTION_MODE_SINGLE, SELECTION_MODE_PAINT, SELECTION_MODE_SURFACE, SELECTION_MODE_FEATURE):
+        for mode in (SELECTION_MODE_PAINT, SELECTION_MODE_SURFACE):
             with self.subTest(mode=mode):
                 controller = _controller_for_pick(mode)
                 controller.selected_face_indices = {1}
@@ -233,53 +201,79 @@ class TextureSelectionControllerTest(unittest.TestCase):
                 self.assertFalse(controller.is_painting)
                 self.assertEqual(["CTRL: Add to selection | SHIFT: Remove from selection"], messages)
 
-    def test_surface_mode_ctrl_click_selects_the_picked_connected_region(self) -> None:
-        """Surface selection must select every face in the Ctrl-clicked region."""
+    def test_surface_mode_ctrl_click_forwards_the_picked_face(self) -> None:
+        """Surface selection must run when its pick is Ctrl-modified."""
         controller = _controller_for_pick(SELECTION_MODE_SURFACE)
-        controller.mesh = _ConnectedMesh()
-        controller.selected_face_indices = {0}
-        controller.interactor.control_key = True
-
-        controller.on_left_button_press(None, None)
-
-        self.assertEqual({0, 1, 2}, controller.selected_face_indices)
-
-    def test_surface_mode_shift_click_removes_the_picked_region(self) -> None:
-        """Shift-click must remove an entire selected connected surface."""
-        controller = _controller_for_pick(SELECTION_MODE_SURFACE)
-        controller.mesh = _ConnectedMesh()
-        controller.selected_face_indices = {0, 1, 2}
-        controller.interactor.shift_key = True
-
-        controller.on_left_button_press(None, None)
-
-        self.assertEqual({0}, controller.selected_face_indices)
-
-    def test_feature_mode_ctrl_click_forwards_the_picked_face(self) -> None:
-        """Feature selection must run when its pick is Ctrl-modified."""
-        controller = _controller_for_pick(SELECTION_MODE_FEATURE)
         selected_cells = []
-        controller.select_feature_surface = lambda cell, remove: selected_cells.append((cell, remove))
+        controller.select_surface = lambda cell, remove: selected_cells.append((cell, remove))
         controller.interactor.control_key = True
 
         controller.on_left_button_press(None, None)
 
         self.assertEqual([(2, False)], selected_cells)
 
-    def test_feature_mode_shift_click_forwards_remove_intent(self) -> None:
-        """Feature selection must receive the Shift removal intent."""
-        controller = _controller_for_pick(SELECTION_MODE_FEATURE)
+    def test_surface_mode_shift_click_forwards_remove_intent(self) -> None:
+        """Surface selection must receive the Shift removal intent."""
+        controller = _controller_for_pick(SELECTION_MODE_SURFACE)
         selected_cells = []
-        controller.select_feature_surface = lambda cell, remove: selected_cells.append((cell, remove))
+        controller.select_surface = lambda cell, remove: selected_cells.append((cell, remove))
         controller.interactor.shift_key = True
 
         controller.on_left_button_press(None, None)
 
         self.assertEqual([(2, True)], selected_cells)
 
+    def test_object_mode_button_does_not_select_before_viewport_click(self) -> None:
+        """Activating Object mode must not eagerly select the mesh."""
+        controller = _controller_for_pick(SELECTION_MODE_PAINT)
+
+        controller.selection_mode = SELECTION_MODE_OBJECT
+
+        self.assertEqual(set(), controller.selected_face_indices)
+
+    def test_object_mode_plain_click_selects_the_picked_object(self) -> None:
+        """Object mode must accept a real click without selecting on activation."""
+        controller = _controller_for_pick(SELECTION_MODE_OBJECT)
+        selected_objects = []
+        controller.select_object = lambda cell, additive, remove: selected_objects.append((cell, additive, remove))
+
+        controller.on_left_button_press(None, None)
+
+        self.assertEqual([(2, False, False)], selected_objects)
+
+    def test_object_mode_ctrl_click_forwards_multi_select_intent(self) -> None:
+        """Ctrl-click must preserve existing objects while selecting another."""
+        controller = _controller_for_pick(SELECTION_MODE_OBJECT)
+        selected_objects = []
+        controller.select_object = lambda cell, additive, remove: selected_objects.append((cell, additive, remove))
+        controller.interactor.control_key = True
+
+        controller.on_left_button_press(None, None)
+
+        self.assertEqual([(2, True, False)], selected_objects)
+
+    def test_object_mode_click_selects_only_the_clicked_object(self) -> None:
+        """A normal click must replace selection with one connected object."""
+        controller, first, _second = _object_controller()
+
+        controller.select_object(min(first))
+
+        self.assertEqual(first, controller.selected_face_indices)
+
+    def test_object_mode_ctrl_click_adds_and_toggles_individual_objects(self) -> None:
+        """Ctrl clicks must independently add and remove connected objects."""
+        controller, first, second = _object_controller()
+        controller.select_object(min(first))
+
+        controller.select_object(min(second), additive=True)
+        self.assertEqual(first | second, controller.selected_face_indices)
+
+        controller.select_object(min(first), additive=True)
+        self.assertEqual(second, controller.selected_face_indices)
+
     def test_clear_selection_renders_the_removed_overlay_immediately(self) -> None:
         """Clear must repaint the viewport after removing the selection overlay."""
-        controller = _controller_for_pick(SELECTION_MODE_SINGLE)
+        controller = _controller_for_pick(SELECTION_MODE_PAINT)
         controller.selected_face_indices = {1, 2}
         controller.update_selection_visual = SelectionController.update_selection_visual.__get__(controller)
         render_count = controller.plotter.render_count
@@ -291,7 +285,7 @@ class TextureSelectionControllerTest(unittest.TestCase):
 
     def test_preview_mesh_keeps_the_active_face_selection(self) -> None:
         """Live Texture preview replacement must not clear selected cell ids."""
-        controller = _controller_for_pick(SELECTION_MODE_SINGLE)
+        controller = _controller_for_pick(SELECTION_MODE_PAINT)
         controller.selected_face_indices = {1}
         controller.update_selection_visual = lambda: None
 
@@ -301,7 +295,7 @@ class TextureSelectionControllerTest(unittest.TestCase):
 
     def test_preview_mesh_drops_face_ids_outside_the_source_topology(self) -> None:
         """A stale display-mesh cell id must not survive a preview replacement."""
-        controller = _controller_for_pick(SELECTION_MODE_SINGLE)
+        controller = _controller_for_pick(SELECTION_MODE_PAINT)
         controller.selected_face_indices = {-1, 1, 3}
         controller.update_selection_visual = lambda: None
 
@@ -311,7 +305,7 @@ class TextureSelectionControllerTest(unittest.TestCase):
 
     def test_picker_rejects_face_ids_outside_the_editable_mesh(self) -> None:
         """Subdivided display cells must never enter source-mesh selection state."""
-        controller = _controller_for_pick(SELECTION_MODE_SINGLE)
+        controller = _controller_for_pick(SELECTION_MODE_PAINT)
 
         controller._update_selected_faces({2, 3}, remove=False)
 
@@ -319,7 +313,7 @@ class TextureSelectionControllerTest(unittest.TestCase):
 
     def test_existing_brick_shells_cannot_enter_the_face_selection(self) -> None:
         """Post-apply selection must remain on the original source mesh cells."""
-        controller = _controller_for_pick(SELECTION_MODE_SINGLE)
+        controller = _controller_for_pick(SELECTION_MODE_PAINT)
         controller.mesh = _BrickMesh()
 
         controller._update_selected_faces({0, 1, 2}, remove=False)
@@ -341,10 +335,38 @@ class TextureSelectionControllerTest(unittest.TestCase):
         source = open("ui_components/texture_studio_mixin.py", encoding="utf-8").read()
         texture_page = source.split("def _create_texture_studio_page", 1)[1].split("def _create_pattern_page", 1)[0]
         pattern_page = source.split("def _create_pattern_page", 1)[1].split("def _make_texture_operation_group", 1)[0]
+        selection_builder = source.split("def _add_texture_selection_controls", 1)[1].split("def _register_texture_selection_controls", 1)[0]
 
         self.assertIn("self._add_texture_selection_controls(", texture_page)
         self.assertIn("self._add_texture_selection_controls(selection.layout())", pattern_page)
-        self.assertNotIn('single_btn = QPushButton("Single")', texture_page)
+        self.assertNotIn('"single"', selection_builder)
+        self.assertNotIn('"feature"', selection_builder)
+
+    def test_shared_selection_controls_expose_only_requested_actions(self) -> None:
+        """The removed Face and legacy Feature paths must not return."""
+        source = open("ui_components/texture_studio_mixin.py", encoding="utf-8").read()
+        builder = source.split("def _texture_selection_buttons", 1)[1].split("def _connect_texture_selection", 1)[0]
+
+        self.assertIn('{"brush": "Brush", "surface": "Surface", "object": "Object", "clear": "Clear"}', builder)
+        self.assertNotIn('"Face"', builder)
+        self.assertNotIn('"Feature"', builder)
+
+    def test_local_clear_routes_to_the_shared_selection_command(self) -> None:
+        """The Surface Selection Clear button must use the central clear method."""
+        source = open("ui_components/texture_studio_mixin.py", encoding="utf-8").read()
+        connection = source.split("def _connect_texture_selection", 1)[1].split("def _set_texture_selection", 1)[0]
+        clear = source.split("def _clear_texture_selection", 1)[1].split("def _register_texture_selection_controls", 1)[0]
+
+        self.assertIn('buttons["clear"].clicked.connect(self._clear_texture_selection)', connection)
+        self.assertIn("self.app.clear_faces()", clear)
+
+    def test_object_button_activates_the_shared_object_selection_mode(self) -> None:
+        """Object must be a checkable mode and must not call Select All."""
+        source = open("ui_components/texture_studio_mixin.py", encoding="utf-8").read()
+        connection = source.split("def _connect_texture_selection", 1)[1].split("def _set_texture_selection", 1)[0]
+
+        self.assertIn('"object": SELECTION_MODE_OBJECT', connection)
+        self.assertNotIn("_select_texture_object", source)
 
 
 def _controller_for_pick(mode: str) -> SelectionController:
@@ -361,6 +383,18 @@ def _controller_for_pick(mode: str) -> SelectionController:
     controller.picker = DummyPicker()
     controller.update_selection_visual = lambda: None
     return controller
+
+
+def _object_controller() -> tuple[SelectionController, set[int], set[int]]:
+    first_mesh = pv.Cube(center=(-2.0, 0.0, 0.0)).triangulate()
+    second_mesh = pv.Cube(center=(2.0, 0.0, 0.0)).triangulate()
+    mesh = first_mesh.merge(second_mesh, merge_points=False)
+    controller = _controller_for_pick(SELECTION_MODE_OBJECT)
+    controller.mesh = mesh
+    controller.update_selection_visual = lambda: None
+    first = set(range(first_mesh.n_cells))
+    second = set(range(first_mesh.n_cells, mesh.n_cells))
+    return controller, first, second
 
 
 class DummyPicker:
@@ -411,13 +445,6 @@ class DummyMesh:
 
     def cell_centers(self):
         return type("Centers", (), {"points": np.zeros((self.n_cells, 3))})()
-
-
-class _ConnectedMesh(DummyMesh):
-    """Mesh double exposing deterministic connected-component ids."""
-
-    def connectivity(self):
-        return type("ConnectedMesh", (), {"cell_data": {"RegionId": np.array([3, 7, 7])}})()
 
 
 class _BrickMesh(DummyMesh):

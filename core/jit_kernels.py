@@ -3,7 +3,7 @@ from __future__ import annotations
 from constants import SCHWARZ_DIAMOND_NAME, SCHWARZ_DIAMOND_SURFACE_NAME, SCHWARZ_PRIMITIVE_NAME
 
 """
-JIT-accelerated element-wise kernels for TPMS / lattice / auxetic implicit
+JIT-accelerated element-wise kernels for TPMS / lattice implicit
 surface evaluation.
 
 Uses Numba's @vectorize to compile element-wise trig expressions to native SIMD
@@ -192,8 +192,6 @@ try:
 
     # ── Lattice kernels ───────────────────────────────────────────────────────
 
-    # ── Auxetic kernels ───────────────────────────────────────────────────────
-
     # ── Public lookup dicts ───────────────────────────────────────────────────
 
     JIT_TPMS_FUNCTIONS: dict = {
@@ -221,12 +219,9 @@ try:
     JIT_LATTICE_FUNCTIONS: dict = {
     }
 
-    JIT_AUXETIC_FUNCTIONS: dict = {}
-
     NUMBA_AVAILABLE: bool = True
 
 except Exception:  # numba not installed or compilation error → silent fallback
     JIT_TPMS_FUNCTIONS: dict = {}  # type: ignore[assignment]
     JIT_LATTICE_FUNCTIONS: dict = {}  # type: ignore[assignment]
-    JIT_AUXETIC_FUNCTIONS: dict = {}  # type: ignore[assignment]
     NUMBA_AVAILABLE: bool = False  # type: ignore[assignment]

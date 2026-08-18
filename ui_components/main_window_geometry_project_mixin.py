@@ -22,7 +22,6 @@ from services.responsiveness_constants import (
     TEXTURE_SUBDIVISION_STATUS,
     TEXTURE_SUBDIVISION_TASK_ID,
 )
-from services.step_mesh_exporter import export_step_solid
 from services.step_solid_export_constants import STEP_SOLID_EXPORT_DEFAULT_FILENAME, STEP_SOLID_EXPORT_FILTER, STEP_SOLID_EXPORT_TITLE
 from constants import C_BTN_BLUE
 from localization import UI_LABELS
@@ -119,15 +118,6 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             dialog = RegionDesignerDialog(self, project_path=project_path)
             dialog.exec()
 
-        def open_cad_sketch(self) -> None:
-            """Open the 2D sketch-to-3D custom geometry dialog."""
-            if not is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID):
-                return
-            from ui_components.cad_sketch_dialog import CadSketchDialog
-
-            dialog = CadSketchDialog(self)
-            dialog.exec()
-
         def clear_imported_geometry(self) -> None:
             self.imported_geometry = None
             self.model_cache.clear()
@@ -151,6 +141,7 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             self._close_main_render_settings()
             self._hide_visual_preview()
             self.current_model = None
+            self.current_import_overlay_info = None
             self.current_mesh = None
             self.current_solid_mesh = None
             self.current_vedo_mesh = None
@@ -242,6 +233,8 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
 
         @staticmethod
         def _export_step_solid_file(filename: str, vertices, faces) -> str:
+            from services.step_mesh_exporter import export_step_solid
+
             path = Path(filename)
             output = path if path.suffix.lower() in {".step", ".stp"} else path.with_suffix(".step")
             export_step_solid(output, vertices, faces)
@@ -385,26 +378,18 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
                 btn = self.inputs.get("Texture Studio_load_image")
                 if btn:
                     btn.setText(f"Doku: {filename[:12]}..." if len(filename) > 15 else f"Doku: {filename}")
-        def preview_texture_operation(self, *_args) -> None:
-            """Preview the active Texture purpose without committing geometry."""
-            self._preview_texture_displacement()
-
-        def schedule_texture_preview(self, *_args) -> None:
-            """Render each Texture control change without artificial delay."""
-            if self.current_mode != "Texture Studio":
-                return
-            self._preview_texture_displacement()
-
         def _preview_texture_displacement(self) -> None:
             """Build one reversible Relief, Roughness, or Equation preview."""
             controller = getattr(self, "selection_controller", None)
-            if controller is None or self.current_mesh is None or not controller.selected_face_indices:
+            if self.current_mesh is None:
+                self.status.setText("Generate or import a model before previewing Texture.")
+                return
+            if controller is None or not controller.selected_face_indices:
+                self.status.setText("Select surface faces before previewing Texture.")
                 return
             if self.texture_preview_source_mesh is None:
                 self._capture_texture_preview_source(controller.selected_face_indices)
             selected = set(getattr(self, "_texture_apply_selected_faces", controller.selected_face_indices))
-            if self._try_gpu_texture_preview(selected):
-                return
             from services.texture.processing_constants import TEXTURE_PREVIEW_BACKGROUND_FACE_THRESHOLD
             if self.texture_preview_source_mesh.n_cells > TEXTURE_PREVIEW_BACKGROUND_FACE_THRESHOLD:
                 self._start_async_texture_preview(selected)
@@ -412,7 +397,11 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             mesh, preview_selected = self._build_texture_preview_mesh(selected)
             if mesh is None:
                 return
-            self._replace_texture_preview_mesh(mesh, preview_selected, show_selection=False)
+            self._show_texture_preview_overlay(
+                mesh,
+                preview_selected,
+                highlight_processed_surface=True,
+            )
 
         def apply_texture_operation(self) -> None:
             """Apply full-quality Texture geometry outside the UI thread."""
@@ -533,34 +522,80 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             self._texture_preview_source_cache = None
             self._texture_async_proxy_cache = None
             self._texture_preview_pending = False
-            self._clear_gpu_texture_preview_state()
+            self._clear_texture_preview_overlay()
 
-        def _replace_texture_preview_mesh(self, mesh, selected_indices, show_selection: bool = True) -> None:
-            """Render preview geometry while optionally hiding its selection shell."""
-            self._texture_preview_rendering = True
-            try:
-                self.current_mesh = mesh
-                self.apply_render_settings(reset_camera=False)
-                self.selection_controller.selected_face_indices = set(selected_indices)
-                if hasattr(self.selection_controller, "set_mesh"):
-                    self.selection_controller.set_mesh(mesh)
-                if show_selection:
-                    self.selection_controller.update_selection_visual()
-                else:
-                    self.selection_controller.remove_selection_visual()
-                    self.plotter.render()
-            finally:
-                self._texture_preview_rendering = False
+        def _show_texture_preview_overlay(
+            self,
+            mesh,
+            selected_indices,
+            highlight_processed_surface: bool = False,
+        ) -> None:
+            """Render Texture geometry as a separate Pattern-style overlay."""
+            self._clear_texture_preview_overlay()
+            overlay = self._create_texture_preview_overlay(mesh, selected_indices, highlight_processed_surface)
+            if overlay is None:
+                return
+            self._texture_preview_overlay = overlay
+            self._set_texture_base_actors_visible(False)
+            self.selection_controller.remove_selection_visual()
+            self.plotter.add(overlay)
+            self.plotter.render()
+
+        def _create_texture_preview_overlay(self, mesh, selected_indices, highlight_processed_surface):
+            """Create one non-pickable preview actor without replacing the editable mesh."""
+            if self.plotter is None:
+                return None
+            import vedo
+
+            overlay = vedo.Mesh(mesh)
+            overlay.pickable(False)
+            self._copy_current_mesh_actor_color(overlay)
+            if highlight_processed_surface:
+                from services.texture.preview_color_service import configure_texture_preview_colors
+
+                configure_texture_preview_colors(overlay.actor, selected_indices)
+            return overlay
+
+        def _copy_current_mesh_actor_color(self, overlay) -> None:
+            """Copy the rendered model color to the temporary Texture actor."""
+            actors = self._texture_base_actors()
+            if actors:
+                overlay.color(actors[0].GetProperty().GetColor())
+
+        def _texture_base_actors(self) -> list:
+            """Return every underlying model actor without duplicates."""
+            actors = [getattr(self, "current_mesh_actor", None)]
+            actors.extend(getattr(self, "current_region_mesh_actors", []) or [])
+            vedo_mesh = getattr(self, "current_vedo_mesh", None)
+            actors.append(getattr(vedo_mesh, "actor", None))
+            return list({id(actor): actor for actor in actors if actor is not None}.values())
+
+        def _set_texture_base_actors_visible(self, visible: bool) -> None:
+            """Toggle all editable actors without changing their meshes or mappers."""
+            for actor in self._texture_base_actors():
+                actor.SetVisibility(visible)
+
+        def _clear_texture_preview_overlay(self) -> None:
+            """Remove the temporary Texture actor and reveal the editable model."""
+            overlay = getattr(self, "_texture_preview_overlay", None)
+            if overlay is not None and self.plotter is not None:
+                self.plotter.remove(overlay)
+            self._texture_preview_overlay = None
+            self._set_texture_base_actors_visible(True)
+            if self.plotter is not None:
+                self.plotter.render()
 
         def _restore_texture_preview_mesh(self) -> None:
             source = self.texture_preview_source_mesh
             if source is None:
                 return
             selected = set(getattr(self, "_texture_apply_selected_faces", set()))
-            self._replace_texture_preview_mesh(source, selected)
             self.texture_preview_source_mesh = None
             self._texture_apply_selected_faces = set()
             self._clear_texture_preview_cache()
+            self.selection_controller.selected_face_indices = selected
+            self.selection_controller.update_selection_visual()
+            self.plotter.render()
 
         def _start_texture_apply_task(self) -> None:
             source = self.texture_preview_source_mesh
@@ -572,7 +607,14 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             options = self._texture_equation_options() if operation == "equation" else self._texture_displacement_options()
             settings = self._texture_apply_settings()
             button = self.inputs.get("Texture Studio_apply_btn")
-            self._start_background_task("texture-apply", "Applying full-quality texture...", lambda: self._apply_texture_payload(payload, selected, operation, options, settings), lambda result: self._commit_texture_apply(result, source, selected), self._handle_texture_apply_failed, (button,))
+            self._start_background_task(
+                "texture-apply",
+                "Applying full-quality texture...",
+                lambda: self._apply_texture_payload(payload, selected, operation, options, settings),
+                lambda result: self._commit_texture_apply(result, source, selected, operation, options, settings),
+                self._handle_texture_apply_failed,
+                (button,),
+            )
 
         def _texture_apply_settings(self) -> dict:
             """Collect full-quality adaptive preparation settings."""
@@ -609,10 +651,13 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
                 raise ValueError(result.error)
             return result.value
 
-        def _commit_texture_apply(self, result, source, selected) -> None:
+        def _commit_texture_apply(self, result, source, selected, operation, options, settings) -> None:
             """Commit full-quality Texture geometry on the UI thread."""
+            from services.texture.operation_descriptor_factory import build_texture_apply_descriptor
+
             payload, applied_selected, details = result
-            self._record_texture_history(source, selected)
+            descriptor = build_texture_apply_descriptor(operation, options, settings)
+            self._record_texture_history(source, selected, descriptor)
             self.current_mesh = self._texture_mesh_from_payload(payload)
             self.texture_preview_source_mesh = None
             self._texture_apply_selected_faces = set()
@@ -644,17 +689,21 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             source = self.current_mesh.copy(deep=True)
             selected = set(controller.selected_face_indices)
             payload = self._texture_mesh_payload(source)
+            resolution = float(size.value())
             button = self.inputs.get(f"{mode}_generate_mesh_btn")
             self._start_background_task(
                 f"texture-remesh-{mode}", "Generating adaptive mesh...",
-                lambda: self._remesh_selected_surface_payload(payload, selected, size.value()),
-                lambda result: self._apply_selected_surface_remesh(result, source, selected),
+                lambda: self._remesh_selected_surface_payload(payload, selected, resolution),
+                lambda result: self._apply_selected_surface_remesh(result, source, selected, resolution),
                 self._handle_surface_remesh_failed, (button,),
             )
 
-        def _apply_selected_surface_remesh(self, result: object, source_mesh, source_selected: set[int]) -> None:
+        def _apply_selected_surface_remesh(self, result: object, source_mesh, source_selected: set[int], resolution: float) -> None:
             """Commit a completed adaptive mesh from the UI thread."""
-            self._record_texture_history(source_mesh, source_selected)
+            from services.texture.operation_descriptor_factory import build_remesh_operation_descriptor
+
+            descriptor = build_remesh_operation_descriptor(resolution)
+            self._record_texture_history(source_mesh, source_selected, descriptor)
             payload, selected = result
             self.current_mesh = self._texture_mesh_from_payload(payload)
             self.apply_render_settings(reset_camera=False)
@@ -778,7 +827,10 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             from services.texture.advanced_brick_visual_constants import ADVANCED_BRICK_REGION_ARRAY
             controller = self.selection_controller
             log_advanced_brick_apply("UI commit started")
-            self._record_texture_history(source_mesh, source_selected)
+            from services.texture.operation_descriptor_factory import build_baked_operation_descriptor
+
+            descriptor = build_baked_operation_descriptor("pattern", "Solid Brick Pattern")
+            self._record_texture_history(source_mesh, source_selected, descriptor)
             log_advanced_brick_apply("UI history recorded")
             geometry, regions = baked_payload
             self.current_mesh = self._texture_mesh_from_payload(geometry)

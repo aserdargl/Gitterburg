@@ -7,6 +7,11 @@ from PySide6.QtGui import QColor
 
 from constants import SECTION_POSITION_MAX, SECTION_POSITION_MIN
 from mode_catalog import FUSION_METHOD_DEFAULTS
+from services.gradient_coordinate_system_constants import (
+    GRADIENT_COORDINATE_SYSTEM_KEY,
+    GRADIENT_COORDINATE_SYSTEMS,
+    GRADIENT_DEFAULT_COORDINATE_SYSTEM,
+)
 from services.mesh_spacing import mesh_spacing_text, normalized_mesh_spacing
 from services.model_service_constants import (
     CORE_LAYER_HEIGHT_Z_KEY,
@@ -16,7 +21,12 @@ from services.model_service_constants import (
 )
 from ui_components.core_layer_volume_controls import core_volume_widget_keys
 from ui_components.fusion_structure_size_controls import fusion_structure_size_widget_keys
-from ui_components.render_style_constants import SURFACE_MESH_EDGE_COLOR
+from ui_components.render_style_constants import (
+    MATERIAL_OPACITY_DEFAULT,
+    MATERIAL_OPACITY_MAX,
+    MATERIAL_OPACITY_MIN,
+    SURFACE_MESH_EDGE_COLOR,
+)
 
 
 class MainWindowProjectRestoreMixin:
@@ -89,6 +99,25 @@ class MainWindowProjectRestoreMixin:
             for mode, system in state.get("coordinate_systems", {}).items()
             if system in supported
         }
+        legacy = self.coordinate_systems.pop("Gradient", None)
+        restored = state.get(
+            GRADIENT_COORDINATE_SYSTEM_KEY,
+            legacy or GRADIENT_DEFAULT_COORDINATE_SYSTEM,
+        )
+        self._restore_gradient_coordinate_system(restored)
+
+    def _restore_gradient_coordinate_system(self, system: object) -> None:
+        candidate = str(system).strip().lower()
+        restored = (
+            candidate
+            if candidate in GRADIENT_COORDINATE_SYSTEMS
+            else GRADIENT_DEFAULT_COORDINATE_SYSTEM
+        )
+        self._gradient_coord_system = restored
+        builder = getattr(self, "page_builder", None)
+        setter = getattr(builder, "_set_gradient_coordinate_system", None)
+        if callable(setter):
+            setter(restored)
 
     def _restore_imported_geometry(self, state: dict, warnings: list[str]) -> None:
         path = state.get("imported_geometry_path")
@@ -188,6 +217,7 @@ class MainWindowProjectRestoreMixin:
         self._restore_material_appearance(appearance)
         self._restore_visualization_modes(appearance)
         self._restore_section_appearance(appearance, version)
+        self._restore_mesh_appearance(appearance)
         self._restore_lighting_appearance(appearance)
         self._restore_camera_views(appearance.get("custom_camera_views"))
         self._refresh_section_controls()
@@ -217,8 +247,14 @@ class MainWindowProjectRestoreMixin:
         self.section_axis = str(appearance.get("section_axis", self.section_axis))
         position = int(appearance.get("section_position", self.section_position))
         self.section_position = _restored_section_position(position, version)
+
+    def _restore_mesh_appearance(self, appearance: dict) -> None:
+        self.material_opacity = _material_opacity_from_project(appearance.get("material_opacity"))
+        self.surface_mesh_edges_enabled = bool(appearance.get("surface_mesh_edges_enabled", False))
         self.surface_mesh_edge_color = _mesh_edge_color_from_project(appearance.get("surface_mesh_edge_color"), self.surface_mesh_edge_color)
         self.surface_mesh_edge_opacity = _mesh_edge_opacity_from_project(appearance.get("surface_mesh_edge_opacity"), self.surface_mesh_edge_opacity)
+        self._set_surface_mesh_edge_buttons_state(self.surface_mesh_edges_enabled)
+        self._sync_display_opacity_controls()
 
     def _restore_lighting_appearance(self, appearance: dict) -> None:
         sliders = (
@@ -252,6 +288,12 @@ def _mesh_edge_color_from_project(value, fallback: str) -> str:
 def _mesh_edge_opacity_from_project(value, fallback: int) -> int:
     opacity = int(value or fallback)
     return max(0, min(100, opacity))
+
+
+def _material_opacity_from_project(value) -> int:
+    text = str(MATERIAL_OPACITY_DEFAULT if value is None else value).strip()
+    opacity = int(text) if text.lstrip("-").isdigit() else MATERIAL_OPACITY_DEFAULT
+    return max(MATERIAL_OPACITY_MIN, min(MATERIAL_OPACITY_MAX, opacity))
 
 
 def _restored_section_position(position: int, version: int) -> int:

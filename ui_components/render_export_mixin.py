@@ -27,6 +27,9 @@ from ui_components.main_window_state_constants import (
     DEFAULT_SECTION_AXIS,
 )
 from ui_components.render_style_constants import (
+    MATERIAL_OPACITY_DEFAULT,
+    MATERIAL_OPACITY_MAX,
+    MATERIAL_OPACITY_MIN,
     SURFACE_MESH_EDGE_COLOR,
     SURFACE_MESH_EDGE_OPACITY,
 )
@@ -61,6 +64,19 @@ from constants import (
 )
 
 class RenderExportMixin:
+        def _current_render_control_values(self) -> tuple[int, int, int, int]:
+            """Return material and light controls without requiring lazy UI construction."""
+            return (
+                self._render_control_value("roughness_slider", DEFAULT_MATERIAL_ROUGHNESS),
+                self._render_control_value("metallic_slider", DEFAULT_MATERIAL_METALLIC),
+                self._render_control_value("light_az_slider", _azimuth_to_slider(DEFAULT_LIGHT_AZIMUTH_DEGREES)),
+                self._render_control_value("light_el_slider", _elevation_to_slider(DEFAULT_LIGHT_ELEVATION_DEGREES)),
+            )
+
+        def _render_control_value(self, name: str, fallback: int) -> int:
+            widget = getattr(self, name, None)
+            return int(widget.value()) if widget is not None else int(fallback)
+
         def _update_key_light(self, _=None) -> None:
             if self.key_light is None:
                 return
@@ -100,6 +116,8 @@ class RenderExportMixin:
             self.field_view_enabled = False
             self.section_enabled = False
             self.section_axis = DEFAULT_SECTION_AXIS
+            self.material_opacity = MATERIAL_OPACITY_DEFAULT
+            self.surface_mesh_edges_enabled = False
             self.surface_mesh_edge_color = SURFACE_MESH_EDGE_COLOR
             self.surface_mesh_edge_opacity = SURFACE_MESH_EDGE_OPACITY
 
@@ -110,6 +128,7 @@ class RenderExportMixin:
             self._set_widget_value("metallic_slider", DEFAULT_MATERIAL_METALLIC)
             self._set_widget_value("light_az_slider", _azimuth_to_slider(DEFAULT_LIGHT_AZIMUTH_DEGREES))
             self._set_widget_value("light_el_slider", _elevation_to_slider(DEFAULT_LIGHT_ELEVATION_DEGREES))
+            self._set_widget_value("material_opacity_slider", MATERIAL_OPACITY_DEFAULT)
 
         def _set_widget_value(self, name: str, value: int) -> None:
             widget = getattr(self, name, None)
@@ -127,6 +146,15 @@ class RenderExportMixin:
                 self._refresh_section_controls()
             if hasattr(self, "_set_scalar_overlay_mode"):
                 self._set_scalar_overlay_mode(None)
+            self._sync_default_mesh_controls()
+
+        def _sync_default_mesh_controls(self) -> None:
+            edge_sync = getattr(self, "_set_surface_mesh_edge_buttons_state", None)
+            opacity_sync = getattr(self, "_sync_display_opacity_controls", None)
+            if callable(edge_sync):
+                edge_sync(False)
+            if callable(opacity_sync):
+                opacity_sync()
 
         def _render_default_appearance(self) -> None:
             if getattr(self, "current_mesh", None) is not None:
@@ -169,6 +197,14 @@ class RenderExportMixin:
                 return
             if not self._apply_lighting_to_current_scene():
                 self.apply_render_settings(reset_camera=False)
+
+        def on_material_opacity_changed(self, value: int) -> None:
+            """Apply material opacity to every active surface actor."""
+            self.material_opacity = max(MATERIAL_OPACITY_MIN, min(MATERIAL_OPACITY_MAX, int(value)))
+            sync_controls = getattr(self, "_sync_display_opacity_controls", None)
+            if callable(sync_controls):
+                sync_controls()
+            self._style_current_surface_mesh_actors()
 
         def _apply_lighting_to_current_scene(self) -> bool:
             actor_updated = self._apply_lighting_to_current_actors()
@@ -287,7 +323,10 @@ class RenderExportMixin:
             prop.SetMetallic(metallic)
 
         def _region_colored_render_active(self) -> bool:
-            overlay = getattr(getattr(self, "current_model", None), "overlay_info", None)
+            provider = getattr(self, "_region_overlay_for_display", None)
+            overlay = provider() if callable(provider) else None
+            if overlay is None:
+                overlay = getattr(getattr(self, "current_model", None), "overlay_info", None)
             if not isinstance(overlay, dict):
                 return False
             if overlay.get("mode") == "regions":
@@ -425,6 +464,7 @@ class RenderExportMixin:
         def show_render_settings(self) -> None:
             """Open settings that render directly in the main viewport."""
             if self.current_model is None:
+                self._set_render_settings_button_active(False)
                 self.status.setText(self.tr("gen_first"))
                 return
             self._show_main_render_settings()
@@ -434,13 +474,25 @@ class RenderExportMixin:
 
             window = getattr(self, "main_render_settings_window", None)
             if window is None:
-                window = MainRenderSettingsWindow(self)
+                window = MainRenderSettingsWindow(
+                    self,
+                    self.render_preset_repository,
+                )
                 self.main_render_settings_window = window
             else:
                 window.refresh_target()
             window.show()
             window.raise_()
             window.activateWindow()
+            self._set_render_settings_button_active(True)
+
+        def _set_render_settings_button_active(self, active: bool) -> None:
+            button = getattr(self, "render_button", None)
+            if button is None:
+                return
+            button.blockSignals(True)
+            button.setChecked(active)
+            button.blockSignals(False)
 
         def _refresh_main_render_settings_target(self) -> None:
             window = getattr(self, "main_render_settings_window", None)
@@ -452,5 +504,6 @@ class RenderExportMixin:
             if window is not None:
                 window.close()
                 window.deleteLater()
+            self._set_render_settings_button_active(False)
             self.main_render_settings_window = None
             self.render_settings_axes_actor = None

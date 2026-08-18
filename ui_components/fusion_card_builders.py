@@ -17,10 +17,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from constants import C_BG_SOFT, C_BORDER, TRUSS_LATTICE_LABEL
+from constants import C_BG_SOFT, C_BORDER, DEFAULT_TPMS_ITEM, TRUSS_LATTICE_LABEL
 from services.merge_methods import merge_method_by_display_name, merge_method_options
-from services.structure_family_visibility import VISIBLE_INTERPHASE_LABELS, VISIBLE_STRUCTURE_FAMILIES, VISIBLE_STRUCTURE_LABELS
+from services.structure_family_visibility import VISIBLE_INTERPHASE_LABELS, VISIBLE_STRUCTURE_LABELS
 from services.lattice_variant_constants import LATTICE_VARIANT_KEY, LATTICE_VARIANTS
+from ui_components.sequential_structure_defaults import sequential_structure_defaults
 from services.model_service_constants import (
     CORE_LAYER_CENTER_X_KEY,
     CORE_LAYER_CENTER_Y_KEY,
@@ -168,16 +169,6 @@ def _apply_hybrid_structure_card_color(builder, widget: dict, color: str) -> Non
         chip.setStyleSheet(widget.get("color_chip_style", lambda c: "")(qcolor.name()))
     widget["color"] = color
 
-def sequential_structure_defaults(builder, mode: str, index: int) -> tuple[str, str]:
-    if builder._is_fusion_mode(mode):
-        family_defaults = list(VISIBLE_STRUCTURE_FAMILIES)
-        family = family_defaults[index % len(family_defaults)]
-    else:
-        family = builder._family_for_mode("Hybrid")
-    items = builder._fusion_items_for_family(family)
-    name = items[index % len(items)] if items else "Gyroid"
-    return family, name
-
 def hybrid_structure_items(builder) -> list[str]:
     return builder._fusion_items_for_family(builder._family_for_mode("Hybrid"))
 
@@ -237,11 +228,14 @@ def _remember_structure_density_text(button: QPushButton, field: QLineEdit, text
     remember_density_thickness_text(field, button.isChecked(), text)
 
 
-def _add_fusion_structure_header_controls(header_row, density_mode, density_input, cell_input, field_label) -> None:
+def _add_fusion_structure_header_controls(
+    header_row, density_label, density_mode, density_input, cell_label, cell_input
+) -> None:
+    header_row.addWidget(density_label)
     header_row.addWidget(density_mode)
     header_row.addWidget(density_input)
     if cell_input is not None:
-        header_row.addWidget(field_label("Cell", "Unit cell size in millimeters"))
+        header_row.addWidget(cell_label)
         header_row.addWidget(cell_input)
     header_row.addStretch()
 
@@ -342,6 +336,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     dens_input.setStyleSheet(_structure_line_style())
     dens_input.setPlaceholderText("Density")
     cell_input = _make_structure_cell_input(preserved) if core_controls_enabled else None
+    cell_lbl = _field_label("Cell", "Unit cell size in millimeters") if cell_input is not None else None
     density_mode = _make_structure_density_mode_button(builder, preserved, dens_input, dens_lbl) if _structure_thickness_control_enabled(mode, preserved) else None
     variant_label = None
 
@@ -358,6 +353,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         hybrid_row.setContentsMargins(0, 0, 0, 0)
         hybrid_row.setSpacing(4)
         hybrid_row.addStretch()
+        hybrid_row.addWidget(dens_lbl)
         hybrid_row.addWidget(density_mode)
         hybrid_row.addWidget(dens_input)
         fl.addLayout(hybrid_row)
@@ -373,12 +369,14 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         header_row.insertWidget(0, color_chip)
         if builder._is_fusion_mode(mode):
             _add_fusion_structure_header_controls(
-                header_row, density_mode, dens_input, cell_input, _field_label
+                header_row, dens_lbl, density_mode, dens_input, cell_lbl, cell_input
             )
             fl.addLayout(header_row)
         else:
+            header_row.addWidget(dens_lbl)
             header_row.addWidget(dens_input)
             if cell_input is not None:
+                header_row.addWidget(cell_lbl)
                 header_row.addWidget(cell_input)
             if density_mode is not None:
                 header_row.addWidget(density_mode)
@@ -510,6 +508,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         else:
             widget.currentTextChanged.connect(lambda _text, m=mode: builder._refresh_sequential_ui(m))
 
+    _bind_structure_inline_sliders(builder, mode, dens_lbl, dens_input, cell_lbl, cell_input)
     return frame, {
         "header": header,
         "name": header,   # alias: code that reads widget["name"].text() still works
@@ -517,8 +516,10 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         "tpms": type_combo,
         LATTICE_VARIANT_KEY: variant_combo,
         "cell": cell_input,
+        "cell_label": cell_lbl,
         "density_mode": density_mode,
         "density": dens_input,
+        "density_label": dens_lbl,
         "custom": custom_check,
         "eq": eq_editor,
         "layout": fl,
@@ -528,6 +529,17 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         "color_chip_style": _color_chip_style,
         "_core_geometry_state": _preserved_core_geometry_state(preserved),
     }
+
+
+def _bind_structure_inline_sliders(builder, mode, density_label, density_input, cell_label, cell_input) -> None:
+    toggle = builder.app.inputs.get(builder.app.live_preview_policy.toggle_key(mode))
+    if toggle is None:
+        return
+    builder._bind_external_inline_live_slider(
+        mode, density_label, density_input, "Density / Thickness", (0.01, 95.0, 100, False), toggle
+    )
+    if cell_input is not None:
+        builder._bind_external_inline_live_slider(mode, cell_label, cell_input, "Cell", (0.1, 20.0, 100, False), toggle)
 
 
 def _preserved_core_geometry_state(preserved: dict | None) -> dict[str, object]:
@@ -717,7 +729,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
             interphase_btn.setStyleSheet(display_toggle_button_style(active, font_px=f"{_merge_button_font_px(builder)}px"))
             interphase_panel.setVisible(active)
             items = ["Blend"] if key == "blend" else (["Solid"] if key == "solid" else builder._fusion_items_for_family(key))
-            current = str((preserved or {}).get("interphase_structure", "Solid" if key == "solid" else "Gyroid"))
+            current = str((preserved or {}).get("interphase_structure", "Solid" if key == "solid" else DEFAULT_TPMS_ITEM))
             existing = interphase_structure.currentData() or interphase_structure.currentText()
             interphase_structure.blockSignals(True)
             interphase_structure.clear()
@@ -765,6 +777,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         "params_container": params_container,
         "params_layout": params_layout,
         "param_widgets": {},
+        "param_labels": {},
     }
 
     def _on_method_changed(_text):

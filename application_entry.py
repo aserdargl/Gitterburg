@@ -3,14 +3,30 @@ from __future__ import annotations
 import sys
 
 from app_version import APP_VERSION
+from services.startup_performance_log import (
+    begin_startup_performance,
+    record_startup_step,
+)
+
+
+begin_startup_performance()
+
 from application_bootstrap import exit_with_application
+
+record_startup_step("application_bootstrap_imported")
 
 
 def build_main_window():
     """Build the main window after the splash screen is visible."""
+    record_startup_step("main_ui_import_started")
     from main_ui import GitterburgApp, MainWindowInitialState, build_main_window_dependencies
 
-    return GitterburgApp(build_main_window_dependencies(), MainWindowInitialState())
+    record_startup_step("main_ui_imported")
+    dependencies = build_main_window_dependencies()
+    record_startup_step("main_window_dependencies_built")
+    window = GitterburgApp(dependencies, MainWindowInitialState())
+    record_startup_step("main_window_constructed")
+    return window
 
 
 def main() -> None:
@@ -20,4 +36,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

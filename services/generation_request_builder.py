@@ -7,6 +7,7 @@ from typing import Any
 from services.generation_request import GenerationRequest
 from services.generation_request_constants import (
     GENERATION_BOUNDARY_VALUE_KEY,
+    GENERATION_DIRECT_GEOMETRY_VALUE_KEY,
     GENERATION_GEOMETRY_NAME_ATTRIBUTE,
     GENERATION_IMPORTED_GEOMETRY_VALUE_KEY,
     GENERATION_POINT_BUDGET_VALUE_KEY,
@@ -30,6 +31,7 @@ class GenerationRequestBuildInput:
     point_budget: int | None
     performance_profile: str
     imported_geometry: object | None
+    direct_geometry: bool = False
 
 
 class GenerationRequestBuilder:
@@ -50,12 +52,14 @@ class GenerationRequestBuilder:
             point_budget=input_data.point_budget,
             performance_profile=input_data.performance_profile,
             cache_key=self._cache_key(input_data, values),
+            direct_geometry=input_data.direct_geometry,
         )
 
     def _request_values(self, input_data: GenerationRequestBuildInput) -> dict[str, Any]:
         values = dict(input_data.values)
         values[RETAIN_MESH_CHUNKS_KEY] = True
         values[GENERATION_PREVIEW_VALUE_KEY] = input_data.preview
+        values[GENERATION_DIRECT_GEOMETRY_VALUE_KEY] = input_data.direct_geometry
         if self._should_attach_imported_geometry(values, input_data.imported_geometry):
             values[GENERATION_IMPORTED_GEOMETRY_VALUE_KEY] = input_data.imported_geometry
         values[GENERATION_POINT_BUDGET_VALUE_KEY] = input_data.point_budget

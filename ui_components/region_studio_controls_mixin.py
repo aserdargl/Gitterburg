@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
 )
 
 from constants import (
-    C_BTN_GREEN, C_BTN_RED, C_BORDER,
+    C_BTN_GREEN, C_BTN_RED, C_BORDER, DEFAULT_TPMS_ITEM,
 )
 from services.region_project_domain import DEFAULT_STRUCTURE_BY_FAMILY, TransitionRecipe
 from services.structure_family_visibility import VISIBLE_REGION_FAMILIES
@@ -301,7 +301,7 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
             def sync_structure_items() -> None:
                 fam = family.currentData() or "solid"
                 items = self._region_studio_structures(str(fam))
-                current = structure.currentData() or structure.currentText() or str(getattr(transition, "interphase_structure", "Gyroid"))
+                current = structure.currentData() or structure.currentText() or str(getattr(transition, "interphase_structure", DEFAULT_TPMS_ITEM))
                 structure.blockSignals(True)
                 structure.clear()
                 for item in items:
@@ -532,7 +532,6 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
             control["structure"].setEnabled(not is_solid)
             for key in ("cell", "density", "mesh"):
                 control[key].setEnabled(not is_solid)
-            self._region_studio_update_quick_buttons(control)
 
         def _region_studio_rebuild_region_parameters(self, control: dict, saved: dict | None = None) -> None:
             layout = control.get("params_layout")

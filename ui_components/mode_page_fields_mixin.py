@@ -25,6 +25,8 @@ from ui_components.unit_cell_geometry_controls import (
 from services.model_service_constants import (
     CENTER_GAP_DEFAULT_MM,
     CENTER_GAP_INPUT_SUFFIX,
+    CORE_LAYERS_MODE,
+    HYBRID_MODE,
     WALL_LAYERS_COUNT_SUFFIX,
     WALL_LAYERS_DEFAULT_COUNT,
     WALL_LAYERS_DEFAULT_GAP,
@@ -343,12 +345,6 @@ class ModePageFieldsMixin:
                 self.add_input(layout, "Shift_cell", "Unit Cell Size", 1, "mm")
                 self.add_input(layout, "shift_axis", "Shift Axis", is_dropdown=True, combo_items=AXES_ITEMS, wide=196)
                 self.add_input(layout, "shift_angle", "Shift Angle", 45, "deg")
-
-            elif mode == "Auxetic":
-                self._add_density_mode_input(layout, "Auxetic", "Auxetic_dens", "Relative Density")
-                self.add_input(layout, "Auxetic_cell", "Unit Cell Size", 1, "mm")
-                self.add_input(layout, "Auxetic_angle", "Re-entrant Angle", 60, "deg")
-                self.app.inputs["Auxetic_angle"].setToolTip("Supported re-entrant angle: 50 to 75 degrees.")
 
             elif mode == WALL_LAYERS_MODE:
                 self._add_density_mode_input(layout, mode, "Wall Layers_dens", "Relative Density")
@@ -796,14 +792,13 @@ class ModePageFieldsMixin:
             combo.setCurrentIndex(idx if idx >= 0 else 0)
             combo.blockSignals(False)
 
-        def refresh_lattice_family_ui(self, reset_tpms_selection=False):
-            """Refresh family controls and optionally restore the TPMS default."""
-            preferred_item = DEFAULT_TPMS_ITEM if reset_tpms_selection else None
-            for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic", "Auxetic"]:
+        def refresh_lattice_family_ui(self):
+            """Refresh controls while preserving valid explicit selections."""
+            for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic"]:
                 self._refresh_family_specific_controls(mode)
                 combo = self.app.inputs.get(f"{mode}_type")
                 if combo is not None:
-                    self._replace_combo_items(combo, self._items_for_mode(mode), preferred_item)
+                    self._replace_combo_items(combo, self._items_for_mode(mode))
             secondary = self.app.inputs.get("hi_type2")
             if secondary is not None:
                 self._replace_combo_items(secondary, self._hierarchic_secondary_items())
@@ -817,8 +812,8 @@ class ModePageFieldsMixin:
                         region["family"].blockSignals(False)
                     else:
                         family = self._family_key_from_text(region["family"].currentText())
-                    self._replace_combo_items(region["tpms"], self._fusion_items_for_family(family), preferred_item)
-            for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic", "Auxetic"]:
+                    self._replace_combo_items(region["tpms"], self._fusion_items_for_family(family))
+            for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic"]:
                 box = self.app.page_meta.get(mode, {}).get("equation_box")
                 if box is not None:
                     self._set_equation_text(box, self._mode_equation_text(mode))
@@ -829,6 +824,26 @@ class ModePageFieldsMixin:
                 fusion_box = self.app.page_meta.get(mode_name, {}).get("equation_box")
                 if fusion_box is not None:
                     self._set_equation_text(fusion_box, self._sequential_equation_text(mode_name))
+
+        def reset_tpms_mode_selection(self, mode: str) -> None:
+            """Reset one newly restored TPMS page to the shared Gyroid default."""
+            combo = self.app.inputs.get(f"{mode}_type")
+            if combo is not None:
+                self._replace_combo_items(combo, self._items_for_mode(mode), DEFAULT_TPMS_ITEM)
+            if mode == "Hierarchic":
+                secondary = self.app.inputs.get("hi_type2")
+                if secondary is not None:
+                    self._replace_combo_items(secondary, self._hierarchic_secondary_items(), DEFAULT_TPMS_ITEM)
+            if mode in {HYBRID_MODE, CORE_LAYERS_MODE}:
+                self._reset_tpms_sequential_selection(mode)
+
+        def _reset_tpms_sequential_selection(self, mode: str) -> None:
+            """Reset TPMS-family cards without changing mixed-family cards."""
+            state = self._sequential_mode_state(mode)
+            for region in getattr(self.app, state["structure_widgets_attr"], []):
+                family = self._family_key_from_text(region["family"].currentText())
+                if family == "tpms":
+                    self._replace_combo_items(region["tpms"], self._fusion_items_for_family(family), DEFAULT_TPMS_ITEM)
 
         def _refresh_family_specific_controls(self, mode: str) -> None:
             type_meta = self.app.input_meta.get(f"{mode}_type", {})

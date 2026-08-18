@@ -29,13 +29,12 @@ from .fusion_pages import (
     hybrid_structure_items as _hybrid_structure_items_helper,
     make_merge_card as _make_merge_card_helper,
     make_structure_card as _make_structure_card_helper,
-    rebuild_sequential_live_controls as _rebuild_sequential_live_controls_helper,
     rebuild_sequential_regions as _rebuild_sequential_regions_helper,
     refresh_sequential_merge_labels as _refresh_sequential_merge_labels_helper,
     refresh_sequential_ui as _refresh_sequential_ui_helper,
     sequential_mode_state as _sequential_mode_state_helper,
-    sequential_structure_defaults as _sequential_structure_defaults_helper,
 )
+from .sequential_structure_defaults import sequential_structure_defaults as _sequential_structure_defaults_helper
 from .region_designer_dialog import RegionDesignerDialog
 
 _SLIDER_MIN = -500   # → -5.00
@@ -98,6 +97,7 @@ class ModePageSequentialMixin:
                 if item.widget():
                     item.widget().deleteLater()
             merge_widget["param_widgets"] = {}
+            merge_widget["param_labels"] = {}
 
             method = merge_method_by_display_name(self._selected_merge_display_name(merge_widget["method"]))
             preserved_values = (preserved or {}).get("parameters", {})
@@ -135,6 +135,7 @@ class ModePageSequentialMixin:
                     control.setToolTip(tooltip)
                     control.currentTextChanged.connect(lambda _text, m=mode: self._refresh_sequential_ui(m))
                     merge_widget["param_widgets"][parameter.key] = control
+                    merge_widget["param_labels"][parameter.key] = lbl
                     choice_layout.addWidget(control)
                 choice_layout.addStretch()
                 layout.addWidget(choice_row, alignment=Qt.AlignLeft)
@@ -181,6 +182,7 @@ class ModePageSequentialMixin:
                     control.textChanged.connect(lambda _text, m=mode: self._refresh_sequential_ui(m))
                     control.setToolTip(tooltip)
                     merge_widget["param_widgets"][parameter.key] = control
+                    merge_widget["param_labels"][parameter.key] = label
                     col_layout.addWidget(label)
                     col_layout.addWidget(control)
                     unit = QLabel(merge_parameter_equation_symbol(parameter))
@@ -189,9 +191,18 @@ class ModePageSequentialMixin:
                     unit.setStyleSheet("font-size: 9px; color: #7A6E52; border: none; background: transparent;")
                     col_layout.addWidget(unit)
                     grid.addWidget(col, grid_index // max_columns, grid_index % max_columns, alignment=Qt.AlignLeft)
+                    self._bind_dynamic_merge_slider(mode, merge_widget, parameter, label, control)
                 layout.addWidget(row, alignment=Qt.AlignLeft)
 
             container.setVisible(True)
+
+        def _bind_dynamic_merge_slider(self, mode, merge_widget, parameter, label, control) -> None:
+            toggle = self.app.inputs.get(self.app.live_preview_policy.toggle_key(mode))
+            spec = self._merge_parameter_slider_spec(parameter)
+            if toggle is None or spec is None or not isinstance(control, QLineEdit):
+                return
+            text = self._compact_merge_parameter_caption(parameter.key, parameter.label)
+            self._bind_external_inline_live_slider(mode, label, control, text, spec, toggle)
 
         def _make_merge_card(self, mode: str, index: int, preserved: dict | None):
             return _make_merge_card_helper(self, mode, index, preserved)
@@ -204,9 +215,6 @@ class ModePageSequentialMixin:
 
         def _refresh_sequential_ui(self, mode: str):
             return _refresh_sequential_ui_helper(self, mode)
-
-        def _rebuild_sequential_live_controls(self, mode: str):
-            return _rebuild_sequential_live_controls_helper(self, mode)
 
         def _toggle_hybrid_field_view(self, button: QPushButton, checked: bool) -> None:
             self.app.field_view_enabled = bool(checked)
@@ -246,4 +254,5 @@ class ModePageSequentialMixin:
             if not twist_enabled and not generated_enabled:
                 return ""
 
-            return twist_equation_note(twist_enabled, generated_enabled)
+            system = self._coordinate_system_for_mode(mode)
+            return twist_equation_note(twist_enabled, generated_enabled, system)

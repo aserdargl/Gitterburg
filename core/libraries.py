@@ -16,7 +16,6 @@ from constants import (
     SCHWARZ_PRIMITIVE_NAME,
     TPMS_LEGACY_ALIASES,
 )
-from core.auxetic_reentrant import reentrant_honeycomb_field
 from core.rust_backend import RustGridBackend
 # NOTE: Numba @vectorize was benchmarked against NumPy's SVML-backed trig ufuncs
 # and found to be consistently 30-70 % slower across all practical grid sizes
@@ -198,14 +197,6 @@ TPMS_EQUATIONS: dict[str, str] = {
     "Schwarz H": "cos(X) + cos(Y) + cos(Z) + cos(X)*cos(Y) + cos(Y)*cos(Z) + cos(Z)*cos(X)",
     "KP Minimal": "0.5*(cos(X) + cos(Y) + cos(Z)) + cos(X)*cos(Y)*cos(Z)",
 }
-
-AUXETIC_FUNCTIONS: dict[str, Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray]] = {
-    "Re-entrant Honeycomb": reentrant_honeycomb_field,
-}
-
-AUXETIC_EQUATIONS: dict[str, str] = {
-}
-
 
 def _pw(v: np.ndarray) -> np.ndarray:
     """Wrap values to (−π, π] for periodic strut-distance calculations."""
@@ -401,17 +392,6 @@ def _fallback_tpms_field(lookup_name, x_grid, y_grid, z_grid) -> np.ndarray:
     return func(x_grid, y_grid, z_grid)
 
 
-def auxetic_library(
-    name: str,
-    x_grid: np.ndarray,
-    y_grid: np.ndarray,
-    z_grid: np.ndarray,
-) -> np.ndarray:
-    """Evaluate the canonical periodic re-entrant honeycomb distance field."""
-    del name
-    return reentrant_honeycomb_field(x_grid, y_grid, z_grid)
-
-
 def lattice_library(
     name: str,
     x_grid: np.ndarray,
@@ -457,12 +437,10 @@ def get_lattice_equation(name: str, family: str = "tpms") -> str:
     Source status:
     - TPMS names are tied to Schwarz/Schoen/Karcher-Polthier style TPMS
       literature, but some equations are nodal approximations.
-    - Auxetic and several lattice convenience equations need exact source
-      verification before being described as literature-derived formulas.
+    - Several lattice convenience equations need exact source verification
+      before being described as literature-derived formulas.
     """
     canonical_name = _canonical_surface_name(name)
-    if family == "auxetic":
-        return "d((X,Y), periodic re-entrant rib centerlines); solid where d <= rib threshold"
     if family == "lattice":
         return LATTICE_EQUATIONS.get(canonical_name, LATTICE_EQUATIONS["BCC"])
     if family == "porous":

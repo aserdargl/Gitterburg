@@ -101,6 +101,8 @@ class MaterialColorDisplayTest(unittest.TestCase):
         self.assertFalse(probe.field_view_enabled)
         self.assertFalse(probe.section_enabled)
         self.assertEqual(DEFAULT_SECTION_AXIS, probe.section_axis)
+        self.assertEqual(100, probe.material_opacity)
+        self.assertFalse(probe.surface_mesh_edges_enabled)
         self.assertEqual(SURFACE_MESH_EDGE_COLOR, probe.surface_mesh_edge_color)
         self.assertEqual(SURFACE_MESH_EDGE_OPACITY, probe.surface_mesh_edge_opacity)
         self.assertEqual(DEFAULT_MATERIAL_ROUGHNESS, probe.roughness_slider.value)
@@ -187,6 +189,8 @@ class _ProbeRender(RenderExportMixin):
         self.field_view_enabled = True
         self.section_enabled = True
         self.section_axis = "X"
+        self.material_opacity = 23
+        self.surface_mesh_edges_enabled = True
         self.current_mesh = None
         self.current_model = None
         self.current_mesh_actor = None

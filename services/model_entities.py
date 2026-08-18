@@ -34,3 +34,5 @@ class GeneratedModel:
     solid_point_transform: dict[str, Any] | None = None
     volume_mesh: object | None = None
     mesh_chunks: tuple[MeshChunk, ...] = ()
+    beam_preview_geometry: object | None = None
+    beam_lattice_geometry: object | None = None

@@ -1,18 +1,11 @@
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QCheckBox, QLabel,
+    QCheckBox, QLabel, QLineEdit,
     QHBoxLayout, QPushButton, QVBoxLayout, QWidget,
 )
 
-from constants import C_BTN_GREEN, CUSTOM_STRUT_EDIT_BUTTON_TEXT, CUSTOM_STRUT_ITEM
+from constants import CUSTOM_STRUT_EDIT_BUTTON_TEXT, CUSTOM_STRUT_ITEM
 from localization import PAGE_TITLES, UI_LABELS
-from services.cad_structure_modes import (
-    CAD_STRUCTURE_COMBO_WIDTH,
-    CAD_STRUCTURE_DEFAULT_CELL,
-    CAD_STRUCTURE_DEFAULT_DENSITY,
-    CAD_STRUCTURE_DEFAULT_MESH,
-    cad_structure_mode_definition,
-)
 from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X_LABEL, SAMPLE_WIDTH_Y_LABEL
 from services.negative_geometry_constants import NEGATIVE_BUTTON_LABEL
 from services.structure_item_catalog import structure_items_for_family
@@ -29,7 +22,6 @@ from services.ui_performance_constants import (
 )
 from services.ui_performance_log import record_ui_performance_step
 from .advanced_pages import AdvancedPageMixin
-from .bound_slider_row import create_bound_slider_row
 from .custom_pages import CustomPageMixin
 from .plate_pages import create_plate_page as _create_plate_page_helper, plate_equation_text as _plate_equation_text_helper
 from .porous_pages import PorousPageMixin
@@ -43,7 +35,6 @@ from .button_styles import (
     header_button_style,
 )
 from .button_factory import make_equation_toggle_button
-from .cad_sketch_page import CadSketchPageMixin
 from .equation_editor_factory import create_custom_equation_editor
 from .custom_strut_editor_dialog import show_custom_strut_editor
 from .coordinate_system_selector import CoordinateSystemSelector
@@ -96,6 +87,10 @@ COORDINATE_NOTE_TEMPLATES = {
     "EN": "Info: Coordinate system ({coord}) and boundary shape ({bound}) were selected independently.",
     "TR": "Bilgi: Koordinat sistemi ({coord}) ile sinir sekli ({bound}) bagimsiz secildi.",
 }
+COORDINATE_VIEWPORT_NOTE_TEMPLATES = {
+    "EN": "Transform/Gradient coordinates: {coord}; viewport and export axes remain Cartesian XYZ.",
+    "TR": "Donusum/Gradient koordinatlari: {coord}; gorunum ve disa aktarma eksenleri Kartezyen XYZ kalir.",
+}
 
 
 class ModePageBuilder(
@@ -110,7 +105,6 @@ class ModePageBuilder(
     FdmPrintingPageMixin,
     MeshWorkspacePageMixin,
     MultiplePageMixin,
-    CadSketchPageMixin,
     PorousPageMixin,
     CustomPageMixin,
 ):
@@ -121,6 +115,7 @@ class ModePageBuilder(
     ):
         self.app = app
         self._registry = registry
+        self._mode_header_layouts = {}
 
 
     def create_mode_page(self, mode):
@@ -129,6 +124,7 @@ class ModePageBuilder(
         if resolution.matched:
             return resolution.page
         scroll, _, layout = self._make_scroll_page()
+        existing_input_keys = set(self.app.inputs)
         record_ui_performance_step(UI_STEP_MODE_PAGE_SHELL_CREATED)
         title, subtitle = self._add_mode_page_header(
             layout,
@@ -144,6 +140,7 @@ class ModePageBuilder(
         selector_layout.setContentsMargins(0, 0, 0, 0)
         selector_layout.setSpacing(4)
         self.add_input(selector_layout, f"{mode}_type", self._structure_selector_label(mode), is_dropdown=True, combo_items=type_items, wide=196)
+        self._place_tpms_morphology_next_to_structure(mode)
         self.add_input(
             selector_layout,
             f"{mode}_{LATTICE_VARIANT_KEY}",
@@ -172,7 +169,6 @@ class ModePageBuilder(
             "Normal": "Normal_cell",
             "Gradient": "g_cell",
             "Shift": "Shift_cell",
-            "Auxetic": "Auxetic_cell",
         }
         inline_unit_cell_key = inline_unit_cell_keys.get(mode)
         if inline_unit_cell_key and inline_unit_cell_key in self.app.input_meta:
@@ -181,7 +177,6 @@ class ModePageBuilder(
         inline_density_keys = {
             "Normal": "Normal_dens",
             "Shift": "Shift_dens",
-            "Auxetic": "Auxetic_dens",
         }
         inline_density_key = inline_density_keys.get(mode)
         if inline_density_key and inline_density_key in self.app.input_meta:
@@ -219,8 +214,6 @@ class ModePageBuilder(
         custom_toggle = self._attach_mode_equation_toggle(mode)
         if custom_toggle is None:
             custom_toggle = make_equation_toggle_button(UI_LABELS["EN"].get("equation_toggle", "Equation"), False)
-        if mode == "Auxetic":
-            custom_toggle.setVisible(False)
         self.app.inputs[custom_key] = custom_toggle
         self._bind_equation_structure_selector(mode, custom_toggle)
         custom_group = self._make_group(PAGE_TITLES["EN"]["custom"])
@@ -250,7 +243,6 @@ class ModePageBuilder(
             "Gradient": [],
             "Anisotropic": ["aniso_cx", "aniso_cy", "aniso_cz"],
             "Shift": [],
-            "Auxetic": [],
             "Hierarchic": ["hi_c1", "hi_c2"],
         }.get(mode, [])
         unit_cell_group = self._build_unit_cell_group(mode, unit_cell_keys)
@@ -273,34 +265,16 @@ class ModePageBuilder(
             generated_toggle.toggled.connect(lambda _checked, m=mode: self._refresh_sequential_ui(m))
         layout.addWidget(twist_group)
 
-        live_group = None
-        live_toggle = None
-        if mode == "Hierarchic":
-            live_keys = [
-                "hi_dens",
-                "hi_c1",
-                "hi_c2",
-                "hi_blend",
-                f"{mode}_radius",
-                f"{mode}_mesh",
-                f"{mode}_lx",
-                f"{mode}_ly",
-                f"{mode}_lz",
-            ]
-            live_widgets = [
-                self.app.inputs[f"{mode}_type"],
-                self.app.inputs["hi_family2"],
-                self.app.inputs["hi_type2"],
-                self.app.inputs[f"{mode}_bound"],
-                self.app.inputs[f"{mode}_custom_enabled"],
-                self.app.inputs[f"{mode}_custom_eq"],
-            ]
-            live_group, live_toggle, _live_controls_layout = self._add_live_slider_panel(layout, mode, live_keys, live_widgets)
-            layout.addWidget(live_group)
+        live_keys = [
+            key for key in self.app.inputs
+            if key not in existing_input_keys and isinstance(self.app.inputs[key], QLineEdit)
+        ]
+        live_widgets = [self.app.inputs[key] for key in self.app.inputs if key not in existing_input_keys]
+        _live_group, live_toggle, _live_controls_layout = self._add_live_slider_panel(
+            layout, mode, live_keys, live_widgets
+        )
 
         equation_group, equation_box = self._create_equation_group()
-        if mode == "Auxetic":
-            equation_group.setTitle("Geometry Definition")
         layout.addWidget(equation_group)
         self._bind_mode_equation(mode, equation_box)
         record_ui_performance_step(UI_STEP_EQUATION_CONTROLS_CREATED)
@@ -315,14 +289,13 @@ class ModePageBuilder(
                 "parameters": parameters,
                 "sample": sample,
                 "twist": twist_group,
-                "live": live_group,
                 "equation": equation_group,
             },
             "groups": [
                 g for g in (
-                    [unit_cell_group, sample, parameters, custom_group, twist_group, live_group, equation_group]
+                    [unit_cell_group, sample, parameters, custom_group, twist_group, equation_group]
                     if mode == "Gradient"
-                    else [unit_cell_group, parameters, sample, custom_group, twist_group, live_group, equation_group]
+                    else [unit_cell_group, parameters, sample, custom_group, twist_group, equation_group]
                 ) if g is not None
             ],
             "equation_group": equation_group,
@@ -359,82 +332,12 @@ class ModePageBuilder(
     def _create_plate_page(self, mode):
         return _create_plate_page_helper(self, mode)
 
-    def _add_bound_slider(self, layout, key, label_text, minimum, maximum, scale, mode, integer=False):
-        source = self.app.inputs[key]
-        layout.addWidget(self._create_bound_slider_row(source, label_text, minimum, maximum, scale, mode, integer).widget)
-
-    def _add_external_bound_slider(self, layout, source, label_text, minimum, maximum, scale, mode, integer=False):
-        layout.addWidget(self._create_bound_slider_row(source, label_text, minimum, maximum, scale, mode, integer).widget)
-
-    def _create_bound_slider_row(self, source, label_text, minimum, maximum, scale, mode, integer=False):
-        return create_bound_slider_row(
-            source,
-            label_text,
-            minimum,
-            maximum,
-            scale,
-            integer,
-            self._input_text_font_px(),
-            self._format_slider_value,
-            lambda: self.app.schedule_live_preview(mode),
-        )
-
     def _fusion_items_for_family(self, family: str):
         if family == "porous":
             return structure_items_for_family("porous")
-        if family == "auxetic":
-            return structure_items_for_family("auxetic")
         if family == "lattice":
             return structure_items_for_family("lattice")
         return structure_items_for_family("tpms")
-
-    def _create_cad_structure_page(self, mode: str):
-        scroll, _, layout = self._make_scroll_page()
-        self._add_cad_structure_header(layout, mode)
-        self._add_cad_structure_parameters(layout, mode)
-        self._register_cad_structure_live_widgets(mode)
-        layout.addStretch()
-        return scroll
-
-    def _add_cad_structure_header(self, layout, mode: str) -> None:
-        definition = cad_structure_mode_definition(mode)
-        import_btn = self._region_studio_button("Import", C_BTN_GREEN, 80)
-        import_btn.clicked.connect(lambda _checked=False, m=mode: self._cad_structure_import(m))
-        self._add_mode_page_header(
-            layout,
-            mode,
-            f"Apply {definition.title} settings to imported CAD regions.",
-            post_title_widgets=(import_btn,),
-        )
-
-    def _cad_structure_import(self, mode: str) -> None:
-        self._ensure_cad_region_studio_state()
-        self._region_studio_import()
-        if hasattr(self.app, "_prepare_cad_region_generation"):
-            self.app._prepare_cad_region_generation(mode)
-
-    def _ensure_cad_region_studio_state(self) -> None:
-        if "Region Studio" not in getattr(self.app, "_created_mode_pages", set()):
-            self.app._ensure_mode_page("Region Studio")
-
-    def _add_cad_structure_parameters(self, layout, mode: str) -> None:
-        definition = cad_structure_mode_definition(mode)
-        group = self._make_group("Structure")
-        group_layout = group.layout()
-        items = self._fusion_items_for_family(definition.family)
-        self.add_input(group_layout, f"{mode}_type", definition.structure_label, is_dropdown=True, combo_items=items, wide=CAD_STRUCTURE_COMBO_WIDTH)
-        self._add_density_mode_input(group_layout, mode, f"{mode}_dens", "Relative Density", CAD_STRUCTURE_DEFAULT_DENSITY)
-        self.add_input(group_layout, f"{mode}_cell", definition.cell_label, CAD_STRUCTURE_DEFAULT_CELL, "mm")
-        self.add_input(group_layout, f"{mode}_mesh", "Mesh Spacing", CAD_STRUCTURE_DEFAULT_MESH, "mm")
-        layout.addWidget(group)
-
-    def _register_cad_structure_live_widgets(self, mode: str) -> None:
-        keys = ("type", "dens", "cell", "mesh")
-        for suffix in keys:
-            widget = self.app.inputs.get(f"{mode}_{suffix}")
-            if widget is not None:
-                self.app.register_live_preview_widget(widget, mode)
-
 
     def _append_twist_note(self, text: str, mode: str) -> str:
         twist_note = self._twist_note_text(mode)
@@ -526,11 +429,12 @@ class ModePageBuilder(
         boundary_widget = self.app.inputs.get(f"{mode}_bound")
         boundary = boundary_widget.currentText() if boundary_widget else "Cuboid"
         natural = {"cartesian": "Cuboid", "cylindrical": "Cylindrical", "spherical": "Spherical"}
-        if natural.get(coord_system) != boundary:
-            note.setText(self._coordinate_note_text(coord_system, boundary))
-            note.setVisible(True)
-        else:
+        mismatch = natural.get(coord_system) != boundary
+        if not mismatch and coord_system == "cartesian":
             note.setVisible(False)
+            return
+        note.setText(self._coordinate_note_text(coord_system, boundary, mismatch))
+        note.setVisible(True)
 
     def _update_gradient_coord_note(self):
         self._update_coord_note("Gradient")
@@ -550,9 +454,10 @@ class ModePageBuilder(
         labels = BOUNDARY_SHAPE_LABELS[self._language_key()]
         return labels.get(key, key)
 
-    def _coordinate_note_text(self, coord_system: str, boundary: str) -> str:
-        """Return the coordinate/boundary mismatch note for the active language."""
-        template = COORDINATE_NOTE_TEMPLATES[self._language_key()]
+    def _coordinate_note_text(self, coord_system: str, boundary: str, mismatch: bool = True) -> str:
+        """Return the coordinate-system context shown below the sample controls."""
+        templates = COORDINATE_NOTE_TEMPLATES if mismatch else COORDINATE_VIEWPORT_NOTE_TEMPLATES
+        template = templates[self._language_key()]
         return template.format(
             coord=self._coordinate_system_label(coord_system),
             bound=self._boundary_shape_label(boundary),
@@ -588,21 +493,17 @@ class ModePageBuilder(
             ],
         }
 
-        for row_index, (axis_key, label_text, default_checked) in enumerate(specs[system]):
+        for axis_key, label_text, default_checked in specs[system]:
             row_widget = self.app._gradient_axis_rows[axis_key]
             check = self.app._gradient_axis_checks[axis_key]
             axis_label = getattr(self.app, "_gradient_axis_labels", {}).get(axis_key)
             if axis_label is not None:
                 axis_label.setText(label_text)
-            if system == "spherical" and axis_key in {"y", "z"}:
-                row_widget.hide()
-                check.setChecked(False)
-            else:
-                row_widget.show()
-                if not any(cb.isChecked() for cb in self.app._gradient_axis_checks.values()):
-                    check.setChecked(default_checked)
-                elif axis_key == "x" and system in {"cylindrical", "spherical"}:
-                    check.setChecked(default_checked)
+            row_widget.show()
+            if not any(cb.isChecked() for cb in self.app._gradient_axis_checks.values()):
+                check.setChecked(default_checked)
+            elif axis_key == "x" and system in {"cylindrical", "spherical"}:
+                check.setChecked(default_checked)
 
         if system != "cartesian":
             font_px = self._input_button_font_px()

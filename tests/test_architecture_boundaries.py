@@ -11,7 +11,6 @@ APP_DATA_STATE_SERVICES = (
     "services/custom_strut_graph.py",
     "services/equation_box_height_state.py",
     "services/file_dialog_history.py",
-    "services/sketch_export.py",
     "services/window_size_state.py",
 )
 

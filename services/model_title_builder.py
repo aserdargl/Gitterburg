@@ -84,7 +84,6 @@ _STATIC_TITLE_BUILDERS = {
 }
 
 _SUFFIX_TITLES = {
-    "Auxetic": "Auxetic",
     "Anisotropic": "Anisotropic",
     "Graded": "Cell Size Grading",
     "Gradient": "Gradient",

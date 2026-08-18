@@ -143,18 +143,6 @@ class GenerationStatusFormatterTest(unittest.TestCase):
 
         self.assertNotIn("Academic record:", text)
 
-    def test_auxetic_status_includes_validation_limitation(self) -> None:
-        """Auxetic output must not be presented as mechanically validated."""
-        status_input = GenerationStatusInput(
-            make_model(), "Model: {title}", "Re-entrant geometry", False, True,
-            operation="Auxetic", academic_details="Procedural re-entrant field",
-        )
-
-        text = GenerationStatusFormatter().status_text(status_input)
-
-        self.assertIn("procedural/source-pending", text)
-        self.assertIn("mechanical validation", text)
-
     def test_multiple_status_lists_each_sample_technical_summary(self) -> None:
         """Multiple status must expose each sample instead of only aggregate stats."""
         model = make_model()

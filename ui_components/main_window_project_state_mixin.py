@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QDoubleSpinBox
 
+from services.gradient_coordinate_system_constants import (
+    GRADIENT_COORDINATE_SYSTEM_KEY,
+    GRADIENT_DEFAULT_COORDINATE_SYSTEM,
+)
 from services.model_service_constants import CORE_LAYERS_MODE, FIELD_THICKNESS_KEY, THICKNESS_CONTROL_MODE, THICKNESS_CONTROL_MODE_KEY
 from ui_components.mode_value_collectors import (
     STRUCTURE_DENSITY_PROPERTY,
@@ -104,6 +108,9 @@ class MainWindowProjectStateMixin(MainWindowProjectRestoreMixin):
             "inputs": inputs,
             "mesh_units": self._collect_mesh_unit_state(),
             "coordinate_systems": {str(mode): str(system) for mode, system in getattr(self, "coordinate_systems", {}).items()},
+            GRADIENT_COORDINATE_SYSTEM_KEY: str(
+                getattr(self, "_gradient_coord_system", GRADIENT_DEFAULT_COORDINATE_SYSTEM),
+            ),
             "imported_geometry_path": self.imported_geometry.path if self.imported_geometry else None,
             "hybrid_region_count": hybrid_state["region_count"],
             "hybrid_regions": hybrid_state["regions"],
@@ -119,6 +126,8 @@ class MainWindowProjectStateMixin(MainWindowProjectRestoreMixin):
             "csa_enabled": self.csa_enabled, "field_view_enabled": self.field_view_enabled,
             "section_enabled": self.section_enabled, "section_axis": self.section_axis,
             "section_position": self.section_position,
+            "material_opacity": self.material_opacity,
+            "surface_mesh_edges_enabled": self.surface_mesh_edges_enabled,
             "surface_mesh_edge_color": self.surface_mesh_edge_color,
             "surface_mesh_edge_opacity": self.surface_mesh_edge_opacity,
             "roughness": self.roughness_slider.value(), "metallic": self.metallic_slider.value(),

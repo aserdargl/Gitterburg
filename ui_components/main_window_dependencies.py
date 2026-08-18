@@ -10,15 +10,19 @@ from services.generation_request_builder_protocol import (
 from services.left_panel_state_repository import LeftPanelStateRepository
 from services.model_cache_protocol import ModelCacheProtocol
 from services.product_action_queue_protocol import ProductActionQueueProtocol
+from services.render_preset_repository import RenderPresetRepository
 from services.region_model_cache_loader import RegionModelCacheLoader
 from services.region_single_model_builder import RegionSingleModelBuilder
 from services.texture.history import TextureGeometryHistory
+from services.texture.operation_tree import TextureOperationTree
 from services.worker_factory_protocol import WorkerFactoryProtocol
 from ui_components.generation_status_formatter_protocol import (
     GenerationStatusFormatterProtocol,
 )
 from ui_components.live_preview_policy import LivePreviewPolicy
 from ui_components.live_preview_signal_binder import LivePreviewSignalBinder
+from ui_components.inline_live_slider_controller import InlineLiveSliderController
+from ui_components.live_input_validation_controller import LiveInputValidationController
 from ui_components.region_generation_cleanup import RegionGenerationCleanup
 from ui_components.region_live_preview_scheduler import RegionLivePreviewScheduler
 from ui_components.region_studio_status_formatter import RegionStudioStatusFormatter
@@ -39,6 +43,8 @@ class GenerationDependencies:
     generation_request_builder: GenerationRequestBuilderProtocol
     live_preview_policy: LivePreviewPolicy
     live_preview_signal_binder: LivePreviewSignalBinder
+    inline_live_slider_controller: InlineLiveSliderController
+    live_input_validation_controller: LiveInputValidationController
     scalar_overlay_policy: ScalarOverlayPolicy
 
 
@@ -59,7 +65,9 @@ class WorkspaceStateDependencies:
     """Dependencies required by persistent workspace state."""
 
     left_panel_state_repository: LeftPanelStateRepository
+    render_preset_repository: RenderPresetRepository
     texture_history: TextureGeometryHistory
+    texture_operation_tree: TextureOperationTree
 
 
 @dataclass(frozen=True)

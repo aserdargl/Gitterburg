@@ -20,6 +20,7 @@ from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X
 from .custom_widgets import _NoScrollComboBox, _NoScrollSlider
 from .collapsible_group_box import create_collapsible_group_box
 from .equation_editor_factory import create_custom_equation_editor
+from .inline_live_slider_constants import INLINE_LIVE_TOGGLE_TEXT, INLINE_LIVE_TOGGLE_TOOLTIP
 
 _SLIDER_MIN = -500
 _SLIDER_MAX = 500
@@ -65,11 +66,14 @@ class CustomPageMixin:
     def _create_custom_field_page(self):
         scroll, _, layout = self._make_scroll_page()
         mode = "Custom Field"
+        live_toggle = QCheckBox(INLINE_LIVE_TOGGLE_TEXT)
+        live_toggle.setToolTip(INLINE_LIVE_TOGGLE_TOOLTIP)
         title, subtitle = self._add_mode_page_header(
             layout,
             mode,
             "Build scalar-field geometry from your own implicit equation and parameters.",
             coordinate_selector=True,
+            post_title_widgets=(live_toggle,),
         )
 
         equation_group = self._make_group("Equation Studio")
@@ -188,9 +192,7 @@ class CustomPageMixin:
         self.app._cf_slider_rebuild_timer = rebuild_timer
         equation_editor.textChanged.connect(rebuild_timer.start)
 
-        live_toggle = QCheckBox("Live Preview")
         self.app.inputs[self.app.live_preview_policy.toggle_key(mode)] = live_toggle
-        eq_layout.addWidget(live_toggle)
         layout.addWidget(equation_group)
 
         parameters = self._make_group(PAGE_TITLES["EN"]["parameters"])
@@ -242,6 +244,16 @@ class CustomPageMixin:
             self.app.inputs["Custom Field_radius"],
         ]:
             self.app.register_live_preview_widget(widget, mode)
+
+        self._activate_inline_live_sliders(
+            mode,
+            [
+                "cf_density", "cf_cell", "Custom Field_radius",
+                "Custom Field_lx", "Custom Field_ly", "Custom Field_lz",
+                "Custom Field_mesh",
+            ],
+            live_toggle,
+        )
 
         self.app.page_meta[mode] = {
             "title": title,

@@ -12,17 +12,8 @@ from .compare_rendering_dependencies import vedo_module
 
 
 # â”€â”€ Background gradient presets â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-_BG_PRESETS: dict[str, tuple[tuple[float, ...], tuple[float, ...]]] = {
-    "Studio":  ((0.820, 0.835, 0.860), (0.955, 0.960, 0.968)),
-    "White":   ((0.960, 0.960, 0.960), (1.000, 1.000, 1.000)),
-    "Slate":   ((0.110, 0.125, 0.150), (0.240, 0.255, 0.285)),
-    "Dark":    ((0.045, 0.045, 0.055), (0.100, 0.105, 0.120)),
-}
-
 class CompareCameraExportMixin:
         def _orthographic_active_for_view(self, view: str) -> bool:
-            if self._active_preset == "publication":
-                return True  # all views orthographic in publication mode
             return getattr(self._cb_ortho, "isChecked", lambda: False)() and view in {"front", "top", "right"}
 
         @staticmethod
@@ -39,16 +30,10 @@ class CompareCameraExportMixin:
             return max(sx, sy, sz) * 0.78
 
         def _reset_defaults(self) -> None:
-            self._bg_preset = "Studio"
-            for name, btn in self._bg_buttons.items():
-                btn.setStyleSheet(self._bg_btn_style(name == self._bg_preset))
-            self._cb_axes.setChecked(True)
-            self._cb_planes.setChecked(False)
-            self._cb_ortho.setChecked(True)
-            self._cb_edges.setChecked(False)
-            self._apply_preset("studio", render=False)
+            self._reset_render_controls()
             self._full_refresh()
             self._set_view(self._current_view)
+            self._save_active_render_preset()
 
         @staticmethod
         def _make_numbered_axes(mesh, show_planes: bool = False):

@@ -80,10 +80,10 @@ class UpdateMixinRefactorTest(unittest.TestCase):
         self.assertNotIn("show_question_box", finished_body)
         self.assertIn("self._deliver_pending_update_download_result()", cleanup_body)
 
-    def test_update_check_does_not_run_on_startup(self) -> None:
-        """Ensure update checks only run from explicit user action."""
+    def test_update_check_runs_automatically_after_startup(self) -> None:
+        """Ensure startup schedules the shared silent update workflow."""
         main_source = Path("main_ui.py").read_text(encoding="utf-8")
         startup_body = main_source.split("def _finish_startup", maxsplit=1)[1]
         startup_body = startup_body.split("def tr", maxsplit=1)[0]
-        self.assertNotIn("check_for_updates_silent", startup_body)
-        self.assertNotIn("UPDATE_CHECK_DELAY_MS", startup_body)
+        expected = "QTimer.singleShot(UPDATE_CHECK_DELAY_MS, self.check_for_updates_silent)"
+        self.assertIn(expected, startup_body)

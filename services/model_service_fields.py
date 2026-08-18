@@ -7,7 +7,7 @@ from functools import partial
 
 import numpy as np
 
-from constants import MODEL_FIELD_BACKEND_CPU
+from constants import DEFAULT_TPMS_ITEM, MODEL_FIELD_BACKEND_CPU
 _log = logging.getLogger(__name__)
 from services.generation_progress import DEFAULT_GENERATION_PROGRESS
 from services.generation_performance_log import record_generation_stage
@@ -15,7 +15,6 @@ from services.lattice_variant import apply_lattice_variant
 from services.lattice_variant_constants import LATTICE_VARIANT_KEY
 
 from core.libraries import (
-    auxetic_library,
     evaluate_custom_equation,
     lattice_library as _lattice_library,
     lattice_library_with_backend,
@@ -151,8 +150,6 @@ def _evaluate_family_field_with_backend(
     y_grid: np.ndarray,
     z_grid: np.ndarray,
 ) -> tuple[np.ndarray, str, str]:
-    if family == "auxetic":
-        return auxetic_library(name, x_grid, y_grid, z_grid), MODEL_FIELD_BACKEND_CPU
     custom = evaluate_saved_custom_equation(family, name, x_grid, y_grid, z_grid)
     if custom is not None:
         return custom, MODEL_FIELD_BACKEND_CPU
@@ -213,7 +210,7 @@ def _evaluate_structure_field(
     backend_reporter: Callable[[str], None] | None = None,
 ) -> tuple[np.ndarray, str | None]:
     family = structure.get("family", "tpms")
-    generator_name = str(structure.get("tpms", structure.get("name", "Gyroid")))
+    generator_name = str(structure.get("tpms", structure.get("name", DEFAULT_TPMS_ITEM)))
     if structure.get("custom_enabled") and structure.get("custom_equation", "").strip():
         field = evaluate_custom_equation(
             structure["custom_equation"], x_grid, y_grid, z_grid,

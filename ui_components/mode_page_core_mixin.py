@@ -7,10 +7,11 @@ from PySide6.QtWidgets import (
 
 from constants import (
     LATTICE_LABEL,
-    LIVE_SLIDER_COLLAPSED_HEIGHT,
+    MESH_SPACING_MAX_MM,
+    MESH_SPACING_MIN_MM,
     TRUSS_LATTICE_LABEL,
 )
-from localization import PAGE_TITLES, UI_LABELS
+from localization import UI_LABELS
 from mode_catalog import FUSION_GROUPS, FUSION_METHOD_DEFAULTS, TPMS_MODES
 from services.fusion_mode_constants import (
     FUSION_NESTED_DEFAULT_MERGE_DISPLAY,
@@ -32,7 +33,6 @@ from .compact_button_tooltips import set_axis_selection_purpose
 from .custom_widgets import (
     _DragScrollArea,
 )
-from .collapsible_group_box import create_collapsible_group_box
 from .button_styles import (
     density_thickness_mode_button_style,
     equation_toggle_button_style,
@@ -46,6 +46,11 @@ from .density_thickness_memory import (
     initialize_density_thickness_memory,
     remember_density_thickness_text,
 )
+from .inline_live_slider_constants import (
+    INLINE_LIVE_TOGGLE_TEXT,
+    INLINE_LIVE_TOGGLE_TOOLTIP,
+)
+from .inline_live_slider_controller import InlineLiveSliderBinding
 from .tpms_morphology_selector import TpmsMorphologySelector
 
 _SLIDER_MIN = -500   # → -5.00
@@ -348,8 +353,8 @@ class ModePageCoreMixin:
             integer = any(token in key.lower() for token in ["seed", "count", "grid_size", "tile_size", "mesh", "iterations", "num_pores"])
             if "random_seed" in key.lower():
                 return 0, 9999, 1, True
-            if "mesh" in key.lower():
-                return 8, 80, 1, True
+            if key.lower().endswith("_mesh") and unit == "mm":
+                return MESH_SPACING_MIN_MM, MESH_SPACING_MAX_MM, 1000, False
             if "iteration" in key.lower():
                 return 1, 240, 1, True
             if "seed_count" in key.lower():
@@ -388,95 +393,71 @@ class ModePageCoreMixin:
                 return 5.0, 95.0, 100, False
             return (1, 120, 1, True) if integer else (0.0, 10.0, 100, False)
 
-        def _add_live_slider_panel(self, layout, mode: str, slider_keys: list[str], live_widgets: list[QWidget]):
-            live_group = self._make_group("3D Live")
-            live_group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-            live_layout = live_group.layout()
-            live_toggle = QCheckBox("3D Live")
-            self.app.inputs[f"{mode}_live_preview"] = live_toggle
-            live_layout.addWidget(live_toggle)
-
-            controls_container = QWidget()
-            controls_container.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-            controls_layout = QVBoxLayout(controls_container)
-            controls_layout.setContentsMargins(0, 4, 0, 0)
-            controls_layout.setSpacing(6)
-            live_layout.addWidget(controls_container)
-
-            sliders_group = create_collapsible_group_box("Parameter Sliders")
-            sliders_layout = sliders_group.layout()
-            sliders_layout.setSpacing(4)
-            controls_layout.addWidget(sliders_group)
-
-            dimensions_group = create_collapsible_group_box(PAGE_TITLES["EN"]["dimensions"])
-            dimensions_layout = dimensions_group.layout()
-            dimensions_layout.setSpacing(4)
-            controls_layout.addWidget(dimensions_group)
-
-            dimension_suffixes = ("_lx", "_ly", "_lz")
-            trailing_parameter_suffixes = ("_radius", "_mesh")
-
-            ordered_keys = [
-                key for key in slider_keys
-                if not key.endswith(dimension_suffixes) and not key.endswith(trailing_parameter_suffixes)
-            ]
-            ordered_keys.extend([key for key in slider_keys if key.endswith(trailing_parameter_suffixes)])
-            ordered_keys.extend([key for key in slider_keys if key.endswith(dimension_suffixes)])
-
-            parameter_slider_count = 0
-            dimension_slider_count = 0
-            for key in ordered_keys:
-                if key not in self.app.inputs or not isinstance(self.app.inputs[key], QLineEdit):
-                    continue
-                minimum, maximum, scale, integer = self._slider_spec_for_input(key)
-                label_text = self.app.input_meta.get(key, {}).get("base_text", key)
-                target_layout = dimensions_layout if key.endswith(dimension_suffixes) else sliders_layout
-                self._add_bound_slider(target_layout, key, label_text, minimum, maximum, scale, mode, integer=integer)
-                if key.endswith(dimension_suffixes):
-                    dimension_slider_count += 1
-                else:
-                    parameter_slider_count += 1
-
-            sliders_group.setVisible(parameter_slider_count > 0)
-            dimensions_group.setVisible(dimension_slider_count > 0)
-            controls_container.setVisible(False)
-
-            def _sync_live_group_height() -> None:
-                if controls_container.isVisible():
-                    live_group.setMinimumHeight(0)
-                    live_group.setMaximumHeight(live_group.sizeHint().height())
-                else:
-                    live_group.setFixedHeight(LIVE_SLIDER_COLLAPSED_HEIGHT)
-                live_group.updateGeometry()
-
-            def _toggle_live_controls(checked: bool):
-                controls_container.setVisible(
-                    checked and (parameter_slider_count > 0 or dimension_slider_count > 0)
-                )
-                _sync_live_group_height()
-
-            live_toggle.toggled.connect(_toggle_live_controls)
-            _sync_live_group_height()
-
-            for widget in [live_toggle, *live_widgets]:
+        def _add_live_slider_panel(self, _layout, mode: str, slider_keys: list[str], live_widgets: list[QWidget]):
+            toggle = self._add_header_live_toggle(mode)
+            self._activate_inline_live_sliders(mode, slider_keys, toggle)
+            for widget in [toggle, *live_widgets]:
                 if widget is not None:
                     self.app.register_live_preview_widget(widget, mode)
+            return None, toggle, None
 
-            return live_group, live_toggle, controls_layout
+        def _activate_inline_live_sliders(self, mode: str, keys: list[str], toggle: QCheckBox) -> None:
+            self._bind_inline_live_sliders(mode, keys, toggle)
+            toggle.toggled.connect(
+                lambda checked: self.app.inline_live_slider_controller.set_mode_enabled(mode, checked)
+            )
+
+        def _add_header_live_toggle(self, mode: str) -> QCheckBox:
+            toggle = QCheckBox(INLINE_LIVE_TOGGLE_TEXT)
+            toggle.setToolTip(INLINE_LIVE_TOGGLE_TOOLTIP)
+            key = self.app.live_preview_policy.toggle_key(mode)
+            self.app.inputs[key] = toggle
+            header = self._mode_header_layouts[mode]
+            header.insertWidget(1, toggle)
+            return toggle
+
+        def _bind_inline_live_sliders(self, mode: str, keys: list[str], toggle: QCheckBox) -> list[QLabel]:
+            labels = []
+            for key in keys:
+                label = self._bind_inline_live_slider(mode, key, toggle)
+                if label is not None:
+                    labels.append(label)
+            return labels
+
+        def _bind_inline_live_slider(self, mode: str, key: str, toggle: QCheckBox) -> QLabel | None:
+            source = self.app.inputs.get(key)
+            meta = self.app.input_meta.get(key, {})
+            label = meta.get("label")
+            if not isinstance(source, QLineEdit) or not isinstance(label, QLabel):
+                return None
+            binding = self._inline_live_slider_binding(mode, key, source, toggle)
+            self.app.inline_live_slider_controller.bind(label, binding)
+            return label
+
+        def _inline_live_slider_binding(self, mode, key, source, toggle) -> InlineLiveSliderBinding:
+            minimum, maximum, scale, integer = self._slider_spec_for_input(key)
+            return InlineLiveSliderBinding(
+                mode, source, self.app.input_meta[key].get("base_text", key), minimum, maximum,
+                scale, integer, self._input_text_font_px(), self._format_slider_value,
+                lambda: self.app.schedule_live_preview(mode), toggle.isChecked,
+            )
+
+        def _bind_external_inline_live_slider(self, mode, label, source, text, spec, toggle) -> None:
+            minimum, maximum, scale, integer = spec
+            binding = InlineLiveSliderBinding(
+                mode, source, text, minimum, maximum, scale, integer,
+                self._input_text_font_px(), self._format_slider_value,
+                lambda: self.app.schedule_live_preview(mode), toggle.isChecked,
+            )
+            self.app.inline_live_slider_controller.bind(label, binding)
 
         def _family_for_mode(self, mode):
-            if mode == "Auxetic":
-                return "auxetic"
             if self.app.current_main_tab == "lattice" and mode in {"Normal", "Gradient", "Hybrid", "Anisotropic", "Graded", "Shift", "Hierarchic"}:
                 return "lattice"
-            if self.app.current_main_tab == "auxetic" and mode in {"Gradient", "Hybrid", "Anisotropic", "Graded", "Shift", "Hierarchic"}:
-                return "auxetic"
             return "tpms"
 
         def _items_for_mode(self, mode):
             family = self._family_for_mode(mode)
-            if family == "auxetic":
-                return structure_items_for_family("auxetic")
             if family == "lattice":
                 return lattice_items()
             return structure_items_for_family("tpms")
@@ -496,8 +477,6 @@ class ModePageCoreMixin:
 
         def _family_key_from_text(self, text: str) -> str:
             normalized = (text or "").strip().lower()
-            if normalized == "auxetic":
-                return "auxetic"
             if normalized == TRUSS_LATTICE_LABEL.lower():
                 return "lattice"
             if normalized == "porous":
@@ -505,8 +484,6 @@ class ModePageCoreMixin:
             return "tpms"
 
         def _family_label_from_key(self, family: str) -> str:
-            if family == "auxetic":
-                return "Auxetic"
             if family == "lattice":
                 return TRUSS_LATTICE_LABEL
             if family == "porous":
@@ -560,15 +537,16 @@ class ModePageCoreMixin:
             title_row.setContentsMargins(0, 0, 0, 0)
             title_row.setSpacing(MODE_PAGE_HEADER_SPACING)
             title_row.addWidget(title)
+            self._mode_header_layouts[mode] = title_row
+            morphology_selector = self._create_tpms_morphology_selector(mode)
+            if morphology_selector is not None:
+                title_row.addWidget(morphology_selector)
             for widget in post_title_widgets:
                 title_row.addWidget(widget)
             title_row.addStretch()
             for widget in trailing_title_widgets:
                 title_row.addWidget(widget)
             layout.addLayout(title_row)
-            morphology_selector = self._create_tpms_morphology_selector(mode)
-            if morphology_selector is not None:
-                layout.addWidget(morphology_selector)
             if coordinate_selector:
                 self._add_coordinate_selector(layout, mode)
             return title, self._add_mode_page_subtitle(layout, subtitle_text)
@@ -587,6 +565,15 @@ class ModePageCoreMixin:
             self.app.tpms_morphology_selectors[mode] = selector
             selector.setVisible(self.app.current_main_tab == "tpms")
             return selector
+
+        def _place_tpms_morphology_next_to_structure(self, mode: str) -> None:
+            """Move the shared morphology button beside the TPMS structure dropdown."""
+            selector = self.app.tpms_morphology_selectors.get(mode)
+            row_widget = self.app.input_meta.get(f"{mode}_type", {}).get("row")
+            if selector is None or row_widget is None or row_widget.layout() is None:
+                return
+            self._mode_header_layouts[mode].removeWidget(selector)
+            row_widget.layout().insertWidget(2, selector)
 
         def _configure_mode_page_title(self, title: QLabel) -> None:
             """Apply one title font to every left-panel mode page."""

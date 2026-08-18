@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 
+from constants import DEFAULT_TPMS_ITEM
 from core.analysis import MeshStats
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from services.model_entities import GeneratedModel
@@ -293,7 +294,7 @@ def generate_region_model(recipe: RegionRecipe, preview: bool = False, force_lar
     extents = np.maximum(maxs - mins, 1e-6)
 
     family = recipe.family.lower()
-    structure = recipe.structure or DEFAULT_STRUCTURE_BY_FAMILY.get(family, "Gyroid")
+    structure = recipe.structure or DEFAULT_STRUCTURE_BY_FAMILY.get(family, DEFAULT_TPMS_ITEM)
     if family == "solid":
         return _solid_region_model(recipe, imported_geometry, mins, maxs)
     mode = POROUS_MODE_BY_STRUCTURE.get(structure, "Normal") if family == "porous" else "Normal"
@@ -309,7 +310,7 @@ def generate_region_model(recipe: RegionRecipe, preview: bool = False, force_lar
         "tpms": structure,
         "boundary": imported_geometry.name,
         "radius": 1.0,
-        "lattice_family": family if family in {"tpms", "lattice", "auxetic"} else "tpms",
+        "lattice_family": family if family in {"tpms", "lattice"} else "tpms",
         "imported_geometry": imported_geometry,
         "boundary_padding": 0.0,
         "sandwich_enabled": False,
@@ -337,6 +338,8 @@ def generate_region_model(recipe: RegionRecipe, preview: bool = False, force_lar
         is_preview=preview,
     )
     model.vertices = np.asarray(model.vertices, dtype=np.float32) + mins
+    model.grid_min = _float3(np.asarray(model.grid_min, dtype=np.float32) + mins)
+    model.grid_max = _float3(np.asarray(model.grid_max, dtype=np.float32) + mins)
     model.title = recipe.name
     model.description = f"{recipe.family}:{structure} | cell {recipe.cell:g} | density {recipe.density:g}%"
     return model

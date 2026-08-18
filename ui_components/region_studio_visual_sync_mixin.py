@@ -150,11 +150,6 @@ class RegionStudioVisualSyncMixin:
                 self._region_studio_refresh_current_region_render()
                 self.app.schedule_live_preview("Region Studio")
 
-            def _region_studio_update_quick_buttons(self, control: dict) -> None:
-                current = control["family"].currentData() or "solid"
-                for key, button in control.get("quick_buttons", {}).items():
-                    button.setStyleSheet(compact_toggle_button_style(key == current))
-
             def _region_studio_toggle_region_visibility(self, control: dict, mode: str) -> None:
                 if mode == "hidden" and control["hidden"].isChecked():
                     control["transparent"].setChecked(False)

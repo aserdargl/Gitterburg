@@ -14,10 +14,9 @@ from services.texture.selection_constants import (
     CELL_PICKER_TOLERANCE,
     CTRL_SELECTION_MODES,
     DEFAULT_BRUSH_RADIUS_PX,
-    DEFAULT_FEATURE_ANGLE_DEGREES,
-    SELECTION_MODE_FEATURE,
+    DEFAULT_SURFACE_ANGLE_DEGREES,
+    SELECTION_MODE_OBJECT,
     SELECTION_MODE_PAINT,
-    SELECTION_MODE_SINGLE,
     SELECTION_MODE_SURFACE,
     SELECTION_MODIFIER_INSTRUCTION_EN,
     SELECTION_OVERLAY_COLOR,
@@ -43,9 +42,9 @@ class SelectionController:
 
         # Seçim durumu
         self.selected_face_indices = set()
-        self.selection_mode = SELECTION_MODE_SINGLE
+        self.selection_mode = SELECTION_MODE_PAINT
         self.brush_radius = DEFAULT_BRUSH_RADIUS_PX
-        self.feature_angle_degrees = DEFAULT_FEATURE_ANGLE_DEGREES
+        self.surface_angle_degrees = DEFAULT_SURFACE_ANGLE_DEGREES
         self.is_painting = False
         self._capture_callback = None
 
@@ -182,16 +181,12 @@ class SelectionController:
 
         if cell_id >= 0:
             remove = self._is_shift_pressed()
-            if self.selection_mode == SELECTION_MODE_SINGLE:
-                # Tekil mod sürüklerken tetiklenmez
+            if self.selection_mode == SELECTION_MODE_SURFACE:
                 if not is_drag:
-                    self._update_selected_faces({cell_id}, remove)
-            elif self.selection_mode == SELECTION_MODE_SURFACE:
+                    self.select_surface(cell_id, remove)
+            elif self.selection_mode == SELECTION_MODE_OBJECT:
                 if not is_drag:
-                    self.select_connected_surface(cell_id, remove)
-            elif self.selection_mode == SELECTION_MODE_FEATURE:
-                if not is_drag:
-                    self.select_feature_surface(cell_id, remove)
+                    self.select_object(cell_id, self._is_ctrl_pressed(), remove)
             elif self.selection_mode == SELECTION_MODE_PAINT:
                 # Fırça modu: Çarpışma noktası etrafındaki hücreleri seçer
                 hit_pt = np.array(self.picker.GetPickPosition())
@@ -217,23 +212,35 @@ class SelectionController:
 
         self._update_selected_faces(set(indices_in_radius.tolist()), remove)
 
-    def select_connected_surface(self, cell_id, remove: bool = False):
-        """Select the connected surface containing the picked face."""
-        if not self.mesh:
-            return
-        connected_mesh = self.mesh.connectivity()
-        region_ids = connected_mesh.cell_data["RegionId"]
-        selected_region = region_ids[cell_id]
-        self._update_selected_faces(set(np.where(region_ids == selected_region)[0]), remove)
-
-    def select_feature_surface(self, cell_id: int, remove: bool = False) -> None:
-        """Select the smooth feature patch that contains the picked triangle."""
+    def select_surface(self, cell_id: int, remove: bool = False) -> None:
+        """Select the smooth surface bounded by sharp edges."""
         if self.mesh is None:
             return
         from services.texture.feature_surface import select_feature_surface
 
-        selected = select_feature_surface(self.mesh, cell_id, self.feature_angle_degrees)
+        selected = select_feature_surface(self.mesh, cell_id, self.surface_angle_degrees)
         self._update_selected_faces(selected, remove)
+
+    def select_object(self, cell_id: int, additive: bool = False, remove: bool = False) -> None:
+        """Select, add, toggle, or remove the connected object under the cursor."""
+        if self.mesh is None:
+            return
+        from services.texture.object_selection import connected_object_faces
+
+        faces = self._selectable_faces(connected_object_faces(self.mesh, cell_id))
+        before = set(self.selected_face_indices)
+        self._apply_object_selection(faces, additive, remove)
+        if self.selected_face_indices != before:
+            self.update_selection_visual()
+
+    def _apply_object_selection(self, faces: set[int], additive: bool, remove: bool) -> None:
+        """Apply standard single-click and Ctrl multi-selection semantics."""
+        if remove or (additive and faces.issubset(self.selected_face_indices)):
+            self.selected_face_indices.difference_update(faces)
+        elif additive:
+            self.selected_face_indices.update(faces)
+        else:
+            self.selected_face_indices = set(faces)
 
     def _update_selected_faces(self, faces: set[int], remove: bool) -> None:
         """Add or remove a face set and redraw only when selection changes."""
@@ -300,7 +307,7 @@ class SelectionController:
             self._show_ctrl_instruction()
             return
         self._clear_selection_instruction()
-        self.is_painting = True
+        self.is_painting = self.selection_mode == SELECTION_MODE_PAINT
         click_pos = self.interactor.GetEventPosition()
         self.perform_raycast(click_pos, is_drag=False)
 

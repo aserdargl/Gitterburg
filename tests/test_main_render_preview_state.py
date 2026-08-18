@@ -4,28 +4,31 @@ from ui_components.main_render_preview_state import MainRenderPreviewState
 from ui_components.render_style_constants import MAIN_VIEWPORT_BACKGROUND_RGB
 
 
-def test_preview_state_restores_main_viewport_after_render_closes() -> None:
-    """Closing Render must restore controls, renderer defaults, and camera."""
+def test_preview_state_preserves_display_controls_after_render_closes() -> None:
+    """Closing Render must not restore removed duplicate Display controls."""
     owner = _FakeOwner()
     state = MainRenderPreviewState.capture(owner)
     owner.gradient_enabled = True
     owner.csa_enabled = False
+    owner.field_view_enabled = True
     owner.surface_mesh_edges_enabled = False
     owner.orientation_widget.SetEnabled(0)
+    orientation_call_count = len(owner.orientation_widget.set_enabled_calls)
     owner.plotter.renderer.camera.position = (9.0, 9.0, 9.0)
 
     state.restore(owner)
 
-    assert owner.gradient_enabled is False
-    assert owner.csa_enabled is True
-    assert owner.surface_mesh_edges_enabled is True
+    assert owner.gradient_enabled is True
+    assert owner.csa_enabled is False
+    assert owner.field_view_enabled is True
+    assert owner.surface_mesh_edges_enabled is False
     assert owner.plotter.renderer.camera.position == (1.0, 2.0, 3.0)
     assert owner.plotter.renderer.background == MAIN_VIEWPORT_BACKGROUND_RGB
     assert owner.plotter.renderer.render_pass is None
     assert owner.plotter.renderer.automatic_lights is True
-    assert owner.orientation_widget.enabled == 1
+    assert owner.orientation_widget.enabled == 0
+    assert len(owner.orientation_widget.set_enabled_calls) == orientation_call_count
     assert owner.apply_calls == [False]
-    assert owner.edge_sync_calls == [True]
     assert owner.plotter.render_count == 1
 
 
@@ -38,18 +41,10 @@ class _FakeOwner:
         self.orientation_widget = _FakeOrientationWidget()
         self.plotter = _FakePlotter()
         self.apply_calls = []
-        self.edge_sync_calls = []
 
     def apply_render_settings(self, reset_camera: bool) -> None:
         self.apply_calls.append(reset_camera)
         self.plotter.renderer.camera.position = (7.0, 8.0, 9.0)
-
-    def _update_gradient_button_state(self) -> None:
-        return
-
-    def _set_surface_mesh_edge_buttons_state(self, checked: bool) -> None:
-        self.edge_sync_calls.append(checked)
-
 
 class _FakePlotter:
     def __init__(self) -> None:
@@ -63,12 +58,14 @@ class _FakePlotter:
 class _FakeOrientationWidget:
     def __init__(self) -> None:
         self.enabled = 1
+        self.set_enabled_calls = []
 
     def GetEnabled(self) -> int:
         return self.enabled
 
     def SetEnabled(self, enabled: int) -> None:
         self.enabled = enabled
+        self.set_enabled_calls.append(enabled)
 
 
 class _FakeRenderer:

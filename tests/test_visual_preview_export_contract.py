@@ -24,14 +24,14 @@ class VisualPreviewExportContractTest(unittest.TestCase):
         self.assertIn("ensure_product_for_action", step)
         self.assertNotIn("_current_export_mesh_arrays", surface)
 
-    def test_only_generate_completion_releases_pending_export(self) -> None:
-        """P completion must remain display-only."""
+    def test_only_exact_mesh_completion_releases_pending_export(self) -> None:
+        """Direct P geometry must not masquerade as an exact triangle product."""
         source = (ROOT / "ui_components" / "main_window_generation_mixin.py").read_text(encoding="utf-8")
         finished = source.split("def _handle_generation_finished", 1)[1].split("def _store_generated_model", 1)[0]
 
-        self.assertIn("if not preview:", finished)
+        self.assertIn("if not preview and not direct_geometry:", finished)
         self.assertIn("_complete_product_action(cache_key)", finished)
-        self.assertIn("_mark_current_model_kind(preview, cache_key)", finished)
+        self.assertIn("_mark_current_model_kind(preview, cache_key, direct_geometry)", finished)
 
     def test_region_step_export_waits_for_exact_region_generation(self) -> None:
         """Region Studio must release STEP only after its full worker succeeds."""

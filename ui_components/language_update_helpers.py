@@ -7,12 +7,10 @@ from services.model_service_constants import CORE_LAYERS_MODE
 
 TEXTURE_STUDIO_MODE = "Texture Studio"
 TEXTURE_STUDIO_BUTTON_LABELS = {
-    "mode_single": ("Single", "Tekil"),
-    "mode_brush": ("Brush", "Fircasi"),
+    "mode_brush": ("Brush", "Firca"),
     "mode_surface": ("Surface", "Yuzey"),
-    "mode_feature": ("Feature", "Ozellik"),
-    "mode_solid": ("Solid", "Kati"),
-    "feature_angle": ("Edge Angle", "Kenar Acisi"),
+    "mode_object": ("Object", "Cisim"),
+    "surface_angle": ("Edge Angle", "Kenar Acisi"),
     "import_btn": ("Import", "Ice Aktar"),
     "undo_btn": ("Undo", "Geri Al"),
     "redo_btn": ("Redo", "Yinele"),
@@ -42,6 +40,9 @@ def apply_texture_studio_language(app: Any, is_tr: bool) -> None:
     app.page_meta[TEXTURE_STUDIO_MODE]["title"].setText("Doku Studyosu" if is_tr else "Texture Studio")
     _apply_texture_button_labels(app, is_tr)
     _replace_combo_items(app.inputs.get(f"{TEXTURE_STUDIO_MODE}_projection"), TEXTURE_STUDIO_PROJECTION_ITEMS[is_tr])
+    operation_tree = app.inputs.get(f"{TEXTURE_STUDIO_MODE}_operation_tree")
+    if operation_tree is not None:
+        operation_tree.set_language(is_tr)
 
 
 def apply_mode_page_language(app: Any, ui: dict[str, str], section_titles: dict[str, str]) -> None:

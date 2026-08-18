@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QToolTip,
 )
-from constants import MESH_UNIT_COMBO_COMPACT_PROPERTY
+from constants import C_BTN_RED, MESH_UNIT_COMBO_COMPACT_PROPERTY
 
 from resources import image_asset_path
 from tooltip_style import apply_tooltip_palette, merge_tooltip_stylesheet
@@ -102,6 +102,7 @@ class MainWindowFormMixin:
                 "QComboBox:hover { background: #FFFFFF; border: 1px solid #909EB1; }"
                 "QComboBox::drop-down:hover { background: transparent; }"
                 "QComboBox:focus { border: 1px solid #7F8B9D; background: #FCFDFF; }"
+                f'QComboBox[liveInputInvalid="true"] {{ border: 1px solid {C_BTN_RED}; }}'
                 "QComboBox:disabled { background: #ECF1F7; color: #8B98A9; "
                 "border: 1px solid #D5DFEA; }"
                 "QComboBox:disabled::drop-down { background: transparent; }"
@@ -114,6 +115,7 @@ class MainWindowFormMixin:
                 "border-radius: 4px; padding: 0px; font-size: 10pt; "
                 "selection-background-color: #DBEAFE; min-height: 18px; max-height: 18px; }"
                 "QLineEdit:focus { background: #FCFDFF; border: 1px solid #7F8B9D; }"
+                f'QLineEdit[liveInputInvalid="true"] {{ border: 1px solid {C_BTN_RED}; }}'
                 "QLineEdit:disabled { background: #ECF1F7; color: #8B98A9; border: 1px solid #D5DFEA; }"
             )
 
@@ -122,6 +124,7 @@ class MainWindowFormMixin:
                 "QSpinBox { background: #FFFFFF; color: #18212F; border: 1px solid #B8C3D1; "
                 "border-radius: 4px; padding: 0px 10px; font-size: 10pt; min-height: 20px; max-height: 20px; }"
                 "QSpinBox:focus { background: #FCFDFF; border: 1px solid #7F8B9D; }"
+                f'QSpinBox[liveInputInvalid="true"] {{ border: 1px solid {C_BTN_RED}; }}'
                 "QSpinBox::up-button, QSpinBox::down-button { width: 0px; border: none; }"
             )
 

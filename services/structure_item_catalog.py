@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from constants import (
-    AUXETIC_ITEMS,
     LATTICE_STRUT_ITEMS,
     POROUS_ITEMS,
     RESEARCH_LATTICE_ITEMS,
@@ -9,15 +8,15 @@ from constants import (
     TPMS_LEGACY_ALIASES,
     TPMS_ITEMS,
 )
-from core.libraries import AUXETIC_FUNCTIONS, TPMS_FUNCTIONS
+from core.libraries import TPMS_FUNCTIONS
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
 from services.custom_equation_catalog import custom_equation_items_for_family
+from services.region_project_domain import DEFAULT_STRUCTURE_BY_FAMILY
 
 _SOLID_FAMILY = "solid"
 _TPMS_FAMILY = "tpms"
 _LATTICE_FAMILY = "lattice"
 _POROUS_FAMILY = "porous"
-_AUXETIC_FAMILY = "auxetic"
 
 
 def structure_items_for_family(family: str) -> list[str]:
@@ -29,14 +28,20 @@ def structure_items_for_family(family: str) -> list[str]:
         return lattice_items()
     if normalized == _POROUS_FAMILY:
         return _merged_items(POROUS_ITEMS, ADVANCED_POROUS_MODES, _POROUS_FAMILY)
-    if normalized == _AUXETIC_FAMILY:
-        return _merged_items(AUXETIC_ITEMS, AUXETIC_FUNCTIONS.keys(), _AUXETIC_FAMILY)
     return _merged_items(TPMS_ITEMS, TPMS_FUNCTIONS.keys(), _TPMS_FAMILY)
 
 
 def lattice_items() -> list[str]:
     """Return the supported strut-based lattice names."""
     return _merged_items(LATTICE_STRUT_ITEMS, RESEARCH_LATTICE_ITEMS, _LATTICE_FAMILY)
+
+
+def default_structure_item(family: str) -> str:
+    """Return the central default structure for a family."""
+    normalized = (family or _TPMS_FAMILY).strip().lower()
+    items = structure_items_for_family(normalized)
+    preferred = DEFAULT_STRUCTURE_BY_FAMILY.get(normalized)
+    return preferred if preferred in items else (items[0] if items else "")
 
 
 def canonical_structure_item(name: str) -> str:

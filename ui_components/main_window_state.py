@@ -36,6 +36,7 @@ from ui_components.main_window_state_constants import (
     DEFAULT_SUB_TAB_FONT_SIZE,
 )
 from ui_components.render_style_constants import (
+    MATERIAL_OPACITY_DEFAULT,
     SCALAR_BAR_DEFAULT_TITLE,
     SCALAR_BAR_DEFAULT_POSITION,
     SCALAR_BAR_DEFAULT_PRECISION,
@@ -110,7 +111,9 @@ def _apply_input_collections(window: Any) -> None:
 
 def _apply_model_state(window: Any, state: MainWindowInitialState) -> None:
     window.current_model = None
+    window.current_import_overlay_info = None
     window.current_model_is_visual_preview = False
+    window.current_model_is_direct_geometry = False
     window.current_product_cache_key = None
     window.current_mesh = None
     window.current_mesh_actor = None
@@ -125,10 +128,7 @@ def _apply_model_state(window: Any, state: MainWindowInitialState) -> None:
     window._texture_async_proxy_cache = None
     window._texture_preview_pending = False
     window._texture_preview_rendering = False
-    window._texture_gpu_preview_key = None
-    window._texture_gpu_preview_faces = set()
-    window._texture_gpu_preview_mask_rings = None
-    window._texture_gpu_preview_pending_faces = set()
+    window._texture_preview_overlay = None
     window.current_color = state.current_color
 
 
@@ -152,6 +152,8 @@ def _apply_render_state(window: Any, state: MainWindowInitialState) -> None:
     window.scalar_bar_text_bold = SCALAR_BAR_DEFAULT_TEXT_BOLD
     window.scalar_bar_text_italic = SCALAR_BAR_DEFAULT_TEXT_ITALIC
     window.scalar_palette_mode = SCALAR_BAR_DEFAULT_PALETTE
+    window.material_opacity = MATERIAL_OPACITY_DEFAULT
+    window._surface_actor_base_opacities = {}
     window.surface_mesh_edges_enabled = False
     window.surface_mesh_edge_color = SURFACE_MESH_EDGE_COLOR
     window.surface_mesh_edge_opacity = SURFACE_MESH_EDGE_OPACITY

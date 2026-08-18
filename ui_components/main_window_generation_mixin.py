@@ -22,6 +22,7 @@ from core.acceleration_warning_state import pop_rust_acceleration_warning
 from services.performance_runtime import settings_for_profile
 from services.render_result import RenderResult
 from services.model_service_constants import PHYSICAL_THICKNESS_PROFILE_KEY
+from services.model_value_validator import validate_model_values
 from services.mesh_representation import (
     MESH_REPRESENTATION_KEY,
     TETRAHEDRAL_VOLUME,
@@ -62,7 +63,6 @@ from ui_components.main_window_generation_constants import (
     GENERATION_VIEWPORT_BUILD_STAGE,
     GENERATION_VIEWPORT_PREPARE_STAGE,
     GENERATION_VIEWPORT_RENDER_STAGE,
-    PREVIEW_LABEL,
     REGION_GENERATION_ERROR_HEADLINE,
     REGION_GENERATION_ERROR_MODE,
     REGION_GENERATION_MODES,
@@ -112,12 +112,22 @@ except ImportError:
 
 class MainWindowGenerationMixin:
         def register_live_preview_widget(self, widget, mode: str) -> None:
+            """Connect one input to preview scheduling and contextual validation."""
             def schedule():
+                self._track_live_preview_input(mode, widget)
                 self.schedule_live_preview(mode)
 
             self.live_preview_signal_binder.connect(widget, schedule)
             if hasattr(self, "_bind_left_panel_state_save_widget"):
                 self._bind_left_panel_state_save_widget(widget)
+
+        def _track_live_preview_input(self, mode: str, widget) -> None:
+            toggle = self.inputs.get(self.live_preview_policy.toggle_key(mode))
+            if toggle is None or not toggle.isChecked():
+                self.live_input_validation_controller.clear(mode)
+                return
+            if widget is not toggle:
+                self.live_input_validation_controller.track(mode, widget)
 
         def schedule_slider_preview(self, mode: str) -> None:
             if self.current_mode != mode:
@@ -133,6 +143,8 @@ class MainWindowGenerationMixin:
 
         def schedule_live_preview(self, mode: str) -> None:
             toggle = self.inputs.get(self.live_preview_policy.toggle_key(mode))
+            if toggle is None or not toggle.isChecked():
+                self.live_input_validation_controller.clear(mode)
             decision = self.live_preview_policy.schedule(
                 self._live_preview_schedule_input(mode, toggle)
             )
@@ -540,7 +552,11 @@ class MainWindowGenerationMixin:
             return RenderResult.available()
 
         def _reset_camera_for_current_render(self, mode: str, preview: bool, had_existing_mesh: bool) -> bool:
-            return (not had_existing_mesh) or (preview and mode in self._live_preview_reset_pending)
+            return bool(
+                self.current_model_is_direct_geometry
+                or not had_existing_mesh
+                or (preview and mode in self._live_preview_reset_pending)
+            )
 
         def _finish_successful_model_render(self, mode: str) -> None:
             self._live_preview_reset_pending.discard(mode)
@@ -554,6 +570,15 @@ class MainWindowGenerationMixin:
 
         def _prepare_current_mesh_for_render(self) -> RenderResult:
             try:
+                geometry = getattr(self.current_model, "beam_lattice_geometry", None)
+                geometry = geometry or getattr(self.current_model, "beam_preview_geometry", None)
+                if geometry is not None:
+                    from ui_components.beam_preview_renderer import beam_preview_bounds_mesh
+
+                    self.current_mesh_parts = []
+                    self.current_mesh = beam_preview_bounds_mesh(geometry)
+                    self.current_solid_mesh = None
+                    return RenderResult.available()
                 self._build_pyvista_mesh(self.current_model)
                 return RenderResult.available()
             except Exception as exc:
@@ -617,12 +642,15 @@ class MainWindowGenerationMixin:
             self._generation_counter += 1
             return self._generation_counter
 
-        def _prepare_generation_request(self, mode: str, preview: bool, negative: bool = False) -> GenerationRequest | None:
+        def _prepare_generation_request(
+            self, mode: str, preview: bool, negative: bool = False, direct_geometry: bool = False
+        ) -> GenerationRequest | None:
             if mode == REGION_GENERATION_ERROR_MODE:
                 self.page_builder._region_studio_generate(preview=preview)
                 return None
             values = self._collect_mode_values(mode)
-            values = self._apply_auto_mesh_resolution(mode, values)
+            if not direct_geometry:
+                values = self._apply_auto_mesh_resolution(mode, values)
             values[MESH_REPRESENTATION_KEY] = self.mesh_representation
             checkbox = getattr(self, "adaptive_tetra_interior_checkbox", None)
             values[ADAPTIVE_TETRA_INTERIOR_KEY] = (
@@ -635,10 +663,19 @@ class MainWindowGenerationMixin:
                 from services.negative_geometry_constants import NEGATIVE_GEOMETRY_KEY
 
                 values[NEGATIVE_GEOMETRY_KEY] = True
-            self._remember_expensive_mesh_warning(values, preview)
+            self._validate_live_preview_values(mode, preview, values)
+            self._remember_expensive_mesh_warning(values, preview or direct_geometry)
             return self.generation_request_builder.build(
-                self._generation_request_build_input(mode, preview, values)
+                self._generation_request_build_input(mode, preview, values, direct_geometry)
             )
+
+        def _validate_live_preview_values(
+            self, mode: str, preview: bool, values: dict
+        ) -> None:
+            if not preview:
+                return
+            validate_model_values(mode, values)
+            self.live_input_validation_controller.clear(mode)
 
         def _apply_auto_mesh_resolution(self, mode: str, values: dict) -> dict:
             key = f"{mode}_mesh"
@@ -664,7 +701,7 @@ class MainWindowGenerationMixin:
             )
 
         def _generation_request_build_input(
-            self, mode: str, preview: bool, values: dict
+            self, mode: str, preview: bool, values: dict, direct_geometry: bool = False
         ) -> GenerationRequestBuildInput:
             self._sync_model_cache_limit()
             return GenerationRequestBuildInput(
@@ -676,6 +713,7 @@ class MainWindowGenerationMixin:
                 point_budget=self._point_budget_for_run(preview, mode),
                 performance_profile=self.performance_profile,
                 imported_geometry=self.imported_geometry,
+                direct_geometry=direct_geometry,
             )
 
         def _sync_model_cache_limit(self) -> None:
@@ -719,11 +757,13 @@ class MainWindowGenerationMixin:
             if cached_model is None:
                 return False
             self.current_model = cached_model
+            if request.preview:
+                self.live_input_validation_controller.clear(request.mode)
             self.current_solid_mesh = None
-            self._mark_current_model_kind(request.preview, request.cache_key)
+            self._mark_current_model_kind(request.preview, request.cache_key, request.direct_geometry)
             self._update_wall_layers_thickness_result(request.mode, cached_model)
             self._render_current_model(request.mode, request.preview)
-            if not request.preview:
+            if not request.preview and not request.direct_geometry:
                 self.record_last_generated_product(request.mode)
                 self._complete_product_action(request.cache_key)
             if hasattr(self, 'spinner'):
@@ -750,22 +790,29 @@ class MainWindowGenerationMixin:
         def _handle_generation_finished(self, generation_id: int, mode: str, preview: bool, cache_key: str, model) -> None:
             if self.generation_lifecycle.should_ignore_result(generation_id):
                 return
+            request = self.generation_lifecycle.active_request
+            direct_geometry = bool(request and request.direct_geometry)
             self._store_generated_model(cache_key, model, preview)
             if preview and self.generation_lifecycle.has_pending_request():
                 return
+            if preview:
+                self.live_input_validation_controller.clear(mode)
             self.current_model = model
             self.current_solid_mesh = None
-            self._mark_current_model_kind(preview, cache_key)
+            self._mark_current_model_kind(preview, cache_key, direct_geometry)
             self._update_wall_layers_thickness_result(mode, model)
             self._render_current_model(mode, preview)
-            if not preview:
+            if not preview and not direct_geometry:
                 self.record_last_generated_product(mode)
                 self._complete_product_action(cache_key)
             self._show_rust_acceleration_warning()
 
-        def _mark_current_model_kind(self, preview: bool, cache_key: str) -> None:
+        def _mark_current_model_kind(
+            self, preview: bool, cache_key: str, direct_geometry: bool = False
+        ) -> None:
             self.current_model_is_visual_preview = preview
-            self.current_product_cache_key = None if preview else cache_key
+            self.current_model_is_direct_geometry = direct_geometry
+            self.current_product_cache_key = None if preview or direct_geometry else cache_key
 
         def _complete_product_action(self, cache_key: str) -> None:
             callback = self.product_action_queue.take(cache_key)
@@ -815,7 +862,10 @@ class MainWindowGenerationMixin:
             return True
 
         def _report_generation_failure(self, mode: str, preview: bool, error: str) -> None:
-            label = PREVIEW_LABEL if preview else self.mode_titles[mode]
+            if preview:
+                self._report_live_preview_failure(mode, error)
+                return
+            label = self.mode_titles[mode]
             window_title, headline = self._generation_error_labels(label)
             self._report_error(
                 self.tr("error").format(mode=label, error="{reason}"),
@@ -823,6 +873,13 @@ class MainWindowGenerationMixin:
                 headline,
                 error,
             )
+
+        def _report_live_preview_failure(self, mode: str, error: object) -> None:
+            reason, _details = self._split_error_message(error)
+            label = self.mode_titles.get(mode, mode)
+            message = self.tr("error").format(mode=label, error=reason)
+            self.publish_status_notification(message, StatusSeverity.ERROR)
+            self.live_input_validation_controller.show_error(mode, reason)
 
         def _handle_generation_thread_finished(self) -> None:
             completion = self.generation_lifecycle.finish_thread()
@@ -881,7 +938,29 @@ class MainWindowGenerationMixin:
                 self._dispatch_generation_request(request)
                 self._publish_pending_auto_mesh_warning()
             except Exception as exc:
+                self._handle_generation_start_error(mode, exc, preview)
+
+        def run_parametric_generator(self, mode: str) -> None:
+            """Generate a mesh-free direct representation for the active model."""
+            try:
+                negative = self._negative_generation_enabled(mode)
+                request = self._prepare_generation_request(mode, False, negative, True)
+                if request is None or not self._direct_generation_supported(request):
+                    return
+                self._begin_generation_request_feedback(request)
+                self._dispatch_generation_request(request)
+            except Exception as exc:
                 self._handle_generation_start_error(mode, exc)
+
+        def _direct_generation_supported(self, request: GenerationRequest) -> bool:
+            from services.preview_strategy import PreviewStrategy, resolve_preview_strategy
+
+            supported = resolve_preview_strategy(request.mode, request.values) is PreviewStrategy.BEAM_INSTANCES
+            if not supported:
+                self.status.setText(
+                    "Direct production currently supports complete Cuboid BCC/FCC/Octet/Cubic Strut lattices."
+                )
+            return supported
 
         def ensure_product_for_action(self, action: Callable[[], None]) -> bool:
             """Run an action now or after an exact current product is generated."""
@@ -948,17 +1027,23 @@ class MainWindowGenerationMixin:
             if mode not in REGION_GENERATION_MODES:
                 return False
             try:
-                if hasattr(self, "_prepare_cad_region_generation"):
-                    self._prepare_cad_region_generation(mode)
                 self._run_region_generation(preview, negative)
             except Exception as exc:
-                self._report_error(
-                    self.tr("error").format(mode=REGION_GENERATION_ERROR_MODE, error="{reason}"),
-                    GENERATION_ERROR_TITLE,
-                    REGION_GENERATION_ERROR_HEADLINE,
-                    exc,
-                )
+                self._report_region_generation_failure(mode, preview, exc)
             return True
+
+        def _report_region_generation_failure(
+            self, mode: str, preview: bool, error: Exception
+        ) -> None:
+            if preview:
+                self._report_live_preview_failure(mode, error)
+                return
+            self._report_error(
+                self.tr("error").format(mode=REGION_GENERATION_ERROR_MODE, error="{reason}"),
+                GENERATION_ERROR_TITLE,
+                REGION_GENERATION_ERROR_HEADLINE,
+                error,
+            )
 
         def _run_region_generation(self, preview: bool, negative: bool) -> None:
             if not negative:
@@ -992,6 +1077,9 @@ class MainWindowGenerationMixin:
 
         def _set_generation_start_status(self, request: GenerationRequest) -> None:
             title = self.mode_titles[request.mode]
+            if request.direct_geometry:
+                self.status.setText(f"{title} | generating direct parametric geometry...")
+                return
             if request.preview:
                 self.status.setText(GENERATION_PREVIEW_UPDATING_STATUS_TEMPLATE.format(title=title))
                 return
@@ -1031,7 +1119,14 @@ class MainWindowGenerationMixin:
                 GENERATION_PREVIEW_SKIPPED_STATUS_TEMPLATE.format(title=self.mode_titles[request.mode])
             )
 
-        def _handle_generation_start_error(self, mode: str, error: Exception) -> None:
+        def _handle_generation_start_error(
+            self, mode: str, error: Exception, preview: bool = False
+        ) -> None:
+            if preview:
+                self._report_live_preview_failure(mode, error)
+                if hasattr(self, 'spinner'):
+                    self.spinner.hide()
+                return
             label = self.mode_titles[mode]
             window_title, headline = self._generation_error_labels(label)
             self._report_error(

@@ -10,6 +10,8 @@ from .base_merge_method import (
     MergeFieldState,
     MergeMethodParameter,
     clamp01,
+    interpolated_threshold,
+    selected_threshold,
     smoothstep,
 )
 
@@ -31,8 +33,11 @@ class UnionMergeMethod(BaseMergeMethod):
         context: MergeContext,
         params: Mapping[str, float],
     ) -> MergeFieldState:
-        signed = np.minimum(left.as_signed(), right.as_signed()).astype(np.float32, copy=False)
-        return MergeFieldState(name=right.name, family=right.family, raw_field=signed, threshold=np.zeros_like(signed, dtype=np.float32), signed_field=signed, signed_field_authoritative=True)
+        left_signed = left.as_signed()
+        right_signed = right.as_signed()
+        use_right = right_signed < left_signed
+        signed = np.minimum(left_signed, right_signed).astype(np.float32, copy=False)
+        return _boolean_state(left, right, signed, use_right)
 
 
 class IntersectionMergeMethod(BaseMergeMethod):
@@ -52,8 +57,11 @@ class IntersectionMergeMethod(BaseMergeMethod):
         context: MergeContext,
         params: Mapping[str, float],
     ) -> MergeFieldState:
-        signed = np.maximum(left.as_signed(), right.as_signed()).astype(np.float32, copy=False)
-        return MergeFieldState(name=right.name, family=right.family, raw_field=signed, threshold=np.zeros_like(signed, dtype=np.float32), signed_field=signed, signed_field_authoritative=True)
+        left_signed = left.as_signed()
+        right_signed = right.as_signed()
+        use_right = right_signed > left_signed
+        signed = np.maximum(left_signed, right_signed).astype(np.float32, copy=False)
+        return _boolean_state(left, right, signed, use_right)
 
 
 class DifferenceMergeMethod(BaseMergeMethod):
@@ -73,8 +81,11 @@ class DifferenceMergeMethod(BaseMergeMethod):
         context: MergeContext,
         params: Mapping[str, float],
     ) -> MergeFieldState:
-        signed = np.maximum(left.as_signed(), -right.as_signed()).astype(np.float32, copy=False)
-        return MergeFieldState(name=right.name, family=right.family, raw_field=signed, threshold=np.zeros_like(signed, dtype=np.float32), signed_field=signed, signed_field_authoritative=True)
+        left_signed = left.as_signed()
+        negated_right = -right.as_signed()
+        use_right = negated_right > left_signed
+        signed = np.maximum(left_signed, negated_right).astype(np.float32, copy=False)
+        return _boolean_state(left, right, signed, use_right)
 
 
 class MaskingSpatialPartitionMergeMethod(BaseMergeMethod):
@@ -108,4 +119,18 @@ class MaskingSpatialPartitionMergeMethod(BaseMergeMethod):
         if str(params.get("invert_mask", "No")) == "Yes":
             weight = 1.0 - weight
         signed = ((1.0 - weight) * left.as_signed() + weight * right.as_signed()).astype(np.float32, copy=False)
-        return MergeFieldState(name=right.name, family=right.family, raw_field=signed, threshold=np.zeros_like(signed, dtype=np.float32), signed_field=signed, signed_field_authoritative=True)
+        threshold = interpolated_threshold(left, right, weight)
+        return MergeFieldState(name=right.name, family=right.family, raw_field=signed, threshold=threshold, signed_field=signed, signed_field_authoritative=True)
+
+
+def _boolean_state(
+    left: MergeFieldState,
+    right: MergeFieldState,
+    signed: np.ndarray,
+    use_right: np.ndarray,
+) -> MergeFieldState:
+    threshold = selected_threshold(left, right, use_right)
+    return MergeFieldState(
+        right.name, right.family, signed, threshold,
+        signed, signed_field_authoritative=True,
+    )

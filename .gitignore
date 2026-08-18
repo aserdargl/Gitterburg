@@ -17,6 +17,7 @@ dist_setup_builder/
 *.log
 *.tmp
 ~$*
+logs/startup_performance.jsonl
 
 .idea/
 .claude/

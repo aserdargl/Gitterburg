@@ -1,6 +1,4 @@
-from services.cad_sketch_mode import CAD_SKETCH_MODE
 from services.fusion_mode_constants import FUSION_NESTED_MODE, FUSION_STANDARD_MODE
-from services.cad_structure_modes import CAD_STRUCTURE_MODES
 from services.multiple_design_constants import MULTIPLE_MAIN_TAB, MULTIPLE_MODE
 from services.texture.surface_style_catalog import PATTERN_MODE, TEXTURE_STUDIO_MODE
 from constants import TRUSS_LATTICE_LABEL
@@ -39,11 +37,11 @@ FUSION_METHOD_DEFAULTS = {
 }
 
 FUSION_PLACEHOLDER_MODES = set()
+TPMS_MAIN_TAB_ID = "tpms"
 
 MAIN_TABS = [
     ("lattice", TRUSS_LATTICE_LABEL),
-    ("tpms", "TPMS"),
-    ("auxetic", "Auxetic"),
+    (TPMS_MAIN_TAB_ID, "TPMS"),
     ("porous", "Porous"),
     (MULTIPLE_MAIN_TAB, MULTIPLE_MODE),
     ("fusion", "Fusion"),
@@ -61,8 +59,6 @@ SUB_TABS = {
     ],
     "regions": [
         "Region Studio",
-        CAD_SKETCH_MODE,
-        *CAD_STRUCTURE_MODES,
         "Contacts",
     ],
     "texture": [
@@ -82,7 +78,7 @@ SUB_TABS = {
         "Hierarchic",
         "Wall Layers",
     ],
-    "tpms": [
+    TPMS_MAIN_TAB_ID: [
         "Normal",
         "Gradient",
         "Hybrid",
@@ -104,15 +100,6 @@ SUB_TABS = {
         "Stochastic Reconstruction",
         "Spinodal / Cahn-Hilliard",
     ],
-    "auxetic": [
-        "Auxetic",
-        "Gradient",
-        "Hybrid",
-        "Anisotropic",
-        "Graded",
-        "Shift",
-        "Hierarchic",
-    ],
     MULTIPLE_MAIN_TAB: [
         MULTIPLE_MODE,
     ],
@@ -122,7 +109,7 @@ SUB_TABS = {
     ],
 }
 
-TPMS_MODES = tuple(SUB_TABS["tpms"])
+TPMS_MODES = tuple(SUB_TABS[TPMS_MAIN_TAB_ID])
 
 PLACEHOLDER_MODES = {
     *FUSION_PLACEHOLDER_MODES,
@@ -133,7 +120,6 @@ NON_GENERATIVE_MODES = {
     "FDM",
     TEXTURE_STUDIO_MODE,
     PATTERN_MODE,
-    CAD_SKETCH_MODE,
 }
 
 MODE_TITLES = {
@@ -141,12 +127,7 @@ MODE_TITLES = {
     PATTERN_MODE: PATTERN_MODE,
     "FDM": "FDM",
     "Region Studio": "Studio",
-    CAD_SKETCH_MODE: "CAD Sketch",
     "Contacts": "Contacts",
-    "CAD TPMS": "TPMS",
-    "CAD Lattice": TRUSS_LATTICE_LABEL,
-    "CAD Porous": "Porous",
-    "CAD Auxetic": "Auxetic",
     "Equation": "Equation",
     "Weierstrass Parametric": "W. Parametric",
     "Weierstrass Implicit": "W. Implicit",
@@ -156,7 +137,6 @@ MODE_TITLES = {
     "Anisotropic": "Anisotropic",
     "Graded": "Cell Size",
     "Shift": "Shift",
-    "Auxetic": "Auxetic",
     "Hierarchic": "Hierarchic",
     "Wall Layers": "Wall Layers",
     "Voronoi Cell": "Voronoi",

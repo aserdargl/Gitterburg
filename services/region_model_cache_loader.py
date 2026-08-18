@@ -6,12 +6,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from services.generated_model_npz import load_generated_model_npz
 from services.model_entities import GeneratedModel
 from services.region_model_cache_loader_constants import REGION_MODEL_CACHE_MANIFEST_FILENAME
 from services.result import Result
 
 ModelLoader = Callable[[Path], GeneratedModel]
+
+
+def _load_generated_model(path: Path) -> GeneratedModel:
+    from services.generated_model_npz import load_generated_model_npz
+
+    return load_generated_model_npz(path)
 
 
 @dataclass(frozen=True)
@@ -25,7 +30,7 @@ class RegionModelCacheLoad:
 class RegionModelCacheLoader:
     """Loads Region Studio per-region model caches from a manifest."""
 
-    def __init__(self, load_model: ModelLoader = load_generated_model_npz) -> None:
+    def __init__(self, load_model: ModelLoader = _load_generated_model) -> None:
         self._load_model = load_model
 
     def load(self, cache_dir: str | Path | None, signature: str | None) -> Result[RegionModelCacheLoad | None]:

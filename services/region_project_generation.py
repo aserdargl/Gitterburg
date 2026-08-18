@@ -11,6 +11,7 @@ from services.region_project_domain import (
     RegionProject,
 )
 from services.region_project_contact_penetration import apply_contact_penetrations
+from services.region_contact_field_merge import merge_contact_region_models
 from services.region_project_interphase_builder import generate_contact_interphases
 from services.region_project_fields import (
     _region_contact_tolerance,
@@ -58,8 +59,11 @@ def _assemble_region_project_model(
     *,
     preview: bool = False,
 ) -> GeneratedModel:
-    apply_contact_penetrations(project, region_models)
     interphase_models = generate_contact_interphases(project, region_models, preview=preview)
+    merged_model = merge_contact_region_models(project, region_models, interphase_models)
+    if merged_model is not None:
+        return merged_model
+    apply_contact_penetrations(project, region_models)
     return assemble_region_project_model(project, region_models, interphase_models)
 
 def generate_region_project_with_region_cache(

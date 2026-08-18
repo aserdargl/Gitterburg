@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 
+from constants import DEFAULT_TPMS_ITEM
 from core.analysis import MeshStats
 from services.model_entities import GeneratedModel
 from services.model_service_fields import clear_generation_stage_prefix, set_generation_stage, set_generation_stage_prefix
@@ -322,7 +323,7 @@ def _hierarchic_values(sample: dict[str, Any]) -> dict[str, Any]:
         "secondary_cell": _float(sample, MULTIPLE_SAMPLE_HIER_SECONDARY_CELL_KEY, MULTIPLE_DEFAULT_SECONDARY_CELL_MM),
         "blend_ratio": _float(sample, MULTIPLE_SAMPLE_HIER_BLEND_KEY, MULTIPLE_DEFAULT_HIERARCHIC_BLEND),
         "secondary_family": _hierarchic_family(sample),
-        "tpms_secondary": str(sample.get(MULTIPLE_SAMPLE_HIER_SECONDARY_STRUCTURE_KEY, "Schwarz P")),
+        "tpms_secondary": str(sample.get(MULTIPLE_SAMPLE_HIER_SECONDARY_STRUCTURE_KEY, DEFAULT_TPMS_ITEM)),
     }
 
 
@@ -336,7 +337,7 @@ def _hybrid_values(sample: dict[str, Any], base_values: dict[str, Any]) -> dict[
 
 def _hybrid_structures(sample: dict[str, Any], base_values: dict[str, Any]) -> list[dict[str, Any]]:
     primary = _hybrid_structure(sample, base_values["tpms"], base_values["lattice_family"])
-    secondary = _hybrid_structure(sample, sample.get(MULTIPLE_SAMPLE_HYBRID_SECONDARY_STRUCTURE_KEY, "Schwarz P"), "tpms")
+    secondary = _hybrid_structure(sample, sample.get(MULTIPLE_SAMPLE_HYBRID_SECONDARY_STRUCTURE_KEY, DEFAULT_TPMS_ITEM), "tpms")
     return [primary, secondary]
 
 
@@ -364,7 +365,7 @@ def _base_values(sample: dict[str, Any]) -> dict[str, Any]:
         "radius": 0.0,
         "density": _float(sample, "density", MULTIPLE_DEFAULT_DENSITY),
         "cell": _float(sample, "cell", _default_cell(family)),
-        "tpms": str(sample.get(MULTIPLE_SAMPLE_STRUCTURE_KEY, "Gyroid")),
+        "tpms": str(sample.get(MULTIPLE_SAMPLE_STRUCTURE_KEY, DEFAULT_TPMS_ITEM)),
         "lattice_family": family,
     }
 
@@ -616,7 +617,7 @@ def _default_sample(index: int) -> dict[str, Any]:
     return {
         MULTIPLE_SAMPLE_NAME_KEY: f"S{index + 1}",
         MULTIPLE_SAMPLE_FAMILY_KEY: "tpms",
-        MULTIPLE_SAMPLE_STRUCTURE_KEY: "Gyroid",
+        MULTIPLE_SAMPLE_STRUCTURE_KEY: DEFAULT_TPMS_ITEM,
         MULTIPLE_SAMPLE_VARIANT_KEY: MULTIPLE_SAMPLE_VARIANT_NORMAL,
         MULTIPLE_SAMPLE_OPERATION_CHAIN_KEY: [],
     }

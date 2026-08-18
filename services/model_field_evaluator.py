@@ -7,7 +7,6 @@ from typing import Any
 import numpy as np
 
 from constants import MODEL_FIELD_BACKEND_CPU
-from core.auxetic_reentrant import reentrant_honeycomb_field
 from core.libraries import (
     evaluate_custom_equation,
     lattice_library,
@@ -206,8 +205,6 @@ def _enabled_custom_field(input_data: FieldEvaluationInput, custom_parameters: d
 
 def _standard_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
     mode = input_data.mode
-    if mode == "Auxetic":
-        return _lattice_field(input_data)
     if mode == "Voronoi Cell":
         return _voronoi_field(input_data)
     if mode == "Stochastic Foam":
@@ -224,10 +221,6 @@ def _standard_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
 
 
 def _lattice_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
-    if input_data.lattice_family == "auxetic":
-        angle = float(input_data.values.get("auxetic_angle", 60.0))
-        field = reentrant_honeycomb_field(input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid, angle)
-        return FieldEvaluationResult(field, description=f"Re-entrant honeycomb | angle={angle:g} deg")
     x_grid, y_grid, z_grid = _lattice_phase_coordinates(input_data)
     custom_field = _saved_custom_field(input_data, input_data.values["tpms"], x_grid, y_grid, z_grid)
     if custom_field is not None:

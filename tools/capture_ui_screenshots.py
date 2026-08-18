@@ -41,7 +41,6 @@ SCENARIOS = [
     Scenario("tpms_custom_field", "tpms", "Custom Field"),
     Scenario("tpms_wall_layers", "tpms", "Wall Layers"),
     Scenario("tpms_solid_phase", "tpms", "Normal", tpms_morphology=TPMS_SOLID),
-    Scenario("auxetic", "auxetic", "Auxetic"),
     Scenario("porous_stochastic_foam", "porous", "Stochastic Foam"),
     Scenario("porous_spinodal_ch", "porous", "Spinodal / Cahn-Hilliard"),
     Scenario("multiple", "multiple", "Multiple"),

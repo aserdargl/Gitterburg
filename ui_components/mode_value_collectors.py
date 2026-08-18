@@ -142,7 +142,7 @@ def normalize_family_text(family_text: str) -> str:
     normalized = str(family_text).strip().lower()
     if normalized == TRUSS_LATTICE_LABEL.lower():
         return "lattice"
-    if normalized in {"porous", "auxetic"}:
+    if normalized == "porous":
         return normalized
     return "tpms"
 
@@ -151,8 +151,6 @@ def family_from_main_tab(main_tab: str) -> str:
     """Resolve the default generation family from the active main tab."""
     if main_tab == "lattice":
         return "lattice"
-    if main_tab == "auxetic":
-        return "auxetic"
     return "tpms"
 
 

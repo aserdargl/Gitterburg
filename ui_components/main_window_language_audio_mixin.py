@@ -203,18 +203,9 @@ class MainWindowLanguageAudioMixin:
             self.btn_about.setText(self.tr("about"))
             self.status.setText(self.tr("ready"))
             self.preview_hint.setText(ui["view_empty"])
-            self.color_label.setText(ui["color"])
-            self.tone_label.setText(ui["tone"])
-            self.lighting_label.setText(ui["lighting"])
             self.view_group.setTitle(field_labels.get("View", "View"))
             self.display_group.setTitle(f"{ui.get('display_panel', 'Display')} >")
             self.gradient_button.setText(ui["gradient_button"])
-            if hasattr(self, "_sync_material_color_controls"):
-                self._sync_material_color_controls()
-            if hasattr(self, "color_default_button"):
-                self.color_default_button.setText(
-                    MATERIAL_COLOR_DEFAULT_BUTTON_TEXT_TR if is_tr else MATERIAL_COLOR_DEFAULT_BUTTON_TEXT
-                )
             if hasattr(self, "_update_scalar_palette_button_state"):
                 self._update_scalar_palette_button_state()
             if hasattr(self, "csa_button"):
@@ -236,30 +227,17 @@ class MainWindowLanguageAudioMixin:
                 self._gradient_helical_button.setText(field_labels.get("Helical", "Helical"))
             if hasattr(self, "_gradient_soft_button"):
                 self._gradient_soft_button.setText(field_labels.get("Soft", "Soft"))
-            self.appearance_dialog.setWindowTitle(ui.get("display_panel", "Display"))
-            self.appearance_dialog_group.setTitle(ui.get("display_panel", "Display"))
+            self._apply_appearance_dialog_language(ui, field_labels, is_tr)
             if self.theme_dialog is not None:
                 self.theme_dialog.setWindowTitle("Tema Ayarlari" if is_tr else "Theme Settings")
                 if hasattr(self, "_apply_update_alert_styles"):
                     self._apply_update_alert_styles()
-            if hasattr(self, "section_group"):
-                self.section_group.setTitle("Kesit" if is_tr else "Section Cut")
-                self.section_toggle.setText("Kesit" if is_tr else "Section")
-                self.color_pick_button.setText("Renk" if is_tr else "Color")
-                self.section_controls_button.setText("Hassas ayar" if is_tr else "Fine Controls")
             dialog = getattr(self, "section_control_dialog", None)
             if dialog is not None:
                 dialog.setWindowTitle("Kesit Ayarlari" if is_tr else "Section Controls")
-            self.roughness_label.setText(field_labels.get("Roughness", "Roughness"))
-            self.metallic_label.setText(field_labels.get("Metallic", "Metallic"))
-            self.light_az_label.setText(field_labels.get("Light Az.", "Light Az."))
-            self.light_el_label.setText(field_labels.get("Light El.", "Light El."))
-            self.presets_label.setText(field_labels.get("Presets", "Presets"))
             for name, btn in self.view_buttons.items():
                 btn.setText("" if name in CAMERA_VIEW_BUTTON_ICONS else CAMERA_VIEW_BUTTON_LABELS[name])
             for name, btn in getattr(self, "viewport_view_buttons", {}).items():
-                btn.setText(field_labels.get(name, name))
-            for name, btn in self.light_preset_buttons.items():
                 btn.setText(field_labels.get(name, name))
             if hasattr(self, "hybrid_count_label"):
                 self.hybrid_count_label.setText(field_labels.get("Number of Regions", "Number of Regions"))
@@ -283,6 +261,36 @@ class MainWindowLanguageAudioMixin:
             apply_mode_page_language(self, ui, section_titles)
             self._normalize_button_layout()
 
+        def _apply_appearance_dialog_language(self, ui, field_labels, is_tr: bool) -> None:
+            if self.appearance_dialog is None:
+                return
+            self.color_label.setText(ui["color"])
+            self.tone_label.setText(ui["tone"])
+            self.lighting_label.setText(ui["lighting"])
+            self.appearance_dialog.setWindowTitle(ui.get("display_panel", "Display"))
+            self.appearance_dialog_group.setTitle(ui.get("display_panel", "Display"))
+            self._apply_appearance_control_language(field_labels, is_tr)
+
+        def _apply_appearance_control_language(self, field_labels, is_tr: bool) -> None:
+            self._sync_material_color_controls()
+            self.color_default_button.setText(
+                MATERIAL_COLOR_DEFAULT_BUTTON_TEXT_TR if is_tr else MATERIAL_COLOR_DEFAULT_BUTTON_TEXT
+            )
+            self.section_group.setTitle("Kesit" if is_tr else "Section Cut")
+            self.section_toggle.setText("Kesit" if is_tr else "Section")
+            self.color_pick_button.setText("Renk" if is_tr else "Color")
+            self.section_controls_button.setText("Hassas ayar" if is_tr else "Fine Controls")
+            self._apply_appearance_field_language(field_labels)
+
+        def _apply_appearance_field_language(self, field_labels) -> None:
+            self.roughness_label.setText(field_labels.get("Roughness", "Roughness"))
+            self.metallic_label.setText(field_labels.get("Metallic", "Metallic"))
+            self.light_az_label.setText(field_labels.get("Light Az.", "Light Az."))
+            self.light_el_label.setText(field_labels.get("Light El.", "Light El."))
+            self.presets_label.setText(field_labels.get("Presets", "Presets"))
+            for name, button in self.light_preset_buttons.items():
+                button.setText(field_labels.get(name, name))
+
         def _init_audio_players(self) -> None:
             self._music_tracks = self._scan_audio_tracks(audio_asset_path("music"))
             self._about_tracks = self._scan_audio_tracks(audio_asset_path("about"))
@@ -299,6 +307,10 @@ class MainWindowLanguageAudioMixin:
             self._about_music_player.setAudioOutput(self._about_audio_output)
             self._about_music_player.mediaStatusChanged.connect(self._handle_about_music_status)
             self._refresh_sound_button()
+
+        def _ensure_audio_players(self) -> None:
+            if getattr(self, "_music_player", None) is None:
+                self._init_audio_players()
 
         @staticmethod
         def _scan_audio_tracks(folder: Path) -> list[Path]:
@@ -334,6 +346,7 @@ class MainWindowLanguageAudioMixin:
             button.setToolTip("Music on" if self.music_enabled else "Music off")
 
         def toggle_music(self, checked: bool) -> None:
+            self._ensure_audio_players()
             self.music_enabled = bool(checked)
             self._refresh_audio_tracks()
             self._refresh_sound_button()
@@ -347,6 +360,7 @@ class MainWindowLanguageAudioMixin:
                 self.status.setText("Music off.")
 
         def _play_next_music_track(self) -> None:
+            self._ensure_audio_players()
             if not self.music_enabled:
                 return
             self._refresh_audio_tracks()
@@ -365,6 +379,7 @@ class MainWindowLanguageAudioMixin:
                 self._play_next_music_track()
 
         def _play_about_music(self) -> None:
+            self._ensure_audio_players()
             self._refresh_audio_tracks()
             self._about_music_active = True
             self._music_player.stop()
@@ -376,6 +391,9 @@ class MainWindowLanguageAudioMixin:
             self._about_music_player.play()
 
         def _stop_about_music(self) -> None:
+            if getattr(self, "_about_music_player", None) is None:
+                self._about_music_active = False
+                return
             self._about_music_player.stop()
             self._about_music_active = False
             if self.music_enabled:

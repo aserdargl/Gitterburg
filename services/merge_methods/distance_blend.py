@@ -20,7 +20,7 @@ from .advanced_blend_constants import (
     GRADIENT_FLOOR_MAXIMUM,
     GRADIENT_FLOOR_MINIMUM,
 )
-from .base_merge_method import BaseMergeMethod, MergeContext, MergeFieldState, MergeMethodParameter, smootherstep, transition_coordinate
+from .base_merge_method import BaseMergeMethod, MergeContext, MergeFieldState, MergeMethodParameter, interpolated_threshold, smootherstep, transition_coordinate
 
 
 class GradientNormalizedDistanceBlendMethod(BaseMergeMethod):
@@ -56,8 +56,18 @@ class GradientNormalizedDistanceBlendMethod(BaseMergeMethod):
         floor = max(float(params.get("gradient_floor", GRADIENT_FLOOR_DEFAULT)), GRADIENT_FLOOR_MINIMUM)
         left_distance = _pseudo_distance(left.as_signed(), context.lengths, floor)
         right_distance = _pseudo_distance(right.as_signed(), context.lengths, floor)
-        signed = ((1.0 - weight) * left_distance + weight * right_distance).astype(np.float32, copy=False)
-        return MergeFieldState(right.name, right.family, signed, np.zeros_like(signed), signed, signed_field_authoritative=True)
+        signed = _blend_distances(left_distance, right_distance, weight)
+        threshold = interpolated_threshold(left, right, weight)
+        return MergeFieldState(right.name, right.family, signed, threshold, signed, signed_field_authoritative=True)
+
+
+def _blend_distances(left: np.ndarray, right: np.ndarray, weight: np.ndarray) -> np.ndarray:
+    np.multiply(right, weight, out=right)
+    np.subtract(1.0, weight, out=weight)
+    np.multiply(left, weight, out=left)
+    np.subtract(1.0, weight, out=weight)
+    np.add(left, right, out=left)
+    return left
 
 
 def _pseudo_distance(field: np.ndarray, lengths: tuple[float, float, float], floor: float) -> np.ndarray:
@@ -65,9 +75,12 @@ def _pseudo_distance(field: np.ndarray, lengths: tuple[float, float, float], flo
     for axis in range(min(field.ndim, len(lengths))):
         if field.shape[axis] > 1:
             spacing = max(float(lengths[axis]) / float(field.shape[axis] - 1), floor)
-            gradient_sq += np.square(np.gradient(field, spacing, axis=axis))
-    scale = np.maximum(np.sqrt(gradient_sq), floor)
-    return (field / scale).astype(np.float32, copy=False)
+            gradient = np.gradient(field, spacing, axis=axis)
+            np.square(gradient, out=gradient)
+            np.add(gradient_sq, gradient, out=gradient_sq)
+    np.sqrt(gradient_sq, out=gradient_sq)
+    np.maximum(gradient_sq, floor, out=gradient_sq)
+    return np.divide(field, gradient_sq, dtype=np.float32)
 
 
 def _width(params: Mapping[str, float]) -> float:

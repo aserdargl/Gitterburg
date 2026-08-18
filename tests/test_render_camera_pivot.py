@@ -82,6 +82,25 @@ class RenderCameraPivotTests(unittest.TestCase):
         self.assertEqual(renderer.renderer.fitted_parallel_scale, renderer.camera.parallel_scale)
         self.assertTrue(renderer.camera.parallel_projection)
 
+    def test_iso_button_follows_the_custom_object_orientation(self) -> None:
+        """ISO must use the user-defined camera basis."""
+        renderer = _custom_orientation_renderer()
+        RenderCameraSceneMixin.set_camera_view(renderer, "Iso")
+
+        self.assertEqual((-23.0, 33.0, 33.0), renderer.camera.position)
+        self.assertEqual((0.0, 0.0, 1.0), renderer.camera.view_up)
+
+    def test_ortho_button_follows_the_custom_object_orientation(self) -> None:
+        """ORTHO must use the user-defined camera basis."""
+        renderer = _custom_orientation_renderer()
+        RenderCameraSceneMixin.set_camera_view(renderer, ORTHO_CAMERA_VIEW)
+        direction = camera_direction(ORTHO_CAMERA_VIEW)
+        expected = (5.0 - 28.0 * direction[1], 5.0 + 28.0 * direction[0], 5.0 + 28.0 * direction[2])
+
+        for expected_value, actual_value in zip(expected, renderer.camera.position):
+            self.assertAlmostEqual(expected_value, actual_value)
+        self.assertEqual((0.0, 0.0, 1.0), renderer.camera.view_up)
+
 
 class _RendererHarness(RenderCameraSceneMixin):
     def __init__(self) -> None:
@@ -115,6 +134,17 @@ class _MeshPart:
 
 class _ChunkedModel:
     mesh_chunks = (object(), object())
+
+
+def _custom_orientation_renderer() -> _RendererHarness:
+    renderer = _RendererHarness()
+    renderer.current_mesh = _MeshPart((0.0, 10.0, 0.0, 10.0, 0.0, 10.0))
+    renderer.custom_camera_views = {
+        "Side": ((0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
+        "Front": ((-1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
+        "Top": ((0.0, 0.0, 1.0), (1.0, 0.0, 0.0)),
+    }
+    return renderer
 
 
 class _FakeRenderer:

@@ -102,14 +102,15 @@ def test_large_preview_task_returns_exact_worker_owned_geometry() -> None:
 
 
 def test_texture_page_uses_thumbnail_gallery_and_direct_effect_preview() -> None:
-    """Effect and numeric changes must share the immediate preview path."""
+    """Effect choices preview directly while numeric changes remain Live-gated."""
     source = open("ui_components/texture_studio_mixin.py", encoding="utf-8").read()
-    action_source = open("ui_components/main_window_geometry_project_mixin.py", encoding="utf-8").read()
+    action_source = open("ui_components/texture_preview_async_mixin.py", encoding="utf-8").read()
     state_source = open("ui_components/main_window_state.py", encoding="utf-8").read()
     assert "effect_gallery = TextureEffectGallery" in source
     assert "pattern_combo = self._make_combo" not in source
     assert "schedule_texture_preview" in source
     assert "effect.currentIndexChanged.connect(self.app.preview_texture_operation)" in source
+    assert "effect.currentIndexChanged.connect(self.app.schedule_texture_preview)" not in source
     assert "TEXTURE_PREVIEW_DEBOUNCE_MS" not in action_source
     assert "_texture_auto_preview_timer" not in action_source + state_source
     assert "control.setKeyboardTracking(True)" in source
@@ -117,11 +118,14 @@ def test_texture_page_uses_thumbnail_gallery_and_direct_effect_preview() -> None
 
 
 def test_texture_page_uses_requested_action_and_history_layout() -> None:
-    """History must stay under Surface Effect and actions must keep the requested order."""
+    """History stays in the form while actions live in the fixed dock."""
     source = open("ui_components/texture_studio_mixin.py", encoding="utf-8").read()
+    dock = open("ui_components/texture_actions_dock.py", encoding="utf-8").read()
     assert source.index("disp_layout.addWidget(history_controls") < source.index("layout.addWidget(disp_group)")
-    assert 'enumerate(("preview", "apply", "export"))' in source
-    assert 'self._make_action_button("Clear"' not in source.split("def _make_texture_actions_group", 1)[1].split("def _make_texture_history_controls", 1)[0]
-    assert source.index("layout.addWidget(equation_group)") < source.index("layout.addWidget(actions_group)")
+    assert "_make_texture_actions_group" not in source
+    assert 'for name in ("preview", "apply", "export")' in dock
+    assert "self.app.inputs[TEXTURE_LIVE_INPUT_KEY] = live_toggle" in source
+    assert "Texture Studio_live_btn" not in source + dock
+    assert "build_texture_actions_dock(self, layout)" in open("ui_components/main_window_layout.py", encoding="utf-8").read()
     assert 'self._make_texture_history_button("texture_undo.svg", "Undo")' in source
     assert 'self._make_texture_history_button("texture_redo.svg", "Redo")' in source

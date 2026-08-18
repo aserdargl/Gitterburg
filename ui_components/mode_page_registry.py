@@ -5,8 +5,6 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
-from services.cad_sketch_mode import CAD_SKETCH_MODE
-from services.cad_structure_modes import CAD_STRUCTURE_MODE_DEFINITIONS
 from services.model_service_constants import CORE_LAYERS_MODE
 from services.multiple_design_constants import MULTIPLE_MODE
 from services.texture.surface_style_catalog import PATTERN_MODE
@@ -99,13 +97,8 @@ DEFAULT_MODE_PAGE_REGISTRY = ModePageRegistry((
     exact_route(PATTERN_MODE, "_create_pattern_page"),
     exact_route("FDM", "_create_fdm_printing_page"),
     exact_route(MULTIPLE_MODE, "_create_multiple_page"),
-    exact_route(CAD_SKETCH_MODE, "_create_cad_sketch_page"),
     exact_route("Region Studio", "_create_region_studio_page"),
     exact_route("Contacts", "_create_region_contacts_page"),
-    family_route(
-        frozenset(CAD_STRUCTURE_MODE_DEFINITIONS),
-        "_create_cad_structure_page",
-    ),
     exact_route("Equation", "_create_advanced_equation_page"),
     family_route(WEIERSTRASS_MODES, "_create_weierstrass_page"),
     family_route(frozenset({CORE_LAYERS_MODE}), "_create_sequential_merge_page"),
@@ -126,4 +119,3 @@ DEFAULT_MODE_PAGE_REGISTRY = ModePageRegistry((
     exact_route("Custom Field", "_create_custom_field_page"),
     exact_route("Hybrid", "_create_hybrid_page"),
 ))
-

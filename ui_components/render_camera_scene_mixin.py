@@ -13,13 +13,16 @@ from constants import (
     RENDER_AXIS_TITLE_SIZE,
     RENDER_CAMERA_CENTER_EPSILON,
 )
-from ui_components.camera_view_orientation import camera_direction
+from ui_components.camera_view_orientation import camera_vectors
 from ui_components.render_camera_constants import (
     CAMERA_VIEW_AXIS_NAMES,
     ISO_CAMERA_VIEW,
     ORTHO_CAMERA_VIEW,
 )
 from ui_components.render_style_constants import (
+    MATERIAL_OPACITY_DEFAULT,
+    MATERIAL_OPACITY_MAX,
+    MATERIAL_OPACITY_MIN,
     SCALAR_ARRAY_NAME,
     SCALAR_BAR_DEFAULT_PRECISION,
     SURFACE_MESH_EDGE_COLOR,
@@ -362,9 +365,11 @@ class RenderCameraSceneMixin:
                 cam.SetPosition(center[0] - dist, center[1], center[2])
                 cam.SetViewUp(0, 0, 1)
             else:
-                direction = camera_direction(view_name)
+                direction, up = camera_vectors(
+                    view_name, getattr(self, "custom_camera_views", None),
+                )
                 cam.SetPosition(*(center[index] + dist * direction[index] for index in range(3)))
-                cam.SetViewUp(0, 0, 1)
+                cam.SetViewUp(*self._unit_vector(up))
             is_orthographic_view = self._apply_camera_projection_policy(view_name, b)
             self._reset_camera_to_bounds(b)
             if is_orthographic_view and view_name != ORTHO_CAMERA_VIEW:
@@ -428,6 +433,7 @@ class RenderCameraSceneMixin:
             self.current_scalarbar_actor = None
             self.current_section_volume_edges_actor = None
             self._rendered_display_mesh_id = None
+            self._surface_actor_base_opacities = {}
 
         def _try_update_existing_actor(self, display_mesh, render_color: str, reset_camera: bool) -> bool:
             if reset_camera or display_mesh is None:
@@ -444,7 +450,8 @@ class RenderCameraSceneMixin:
                 return False
             if isinstance(getattr(getattr(self, "current_model", None), "wall_layer_parts", None), dict):
                 return False
-            overlay = getattr(getattr(self, "current_model", None), "overlay_info", None)
+            overlay_provider = getattr(self, "_region_overlay_for_display", None)
+            overlay = overlay_provider() if callable(overlay_provider) else None
             if isinstance(overlay, dict) and overlay.get("regions"):
                 return False
             try:
@@ -598,6 +605,12 @@ class RenderCameraSceneMixin:
             self._sync_material_color_controls(render_color)
             self.preview_hint.hide()
 
+            beam_geometry = getattr(self.current_model, "beam_lattice_geometry", None)
+            beam_geometry = beam_geometry or getattr(self.current_model, "beam_preview_geometry", None)
+            if beam_geometry is not None:
+                self._render_beam_preview_geometry(beam_geometry, render_color, reset_camera)
+                return
+
             if self._chunked_scalar_render_required():
                 self._render_mesh_chunks(render_color, reset_camera)
                 if not self._try_update_scalar_overlay():
@@ -693,6 +706,21 @@ class RenderCameraSceneMixin:
             self._finish_render_view(reset_camera, tuple(float(v) for v in display_mesh.bounds))
 
             self._sync_texture_selection_target()
+
+        def _render_beam_preview_geometry(self, geometry, render_color: str, reset_camera: bool) -> None:
+            from ui_components.beam_preview_renderer import create_beam_preview_actors
+
+            self._prepare_chunked_scene()
+            actors = create_beam_preview_actors(geometry, render_color)
+            for actor in actors:
+                self._style_main_mesh_actor(actor)
+                self.plotter.renderer.AddActor(actor)
+            self.current_mesh_actor = actors[0]
+            self.current_region_mesh_actors = list(actors)
+            self.current_vedo_mesh = None
+            self.current_axes_actor = None
+            self._rendered_display_mesh_id = id(geometry)
+            self._finish_render_view(reset_camera, geometry.bounds)
 
         def _chunked_render_allowed(self) -> bool:
             parts = getattr(self, "current_mesh_parts", ())
@@ -865,8 +893,9 @@ class RenderCameraSceneMixin:
             prop.SetOpacity(TETRA_SECTION_EDGE_OPACITY)
             prop.LightingOff()
 
-        def _style_main_mesh_actor(self, actor) -> None:
+        def _style_main_mesh_actor(self, actor, base_opacity: float | None = None) -> None:
             prop = actor.GetProperty()
+            prop.SetOpacity(self._actor_material_opacity_ratio(actor, base_opacity))
             self._show_surface_mesh_edges(prop)
             if getattr(self, "designer_render_enabled", False):
                 try:
@@ -903,6 +932,18 @@ class RenderCameraSceneMixin:
         def _surface_mesh_edge_opacity_ratio(self) -> float:
             value = float(getattr(self, "surface_mesh_edge_opacity", SURFACE_MESH_EDGE_OPACITY))
             return max(0.0, min(1.0, value / 100.0))
+
+        def _material_opacity_ratio(self) -> float:
+            value = float(getattr(self, "material_opacity", MATERIAL_OPACITY_DEFAULT))
+            clamped = max(MATERIAL_OPACITY_MIN, min(MATERIAL_OPACITY_MAX, value))
+            return clamped / float(MATERIAL_OPACITY_MAX)
+
+        def _actor_material_opacity_ratio(self, actor, base_opacity: float | None = None) -> float:
+            opacities = getattr(self, "_surface_actor_base_opacities", {})
+            if base_opacity is not None:
+                opacities[id(actor)] = max(0.0, min(1.0, float(base_opacity)))
+                self._surface_actor_base_opacities = opacities
+            return float(opacities.get(id(actor), 1.0)) * self._material_opacity_ratio()
 
         def _add_wall_layer_actor_meshes(self) -> bool:
             model = getattr(self, "current_model", None)

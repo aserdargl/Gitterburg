@@ -354,7 +354,7 @@ def _structured_boundary_values(context: _InterphaseContext, frame: _StructuredF
         "tpms": context.structure,
         "boundary": frame.boundary_type,
         "radius": float(frame.boundary_radius),
-        "lattice_family": context.family if context.family in {"tpms", "lattice", "auxetic"} else "tpms",
+        "lattice_family": context.family if context.family in {"tpms", "lattice"} else "tpms",
         "sandwich_enabled": False,
     }
 

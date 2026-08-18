@@ -51,7 +51,7 @@ def test_advanced_pattern_separates_visual_preview_from_stl_apply() -> None:
     """Preview must avoid brick topology while Apply uses the worker path."""
     assert '"preview": ("Visual Preview", C_BTN_BLUE)' in PAGE_SOURCE
     assert '"Bake Solid"' not in PAGE_SOURCE
-    assert 'self._make_action_button("Apply", C_BTN_GREEN)' in PAGE_SOURCE
+    assert '"apply": ("Apply", C_BTN_GREEN)' in PAGE_SOURCE
     assert '"2. Local Pattern Direction"' in PAGE_SOURCE
     assert '"Global axis"' not in PAGE_SOURCE
     assert "GLOBAL_REFERENCE_AXIS_OPTIONS" not in PAGE_SOURCE

@@ -30,10 +30,6 @@ MODE_DEFINITION_LINES = {
         "Blend Strength: beta controls how much the secondary field modulates the primary field.",
         "Relative Density: target solid fraction after the combined field is evaluated.",
     ),
-    "Auxetic": (
-        "Re-entrant Angle: controls the rib geometry of the periodic auxetic cell.",
-        "Relative Density and Unit Cell Size set threshold and physical period for the generated cell.",
-    ),
 }
 
 
@@ -43,4 +39,3 @@ def mode_definition_note(mode: str) -> str:
     if lines is None:
         return ""
     return "\n".join(("Parameter definitions", *COMMON_DEFINITION_LINES, *lines))
-

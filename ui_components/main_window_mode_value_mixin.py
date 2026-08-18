@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
-from services.cad_structure_modes import CAD_STRUCTURE_MODE_DEFINITIONS, cad_structure_mode_definition
 from services.core_layer_cell_size import core_layer_grid_cell_size
 from services.mesh_spacing import normalized_mesh_spacing
 from services.model_service_constants import (
@@ -62,8 +61,6 @@ class MainWindowModeValueMixin:
     def _collect_mode_values(self, mode: str) -> dict:
         if mode == MULTIPLE_MODE:
             return self._collect_multiple_values()
-        if mode in CAD_STRUCTURE_MODE_DEFINITIONS:
-            return self._collect_cad_structure_values(mode)
         collector_name = SPECIAL_MODE_COLLECTOR_METHODS.get(mode)
         if collector_name is not None:
             values = getattr(self, collector_name)(mode)
@@ -308,8 +305,6 @@ class MainWindowModeValueMixin:
         return self._apply_boundary_dimensions(values)
 
     def _family_for_mode(self, mode: str) -> str:
-        if self.current_main_tab == "auxetic" and mode in FAMILY_MODES:
-            return "auxetic"
         if self.current_main_tab == "lattice" and mode in FAMILY_MODES:
             return "lattice"
         return "tpms"
@@ -418,14 +413,6 @@ class MainWindowModeValueMixin:
         }
         return self._with_density_thickness_control(mode, values, "Shift_dens")
 
-    def _collect_auxetic_values(self, mode: str) -> dict:
-        values = {
-            "cell": self.get_val("Auxetic_cell"), "density": self.get_val("Auxetic_dens"),
-            "auxetic_angle": self.get_val("Auxetic_angle"),
-            "tpms": self.inputs[f"{mode}_type"].currentText(),
-        }
-        return self._with_density_thickness_control(mode, values, "Auxetic_dens")
-
     def _collect_normal_values(self, mode: str) -> dict:
         values = {"cell": self.get_val("Normal_cell"), "density": self.get_val("Normal_dens")}
         return self._with_density_thickness_control(mode, values, "Normal_dens")
@@ -436,7 +423,7 @@ class MainWindowModeValueMixin:
         elif hasattr(self.page_builder, "_store_selected_multiple_sample"):
             self.page_builder._store_selected_multiple_sample()
         return {
-            MULTIPLE_SAMPLE_VALUES_KEY: list(getattr(self, "multiple_samples", []) or []),
+            MULTIPLE_SAMPLE_VALUES_KEY: self._multiple_samples_for_generation(),
             MULTIPLE_SAMPLE_SPACING_KEY: self.get_val(MULTIPLE_SPACING_INPUT_KEY),
             MULTIPLE_GRID_X_KEY: int(getattr(self, "multiple_grid_x", 1)),
             MULTIPLE_GRID_Y_KEY: int(getattr(self, "multiple_grid_y", 1)),
@@ -444,33 +431,15 @@ class MainWindowModeValueMixin:
             MULTIPLE_SELECTED_INDEX_KEY: int(getattr(self, "multiple_selected_index", 0)),
         }
 
-    def _collect_cad_structure_values(self, mode: str) -> dict:
-        definition = cad_structure_mode_definition(mode)
-        return self._with_density_thickness_control(mode, {
-            "cell": self.get_val(f"{mode}_cell"),
-            "density": self.get_val(f"{mode}_dens"),
-            "mesh": self.get_val(f"{mode}_mesh"),
-            "tpms": self.inputs[f"{mode}_type"].currentText(),
-            "lattice_family": definition.family,
-        }, f"{mode}_dens")
-
-    def _prepare_cad_region_generation(self, mode: str) -> None:
-        if mode not in CAD_STRUCTURE_MODE_DEFINITIONS:
-            return
-        self._apply_cad_structure_mode_to_regions(mode)
-
-    def _apply_cad_structure_mode_to_regions(self, mode: str) -> None:
-        values = self._collect_cad_structure_values(mode)
-        regions = list(getattr(getattr(self, "region_studio_project", None), "regions", []) or [])
-        for recipe in regions:
-            recipe.family = str(values["lattice_family"])
-            recipe.structure = str(values["tpms"])
-            recipe.cell = float(values["cell"])
-            recipe.density = float(values["density"])
-            recipe.mesh = normalized_mesh_spacing(values["mesh"])
-            recipe.thickness_control_mode = str(values.get(THICKNESS_CONTROL_MODE_KEY, "density"))
-            recipe.field_thickness = float(values.get(FIELD_THICKNESS_KEY, DEFAULT_FIELD_THICKNESS_MM))
-
+    def _multiple_samples_for_generation(self) -> list[dict]:
+        """Return all samples or only the active A.Generate sample."""
+        samples = list(getattr(self, "multiple_samples", []) or [])
+        if not getattr(self, "_generate_active_multiple_sample_only", False):
+            return samples
+        if not samples:
+            return []
+        selected = int(getattr(self, "multiple_selected_index", 0))
+        return [samples[min(max(selected, 0), len(samples) - 1)]]
 
 def _normalized_secondary_family(family: str) -> str:
-    return family if family in {"porous", "auxetic", "lattice"} else "tpms"
+    return family if family in {"porous", "lattice"} else "tpms"

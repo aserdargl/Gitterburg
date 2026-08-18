@@ -18,7 +18,7 @@ class DensityThicknessButtonStyleTest(unittest.TestCase):
         self.assertNotIn(C_BTN_RED, thickness_style)
 
     def test_standard_mode_rows_use_shared_density_thickness_style(self) -> None:
-        """Normal, Shift, Auxetic, and Custom Field rows use one style helper."""
+        """Normal, Shift, and Custom Field rows use one style helper."""
         source = Path("ui_components/mode_page_core_mixin.py").read_text(encoding="utf-8")
         row_block = source.split("def _add_density_mode_input", maxsplit=1)[1]
         row_block = row_block.split("def _fusion_method_specs", maxsplit=1)[0]

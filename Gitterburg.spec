@@ -3,8 +3,10 @@
 from pathlib import Path
 
 from constants import RUST_ACCELERATION_MODULE_NAME
-from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_data_files
 from PyInstaller.utils.hooks import get_package_paths
+from services.texture.public_api_constants import TEXTURE_PUBLIC_EXPORTS
+from ui_components.public_api_constants import UI_COMPONENT_PUBLIC_EXPORTS
 
 block_cipher = None
 
@@ -12,18 +14,36 @@ datas = []
 binaries = []
 hiddenimports = []
 
+
+def runtime_submodule(module_name):
+    """Return whether a package submodule belongs in the production runtime."""
+    parts = set(module_name.lower().split("."))
+    return not parts.intersection({"test", "tests", "examples"})
+
+
 for package in ["vedo", "pyvista", "vtkmodules", "scipy", "tetgen"]:
-    pkg_datas, pkg_bins, pkg_hidden = collect_all(package)
+    pkg_datas, pkg_bins, pkg_hidden = collect_all(
+        package,
+        filter_submodules=runtime_submodule,
+        exclude_datas=["**/tests/**", "**/examples/**"],
+    )
     datas += pkg_datas
     binaries += pkg_bins
     hiddenimports += pkg_hidden
 
 datas += collect_data_files("pyvista")
-hiddenimports += collect_submodules("vtkmodules")
 hiddenimports += [
     RUST_ACCELERATION_MODULE_NAME,
     "services.region_project_interphase_worker",
     "services.region_project_worker",
+]
+hiddenimports += [
+    f"services.texture{module_name}"
+    for module_name, _attribute_name in TEXTURE_PUBLIC_EXPORTS.values()
+]
+hiddenimports += [
+    f"ui_components{module_name}"
+    for module_name, _attribute_name in UI_COMPONENT_PUBLIC_EXPORTS.values()
 ]
 _, ocp_dir = get_package_paths("OCP")
 binaries += [(str(path), "OCP") for path in Path(ocp_dir).glob("OCP*.pyd")]
@@ -43,7 +63,15 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=[
+        "IPython",
+        "_pytest",
+        "pytest",
+        "tkinter",
+        "vtkmodules.test",
+        "vtkmodules.web",
+        "vtkmodules.wx",
+    ],
     noarchive=False,
     optimize=0,
 )

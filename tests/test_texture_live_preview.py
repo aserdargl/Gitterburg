@@ -3,11 +3,14 @@
 import numpy as np
 import pyvista as pv
 import vtk
+from vtk.util.numpy_support import vtk_to_numpy
 
 from services.texture import apply_displacement
+from services.texture.preview_color_service import TEXTURE_PREVIEW_COLOR_ARRAY
 from services.texture.surface_style_catalog import TEXTURE_OPERATION_RELIEF
 from ui_components.main_window_geometry_project_mixin import MainWindowGeometryProjectMixin
 from ui_components.render_section_mixin import RenderSectionMixin
+from ui_components.texture_studio_constants import TEXTURE_LIVE_INPUT_KEY
 
 
 class _Control:
@@ -48,14 +51,42 @@ class _TexturePreviewHost(MainWindowGeometryProjectMixin):
         self.selection_controller = _SelectionController()
         self.custom_img_path = None
         self.inputs = self._inputs()
+        self.status = type("Status", (), {"setText": lambda owner, text: setattr(owner, "text", text)})()
+        self.current_mesh_actor = self._mesh_actor()
+        self.plotter = _Plotter()
 
     def _inputs(self) -> dict:
-        return {"Texture Studio_effect": _Control(0), "Texture Studio_projection": _Control(0), "Texture Studio_feature_size": _Control(3), "Texture Studio_depth": _Control(1)}
+        return {
+            "Texture Studio_effect": _Control(0),
+            "Texture Studio_projection": _Control(0),
+            "Texture Studio_feature_size": _Control(3),
+            "Texture Studio_depth": _Control(1),
+            TEXTURE_LIVE_INPUT_KEY: _Control(1),
+        }
 
     def apply_render_settings(self, reset_camera: bool) -> None:
         """Avoid viewport work while exercising preview mesh replacement."""
 
-    plotter = type("Plotter", (), {"render": lambda self: None})()
+    def _mesh_actor(self):
+        mapper = vtk.vtkOpenGLPolyDataMapper()
+        mapper.SetInputData(self.current_mesh)
+        actor = vtk.vtkActor()
+        actor.SetMapper(mapper)
+        return actor
+
+
+class _Plotter:
+    def __init__(self):
+        self.actors = []
+
+    def add(self, actor) -> None:
+        self.actors.append(actor)
+
+    def remove(self, actor) -> None:
+        self.actors.remove(actor)
+
+    def render(self) -> None:
+        """Provide the render callback used by overlay orchestration."""
 
 
 def test_manual_preview_rebuilds_from_the_unchanged_source_mesh() -> None:
@@ -64,12 +95,16 @@ def test_manual_preview_rebuilds_from_the_unchanged_source_mesh() -> None:
     original = host.current_mesh.points.copy()
 
     host.preview_texture_operation()
-    first_preview = host.current_mesh.points.copy()
+    first_preview_mesh = host._texture_preview_overlay.mapper.GetInput()
+    first_preview = vtk_to_numpy(first_preview_mesh.GetPoints().GetData()).copy()
     host.preview_texture_operation()
 
     assert host.texture_preview_source_mesh is not None
     assert (host.texture_preview_source_mesh.points == original).all()
-    assert (host.current_mesh.points == first_preview).all()
+    assert (host.current_mesh.points == original).all()
+    current_mesh = host._texture_preview_overlay.mapper.GetInput()
+    current_preview = vtk_to_numpy(current_mesh.GetPoints().GetData())
+    np.testing.assert_allclose(current_preview, first_preview)
 
 
 def test_effect_signal_starts_preview_immediately() -> None:
@@ -82,6 +117,46 @@ def test_effect_signal_starts_preview_immediately() -> None:
     assert not host.selection_controller.selection_visible
 
 
+def test_disabled_live_does_not_preview_parameter_changes() -> None:
+    """Live off must leave parameter changes pending for Preview or Apply."""
+    host = _TexturePreviewHost()
+    host.inputs[TEXTURE_LIVE_INPUT_KEY] = _Control(0)
+
+    host.schedule_texture_preview()
+
+    assert host.texture_preview_source_mesh is None
+
+
+def test_enabling_live_previews_the_current_texture_settings() -> None:
+    """Checking Live must render immediately without another parameter edit."""
+    host = _TexturePreviewHost()
+    host.inputs[TEXTURE_LIVE_INPUT_KEY] = _Control(0)
+
+    host.set_texture_live_preview_enabled(True)
+
+    assert host.texture_preview_source_mesh is not None
+
+
+def test_manual_preview_still_works_when_live_is_disabled() -> None:
+    """Preview remains an explicit command while automatic updates are off."""
+    host = _TexturePreviewHost()
+    host.inputs[TEXTURE_LIVE_INPUT_KEY] = _Control(0)
+
+    host.preview_texture_operation()
+
+    assert host.texture_preview_source_mesh is not None
+
+
+def test_preview_reports_missing_surface_selection() -> None:
+    """Visual Preview must explain why no rendered result can be produced."""
+    host = _TexturePreviewHost()
+    host.selection_controller.selected_face_indices = set()
+
+    host.preview_texture_operation()
+
+    assert host.status.text == "Select surface faces before previewing Texture."
+
+
 def test_preview_auto_tessellates_a_coarse_selected_face() -> None:
     """A visible preview must not depend on pressing Generate Mesh first."""
     host = _TexturePreviewHost()
@@ -89,8 +164,9 @@ def test_preview_auto_tessellates_a_coarse_selected_face() -> None:
 
     host.preview_texture_operation()
 
-    assert host.current_mesh.n_cells > source_faces
-    assert not np.allclose(host.current_mesh.bounds, host.texture_preview_source_mesh.bounds)
+    preview = host._texture_preview_overlay.mapper.GetInput()
+    assert preview.GetNumberOfCells() > source_faces
+    assert host.current_mesh.n_cells == source_faces
 
 
 def test_restore_discards_the_manual_preview() -> None:
@@ -102,7 +178,9 @@ def test_restore_discards_the_manual_preview() -> None:
     host._restore_texture_preview_mesh()
 
     assert host.texture_preview_source_mesh is None
+    assert host._texture_preview_overlay is None
     assert (host.current_mesh.points == original).all()
+    assert host.current_mesh_actor.GetVisibility()
     assert host.selection_controller.selection_visible
 
 
@@ -113,6 +191,29 @@ def test_preview_hides_selection_shell_that_obscures_surface_detail() -> None:
     host.preview_texture_operation()
 
     assert not host.selection_controller.selection_visible
+
+
+def test_preview_overlay_owns_the_processed_surface_colors() -> None:
+    """The temporary actor must carry Texture colors without touching the base actor."""
+    host = _TexturePreviewHost()
+
+    host.preview_texture_operation()
+
+    preview_data = host._texture_preview_overlay.mapper.GetInput().GetCellData()
+    base_data = host.current_mesh_actor.GetMapper().GetInput().GetCellData()
+    assert preview_data.GetArray(TEXTURE_PREVIEW_COLOR_ARRAY) is not None
+    assert base_data.GetArray(TEXTURE_PREVIEW_COLOR_ARRAY) is None
+
+
+def test_clearing_preview_cache_removes_the_overlay() -> None:
+    """Apply and reset paths must not leave the temporary actor visible."""
+    host = _TexturePreviewHost()
+    host.preview_texture_operation()
+
+    host._clear_texture_preview_cache()
+
+    assert host._texture_preview_overlay is None
+    assert host.current_mesh_actor.GetVisibility()
 
 
 def test_medium_preview_uses_background_route() -> None:
@@ -127,22 +228,6 @@ def test_medium_preview_uses_background_route() -> None:
     host._preview_texture_displacement()
 
     assert started == [host.selection_controller.selected_face_indices]
-
-
-def test_medium_preview_uses_gpu_proxy_task_when_opengl_actor_exists() -> None:
-    """A renderable medium mesh must not return to CPU displacement preview."""
-    host = _TexturePreviewHost()
-    host.current_mesh = pv.Sphere(theta_resolution=34, phi_resolution=34).triangulate()
-    host.selection_controller.selected_face_indices = set(range(host.current_mesh.n_cells))
-    host.current_mesh_actor = vtk.vtkActor()
-    host._background_tasks = {}
-    started = []
-    host._start_background_task = lambda *args: started.append(args[0])
-    host._start_async_texture_preview = lambda _faces: (_ for _ in ()).throw(AssertionError("CPU route"))
-
-    host._preview_texture_displacement()
-
-    assert started == ["texture-gpu-preview"]
 
 
 def test_displacement_keeps_selected_patch_boundary_fixed() -> None:

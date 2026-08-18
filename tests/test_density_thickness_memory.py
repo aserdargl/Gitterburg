@@ -47,9 +47,9 @@ class DensityThicknessMemoryTests(unittest.TestCase):
         page = QWidget()
         layout = QVBoxLayout(page)
 
-        host._add_density_mode_input(layout, "CAD TPMS", "CAD TPMS_dens", "Relative Density", 30.0)
-        field = host.app.inputs["CAD TPMS_dens"]
-        button = host.app.inputs["CAD TPMS_thickness_control_mode"]
+        host._add_density_mode_input(layout, "Region Studio", "Region Studio_dens", "Relative Density", 30.0)
+        field = host.app.inputs["Region Studio_dens"]
+        button = host.app.inputs["Region Studio_thickness_control_mode"]
         button.click()
 
         self.assertEqual("1.0", field.text())

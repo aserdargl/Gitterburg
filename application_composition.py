@@ -3,19 +3,25 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from services.app_data_paths import app_data_file
 from services.generation_dispatcher import GenerationDispatcher
 from services.generation_lifecycle import GenerationLifecycle
 from services.generation_request_builder import GenerationRequestBuilder
 from services.left_panel_state_repository import LeftPanelStateRepository
 from services.model_cache import ModelCache
 from services.product_action_queue import ProductActionQueue
+from services.json_render_preset_repository import JsonRenderPresetRepository
+from services.render_preset_constants import RENDER_PRESET_STATE_FILE
 from services.region_model_cache_loader import RegionModelCacheLoader
 from services.region_single_model_builder import RegionSingleModelBuilder
 from services.texture.history_factory import build_texture_geometry_history
+from services.texture.operation_tree_factory import build_texture_operation_tree
 from services.worker_composition import build_default_worker_factory
 from ui_components.generation_status_formatter import GenerationStatusFormatter
 from ui_components.live_preview_policy import LivePreviewPolicy
 from ui_components.live_preview_signal_binder import LivePreviewSignalBinder
+from ui_components.inline_live_slider_controller import InlineLiveSliderController
+from ui_components.live_input_validation_controller import LiveInputValidationController
 from ui_components.main_window_dependencies import (
     GenerationDependencies,
     MainWindowDependencies,
@@ -62,6 +68,8 @@ def _generation_dependencies(model_cache: ModelCache) -> GenerationDependencies:
         generation_request_builder=GenerationRequestBuilder(model_cache.build_key),
         live_preview_policy=LivePreviewPolicy(),
         live_preview_signal_binder=LivePreviewSignalBinder(),
+        inline_live_slider_controller=InlineLiveSliderController(),
+        live_input_validation_controller=LiveInputValidationController(),
         scalar_overlay_policy=ScalarOverlayPolicy(),
     )
 
@@ -88,8 +96,27 @@ def _region_services(
         region_model_cache_loader=RegionModelCacheLoader(),
         region_single_model_builder=region_builder,
         region_studio_status_formatter=RegionStudioStatusFormatter(),
-        selection_controller_factory=SelectionControllerFactory(),
+        selection_controller_factory=_selection_controller_factory(),
     )
+
+
+def _selection_controller_factory() -> SelectionControllerFactory:
+    return SelectionControllerFactory(
+        _build_texture_selection_controller,
+        _build_multiple_selection_controller,
+    )
+
+
+def _build_texture_selection_controller(*args, **kwargs):
+    from services.texture.selection import SelectionController
+
+    return SelectionController(*args, **kwargs)
+
+
+def _build_multiple_selection_controller(*args, **kwargs):
+    from services.multiple_viewport_selection import MultipleViewportSelectionController
+
+    return MultipleViewportSelectionController(*args, **kwargs)
 
 
 def _region_builder(
@@ -107,5 +134,9 @@ def _region_builder(
 def _state_dependencies() -> WorkspaceStateDependencies:
     return WorkspaceStateDependencies(
         left_panel_state_repository=LeftPanelStateRepository(),
+        render_preset_repository=JsonRenderPresetRepository(
+            app_data_file(RENDER_PRESET_STATE_FILE),
+        ),
         texture_history=build_texture_geometry_history(),
+        texture_operation_tree=build_texture_operation_tree(),
     )

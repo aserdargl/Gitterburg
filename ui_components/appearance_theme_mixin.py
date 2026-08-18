@@ -29,7 +29,7 @@ from ui_components.main_window_state_constants import (
 )
 from styles import get_global_stylesheet
 from .button_styles import ButtonFamily, set_button_family
-from .custom_widgets import _ChoiceButtonGroup
+from .custom_widgets import _ChoiceButtonGroup, _NoScrollSlider
 from .navigation import DEFAULT_MAIN_TAB_COLORS
 
 
@@ -242,7 +242,7 @@ class AppearanceThemeMixin:
             ui_layout.addWidget(merge_font_spin, 5, 1)
 
             panel_width_label = QLabel("Input Panel Width")
-            panel_width_slider = QSlider(Qt.Orientation.Horizontal)
+            panel_width_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
             panel_width_slider.setRange(INPUT_PANEL_CONTROL_MIN_WIDTH, INPUT_PANEL_CONTROL_MAX_WIDTH)
             panel_width_slider.setFixedWidth(INPUT_PANEL_WIDTH_SLIDER_WIDTH)
             panel_width_slider.setValue(int(self.input_panel_width_px))
@@ -475,7 +475,8 @@ class AppearanceThemeMixin:
 
         def open_theme_dialog(self) -> None:
             if self.theme_dialog is None:
-                return
+                self._build_theme_dialog()
+                self.apply_language()
             if hasattr(self, "_apply_global_form_control_style"):
                 self._apply_global_form_control_style()
             if hasattr(self, "_acknowledge_settings_update_alert"):
@@ -610,6 +611,7 @@ class AppearanceThemeMixin:
 
         def _refresh_action_button_styles(self) -> None:
             if hasattr(self, "sticky_generate_btn"):
+                self.sticky_preview_btn.setStyleSheet(self.page_builder._action_button_style(C_BTN_BLUE))
                 self.sticky_generate_btn.setStyleSheet(self.page_builder._action_button_style(C_BTN_GREEN))
                 self.sticky_save_btn.setStyleSheet(self.page_builder._action_button_style(C_BTN_BLUE))
                 if hasattr(self, "sticky_fem_mesh_btn"):

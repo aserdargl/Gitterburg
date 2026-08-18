@@ -7,7 +7,6 @@ from constants import LATTICE_ITEMS, POROUS_ITEMS, TPMS_ITEMS
 from mode_catalog import MAIN_TABS, SUB_TABS
 from services.academic_notes import build_academic_notes_text
 from services.advanced_porous_generators import ADVANCED_POROUS_MODES
-from services.cad_structure_modes import CAD_STRUCTURE_MODE_DEFINITIONS
 from services.equation_templates import EQUATION_TEMPLATES
 from services.merge_methods import merge_method_options
 
@@ -54,8 +53,7 @@ class AcademicNotesExtractionTest(unittest.TestCase):
         notes = build_academic_notes_text()
         for mode in ADVANCED_POROUS_MODES:
             self.assertIn(mode, notes)
-        for mode in CAD_STRUCTURE_MODE_DEFINITIONS:
-            self.assertIn(mode, notes)
+        self.assertIn("centralized in Region Studio", notes)
         for equation_type in EQUATION_TEMPLATES:
             self.assertIn(equation_type, notes)
         self.assertIn("Texture Studio", notes)
