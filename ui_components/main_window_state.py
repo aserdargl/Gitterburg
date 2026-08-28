@@ -13,6 +13,7 @@ from constants import (
     MODEL_PREVIEW_POINT_BUDGET,
 )
 from services.mesh_representation import DEFAULT_MESH_REPRESENTATION
+from services.performance_constants import DEFAULT_PERFORMANCE_PROFILE
 from ui_components.main_window_state_constants import (
     DEFAULT_ABOUT_MUSIC_INDEX,
     DEFAULT_ACTION_BUTTON_FONT_SIZE,
@@ -28,7 +29,6 @@ from ui_components.main_window_state_constants import (
     DEFAULT_MERGE_BUTTON_FONT_SIZE,
     DEFAULT_MESH_QUALITY_MID_POINTS,
     DEFAULT_MUSIC_INDEX,
-    DEFAULT_PERFORMANCE_PROFILE,
     DEFAULT_PREVIEW_MESH_POINTS,
     DEFAULT_SECTION_AXIS,
 )

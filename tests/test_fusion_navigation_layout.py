@@ -3,9 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 import unittest
 
-from ui_components.navigation import (
-    SUB_TAB_WIDTH,
-)
 from mode_catalog import FUSION_METHOD_DEFAULTS, SUB_TABS
 from services.fusion_mode_constants import (
     FUSION_NESTED_DEFAULT_MERGE_DISPLAY,
@@ -36,7 +33,7 @@ class FusionNavigationLayoutTest(unittest.TestCase):
 
     def test_fusion_sub_tab_budget_stays_compact(self) -> None:
         """Fusion workspaces must not recreate the old wide method-tab budget."""
-        self.assertLessEqual(len(SUB_TABS["fusion"]) * SUB_TAB_WIDTH, SUB_TAB_WIDTH * 2)
+        self.assertEqual(2, len(SUB_TABS["fusion"]))
 
     def test_nested_uses_the_multi_structure_generation_path(self) -> None:
         """Nested must never fall back to the single-structure evaluator."""

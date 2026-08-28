@@ -4,8 +4,9 @@ from PySide6.QtCore import QObject, Signal
 
 from services.generation_request import GenerationRequest
 from services.model_generator_protocol import ModelGeneratorProtocol
+from services.performance_constants import DEFAULT_PERFORMANCE_PROFILE
 from services.runtime_configurator_protocol import RuntimeConfiguratorProtocol
-from services.worker_messages import DEFAULT_PERFORMANCE_PROFILE, GENERATION_CANCELLED_MESSAGE
+from services.worker_messages import GENERATION_CANCELLED_MESSAGE
 
 
 class ModelGenerationWorker(QObject):

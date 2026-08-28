@@ -1,20 +1,18 @@
 from __future__ import annotations
 
-import unittest
 from pathlib import Path
-
-from ui_components.navigation import SUB_TAB_WIDTH
+import unittest
 
 
 class HybridNavigationWidthTest(unittest.TestCase):
-    """Regression checks for the shared sub-tab width policy."""
+    """Regression checks for feature-workbench navigation ownership."""
 
-    def test_hybrid_uses_shared_sub_tab_width(self) -> None:
-        """Hybrid must not restore the removed mode-specific width fallback."""
+    def test_hybrid_does_not_restore_fixed_sub_tab_buttons(self) -> None:
+        """Hybrid navigation must stay delegated to the feature workbench."""
         source = Path("ui_components/navigation.py").read_text(encoding="utf-8")
 
-        self.assertGreater(SUB_TAB_WIDTH, 0)
-        self.assertIn("button.setFixedSize(SUB_TAB_WIDTH, SUB_TAB_HEIGHT)", source)
+        self.assertIn("workbench.refresh_selection()", source)
+        self.assertNotIn("SUB_TAB_WIDTH", source)
         self.assertNotIn("SUB_TAB_MODE_WIDTHS", source)
 
 

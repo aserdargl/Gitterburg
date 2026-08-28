@@ -15,13 +15,15 @@ APP_DATA_STATE_SERVICES = (
 )
 
 
-def test_main_window_layout_delegates_sticky_actions_bar() -> None:
-    """Main layout must not regain the sticky action bar implementation."""
+def test_feature_workbench_owns_shared_mesh_controls() -> None:
+    """Main layout must delegate shared mesh controls to the workbench."""
     source = _source("ui_components/main_window_layout.py")
+    workbench_source = _source("ui_components/feature_workbench.py")
     sticky_source = _source("ui_components/sticky_actions_bar.py")
-    assert "build_sticky_actions_bar(self, layout)" in source
+    assert "self.feature_workbench = FeatureWorkbench(self)" in source
     assert "def _build_sticky_actions_bar" not in source
-    assert "def build_sticky_actions_bar" in sticky_source
+    assert "mesh_controls_builder=build_feature_tree_mesh_controls" in workbench_source
+    assert "def build_feature_tree_mesh_controls" in sticky_source
 
 
 def test_main_window_layout_stays_under_modularity_limit() -> None:
