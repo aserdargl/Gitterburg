@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import unittest
 
-import numpy as np
-
 from services.region_attachment import attach_region
 from services.region_attachment_constants import (
     ATTACHMENT_GAP,

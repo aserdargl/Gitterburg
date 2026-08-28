@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from services.performance_constants import DEFAULT_PERFORMANCE_PROFILE
 from ui_components.render_style_constants import LIGHTING_SLIDER_DEFAULT
 
 DEFAULT_ABOUT_MUSIC_INDEX = 0

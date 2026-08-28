@@ -12,9 +12,6 @@ from services.model_service_constants import (
     CORE_LAYER_ENABLED_KEY,
     CORE_LAYER_COORDINATES_ENABLED_KEY,
     CORE_LAYERS_MODE,
-    DEFAULT_FIELD_THICKNESS_MM,
-    FIELD_THICKNESS_KEY,
-    THICKNESS_CONTROL_MODE_KEY,
 )
 from services.lattice_variant_constants import LATTICE_VARIANT_KEY
 from services.fusion_mode_constants import (
