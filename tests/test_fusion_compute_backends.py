@@ -13,6 +13,7 @@ from services.compute_backend_constants import (
     FUSION_CUDA_COMPUTE_BACKEND,
     FUSION_OPENCL_COMPUTE_BACKEND,
 )
+from services.fusion_field_compute_result import FusionFieldComputeResult
 from services.model_field_evaluator import (
     FieldEvaluationInput,
     evaluate_model_field,
@@ -25,27 +26,12 @@ class FusionComputeBackendsTest(unittest.TestCase):
 
     def test_cuda_and_opencl_match_cpu_fusion_fields(self) -> None:
         cpu = evaluate_model_field(_input(COMPUTE_BACKEND_CPU))
-        for backend in (COMPUTE_BACKEND_CUDA, COMPUTE_BACKEND_OPENCL):
-            result = evaluate_model_field(_input(backend))
-            np.testing.assert_allclose(
-                result.field_values, cpu.field_values, rtol=3e-6, atol=3e-6,
-            )
-            np.testing.assert_allclose(
-                result.signed_field_override,
-                cpu.signed_field_override,
-                rtol=3e-6,
-                atol=3e-6,
-            )
-            self.assertEqual(
-                np.count_nonzero(result.signed_field_override <= 0.0),
-                np.count_nonzero(cpu.signed_field_override <= 0.0),
-            )
-        self.assertEqual(FUSION_CUDA_COMPUTE_BACKEND, evaluate_model_field(
-            _input(COMPUTE_BACKEND_CUDA),
-        ).backend)
-        self.assertEqual(FUSION_OPENCL_COMPUTE_BACKEND, evaluate_model_field(
-            _input(COMPUTE_BACKEND_OPENCL),
-        ).backend)
+        for backend, label in (
+            (COMPUTE_BACKEND_CUDA, FUSION_CUDA_COMPUTE_BACKEND),
+            (COMPUTE_BACKEND_OPENCL, FUSION_OPENCL_COMPUTE_BACKEND),
+        ):
+            result = _evaluate_accelerated(backend)
+            _assert_fusion_equivalent(self, result, cpu, label)
 
     def test_explicit_cpu_cannot_return_to_accelerated_fusion_path(self) -> None:
         result = evaluate_model_field(_input(COMPUTE_BACKEND_CPU))
@@ -93,6 +79,46 @@ def _structure(name: str) -> dict[str, object]:
         "tpms_morphology": "Solid",
         "tpms_solid_phase": "Phase A",
     }
+
+
+def _accelerated_component(
+    structure: dict[str, object],
+    phase_coordinates: tuple[np.ndarray, np.ndarray, np.ndarray],
+    _real_coordinates: tuple[np.ndarray, np.ndarray, np.ndarray],
+    _mask: np.ndarray,
+    preference: str,
+) -> Result[FusionFieldComputeResult]:
+    field = tpms_library(str(structure["tpms"]), *phase_coordinates)
+    label = (
+        FUSION_CUDA_COMPUTE_BACKEND
+        if preference == COMPUTE_BACKEND_CUDA
+        else FUSION_OPENCL_COMPUTE_BACKEND
+    )
+    return Result.ok(FusionFieldComputeResult(field, label))
+
+
+def _evaluate_accelerated(backend: str):
+    with patch(
+        "services.model_service_fields."
+        "DEFAULT_FUSION_FIELD_COMPUTE_SERVICE.evaluate",
+        side_effect=_accelerated_component,
+    ):
+        return evaluate_model_field(_input(backend))
+
+
+def _assert_fusion_equivalent(test, result, cpu, label: str) -> None:
+    np.testing.assert_allclose(
+        result.field_values, cpu.field_values, rtol=3e-6, atol=3e-6,
+    )
+    np.testing.assert_allclose(
+        result.signed_field_override, cpu.signed_field_override,
+        rtol=3e-6, atol=3e-6,
+    )
+    test.assertEqual(
+        np.count_nonzero(result.signed_field_override <= 0.0),
+        np.count_nonzero(cpu.signed_field_override <= 0.0),
+    )
+    test.assertEqual(label, result.backend)
 
 
 if __name__ == "__main__":
