@@ -17,6 +17,13 @@ from services.fusion_mode_constants import FUSION_WORKSPACE_MODES
 from services.multiple_design_constants import MULTIPLE_SPACING_INPUT_KEY
 from services.structure_item_catalog import canonical_structure_item
 from services.lattice_variant_constants import LATTICE_VARIANT_KEY
+from services.z_origin import z_origin_input_key
+from services.z_origin_constants import (
+    Z_ORIGIN_LABEL,
+    Z_ORIGIN_OPTIONS,
+    Z_ORIGIN_POSITIVE_LABEL,
+    Z_ORIGIN_TOOLTIP,
+)
 from ui_components.structure_combo_tooltips import apply_structure_item_tooltips
 from ui_components.unit_cell_geometry_controls import (
     create_unit_cell_geometry_group,
@@ -672,6 +679,25 @@ class ModePageFieldsMixin:
             if auto_button is not None:
                 self._connect_auto_mesh_dimensions(key)
                 self._refresh_auto_mesh_value(key)
+            self._add_z_origin_input(layout, key)
+
+        def _add_z_origin_input(self, layout, dimension_key: str) -> None:
+            """Add the shared Z-range selector after a sample-height input."""
+            if not dimension_key.endswith("_lz"):
+                return
+            self._add_z_origin_selector(layout, dimension_key[:-3])
+
+        def _add_z_origin_selector(self, layout, mode: str) -> None:
+            """Add one shared Z-range selector for a generation mode."""
+            key = z_origin_input_key(mode)
+            if key in self.app.inputs:
+                return
+            self.add_input(
+                layout, key, Z_ORIGIN_LABEL,
+                Z_ORIGIN_POSITIVE_LABEL, is_dropdown=True,
+                combo_items=list(Z_ORIGIN_OPTIONS), wide=196,
+            )
+            self.app.inputs[key].setToolTip(Z_ORIGIN_TOOLTIP)
 
         def _numeric_input_validator(self, key: str, unit_text: str) -> QDoubleValidator:
             if self._is_multiple_spacing_input(key):

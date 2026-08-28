@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from branding import BrandProfile, active_brand
 from services.window_size_state import bind_window_size_state
 from services.application_edition_policy import (
     available_main_tabs,
@@ -25,7 +26,7 @@ from localization import (
     TEXTS,
 )
 from mode_catalog import MAIN_TABS, MODE_TITLES, PLACEHOLDER_MODES, SUB_TABS
-from resources import image_asset_path
+from resources import brand_asset_path
 from styles import get_global_stylesheet
 from version_display import app_version_title
 from ui_components import (
@@ -42,8 +43,10 @@ from ui_components.app_bootstrap_components import (
     ReadableToolTipFilter,
 )
 from ui_components.main_window_dependencies import MainWindowDependencies
+from ui_components.feature_workbench import FeatureWorkbench
+from ui_components.solid_primitive_toolbar import SolidPrimitiveToolbar
+from ui_components.workbench_toolbar import WorkbenchToolbar
 from ui_components.main_window_startup_constants import (
-    APP_ICON_FILENAME,
     INPUT_BUTTON_FONT_SIZE_PROPERTY,
     INPUT_TEXT_FONT_SIZE_PROPERTY,
     LIVE_PREVIEW_INTERVAL_MS,
@@ -93,8 +96,10 @@ class GitterburgApp(
         self,
         dependencies: MainWindowDependencies,
         initial_state: MainWindowInitialState,
+        brand_profile: BrandProfile | None = None,
     ):
         super().__init__()
+        self.brand = brand_profile or active_brand()
         self._bind_dependencies(dependencies)
         self._initialize_application(initial_state)
 
@@ -131,6 +136,7 @@ class GitterburgApp(
         self.inline_live_slider_controller = dependencies.inline_live_slider_controller
         self.live_input_validation_controller = dependencies.live_input_validation_controller
         self.scalar_overlay_policy = dependencies.scalar_overlay_policy
+        self.feature_render_memory = dependencies.feature_render_memory
 
     def _bind_region_dependencies(self, dependencies) -> None:
         self.region_generation_cleanup = dependencies.region_generation_cleanup
@@ -156,7 +162,6 @@ class GitterburgApp(
 
     def _initialize_theme_state(self) -> None:
         self.ui_theme = self._default_ui_theme()
-        self.tab_palettes = self._default_tab_palettes()
         app = QApplication.instance()
         if app is not None:
             app.setProperty(INPUT_BUTTON_FONT_SIZE_PROPERTY, int(self.input_button_font_size))
@@ -166,6 +171,9 @@ class GitterburgApp(
     def _initialize_builders(self) -> None:
         self.page_builder = ModePageBuilder(self)
         self.navigation_builder = NavigationBuilder(self)
+        self.workbench_toolbar = WorkbenchToolbar(self)
+        self.solid_primitive_toolbar = SolidPrimitiveToolbar(self)
+        self.feature_workbench: FeatureWorkbench | None = None
 
     def _initialize_mode_catalog(self, initial_state: MainWindowInitialState) -> None:
         from services.tpms_morphology import DEFAULT_TPMS_MORPHOLOGY, DEFAULT_TPMS_SOLID_PHASE
@@ -205,7 +213,7 @@ class GitterburgApp(
 
     def _configure_window_shell(self) -> None:
         self.setWindowTitle(app_version_title())
-        icon_path = image_asset_path(APP_ICON_FILENAME)
+        icon_path = brand_asset_path(self.brand.icon_relative_path)
         if icon_path.exists():
             self.setWindowIcon(QIcon(str(icon_path)))
         self.resize(MAIN_WINDOW_DEFAULT_WIDTH, MAIN_WINDOW_DEFAULT_HEIGHT)
@@ -229,7 +237,6 @@ class GitterburgApp(
 
     def _build_main_content(self) -> None:
         self.build_header()
-        self.build_tabs()
         self.build_content()
         self.build_status_bar()
 

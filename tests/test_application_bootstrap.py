@@ -28,9 +28,11 @@ class ApplicationBootstrapTest(unittest.TestCase):
 
     def test_packaged_entrypoint_is_lightweight(self) -> None:
         """Packaged startup must show the splash before importing the main UI."""
-        spec_source = Path("Gitterburg.spec").read_text(encoding="utf-8")
         entry_source = Path("application_entry.py").read_text(encoding="utf-8")
-        self.assertIn('["application_entry.py"]', spec_source)
+        distributions = (("Gitterburg.spec", "launch_gitterburg.py"), ("Kafes.spec", "launch_kafes.py"))
+        for spec_filename, launcher_filename in distributions:
+            spec_source = Path(spec_filename).read_text(encoding="utf-8")
+            self.assertIn(f'["{launcher_filename}"]', spec_source)
         self.assertIn("from main_ui import", entry_source)
         self.assertIn("def build_main_window", entry_source)
         command = [sys.executable, "-c", "import application_entry,sys;print('main_ui' in sys.modules)"]
@@ -85,6 +87,13 @@ class ApplicationBootstrapTest(unittest.TestCase):
             application_bootstrap.INVALID_WORKER_ARGUMENT_EXIT_CODE,
             application_bootstrap.run_worker_command(arguments),
         )
+
+    def test_region_project_startup_has_no_dialog_fallback(self) -> None:
+        """Legacy project arguments must enter the shared main workbench."""
+        source = Path("application_bootstrap.py").read_text(encoding="utf-8")
+        self.assertNotIn("RegionDesignerDialog", source)
+        self.assertNotIn("run_region_designer", source)
+        self.assertIn("window.open_region_studio_project(region_project_path)", source)
 
 
 if __name__ == "__main__":

@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from branding import active_brand
 
 GITHUB_OWNER = "aserdargl"
-GITHUB_REPO = "Gitterburg-Releases"
-SETUP_ASSET_PREFIX = "SetUp_Gitterburg"
-UPDATE_DOWNLOAD_DIR = "GitterburgUpdates"
+GITHUB_REPO = active_brand().release_repository
+SETUP_ASSET_PREFIX = active_brand().setup_asset_prefix
+UPDATE_DOWNLOAD_DIR = active_brand().update_download_folder
 PARTIAL_DOWNLOAD_SUFFIX = ".part"
 UPDATE_INSTALLER_CLEANUP_PATTERNS = (
     f"*{SETUP_ASSET_PREFIX}*.exe",
@@ -13,7 +14,7 @@ UPDATE_INSTALLER_CLEANUP_PATTERNS = (
 INSTALLER_DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 INSTALLER_DOWNLOAD_TIMEOUT_SECONDS = 30.0
 UPDATE_HELPER_POWERSHELL = "powershell.exe"
-UPDATE_HELPER_SCRIPT_NAME = "Gitterburg_Update_Helper.ps1"
+UPDATE_HELPER_SCRIPT_NAME = active_brand().update_helper_filename
 UPDATE_HELPER_WAIT_SECONDS = 120
 UPDATE_HELPER_POLL_MILLISECONDS = 500
 LATEST_RELEASE_API = (

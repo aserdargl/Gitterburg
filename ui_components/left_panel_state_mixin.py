@@ -14,12 +14,9 @@ from PySide6.QtWidgets import (
     QSpinBox,
 )
 
-from constants import (
-    SUB_TABS_PERSISTENT_DEFAULT,
-    SUB_TABS_PERSISTENT_STATE_KEY,
-    TRUSS_LATTICE_LABEL,
-)
+from constants import TRUSS_LATTICE_LABEL
 from services.app_data_paths import app_data_file
+from ui_components.feature_workbench_constants import FEATURE_ROUTES_STATE_KEY
 from services.advanced_porous_spinodal_state_migration import migrate_spinodal_saved_inputs
 from services.mesh_spacing import mesh_spacing_text, normalized_mesh_spacing
 from services.model_service_constants import (
@@ -214,9 +211,7 @@ class LeftPanelStateMixin:
         return {
             "version": LEFT_PANEL_STATE_VERSION,
             "inputs": self._collect_left_panel_inputs(),
-            SUB_TABS_PERSISTENT_STATE_KEY: bool(
-                getattr(self, "sub_tabs_persistent", SUB_TABS_PERSISTENT_DEFAULT)
-            ),
+            FEATURE_ROUTES_STATE_KEY: self._collect_feature_workbench_routes(),
             LEFT_PANEL_INPUT_WIDTHS_KEY: self._collect_input_panel_widths(),
             LEFT_PANEL_MODE_OPTIONS_KEY: self._collect_left_panel_mode_options(),
             LEFT_PANEL_MULTIPLE_STATE_KEY: self._collect_left_panel_multiple_state(),
@@ -247,6 +242,10 @@ class LeftPanelStateMixin:
             if value is not None:
                 inputs[key] = value
         return inputs
+
+    def _collect_feature_workbench_routes(self) -> list[str]:
+        workbench = getattr(self, "feature_workbench", None)
+        return workbench.workspace_state() if workbench is not None else []
 
     def _saved_left_panel_inputs(self) -> dict[str, object]:
         saved = getattr(self, LEFT_PANEL_RESTORED_INPUTS_ATTR, {})
@@ -410,9 +409,14 @@ class LeftPanelStateMixin:
     def _apply_left_panel_saved_values(self, state: dict, version: int) -> None:
         inputs = getattr(self, LEFT_PANEL_RESTORED_INPUTS_ATTR, {})
         self._apply_left_panel_input_values(inputs, version)
-        self._apply_sub_tabs_persistent_state(state)
+        self._restore_feature_workbench_routes(state)
         self._restore_input_panel_widths(state)
         apply_scalar_bar_state(self, state.get(SCALAR_BAR_STATE_KEY))
+
+    def _restore_feature_workbench_routes(self, state: dict) -> None:
+        workbench = getattr(self, "feature_workbench", None)
+        if workbench is not None:
+            workbench.restore_route_keys(state.get(FEATURE_ROUTES_STATE_KEY))
 
     def _refresh_left_panel_radius_modes(self) -> None:
         for mode in self.all_modes:
@@ -768,16 +772,6 @@ class LeftPanelStateMixin:
     def _connect_left_panel_combo_save_widget(self, widget) -> None:
         if hasattr(widget, "currentTextChanged"):
             widget.currentTextChanged.connect(lambda _text: self._schedule_left_panel_state_save())
-
-    def _apply_sub_tabs_persistent_state(self, state: dict) -> None:
-        enabled = bool(state.get(SUB_TABS_PERSISTENT_STATE_KEY, SUB_TABS_PERSISTENT_DEFAULT))
-        self.sub_tabs_persistent = enabled
-        checkbox = getattr(self, "sub_tabs_persistent_checkbox", None)
-        if checkbox is not None:
-            checkbox.setChecked(enabled)
-        frame = getattr(self, "sub_tabs_frame", None)
-        if frame is not None:
-            frame.setVisible(enabled)
 
     def _schedule_left_panel_state_save(self) -> None:
         if bool(getattr(self, LEFT_PANEL_RESTORING_ATTR, False)):

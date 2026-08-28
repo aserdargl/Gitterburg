@@ -57,6 +57,20 @@ function Release-Notes {
     return "Gitterburg V$VersionValue setup release.`n`nupdateSequence: $SequenceValue"
 }
 
+function Read-ReleaseSourceBranch {
+    $configPath = Join-Path $root "update_publish_config.json"
+    $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+    return [string]$config.release_source_branch
+}
+
+function Assert-ReleaseSourceBranch {
+    $requiredBranch = Read-ReleaseSourceBranch
+    $currentBranch = (& git branch --show-current).Trim()
+    if ($LASTEXITCODE -ne 0 -or $currentBranch -ne $requiredBranch) {
+        throw "GitHub releases must be published from branch '$requiredBranch', not '$currentBranch'."
+    }
+}
+
 function Test-GhSuccess {
     param([string[]]$GhArgs)
     try {
@@ -93,6 +107,7 @@ if (-not $installer) {
     throw "Installer not found for version $Version. Build setup first."
 }
 
+Assert-ReleaseSourceBranch
 
 $gh = Find-GitHubCli
 $repoFullName = "$Owner/$Repo"

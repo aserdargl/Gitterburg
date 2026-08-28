@@ -12,12 +12,17 @@ dist_release/
 dist_installer/
 build_setup_builder/
 dist_setup_builder/
+build_branded/
+dist_branded/
 
 *_ald_regions/
 *.log
 *.tmp
 ~$*
 logs/startup_performance.jsonl
+logs/generation_performance.jsonl
+logs/ui_performance.jsonl*
+.codegraph/daemon.pid
 
 .idea/
 .claude/

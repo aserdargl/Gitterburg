@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,8 @@ from services.model_service_constants import (
     THICKNESS_CONTROL_MODE,
     THICKNESS_CONTROL_MODE_KEY,
 )
+from services.region_attachment_spec import region_attachment_spec_from_dict
+from services.region_geometry_spec import region_geometry_spec_from_dict
 
 
 _DEFAULT_MERGE_METHOD_DISPLAY_NAME = "Hermite Interpolation / Smoothstep"
@@ -92,6 +95,9 @@ def region_project_from_dict(raw: dict[str, Any]) -> RegionProject:
                 preserve_shell_thickness=normalized_preserved_shell_thickness(item.get("preserve_shell_thickness", item.get("cad_preserve_shell_thickness", 0.0))),
                 contact_tolerance=float(item.get("contact_tolerance", raw.get("contact_tolerance", CAD_BOUNDARY_PADDING_MM))),
                 parameters=dict(item.get("parameters", {})),
+                geometry=region_geometry_spec_from_dict(item.get("geometry")),
+                attachment=region_attachment_spec_from_dict(item.get("attachment")),
+                phase_origin_mm=_phase_origin(item.get("phase_origin_mm")),
             )
         )
 
@@ -140,11 +146,18 @@ def _region_input_unit_scale(item: dict[str, Any], raw: dict[str, Any]) -> float
     return 1.0
 
 
+def _phase_origin(value: Any) -> tuple[float, float, float] | None:
+    if value is None:
+        return None
+    data = tuple(float(item) for item in value)
+    return data if len(data) == 3 else None
+
+
 def region_project_to_dict(project: RegionProject) -> dict[str, Any]:
     """Convert a RegionProject to a serializable dictionary."""
     return {
-        "regions": [region.__dict__ for region in project.regions],
-        "transitions": [transition.__dict__ for transition in project.transitions],
+        "regions": [asdict(region) for region in project.regions],
+        "transitions": [asdict(transition) for transition in project.transitions],
         "output": project.output,
         "contact_tolerance": float(project.contact_tolerance),
     }

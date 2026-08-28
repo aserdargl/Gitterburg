@@ -39,8 +39,9 @@ from .region_designer_dialog import (
 from .region_studio_widgets import RegionContactNode, RegionMergeLabel
 
 from .region_studio_merge_card_mixin import RegionStudioMergeCardMixin
+from .region_attachment_mixin import RegionAttachmentMixin
 
-class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
+class RegionStudioContactsMixin(RegionAttachmentMixin, RegionStudioMergeCardMixin):
         def _region_studio_button(self, text: str, color: str, width: int) -> QPushButton:
             button = QPushButton(text)
             button.setFixedSize(width, 30)
@@ -154,6 +155,9 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
             name.setFixedWidth(60)
             title_row.addWidget(color_chip)
             title_row.addWidget(name)
+            add_btn = self._region_studio_button("Add", C_BTN_GREEN, 55)
+            add_btn.setToolTip("Add a generated region on one global-axis side.")
+            add_btn.clicked.connect(lambda _checked=False, i=index: self._region_studio_open_attachment(i))
             transparent_btn = QPushButton("Transp")
             invisible_btn = QPushButton("Hide")
             for button in (transparent_btn, invisible_btn):
@@ -161,6 +165,7 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
                 button.setFixedSize(55, 20)
                 button.setToolTip("Toggle transparent / invisible state for this region.")
             title_row.addStretch(1)
+            title_row.addWidget(add_btn)
             diagnostics = self._region_studio_diagnostics(recipe)
             split_btn = None
             if diagnostics.get("can_split"):
@@ -304,12 +309,9 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
             return card
 
         def _region_studio_diagnostics(self, recipe) -> dict:
-            path = str(getattr(recipe, "input", "") or "")
-            try:
-                stat = Path(path).stat()
-                cache_key = (str(Path(path).resolve()), int(stat.st_mtime_ns), int(stat.st_size))
-            except Exception:
-                cache_key = (path, 0, 0)
+            from services.region_geometry_loader import region_geometry_cache_key
+
+            cache_key = region_geometry_cache_key(recipe)
             cache = getattr(self.app, "_region_studio_diagnostics_cache", None)
             if cache is None:
                 cache = {}
@@ -318,9 +320,9 @@ class RegionStudioContactsMixin(RegionStudioMergeCardMixin):
             if cached is not None:
                 return dict(cached)
             try:
-                from services.region_project_mesh import mesh_region_diagnostics
+                from services.region_project_mesh import mesh_region_recipe_diagnostics
 
-                data = mesh_region_diagnostics(path)
+                data = mesh_region_recipe_diagnostics(recipe)
             except Exception as exc:
                 return {
                     "label": "Diag: unreadable mesh",

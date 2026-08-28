@@ -13,6 +13,7 @@ from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
 
+from branding import active_brand
 from services.startup_performance_constants import (
     DEVELOPMENT_LOG_PATH,
     STARTUP_EVENT_COMPLETED,
@@ -148,7 +149,12 @@ def _startup_log_path() -> Path:
     if not getattr(sys, "frozen", False):
         return DEVELOPMENT_LOG_PATH
     local_data = Path(os.environ.get("LOCALAPPDATA", str(Path.cwd())))
-    return local_data / "Gitterburg" / STARTUP_LOG_DIRECTORY_NAME / STARTUP_LOG_FILENAME
+    return (
+        local_data
+        / active_brand().app_data_folder
+        / STARTUP_LOG_DIRECTORY_NAME
+        / STARTUP_LOG_FILENAME
+    )
 
 
 def _rotating_handler(path: Path) -> RotatingFileHandler:
@@ -160,4 +166,3 @@ def _rotating_handler(path: Path) -> RotatingFileHandler:
     )
     handler.setFormatter(logging.Formatter("%(message)s"))
     return handler
-

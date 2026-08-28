@@ -8,6 +8,9 @@ import numpy as np
 from core.grid import build_graded_grid, build_grid
 from services.core_layer_cell_size import core_layer_grid_cell_size
 from services.core_layer_geometry import core_layer_structures_have_volumes, core_layer_volume_bounds
+from services.existing_hybrid_grid import build_existing_hybrid_grid
+from services.existing_hybrid_source import ExistingHybridSource
+from services.existing_hybrid_source_constants import EXISTING_HYBRID_SOURCE_KEY
 from services.model_generation_context import ModelGenerationContext
 from services.model_service_constants import CORE_LAYER_ENABLED_KEY, CORE_LAYERS_MODE
 
@@ -49,6 +52,9 @@ def build_model_grid(
     """Build the model grid for the supplied generation mode."""
     expanded_boundary_grid = context.sandwich_enabled or any(float(v) > 0.0 for v in context.boundary_layer_pad)
     boundary_type = GRID_BOUNDARY_CUBOID if expanded_boundary_grid else context.boundary_type
+    source = values.get(EXISTING_HYBRID_SOURCE_KEY)
+    if isinstance(source, ExistingHybridSource):
+        return _existing_hybrid_grid(values, source, context, boundary_type)
     if mode == "Anisotropic":
         return _anisotropic_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
     if mode in POROUS_GRID_MODES:
@@ -60,6 +66,18 @@ def build_model_grid(
     if mode == CORE_LAYERS_MODE or values.get(CORE_LAYER_ENABLED_KEY):
         return _core_layers_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
     return _uniform_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
+
+
+def _existing_hybrid_grid(
+    values: dict[str, Any], source: ExistingHybridSource,
+    context: ModelGenerationContext, boundary_type: str,
+) -> ModelGrid:
+    cell_size = values["cell"]
+    dims = [length / max(float(cell_size), GRID_EPSILON) for length in context.grid_lengths]
+    result = build_existing_hybrid_grid(
+        source, cell_size, context.grid_lengths, boundary_type, context.radius_value,
+    )
+    return ModelGrid(*result, cell_size=cell_size, dims=dims)
 
 
 def _anisotropic_grid(

@@ -125,6 +125,7 @@ class MultiplePageMixin(MultipleEmbeddedStateMixin, MultipleGridStateMixin, Mult
         self._ensure_multiple_state()
         scroll, _, layout = self._make_scroll_page()
         self._add_multiple_header(layout)
+        self._add_multiple_properties_group(layout)
         self._add_multiple_structure_group(layout)
         self._add_multiple_sample_group(layout)
         self._add_multiple_porous_group(layout)
@@ -195,18 +196,43 @@ class MultiplePageMixin(MultipleEmbeddedStateMixin, MultipleGridStateMixin, Mult
         )
         self.app.page_meta[MULTIPLE_MODE] = {"title": title, "subtitle": subtitle, "groups": []}
 
-    def _build_multiple_tools_bar(self, layout) -> None:
-        """Build the Multiple toolbar inside the sub-tab panel."""
-        self._ensure_multiple_state()
-        self._add_grid_tool(layout, "X", "multiple_grid_x_spin", self.app.multiple_grid_x)
-        self._add_grid_tool(layout, "Y", "multiple_grid_y_spin", self.app.multiple_grid_y)
-        self._add_grid_tool(layout, "Z", "multiple_grid_z_spin", self.app.multiple_grid_z)
-        self._add_multiple_toolbar_combo(layout)
-        self._add_multiple_selection_highlight_tool(layout)
-        self._add_multiple_color_tool(layout)
-        self._add_multiple_chain_tool(layout)
-        self._add_multiple_add_tool(layout)
+    def _add_multiple_properties_group(self, layout) -> None:
+        group = self._make_group("Multiple Properties")
+        group.setObjectName("MultiplePropertiesGroup")
+        group_layout = group.layout()
+        self._add_multiple_grid_tools(group_layout)
+        self._add_multiple_sample_tools(group_layout)
+        self._add_multiple_property_actions(group_layout)
+        layout.addWidget(group)
         self._sync_multiple_toolbar()
+
+    def _add_multiple_grid_tools(self, layout) -> None:
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+        for label, attr in (("X", "multiple_grid_x"), ("Y", "multiple_grid_y"), ("Z", "multiple_grid_z")):
+            self._add_grid_tool(row, label, f"{attr}_spin", getattr(self.app, attr))
+        row.addStretch()
+        layout.addLayout(row)
+
+    def _add_multiple_sample_tools(self, layout) -> None:
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+        self._add_multiple_toolbar_combo(row)
+        self._add_multiple_selection_highlight_tool(row)
+        self._add_multiple_color_tool(row)
+        row.addStretch()
+        layout.addLayout(row)
+
+    def _add_multiple_property_actions(self, layout) -> None:
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+        self._add_multiple_chain_tool(row)
+        self._add_multiple_add_tool(row)
+        row.addStretch()
+        layout.addLayout(row)
 
     def _add_grid_tool(self, layout, label: str, attr: str, value: int) -> None:
         title = QLabel(label)

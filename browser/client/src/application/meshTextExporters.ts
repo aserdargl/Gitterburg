@@ -1,5 +1,6 @@
 import type { MeshExportFormat } from "../domain/MeshExportFormat";
 import type { PreviewMesh } from "../domain/PreviewMesh";
+import { activeBrand } from "../branding/brandCatalog";
 
 /** Serialize one supported text-based triangle mesh format. */
 export function meshExportText(mesh: PreviewMesh, format: Exclude<MeshExportFormat, "step" | "3mf" | "vtu">): string {
@@ -24,7 +25,8 @@ function plyText(mesh: PreviewMesh): string {
 function stlText(mesh: PreviewMesh): string {
   const facets = [];
   for (let index = 0; index < mesh.indices.length; index += 3) facets.push(facet(mesh, index));
-  return `solid gitterburg\n${facets.join("\n")}\nendsolid gitterburg\n`;
+  const solidName = activeBrand().key;
+  return `solid ${solidName}\n${facets.join("\n")}\nendsolid ${solidName}\n`;
 }
 
 function facet(mesh: PreviewMesh, offset: number): string {

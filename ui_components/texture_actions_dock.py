@@ -14,9 +14,6 @@ from constants import (
     STICKY_ACTION_BUTTON_WIDTH,
     STICKY_ACTIONS_BACKGROUND,
     STICKY_ACTIONS_BORDER,
-    STICKY_ACTIONS_BOTTOM_GAP,
-    STICKY_ACTIONS_SIDE_GAP,
-    STICKY_ACTIONS_TOP_GAP,
 )
 from services.texture.surface_style_catalog import TEXTURE_STUDIO_MODE
 from ui_components.sticky_actions_bar_constants import STICKY_ACTION_ROW_SPACING
@@ -62,6 +59,7 @@ def _make_dock() -> QWidget:
     dock = QWidget()
     dock.setObjectName(TEXTURE_ACTION_DOCK_OBJECT_NAME)
     dock.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+    dock.setFixedHeight(ACTION_BUTTON_HEIGHT)
     dock.setStyleSheet(_dock_style())
     return dock
 
@@ -76,9 +74,7 @@ def _dock_style() -> str:
 
 def _make_row(dock: QWidget) -> QHBoxLayout:
     outer = QVBoxLayout(dock)
-    outer.setContentsMargins(
-        STICKY_ACTIONS_SIDE_GAP, STICKY_ACTIONS_TOP_GAP, 0, STICKY_ACTIONS_BOTTOM_GAP
-    )
+    outer.setContentsMargins(0, 0, 0, 0)
     row = QHBoxLayout()
     row.setSpacing(STICKY_ACTION_ROW_SPACING)
     outer.addLayout(row)

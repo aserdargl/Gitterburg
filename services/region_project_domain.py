@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from constants import DEFAULT_TPMS_ITEM
+from services.region_attachment_spec import RegionAttachmentSpec
+from services.region_geometry_spec import RegionGeometrySpec
 from services.model_service_constants import DEFAULT_FIELD_THICKNESS_MM, DENSITY_CONTROL_MODE
 
 
@@ -44,6 +46,9 @@ class RegionRecipe:
     preserve_shell_thickness: float = CAD_REGION_DEFAULT_PRESERVED_SHELL_THICKNESS
     contact_tolerance: float = CAD_BOUNDARY_PADDING_MM
     parameters: dict[str, Any] = field(default_factory=dict)
+    geometry: RegionGeometrySpec | None = None
+    attachment: RegionAttachmentSpec | None = None
+    phase_origin_mm: tuple[float, float, float] | None = None
 
 
 @dataclass

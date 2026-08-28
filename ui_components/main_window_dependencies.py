@@ -7,6 +7,7 @@ from services.generation_lifecycle_protocol import GenerationLifecycleProtocol
 from services.generation_request_builder_protocol import (
     GenerationRequestBuilderProtocol,
 )
+from services.feature_render_memory import FeatureRenderMemory
 from services.left_panel_state_repository import LeftPanelStateRepository
 from services.model_cache_protocol import ModelCacheProtocol
 from services.product_action_queue_protocol import ProductActionQueueProtocol
@@ -46,6 +47,7 @@ class GenerationDependencies:
     inline_live_slider_controller: InlineLiveSliderController
     live_input_validation_controller: LiveInputValidationController
     scalar_overlay_policy: ScalarOverlayPolicy
+    feature_render_memory: FeatureRenderMemory
 
 
 @dataclass(frozen=True)

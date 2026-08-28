@@ -2,6 +2,8 @@ from __future__ import annotations
 
 """Constants for generated mesh export formats."""
 
+from branding import active_brand
+
 MESH_EXPORT_FORMAT_STL = "STL"
 MESH_EXPORT_FORMAT_3MF = "3MF"
 MESH_EXPORT_FORMAT_OBJ = "OBJ"
@@ -26,7 +28,7 @@ MESH_EXPORT_FILTER_BY_FORMAT = {
 
 MESH_EXPORT_SUPPORTED_FORMATS = tuple(MESH_EXPORT_EXTENSION_BY_FORMAT)
 MESH_EXPORT_DIALOG_FORMATS = MESH_EXPORT_SUPPORTED_FORMATS
-MESH_EXPORT_DEFAULT_FILENAME = "Gitterburg_output"
+MESH_EXPORT_DEFAULT_FILENAME = f"{active_brand().export_prefix}_output"
 MESH_EXPORT_DIALOG_TITLE = "Surface Export"
 MESH_EXPORT_DIALOG_SUBTITLE = "Choose a standard surface mesh format."
 MESH_EXPORT_DIALOG_OBJECT_NAME = "meshExportDialog"

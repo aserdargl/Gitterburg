@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 
+import { storageKey } from "../../branding/brandCatalog";
 import type { ScalarOverlayMode } from "../three/scalarColorMap";
 import { readStoredJson } from "../storage/readStoredJson";
 
-const STORAGE_KEY = "gitterburg.scalar.legend.titles.v1";
+const STORAGE_KEY = storageKey("scalar.legend.titles.v1");
 type ScalarLegendTitles = Partial<Record<ScalarOverlayMode, string>>;
 
 /** Persist a separate scalar-ruler title for every overlay mode. */

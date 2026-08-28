@@ -4,6 +4,11 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QComboBox, QWidget
 
 from services.file_dialog_history import get_open_file_name
+from services.application_edition_constants import (
+    PUBLIC_RELEASE_CAD_MAIN_TAB_ID,
+    PUBLIC_RELEASE_CAD_STUDIO_MODE,
+)
+from services.application_edition_policy import is_main_tab_available
 from services.mesh_auto_spacing import auto_mesh_resolution, auto_mesh_spacing
 from services.mesh_spacing import (
     mesh_spacing_from_mm,
@@ -65,12 +70,31 @@ from ui_components.button_styles import tight_action_button_style
 from ui_components.cad_region_mesh_mixin import CadRegionMeshMixin
 from ui_components.main_window_mode_value_mixin import MainWindowModeValueMixin
 from ui_components.fdm_background_operations_mixin import FdmBackgroundOperationsMixin
+from ui_components.sticky_actions_bar import set_status_action_buttons_visible
 
 class MainWindowModeStateMixin(
     CadRegionMeshMixin,
     FdmBackgroundOperationsMixin,
     MainWindowModeValueMixin,
 ):
+        def open_region_studio(self) -> None:
+            """Open Region Studio inside the shared application workbench."""
+            if not is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID):
+                return
+            self.switch_main_tab(PUBLIC_RELEASE_CAD_MAIN_TAB_ID)
+            self.switch_sub_tab(PUBLIC_RELEASE_CAD_STUDIO_MODE)
+
+        def open_region_studio_project(self, project_path: str) -> None:
+            """Load a Region Studio project inside the shared workbench."""
+            from services.region_project_repository import load_region_project
+
+            self.open_region_studio()
+            self.region_studio_project = load_region_project(project_path)
+            self.page_builder._region_studio_refresh_table()
+            self.page_builder._region_contacts_refresh()
+            self.page_builder._show_region_import_preview()
+            self.status.setText(f"Region project loaded: {project_path}")
+
         def _is_mesh_input_key(self, key: str) -> bool:
             return key.endswith("_mesh")
 
@@ -603,10 +627,7 @@ class MainWindowModeStateMixin(
             return max(self._collect_mode_panel_width_candidates(mode_widget)) + INPUT_PANEL_HINT_PADDING
 
         def _collect_mode_panel_width_candidates(self, mode_widget: QWidget) -> list[int]:
-            width_candidates: list[int] = self._mode_widget_width_candidates(mode_widget)
-            if hasattr(self, "sticky_actions_group"):
-                width_candidates.append(self.sticky_actions_group.minimumSizeHint().width())
-            return width_candidates
+            return self._mode_widget_width_candidates(mode_widget)
 
         def _mode_widget_width_candidates(self, mode_widget: QWidget) -> list[int]:
             widgets = [mode_widget]
@@ -629,11 +650,12 @@ class MainWindowModeStateMixin(
                 hidden = self.current_mode in NON_GENERATIVE_MODES
                 self.sticky_actions_group.setMaximumHeight(0 if hidden else 16777215)
                 self.sticky_actions_group.setVisible(not hidden)
+                self.sticky_mesh_auto_btn.setVisible(not hidden)
+                set_status_action_buttons_visible(self, not hidden)
                 self.texture_actions_group.setVisible(self.current_mode == TEXTURE_STUDIO_MODE)
                 self._sync_sticky_generate_active_button()
                 if hasattr(self, "_sync_left_panel_content_spacer"):
                     self._sync_left_panel_content_spacer()
-                self.left_panel.layout().activate()
             if self.current_mode in NON_GENERATIVE_MODES:
                 return
             if hasattr(self, "sticky_cad_mesh_btn"):

@@ -1,6 +1,4 @@
 STATUS_NOTIFICATION_HISTORY_LIMIT = 50
-STATUS_NOTIFICATION_BLINK_INTERVAL_MS = 450
-
 STATUS_FRAME_STYLE = (
     "QFrame#PanelFrame { background: #DCEED8; border: 1px solid #78A870; "
     "border-radius: 8px; }"
@@ -22,24 +20,12 @@ STATUS_BUTTON_STYLES = {
         "QPushButton { background: #78A870; color: #FFFFFF; border: 2px solid #356032; "
         "border-radius: 6px; padding: 0px; }"
     ),
-    "information_dim": (
-        "QPushButton { background: #DCEED8; color: #18351A; border: 1px solid #78A870; "
-        "border-radius: 6px; padding: 0px; }"
-    ),
     "warning_on": (
         "QPushButton { background: #FFE16B; color: #261E08; border: 2px solid #8A6C00; "
         "border-radius: 6px; padding: 0px; }"
     ),
-    "warning_dim": (
-        "QPushButton { background: #FFF4BD; color: #261E08; border: 1px solid #D4B84E; "
-        "border-radius: 6px; padding: 0px; }"
-    ),
     "error_on": (
         "QPushButton { background: #D75A4A; color: #FFFFFF; border: 2px solid #8D261B; "
-        "border-radius: 6px; padding: 0px; }"
-    ),
-    "error_dim": (
-        "QPushButton { background: #F6B1A8; color: #8D261B; border: 1px solid #B74735; "
         "border-radius: 6px; padding: 0px; }"
     ),
 }

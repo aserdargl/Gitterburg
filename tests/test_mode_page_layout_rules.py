@@ -252,16 +252,16 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertIn("self.stacked_widget.setCurrentIndex(index)", source)
         self.assertIn("page.setGeometry(self.stacked_widget.contentsRect())", source)
         self.assertIn("self.stacked_widget.updateGeometry()", source)
-        self.assertIn("LEFT_PANEL_STACK_ACTION_GAP", source)
+        self.assertIn("self._property_stack_available_height()", source)
         self.assertIn("self._sync_left_panel_stack_height()", mode_state_source)
-        repaint_block = source.split("def _force_layout_repaint", 1)[1].split("def build_status_bar", 1)[0]
+        repaint_block = source.split("def _apply_layout_refresh", 1)[1].split("def build_status_bar", 1)[0]
         self.assertIn("self._sync_left_panel_stack_height()", repaint_block)
         self.assertIn("layout.activate()", repaint_block)
         self.assertLess(
             mode_state_source.index("self._sync_sticky_mesh_control()"),
             mode_state_source.index("self._sync_left_panel_stack_height()"),
         )
-        self.assertIn("self._visible_sticky_actions_height()", source)
+        self.assertNotIn("self._visible_sticky_actions_height()", source)
         self.assertIn("def _target_stack_height", source)
 
     def test_fdm_and_fusion_stacks_use_all_available_height(self) -> None:
@@ -294,14 +294,13 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertIn("STICKY_ACTIONS_TOP_GAP", block)
         self.assertNotIn("#C0AE7A", block)
 
-    def test_left_panel_extra_space_pushes_sticky_actions_to_bottom(self) -> None:
-        """Unused left-panel height must keep actions anchored near the lower edge."""
-        source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
-        block = source.split("def build_left_panel", 1)[1].split("def _ensure_mode_page", 1)[0]
+    def test_feature_tree_extra_space_pushes_mesh_actions_to_bottom(self) -> None:
+        """Unused tree height must keep shared mesh actions near the lower edge."""
+        source = Path("ui_components/feature_workbench.py").read_text(encoding="utf-8")
+        block = source.split("def _build_tree_panel", 1)[1].split("def _panel_layout", 1)[0]
         sticky_block = Path("ui_components/sticky_actions_bar.py").read_text(encoding="utf-8")
 
-        self.assertLess(block.index("left_panel_content_spacer"), block.index("build_sticky_actions_bar(self, layout)"))
-        self.assertIn("QSizePolicy.Policy.Expanding", block)
+        self.assertLess(block.index("layout.addStretch(1)"), block.index("self.mesh_controls_builder(self.app, layout)"))
         self.assertIn("STICKY_ACTIONS_BOTTOM_GAP", sticky_block)
 
     def test_full_height_modes_disable_left_panel_spacer(self) -> None:

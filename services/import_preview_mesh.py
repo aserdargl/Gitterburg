@@ -58,15 +58,9 @@ def _combine_meshes(meshes):
 
 def _load_recipe_surface(recipe):
     """Load one recipe surface and honor its configured unit scale."""
-    from services.import_geometry import load_imported_geometry
+    from services.region_geometry_loader import load_region_geometry
 
-    surface = load_imported_geometry(str(recipe.input)).mesh
-    scale = float(getattr(recipe, "input_unit_scale", 1.0) or 1.0)
-    if abs(scale - 1.0) <= np.finfo(float).eps:
-        return surface
-    scaled = surface.copy(deep=True)
-    scaled.points = np.asarray(scaled.points) * scale
-    return scaled
+    return load_region_geometry(recipe).mesh
 
 
 def _region_ranges(recipes: Sequence[Any], meshes: Sequence[Any]) -> list[dict[str, Any]]:

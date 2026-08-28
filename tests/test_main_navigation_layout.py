@@ -3,45 +3,36 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from mode_catalog import MAIN_TABS
-from services.application_edition_policy import available_main_tabs
-from ui_components.main_window_startup_constants import (
-    MAIN_WINDOW_LAYOUT_MARGIN,
-    MAIN_WINDOW_MIN_WIDTH,
-)
-from ui_components.navigation import (
-    MAIN_NAV_ACTION_SEPARATOR_WIDTH,
-    MAIN_NAV_ACTION_WIDTHS,
-    MAIN_NAV_MARGIN,
-    MAIN_NAV_SPACING,
-    MAIN_TAB_WIDTH,
-)
+from ui_components.feature_workbench_constants import WORKBENCH_MIN_WIDTH
+from ui_components.main_window_startup_constants import MAIN_WINDOW_LAYOUT_MARGIN, MAIN_WINDOW_MIN_WIDTH
+
+
+RIGHT_PANEL_MIN_WIDTH = 480
+OUTER_SPLITTER_HANDLE_WIDTH = 8
 
 
 class MainNavigationLayoutTest(unittest.TestCase):
-    """Regression checks for minimum-width main navigation layout."""
+    """Regression checks for the classic Windows workbench shell."""
 
-    def test_main_navigation_button_budget_fits_minimum_window(self) -> None:
-        """Main navigation buttons must not overlap at the app minimum width."""
-        public_main_tabs = available_main_tabs(MAIN_TABS)
-        widget_count = len(public_main_tabs) + len(MAIN_NAV_ACTION_WIDTHS) + 1
-        available_width = MAIN_WINDOW_MIN_WIDTH - (2 * MAIN_WINDOW_LAYOUT_MARGIN) - (2 * MAIN_NAV_MARGIN)
-        required_width = (
-            (len(public_main_tabs) * MAIN_TAB_WIDTH)
-            + MAIN_NAV_ACTION_SEPARATOR_WIDTH
-            + sum(MAIN_NAV_ACTION_WIDTHS.values())
-        )
-        required_width += widget_count * MAIN_NAV_SPACING
+    def test_workbench_budget_fits_minimum_window(self) -> None:
+        """Feature tree, properties, and viewport must fit at minimum width."""
+        required = WORKBENCH_MIN_WIDTH + RIGHT_PANEL_MIN_WIDTH + OUTER_SPLITTER_HANDLE_WIDTH
+        available = MAIN_WINDOW_MIN_WIDTH - (2 * MAIN_WINDOW_LAYOUT_MARGIN)
+        self.assertLessEqual(required, available)
 
-        self.assertLessEqual(required_width, available_width)
+    def test_command_toolbar_precedes_workspace(self) -> None:
+        """The stable command bar must be built before the main content."""
+        source = Path("main_ui.py").read_text(encoding="utf-8")
+        header_index = source.index("self.build_header()")
+        content_index = source.index("self.build_content()")
+        self.assertLess(header_index, content_index)
 
-    def test_main_navigation_keeps_separator_before_open_action(self) -> None:
-        """The utility actions remain visually separated from the 3D tab."""
-        source = Path("ui_components/navigation.py").read_text(encoding="utf-8")
-        separator_index = source.index("action_separator = QLabel(MAIN_NAV_ACTION_SEPARATOR_TEXT)")
-        open_index = source.index("(self.app.btn_open_project, MAIN_NAV_ACTION_WIDTHS[\"open_project\"])")
-
-        self.assertLess(separator_index, open_index)
+    def test_decorative_header_source_is_removed(self) -> None:
+        """The old ornamental header must not survive as a fallback."""
+        source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
+        self.assertNotIn("_GothicHeaderFrame", source)
+        self.assertNotIn("Background1.jpg", source)
+        self.assertNotIn("qlineargradient", source.split("def build_header", 1)[1].split("def build_content", 1)[0])
 
 
 if __name__ == "__main__":

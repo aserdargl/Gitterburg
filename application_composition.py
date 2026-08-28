@@ -5,6 +5,7 @@ from typing import Any
 
 from services.app_data_paths import app_data_file
 from services.generation_dispatcher import GenerationDispatcher
+from services.feature_render_memory import FeatureRenderMemory
 from services.generation_lifecycle import GenerationLifecycle
 from services.generation_request_builder import GenerationRequestBuilder
 from services.left_panel_state_repository import LeftPanelStateRepository
@@ -71,6 +72,7 @@ def _generation_dependencies(model_cache: ModelCache) -> GenerationDependencies:
         inline_live_slider_controller=InlineLiveSliderController(),
         live_input_validation_controller=LiveInputValidationController(),
         scalar_overlay_policy=ScalarOverlayPolicy(),
+        feature_render_memory=FeatureRenderMemory(),
     )
 
 

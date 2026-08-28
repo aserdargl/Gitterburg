@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any, Protocol
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QMenu, QSizePolicy, QVBoxLayout, QWidget
 
 from constants import (
     ACTION_BUTTON_HEIGHT,
@@ -39,7 +39,6 @@ from services.tetra_interior_policy import (
 )
 from ui_components.button_styles import tight_action_button_style
 from ui_components.sticky_actions_bar_constants import (
-    STICKY_ACTION_ROW_SPACING,
     STICKY_ADAPTIVE_INTERIOR_TEXT,
     STICKY_ADAPTIVE_INTERIOR_TOOLTIP,
     STICKY_CAD_MESH_BUTTON_TEXT,
@@ -57,9 +56,9 @@ from ui_components.sticky_actions_bar_constants import (
     STICKY_MESH_LINE_EDIT_STYLE,
     STICKY_MESH_SPINBOX_STYLE,
     STICKY_MESH_UNIT_COMBO_STYLE,
+    STICKY_OUTPUT_BUTTON_TEXT,
     STICKY_REPRESENTATION_COMBO_WIDTH,
     STICKY_REPRESENTATION_ITEMS,
-    STICKY_REPRESENTATION_LABEL_TEXT,
     STICKY_REPRESENTATION_TOOLTIP,
     STICKY_PREVIEW_BUTTON_TEXT,
     STICKY_PREVIEW_BUTTON_TOOLTIP,
@@ -115,17 +114,26 @@ class StickyActionOwner(Protocol):
         """Export the current model as a validated STEP B-Rep solid."""
 
 
-def build_sticky_actions_bar(owner: StickyActionOwner, layout: QVBoxLayout) -> None:
-    """Build the shared lower action dock for the left panel."""
+def build_feature_tree_mesh_controls(owner: StickyActionOwner, layout: QVBoxLayout) -> None:
+    """Build shared mesh controls below the Feature Tree."""
     dock = _make_dock()
     owner.sticky_actions_group = dock
+    _make_auto_mesh_button(owner)
+    _create_generation_buttons(owner)
     outer = QVBoxLayout(dock)
     _configure_outer_layout(outer)
     _add_divider(outer)
     _add_header_row(owner, outer)
     _add_representation_row(owner, outer)
-    _add_actions_row(owner, outer)
+    _add_generation_row(owner, outer)
+    _connect_generation_buttons(owner)
     layout.addWidget(dock, 0)
+
+
+def set_status_action_buttons_visible(owner: StickyActionOwner, visible: bool) -> None:
+    """Keep shared generation actions aligned with mode availability."""
+    for button in _action_buttons(owner):
+        button.setVisible(visible)
 
 
 def _make_dock() -> QWidget:
@@ -172,7 +180,6 @@ def _add_header_row(owner: StickyActionOwner, outer: QVBoxLayout) -> None:
     header_widget = _row_widget()
     header_row = QHBoxLayout(header_widget)
     _configure_row_layout(header_row, STICKY_ACTIONS_HEADER_SPACING)
-    header_row.addWidget(_make_auto_mesh_button(owner))
     header_row.addWidget(_make_cad_mesh_button(owner))
     header_row.addWidget(_make_mesh_label())
     header_row.addWidget(_make_mesh_input(owner), 0, Qt.AlignmentFlag.AlignRight)
@@ -187,12 +194,22 @@ def _add_representation_row(owner: StickyActionOwner, outer: QVBoxLayout) -> Non
     row_widget = _row_widget()
     row = QHBoxLayout(row_widget)
     _configure_row_layout(row, STICKY_ACTIONS_HEADER_SPACING)
-    row.addWidget(_make_representation_label())
     row.addWidget(_make_representation_combo(owner))
     row.addWidget(_make_adaptive_interior_checkbox(owner))
     row.addStretch(1)
     outer.addWidget(row_widget, 0, Qt.AlignmentFlag.AlignLeft)
     outer.addSpacing(STICKY_HEADER_BOTTOM_SPACING)
+
+
+def _add_generation_row(owner: StickyActionOwner, outer: QVBoxLayout) -> None:
+    row_widget = _row_widget()
+    row = QHBoxLayout(row_widget)
+    _configure_row_layout(row, STICKY_ACTIONS_HEADER_SPACING)
+    row.addWidget(owner.sticky_preview_btn)
+    row.addWidget(owner.sticky_generate_btn)
+    row.addWidget(owner.sticky_output_btn)
+    row.addStretch(1)
+    outer.addWidget(row_widget, 0, Qt.AlignmentFlag.AlignLeft)
 
 
 def _row_widget() -> QWidget:
@@ -239,12 +256,6 @@ def _make_cad_mesh_button(owner: StickyActionOwner):
 
 def _make_mesh_label() -> QLabel:
     label = QLabel(STICKY_MESH_LABEL_TEXT)
-    label.setStyleSheet(STICKY_MESH_LABEL_STYLE)
-    return label
-
-
-def _make_representation_label() -> QLabel:
-    label = QLabel(STICKY_REPRESENTATION_LABEL_TEXT)
     label.setStyleSheet(STICKY_MESH_LABEL_STYLE)
     return label
 
@@ -304,21 +315,8 @@ def _make_mesh_unit_combo(owner: StickyActionOwner) -> QComboBox:
     return owner.sticky_mesh_unit_combo
 
 
-def _add_actions_row(owner: StickyActionOwner, outer: QVBoxLayout) -> None:
-    actions_row = _row_widget()
-    actions_layout = QHBoxLayout(actions_row)
-    _configure_row_layout(actions_layout, STICKY_ACTION_ROW_SPACING)
-    actions_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
-    _create_action_buttons(owner)
-    _size_action_buttons(owner)
-    _connect_action_buttons(owner)
-    _append_action_buttons(owner, actions_layout)
-    outer.addWidget(actions_row, 0, Qt.AlignmentFlag.AlignLeft)
-
-
-def _create_action_buttons(owner: StickyActionOwner) -> None:
-    owner.sticky_preview_btn = owner.page_builder._make_action_button(STICKY_PREVIEW_BUTTON_TEXT, C_BTN_BLUE)
-    owner.sticky_preview_btn.setToolTip(STICKY_PREVIEW_BUTTON_TOOLTIP)
+def _create_generation_buttons(owner: StickyActionOwner) -> None:
+    owner.sticky_preview_btn = _make_preview_button(owner)
     owner.sticky_generate_btn = owner.page_builder._make_action_button(UI_LABELS["EN"]["generate"], C_BTN_GREEN)
     owner.sticky_save_btn = owner.page_builder._make_action_button(STICKY_SURFACE_EXPORT_BUTTON_TEXT, C_BTN_BLUE)
     owner.sticky_save_btn.setToolTip(STICKY_SURFACE_EXPORT_BUTTON_TOOLTIP)
@@ -326,12 +324,38 @@ def _create_action_buttons(owner: StickyActionOwner) -> None:
     owner.sticky_fem_mesh_btn.setToolTip(STICKY_FEM_MESH_BUTTON_TOOLTIP)
     owner.sticky_step_solid_btn = owner.page_builder._make_action_button(STICKY_STEP_SOLID_BUTTON_TEXT, C_BTN_BEIGE)
     owner.sticky_step_solid_btn.setToolTip(STICKY_STEP_SOLID_BUTTON_TOOLTIP)
-
-
-def _size_action_buttons(owner: StickyActionOwner) -> None:
-    _set_sticky_action_button_size(owner.sticky_preview_btn, STICKY_PREVIEW_BUTTON_WIDTH)
-    for button in _standard_action_buttons(owner):
+    owner.sticky_output_btn = _make_output_button(owner)
+    for button in (owner.sticky_generate_btn, owner.sticky_output_btn):
         _set_sticky_action_button_size(button, STICKY_ACTION_BUTTON_WIDTH)
+
+
+def _make_preview_button(owner: StickyActionOwner):
+    button = owner.page_builder._make_action_button(STICKY_PREVIEW_BUTTON_TEXT, C_BTN_BLUE)
+    button.setToolTip(STICKY_PREVIEW_BUTTON_TOOLTIP)
+    _set_sticky_action_button_size(button, STICKY_PREVIEW_BUTTON_WIDTH)
+    button.clicked.connect(lambda: owner.run_parametric_generator(owner.current_mode))
+    return button
+
+
+def _make_output_button(owner: StickyActionOwner):
+    button = owner.page_builder._make_action_button(STICKY_OUTPUT_BUTTON_TEXT, C_BTN_BEIGE)
+    button.setMenu(_make_output_menu(owner, button))
+    _parent_hidden_output_buttons(owner, button)
+    return button
+
+
+def _make_output_menu(owner: StickyActionOwner, button) -> QMenu:
+    menu = QMenu(button)
+    menu.addAction(STICKY_SURFACE_EXPORT_BUTTON_TEXT, owner.save_current_surface_mesh)
+    menu.addAction(STICKY_FEM_MESH_BUTTON_TEXT, owner.open_fem_mesh_dialog)
+    menu.addAction(STICKY_STEP_SOLID_BUTTON_TEXT, owner.save_current_step_solid)
+    return menu
+
+
+def _parent_hidden_output_buttons(owner: StickyActionOwner, parent) -> None:
+    for button in (owner.sticky_save_btn, owner.sticky_fem_mesh_btn, owner.sticky_step_solid_btn):
+        button.setParent(parent)
+        button.hide()
 
 
 def _set_sticky_action_button_size(button: Any, width: int) -> None:
@@ -339,8 +363,7 @@ def _set_sticky_action_button_size(button: Any, width: int) -> None:
     button.setFixedSize(width, ACTION_BUTTON_HEIGHT)
 
 
-def _connect_action_buttons(owner: StickyActionOwner) -> None:
-    owner.sticky_preview_btn.clicked.connect(lambda: owner.run_parametric_generator(owner.current_mode))
+def _connect_generation_buttons(owner: StickyActionOwner) -> None:
     owner.sticky_generate_btn.clicked.connect(lambda: owner.run_generator(owner.current_mode))
     owner.sticky_save_btn.clicked.connect(owner.save_current_surface_mesh)
     owner.sticky_fem_mesh_btn.clicked.connect(owner.open_fem_mesh_dialog)
@@ -348,19 +371,5 @@ def _connect_action_buttons(owner: StickyActionOwner) -> None:
     owner.sticky_cad_mesh_btn.clicked.connect(owner.apply_sticky_mesh_to_cad_regions)
 
 
-def _append_action_buttons(owner: StickyActionOwner, layout: QHBoxLayout) -> None:
-    for button in _action_buttons(owner):
-        layout.addWidget(button)
-
-
 def _action_buttons(owner: StickyActionOwner) -> tuple[Any, ...]:
-    return (owner.sticky_preview_btn, *_standard_action_buttons(owner))
-
-
-def _standard_action_buttons(owner: StickyActionOwner) -> tuple[Any, ...]:
-    return (
-        owner.sticky_generate_btn,
-        owner.sticky_save_btn,
-        owner.sticky_fem_mesh_btn,
-        owner.sticky_step_solid_btn,
-    )
+    return (owner.sticky_preview_btn, owner.sticky_generate_btn, owner.sticky_output_btn)

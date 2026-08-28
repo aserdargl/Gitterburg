@@ -1,11 +1,14 @@
 {
-  "name": "gitterburg-web",
+  "name": "lattice-studio-web",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "npm run build:gitterburg",
+    "build:gitterburg": "tsc -b && vite build --mode gitterburg --outDir dist/gitterburg",
+    "build:kafes": "tsc -b && vite build --mode kafes --outDir dist/kafes",
+    "build:brands": "npm run build:gitterburg && npm run build:kafes",
     "test": "node --test tests/*.test.mjs",
     "check": "npm run build && npm run test"
   },
@@ -23,4 +26,3 @@
     "typescript": "latest"
   }
 }
-

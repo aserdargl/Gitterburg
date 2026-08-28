@@ -4,7 +4,7 @@ import ast
 import unittest
 from pathlib import Path
 
-from constants import C_BTN_BLUE, C_BTN_GREEN
+from constants import BUTTON_BORDER_RADIUS_PX, C_BTN_BLUE, C_BTN_GREEN
 from ui_components.button_styles import (
     DISPLAY_CONTROL_FONT_SIZE,
     action_button_style,
@@ -16,6 +16,7 @@ from ui_components.button_styles import (
     multiple_sample_button_style,
     multiple_tool_button_style,
     multiple_variant_button_style,
+    settings_alert_button_style,
     view_tool_button_style,
 )
 from ui_components.texture_studio_constants import (
@@ -52,11 +53,22 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
     def test_main_window_button_helpers_use_central_family_style(self) -> None:
         """Header and viewport button styles must delegate centrally."""
         path = ROOT / "ui_components" / "main_window_layout.py"
-        make_header_source = _function_source(path, "_make_header_button")
-        self.assertIn("make_header_button(", make_header_source)
+        toolbar_path = ROOT / "ui_components" / "workbench_toolbar.py"
+        icon_source = _function_source(toolbar_path, "_icon_button")
+        self.assertIn("_make_header_icon_button", icon_source)
+        self.assertIn('setObjectName("WorkbenchCommand")', icon_source)
         self.assertIn("header_button_style(", _function_source(path, "_header_button_style"))
         self.assertIn("view_tool_button_style(", _function_source(path, "_modern_view_button_style"))
         self.assertIn("display_toggle_button_style(", _function_source(path, "_sub_tabs_display_button_style"))
+
+    def test_top_navigation_buttons_share_windows_corner_radius(self) -> None:
+        """Main tabs and header commands must share the sharp Windows radius."""
+        workbench_source = (ROOT / "ui_components" / "workbench_styles.py").read_text(encoding="utf-8")
+        self.assertEqual(2, BUTTON_BORDER_RADIUS_PX)
+        self.assertIn(f"border-radius: {BUTTON_BORDER_RADIUS_PX}px", header_button_style(C_BTN_BLUE, 11, 400))
+        self.assertIn(f"border-radius: {BUTTON_BORDER_RADIUS_PX}px", settings_alert_button_style())
+        self.assertIn("border-radius: 2px", workbench_source)
+        self.assertNotIn("border-radius: 7px", workbench_source)
 
     def test_button_factory_marks_core_button_families(self) -> None:
         """Central button factory must tag reusable button variants."""

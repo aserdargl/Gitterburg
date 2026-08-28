@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { storageKey } from "../../branding/brandCatalog";
 import type { ScalarLegendTypography } from "../../domain/ScalarLegendTypography";
 import {
   DEFAULT_SCALAR_LEGEND_TYPOGRAPHY,
@@ -9,7 +10,7 @@ import {
 } from "../constants/scalarLegendTypography";
 import { readStoredJson } from "../storage/readStoredJson";
 
-const STORAGE_KEY = "gitterburg.scalar.legend.typography.v1";
+const STORAGE_KEY = storageKey("scalar.legend.typography.v1");
 const HEX_COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
 
 /** Persist typography shared by Gradient, Field, and CSA rulers. */
@@ -45,4 +46,3 @@ function validFontSize(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_SCALAR_LEGEND_TYPOGRAPHY.fontSize;
   return Math.min(SCALAR_LEGEND_FONT_SIZE_MAX, Math.max(SCALAR_LEGEND_FONT_SIZE_MIN, value));
 }
-

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from branding import active_brand
+
 SKETCH_MIN_HEIGHT_MM = 0.1
 SKETCH_DEFAULT_HEIGHT_MM = 10.0
 SKETCH_MAX_HEIGHT_MM = 1000.0
@@ -7,5 +9,4 @@ SKETCH_MIN_PROFILE_AREA_MM2 = 1.0e-6
 SKETCH_MIN_PROFILE_POINTS = 3
 SKETCH_CIRCLE_SEGMENTS = 48
 SKETCH_OUTPUT_FOLDER_NAME = "Sketches"
-SKETCH_OUTPUT_FILE_NAME = "gitterburg_sketch.stl"
-
+SKETCH_OUTPUT_FILE_NAME = f"{active_brand().key}_sketch.stl"

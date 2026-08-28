@@ -30,7 +30,9 @@ class MainWindowProjectFileMixin:
             self._read_project_file(filename)
 
     def _save_start_dir(self) -> str:
-        return str(Path(self.current_project_path).parent) if self.current_project_path else "Gitterburg_project.ald.json"
+        if self.current_project_path:
+            return str(Path(self.current_project_path).parent)
+        return f"{self.brand.display_name}_project.ald.json"
 
     def _open_start_dir(self) -> str:
         return str(Path(self.current_project_path).parent) if self.current_project_path else ""

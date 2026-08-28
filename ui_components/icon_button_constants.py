@@ -12,7 +12,7 @@ class IconName(str, Enum):
     OPEN_PROJECT = "project_open.svg"
     SAVE_PROJECT = "project_save.svg"
     UPLOAD_GEOMETRY = "geometry_upload.svg"
-    CLEAR_WORKSPACE = "workspace_clear.svg"
+    NEW_PROJECT = "project_new.svg"
     SETTINGS = "settings.svg"
 
 
@@ -33,14 +33,14 @@ HEADER_ICON_PURPOSES = {
         IconName.OPEN_PROJECT: "Open project",
         IconName.SAVE_PROJECT: "Save project",
         IconName.UPLOAD_GEOMETRY: "Import geometry",
-        IconName.CLEAR_WORKSPACE: "Clear workspace",
+        IconName.NEW_PROJECT: "New project",
         IconName.SETTINGS: "Settings",
     },
     "TR": {
         IconName.OPEN_PROJECT: "Proje ac",
         IconName.SAVE_PROJECT: "Projeyi kaydet",
         IconName.UPLOAD_GEOMETRY: "Geometri ice aktar",
-        IconName.CLEAR_WORKSPACE: "Calisma alanini temizle",
+        IconName.NEW_PROJECT: "Yeni proje",
         IconName.SETTINGS: "Ayarlar",
     },
 }

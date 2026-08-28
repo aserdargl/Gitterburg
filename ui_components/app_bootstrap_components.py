@@ -41,7 +41,11 @@ def is_qt_object_deleted(obj: object) -> bool:
     return False
 
 
-def build_splash_pixmap(base_pixmap: QPixmap, app_version: str) -> QPixmap:
+def build_splash_pixmap(
+    base_pixmap: QPixmap,
+    app_version: str,
+    brand_name: str = "Gitterburg",
+) -> QPixmap:
     """Compose the splash screen background with the footer panel."""
     gap_height = 18
     footer_height = 62
@@ -96,7 +100,7 @@ def build_splash_pixmap(base_pixmap: QPixmap, app_version: str) -> QPixmap:
     subtitle_font.setBold(True)
     painter.setFont(subtitle_font)
     painter.setPen(QColor("#5F4721"))
-    painter.drawText(subtitle_rect, Qt.AlignmentFlag.AlignCenter, "Gitterburg")
+    painter.drawText(subtitle_rect, Qt.AlignmentFlag.AlignCenter, brand_name)
 
     version_font = QFont("Segoe UI", 9)
     painter.setFont(version_font)

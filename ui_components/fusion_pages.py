@@ -584,6 +584,7 @@ def create_sequential_merge_page(builder, mode: str):
     if mode == CORE_LAYERS_MODE:
         builder.add_input(pl, axis_key, CORE_LAYER_SHAPE_LABEL, is_dropdown=True, combo_items=list(CORE_LAYER_COORDINATES), wide=196)
         builder.app.inputs[axis_key].setCurrentText(CORE_LAYER_CARTESIAN)
+        builder._add_z_origin_selector(pl, mode)
     elif not is_fusion:
         builder.add_input(pl, axis_key, CORE_LAYER_AXIS_LABEL, is_dropdown=True, combo_items=AXES_ITEMS, wide=196)
         builder.app.inputs[axis_key].setCurrentText("Z")
@@ -619,6 +620,10 @@ def create_sequential_merge_page(builder, mode: str):
         layout.addWidget(params)
     if mesh_state_host is not None:
         layout.addWidget(mesh_state_host)
+    if is_fusion:
+        placement = builder._make_group("Placement")
+        builder._add_z_origin_selector(placement.layout(), mode)
+        layout.addWidget(placement)
 
     sample = None if is_fusion else builder._make_group(PAGE_TITLES["EN"]["sample"])
     if sample is not None:

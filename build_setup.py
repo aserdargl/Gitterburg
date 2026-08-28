@@ -12,7 +12,7 @@ import msvcrt
 import zipfile
 from pathlib import Path
 
-from setup_build_status import pyinstaller_status
+from setup_build_status import pyinstaller_stage
 
 
 ROOT = Path(__file__).resolve().parent
@@ -45,6 +45,10 @@ GITHUB_AUTH_CHECK_ARGS = ("auth", "status")
 GITHUB_RELEASE_LIST_LIMIT = "100"
 GITHUB_RELEASE_NOT_FOUND_TEXT = "release not found"
 DEFAULT_BUILD_SEQUENCE = 0
+APP_PACKAGE_PROGRESS_START = 18
+APP_PACKAGE_PROGRESS_END = 68
+SETUP_PACKAGE_PROGRESS_START = 78
+SETUP_PACKAGE_PROGRESS_END = 84
 
 
 SETUP_WIZARD_SOURCE = r'''from __future__ import annotations
@@ -541,20 +545,36 @@ def run(command: list[str]) -> None:
     subprocess.run(command, cwd=ROOT, check=True)
 
 
-def run_pyinstaller(command: list[str]) -> None:
+def run_pyinstaller(command: list[str], progress_start: int, progress_end: int) -> None:
     """Run PyInstaller while forwarding meaningful build details."""
     process = subprocess.Popen(
         command, cwd=ROOT, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, text=True,
     )
     assert process.stdout is not None
+    current_progress = progress_start
     for line in process.stdout:
-        print(line, end="", flush=True)
-        message = pyinstaller_status(line)
-        if message:
-            detail(message)
+        current_progress = forward_pyinstaller_line(
+            line, current_progress, progress_start, progress_end,
+        )
     if process.wait() != 0:
         raise subprocess.CalledProcessError(process.returncode, command)
+
+
+def forward_pyinstaller_line(line: str, current: int, start: int, end: int) -> int:
+    """Forward output and return monotonic setup progress."""
+    print(line, end="", flush=True)
+    stage = pyinstaller_stage(line)
+    if not stage:
+        return current
+    current = max(current, scaled_progress(stage[0], start, end))
+    progress(current, stage[1])
+    return current
+
+
+def scaled_progress(fraction: float, start: int, end: int) -> int:
+    """Scale normalized phase progress into a bounded setup progress range."""
+    return int(start + ((end - start) * fraction))
 
 
 def retry_remove_readonly(function, path: str, _exc_info) -> None:
@@ -684,7 +704,11 @@ def build_app() -> None:
     progress(12, "Building shared Rust calculation core...")
     build_rust_acceleration()
     progress(18, "Building Gitterburg app with PyInstaller...")
-    run_pyinstaller([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--distpath", str(DIST_DIR), "--workpath", str(BUILD_DIR), "Gitterburg.spec"])
+    command = [
+        sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
+        "--distpath", str(DIST_DIR), "--workpath", str(BUILD_DIR), "Gitterburg.spec",
+    ]
+    run_pyinstaller(command, APP_PACKAGE_PROGRESS_START, APP_PACKAGE_PROGRESS_END)
 
 
 def build_rust_acceleration() -> None:
@@ -725,7 +749,7 @@ def build_setup_exe(version: str, setup_zip: Path) -> Path:
 
 
 def run_setup_pyinstaller(setup_name: str, setup_zip: Path, wizard: Path) -> None:
-    run_pyinstaller([
+    command = [
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
         "--distpath", str(SETUP_EXE_DIST_DIR), "--workpath", str(SETUP_EXE_BUILD_DIR),
         "--uac-admin",
@@ -737,7 +761,8 @@ def run_setup_pyinstaller(setup_name: str, setup_zip: Path, wizard: Path) -> Non
         "--add-data", "installer_assets\\setup_media\\setup_slide_03.bmp;.",
         "--add-data", "installer_assets\\setup_media\\setup_slide_04.bmp;.",
         "--add-data", "LICENSE.md;.", "--add-data", f"{setup_zip};.", str(wizard),
-    ])
+    ]
+    run_pyinstaller(command, SETUP_PACKAGE_PROGRESS_START, SETUP_PACKAGE_PROGRESS_END)
 
 
 def copy_setup_to_dist(setup_exe: Path, version: str) -> Path:
@@ -765,6 +790,28 @@ def github_repo() -> str:
     owner = str(config.get("github_owner") or "aserdargl")
     repo = str(config.get("github_repo") or "Gitterburg-Releases")
     return f"{owner}/{repo}"
+
+
+def release_source_branch() -> str:
+    """Return the only branch authorized to publish releases."""
+    return str(load_publish_config().get("release_source_branch") or "github-new")
+
+
+def current_git_branch() -> str:
+    """Return the checked-out Git branch name."""
+    result = subprocess.run(
+        ["git", "branch", "--show-current"], cwd=ROOT,
+        capture_output=True, text=True, check=True,
+    )
+    return result.stdout.strip()
+
+
+def ensure_release_source_branch() -> None:
+    """Block GitHub publishing outside the configured release branch."""
+    current = current_git_branch()
+    required = release_source_branch()
+    if current != required:
+        raise RuntimeError(f"GitHub releases must be published from branch '{required}', not '{current or 'detached HEAD'}'.")
 
 
 def find_github_cli() -> str | None:
@@ -900,6 +947,8 @@ def build_without_lock(
     publish_github: bool,
     delete_old_releases: bool,
 ) -> None:
+    if publish_github:
+        ensure_release_source_branch()
     version = resolve_build_version(read_version(), bump_minor_version, bump_major_version, manual_version)
     run_build_steps(version, next_build_sequence(), publish_github, delete_old_releases)
 

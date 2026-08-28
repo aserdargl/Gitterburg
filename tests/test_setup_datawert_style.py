@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import build_setup
 from setup_builder_ui import start_build_process
-from setup_build_status import pyinstaller_status
+from setup_build_status import pyinstaller_stage, pyinstaller_status
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,6 +70,24 @@ class DataWertStyleSetupTests(unittest.TestCase):
         self.assertIn("bagimliliklar analiz ediliyor", pyinstaller_status("checking Analysis").lower())
         self.assertIn("son klasorde", pyinstaller_status("Building COLLECT").lower())
         self.assertIn('line.startswith("DETAIL|")', self.builder_source)
+
+    def test_pyinstaller_output_advances_setup_progress(self):
+        """Long packaging work must advance instead of appearing frozen."""
+        analysis = pyinstaller_stage("checking Analysis")
+        collect = pyinstaller_stage("Building COLLECT")
+        self.assertIsNotNone(analysis)
+        self.assertIsNotNone(collect)
+        self.assertLess(analysis[0], collect[0])
+        with patch.object(build_setup, "progress") as report:
+            value = build_setup.forward_pyinstaller_line("Building COLLECT", 18, 18, 68)
+        self.assertGreater(value, 18)
+        report.assert_called_once()
+
+    def test_pyinstaller_progress_never_moves_backwards(self):
+        """Repeated hook messages must not reduce visible progress."""
+        with patch.object(build_setup, "progress"):
+            value = build_setup.forward_pyinstaller_line("checking Analysis", 60, 18, 68)
+        self.assertEqual(value, 60)
 
     def test_setup_builder_decodes_utf8_rust_output(self):
         """Maturin emoji output must not revive the Windows charmap failure."""
@@ -149,6 +167,26 @@ class DataWertStyleSetupTests(unittest.TestCase):
         with patch.object(build_setup, "find_github_cli", return_value=None):
             with self.assertRaisesRegex(RuntimeError, "GitHub CLI was not found"):
                 build_setup.publish_github_release(installer, "V3.3", 12, False)
+
+    def test_github_publish_requires_configured_source_branch(self):
+        """The legacy main path must never publish a new release."""
+        with patch.object(build_setup, "current_git_branch", return_value="main"):
+            with patch.object(build_setup, "release_source_branch", return_value="github-new"):
+                with self.assertRaisesRegex(RuntimeError, "github-new"):
+                    build_setup.ensure_release_source_branch()
+
+    def test_github_publish_accepts_new_release_branch(self):
+        """The configured development line must remain publishable."""
+        with patch.object(build_setup, "current_git_branch", return_value="github-new"):
+            with patch.object(build_setup, "release_source_branch", return_value="github-new"):
+                build_setup.ensure_release_source_branch()
+
+    def test_powershell_publish_uses_shared_branch_policy(self):
+        """The standalone publisher must not bypass the shared config."""
+        source = (ROOT / "publish_github_release.ps1").read_text(encoding="utf-8")
+        self.assertIn("Read-ReleaseSourceBranch", source)
+        self.assertIn("Assert-ReleaseSourceBranch", source)
+        self.assertIn("release_source_branch", source)
 
     def test_cleanup_old_releases_uses_tag_name_not_release_title(self):
         delete_commands = []

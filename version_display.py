@@ -3,6 +3,8 @@ try:
 except ImportError:
     APP_VERSION = "1.0"
 
+from branding import active_brand
+
 
 def _int_to_roman(value: int) -> str:
     if value <= 0 or value > 3999:
@@ -42,4 +44,5 @@ def version_to_roman(version: str) -> str:
 
 
 def app_version_title() -> str:
-    return f"Gitterburg {version_to_roman(APP_VERSION)}"
+    """Return the active branded application title."""
+    return f"{active_brand().display_name} {version_to_roman(APP_VERSION)}"

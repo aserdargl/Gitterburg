@@ -18,6 +18,8 @@ from services.model_service_constants import DEFAULT_FIELD_THICKNESS_MM, FIELD_T
 from services.cad_region_mapping import normalized_preserved_shell_thickness
 from services.result import Result
 from services.region_surface_cache import cached_region_surface
+from services.region_geometry_loader import load_region_geometry
+from services.phase_origin import PHASE_ORIGIN_MM_KEY
 from services.region_project_domain import (
     DEFAULT_STRUCTURE_BY_FAMILY,
     RegionProject,
@@ -78,13 +80,7 @@ def _load_imported_geometry(path: str):
     return load_imported_geometry(path)
 
 def _scaled_imported_geometry(recipe: RegionRecipe):
-    geometry = _load_imported_geometry(recipe.input)
-    scale = float(getattr(recipe, "input_unit_scale", 1.0) or 1.0)
-    if abs(scale - 1.0) <= 1e-12:
-        return geometry
-    mesh = geometry.mesh.copy(deep=True)
-    mesh.points = np.asarray(mesh.points, dtype=np.float32) * scale
-    return type(geometry)(path=geometry.path, name=geometry.name, mesh=mesh)
+    return load_region_geometry(recipe, _load_imported_geometry)
 
 def _generate_model(*args: Any, **kwargs: Any) -> Any:
     result: Result[object] = generate_model_result(*args, **kwargs)
@@ -98,26 +94,37 @@ def _region_point_budget(recipe: RegionRecipe, preview: bool, force_large_grid: 
     return int(getattr(recipe, "point_budget", 1_200_000) or 1_200_000)
 
 def mesh_region_diagnostics(path: str) -> dict[str, Any]:
-    mesh = _load_imported_geometry(path).mesh
+    return _mesh_diagnostics(_load_imported_geometry(path).mesh)
+
+
+def mesh_region_recipe_diagnostics(recipe: RegionRecipe) -> dict[str, Any]:
+    """Return diagnostics for imported or procedural region geometry."""
+    return _mesh_diagnostics(load_region_geometry(recipe).mesh)
+
+
+def _mesh_diagnostics(mesh: Any) -> dict[str, Any]:
     surface: Any = cached_region_surface(mesh)
     face_count = int(surface.n_cells)
     point_count = int(surface.n_points)
     open_edges = int(getattr(surface, "n_open_edges", 0))
     nonmanifold_edges = _nonmanifold_edge_count(surface)
     split_count = len(_split_nonmanifold_face_components(surface))
-    connected = surface.connectivity()
-    connected_count = 1
-    if "RegionId" in connected.cell_data:
-        connected_count = int(len(np.unique(np.asarray(connected.cell_data["RegionId"], dtype=np.int32))))
     return {
         "faces": face_count,
         "points": point_count,
         "open_edges": open_edges,
         "nonmanifold_edges": nonmanifold_edges,
-        "connected_components": connected_count,
+        "connected_components": _connected_component_count(surface),
         "split_components": split_count,
         "closed": open_edges == 0 and nonmanifold_edges == 0,
     }
+
+
+def _connected_component_count(surface: Any) -> int:
+    connected = surface.connectivity()
+    if "RegionId" not in connected.cell_data:
+        return 1
+    return int(len(np.unique(np.asarray(connected.cell_data["RegionId"], dtype=np.int32))))
 
 def create_project_from_stl_paths(paths: list[str], output: str | None = None, start_index: int = 1) -> RegionProject:
     regions: list[RegionRecipe] = []
@@ -126,6 +133,8 @@ def create_project_from_stl_paths(paths: list[str], output: str | None = None, s
     return RegionProject(regions=regions, transitions=[], output=output)
 
 def split_region_recipe(recipe: RegionRecipe, *, start_index: int = 1) -> list[RegionRecipe]:
+    if getattr(recipe, "geometry", None) is not None:
+        return [recipe]
     source = Path(recipe.input)
     mesh = _load_imported_geometry(str(source)).mesh
     components = _split_connected_components(mesh)
@@ -316,6 +325,7 @@ def generate_region_model(recipe: RegionRecipe, preview: bool = False, force_lar
         "sandwich_enabled": False,
         "cad_preserve_shell_thickness": normalized_preserved_shell_thickness(getattr(recipe, "preserve_shell_thickness", 0.0)),
         NEGATIVE_GEOMETRY_KEY: bool((recipe.parameters or {}).get(NEGATIVE_GEOMETRY_KEY, False)),
+        PHASE_ORIGIN_MM_KEY: getattr(recipe, "phase_origin_mm", None),
     }
     if family == "porous":
         values.update({

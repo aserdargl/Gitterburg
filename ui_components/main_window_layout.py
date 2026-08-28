@@ -1,19 +1,16 @@
-import os
 import traceback
 from importlib import metadata
-from pathlib import Path
 
-from PySide6.QtCore import QPointF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QProgressBar, QPushButton,
     QScrollArea, QSizePolicy, QSpacerItem, QSplitter, QStackedWidget, QStyle, QVBoxLayout, QWidget,
 )
 
 from constants import (
-    C_BTN_BEIGE,
+    ACTION_BUTTON_HEIGHT,
     C_BTN_BLUE,
-    C_BTN_GREEN,
     C_BTN_RED,
     DISPLAY_MATERIAL_COLOR_BUTTON_HEIGHT,
     DISPLAY_MATERIAL_COLOR_BUTTON_WIDTH,
@@ -30,9 +27,9 @@ from constants import (
     INPUT_PANEL_MIN_WIDTH,
     INPUT_PANEL_RIGHT_MIN_WIDTH,
     INPUT_PANEL_SPLITTER_INITIAL_TOTAL_WIDTH,
-    LEFT_PANEL_STACK_ACTION_GAP,
 )
 from services.fusion_mode_constants import is_fusion_mode
+from services.app_data_paths import app_data_dir
 from services.generation_progress import GenerationProgress
 from services.generation_progress_parser import generation_stage_percent
 from services.ui_performance_constants import (
@@ -49,11 +46,9 @@ from ui_components.main_window_generation_constants import (
     GENERATION_PROGRESS_BAR_WIDTH,
     GENERATION_PROGRESS_FORMAT,
 )
-from services.application_edition_constants import PUBLIC_RELEASE_CAD_MAIN_TAB_ID
-from services.application_edition_policy import is_main_tab_available
+from ui_components.main_window_startup_constants import LAYOUT_REFRESH_DELAY_MS
 from localization import UI_LABELS
-from resources import font_asset_path, image_asset_path
-from .navigation import MAIN_TAB_HEIGHT
+from resources import image_asset_path
 from .button_styles import (
     ButtonFamily,
     DISPLAY_CONTROL_FONT_SIZE,
@@ -64,8 +59,8 @@ from .button_styles import (
     set_button_family,
     view_tool_button_style,
 )
-from .button_factory import make_display_toggle_button, make_header_button, make_header_icon_button, make_view_tool_button
-from .compact_button_tooltips import set_axis_view_purpose, set_language_button_purpose
+from .button_factory import make_display_toggle_button, make_header_icon_button, make_view_tool_button
+from .compact_button_tooltips import set_axis_view_purpose
 from .icon_button_constants import IconName, header_icon_purpose
 from .scrolling_status_label import ScrollingStatusLabel
 from .render_camera_constants import (
@@ -85,7 +80,6 @@ from .render_camera_constants import (
     RENDER_VIEW_BUTTON_TOOLTIP,
 )
 from .scalar_bar_interaction_filter import ScalarBarInteractionFilter
-from .sticky_actions_bar import build_sticky_actions_bar
 from .texture_actions_dock import build_texture_actions_dock
 from .status_message_dialog import show_status_message
 from .status_message_dialog_constants import STATUS_MESSAGE_BUTTON_TOOLTIP
@@ -102,108 +96,11 @@ from .right_toolbar_controls import (
     right_toolbar_background_style,
 )
 from .viewport_cursor_zoom import ViewportCursorZoomController
-
-
-class _GothicHeaderFrame(QFrame):
-    _background_tile: QPixmap | None = None
-
-    def paintEvent(self, event) -> None:
-        super().paintEvent(event)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-
-        rect = self.rect().adjusted(2, 2, -2, -2)
-        painter.setClipRect(rect)
-        has_image = self._draw_background_tile(painter, rect)
-        if not has_image:
-            self._draw_arcade_band(painter, rect, top=True)
-            self._draw_arcade_band(painter, rect, top=False)
-            self._draw_eastern_lattice(painter, rect)
-        painter.end()
-
-    @classmethod
-    def _load_background_tile(cls) -> QPixmap:
-        if cls._background_tile is None:
-            image_path = image_asset_path("Background1.jpg")
-            source = QPixmap(str(image_path))
-            if source.isNull():
-                cls._background_tile = QPixmap()
-            else:
-                cls._background_tile = source.scaledToHeight(
-                    170,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-        return cls._background_tile
-
-    def _draw_background_tile(self, painter: QPainter, rect) -> bool:
-        tile = self._load_background_tile()
-        if tile.isNull():
-            return False
-        painter.save()
-        painter.setOpacity(0.28)
-        painter.drawTiledPixmap(rect, tile, QPointF(0, 0).toPoint())
-        painter.setOpacity(1.0)
-        painter.fillRect(rect, QColor(12, 48, 72, 78))
-        painter.restore()
-        return True
-
-    @staticmethod
-    def _draw_arcade_band(painter: QPainter, rect, top: bool) -> None:
-        span = 40
-        half = span / 2
-        if top:
-            base_y = rect.top() + 22
-            apex_y = rect.top() + 5
-            inner_base_y = rect.top() + 19
-            inner_apex_y = rect.top() + 11
-        else:
-            base_y = rect.bottom() - 22
-            apex_y = rect.bottom() - 5
-            inner_base_y = rect.bottom() - 19
-            inner_apex_y = rect.bottom() - 11
-
-        painter.setPen(QPen(QColor(228, 199, 125, 42), 1.0))
-        start_x = rect.left() - span
-        end_x = rect.right() + span
-        x = start_x
-        while x < end_x:
-            arch = QPainterPath()
-            arch.moveTo(QPointF(x, base_y))
-            arch.quadTo(QPointF(x + half, apex_y), QPointF(x + span, base_y))
-            painter.drawPath(arch)
-
-            inner = QPainterPath()
-            inner.moveTo(QPointF(x + 7, inner_base_y))
-            inner.quadTo(QPointF(x + half, inner_apex_y), QPointF(x + span - 5, inner_base_y))
-            painter.drawPath(inner)
-            painter.drawLine(QPointF(x + half, base_y), QPointF(x + half, apex_y + 3))
-            x += span
-
-    @staticmethod
-    def _draw_eastern_lattice(painter: QPainter, rect) -> None:
-        painter.setPen(QPen(QColor(238, 215, 151, 28), 0.9))
-        step = 30
-        top = rect.top() + 10
-        bottom = rect.bottom() - 10
-        x = rect.left()
-        while x <= rect.right() + step:
-            painter.drawLine(QPointF(x, top), QPointF(x + step, bottom))
-            painter.drawLine(QPointF(x + step, top), QPointF(x, bottom))
-            x += step
+from .feature_workbench_constants import WORKBENCH_PREFERRED_WIDTH
+from .feature_workbench import FeatureWorkbench
 
 
 class MainWindowLayoutMixin:
-    _gitterburg_title_font_family: str | None = None
-
-    @classmethod
-    def _title_font_family(cls) -> str:
-        if cls._gitterburg_title_font_family is not None:
-            return cls._gitterburg_title_font_family
-        font_id = QFontDatabase.addApplicationFont(str(font_asset_path("BLKCHCRY.TTF")))
-        families = QFontDatabase.applicationFontFamilies(font_id) if font_id >= 0 else []
-        cls._gitterburg_title_font_family = families[0] if families else "Segoe UI"
-        return cls._gitterburg_title_font_family
-
     def _fit_right_toolbar_groups_to_contents(self) -> None:
         for group in (self.view_group, self.axes_group, self.display_group):
             fit_group_box_to_contents(group)
@@ -288,7 +185,7 @@ class MainWindowLayoutMixin:
 
     def _write_preview_viewport_error(self, exc: Exception) -> None:
         try:
-            diagnostics_dir = Path(os.environ.get("LOCALAPPDATA", ".")) / "Gitterburg" / "diagnostics"
+            diagnostics_dir = app_data_dir() / "diagnostics"
             diagnostics_dir.mkdir(parents=True, exist_ok=True)
             diagnostics_path = diagnostics_dir / "viewport_init_error.log"
             diagnostics_path.write_text(
@@ -369,76 +266,9 @@ class MainWindowLayoutMixin:
             self.sticky_mesh_edges_btn = button
 
     def build_header(self) -> None:
-        self.header_frame = _GothicHeaderFrame()
-        self.header_frame.setObjectName("PanelFrame")
-        self.header_frame.setStyleSheet(
-            "QFrame#PanelFrame { "
-            "background: qlineargradient(x1:0, y1:0, x2:1, y2:0, "
-            "stop:0 #0E2A3B, stop:0.5 #14394C, stop:1 #0E2A3B); "
-            "border: 2px solid #9B8141; border-radius: 8px; }"
-        )
-        layout = QHBoxLayout(self.header_frame)
-        layout.setContentsMargins(15, 10, 15, 10)
-        layout.setSpacing(5)
-
-        title_wrap = QVBoxLayout()
-        title_wrap.setSpacing(1)
-        title_row = QHBoxLayout()
-        title_row.setSpacing(0)
-        self.title_label = QLabel("Gitterburg")
-        self.title_label.setStyleSheet(
-            "color: #F7E9BC; background: rgba(12, 48, 72, 95); border-radius: 5px; "
-            "font-size: 20px; font-weight: 700; letter-spacing: 0px;"
-        )
-        self.title_label.setFont(QFont(self._title_font_family(), 24))
-        title_row.addWidget(self.title_label)
-        title_row.addStretch()
-        self.subtitle_label = QLabel(UI_LABELS["EN"]["app_subtitle"])
-        self.subtitle_label.setStyleSheet(
-            "color: #B7D3DF; background: rgba(12, 48, 72, 70); border-radius: 4px; "
-            "font-size: 12px;"
-        )
-        self.imported_geometry_label = QLabel("")
-        self.imported_geometry_label.setStyleSheet("color: #D8E7CB; font-size: 11px; padding-top: 2px;")
-        self.imported_geometry_label.hide()
-        title_wrap.addLayout(title_row)
-        title_wrap.addWidget(self.subtitle_label)
-        title_wrap.addWidget(self.imported_geometry_label)
-        layout.addLayout(title_wrap)
-        layout.addStretch()
-        self.btn_open_project = self._make_header_icon_button(IconName.OPEN_PROJECT, C_BTN_BLUE)
-        self.btn_open_project.clicked.connect(self.open_project)
-        self.btn_save_project = self._make_header_icon_button(IconName.SAVE_PROJECT, C_BTN_BEIGE)
-        self.btn_save_project.clicked.connect(self.save_project)
-        self.btn_upload_geometry = self._make_header_icon_button(IconName.UPLOAD_GEOMETRY, C_BTN_GREEN)
-        self.btn_upload_geometry.clicked.connect(self.upload_custom_geometry)
-        self.btn_clear_geometry = self._make_header_icon_button(IconName.CLEAR_WORKSPACE, C_BTN_RED)
-        self.btn_clear_geometry.clicked.connect(self.clear_active_workspace)
-        self.btn_en = self._make_header_button("EN", C_BTN_GREEN, 62)
-        set_language_button_purpose(self.btn_en, "EN")
-        self.btn_en.clicked.connect(lambda: self.set_language("EN"))
-        self.btn_tr = self._make_header_button("TR", C_BTN_BEIGE, 62)
-        set_language_button_purpose(self.btn_tr, "TR")
-        self.btn_tr.clicked.connect(lambda: self.set_language("TR"))
-        self.btn_region_designer = self._make_header_button("Regions", C_BTN_BLUE, 90)
-        self.btn_region_designer.clicked.connect(self.open_region_designer)
-        self.btn_region_designer.setVisible(is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID))
-        self.btn_region_designer.setEnabled(is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID))
-        self.btn_settings = self._make_header_icon_button(IconName.SETTINGS, C_BTN_BEIGE)
-        self.btn_settings.clicked.connect(self.open_theme_dialog)
-        self.btn_academics = self._make_header_button("Science", C_BTN_GREEN, 104)
-        self.btn_academics.clicked.connect(self.show_academics)
-        self.btn_about = self._make_header_button("About", C_BTN_BLUE, 92)
-        self.btn_about.clicked.connect(self.show_about)
-
-        layout.addWidget(self.btn_about)
-        layout.addWidget(self.btn_academics)
-        layout.addWidget(self.btn_en)
-        layout.addWidget(self.btn_tr)
-        self.main_layout.addWidget(self.header_frame)
-
-    def _make_header_button(self, text: str, color: str, width: int) -> QPushButton:
-        return make_header_button(text, color, width, height=MAIN_TAB_HEIGHT)
+        """Build the classic Windows menu and command toolbar."""
+        self.main_layout.addWidget(self.workbench_toolbar.build())
+        self.main_layout.addWidget(self.solid_primitive_toolbar.build())
 
     def _make_header_icon_button(self, icon: IconName, color: str) -> QPushButton:
         """Build a shared icon-only header command."""
@@ -449,11 +279,6 @@ class MainWindowLayoutMixin:
     def _header_button_style(color: str, font_size: int | str = 14, font_weight: int = 400) -> str:
         return header_button_style(color, font_size, font_weight)
 
-    def build_tabs(self) -> None:
-        self.main_layout.addWidget(self.navigation_builder.build_main_tabs())
-        self.main_layout.addWidget(self.navigation_builder.build_sub_tabs())
-        self.main_layout.addWidget(self.navigation_builder.build_workspace_tools())
-
     def build_content(self) -> None:
         self.content_layout = QHBoxLayout()
         self.content_layout.setSpacing(8)
@@ -461,15 +286,17 @@ class MainWindowLayoutMixin:
         self.content_splitter.setChildrenCollapsible(False)
         self.content_splitter.setHandleWidth(8)
         self.content_splitter.setStyleSheet(
-            "QSplitter::handle { background: #C2D2DD; border-radius: 3px; }"
+            "QSplitter::handle { background: #B8B8B8; border-radius: 0px; }"
         )
         self.build_left_panel()
         self.build_right_panel()
-        self.content_splitter.addWidget(self.left_panel)
+        self.feature_workbench = FeatureWorkbench(self)
+        self.workbench_panel = self.feature_workbench.panel
+        self.content_splitter.addWidget(self.workbench_panel)
         self.content_splitter.addWidget(self.right_panel)
         self.content_splitter.setStretchFactor(0, 0)
         self.content_splitter.setStretchFactor(1, 1)
-        self.input_panel_width_px = INPUT_PANEL_DEFAULT_WIDTH
+        self.input_panel_width_px = WORKBENCH_PREFERRED_WIDTH
         self.content_splitter.setSizes(
             [self.input_panel_width_px, max(INPUT_PANEL_RIGHT_MIN_WIDTH, INPUT_PANEL_SPLITTER_INITIAL_TOTAL_WIDTH - self.input_panel_width_px)]
         )
@@ -495,9 +322,6 @@ class MainWindowLayoutMixin:
         layout.addWidget(self.stacked_widget, 0)
         self.left_panel_content_spacer = QSpacerItem(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
         layout.addItem(self.left_panel_content_spacer)
-        build_sticky_actions_bar(self, layout)
-        build_texture_actions_dock(self, layout)
-
         self.left_panel_default_width = INPUT_PANEL_DEFAULT_WIDTH
         self.left_panel = panel
 
@@ -552,19 +376,30 @@ class MainWindowLayoutMixin:
 
     def _sync_left_panel_stack_height(self) -> None:
         page = self.stacked_widget.currentWidget()
-        if page is None or not hasattr(self, "sticky_actions_group"):
+        if page is None:
             return
         content_height = self._mode_page_content_height(page)
-        available_height = max(
-            0,
-            self.left_panel.height() - self._visible_sticky_actions_height() - LEFT_PANEL_STACK_ACTION_GAP,
-        )
+        available_height = self._property_stack_available_height()
         target_height = self._target_stack_height(content_height, available_height)
-        self.stacked_widget.setMinimumHeight(target_height)
-        self.stacked_widget.setMaximumHeight(target_height)
-        page.setMinimumHeight(target_height)
-        page.setMaximumHeight(target_height)
-        page.setGeometry(self.stacked_widget.contentsRect())
+        if self.stacked_widget.minimumHeight() == target_height:
+            return
+        self.stacked_widget.setFixedHeight(target_height)
+
+    def _property_stack_available_height(self) -> int:
+        layout = self.left_panel.layout()
+        margins = layout.contentsMargins()
+        title = getattr(self.feature_workbench, "properties_title", None)
+        auto_mesh = getattr(self, "sticky_mesh_auto_btn", None)
+        reserved_heights = tuple(self._visible_layout_widget_height(widget) for widget in (title, auto_mesh))
+        vertical_margins = margins.top() + margins.bottom()
+        reserved_spacing = layout.spacing() * sum(height > 0 for height in reserved_heights)
+        return max(0, self.left_panel.height() - sum(reserved_heights) - vertical_margins - reserved_spacing)
+
+    @staticmethod
+    def _visible_layout_widget_height(widget: QWidget | None) -> int:
+        if widget is None or widget.isHidden():
+            return 0
+        return widget.sizeHint().height()
 
     def _target_stack_height(self, content_height: int, available_height: int) -> int:
         if self._mode_page_fills_available_height() and available_height:
@@ -574,10 +409,6 @@ class MainWindowLayoutMixin:
     def _mode_page_fills_available_height(self) -> bool:
         mode = getattr(self, "current_mode", "")
         return mode == "FDM" or is_fusion_mode(mode)
-
-    def _visible_sticky_actions_height(self) -> int:
-        docks = (self.sticky_actions_group, self.texture_actions_group)
-        return sum(dock.sizeHint().height() for dock in docks if dock.isVisible())
 
     def _sync_left_panel_content_spacer(self) -> None:
         spacer = getattr(self, "left_panel_content_spacer", None)
@@ -604,7 +435,6 @@ class MainWindowLayoutMixin:
         outer = QVBoxLayout(panel)
         outer.setContentsMargins(8, 8, 8, 8)
         outer.setSpacing(5)
-
         viewer_row = QHBoxLayout()
         viewer_row.setSpacing(5)
         viewer_row.setContentsMargins(0, 0, 0, 0)
@@ -622,7 +452,7 @@ class MainWindowLayoutMixin:
         self.preview_loading_label = QLabel("Preparing 3D preview...", self.preview_container)
         self.preview_loading_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_loading_label.setStyleSheet(
-            "background: #F7F4EC; border: 1px solid #D6D0C0; border-radius: 8px; "
+            "background: #F7F7F7; border: 1px solid #B8B8B8; border-radius: 2px; "
             "padding: 10px; color: #4A5670; font-weight: 600;"
         )
         self.preview_layout.addWidget(self.preview_loading_label, 0, 0)
@@ -641,7 +471,7 @@ class MainWindowLayoutMixin:
         self.preview_image_label = QLabel(self.preview_container)
         self.preview_image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_image_label.setStyleSheet(
-            "background: #F7F4EC; border: 1px solid #D6D0C0; border-radius: 8px; padding: 6px;"
+            "background: #F7F7F7; border: 1px solid #B8B8B8; border-radius: 2px; padding: 6px;"
         )
         self.preview_image_label.setScaledContents(True)
         self.preview_image_label.hide()
@@ -829,56 +659,40 @@ class MainWindowLayoutMixin:
         self.preview_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_hint.setStyleSheet(
             "background: rgba(245,245,245,0.92); border: 1px dashed #B0BAC8; "
-            "padding: 9px; border-radius: 8px; color: #4A5670;"
+            "padding: 9px; border-radius: 2px; color: #4A5670;"
         )
         outer.addWidget(self.preview_hint)
 
-        self.navigation_builder.attach_viewport_actions()
         self.right_panel = panel
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        self._schedule_layout_repaint()
+        self._schedule_layout_refresh()
 
-    def _schedule_layout_repaint(self) -> None:
-        timer = getattr(self, "_layout_repaint_timer", None)
+    def _schedule_layout_refresh(self) -> None:
+        timer = getattr(self, "_layout_refresh_timer", None)
         if timer is None:
             timer = QTimer(self)
             timer.setSingleShot(True)
-            timer.setInterval(45)
-            timer.timeout.connect(self._force_layout_repaint)
-            self._layout_repaint_timer = timer
+            timer.setInterval(LAYOUT_REFRESH_DELAY_MS)
+            timer.timeout.connect(self._apply_layout_refresh)
+            self._layout_refresh_timer = timer
         timer.start()
 
-    def _force_layout_repaint(self) -> None:
+    def _apply_layout_refresh(self) -> None:
         if hasattr(self, "_sync_left_panel_stack_height"):
             self._sync_left_panel_stack_height()
         layout = getattr(getattr(self, "left_panel", None), "layout", lambda: None)()
         if layout is not None:
             layout.activate()
-        for widget in (
-            self.centralWidget(),
-            getattr(self, "header_frame", None),
-            getattr(self, "main_tabs_frame", None),
-            getattr(self, "sub_tabs_frame", None),
-            getattr(self, "content_splitter", None),
-            getattr(self, "left_panel", None),
-            getattr(self, "right_panel", None),
-        ):
-            if widget is not None:
-                widget.update()
-                widget.repaint()
-        preview = getattr(self, "preview_vtk_widget", None)
-        if preview is not None:
-            try:
-                preview.GetRenderWindow().Render()
-            except Exception:
-                pass
-            preview.update()
+        central = self.centralWidget()
+        if central is not None:
+            central.update()
 
     def build_status_bar(self) -> None:
         frame = QFrame()
         frame.setObjectName("PanelFrame")
+        self.status_frame = frame
         layout = QHBoxLayout(frame)
         layout.setContentsMargins(14, 5, 14, 5)
         self.status = ScrollingStatusLabel(self.tr("ready"))
@@ -924,7 +738,7 @@ class MainWindowLayoutMixin:
         self.sound_button.setCheckable(True)
         self.sound_button.clicked.connect(self.toggle_music)
         self.status_stop_button = QPushButton(UI_LABELS["EN"]["stop_operation"])
-        self.status_stop_button.setFixedSize(56, 25)
+        self.status_stop_button.setFixedSize(56, ACTION_BUTTON_HEIGHT)
         self.status_stop_button.setToolTip("Stop the active operation")
         self.status_stop_button.setStyleSheet(
             f"QPushButton {{ background: {C_BTN_RED}; color: #FFFFFF; border: 1px solid #702419; "
@@ -941,6 +755,7 @@ class MainWindowLayoutMixin:
         layout.addWidget(self.spinner)
         layout.addWidget(self.status_message_button)
         layout.addWidget(self.sound_button)
+        build_texture_actions_dock(self, layout)
         layout.addWidget(self.status_stop_button)
         self.main_layout.addWidget(frame)
         self.status_notifications = StatusNotificationController(

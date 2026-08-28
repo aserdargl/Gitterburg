@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QFrame, QPushButton
 
 from .scrolling_status_label import ScrollingStatusLabel
@@ -8,7 +8,6 @@ from .status_notification_classifier import classify_status_message
 from .status_notification_constants import (
     STATUS_BUTTON_STYLES,
     STATUS_FRAME_STYLE,
-    STATUS_NOTIFICATION_BLINK_INTERVAL_MS,
     STATUS_NOTIFICATION_HISTORY_LIMIT,
     STATUS_TEXT_STYLES,
 )
@@ -29,7 +28,6 @@ class StatusNotificationController(QObject):
         self._status = status
         self._message_button = message_button
         self._initialize_state()
-        self._timer = self._create_timer()
         self._status.messageChanged.connect(self._capture_message)
         self._apply_visual_state()
 
@@ -37,7 +35,6 @@ class StatusNotificationController(QObject):
         self._history: list[StatusNotification] = []
         self._severity = StatusSeverity.INFORMATION
         self._unread = False
-        self._blink_on = False
         self._publishing = False
         self._active_alert_message = ""
         self._latest_information = ""
@@ -54,8 +51,6 @@ class StatusNotificationController(QObject):
         self._unread = False
         self._severity = StatusSeverity.INFORMATION
         self._active_alert_message = ""
-        self._timer.stop()
-        self._blink_on = False
         if self._latest_information:
             self._set_status_text(self._latest_information)
         self._apply_visual_state()
@@ -66,12 +61,6 @@ class StatusNotificationController(QObject):
             f"[{item.severity.value.upper()}] {item.message}"
             for item in self._history
         )
-
-    def _create_timer(self) -> QTimer:
-        timer = QTimer(self)
-        timer.setInterval(STATUS_NOTIFICATION_BLINK_INTERVAL_MS)
-        timer.timeout.connect(self._toggle_blink)
-        return timer
 
     def _capture_message(self, message: str) -> None:
         if self._publishing or not message.strip():
@@ -87,8 +76,6 @@ class StatusNotificationController(QObject):
         self._severity = notification.severity
         self._remember_message_role(notification)
         self._unread = True
-        self._blink_on = True
-        self._timer.start()
         self._apply_visual_state()
 
     def _retain_information_behind_alert(self, notification: StatusNotification) -> bool:
@@ -116,10 +103,6 @@ class StatusNotificationController(QObject):
         self._status.setText(message)
         self._publishing = False
 
-    def _toggle_blink(self) -> None:
-        self._blink_on = not self._blink_on
-        self._apply_visual_state()
-
     def _apply_visual_state(self) -> None:
         self._frame.setStyleSheet(STATUS_FRAME_STYLE)
         self._status.setTextStyleSheet(STATUS_TEXT_STYLES[self._severity.value])
@@ -129,5 +112,4 @@ class StatusNotificationController(QObject):
     def _button_style_key(self) -> str:
         if not self._unread:
             return "normal"
-        phase = "on" if self._blink_on else "dim"
-        return f"{self._severity.value}_{phase}"
+        return f"{self._severity.value}_on"

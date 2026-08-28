@@ -15,7 +15,6 @@ from constants import (
     INPUT_PANEL_WIDTH_SLIDER_WIDTH,
     INPUT_PANEL_WIDTH_SPIN_WIDTH,
     SECTION_AXIS_ITEMS, WINDOW_GEOMETRY_KEY_THEME_DIALOG,
-    SUB_TABS_PERSISTENT_LABEL,
     C_BG_MAIN, C_BG_SOFT, C_BG_PANEL, C_BG_HEADER_DARK, C_BORDER,
     C_BTN_GREEN, C_BTN_BEIGE, C_BTN_RED, C_BTN_BLUE, C_TEXT_BLUE, MODEL_COLOR,
 )
@@ -23,6 +22,7 @@ from ui_components.main_window_startup_constants import (
     INPUT_BUTTON_FONT_SIZE_PROPERTY,
     INPUT_TEXT_FONT_SIZE_PROPERTY,
 )
+from ui_components.workbench_styles import workbench_stylesheet
 from ui_components.main_window_state_constants import (
     DEFAULT_INPUT_BUTTON_FONT_SIZE,
     DEFAULT_INPUT_TEXT_FONT_SIZE,
@@ -30,7 +30,6 @@ from ui_components.main_window_state_constants import (
 from styles import get_global_stylesheet
 from .button_styles import ButtonFamily, set_button_family
 from .custom_widgets import _ChoiceButtonGroup, _NoScrollSlider
-from .navigation import DEFAULT_MAIN_TAB_COLORS
 
 
 class _SectionProfileWorker(QObject):
@@ -101,12 +100,9 @@ class AppearanceThemeMixin:
                 "btn_blue": C_BTN_BLUE,
                 "text_blue": C_TEXT_BLUE,
                 "model_color": MODEL_COLOR,
-                "main_bar_bg": "#E7E3D4",
-                "sub_bar_bg": "#EEF2E7",
+                "main_bar_bg": "#E5E5E5",
+                "sub_bar_bg": "#F3F3F3",
             }
-
-        def _default_tab_palettes(self) -> dict[str, dict[str, str]]:
-            return {key: value.copy() for key, value in DEFAULT_MAIN_TAB_COLORS.items()}
 
         def _apply_theme(self) -> None:
             self.setStyleSheet(get_global_stylesheet(self.ui_theme))
@@ -116,22 +112,16 @@ class AppearanceThemeMixin:
                 self._apply_global_form_control_style()
             if hasattr(self, "_sync_material_color_controls"):
                 self._sync_material_color_controls()
-            self.header_frame.setStyleSheet(
-                "QFrame#PanelFrame { "
-                "background: qlineargradient(x1:0, y1:0, x2:1, y2:0, "
-                "stop:0 #0E2A3B, stop:0.5 #14394C, stop:1 #0E2A3B); "
-                "border: 2px solid #9B8141; border-radius: 8px; }"
-            )
-            if hasattr(self, "main_tab_buttons"):
-                self.navigation_builder.refresh_theme()
+            self.header_frame.setStyleSheet(workbench_stylesheet())
+            self.navigation_builder.refresh_theme()
             if hasattr(self, "display_group") and hasattr(self, "_apply_display_group_style"):
                 self._apply_display_group_style()
             self.content_splitter.setStyleSheet(
-                "QSplitter::handle { background: #d7ca9b; border-radius: 3px; }"
+                "QSplitter::handle { background: #B8B8B8; border-radius: 0px; }"
             )
             self.preview_hint.setStyleSheet(
                 "background: rgba(245,245,245,0.92); border: 1px dashed #B0BAC8; "
-                "padding: 9px; border-radius: 8px; color: #4A5670;"
+                "padding: 9px; border-radius: 2px; color: #4A5670;"
             )
             self.apply_language()
 
@@ -180,26 +170,6 @@ class AppearanceThemeMixin:
             ui_layout.setContentsMargins(6, 10, 6, 6)
             ui_layout.setHorizontalSpacing(5)
             ui_layout.setVerticalSpacing(4)
-
-            main_tab_font_label = QLabel("Main Tab Font")
-            main_tab_font_spin = QSpinBox()
-            main_tab_font_spin.setRange(12, 18)
-            main_tab_font_spin.setFixedWidth(70)
-            main_tab_font_spin.setValue(max(12, int(self.main_tab_font_size)))
-            main_tab_font_spin.valueChanged.connect(self._on_main_tab_font_size_changed)
-            self.main_tab_font_spin = main_tab_font_spin
-            ui_layout.addWidget(main_tab_font_label, 0, 0)
-            ui_layout.addWidget(main_tab_font_spin, 0, 1)
-
-            sub_tab_font_label = QLabel("Sub Tab Font")
-            sub_tab_font_spin = QSpinBox()
-            sub_tab_font_spin.setRange(12, 18)
-            sub_tab_font_spin.setFixedWidth(70)
-            sub_tab_font_spin.setValue(max(12, int(self.sub_tab_font_size)))
-            sub_tab_font_spin.valueChanged.connect(self._on_sub_tab_font_size_changed)
-            self.sub_tab_font_spin = sub_tab_font_spin
-            ui_layout.addWidget(sub_tab_font_label, 1, 0)
-            ui_layout.addWidget(sub_tab_font_spin, 1, 1)
 
             action_font_label = QLabel("Actions Button Font")
             action_font_spin = QSpinBox()
@@ -265,13 +235,6 @@ class AppearanceThemeMixin:
             self.text_select_checkbox = text_select_cb
             ui_layout.addWidget(QLabel("Text Selection"), 7, 0)
             ui_layout.addWidget(text_select_cb, 7, 1, 1, 2)
-
-            sub_tabs_persistent_cb = QCheckBox(SUB_TABS_PERSISTENT_LABEL)
-            sub_tabs_persistent_cb.setChecked(bool(self.sub_tabs_persistent))
-            sub_tabs_persistent_cb.toggled.connect(self._on_sub_tabs_persistent_toggled)
-            self.sub_tabs_persistent_checkbox = sub_tabs_persistent_cb
-            ui_layout.addWidget(QLabel("Sub Tabs"), 8, 0)
-            ui_layout.addWidget(sub_tabs_persistent_cb, 8, 1, 1, 2)
 
             left_column.addStretch(1)
 
@@ -458,13 +421,6 @@ class AppearanceThemeMixin:
             self.text_selection_enabled = enabled
             self._apply_text_selection(enabled)
 
-        def _on_sub_tabs_persistent_toggled(self, enabled: bool) -> None:
-            self.sub_tabs_persistent = bool(enabled)
-            if enabled and hasattr(self, "sub_tabs_frame"):
-                self.sub_tabs_frame.show()
-            if hasattr(self, "_schedule_left_panel_state_save"):
-                self._schedule_left_panel_state_save()
-
         def _apply_text_selection(self, enabled: bool) -> None:
             flag = (
                 Qt.TextInteractionFlag.TextSelectableByMouse |
@@ -490,14 +446,6 @@ class AppearanceThemeMixin:
         def _on_merge_button_font_size_changed(self, value: int) -> None:
             self.merge_button_font_size = max(10, int(value))
             self._refresh_merge_button_styles()
-
-        def _on_main_tab_font_size_changed(self, value: int) -> None:
-            self.main_tab_font_size = max(12, int(value))
-            self.navigation_builder._apply_tab_styles()
-
-        def _on_sub_tab_font_size_changed(self, value: int) -> None:
-            self.sub_tab_font_size = max(12, int(value))
-            self.navigation_builder._apply_tab_styles()
 
         def _on_action_button_font_size_changed(self, value: int) -> None:
             self.action_button_font_size = max(12, int(value))
@@ -538,8 +486,8 @@ class AppearanceThemeMixin:
         def _on_content_splitter_moved(self, pos: int, index: int) -> None:
             left_width = self.content_splitter.sizes()[0]
             self._set_input_panel_width(int(left_width), update_controls=True, remember_manual=True)
-            if hasattr(self, "_schedule_layout_repaint"):
-                self._schedule_layout_repaint()
+            if hasattr(self, "_schedule_layout_refresh"):
+                self._schedule_layout_refresh()
 
         def _set_input_panel_width(
             self,

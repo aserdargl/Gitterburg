@@ -11,7 +11,6 @@ from constants import (
     MODEL_COLOR,
     MODEL_LIVE_PREVIEW_POINT_BUDGET,
     MODEL_PREVIEW_POINT_BUDGET,
-    SUB_TABS_PERSISTENT_DEFAULT,
 )
 from services.mesh_representation import DEFAULT_MESH_REPRESENTATION
 from ui_components.main_window_state_constants import (
@@ -26,14 +25,12 @@ from ui_components.main_window_state_constants import (
     DEFAULT_INPUT_BUTTON_FONT_SIZE,
     DEFAULT_INPUT_TEXT_FONT_SIZE,
     DEFAULT_LANGUAGE,
-    DEFAULT_MAIN_TAB_FONT_SIZE,
     DEFAULT_MERGE_BUTTON_FONT_SIZE,
     DEFAULT_MESH_QUALITY_MID_POINTS,
     DEFAULT_MUSIC_INDEX,
     DEFAULT_PERFORMANCE_PROFILE,
     DEFAULT_PREVIEW_MESH_POINTS,
     DEFAULT_SECTION_AXIS,
-    DEFAULT_SUB_TAB_FONT_SIZE,
 )
 from ui_components.render_style_constants import (
     MATERIAL_OPACITY_DEFAULT,
@@ -70,9 +67,6 @@ class MainWindowInitialState:
     mesh_quality_max_points: int = MESH_QUALITY_MAX_POINTS
     performance_profile: str = DEFAULT_PERFORMANCE_PROFILE
     input_panel_width_px: int = INPUT_PANEL_DEFAULT_WIDTH
-    main_tab_font_size: int = DEFAULT_MAIN_TAB_FONT_SIZE
-    sub_tab_font_size: int = DEFAULT_SUB_TAB_FONT_SIZE
-    sub_tabs_persistent: bool = SUB_TABS_PERSISTENT_DEFAULT
     action_button_font_size: int = DEFAULT_ACTION_BUTTON_FONT_SIZE
     input_button_font_size: int = DEFAULT_INPUT_BUTTON_FONT_SIZE
     input_text_font_size: int = DEFAULT_INPUT_TEXT_FONT_SIZE
@@ -189,9 +183,6 @@ def _apply_layout_state(window: Any, state: MainWindowInitialState) -> None:
     window.coordinate_systems = {}
     window.input_panel_width_px = state.input_panel_width_px
     window._manual_input_panel_width_by_mode = {}
-    window.main_tab_font_size = state.main_tab_font_size
-    window.sub_tab_font_size = state.sub_tab_font_size
-    window.sub_tabs_persistent = state.sub_tabs_persistent
     window.action_button_font_size = state.action_button_font_size
     window.input_button_font_size = state.input_button_font_size
     window.input_text_font_size = state.input_text_font_size

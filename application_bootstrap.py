@@ -6,11 +6,10 @@ from multiprocessing import freeze_support
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon, QPixmap, QSurfaceFormat
-from PySide6.QtWidgets import QApplication, QMainWindow, QSplashScreen
+from PySide6.QtWidgets import QApplication, QMainWindow, QSplashScreen, QStyleFactory
 
-from constants import WINDOW_GEOMETRY_KEY_REGION_DESIGNER_DIALOG
-from resources import image_asset_path
-from services.window_size_state import bind_window_size_state
+from branding import active_brand
+from resources import brand_asset_path
 from services.application_edition_constants import PUBLIC_RELEASE_CAD_MAIN_TAB_ID
 from services.application_edition_policy import is_main_tab_available
 from services.startup_performance_log import (
@@ -44,16 +43,23 @@ def run_application(arguments: Sequence[str], main_window_factory: Callable[[], 
     app = build_application(arguments)
     record_startup_step("qt_application_created")
     region_project_path = find_option_value(arguments, REGION_PROJECT_FLAG)
-    if region_project_path and is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID):
-        return run_region_designer(app, region_project_path)
-    return run_main_window(app, main_window_factory, app_version)
+    if not is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID):
+        region_project_path = None
+    return run_main_window(app, main_window_factory, app_version, region_project_path)
 
 
-def run_main_window(app: QApplication, main_window_factory: Callable[[], QMainWindow], app_version: str) -> int:
+def run_main_window(
+    app: QApplication,
+    main_window_factory: Callable[[], QMainWindow],
+    app_version: str,
+    region_project_path: str | None = None,
+) -> int:
     """Show the main window and return the Qt event loop exit code."""
     splash = show_splash_screen(app, app_version)
     record_startup_step("splash_presented")
     window = build_measured_main_window(main_window_factory)
+    if region_project_path:
+        window.open_region_studio_project(region_project_path)
     app.aboutToQuit.connect(window.texture_history.close)
     window.show()
     record_startup_step("main_window_shown")
@@ -123,8 +129,22 @@ def build_application(arguments: Sequence[str]) -> QApplication:
     """Build the Qt application after applying process-level configuration."""
     configure_surface_format()
     app = QApplication(list(arguments))
+    app.setApplicationName(active_brand().display_name)
+    app.setApplicationDisplayName(active_brand().display_name)
+    _apply_classic_windows_style(app)
     apply_application_icon(app)
     return app
+
+
+def _apply_classic_windows_style(app: QApplication) -> None:
+    """Prefer a classic Windows widget style when it is available on the platform."""
+    style_names = {name.lower(): name for name in QStyleFactory.keys()}
+    for name in ("windows", "windowsvista"):
+        style_name = style_names.get(name)
+        if style_name is None:
+            continue
+        app.setStyle(QStyleFactory.create(style_name))
+        return
 
 
 def configure_surface_format() -> None:
@@ -138,31 +158,17 @@ def configure_surface_format() -> None:
 
 def apply_application_icon(app: QApplication) -> None:
     """Apply the application icon when the bundled icon exists."""
-    icon_path = image_asset_path("gitterburg_icon.png")
+    icon_path = brand_asset_path(active_brand().icon_relative_path)
     if icon_path.exists():
         app.setWindowIcon(QIcon(str(icon_path)))
-
-
-def run_region_designer(app: QApplication, project_path: str) -> int:
-    """Open the region designer process entrypoint."""
-    from ui_components.region_designer_dialog import RegionDesignerDialog
-
-    dialog = RegionDesignerDialog(None, project_path=project_path)
-    bind_window_size_state(dialog, WINDOW_GEOMETRY_KEY_REGION_DESIGNER_DIALOG)
-    dialog.show()
-    record_startup_step("region_designer_shown")
-    QTimer.singleShot(
-        0,
-        lambda: finish_startup_performance("region_designer_first_event_loop_turn"),
-    )
-    return app.exec()
 
 
 def show_splash_screen(app: QApplication, app_version: str) -> QSplashScreen | None:
     """Create and show the splash screen when its asset is available."""
     from ui_components.app_bootstrap_components import build_splash_pixmap
 
-    splash_path = image_asset_path("gitterburg_splash.png")
+    profile = active_brand()
+    splash_path = brand_asset_path(profile.splash_relative_path)
     if not splash_path.exists():
         return None
 
@@ -176,7 +182,9 @@ def show_splash_screen(app: QApplication, app_version: str) -> QSplashScreen | N
         Qt.AspectRatioMode.KeepAspectRatio,
         Qt.TransformationMode.SmoothTransformation,
     )
-    splash = QSplashScreen(build_splash_pixmap(scaled, app_version))
+    splash = QSplashScreen(
+        build_splash_pixmap(scaled, app_version, profile.display_name),
+    )
     splash.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
     splash.show()
     app.processEvents()

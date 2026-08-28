@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 
+import { storageKey } from "../../branding/brandCatalog";
 import type { ScalarLegendPrecision } from "../../domain/ScalarLegendPrecision";
 import {
   DEFAULT_SCALAR_LEGEND_PRECISION,
   SCALAR_LEGEND_PRECISION_OPTIONS,
 } from "../constants/scalarLegendPrecisions";
 
-const STORAGE_KEY = "gitterburg.scalar.legend.precision.v1";
+const STORAGE_KEY = storageKey("scalar.legend.precision.v1");
 
 /** Persist the selected scalar-ruler precision across browser sessions. */
 export function useScalarLegendPrecision() {

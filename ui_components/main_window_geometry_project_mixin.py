@@ -5,8 +5,6 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QInputDialog
 
 from services.file_dialog_history import get_open_file_name, get_save_file_name
-from services.application_edition_constants import PUBLIC_RELEASE_CAD_MAIN_TAB_ID
-from services.application_edition_policy import is_main_tab_available
 from services.import_geometry_constants import IMPORT_GEOMETRY_FILTER
 from services.mesh_export_constants import MESH_EXPORT_DEFAULT_FILENAME
 from services.mesh_exporter import export_mesh
@@ -108,15 +106,6 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             if not accepted:
                 return None
             return save_brep_linear_deflection(value)
-
-        def open_region_designer(self, project_path: str | None = None) -> None:
-            """Open Region Designer only when the current edition includes CAD."""
-            if not is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID):
-                return
-            from ui_components.region_designer_dialog import RegionDesignerDialog
-
-            dialog = RegionDesignerDialog(self, project_path=project_path)
-            dialog.exec()
 
         def clear_imported_geometry(self) -> None:
             self.imported_geometry = None

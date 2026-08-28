@@ -19,6 +19,7 @@ from services.preview_generation_policy import memory_optimized_preview_requeste
 from services.process_memory import memory_mib, process_memory_snapshot
 from services.result import Result
 from services.preview_strategy import PreviewStrategy, resolve_preview_strategy
+from services.z_origin import apply_model_z_origin
 
 
 def generate_model_result(
@@ -71,15 +72,16 @@ def _generated_result(
 ) -> Result[object]:
     direct_geometry = _direct_geometry_model(mode, values, cancel_check)
     if direct_geometry is not None:
-        return _complete_generation_result(direct_geometry)
+        return _complete_generation_result(apply_model_z_origin(direct_geometry, values))
     direct_preview = _direct_preview_model(mode, values, cancel_check, is_preview)
     if direct_preview is not None:
-        return _complete_generation_result(direct_preview)
+        return _complete_generation_result(apply_model_z_origin(direct_preview, values))
     model = generate_model(
         mode, values, mesh_override,
         point_budget, cancel_check, is_preview,
         mesh_chunk_reporter,
     )
+    model = apply_model_z_origin(model, values)
     set_generation_stage("final model assembly")
     volume = _attach_volume_mesh(model, values, is_preview, cancel_check)
     if not volume.is_success or volume.value is None:

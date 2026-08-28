@@ -58,6 +58,7 @@ SCENARIOS = [
 ]
 
 DEFAULT_COMPONENTS = ("full", "navigation", "left_panel", "right_panel")
+MATERIAL_RENDER_SETTLE_SECONDS = 1.5
 
 
 def _slug(value: str) -> str:
@@ -75,6 +76,31 @@ def _settle(app, seconds: float) -> None:
     app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 100)
 
 
+def _wait_for_generation(app, window, timeout_seconds: float = 30.0) -> None:
+    deadline = time.monotonic() + timeout_seconds
+    while window.generation_lifecycle.has_active_thread() and time.monotonic() < deadline:
+        _settle(app, 0.05)
+    if window.generation_lifecycle.has_active_thread():
+        raise SystemExit("Generation did not finish before the screenshot timeout.")
+
+
+def _generate_for_capture(app, window, mode: str, delay: float) -> None:
+    window.run_parametric_generator(mode)
+    _wait_for_generation(app, window)
+    _settle(app, max(delay, MATERIAL_RENDER_SETTLE_SECONDS))
+    window.workbench_toolbar._fit_view()
+    _settle(app, max(delay, MATERIAL_RENDER_SETTLE_SECONDS))
+
+
+def _set_capture_density(window, value: int) -> None:
+    density_mode = window.inputs.get("Normal_thickness_control_mode")
+    if density_mode is not None:
+        density_mode.setChecked(True)
+    density = window.inputs.get("Normal_dens")
+    if density is not None:
+        density.setText(str(value))
+
+
 def _union_rect_for_widgets(window, widgets):
     from PySide6.QtCore import QRect
 
@@ -88,30 +114,70 @@ def _union_rect_for_widgets(window, widgets):
     return rect
 
 
-def _grab_component(window, component: str):
+def _grab_component(window, component: str, include_popups: bool = False):
     component = component.strip().lower()
     if component == "full":
-        return window.grab()
+        return _grab_window_with_popups(window)
     if component == "navigation":
         rect = _union_rect_for_widgets(
             window,
             [
                 getattr(window, "header_frame", None),
-                getattr(window, "main_tabs_frame", None),
-                getattr(window, "sub_tabs_frame", None),
             ],
         )
         return window.grab(rect) if not rect.isNull() else None
     target = {
-        "left_panel": getattr(window, "left_panel", None),
+        "left_panel": getattr(window, "workbench_panel", getattr(window, "left_panel", None)),
         "right_panel": getattr(window, "right_panel", None),
         "sticky_actions": getattr(window, "sticky_actions_group", None),
-        "main_tabs": getattr(window, "main_tabs_frame", None),
-        "sub_tabs": getattr(window, "sub_tabs_frame", None),
     }.get(component)
     if target is None or not target.isVisible():
         return None
+    if component == "right_panel":
+        return _grab_widget_from_screen(target)
     return target.grab()
+
+
+def _grab_widget_from_screen(widget):
+    from PySide6.QtCore import QPoint
+
+    top_left = widget.mapToGlobal(QPoint())
+    return widget.screen().grabWindow(
+        0, top_left.x(), top_left.y(), widget.width(), widget.height()
+    )
+
+
+def _grab_window_with_popups(window):
+    from PySide6.QtCore import QPoint
+
+    top_left = window.mapToGlobal(QPoint())
+    return window.screen().grabWindow(
+        0, top_left.x(), top_left.y(), window.width(), window.height()
+    )
+
+
+def _reset_feature_tree(window) -> None:
+    workbench = getattr(window, "feature_workbench", None)
+    if workbench is None:
+        return
+    workbench.reset_to_current_route()
+
+
+def _open_feature_menu(window) -> None:
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QCursor
+
+    button = window.feature_workbench.add_button
+    QCursor.setPos(button.mapToGlobal(button.rect().center()))
+    button.menu().popup(button.mapToGlobal(QPoint(0, button.height())))
+
+
+def _position_on_largest_screen(app, window) -> None:
+    screen = max(app.screens(), key=lambda item: item.availableGeometry().width())
+    handle = window.windowHandle()
+    if handle is not None:
+        handle.setScreen(screen)
+    window.move(screen.availableGeometry().topLeft())
 
 
 def _parse_scenarios(value: str) -> list[Scenario]:
@@ -155,6 +221,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--scenarios", default="all", help="Comma-separated scenario names, or 'all'.")
     parser.add_argument("--components", default="default", help="Comma-separated component names, or 'default'.")
     parser.add_argument("--minimum-size", action="store_true", help="Capture at the app minimum size instead.")
+    parser.add_argument("--open-feature-menu", action="store_true", help="Show Add Feature during full capture.")
+    parser.add_argument("--generate-preview", action="store_true", help="Generate the selected scenario before capture.")
     args = parser.parse_args(argv)
 
     output_dir = (ROOT / args.output).resolve() if not Path(args.output).is_absolute() else Path(args.output)
@@ -163,6 +231,7 @@ def main(argv: list[str] | None = None) -> int:
     scenarios = _parse_scenarios(args.scenarios)
     components = _parse_components(args.components)
 
+    from PySide6.QtCore import Qt
     from PySide6.QtGui import QSurfaceFormat
     from PySide6.QtWidgets import QApplication, QScrollArea
 
@@ -199,10 +268,13 @@ def main(argv: list[str] | None = None) -> int:
         window.resize(window.minimumSize())
     else:
         window.resize(args.width, args.height)
+    window.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
     window.show()
+    _position_on_largest_screen(app, window)
     window.raise_()
     window.activateWindow()
     _settle(app, args.delay)
+    window._schedule_left_panel_state_save = lambda: None
 
     written: list[str] = []
     skipped: list[str] = []
@@ -210,6 +282,8 @@ def main(argv: list[str] | None = None) -> int:
     for scenario in scenarios:
         window.switch_main_tab(scenario.main_tab)
         window.switch_sub_tab(scenario.mode)
+        _reset_feature_tree(window)
+        _set_capture_density(window, 30)
         if scenario.tpms_morphology:
             window._set_tpms_morphology(scenario.tpms_morphology, TPMS_PHASE_A)
         if scenario.texture_operation:
@@ -223,8 +297,14 @@ def main(argv: list[str] | None = None) -> int:
                 if area.isVisible():
                     area.verticalScrollBar().setValue(scenario.scroll_y)
         _settle(app, args.delay)
+        if args.generate_preview:
+            _generate_for_capture(app, window, scenario.mode, args.delay)
+        if args.open_feature_menu:
+            _open_feature_menu(window)
+            _settle(app, args.delay)
         for component in components:
-            pixmap = _grab_component(window, component)
+            include_popups = args.open_feature_menu and component == "full"
+            pixmap = _grab_component(window, component, include_popups)
             name = f"{scenario.name}__{component}.png"
             path = output_dir / name
             if pixmap is None or pixmap.isNull():
@@ -233,6 +313,8 @@ def main(argv: list[str] | None = None) -> int:
             if not pixmap.save(str(path), "PNG"):
                 raise SystemExit(f"Failed to write {path}")
             written.append(name)
+        if args.open_feature_menu:
+            window.feature_workbench.add_button.menu().close()
 
     manifest = {
         "window_size": [window.width(), window.height()],

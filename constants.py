@@ -1,16 +1,17 @@
-C_BG_MAIN = "#F0E8D4"
-C_BG_SOFT = "#F7F3E6"
-C_BG_PANEL = "#FDFAF0"
-C_BG_HEADER = "#D8BF68"
-C_BG_HEADER_DARK = "#1E3018"
-C_BORDER = "#C0AE7A"
-C_BTN_GREEN = "#47622C"
-C_BTN_BEIGE = "#857F64"
-C_BTN_RED = "#9E3828"
+C_BG_MAIN = "#F0F0F0"
+C_BG_SOFT = "#F7F7F7"
+C_BG_PANEL = "#FFFFFF"
+C_BG_HEADER = "#E5E5E5"
+C_BG_HEADER_DARK = "#202020"
+C_BORDER = "#B8B8B8"
+C_BTN_GREEN = "#3E6B2F"
+C_BTN_BEIGE = "#6E6E6E"
+C_BTN_RED = "#A12B20"
 C_ERROR_BG = "#FFF4F2"
 C_ERROR_TEXT = "#7A271A"
-C_BTN_BLUE = "#2A4D78"
-C_TEXT_BLUE = "#224068"
+C_BTN_BLUE = "#245A92"
+C_TEXT_BLUE = "#1F4F80"
+BUTTON_BORDER_RADIUS_PX = 2
 TRUSS_LATTICE_LABEL = "Truss Lattice"
 LATTICE_LABEL = "Lattice"
 TOOLTIP_BACKGROUND = "#FFFFFF"
@@ -18,7 +19,7 @@ TOOLTIP_BORDER = C_BORDER
 TOOLTIP_TEXT = "#000000"
 TOOLTIP_PADDING = "5px 8px"
 TOOLTIP_POPUP_PADDING = "0px"
-TOOLTIP_BORDER_RADIUS_PX = 8
+TOOLTIP_BORDER_RADIUS_PX = 2
 TOOLTIP_FONT_SIZE_PT = 10
 TOOLTIP_OPACITY = 255
 MODEL_COLOR = "#3B5323"
@@ -235,9 +236,6 @@ FILE_DIALOG_HISTORY_KEY = "last_directory"
 FILE_DIALOG_OPEN_HISTORY_KEY = "last_open_directory"
 FILE_DIALOG_SAVE_HISTORY_KEY = "last_save_directory"
 RUST_ACCELERATION_MODULE_NAME = "gitterburg_accel"
-SUB_TABS_PERSISTENT_DEFAULT = True
-SUB_TABS_PERSISTENT_LABEL = "Keep open after selection"
-SUB_TABS_PERSISTENT_STATE_KEY = "sub_tabs_persistent"
 # On by default: the bundled native module is a pure speedup that falls back to
 # NumPy automatically when absent or when a call fails, so enabling it carries no
 # correctness risk. It only activates when ``gitterburg_accel`` is importable.

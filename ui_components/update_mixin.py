@@ -16,9 +16,9 @@ UPDATE_STATUS_MESSAGE = "Download {title} setup now..."
 UPDATE_AVAILABLE_MESSAGE = "Update V{version} is available."
 SETUP_DOWNLOADED_MESSAGE = "Update setup downloaded: {path}"
 SILENT_DOWNLOAD_FAILED_MESSAGE = "Update download failed."
-UP_TO_DATE_TEMPLATE = "Gitterburg V{version} is up to date."
-DOWNLOAD_SETUP_PROMPT = "Gitterburg V{version} is available.\n\nDownload setup now?"
-RUN_SETUP_PROMPT = "Gitterburg V{version} is ready.\n\nClose Gitterburg and run setup now?"
+UP_TO_DATE_TEMPLATE = "{brand} V{version} is up to date."
+DOWNLOAD_SETUP_PROMPT = "{brand} V{version} is available.\n\nDownload setup now?"
+RUN_SETUP_PROMPT = "{brand} V{version} is ready.\n\nClose {brand} and run setup now?"
 UPDATE_CHECK_TITLE = "Update Check"
 SETUP_DOWNLOAD_TITLE = "Setup Download"
 UPDATE_AVAILABLE_TITLE = "Update Available"
@@ -125,7 +125,11 @@ class UpdateMixin:
         if update is None:
             self._set_update_alert(None)
             if self._update_check_show_no_update:
-                show_info_box(self, UPDATE_CHECK_TITLE, UP_TO_DATE_TEMPLATE.format(version=self._app_version))
+                message = UP_TO_DATE_TEMPLATE.format(
+                    brand=self.brand.display_name,
+                    version=self._app_version,
+                )
+                show_info_box(self, UPDATE_CHECK_TITLE, message)
                 self.status.setText(NO_UPDATE_FOUND_MESSAGE)
             return
         self._last_update_info = update
@@ -139,7 +143,10 @@ class UpdateMixin:
         answer = show_question_box(
             self,
             UPDATE_AVAILABLE_TITLE,
-            DOWNLOAD_SETUP_PROMPT.format(version=update.version),
+            DOWNLOAD_SETUP_PROMPT.format(
+                brand=self.brand.display_name,
+                version=update.version,
+            ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,
         )
@@ -270,7 +277,10 @@ class UpdateMixin:
         answer = show_question_box(
             self,
             UPDATE_AVAILABLE_TITLE,
-            RUN_SETUP_PROMPT.format(version=version),
+            RUN_SETUP_PROMPT.format(
+                brand=self.brand.display_name,
+                version=version,
+            ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,
         )

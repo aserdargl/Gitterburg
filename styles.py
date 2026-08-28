@@ -37,7 +37,7 @@ def get_global_stylesheet(theme: dict | None = None) -> str:
         QFrame#PanelFrame, QGroupBox {{
             background: {c_bg_panel};
             border: 1px solid {c_border};
-            border-radius: 16px;
+            border-radius: 2px;
         }}
         QFrame#InlineLiveSliderPopup {{
             background: {c_bg_panel};
@@ -55,16 +55,16 @@ def get_global_stylesheet(theme: dict | None = None) -> str:
             font-size: 12px;
         }}
         QGroupBox {{
-            margin-top: 11px;
+            margin-top: 9px;
             font-weight: 600;
             font-size: 12px;
             color: {text_secondary};
-            letter-spacing: 0.3px;
+            letter-spacing: 0px;
         }}
         QGroupBox::title {{
             subcontrol-origin: margin;
-            left: 12px;
-            padding: 0 8px;
+            left: 8px;
+            padding: 0 4px;
             background: {c_bg_panel};
         }}
 
@@ -85,7 +85,7 @@ def get_global_stylesheet(theme: dict | None = None) -> str:
             background: {field_bg} !important;
             color: {text_primary} !important;
             border: 1px solid {field_border};
-            border-radius: 4px;
+            border-radius: 2px;
             padding: 3px 10px;
             min-height: 18px;
             font-size: 10pt;
@@ -204,20 +204,25 @@ def get_global_stylesheet(theme: dict | None = None) -> str:
         QPushButton {{
             background: {field_bg};
             color: {text_primary};
-            border-radius: 12px;
-            padding: 0px;
+            border-radius: 2px;
+            padding: 4px 10px;
             text-align: center;
-            border: 1px solid {field_border};
+            border: 1px solid #97A4B7;
             font-size: 13px;
-            font-weight: 600;
+            font-weight: 400;
+            min-height: 22px;
         }}
         QPushButton:hover {{
-            background: #FFFFFF;
-            border: 1px solid {field_hover};
+            background: #E9EEF5;
+            border-color: #6C7F97;
         }}
         QPushButton:pressed {{
-            background: #E9EEF5;
-            border: 1px solid {field_hover};
+            background: #DEE6F0;
+            border-color: #4B607A;
+        }}
+        QPushButton:checked {{
+            background: #DDE7F3;
+            border-color: #4B607A;
         }}
 
         QCheckBox {{
@@ -354,7 +359,7 @@ def get_section_control_stylesheet(theme: dict | None = None) -> str:
         }}
         QPushButton#sectionColorPreview {{
             border: 1px solid #0f172a;
-            border-radius: 6px;
+            border-radius: 2px;
             padding: 0px;
             min-width: 26px;
             max-width: 26px;
@@ -394,7 +399,7 @@ def get_section_control_stylesheet(theme: dict | None = None) -> str:
         }}
         QDoubleSpinBox {{
             border: 1px solid {field_border};
-            border-radius: 8px;
+            border-radius: 2px;
             background: {field_bg};
             padding: 3px 6px;
             min-height: 24px;
@@ -430,11 +435,11 @@ def get_section_control_stylesheet(theme: dict | None = None) -> str:
             min-width: 34px;
             min-height: 26px;
             max-height: 26px;
-            border-radius: 8px;
+            border-radius: 2px;
             border: 1px solid {field_border};
             background: {field_bg};
             color: {text_primary};
-            font-weight: 700;
+            font-weight: 400;
         }}
         QPushButton#sectionAxisButton:checked {{
             background: #DDE8FF;
@@ -448,11 +453,10 @@ def get_section_control_stylesheet(theme: dict | None = None) -> str:
             min-width: 30px;
             min-height: 24px;
             max-height: 24px;
-            border-radius: 7px;
+            border-radius: 2px;
             border: 1px solid {field_border};
             background: {field_bg};
             padding: 0px;
-            font-weight: 700;
         }}
         QPushButton#sectionStepButton:pressed {{
             background: #E2E8F0;
@@ -560,11 +564,11 @@ def get_export_dialog_stylesheet(theme: dict | None = None) -> str:
             min-width: 90px;
             min-height: 28px;
             max-height: 28px;
-            border-radius: 10px;
+            border-radius: 2px;
             padding: 0px;
             text-align: center;
             font-size: 11px;
-            font-weight: 600;
+            font-weight: 400;
         }}
         QPushButton#viewportExportPrimaryButton, QPushButton#meshExportPrimaryButton {{
             background: {c_btn_blue};
@@ -649,7 +653,7 @@ def get_section_advanced_stylesheet(theme: dict | None = None) -> str:
             background: #F8FAFC;
             color: #0F172A;
             border: 1px solid #000000;
-            border-radius: 5px;
+            border-radius: 2px;
             padding: 0px;
             min-width: {SECTION_ADVANCED_AXIS_MENU_BUTTON_WIDTH}px;
             max-width: {SECTION_ADVANCED_AXIS_MENU_BUTTON_WIDTH}px;
@@ -676,7 +680,7 @@ def get_section_advanced_stylesheet(theme: dict | None = None) -> str:
             background: #FFFFFF;
             color: #0F172A;
             border: 1px solid #000000;
-            border-radius: 5px;
+            border-radius: 2px;
             padding: 0px;
         }}
         QMenu#sectionAdvancedAxisMenu::item {{
@@ -769,10 +773,10 @@ def get_section_advanced_stylesheet(theme: dict | None = None) -> str:
         QPushButton#sectionAdvancedExportButton {{
             min-height: 26px;
             max-height: 26px;
-            border-radius: 7px;
+            border-radius: 2px;
             padding: 0px;
             font-size: 11px;
-            font-weight: 700;
+            font-weight: 400;
         }}
         QPushButton#sectionAdvancedCalculateButton {{
             background: {c_btn_green};

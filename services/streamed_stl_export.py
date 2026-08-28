@@ -4,6 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from branding import active_brand
 from constants import STREAMED_EXPORT_SLAB_TARGET_VOXELS
 from services.binary_stl_stream_writer import BinaryStlStreamWriter
 from services.compute_backend_constants import (
@@ -33,7 +34,7 @@ def export_streamed_stl(
     }
     if not streaming_supported(mode, export_values):
         return Result.fail("This structure does not support RAM-bounded STL export.")
-    writer = BinaryStlStreamWriter(path, "Gitterburg")
+    writer = BinaryStlStreamWriter(path, active_brand().display_name)
     result = _write_stream(mode, export_values, writer, stage_reporter)
     if not result.is_success:
         writer.abort()

@@ -9,9 +9,6 @@ from typing import Any, cast
 from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QLineEdit
 
 from main_ui import GitterburgApp, LEFT_PANEL_STATE_FILE
-from constants import (
-    SUB_TABS_PERSISTENT_STATE_KEY,
-)
 from core.acceleration_settings import (
     current_acceleration_settings,
     set_rust_acceleration_enabled,
@@ -375,16 +372,13 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         self.assertNotIn("rust_acceleration_checkbox", source)
         self.assertNotIn("_on_rust_acceleration_toggled", source)
 
-    def test_sub_tab_behavior_is_persisted_and_restored(self) -> None:
+    def test_removed_sub_tab_behavior_is_not_persisted_or_restored(self) -> None:
         app, _ = self._stub_app()
-        app.sub_tabs_persistent = False
         state = app._collect_left_panel_state()
-        app.sub_tabs_persistent = True
-
+        state["sub_tabs_persistent"] = False
         app._apply_left_panel_state(state)
-
-        self.assertFalse(state[SUB_TABS_PERSISTENT_STATE_KEY])
-        self.assertFalse(app.sub_tabs_persistent)
+        self.assertNotIn("sub_tabs_persistent", app._collect_left_panel_state())
+        self.assertFalse(hasattr(app, "sub_tabs_persistent"))
 
     def test_removed_acceleration_state_is_not_restored_or_saved(self) -> None:
         app, _ = self._stub_app()

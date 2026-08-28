@@ -2,13 +2,14 @@ import type { MeshExportFormat } from "../domain/MeshExportFormat";
 import type { OperationResult } from "../domain/OperationResult";
 import type { PreviewMesh } from "../domain/PreviewMesh";
 import type { PreviewRequest } from "../domain/PreviewRequest";
+import { activeBrand } from "../branding/brandCatalog";
 import { downloadFile } from "./fileDownload";
 import { meshExportText } from "./meshTextExporters";
 import { volumeMeshVtu } from "./volumeMeshTextExporter";
 
 const EXPORTS_PATH = "/api/v1/exports";
 const HIGH_RESOLUTION_EXPORTS_PATH = "/api/v1/high-resolution-exports";
-const FILE_BASE = "gitterburg-model";
+const FILE_BASE = `${activeBrand().key}-model`;
 const CONTENT_TYPES = { stl: "model/stl", obj: "model/obj", ply: "application/octet-stream", vtu: "application/vnd.vtk" };
 
 /** Export a browser mesh through its format-specific adapter. */

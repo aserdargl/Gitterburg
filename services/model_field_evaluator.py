@@ -28,6 +28,8 @@ from services.porous_field_compute_composition import (
 from services.porous_field_request import PorousFieldRequest
 from services.fusion_mode_constants import FUSION_ARRANGEMENT_KEY
 from services.fusion_field_compute_constants import FUSION_BACKEND_SEPARATOR
+from services.existing_hybrid_source import ExistingHybridSource
+from services.existing_hybrid_source_constants import EXISTING_HYBRID_SOURCE_KEY
 from services.generation_phase_profiler import GenerationPhaseProfiler
 from services.compute_backend_constants import (
     COMPUTE_BACKEND_AUTO,
@@ -42,6 +44,7 @@ from services.model_service_fields import (
 )
 from services.rbf_equation_field import evaluate_default_rbf_field
 from services.unit_cell_metric import transform_lattice_phase_coordinates
+from services.phase_origin import shifted_phase_coordinates
 from services.weierstrass_surfaces import (
     WEIERSTRASS_IMPLICIT_MODE,
     WEIERSTRASS_PARAMETRIC_MODE,
@@ -254,11 +257,13 @@ def _with_lattice_variant(input_data: FieldEvaluationInput, field: np.ndarray) -
 
 
 def _lattice_phase_coordinates(input_data: FieldEvaluationInput) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    if input_data.lattice_family != "lattice":
-        return input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid
-    return transform_lattice_phase_coordinates(
-        input_data.values, input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid,
+    coordinates = shifted_phase_coordinates(
+        input_data.values,
+        (input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid),
     )
+    if input_data.lattice_family != "lattice":
+        return coordinates
+    return transform_lattice_phase_coordinates(input_data.values, *coordinates)
 
 
 def _saved_custom_field(
@@ -315,7 +320,9 @@ def _sequential_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult
     arrangement = input_data.values.get(FUSION_ARRANGEMENT_KEY)
     backends: list[str] = []
     profiler = GenerationPhaseProfiler()
-    field, thickness, signed, desc, _merge_equations, structure_thicknesses = _build_sequential_merge(input_data.mode, input_data.values.get("structures", []), input_data.values.get("merge_regions", []), axis, input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid, input_data.eval_real_x, input_data.eval_real_y, input_data.eval_real_z, input_data.lengths, input_data.mask, coordinates_enabled, arrangement, str(input_data.values.get(COMPUTE_BACKEND_PREFERENCE_KEY, COMPUTE_BACKEND_AUTO)), backends.append, profiler)
+    source = input_data.values.get(EXISTING_HYBRID_SOURCE_KEY)
+    source = source if isinstance(source, ExistingHybridSource) else None
+    field, thickness, signed, desc, _merge_equations, structure_thicknesses = _build_sequential_merge(input_data.mode, input_data.values.get("structures", []), input_data.values.get("merge_regions", []), axis, input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid, input_data.eval_real_x, input_data.eval_real_y, input_data.eval_real_z, input_data.lengths, input_data.mask, coordinates_enabled, arrangement, str(input_data.values.get(COMPUTE_BACKEND_PREFERENCE_KEY, COMPUTE_BACKEND_AUTO)), backends.append, profiler, source)
     label = "Hybrid Merge" if input_data.mode == "Hybrid" else "Fusion Merge"
     return FieldEvaluationResult(field, visualization_field=thickness, visualization_label=label, thickness_field=thickness, signed_field_override=signed, description=desc, backend=_combined_backend(backends), structure_thicknesses=structure_thicknesses, profile=profiler.snapshot())
 

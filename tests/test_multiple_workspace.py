@@ -86,15 +86,15 @@ class MultipleWorkspaceTest(unittest.TestCase):
         registry = Path("ui_components/mode_page_registry.py").read_text(encoding="utf-8")
         self.assertIn("MultiplePageMixin", source)
         self.assertIn('exact_route(MULTIPLE_MODE, "_create_multiple_page")', registry)
-        navigation = Path("ui_components/navigation.py").read_text(encoding="utf-8")
-        self.assertIn("_refresh_workspace_tools", navigation)
+        source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
+        self.assertIn("_add_multiple_properties_group(layout)", source)
 
     def test_multiple_grid_tools_use_shared_compact_stepper(self) -> None:
-        """Multiple toolbar X/Y/Z controls must not return to the wide QSpinBox path."""
+        """Multiple Properties X/Y/Z controls must retain the compact stepper."""
         source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
-        toolbar_block = source.split("def _build_multiple_tools_bar", 1)[1].split("def _add_grid_tool", 1)[0]
+        properties = source.split("def _add_multiple_properties_group", 1)[1].split("def _add_grid_tool", 1)[0]
         grid_block = source.split("def _add_grid_tool", 1)[1].split("def _add_multiple_toolbar_combo", 1)[0]
-        self.assertIn('"Z", "multiple_grid_z_spin"', toolbar_block)
+        self.assertIn('("Z", "multiple_grid_z")', properties)
         self.assertIn("from ui_components.numeric_stepper import NumericStepper", source)
         self.assertIn("NumericStepper(1, maximum", grid_block)
         self.assertIn("MULTIPLE_GRID_STEPPER_WIDTH", grid_block)
@@ -444,12 +444,12 @@ class MultipleWorkspaceTest(unittest.TestCase):
         self.assertNotIn("_clear_selected_multiple_sample", source)
 
     def test_multiple_toolbar_chain_lives_between_color_and_add(self) -> None:
-        """Chain must stay in the shared Multiple toolbar instead of a local variant patch."""
+        """Chain must stay in Multiple Properties instead of a local variant patch."""
         source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
-        toolbar = source.split("def _build_multiple_tools_bar", 1)[1].split("def _add_grid_tool", 1)[0]
+        properties = source.split("def _add_multiple_properties_group", 1)[1].split("def _add_grid_tool", 1)[0]
 
-        self.assertLess(toolbar.index("_add_multiple_color_tool"), toolbar.index("_add_multiple_chain_tool"))
-        self.assertLess(toolbar.index("_add_multiple_chain_tool"), toolbar.index("_add_multiple_add_tool"))
+        self.assertLess(properties.index("_add_multiple_color_tool"), properties.index("_add_multiple_chain_tool"))
+        self.assertLess(properties.index("_add_multiple_chain_tool"), properties.index("_add_multiple_add_tool"))
         self.assertIn("material_color_button_style(C_BTN_GREEN)", source)
 
     def test_multiple_grid_values_update_grid_size_and_preview(self) -> None:
@@ -910,12 +910,12 @@ class MultipleWorkspaceTest(unittest.TestCase):
         self.assertEqual([], owner.page_builder.selected_indices)
 
     def test_multiple_selection_highlight_tool_lives_before_color(self) -> None:
-        """Multiple active-sample highlight must not return to an always-on render path."""
+        """Multiple highlight must remain before Color in Multiple Properties."""
         source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
-        toolbar = source.split("def _build_multiple_tools_bar", 1)[1].split("def _add_grid_tool", 1)[0]
+        properties = source.split("def _add_multiple_properties_group", 1)[1].split("def _add_grid_tool", 1)[0]
         self.assertLess(
-            toolbar.index("_add_multiple_selection_highlight_tool"),
-            toolbar.index("_add_multiple_color_tool"),
+            properties.index("_add_multiple_selection_highlight_tool"),
+            properties.index("_add_multiple_color_tool"),
         )
         self.assertIn("multiple_selection_highlight_enabled = True", source)
         self.assertIn("check.toggled.connect(self._on_multiple_selection_highlight_toggled)", source)

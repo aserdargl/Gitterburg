@@ -23,9 +23,9 @@ from services.region_project_domain import (
 from services.region_project_repository import (
     normalize_merge_method_name,
 )
+from services.region_geometry_loader import load_region_geometry
 from services.region_project_mesh import (
     _generate_model,
-    _load_imported_geometry,
     _pv,
 )
 
@@ -82,7 +82,7 @@ def _mesh_stats_from_vertices_faces(vertices: np.ndarray, faces: np.ndarray) -> 
         return MeshStats(relative_density=0.0, porosity=1.0, solid_volume=0.0, surface_area=0.0)
     try:
         padded = np.column_stack((np.full(len(faces), 3, dtype=np.int32), faces)).ravel()
-        mesh: Any = _pv().PolyData(vertices, padded).extract_surface(algorithm="dataset_surface").triangulate().clean()
+        mesh: Any = _pv().PolyData(vertices, padded).triangulate().clean()
         surface_area = float(mesh.area)
         solid_volume = abs(float(mesh.volume))
     except Exception:
@@ -394,7 +394,7 @@ def _region_contact_tolerance(project: RegionProject, region_name: str) -> float
     return max(max(tolerances), 0.0)
 
 def _combined_imported_geometry(project: RegionProject) -> tuple[ImportedGeometry, np.ndarray, np.ndarray]:
-    meshes = [_load_imported_geometry(recipe.input).mesh for recipe in project.regions]
+    meshes = [load_region_geometry(recipe).mesh for recipe in project.regions]
     combined = _pv().MultiBlock(meshes).combine().extract_surface(algorithm="dataset_surface").triangulate().clean()
     if combined.n_points == 0:
         raise ValueError("Combined region geometry is empty.")
@@ -438,7 +438,7 @@ def _recipe_invisibility(recipe: RegionRecipe) -> int:
 def _merge_axis_from_regions(project: RegionProject) -> str:
     centers = []
     for recipe in project.regions:
-        geom = _load_imported_geometry(recipe.input)
+        geom = load_region_geometry(recipe)
         bounds = np.array(geom.mesh.bounds, dtype=float)
         centers.append(np.array([
             (bounds[0] + bounds[1]) * 0.5,
@@ -460,8 +460,8 @@ def _merge_boundaries_from_regions(project: RegionProject, axis: str, origin: np
         if left is None or right is None:
             left = project.regions[index]
             right = project.regions[index + 1]
-        left_bounds = np.array(_load_imported_geometry(left.input).mesh.bounds, dtype=float)
-        right_bounds = np.array(_load_imported_geometry(right.input).mesh.bounds, dtype=float)
+        left_bounds = np.array(load_region_geometry(left).mesh.bounds, dtype=float)
+        right_bounds = np.array(load_region_geometry(right).mesh.bounds, dtype=float)
         left_minmax = [
             (left_bounds[0], left_bounds[1]),
             (left_bounds[2], left_bounds[3]),

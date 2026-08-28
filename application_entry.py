@@ -3,6 +3,11 @@ from __future__ import annotations
 import sys
 
 from app_version import APP_VERSION
+from branding import active_brand, configure_brand_from_arguments
+
+
+APPLICATION_ARGUMENTS = configure_brand_from_arguments(sys.argv)
+
 from services.startup_performance_log import (
     begin_startup_performance,
     record_startup_step,
@@ -24,14 +29,14 @@ def build_main_window():
     record_startup_step("main_ui_imported")
     dependencies = build_main_window_dependencies()
     record_startup_step("main_window_dependencies_built")
-    window = GitterburgApp(dependencies, MainWindowInitialState())
+    window = GitterburgApp(dependencies, MainWindowInitialState(), active_brand())
     record_startup_step("main_window_constructed")
     return window
 
 
 def main() -> None:
-    """Run the Gitterburg desktop application."""
-    exit_with_application(sys.argv, build_main_window, APP_VERSION)
+    """Run the shared desktop application with the selected brand."""
+    exit_with_application(APPLICATION_ARGUMENTS, build_main_window, APP_VERSION)
 
 
 if __name__ == "__main__":

@@ -1,3 +1,9 @@
+from branding import active_brand
+
+
+BRAND_NAME = active_brand().display_name
+
+
 MODE_SUBTITLES = {
     "EN": {
         "Normal": "Single TPMS architecture with shared density and size control.",
@@ -293,7 +299,7 @@ UI_LABELS = {
         "live_preview": "Live preview uses preview quality for faster feedback.",
         "status_cleared": "Preview cleared.",
         "export_filter": "STL Files (*.stl)",
-        "about_body": "Gitterburg is a structural design studio for triply periodic minimal surfaces, lattice architectures, and advanced porous geometries.",
+        "about_body": f"{BRAND_NAME} is a structural design studio for triply periodic minimal surfaces, lattice architectures, and advanced porous geometries.",
         "developer": "Developer",
         "close": "Close",
     },
@@ -341,7 +347,7 @@ UI_LABELS = {
         "live_preview": "Canli onizleme daha hizli geri bildirim icin onizleme kalitesini kullanir.",
         "status_cleared": "Onizleme temizlendi.",
         "export_filter": "STL Dosyalari (*.stl)",
-        "about_body": "Gitterburg; üçe katlı periyodik minimal yüzeyler, lattice mimarileri ve gelişmiş gözenekli geometriler için geliştirilmiş bir yapısal tasarım stüdyosudur.",
+        "about_body": f"{BRAND_NAME}; üçe katlı periyodik minimal yüzeyler, lattice mimarileri ve gelişmiş gözenekli geometriler için geliştirilmiş bir yapısal tasarım stüdyosudur.",
         "developer": "Gelistirici",
         "close": "Kapat",
     },
@@ -349,7 +355,7 @@ UI_LABELS = {
 
 TEXTS = {
     "EN": {
-        "about_title": "About Gitterburg",
+        "about_title": f"About {BRAND_NAME}",
         "ready": "Ready.",
         "save_needed": "Generate a model before exporting STL.",
         "compare_opened": "Renderer comparison windows opened.",
@@ -360,8 +366,8 @@ TEXTS = {
         "save_title": "Save STL",
         "project_open_title": "Open Project",
         "project_save_title": "Save Project",
-        "project_filter": "Gitterburg Project (*.ald.json *.json)",
-        "title": "Gitterburg",
+        "project_filter": f"{BRAND_NAME} Project (*.ald.json *.json)",
+        "title": BRAND_NAME,
         "about": "About",
         "status_generating": "Calculating {mode} geometry, please wait...",
         "saved": "STL saved: {path}",
@@ -378,7 +384,7 @@ TEXTS = {
         "project_load_failed": "Project load failed: {error}",
     },
     "TR": {
-        "about_title": "Gitterburg Hakkında",
+        "about_title": f"{BRAND_NAME} Hakkında",
         "ready": "Hazır.",
         "save_needed": "STL dışa aktarmadan önce bir model oluştur.",
         "compare_opened": "Renderer karşılaştırma pencereleri açıldı.",
@@ -389,8 +395,8 @@ TEXTS = {
         "save_title": "STL Kaydet",
         "project_open_title": "Proje Ac",
         "project_save_title": "Projeyi Kaydet",
-        "project_filter": "Gitterburg Projesi (*.ald.json *.json)",
-        "title": "Gitterburg",
+        "project_filter": f"{BRAND_NAME} Projesi (*.ald.json *.json)",
+        "title": BRAND_NAME,
         "about": "Hakkında",
         "status_generating": "{mode} geometrisi hesaplanıyor, lütfen bekleyin...",
         "saved": "STL kaydedildi: {path}",

@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 
+from services.existing_hybrid_source_constants import EXISTING_HYBRID_SOURCE_KEY
 from services.model_cache_constants import (
     MODEL_CACHE_DEFAULT_BYTE_LIMIT,
     MODEL_CACHE_DEFAULT_LIMIT,
@@ -107,7 +108,7 @@ class ModelCache:
         return {
             key: self._sanitize(value)
             for key, value in values.items()
-            if key != MODEL_CACHE_IMPORTED_GEOMETRY_KEY
+            if key not in {MODEL_CACHE_IMPORTED_GEOMETRY_KEY, EXISTING_HYBRID_SOURCE_KEY}
         }
 
     def _sanitize(self, value: Any) -> Any:
@@ -125,7 +126,7 @@ class ModelCache:
         return {
             key: self._sanitize(item)
             for key, item in value.items()
-            if key != MODEL_CACHE_IMPORTED_GEOMETRY_KEY
+            if key not in {MODEL_CACHE_IMPORTED_GEOMETRY_KEY, EXISTING_HYBRID_SOURCE_KEY}
         }
 
     def _looks_like_named_path(self, value: Any) -> bool:

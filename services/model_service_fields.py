@@ -60,6 +60,7 @@ from services.fusion_structure_executor import (
     evaluate_fusion_structures,
 )
 from services.generation_phase_profiler import GenerationPhaseProfiler
+from services.existing_hybrid_source import ExistingHybridSource
 from services.merge_methods import MergeContext, MergeFieldState, get_merge_method
 from services.merge_coordinate import build_merge_coordinate
 from services.model_service_constants import (
@@ -467,16 +468,20 @@ def _build_sequential_merge(
     compute_backend_preference: str | None = None,
     backend_reporter: Callable[[str], None] | None = None,
     profiler: GenerationPhaseProfiler | None = None,
+    existing_source: ExistingHybridSource | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, str, str, tuple[float, ...]]:
     if len(structures) < 2:
         raise ValueError(f"{mode} requires at least 2 structures.")
 
+    evaluated_structures = structures[1:] if existing_source is not None else structures
     batch = _evaluate_merge_structure_batch(
-        structures, eval_x_grid, eval_y_grid, eval_z_grid,
+        evaluated_structures, eval_x_grid, eval_y_grid, eval_z_grid,
         eval_real_x, eval_real_y, eval_real_z, lengths, mask,
         compute_backend_preference,
     )
     structure_states = list(batch.states)
+    if existing_source is not None:
+        structure_states.insert(0, _existing_source_state(existing_source, eval_x_grid.shape))
     _report_batch_backends(batch, backend_reporter)
     _record_fusion_batch(batch, profiler)
     if core_layer_structures_have_volumes(structures):
@@ -577,6 +582,18 @@ def _build_sequential_merge(
         description,
         "\n\n".join(equation_blocks),
         structure_thicknesses,
+    )
+
+
+def _existing_source_state(
+    source: ExistingHybridSource, expected_shape: tuple[int, ...]
+) -> MergeFieldState:
+    if source.raw_field.shape != expected_shape:
+        raise ValueError("Existing Hybrid source grid does not match the conversion grid.")
+    return MergeFieldState(
+        name=source.name, family="existing",
+        raw_field=source.raw_field, threshold=source.threshold_field,
+        signed_field=source.signed_field,
     )
 
 

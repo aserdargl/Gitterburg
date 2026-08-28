@@ -29,6 +29,7 @@ from ui_components.main_window_state_constants import (
 from services.merge_method_labels import short_merge_method_label
 from services.sandwich_axis import DEFAULT_SANDWICH_AXIS, SANDWICH_AXES
 from services.structure_item_catalog import lattice_items, structure_items_for_family
+from services.z_origin import z_origin_input_key
 from .compact_button_tooltips import set_axis_selection_purpose
 from .custom_widgets import (
     _DragScrollArea,
@@ -396,7 +397,8 @@ class ModePageCoreMixin:
         def _add_live_slider_panel(self, _layout, mode: str, slider_keys: list[str], live_widgets: list[QWidget]):
             toggle = self._add_header_live_toggle(mode)
             self._activate_inline_live_sliders(mode, slider_keys, toggle)
-            for widget in [toggle, *live_widgets]:
+            z_origin = self.app.inputs.get(z_origin_input_key(mode))
+            for widget in [toggle, *live_widgets, z_origin]:
                 if widget is not None:
                     self.app.register_live_preview_widget(widget, mode)
             return None, toggle, None

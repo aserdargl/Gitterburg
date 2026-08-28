@@ -142,10 +142,6 @@ class MainWindowFormMixin:
                 combo.setFixedSize(108, 28)
                 combo.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             navigation_buttons = set()
-            for frame_name in ("main_tabs_frame", "sub_tabs_frame"):
-                frame = getattr(self, frame_name, None)
-                if frame is not None:
-                    navigation_buttons.update(frame.findChildren(QPushButton))
             for button in self.findChildren(QPushButton):
                 if self._is_standard_button_layout_exempt(button, navigation_buttons):
                     continue
@@ -170,7 +166,7 @@ class MainWindowFormMixin:
         def _normalize_button_layout(self) -> None:
             for button in self.findChildren(QPushButton):
                 self._sync_3d_button_effect(button)
-                is_navigation_button = self._is_navigation_tab_button(button)
+                is_navigation_button = False
                 is_header_button = button.property("_gitterburg_header_button") is True
                 is_sub_tabs_display_button = button.property("_gitterburg_sub_tabs_display_button") is True
                 is_exempt = is_navigation_button or is_header_button or is_sub_tabs_display_button
@@ -204,8 +200,6 @@ class MainWindowFormMixin:
                     button.setFixedWidth(target_width)
 
         def _is_standard_button_layout_exempt(self, button: QPushButton, navigation_buttons: set[QPushButton]) -> bool:
-            if button in navigation_buttons:
-                return True
             if button.property("_gitterburg_header_button") is True:
                 return True
             return button.property("_gitterburg_sub_tabs_display_button") is True
@@ -230,19 +224,9 @@ class MainWindowFormMixin:
         def _sync_3d_button_effect(self, button: QPushButton) -> None:
             if bool(button.property("_custom_ui_3d_enabled")):
                 return
-            if self._is_navigation_tab_button(button):
-                self._apply_3d_button_effect(button)
-                return
             if button.graphicsEffect() is not None:
                 button.setGraphicsEffect(None)
             button.setProperty("_gitterburg_3d_button", False)
-
-        def _is_navigation_tab_button(self, button: QPushButton) -> bool:
-            for collection_name in ("main_tab_buttons", "sub_tab_buttons"):
-                buttons = getattr(self, collection_name, {})
-                if button in buttons.values():
-                    return True
-            return False
 
         def _apply_3d_button_effect(self, button: QPushButton) -> None:
             if button.property("_gitterburg_3d_button") is True:

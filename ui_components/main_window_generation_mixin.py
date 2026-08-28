@@ -6,7 +6,12 @@ from PySide6.QtWidgets import QApplication
 
 from services.generation_request import GenerationRequest
 from services.generation_request_builder import GenerationRequestBuildInput
+from services.existing_hybrid_source_constants import (
+    EXISTING_HYBRID_SOURCE_FINGERPRINT_KEY,
+    EXISTING_HYBRID_SOURCE_KEY,
+)
 from services.generation_dispatcher import GenerationDispatchAction
+from services.feature_render_memory import FeatureRenderSnapshot
 from services.mesh_auto_policy import with_auto_mesh_resolution
 from services.model_mesh_parts import (
     iter_model_mesh_parts,
@@ -487,6 +492,59 @@ class MainWindowGenerationMixin:
             if not result.viewport_available and result.error:
                 self.status.setToolTip(result.error)
 
+        def remember_feature_render(self, route_key: str) -> None:
+            """Remember the current generated render for one feature route."""
+            if self.current_model is None:
+                return
+            snapshot = FeatureRenderSnapshot(
+                model=self.current_model,
+                mesh=self.current_mesh,
+                mesh_parts=tuple(getattr(self, "current_mesh_parts", ()) or ()),
+                solid_mesh=getattr(self, "current_solid_mesh", None),
+                is_visual_preview=self.current_model_is_visual_preview,
+                is_direct_geometry=self.current_model_is_direct_geometry,
+                product_cache_key=self.current_product_cache_key,
+            )
+            self.feature_render_memory.remember(route_key, snapshot)
+
+        def restore_feature_render(self, route_key: str, mode: str) -> bool:
+            """Restore a feature's last generated render without regeneration."""
+            snapshot = self.feature_render_memory.recall(route_key)
+            if snapshot is None:
+                return False
+            self._apply_feature_render_snapshot(snapshot)
+            result = self._restore_feature_viewport(mode)
+            return result.viewport_available
+
+        def _apply_feature_render_snapshot(self, snapshot: FeatureRenderSnapshot) -> None:
+            self.current_model = snapshot.model
+            self.current_mesh = snapshot.mesh
+            self.current_mesh_parts = list(snapshot.mesh_parts)
+            self.current_solid_mesh = snapshot.solid_mesh
+            self.current_model_is_visual_preview = snapshot.is_visual_preview
+            self.current_model_is_direct_geometry = snapshot.is_direct_geometry
+            self.current_product_cache_key = snapshot.product_cache_key
+
+        def _restore_feature_viewport(self, mode: str) -> RenderResult:
+            result = self._prepare_viewport_for_current_model(mode)
+            if result.viewport_available:
+                result = self._apply_current_render_settings(reset_camera=False)
+            if result.viewport_available:
+                self._finish_successful_model_render(mode)
+                self._set_generation_status_text(mode, self.current_model_is_visual_preview, True)
+            return result
+
+        def clear_feature_render(self) -> None:
+            """Clear the shared viewport when a feature has no remembered model."""
+            self.current_model = None
+            self.current_mesh = None
+            self.current_mesh_parts = []
+            self.current_solid_mesh = None
+            self.current_product_cache_key = None
+            self._clear_render_scene()
+            if hasattr(self, "preview_hint"):
+                self.preview_hint.show()
+
         def _stop_generation_progress_updates(self) -> None:
             if hasattr(self, "_progress_timer"):
                 self._progress_timer.stop()
@@ -651,6 +709,7 @@ class MainWindowGenerationMixin:
             values = self._collect_mode_values(mode)
             if not direct_geometry:
                 values = self._apply_auto_mesh_resolution(mode, values)
+            values = self._apply_new_way_source(mode, values)
             values[MESH_REPRESENTATION_KEY] = self.mesh_representation
             checkbox = getattr(self, "adaptive_tetra_interior_checkbox", None)
             values[ADAPTIVE_TETRA_INTERIOR_KEY] = (
@@ -668,6 +727,27 @@ class MainWindowGenerationMixin:
             return self.generation_request_builder.build(
                 self._generation_request_build_input(mode, preview, values, direct_geometry)
             )
+
+        def _apply_new_way_source(self, mode: str, values: dict) -> dict:
+            if mode not in {"Gradient", "Hybrid"}:
+                return values
+            workbench = getattr(self, "feature_workbench", None)
+            source = workbench.active_feature_source() if workbench is not None else None
+            if source is None:
+                return values
+            if mode == "Gradient":
+                return self._apply_new_way_gradient(values, source)
+            result = source.apply_geometry_to(values)
+            result[EXISTING_HYBRID_SOURCE_KEY] = source
+            result[EXISTING_HYBRID_SOURCE_FINGERPRINT_KEY] = source.fingerprint
+            result["structures"][0].update({"name": source.name, "family": "existing"})
+            return result
+
+        @staticmethod
+        def _apply_new_way_gradient(values: dict, source) -> dict:
+            result = source.apply_gradient_to(values)
+            result[EXISTING_HYBRID_SOURCE_FINGERPRINT_KEY] = source.fingerprint
+            return result
 
         def _validate_live_preview_values(
             self, mode: str, preview: bool, values: dict

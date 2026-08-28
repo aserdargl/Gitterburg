@@ -26,7 +26,7 @@ from constants import (
 from localization import (
     PAGE_TITLES, FIELD_LABELS, UI_LABELS,
 )
-from resources import audio_asset_path, image_asset_path
+from resources import audio_asset_path, brand_asset_path
 from version_display import app_version_title
 from ui_components.app_bootstrap_components import (
     AboutImageLabel,
@@ -178,7 +178,7 @@ class MainWindowLanguageAudioMixin:
                 IconName.OPEN_PROJECT: self.btn_open_project,
                 IconName.SAVE_PROJECT: self.btn_save_project,
                 IconName.UPLOAD_GEOMETRY: self.btn_upload_geometry,
-                IconName.CLEAR_WORKSPACE: self.btn_clear_geometry,
+                IconName.NEW_PROJECT: self.btn_clear_geometry,
                 IconName.SETTINGS: self.btn_settings,
             }
             for icon, button in actions.items():
@@ -190,7 +190,7 @@ class MainWindowLanguageAudioMixin:
             field_labels = FIELD_LABELS.get(self.current_language, {})
             is_tr = self.current_language == "TR"
             self.setWindowTitle(app_version_title())
-            self.title_label.setText("Gitterburg")
+            self.title_label.setText(self.brand.display_name)
             self.subtitle_label.setText(ui["app_subtitle"])
             self._refresh_header_icon_purposes()
             if hasattr(self, "btn_academics"):
@@ -407,7 +407,9 @@ class MainWindowLanguageAudioMixin:
                 self._play_about_music()
 
         def show_about(self) -> None:
-            about_image = QPixmap(str(image_asset_path("gitterburg_about.png")))
+            about_image = QPixmap(
+                str(brand_asset_path(self.brand.about_relative_path)),
+            )
             if about_image.isNull():
                 return
             dialog = SquareDialog(

@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 
+import { storageKey } from "../../branding/brandCatalog";
 import type { ScalarLegendPosition } from "../../domain/ScalarLegendPosition";
 import { readStoredJson } from "../storage/readStoredJson";
 
-const STORAGE_KEY = "gitterburg.scalar.legend.position.v1";
+const STORAGE_KEY = storageKey("scalar.legend.position.v1");
 
 /** Persist the dragged scalar-ruler position across browser sessions. */
 export function useScalarLegendPosition() {

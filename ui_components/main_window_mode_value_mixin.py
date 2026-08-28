@@ -35,6 +35,8 @@ from services.multiple_design_constants import (
     MULTIPLE_SELECTED_INDEX_KEY,
 )
 from services.tpms_morphology import TPMS_MORPHOLOGY_KEY, TPMS_SOLID_PHASE_KEY
+from services.z_origin import normalized_z_origin, z_origin_input_key
+from services.z_origin_constants import Z_ORIGIN_MODE_KEY
 from ui_components.mode_value_collectors import (
     collect_boundary_base_values,
     collect_core_layer_boundary_base_values,
@@ -59,6 +61,10 @@ class MainWindowModeValueMixin:
     """Collect generation values from mode-owned UI controls."""
 
     def _collect_mode_values(self, mode: str) -> dict:
+        values = self._mode_values_before_z_origin(mode)
+        return self._with_z_origin(mode, values)
+
+    def _mode_values_before_z_origin(self, mode: str) -> dict:
         if mode == MULTIPLE_MODE:
             return self._collect_multiple_values()
         collector_name = SPECIAL_MODE_COLLECTOR_METHODS.get(mode)
@@ -70,6 +76,14 @@ class MainWindowModeValueMixin:
         if mode in ADVANCED_POROUS_MODES:
             return self._collect_advanced_porous_values(mode)
         return self._with_tpms_morphology(self._collect_family_mode_values(mode))
+
+    def _with_z_origin(self, mode: str, values: dict) -> dict:
+        """Attach the selected Z range to every supported generation path."""
+        inputs = getattr(self, "inputs", {})
+        widget = inputs.get(z_origin_input_key(mode))
+        selected = widget.currentText() if widget is not None else None
+        values[Z_ORIGIN_MODE_KEY] = normalized_z_origin(selected)
+        return values
 
     def _with_tpms_morphology(self, values: dict) -> dict:
         """Attach the shared morphology only to TPMS-tab generation."""

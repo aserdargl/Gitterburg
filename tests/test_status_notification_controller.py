@@ -30,33 +30,36 @@ class StatusNotificationControllerTest(unittest.TestCase):
             self.button,
         )
 
-    def test_information_is_green_and_only_message_button_blinks(self) -> None:
-        """Ordinary information keeps the bar static green."""
+    def test_information_uses_one_static_unread_style(self) -> None:
+        """Ordinary information must not restart the removed heartbeat animation."""
         self.label.setText("Export completed.")
         first_frame_style = self.frame.styleSheet()
         first_button_style = self.button.styleSheet()
-        self.controller._toggle_blink()
+        self.app.processEvents()
 
         self.assertIn("#DCEED8", first_frame_style)
         self.assertEqual(first_frame_style, self.frame.styleSheet())
-        self.assertNotEqual(first_button_style, self.button.styleSheet())
+        self.assertEqual(first_button_style, self.button.styleSheet())
+        self.assertFalse(hasattr(self.controller, "_timer"))
         self.assertIn("[INFORMATION] Export completed.", self.controller.history_text())
 
-    def test_warning_and_error_blink_only_the_information_button(self) -> None:
-        """Warnings and errors must leave the status frame static."""
+    def test_warning_and_error_keep_static_severity_colors(self) -> None:
+        """Warnings and errors must remain visible without alternating styles."""
         frame_style = self.frame.styleSheet()
         self.controller.publish("Large Auto Mesh workload.", StatusSeverity.WARNING)
         self.assertIn("#FFE16B", self.button.styleSheet())
+        warning_style = self.button.styleSheet()
         self.label.setText("Generation stage 1...")
         self.assertEqual("Large Auto Mesh workload.", self.label.text())
-        self.controller._toggle_blink()
-        self.assertIn("#FFF4BD", self.button.styleSheet())
+        self.app.processEvents()
+        self.assertEqual(warning_style, self.button.styleSheet())
         self.assertEqual(frame_style, self.frame.styleSheet())
 
         self.label.setText("Export failed: disk is full.")
         self.assertIn("#D75A4A", self.button.styleSheet())
-        self.controller._toggle_blink()
-        self.assertIn("#F6B1A8", self.button.styleSheet())
+        error_style = self.button.styleSheet()
+        self.app.processEvents()
+        self.assertEqual(error_style, self.button.styleSheet())
         self.assertEqual(frame_style, self.frame.styleSheet())
 
     def test_reading_alert_restores_latest_operational_message(self) -> None:
@@ -68,13 +71,13 @@ class StatusNotificationControllerTest(unittest.TestCase):
         self.assertEqual("Generating Gyroid...", self.label.text())
         self.assertIn("#DCEED8", self.frame.styleSheet())
 
-    def test_opening_saved_messages_stops_information_button_blink(self) -> None:
+    def test_opening_saved_messages_clears_static_unread_style(self) -> None:
         """Reading history clears the unread indication."""
         self.label.setText("Project loaded.")
         self.controller.mark_read()
 
         self.assertIn("#F7F4E8", self.button.styleSheet())
-        self.assertFalse(self.controller._timer.isActive())
+        self.assertFalse(hasattr(self.controller, "_timer"))
 
 
 if __name__ == "__main__":

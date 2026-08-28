@@ -24,13 +24,16 @@ def test_every_catalog_tab_is_enabled() -> None:
 
 
 def test_direct_cad_entrypoints_use_the_same_edition_policy() -> None:
-    """Header, dialog, and command-line CAD paths must share the central gate."""
-    layout_source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
-    geometry_source = Path("ui_components/main_window_geometry_project_mixin.py").read_text(encoding="utf-8")
+    """Embedded and command-line CAD paths must share the central gate."""
+    toolbar_source = Path("ui_components/workbench_toolbar.py").read_text(encoding="utf-8")
+    mode_source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
     bootstrap_source = Path("application_bootstrap.py").read_text(encoding="utf-8")
 
-    assert "btn_region_designer.setVisible(is_main_tab_available" in layout_source
-    assert "if not is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID)" in geometry_source
+    assert "enabled = is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID)" in toolbar_source
+    assert "btn_region_designer.setVisible(enabled)" not in toolbar_source
+    assert "QPushButton(text, self.app.header_frame)" in toolbar_source
+    assert "if not is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID)" in mode_source
+    assert "self.app.open_region_studio" in toolbar_source
     assert "region_project_path and is_main_tab_available" in bootstrap_source
 
 

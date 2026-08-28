@@ -15,8 +15,9 @@ from services.lattice_variant import (
 )
 from services.lattice_variant_constants import LATTICE_VARIANT_SHEET
 from services.model_grid_builder import ModelGrid
+from services.phase_origin import shifted_phase_coordinates
 from services.tpms_compute_constants import TPMS_STRUCTURE_KEY
-from services.unit_cell_metric import unit_cell_phase_scales
+from services.unit_cell_metric import transform_lattice_phase_coordinates
 
 
 def stabilize_accelerated_lattice_field(
@@ -57,21 +58,24 @@ def _reference_field(
     grid: ModelGrid,
     values: dict[str, object],
 ) -> np.ndarray:
-    scales = unit_cell_phase_scales(values)
+    coordinates = _reference_coordinates(grid, values)
     return lattice_library(
         str(values[TPMS_STRUCTURE_KEY]),
-        grid.x_grid * scales[0],
-        grid.y_grid * scales[1],
-        grid.z_grid * scales[2],
+        *coordinates,
     )
 
 
 def _reference_slice(grid, values, index) -> np.ndarray:
-    scales = unit_cell_phase_scales(values)
+    coordinates = _reference_coordinates(grid, values, index)
     return lattice_library(
         str(values[TPMS_STRUCTURE_KEY]),
-        grid.x_grid[index] * scales[0],
-        grid.y_grid[index] * scales[1],
-        grid.z_grid[index] * scales[2],
+        *coordinates,
     )
 
+
+def _reference_coordinates(grid, values, index=None):
+    coordinates = (grid.x_grid, grid.y_grid, grid.z_grid)
+    if index is not None:
+        coordinates = tuple(coordinate[index] for coordinate in coordinates)
+    shifted = shifted_phase_coordinates(values, coordinates)
+    return transform_lattice_phase_coordinates(values, *shifted)

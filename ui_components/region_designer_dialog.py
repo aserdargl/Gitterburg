@@ -423,7 +423,8 @@ class RegionDesignerDialog(RegionDesignerTableMixin, RegionDesignerMergeMixin, R
         self.preview_btn.clicked.connect(lambda: self.generate(preview=True))
         self.final_btn = self._button("Generate", 95, REGION_BTN_GREEN)
         self.final_btn.clicked.connect(lambda: self.generate(preview=False))
-        self.send_btn = self._button("Gitterburg", 90, REGION_BTN_YELLOW)
+        host_name = self.app_window.brand.display_name if self.app_window else "Application"
+        self.send_btn = self._button(host_name, 90, REGION_BTN_YELLOW)
         self.send_btn.clicked.connect(self.send_to_ald)
         self.send_btn.setEnabled(False)
         self.send_btn.setVisible(self.app_window is not None)

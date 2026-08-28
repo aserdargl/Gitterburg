@@ -21,13 +21,12 @@ from constants import (
     STICKY_PREVIEW_BUTTON_WIDTH,
 )
 from ui_components.sticky_actions_bar_constants import (
-    STICKY_ACTION_ROW_SPACING,
     STICKY_CAD_MESH_BUTTON_TEXT,
     STICKY_DIVIDER_OBJECT_NAME,
     STICKY_HEADER_BOTTOM_SPACING,
     STICKY_MESH_LABEL_TEXT,
+    STICKY_OUTPUT_BUTTON_TEXT,
     STICKY_REPRESENTATION_ITEMS,
-    STICKY_REPRESENTATION_LABEL_TEXT,
     STICKY_PREVIEW_BUTTON_TEXT,
     STICKY_PREVIEW_BUTTON_TOOLTIP,
     STICKY_SURFACE_EXPORT_BUTTON_TEXT,
@@ -39,20 +38,43 @@ from ui_components.sticky_actions_bar_constants import (
 class StickyActionLayoutTest(unittest.TestCase):
     """Regression tests for the sticky Generate/Export action row."""
 
-    def test_sticky_action_row_has_room_for_preview_and_four_actions(self) -> None:
-        """Compact P and the four product actions must fit the sticky dock."""
-        action_count = 5
-        spacing_count = action_count - 1
-        required_width = (
-            STICKY_PREVIEW_BUTTON_WIDTH + 4 * STICKY_ACTION_BUTTON_WIDTH
-            + spacing_count * STICKY_ACTION_ROW_SPACING
-        )
-        self.assertGreaterEqual(STICKY_ACTIONS_WIDTH, required_width)
+    def test_status_action_row_has_no_generation_controls(self) -> None:
+        """P, Generate, and Output must not return beside the status Stop action."""
+        source = _source("ui_components/sticky_actions_bar.py")
+        layout_source = _source("ui_components/main_window_layout.py")
+        self.assertNotIn("def build_status_action_buttons", source)
+        self.assertNotIn("build_status_action_buttons", layout_source)
+
+    def test_auto_mesh_is_the_bottom_properties_control(self) -> None:
+        """Auto Mesh must not return to the Feature Tree mesh header."""
+        feature_source = _source("ui_components/feature_workbench.py")
+        sticky_source = _source("ui_components/sticky_actions_bar.py")
+        self.assertIn("self.mesh_controls_builder(self.app, layout)", feature_source)
+        properties = feature_source.split("def _prepare_properties_panel", 1)[1].split("def add_feature", 1)[0]
+        header = sticky_source.split("def _add_header_row", 1)[1].split("def _add_representation_row", 1)[0]
+        self.assertIn("self._attach_auto_mesh_button(panel.layout())", properties)
+        self.assertIn("layout.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)", properties)
+        self.assertNotIn("_make_auto_mesh_button", header)
+
+    def test_properties_height_has_no_sticky_size_hint_feedback(self) -> None:
+        """Properties sizing must not oscillate with mesh-control visibility."""
+        source = _source("ui_components/main_window_layout.py")
+        block = source.split("def _sync_left_panel_stack_height", 1)[1].split("def _target_stack_height", 1)[0]
+        self.assertNotIn("sticky_actions_group", block)
+        self.assertIn("_property_stack_available_height()", block)
+        self.assertNotIn("_visible_sticky_actions_height", source)
+
+    def test_resize_refresh_does_not_force_synchronous_full_repaints(self) -> None:
+        """Resize stabilization must leave painting to Qt's coalesced update cycle."""
+        source = _source("ui_components/main_window_layout.py")
+        block = source.split("def _apply_layout_refresh", 1)[1].split("def build_status_bar", 1)[0]
+        self.assertNotIn(".repaint()", block)
+        self.assertNotIn("GetRenderWindow().Render()", block)
 
     def test_p_preview_precedes_generate_and_uses_preview_path(self) -> None:
-        """The compact blue P action must trigger direct production before Generate."""
+        """The compact blue P action must keep its direct production path."""
         source = _source("ui_components/sticky_actions_bar.py")
-        connect_block = source.split("def _connect_action_buttons", 1)[1].split("def _append_action_buttons", 1)[0]
+        connect_block = source.split("def _make_preview_button", 1)[1].split("def _make_output_button", 1)[0]
         action_block = source.split("def _action_buttons", 1)[1]
 
         self.assertEqual("P", STICKY_PREVIEW_BUTTON_TEXT)
@@ -62,13 +84,16 @@ class StickyActionLayoutTest(unittest.TestCase):
         self.assertLess(action_block.index("owner.sticky_preview_btn"), action_block.index("owner.sticky_generate_btn"))
         self.assertIn("_make_action_button(STICKY_PREVIEW_BUTTON_TEXT, C_BTN_BLUE)", source)
 
-    def test_generate_aligns_below_auto_mesh_without_a_legacy_offset(self) -> None:
-        """Generate must sit directly below the left-aligned Auto Mesh button."""
+    def test_preview_generate_and_output_live_below_representation(self) -> None:
+        """P must sit immediately before Generate in the shared generation row."""
         source = _source("ui_components/sticky_actions_bar.py")
-        block = source.split("def _add_actions_row", 1)[1].split("def _create_action_buttons", 1)[0]
-
-        self.assertIn("actions_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)", block)
-        self.assertNotIn("addSpacing", block)
+        builder = source.split("def build_feature_tree_mesh_controls", 1)[1].split("def set_status_action_buttons_visible", 1)[0]
+        row = source.split("def _add_generation_row", 1)[1].split("def _row_widget", 1)[0]
+        self.assertLess(builder.index("_add_representation_row"), builder.index("_add_generation_row"))
+        self.assertIn("row.addWidget(owner.sticky_preview_btn)", row)
+        self.assertIn("row.addWidget(owner.sticky_generate_btn)", row)
+        self.assertIn("row.addWidget(owner.sticky_output_btn)", row)
+        self.assertLess(row.index("owner.sticky_preview_btn"), row.index("owner.sticky_generate_btn"))
 
     def test_sticky_buttons_use_shared_width_constant(self) -> None:
         """Sticky action buttons must not return to hardcoded 90px widths."""
@@ -87,9 +112,10 @@ class StickyActionLayoutTest(unittest.TestCase):
         sticky_source = _source("ui_components/sticky_actions_bar.py")
         generation_source = Path("ui_components/main_window_generation_mixin.py").read_text(encoding="utf-8")
 
-        action_block = sticky_source.split("def _action_buttons", 1)[1]
-        self.assertLess(action_block.index("owner.sticky_save_btn"), action_block.index("owner.sticky_fem_mesh_btn"))
-        self.assertLess(action_block.index("owner.sticky_fem_mesh_btn"), action_block.index("owner.sticky_step_solid_btn"))
+        menu_block = sticky_source.split("def _make_output_menu", 1)[1].split("def _parent_hidden_output_buttons", 1)[0]
+        self.assertLess(menu_block.index("STICKY_SURFACE_EXPORT_BUTTON_TEXT"), menu_block.index("STICKY_FEM_MESH_BUTTON_TEXT"))
+        self.assertLess(menu_block.index("STICKY_FEM_MESH_BUTTON_TEXT"), menu_block.index("STICKY_STEP_SOLID_BUTTON_TEXT"))
+        self.assertEqual("Output", STICKY_OUTPUT_BUTTON_TEXT)
         self.assertEqual("FEM Mesh", STICKY_FEM_MESH_BUTTON_TEXT)
         self.assertEqual("STEP Solid", STICKY_STEP_SOLID_BUTTON_TEXT)
         self.assertIn("owner.save_current_surface_mesh", sticky_source)
@@ -144,8 +170,8 @@ class StickyActionLayoutTest(unittest.TestCase):
         self.assertLess(header_block.index("_make_cad_mesh_button"), header_block.index("_make_mesh_label"))
         self.assertIn("_set_sticky_action_button_size(owner.sticky_cad_mesh_btn, STICKY_CAD_MESH_BUTTON_WIDTH)", sticky_source)
 
-    def test_sticky_header_puts_mesh_inputs_after_auto_mesh(self) -> None:
-        """Auto Mesh must lead the header, followed by its mesh inputs."""
+    def test_auto_mesh_keeps_shared_button_contract(self) -> None:
+        """Moved Auto Mesh must preserve the shared action-button contract."""
         source = _source("ui_components/sticky_actions_bar.py")
         block = source.split("def _add_header_row", 1)[1].split("def _row_widget", 1)[0]
 
@@ -162,23 +188,23 @@ class StickyActionLayoutTest(unittest.TestCase):
             source,
         )
         self.assertIn('button.setProperty("_gitterburg_keep_button_size", True)', source)
-        self.assertLess(block.index("_make_auto_mesh_button"), block.index("_make_mesh_input"))
-        self.assertLess(block.index("_make_auto_mesh_button"), block.index("_make_mesh_unit_combo"))
-        self.assertLess(block.index("_make_auto_mesh_button"), block.index("header_row.addStretch(1)"))
+        self.assertNotIn("_make_auto_mesh_button", block)
         self.assertGreaterEqual(STICKY_ACTIONS_SIDE_GAP, 12)
         self.assertIn("STICKY_ACTIONS_SIDE_GAP", source)
 
-    def test_mesh_representation_uses_one_shared_separate_row(self) -> None:
-        """The material-volume selector must not overflow or become mode-local."""
+    def test_mesh_representation_row_has_no_visible_label(self) -> None:
+        """The shared material-volume selector must remain dropdown-only."""
         source = _source("ui_components/sticky_actions_bar.py")
+        constants = _source("ui_components/sticky_actions_bar_constants.py")
         header = source.split("def _add_header_row", 1)[1].split("def _add_representation_row", 1)[0]
-        representation = source.split("def _add_representation_row", 1)[1].split("def _row_widget", 1)[0]
+        representation = source.split("def _add_representation_row", 1)[1].split("def _add_generation_row", 1)[0]
 
-        self.assertEqual("Representation", STICKY_REPRESENTATION_LABEL_TEXT)
         self.assertEqual(("Surface", "Tetra Volume"), tuple(item[0] for item in STICKY_REPRESENTATION_ITEMS))
         self.assertNotIn("_make_representation_combo", header)
         self.assertIn("_make_representation_combo(owner)", representation)
         self.assertIn("_make_adaptive_interior_checkbox(owner)", representation)
+        self.assertNotIn("_make_representation_label", source)
+        self.assertNotIn("STICKY_REPRESENTATION_LABEL_TEXT", constants)
         self.assertIn("_add_representation_row(owner, outer)", source)
 
     def test_multiple_active_generate_lives_above_generate(self) -> None:
@@ -189,7 +215,7 @@ class StickyActionLayoutTest(unittest.TestCase):
 
         self.assertEqual("A.Generate", STICKY_GENERATE_ACTIVE_BUTTON_TEXT)
         self.assertIn("_make_generate_active_button(owner)", header_block)
-        self.assertLess(header_block.index("_make_auto_mesh_button"), header_block.index("_make_generate_active_button"))
+        self.assertIn("_make_generate_active_button(owner)", header_block)
         self.assertIn("button.clicked.connect(owner.generate_active_multiple_sample)", source)
         self.assertIn("def generate_active_multiple_sample(self) -> None:", state_source)
         self.assertIn("button.setVisible(self.current_mode == MULTIPLE_MODE)", state_source)
@@ -218,7 +244,7 @@ class StickyActionLayoutTest(unittest.TestCase):
         self.assertLess(block.index("outer.addWidget(divider)"), block.index("outer.addSpacing(STICKY_ACTIONS_TOP_GAP)"))
         self.assertLess(block.index("outer.addSpacing(STICKY_ACTIONS_TOP_GAP)"), block.index("owner.sticky_mesh_auto_btn"))
         self.assertLess(block.index("outer.addWidget(header_widget"), block.rindex("outer.addSpacing(STICKY_HEADER_BOTTOM_SPACING)"))
-        self.assertLess(block.rindex("outer.addSpacing(STICKY_HEADER_BOTTOM_SPACING)"), block.index("actions_row = _row_widget()"))
+        self.assertNotIn("actions_row = _row_widget()", block)
         self.assertEqual(6, STICKY_HEADER_BOTTOM_SPACING)
 
     def test_sticky_action_bottom_gap_is_five_pixels(self) -> None:
@@ -280,7 +306,7 @@ class StickyActionLayoutTest(unittest.TestCase):
         self.assertIn("self._add_surface_mesh_edge_actions(menu)", scalar_source)
         self.assertIn("_surface_mesh_edge_color_widget", scalar_source)
         self.assertIn("SURFACE_MESH_EDGE_COLOR_SWATCHES", scalar_source)
-        self.assertIn('QSlider(Qt.Orientation.Horizontal)', scalar_source)
+        self.assertIn('_NoScrollSlider(Qt.Orientation.Horizontal)', scalar_source)
         self.assertNotIn('QColorDialog.getColor', scalar_source)
         self.assertNotIn('menu.addMenu("Mesh Line Color")', scalar_source)
         self.assertNotIn('menu.addMenu("Mesh Line Opacity")', scalar_source)

@@ -7,6 +7,7 @@ from unittest.mock import patch
 import numpy as np
 
 import core.grid as grid
+from constants import DEFAULT_RUST_ACCELERATION_ENABLED
 from core.rust_backend import RustGridBackend
 from core.acceleration_settings import current_acceleration_settings, set_rust_acceleration_enabled
 from core.acceleration_warning_state import pop_rust_acceleration_warning
@@ -41,6 +42,10 @@ class RustAccelerationGridTests(unittest.TestCase):
 
         self.assertEqual(fake_backend.calls, 0)
         self.assertEqual(result[-1].tolist(), [8, 8, 8])
+
+    def test_rust_acceleration_remains_enabled_by_default(self) -> None:
+        """Protect the native-first runtime policy from regressing."""
+        self.assertTrue(DEFAULT_RUST_ACCELERATION_ENABLED)
 
     def test_disabled_rust_backend_does_not_warn_for_missing_module(self) -> None:
         backend = RustGridBackend()

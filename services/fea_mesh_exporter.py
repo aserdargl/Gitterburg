@@ -12,12 +12,17 @@ from pathlib import Path
 
 import numpy as np
 
+from branding import active_brand
 from services.solid_volume_constants import VTK_HEXAHEDRON_CELL_TYPE, VTK_TETRA_CELL_TYPE
+
+
+def _generated_heading(mesh_kind: str) -> str:
+    return f"{active_brand().display_name} generated {mesh_kind}"
 
 
 def export_abaqus_inp(path: Path, vertices: np.ndarray, faces: np.ndarray) -> None:
     """Write an Abaqus ``.inp`` deck with S3 triangular shell elements."""
-    lines = ["*HEADING", "Gitterburg generated mesh", "*NODE"]
+    lines = ["*HEADING", _generated_heading("mesh"), "*NODE"]
     for index, vertex in enumerate(vertices, start=1):
         x, y, z = (float(value) for value in vertex[:3])
         lines.append(f"{index}, {x:.9g}, {y:.9g}, {z:.9g}")
@@ -57,7 +62,7 @@ def export_ansys_cdb(path: Path, vertices: np.ndarray, faces: np.ndarray) -> Non
 def export_abaqus_tet4_inp(path: Path, solid_mesh: object) -> None:
     """Write an Abaqus ``.inp`` deck with C3D4 tetrahedral solid elements."""
     points, cells = _required_typed_volume_arrays(solid_mesh, VTK_TETRA_CELL_TYPE, 4)
-    lines = ["*HEADING", "Gitterburg generated solid mesh", "*NODE"]
+    lines = ["*HEADING", _generated_heading("solid mesh"), "*NODE"]
     lines.extend(_abaqus_node_lines(points))
     lines.append("*ELEMENT, TYPE=C3D4, ELSET=Solid")
     lines.extend(_abaqus_element_lines(cells))
@@ -77,7 +82,7 @@ def export_ansys_tet4_cdb(path: Path, solid_mesh: object) -> None:
 def export_abaqus_volume_inp(path: Path, solid_mesh: object) -> None:
     """Write an Abaqus ``.inp`` deck with tetrahedral or hexahedral elements."""
     points, cells, cell_type = _volume_arrays(solid_mesh)
-    lines = ["*HEADING", "Gitterburg generated solid mesh", "*NODE"]
+    lines = ["*HEADING", _generated_heading("solid mesh"), "*NODE"]
     lines.extend(_abaqus_node_lines(points))
     lines.append(f"*ELEMENT, TYPE={_abaqus_volume_type(cell_type)}, ELSET=Solid")
     lines.extend(_abaqus_element_lines(cells))

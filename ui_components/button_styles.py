@@ -5,6 +5,7 @@ from enum import Enum
 from PySide6.QtWidgets import QPushButton
 
 from constants import (
+    BUTTON_BORDER_RADIUS_PX,
     C_BG_PANEL,
     C_BTN_BEIGE,
     C_BTN_BLUE,
@@ -86,10 +87,10 @@ def header_button_style(color: str, font_px: int | str, font_weight: int) -> str
     """Return the shared header command button style."""
     return (
         f"QPushButton {{ background: {color}; color: white; font-weight: {font_weight}; "
-        f"font-size: {_font_size(font_px)}; border-radius: 6px; border: 1.2px solid rgba(255,255,255,0.24); "
-        "padding: 0px; text-align: center; }}"
-        "QPushButton:hover { border: 1.6px solid rgba(255,255,255,0.50); }"
-        "QPushButton:pressed { border: 1px solid rgba(0,0,0,0.25); padding: 0px; }"
+        f"font-size: {_font_size(font_px)}; border-radius: {_button_radius(BUTTON_BORDER_RADIUS_PX)}px; "
+        f"border: 1px solid {color}; padding: 4px 10px; text-align: center; }}"
+        "QPushButton:hover { background: #1C3657; border-color: #1C3657; }"
+        "QPushButton:pressed { background: #173154; border-color: #173154; }"
     )
 
 
@@ -123,7 +124,7 @@ def coordinate_icon_button_style() -> str:
     """Return the shared coordinate icon-selector style."""
     return (
         "QPushButton { background: #FFFFFF; border: 1px solid #B8C3D1; "
-        "border-radius: 6px; padding: 2px; }"
+        f"border-radius: {_button_radius(6)}px; padding: 2px 6px; }}"
         "QPushButton:hover { background: #F3F6FA; border-color: #6A7F99; }"
         f"QPushButton:checked {{ background: #E8EEF5; border: 2px solid {C_BTN_BLUE}; padding: 1px; }}"
         "QPushButton:pressed { background: #DCE6F1; }"
@@ -147,16 +148,17 @@ def axis_button_style(
     """Return shared axis-like toggle styles."""
     is_active = active if checked is None else checked
     font_size = _font_size(font_px)
+    radius = _button_radius(radius)
     if is_active:
         return (
-            f"QPushButton {{ background: {active_bg}; color: {active_text}; font-weight: {font_weight}; "
-            f"border-radius: {radius}px; border: 1px solid {active_border}; padding: 0px; "
+            f"QPushButton {{ background: {active_bg}; color: {active_text}; font-weight: 400; "
+            f"border-radius: {radius}px; border: 1px solid {active_border}; padding: 4px 8px; "
             f"text-align: center; font-size: {font_size}; }}"
             "QPushButton:hover { background: #EEF2F7; border: 1px solid #64748B; padding: 0px; }"
         )
     return (
-        f"QPushButton {{ background: {inactive_bg}; color: {inactive_text}; font-weight: {font_weight}; "
-        f"border-radius: {radius}px; border: 1px solid {inactive_border}; padding: 0px; "
+        f"QPushButton {{ background: {inactive_bg}; color: {inactive_text}; font-weight: 400; "
+        f"border-radius: {radius}px; border: 1px solid {inactive_border}; padding: 4px 8px; "
         f"text-align: center; font-size: {font_size}; }}"
         "QPushButton:hover { background: #F8FAFC; border: 1px solid #94A3B8; padding: 0px; }"
         "QPushButton:pressed { background: #EEF2F7; border: 1px solid #64748B; padding: 0px; }"
@@ -254,7 +256,7 @@ def material_color_button_style(color: str, font_px: int | str = DISPLAY_CONTROL
     text_color = _contrast_text_color(background)
     return (
         f"QPushButton {{ background: {background}; color: {text_color}; border: 1px solid {MATERIAL_COLOR_BUTTON_BORDER}; "
-        f"border-radius: 8px; padding: 0px; text-align: center; font-size: {_font_size(font_px)}; "
+        f"border-radius: {_button_radius(8)}px; padding: 2px 8px; text-align: center; font-size: {_font_size(font_px)}; "
         f"font-weight: {MATERIAL_COLOR_BUTTON_FONT_WEIGHT}; }}"
         f"QPushButton:hover {{ border: 1px solid {MATERIAL_COLOR_BUTTON_HOVER_BORDER}; }}"
         f"QPushButton:pressed {{ border: 1px solid {MATERIAL_COLOR_BUTTON_PRESSED_BORDER}; padding: 0px; }}"
@@ -263,7 +265,9 @@ def material_color_button_style(color: str, font_px: int | str = DISPLAY_CONTROL
 
 def settings_alert_button_style() -> str:
     """Return the flashing settings header button style."""
-    return _filled_button_style("#F2C94C", "#231A05", 13, radius=6, border="#8A6A00")
+    return _filled_button_style(
+        "#F2C94C", "#231A05", 13, radius=BUTTON_BORDER_RADIUS_PX, border="#8A6A00"
+    )
 
 
 def settings_update_button_style(flash: bool, update_available: bool) -> str:
@@ -298,7 +302,7 @@ def tpms_morphology_menu_button_style() -> str:
     """Return the shared compact TPMS morphology menu-button style."""
     return (
         "QToolButton { background: #FFFFFF; color: #1E2E4A; border: 1px solid #9AA8B8; "
-        "border-radius: 3px; padding: 1px 7px; font-size: 10px; font-weight: 700; }"
+        f"border-radius: {_button_radius(3)}px; padding: 1px 7px; font-size: 10px; font-weight: 400; }}"
         "QToolButton:hover { background: #F3F6FA; border-color: #6E8F5B; }"
         "QToolButton::menu-indicator { subcontrol-position: right center; subcontrol-origin: padding; }"
         "QMenu { background: #FFFFFF; color: #1E2E4A; border: 1px solid #9AA8B8; }"
@@ -311,9 +315,9 @@ def local_action_button_style(color: str, text_color: str = "white", font_px: in
     """Return a compact local action button style."""
     return (
         f"QPushButton {{ background: {color}; color: {text_color}; border: 1px solid {color}; "
-        f"border-radius: 3px; padding: 0px; text-align: center; font-weight: 700; font-size: {font_px}px; }}"
+        f"border-radius: {_button_radius(3)}px; padding: 2px 8px; text-align: center; font-weight: 400; font-size: {font_px}px; }}"
         "QPushButton:hover { border: 1px solid rgba(30,46,74,0.45); }"
-        "QPushButton:pressed { padding: 0px; }"
+        "QPushButton:pressed { padding: 2px 8px; }"
         "QPushButton:disabled { background: #D8D2C2; color: #8A8272; border: 1px solid #C9C0AD; }"
     )
 
@@ -330,8 +334,8 @@ def texture_effect_button_style(active: bool, font_px: int = 9) -> str:
     border = C_BTN_BLUE if active else "#CDBE90"
     background = "#E8EEF5" if active else "#FFFFFF"
     return (
-        f"QToolButton {{ background: {background}; color: #26384D; border: 2px solid {border}; "
-        f"border-radius: 6px; padding: 2px; font-size: {font_px}px; font-weight: 700; }}"
+        f"QToolButton {{ background: {background}; color: #26384D; border: 1px solid {border}; "
+        f"border-radius: {_button_radius(6)}px; padding: 2px 8px; font-size: {font_px}px; font-weight: 400; }}"
         "QToolButton:hover { background: #F3F6FA; border-color: #6A7F99; }"
         f"QToolButton:checked {{ background: #E8EEF5; border-color: {C_BTN_BLUE}; }}"
     )
@@ -340,16 +344,20 @@ def texture_effect_button_style(active: bool, font_px: int = 9) -> str:
 def texture_history_button_style() -> str:
     """Return the compact icon-only Texture history style."""
     return (
-        "QPushButton { background: #F7F4E8; border: 1px solid #CDBE90; border-radius: 5px; padding: 2px; }"
+        "QPushButton { background: #F7F4E8; border: 1px solid #CDBE90; "
+        f"border-radius: {_button_radius(5)}px; padding: 2px 8px; }}"
         "QPushButton:hover { background: #ECE5D2; border-color: #6A7F99; }"
-        "QPushButton:pressed { background: #DDD4BE; padding: 2px; }"
+        "QPushButton:pressed { background: #DDD4BE; padding: 2px 8px; }"
         "QPushButton:disabled { background: #EEEAE0; border-color: #D8D2C2; }"
     )
 
 
 def neutral_compact_button_style(font_pt: int = 9, radius: int = 5) -> str:
     """Return a neutral compact command button style."""
-    return f"QPushButton {{ border-radius: {radius}px; font-size: {font_pt}pt; padding: 0px; text-align: center; }}"
+    return (
+        f"QPushButton {{ border-radius: {_button_radius(radius)}px; font-size: {font_pt}pt; "
+        "padding: 2px 8px; text-align: center; }}"
+    )
 
 
 def beige_command_button_style(font_px: int = 11) -> str:
@@ -359,18 +367,21 @@ def beige_command_button_style(font_px: int = 11) -> str:
 
 def _filled_button_style(bg: str, fg: str, font_px: int, radius: int, padding: str = "0px", border: str | None = None) -> str:
     border_color = border or "rgba(255,255,255,0.24)"
+    radius = _button_radius(radius)
+    button_padding = padding if padding is not None else "4px 10px"
     return (
-        f"QPushButton {{ background: {bg}; color: {fg}; font-weight: 700; font-size: {font_px}px; "
-        f"border-radius: {radius}px; border: 1px solid {border_color}; padding: {padding}; text-align: center; }}"
-        "QPushButton:hover { border: 1.5px solid rgba(255,255,255,0.35); }"
-        f"QPushButton:pressed {{ padding: {padding}; }}"
+        f"QPushButton {{ background: {bg}; color: {fg}; font-weight: 400; font-size: {font_px}px; "
+        f"border-radius: {radius}px; border: 1px solid {border_color}; padding: {button_padding}; text-align: center; }}"
+        "QPushButton:hover { background: #E9EEF5; border-color: #6C7F97; }"
+        f"QPushButton:pressed {{ padding: {button_padding}; }}"
     )
 
 
 def _choice_style(bg: str, fg: str, border: str, font_px: int, radius: int, hover_bg: str | None = None) -> str:
     hover = f"QPushButton:hover {{ background: {hover_bg}; border: 1px solid {border}; }}" if hover_bg else ""
+    radius = _button_radius(radius)
     return (
-        f"QPushButton {{ background: {bg}; color: {fg}; font-weight: 700; border-radius: {radius}px; "
+        f"QPushButton {{ background: {bg}; color: {fg}; font-weight: 400; border-radius: {radius}px; "
         f"border: 1px solid {border}; padding: 0px; text-align: center; font-size: {font_px}px; }}"
         f"{hover}"
     )
@@ -379,7 +390,8 @@ def _choice_style(bg: str, fg: str, border: str, font_px: int, radius: int, hove
 def _compact_panel_button_style(bg: str, fg: str, border: str, font_px: int) -> str:
     return (
         f"QPushButton {{ background: {bg}; color: {fg}; border: 1px solid {border}; "
-        f"border-radius: 5px; padding: 0px; text-align: center; font-size: {font_px}px; font-weight: 700; }}"
+        f"border-radius: {_button_radius(5)}px; padding: 0px; text-align: center; "
+        f"font-size: {font_px}px; font-weight: 400; }}"
         "QPushButton:hover { border: 1px solid #34465A; }"
         "QPushButton:pressed { padding: 0px; }"
     )
@@ -388,7 +400,8 @@ def _compact_panel_button_style(bg: str, fg: str, border: str, font_px: int) -> 
 def _toolbar_style(bg: str, fg: str, border: str) -> str:
     return (
         f"QPushButton {{ background: {bg}; color: {fg}; font-weight: 400; "
-        f"border-radius: 8px; border: 1px solid {border}; font-size: {DISPLAY_CONTROL_FONT_SIZE}; padding: 0px; text-align: center; }}"
+        f"border-radius: {_button_radius(8)}px; border: 1px solid {border}; "
+        f"font-size: {DISPLAY_CONTROL_FONT_SIZE}; padding: 0px; text-align: center; }}"
         "QPushButton:hover { background: #F8FAFC; border: 1px solid #94A3B8; }"
         "QPushButton:checked { background: #6C735B; color: #FFFFFF; border: 1px solid #565D48; }"
         "QPushButton:pressed { background: #5C634D; color: #FFFFFF; border: 1px solid #4D5440; }"
@@ -397,12 +410,20 @@ def _toolbar_style(bg: str, fg: str, border: str) -> str:
 
 def _toggle_style(bg: str, fg: str, border: str, font_px: str, checked_bg: str, checked_border: str) -> str:
     return (
-        f"QPushButton {{ background: {bg}; color: {fg}; font-weight: 400; border-radius: 8px; "
-        f"border: 1px solid {border}; font-size: {font_px}; padding: 0px; text-align: center; }}"
+        f"QPushButton {{ background: {bg}; color: {fg}; font-weight: 400; "
+        f"border: 1px solid {border}; font-size: {font_px}; border-radius: {_button_radius(8)}px; "
+        "padding: 0px; text-align: center; }}"
         "QPushButton:hover { background: #F8FAFC; border: 1px solid #94A3B8; }"
         f"QPushButton:checked {{ background: {checked_bg}; color: #FFFFFF; border: 1px solid {checked_border}; }}"
         "QPushButton:pressed { background: #EEF2F7; border: 1px solid #64748B; padding: 0px; }"
     )
+
+
+def _button_radius(value: int) -> int:
+    """Clamp button corner radius to the project-style default."""
+    if value < 0:
+        return 0
+    return min(value, BUTTON_BORDER_RADIUS_PX)
 
 
 def _font_size(value: int | str) -> str:

@@ -8,6 +8,7 @@ import urllib.request
 
 from typing import Protocol
 
+from branding import active_brand
 from services.update_service_constants import INSTALLER_DOWNLOAD_CHUNK_SIZE
 from services.update_service_constants import PARTIAL_DOWNLOAD_SUFFIX
 
@@ -42,7 +43,7 @@ class UrllibReleaseFeedClient(ReleaseFeedClientProtocol):
     def _request_headers(self) -> dict[str, str]:
         return {
             "Accept": "application/vnd.github+json",
-            "User-Agent": "Gitterburg-Updater",
+            "User-Agent": f"{active_brand().display_name}-Updater",
         }
 
     def _read_bytes(self, url: str, timeout: float) -> bytes:

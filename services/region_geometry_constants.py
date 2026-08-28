@@ -1,0 +1,6 @@
+"""Constants for Region Studio geometry sources."""
+
+REGION_GEOMETRY_IMPORTED = "imported"
+REGION_GEOMETRY_AXIS_BOX = "axis_box"
+REGION_GEOMETRY_KINDS = (REGION_GEOMETRY_IMPORTED, REGION_GEOMETRY_AXIS_BOX)
+

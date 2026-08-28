@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from branding import active_brand
 from constants import LATTICE_ITEMS, POROUS_ITEMS, TPMS_ITEMS, TRUSS_LATTICE_LABEL
 from core.libraries import get_lattice_equation
 from mode_catalog import FUSION_GROUPS, MAIN_TABS, SUB_TABS
@@ -21,7 +22,7 @@ from services.merge_parameter_presentation import (
 
 
 CORE_ACADEMIC_NOTE_LINES = (
-    "GITTERBURG - ACADEMIC NOTES",
+    f"{active_brand().display_name.upper()} - ACADEMIC NOTES",
     "",
     "1. Geometry generation model",
     "The program represents TPMS, lattice, porous, hybrid, and CAD-derived regions as scalar fields or imported triangle meshes.",
@@ -59,7 +60,7 @@ CORE_ACADEMIC_NOTE_LINES = (
 
 HYBRID_ACADEMIC_NOTE_LINES = (
     "7. Hybrid and Fusion",
-    "Hybrid/Fusion combine multiple structures along a selected merge axis. Each S region has its own structure type, density, optional custom equation, and color. The colored card background and rendered colored bands help track which scalar field belongs to which structure.",
+    "Hybrid converts the generated Feature Tree predecessor by preserving its realized field as S1; only later structures and merge settings are evaluated. Fusion still combines independently configured structures. The colored card background and rendered colored bands help track each source.",
     f"Hybrid Interphase creates a controlled transition band between adjacent scalar-field structures. The thickness is entered in millimeters and converted to a normalized merge width along the selected merge axis. Solid is the default because it represents a dense physical interphase layer. Blend remains available as a lightweight mathematical option: it widens and smooths the scalar transition only, without inserting an additional material structure. TPMS, {TRUSS_LATTICE_LABEL}, and Porous modes evaluate an intermediate structured field and merge through it in two stages.",
     "Hybrid does not use contact tolerance as physical penetration. CAD Contacts keep tolerance because they operate on explicit region contact pairs and can apply local penetration.",
     "In Hybrid/Fusion, Field shows the merged implicit scalar, Gradient shows realized local relative density, and normal Color rendering shows assigned structure colors across the merge axis.",

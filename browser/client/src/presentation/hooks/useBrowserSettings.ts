@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 
+import { storageKey } from "../../branding/brandCatalog";
 import type { BrowserSettings } from "../../domain/BrowserSettings";
 import { DEFAULT_BROWSER_SETTINGS } from "../constants/defaultBrowserSettings";
 
-const STORAGE_KEY = "gitterburg.browser.settings.v2";
-const LEGACY_STORAGE_KEY = "gitterburg.browser.settings.v1";
+const STORAGE_KEY = storageKey("browser.settings.v2");
+const LEGACY_STORAGE_KEY = storageKey("browser.settings.v1");
 
 /** Persist browser appearance settings and apply them from one source. */
 export function useBrowserSettings() {

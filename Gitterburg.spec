@@ -55,7 +55,7 @@ for asset in Path("assets").rglob("*"):
 datas.append(("LICENSE.md", "."))
 
 a = Analysis(
-    ["application_entry.py"],
+    ["launch_gitterburg.py"],
     pathex=[],
     binaries=binaries,
     datas=datas,

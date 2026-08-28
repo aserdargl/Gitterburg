@@ -202,13 +202,23 @@ test("light remains the default with black text and a darker yellow accent", () 
   const settings = read("../src/presentation/hooks/useBrowserSettings.ts");
   const styles = read("../src/styles.css");
   assert.match(defaults, /theme:\s*"light"/);
-  assert.match(settings, /gitterburg\.browser\.settings\.v2/);
-  assert.match(settings, /LEGACY_STORAGE_KEY = "gitterburg\.browser\.settings\.v1"/);
+  assert.match(settings, /storageKey\("browser\.settings\.v2"\)/);
+  assert.match(settings, /LEGACY_STORAGE_KEY = storageKey\("browser\.settings\.v1"\)/);
   assert.match(settings, /\.\.\.legacy,\s*theme:\s*"light"/);
   assert.match(styles, /--text:\s*#000000/);
   assert.match(styles, /--muted:\s*#242424/);
   assert.match(styles, /--accent:\s*#b68a1f/);
   assert.match(styles, /\.metric-row strong[^}]+color:\s*var\(--text\)/);
+});
+
+test("browser identity comes from the shared two-brand catalog", () => {
+  const catalog = read("../src/branding/brandCatalog.ts");
+  const header = read("../src/presentation/components/AppHeader.tsx");
+  assert.match(catalog, /gitterburg:/);
+  assert.match(catalog, /kafes:/);
+  assert.match(catalog, /VITE_APP_BRAND/);
+  assert.match(header, /activeBrand\(\)/);
+  assert.doesNotMatch(header, /<strong>Gitterburg<\/strong>/);
 });
 
 test("generated models never restore automatic rotation", () => {

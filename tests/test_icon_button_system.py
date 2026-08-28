@@ -6,6 +6,7 @@ from constants import C_BTN_BLUE
 from ui_components.button_factory import make_header_icon_button
 from ui_components.coordinate_system_selector import CoordinateSystemSelector
 from ui_components.icon_button_constants import ICON_BUTTON_MARKER, IconName
+from ui_components.workbench_toolbar import WorkbenchToolbar
 
 
 def _application() -> QApplication:
@@ -52,6 +53,38 @@ def test_header_actions_do_not_restore_text_or_painted_settings_icon() -> None:
     assert '_make_header_button("Upload"' not in source
     assert '_make_header_button("Clear"' not in source
     assert "def _settings_button_icon" not in source
+
+
+def test_project_commands_are_icon_only_35_px_buttons() -> None:
+    """New, Open, and Save must remain compact without visible text fallbacks."""
+    _application()
+    probe = _HeaderActionProbe()
+    WorkbenchToolbar(probe)._create_header_actions()
+    buttons = (probe.btn_clear_geometry, probe.btn_open_project, probe.btn_save_project)
+    assert all(button.text() == "" for button in buttons)
+    assert all((button.width(), button.height()) == (35, 35) for button in buttons)
+    assert all(not button.icon().isNull() for button in buttons)
+
+
+def test_new_project_uses_page_icon_without_clear_workspace_fallback() -> None:
+    """New must use the white page asset instead of the removed trash icon."""
+    source = Path("ui_components/icon_button_constants.py").read_text(encoding="utf-8")
+    icon = Path("assets/images/project_new.svg").read_text(encoding="utf-8")
+    assert 'NEW_PROJECT = "project_new.svg"' in source
+    assert "CLEAR_WORKSPACE" not in source
+    assert 'stroke="#FFFFFF"' in icon
+    assert not Path("assets/images/workspace_clear.svg").exists()
+
+
+class _HeaderActionProbe:
+    def __init__(self) -> None:
+        self.current_language = "EN"
+
+    def _make_header_icon_button(self, icon: IconName, color: str):
+        return make_header_icon_button(icon, icon.value, color)
+
+    def __getattr__(self, _name):
+        return lambda *args, **kwargs: None
 
 
 def test_old_coordinate_combo_path_is_removed() -> None:

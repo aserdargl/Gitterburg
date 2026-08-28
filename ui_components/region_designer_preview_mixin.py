@@ -647,7 +647,10 @@ class RegionDesignerPreviewMixin:
                 return
             self.app_window.current_model = self.current_model
             self.app_window._render_current_model("Region Designer", preview=True)
-            self._set_host_status("Region Designer model sent to Gitterburg viewport.")
+            brand_name = self.app_window.brand.display_name
+            self._set_host_status(
+                f"Region Designer model sent to {brand_name} viewport.",
+            )
 
         def export_stl(self) -> None:
             self._sync_project_from_table()
