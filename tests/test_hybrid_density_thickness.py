@@ -89,7 +89,8 @@ class HybridDensityThicknessTest(unittest.TestCase):
         block = source.split("def _add_fusion_structure_header_controls", 1)[1].split("def make_structure_card", 1)[0]
 
         self.assertLess(block.index("header_row.addWidget(density_mode)"), block.index("header_row.addWidget(density_input)"))
-        self.assertLess(block.index('header_row.addWidget(field_label("Cell"'), block.index("header_row.addWidget(cell_input)"))
+        self.assertLess(block.index("header_row.addWidget(cell_label)"), block.index("header_row.addWidget(cell_input)"))
+        self.assertIn('cell_lbl = _field_label("Cell"', source)
         self.assertNotIn("equation", block)
         self.assertIn("fields.addWidget(custom_check, 1, equation_col)", source)
 

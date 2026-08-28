@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QFrame
 
 from constants import C_BTN_BLUE
 from ui_components.button_factory import make_header_icon_button
@@ -79,6 +79,7 @@ def test_new_project_uses_page_icon_without_clear_workspace_fallback() -> None:
 class _HeaderActionProbe:
     def __init__(self) -> None:
         self.current_language = "EN"
+        self.header_frame = QFrame()
 
     def _make_header_icon_button(self, icon: IconName, color: str):
         return make_header_icon_button(icon, icon.value, color)

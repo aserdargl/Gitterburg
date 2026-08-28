@@ -82,7 +82,7 @@ class ModelCacheTest(unittest.TestCase):
     def test_main_window_does_not_own_cache_key_construction(self) -> None:
         """The old inline cache builder must not return to the UI mixin."""
         mixin_source = Path("ui_components/main_window_generation_mixin.py").read_text(encoding="utf-8")
-        composition_source = Path("main_ui.py").read_text(encoding="utf-8")
+        composition_source = Path("application_composition.py").read_text(encoding="utf-8")
 
         self.assertNotIn("def _cacheable_values", mixin_source)
         self.assertNotIn("def _build_model_cache_key", mixin_source)

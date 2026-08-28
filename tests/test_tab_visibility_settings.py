@@ -34,7 +34,8 @@ def test_direct_cad_entrypoints_use_the_same_edition_policy() -> None:
     assert "QPushButton(text, self.app.header_frame)" in toolbar_source
     assert "if not is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID)" in mode_source
     assert "self.app.open_region_studio" in toolbar_source
-    assert "region_project_path and is_main_tab_available" in bootstrap_source
+    assert "if not is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID)" in bootstrap_source
+    assert "region_project_path = None" in bootstrap_source
 
 
 def test_ui_capture_includes_every_catalog_scenario() -> None:

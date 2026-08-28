@@ -177,5 +177,5 @@ class WorkbenchToolbar:
             menu.addAction("Region Studio", self.app.open_region_studio)
 
     def _build_help_menu(self, menu) -> None:
-        menu.addAction("Science", self.app.show_academics)
         menu.addAction("About", self.app.show_about)
+        menu.addAction("Science", self.app.show_academics)

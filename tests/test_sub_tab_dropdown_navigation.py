@@ -32,9 +32,9 @@ class FeatureWorkbenchNavigationTest(unittest.TestCase):
     def test_add_feature_menu_uses_the_edition_filtered_catalog(self) -> None:
         """All available modes must come from one feature-catalog route."""
         source = Path("ui_components/feature_workbench.py").read_text(encoding="utf-8")
-        self.assertIn("build_feature_routes(app)", source)
-        self.assertIn("menu.addMenu(category)", source)
-        self.assertIn("self.add_feature(value)", source)
+        self.assertIn("self.routes = build_feature_routes(app)", source)
+        self.assertIn("self._add_category_actions(menu.addMenu(category)", source)
+        self.assertIn("handler = callback or self.add_feature", source)
 
     def test_feature_selection_reuses_central_mode_switching(self) -> None:
         """The workbench must not fork generation or page-selection behavior."""

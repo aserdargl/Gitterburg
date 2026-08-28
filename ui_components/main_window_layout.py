@@ -458,7 +458,6 @@ class MainWindowLayoutMixin:
         self.preview_layout.addWidget(self.preview_loading_label, 0, 0)
         self.preview_loading_label.hide()
         self.export_btn = QPushButton(self.preview_container)
-        self.export_btn.setParent(None)
         self.export_btn.setFixedSize(CAMERA_VIEW_PAIR_BUTTON_WIDTH, CAMERA_VIEW_BUTTON_HEIGHT)
         self.export_btn.setIcon(QIcon(str(image_asset_path("camera_export.svg"))))
         self.export_btn.setIconSize(QSize(CAMERA_VIEW_ACTION_ICON_SIZE, CAMERA_VIEW_ACTION_ICON_SIZE))
@@ -579,6 +578,7 @@ class MainWindowLayoutMixin:
         self.render_button.setToolTip(RENDER_VIEW_BUTTON_TOOLTIP)
         self.render_button.clicked.connect(self.show_render_settings)
         view_group_layout.addWidget(self.render_button, alignment=Qt.AlignmentFlag.AlignHCenter)
+        view_group_layout.addWidget(self.export_btn, alignment=Qt.AlignmentFlag.AlignHCenter)
 
         self.axes_group = QGroupBox("Axes")
         self.axes_group.setStyleSheet(display_control_group_style())

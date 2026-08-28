@@ -14,7 +14,7 @@ class MeshGenerationWarningTest(unittest.TestCase):
         source = (ROOT / "ui_components/main_window_generation_mixin.py").read_text(encoding="utf-8")
         constants = (ROOT / "services/mesh_auto_spacing_constants.py").read_text(encoding="utf-8")
 
-        self.assertIn("self._remember_expensive_mesh_warning(values, preview)", source)
+        self.assertIn("self._remember_expensive_mesh_warning(values, preview or direct_geometry)", source)
         self.assertIn("values.get(AUTO_MESH_ACTIVE_KEY)", source)
         self.assertIn("MESH_EXPENSIVE_WARNING_POINT_THRESHOLD", source)
         self.assertIn("StatusSeverity.WARNING", source)

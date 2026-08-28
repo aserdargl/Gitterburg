@@ -93,7 +93,8 @@ class InputPanelWidthAutoAdjustTest(unittest.TestCase):
         self.assertNotIn("[INPUT_PANEL_DEFAULT_WIDTH", text)
         self.assertNotIn("left_panel.sizeHint()", text)
         self.assertNotIn("sticky_actions_group.sizeHint().width()", text)
-        self.assertIn("sticky_actions_group.minimumSizeHint().width()", text)
+        self.assertIn("widget.minimumSizeHint().width()", text)
+        self.assertIn("_collect_mode_panel_width_candidates", text)
 
     def test_widget_measurement_uses_required_width_not_comfort_width(self) -> None:
         source = Path(__file__).resolve().parents[1] / "ui_components" / "main_window_mode_state_mixin.py"

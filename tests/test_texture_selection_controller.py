@@ -110,9 +110,9 @@ class TextureSelectionControllerTest(unittest.TestCase):
 
     def test_header_clear_uses_the_workspace_router(self) -> None:
         """The global button must own the only remaining Texture clear connection."""
-        source = open("ui_components/main_window_layout.py", encoding="utf-8").read()
+        source = open("ui_components/workbench_toolbar.py", encoding="utf-8").read()
 
-        self.assertIn("btn_clear_geometry.clicked.connect(self.clear_active_workspace)", source)
+        self.assertIn("self.app.clear_active_workspace", source)
 
     def test_pick_actor_limits_raycast_to_the_editable_mesh(self) -> None:
         """Texture picks must ignore axes, overlays, and other scene actors."""
