@@ -11,6 +11,8 @@ $RemoteName = "origin"
 $RemoteUrl = "https://github.com/aserdargl/Gitterburg.git"
 $DefaultBranch = "main"
 $PushReference = "HEAD:refs/heads/$DefaultBranch"
+$FallbackBranchPrefix = "codex/github-export-"
+$LockedBranchError = "Cannot change this locked branch"
 $RepositoryRoot = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $RepositoryRoot
 $PythonPath = ".\.venv\Scripts\python.exe"
@@ -166,6 +168,25 @@ function Confirm-Step {
     return $answer -eq $YesAnswer
 }
 
+<#
+.SYNOPSIS
+Exports to a backup branch when GitHub has locked main.
+#>
+function Push-Export {
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try { $output = & git push $RemoteName $PushReference 2>&1; $pushExitCode = $LASTEXITCODE }
+    finally { $ErrorActionPreference = $previousPreference }
+    $output | ForEach-Object { Write-Host $_ }
+    if ($pushExitCode -eq 0) { return }
+    if (($output | Out-String) -notmatch [regex]::Escape($LockedBranchError)) {
+        throw "GitHub export push failed with exit code $pushExitCode."
+    }
+    $backupBranch = $FallbackBranchPrefix + (git rev-parse --short HEAD)
+    Invoke-CheckedCommand "git" @("push", $RemoteName, "HEAD:refs/heads/$backupBranch")
+    Write-Host "Main is locked. Project uploaded to $backupBranch for review."
+}
+
 Assert-CommandExists "git"
 Set-GitterburgRemote
 
@@ -195,5 +216,5 @@ if (-not (Confirm-Step "Push the current project to GitHub main")) {
     exit 0
 }
 
-Invoke-CheckedCommand "git" @("push", $RemoteName, $PushReference)
-Write-Host "Backup completed. Current project exported to GitHub $DefaultBranch."
+Push-Export
+Write-Host "Backup completed."

@@ -1,6 +1,8 @@
 from pathlib import Path
 import subprocess
 
+import pytest
+
 SCRIPT_PATH = Path("tools/export_gitterburg_to_github.ps1")
 BAT_PATH = Path("export_gitterburg_to_github.bat")
 REMOTE_URL = "https://github.com/aserdargl/Gitterburg.git"
@@ -35,10 +37,17 @@ def prepare_repository(root: Path, remote: Path) -> None:
     (root / "project.txt").write_text("current development\n")
 
 
-def test_export_from_other_directory_with_dirty_branch(tmp_path: Path) -> None:
+@pytest.mark.parametrize("locked", [False, True])
+def test_export_from_other_directory_with_dirty_branch(tmp_path: Path, locked: bool) -> None:
     root, remote = tmp_path / "project with spaces", tmp_path / "remote.git"
     root.mkdir()
     prepare_repository(root, remote)
+    if locked:
+        (remote / "hooks" / "pre-receive").write_text(
+            '#!/bin/sh\nwhile read old new ref; do\n'
+            'if [ "$ref" = "refs/heads/main" ]; then\n'
+            'echo "Cannot change this locked branch" >&2\nexit 1\nfi\ndone\n'
+        )
     tools = root / "tools"
     tools.mkdir()
     script = SCRIPT_PATH.read_text().replace(REMOTE_URL, remote.as_posix())
@@ -47,4 +56,5 @@ def test_export_from_other_directory_with_dirty_branch(tmp_path: Path) -> None:
     run_command("cmd.exe", "/c", str(root / BAT_PATH.name), "-NonInteractive", "-SkipTests", cwd=tmp_path)
     assert run_command("git", "branch", "--show-current", cwd=root) == "github-new"
     assert run_command("git", "status", "--porcelain", cwd=root) == ""
-    assert run_command("git", "rev-parse", "HEAD", cwd=root) == run_command("git", "--git-dir", str(remote), "rev-parse", "main", cwd=root)
+    target = "codex/github-export-" + run_command("git", "rev-parse", "--short", "HEAD", cwd=root) if locked else "main"
+    assert run_command("git", "rev-parse", "HEAD", cwd=root) == run_command("git", "--git-dir", str(remote), "rev-parse", target, cwd=root)
