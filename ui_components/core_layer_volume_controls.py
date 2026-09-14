@@ -39,6 +39,7 @@ CORE_VOLUME_ROW_LABEL_WIDTH = 48
 CORE_VOLUME_AXIS_LABEL_WIDTH = 42
 CORE_VOLUME_SUBTRACT_BUTTON_WIDTH = 74
 CORE_VOLUME_SHAPE_WIDTH = 88
+CORE_VOLUME_COLUMN_SPACING = 2
 
 
 class CoreVolumeInput(QLineEdit):
@@ -90,7 +91,7 @@ def _make_volume_row(
     row = QWidget()
     grid = QGridLayout(row)
     grid.setContentsMargins(0, 2, 0, 0)
-    grid.setHorizontalSpacing(4)
+    grid.setHorizontalSpacing(CORE_VOLUME_COLUMN_SPACING)
     grid.setVerticalSpacing(3)
     _add_main_volume_controls(grid, structure, show_coordinates, show_shape, default_size, allowed_shapes)
     if show_subtract:

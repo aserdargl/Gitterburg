@@ -202,7 +202,7 @@ class MainWindowLanguageAudioMixin:
                 self.imported_geometry_label.show()
             self.btn_about.setText(self.tr("about"))
             self.status.setText(self.tr("ready"))
-            self.preview_hint.setText(ui["view_empty"])
+            self.preview_hint.setText(self._empty_preview_text())
             self.view_group.setTitle(field_labels.get("View", "View"))
             self.display_group.setTitle(f"{ui.get('display_panel', 'Display')} >")
             self.gradient_button.setText(ui["gradient_button"])

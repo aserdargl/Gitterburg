@@ -178,7 +178,6 @@ class MultipleEmbeddedStateMixin:
         proxy._write_widget(widget["name"], state.get("name", f"S{index + 1}"))
         proxy._write_widget(widget["family"], self._family_label(state.get("family", "tpms")))
         proxy._write_widget(widget["tpms"], state.get("tpms"))
-        proxy._write_widget(widget["custom"], state.get("custom_enabled"))
         proxy._write_widget(widget["eq"], state.get("custom_equation", ""))
         self._apply_embedded_structure_density_state(proxy, widget, state)
         proxy._write_widget(widget.get("cell"), state.get("cell"))
@@ -214,4 +213,3 @@ class MultipleEmbeddedStateMixin:
         proxy._write_widget(widget.get("interphase_density"), state.get("interphase_density"))
         for key, value in state.get("parameters", {}).items():
             proxy._write_widget(widget.get("param_widgets", {}).get(key), value)
-

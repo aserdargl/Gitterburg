@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import vtk
 from vtkmodules.util.numpy_support import numpy_to_vtk, vtk_to_numpy
+from core.generated_mesh_cleanup import clean_generated_mesh
 
 from core.tpms_surface_mesh_constants import (
     TPMS_SURFACE_FACE_WIDTH,
@@ -97,11 +98,10 @@ def _triangle_arrays(surface: vtk.vtkPolyData) -> tuple[np.ndarray, np.ndarray]:
     legacy_faces = vtk.vtkIdTypeArray()
     surface.GetPolys().ExportLegacyFormat(legacy_faces)
     faces = vtk_to_numpy(legacy_faces).reshape(-1, TPMS_SURFACE_FACE_WIDTH)[:, 1:]
-    return vertices, faces.astype(np.int32, copy=False)
+    return clean_generated_mesh(vertices, faces.astype(np.int32, copy=False))
 
 
 def _empty_mesh() -> tuple[np.ndarray, np.ndarray]:
     vertices = np.empty((0, TPMS_SURFACE_VERTEX_DIMENSIONS), dtype=np.float32)
     faces = np.empty((0, TPMS_SURFACE_VERTEX_DIMENSIONS), dtype=np.int32)
     return vertices, faces
-

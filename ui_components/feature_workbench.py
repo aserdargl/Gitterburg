@@ -2,35 +2,51 @@
 
 from __future__ import annotations
 
+from .command_bar import CommandBar
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSplitter, QStyle,
-    QSizePolicy, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+    QFrame, QHBoxLayout, QMenu, QPushButton, QStyle,
+    QSizePolicy, QTreeWidget, QTreeWidgetItem,
 )
 
+from constants import MODEL_COLOR
+
 from .feature_catalog import FeatureRoute, build_feature_routes
+from .feature_history_dialog import FeatureHistoryDialog
 from .feature_workbench_constants import (
-    FEATURE_ADD_LABEL, FEATURE_ADD_NEW_WAY_LABEL, FEATURE_REMOVE_FEATURE_LABEL, FEATURE_REMOVE_FOLDER_LABEL,
+    FEATURE_ADD_LABEL, FEATURE_FROM_CURRENT_MODEL_LABEL,
+    FEATURE_REMOVE_FEATURE_LABEL, FEATURE_REMOVE_FOLDER_LABEL,
     FEATURE_REMOVE_LABEL, FEATURE_ROOT_LABEL, FEATURE_TREE_LABEL,
-    FEATURE_TREE_MIN_WIDTH, FEATURE_TREE_PREFERRED_HEIGHT, FEATURE_TREE_PREFERRED_WIDTH,
-    PROPERTIES_LABEL, PROPERTIES_MIN_WIDTH, WORKBENCH_PANEL_MARGIN,
-    SEQUENTIAL_FEATURE_MODES, SOLID_GROUP_LABEL, WORKBENCH_PANEL_SPACING,
-    WORKBENCH_SPLITTER_HANDLE_WIDTH,
+    PROPERTIES_LABEL, PROPERTIES_MIN_WIDTH,
+    SEQUENTIAL_FEATURE_MODES, SOLID_GROUP_LABEL,
 )
-from .sticky_actions_bar import build_feature_tree_mesh_controls
+from .sticky_actions_bar import build_command_bar_controls
 from .solid_primitive_icons import solid_primitive_icon
 from .solid_properties_panel import SolidPropertiesPanel
+from .render_camera_constants import ISO_CAMERA_VIEW
 from .workbench_styles import workbench_stylesheet
+from .command_button import configure_command_button
+from .command_bar_constants import (
+    COMMAND_BAR_MARGIN, COMMAND_BAR_SPACING,
+    COMMAND_BUTTON_PRIMARY_WIDTH, COMMAND_DESTRUCTIVE,
+)
 from services.existing_hybrid_source import ExistingHybridSource
-from services.solid_primitive_constants import SOLID_KINDS
-from services.solid_primitive_model import build_solid_primitive_model
+from services.solid_primitive_constants import (
+    SOLID_KINDS, SOLID_SURFACE_REQUIRED_MESSAGE, SOLID_SURFACE_SELECTED, SOLID_SURFACE_XY,
+)
+from services.solid_primitive_model import build_solid_primitive_mesh, build_solid_primitive_model
 from services.solid_primitive_spec import SolidPrimitiveSpec
+from services.solid_surface_reference import plane_surface_reference, solid_with_surface_reference
+from ui_components.render_mesh_factory import create_render_mesh
 
 
 class FeatureWorkbench:
     """Coordinate feature routes and their shared viewport state."""
 
-    def __init__(self, app, mesh_controls_builder=build_feature_tree_mesh_controls) -> None:
+    def __init__(
+        self, app, mesh_controls_builder=build_command_bar_controls,
+    ) -> None:
         self.app = app
         self.mesh_controls_builder = mesh_controls_builder
         self.routes = build_feature_routes(app)
@@ -43,54 +59,43 @@ class FeatureWorkbench:
         self.solid_group: QTreeWidgetItem | None = None
         self.active_solid_id: str | None = None
         self.active_route_key: str | None = None
+        self.pending_solid_spec: SolidPrimitiveSpec | None = None
+        self.solid_support_mesh = None
+        self.solid_support_actor = None
+        self._solid_return_route: str | None = None
+        self._solid_return_identifier: str | None = None
         self._activating_route = False
         self._allow_route_autocreate = True
         self.panel = self._build_panel()
 
-    def _build_panel(self) -> QSplitter:
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.setChildrenCollapsible(False)
-        splitter.setHandleWidth(WORKBENCH_SPLITTER_HANDLE_WIDTH)
-        splitter.addWidget(self._build_tree_panel())
-        splitter.addWidget(self._prepare_properties_panel())
-        self._configure_splitter(splitter)
-        return splitter
-
-    def _configure_splitter(self, splitter: QSplitter) -> None:
-        splitter.setStretchFactor(0, 0)
-        splitter.setStretchFactor(1, 1)
-        splitter.setSizes([FEATURE_TREE_PREFERRED_WIDTH, PROPERTIES_MIN_WIDTH])
-        splitter.setStyleSheet(workbench_stylesheet())
-
-    def _build_tree_panel(self) -> QFrame:
-        panel = QFrame()
-        panel.setObjectName("FeatureTreePanel")
-        panel.setMinimumWidth(FEATURE_TREE_MIN_WIDTH)
-        layout = self._panel_layout(panel)
-        layout.addWidget(self._title(FEATURE_TREE_LABEL))
-        layout.addWidget(self._build_tree())
-        layout.addLayout(self._build_action_row())
-        layout.addStretch(1)
-        self.mesh_controls_builder(self.app, layout)
+    def _build_panel(self) -> QFrame:
+        self.history_dialog = FeatureHistoryDialog(
+            self.app, self._build_tree(), self.undo_selected_operation,
+        )
+        self.command_bar = self._build_command_bar()
+        panel = self._prepare_properties_panel()
+        panel.setStyleSheet(workbench_stylesheet())
         return panel
 
-    def _panel_layout(self, panel: QFrame) -> QVBoxLayout:
-        layout = QVBoxLayout(panel)
-        layout.setContentsMargins(*(WORKBENCH_PANEL_MARGIN,) * 4)
-        layout.setSpacing(WORKBENCH_PANEL_SPACING)
-        return layout
-
-    def _title(self, text: str) -> QLabel:
-        label = QLabel(text)
-        label.setObjectName("WorkbenchPaneTitle")
-        label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        return label
+    def _build_command_bar(self) -> QFrame:
+        bar = CommandBar()
+        bar.setStyleSheet(workbench_stylesheet())
+        layout = QHBoxLayout(bar)
+        layout.setContentsMargins(*(COMMAND_BAR_MARGIN,) * 4)
+        layout.setSpacing(COMMAND_BAR_SPACING)
+        layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        actions = self._build_feature_actions()
+        self.mesh_controls_builder(self.app, layout, actions)
+        layout.addLayout(actions)
+        layout.addStretch(1)
+        self.auto_mesh_button = getattr(self.app, "sticky_mesh_auto_btn", None)
+        return bar
 
     def _build_tree(self) -> QTreeWidget:
         self.tree = QTreeWidget()
         self.tree.setObjectName("FeatureTree")
         self.tree.setHeaderHidden(True)
-        self.tree.setMaximumHeight(FEATURE_TREE_PREFERRED_HEIGHT)
+        self.tree.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._show_tree_context_menu)
         self.root = QTreeWidgetItem([FEATURE_ROOT_LABEL])
@@ -103,23 +108,30 @@ class FeatureWorkbench:
     def _root_icon(self):
         return self.app.style().standardIcon(QStyle.StandardPixmap.SP_FileDialogContentsView)
 
-    def _build_action_row(self) -> QVBoxLayout:
-        layout = QVBoxLayout()
-        layout.setSpacing(WORKBENCH_PANEL_SPACING)
-        layout.addLayout(self._build_classic_action_row())
-        layout.addWidget(self._build_new_way_button())
-        return layout
+    def _build_history_button(self) -> QPushButton:
+        button = QPushButton(FEATURE_TREE_LABEL)
+        button.setObjectName("FeatureTreeButton")
+        configure_command_button(button)
+        button.clicked.connect(self.history_dialog.open_window)
+        self.history_button = button
+        return button
 
-    def _build_classic_action_row(self) -> QHBoxLayout:
-        row = QHBoxLayout()
-        row.setSpacing(WORKBENCH_PANEL_SPACING)
-        row.addWidget(self._build_add_button(), 1)
-        row.addWidget(self._build_remove_button())
-        return row
+    def _build_feature_actions(self) -> QHBoxLayout:
+        layout = QHBoxLayout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(COMMAND_BAR_SPACING)
+        layout.addWidget(self._build_history_button())
+        layout.addWidget(self._build_add_button())
+        surface = getattr(self.app, "surface_select_button", None)
+        if surface is not None:
+            configure_command_button(surface, COMMAND_BUTTON_PRIMARY_WIDTH)
+            layout.addWidget(surface)
+        layout.addWidget(self._build_remove_button())
+        return layout
 
     def _build_add_button(self) -> QPushButton:
         button = QPushButton(FEATURE_ADD_LABEL)
-        button.setObjectName("WorkbenchCommand")
+        self._configure_command_button(button)
         button.setMenu(self._build_add_menu())
         self.add_button = button
         return button
@@ -127,23 +139,36 @@ class FeatureWorkbench:
     def _build_remove_button(self) -> QPushButton:
         button = QPushButton(FEATURE_REMOVE_LABEL)
         button.setObjectName("WorkbenchCommand")
+        configure_command_button(button, COMMAND_BUTTON_PRIMARY_WIDTH, COMMAND_DESTRUCTIVE)
         button.clicked.connect(self.remove_selected_feature)
         self.remove_button = button
         return button
 
-    def _build_new_way_button(self) -> QPushButton:
-        button = QPushButton(FEATURE_ADD_NEW_WAY_LABEL)
+    @staticmethod
+    def _configure_command_button(button: QPushButton) -> None:
         button.setObjectName("WorkbenchCommand")
-        button.setMenu(self._build_add_menu(SEQUENTIAL_FEATURE_MODES, self.add_feature_new_way))
-        self.add_new_way_button = button
-        return button
+        configure_command_button(button)
 
     def _build_add_menu(self, modes=None, callback=None) -> QMenu:
         menu = QMenu(self.app)
         routes = tuple(route for route in self.routes if modes is None or route.mode in modes)
+        if modes is None and callback is None:
+            self._add_contextual_feature_actions(menu)
+            menu.addSeparator()
         for category in self._categories(routes):
             self._add_category_actions(menu.addMenu(category), category, routes, callback)
         return menu
+
+    def _add_contextual_feature_actions(self, menu: QMenu) -> None:
+        current_menu = menu.addMenu(FEATURE_FROM_CURRENT_MODEL_LABEL)
+        routes = tuple(route for route in self.routes if route.mode in SEQUENTIAL_FEATURE_MODES)
+        self._add_flat_route_actions(current_menu, routes, self.add_feature_new_way)
+
+    @staticmethod
+    def _add_flat_route_actions(menu: QMenu, routes, callback) -> None:
+        for route in routes:
+            action = menu.addAction(route.display_label)
+            action.triggered.connect(lambda checked=False, value=route: callback(value))
 
     def _categories(self, routes=None) -> tuple[str, ...]:
         return tuple(dict.fromkeys(route.category_label for route in (routes or self.routes)))
@@ -160,34 +185,56 @@ class FeatureWorkbench:
         panel.setObjectName("WorkbenchPropertiesPanel")
         panel.setMinimumWidth(PROPERTIES_MIN_WIDTH)
         self.app.properties_panel = panel
-        self.properties_title = self._title(PROPERTIES_LABEL)
-        panel.layout().insertWidget(0, self.properties_title)
-        self.solid_properties = SolidPropertiesPanel(self.update_active_solid)
+        panel.setAccessibleName(PROPERTIES_LABEL)
+        self.solid_properties = SolidPropertiesPanel(
+            self.apply_solid_properties, self.cancel_solid_properties, self.select_solid_surface,
+        )
         self.solid_properties.hide()
         panel.layout().insertWidget(1, self.solid_properties)
-        self._attach_auto_mesh_button(panel.layout())
         return panel
 
-    def _attach_auto_mesh_button(self, layout: QVBoxLayout) -> None:
-        button = getattr(self.app, "sticky_mesh_auto_btn", None)
-        if button is not None:
-            layout.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
-            self.auto_mesh_button = button
-
-    def add_solid(self, kind: str) -> None:
+    def add_solid(self, kind: str, surface: str) -> None:
         """Create, select, and render one independent solid primitive."""
-        spec = self._new_solid_spec(kind)
+        spec = self._new_solid_spec(kind, surface)
+        self._commit_new_solid(spec)
+
+    def begin_solid(self, kind: str) -> None:
+        """Open a non-mutating Solid draft in Properties."""
+        self.solid_support_mesh = getattr(self.app, "selected_surface_mesh", None)
+        self.solid_support_actor = getattr(self.app, "selected_surface_actor", None)
+        if self.pending_solid_spec is None:
+            self._solid_return_route = self.active_route_key
+            self._solid_return_identifier = self.active_solid_id
+        spec = self._new_solid_spec(kind, SOLID_SURFACE_XY, reserve=False)
+        reference = getattr(self.app, "selected_surface_reference", None)
+        self.pending_solid_spec = spec if reference is None else solid_with_surface_reference(spec, reference)
+        self.active_solid_id = None
+        self.active_route_key = None
+        self._show_solid_properties(self.pending_solid_spec, new=True)
+        self._set_status("Set Solid properties, then choose Apply or Cancel.")
+
+    def _commit_new_solid(self, spec: SolidPrimitiveSpec) -> None:
+        self.solid_counts[spec.kind] = max(self.solid_counts[spec.kind], self._solid_number(spec))
         self.solid_specs[spec.identifier] = spec
         item = self._create_solid_item(spec)
         self._select_item(item)
         self._activate_solid(spec.identifier, reset_camera=True)
         self._schedule_state_save()
 
-    def _new_solid_spec(self, kind: str) -> SolidPrimitiveSpec:
-        self.solid_counts[kind] += 1
-        number = self.solid_counts[kind]
+    def _new_solid_spec(self, kind: str, surface: str, reserve: bool = True) -> SolidPrimitiveSpec:
+        number = self.solid_counts[kind] + 1
+        self.solid_counts[kind] += int(reserve)
         identifier = f"solid:{kind}:{number}"
-        return SolidPrimitiveSpec(identifier, kind, f"{kind.title()} {number}")
+        reference = plane_surface_reference(surface)
+        return SolidPrimitiveSpec(
+            identifier, kind, f"{kind.title()} {number}", surface,
+            support_origin=reference.origin, support_normal=reference.normal,
+            support_x_axis=reference.x_axis,
+        )
+
+    @staticmethod
+    def _solid_number(spec: SolidPrimitiveSpec) -> int:
+        return int(spec.identifier.rsplit(":", 1)[1])
 
     def _create_solid_item(self, spec: SolidPrimitiveSpec) -> QTreeWidgetItem:
         group = self._solid_group()
@@ -214,6 +261,70 @@ class FeatureWorkbench:
         self.solid_specs[identifier] = self.solid_specs[identifier].updated(**values)
         self._activate_solid(identifier, reset_camera=False)
 
+    def apply_solid_properties(self, spec: SolidPrimitiveSpec) -> None:
+        """Commit the Properties snapshot only after explicit Apply."""
+        if spec.surface == SOLID_SURFACE_SELECTED and self._surface_is_unselected(spec):
+            self._set_status(SOLID_SURFACE_REQUIRED_MESSAGE)
+            return
+        if self.pending_solid_spec is not None:
+            self.pending_solid_spec = None
+            self._commit_new_solid(spec)
+            return
+        if spec.identifier in self.solid_specs:
+            self._commit_solid_edit(spec)
+
+    @staticmethod
+    def _surface_is_unselected(spec: SolidPrimitiveSpec) -> bool:
+        return not spec.support_selected
+
+    def _commit_solid_edit(self, spec: SolidPrimitiveSpec) -> None:
+        self.solid_specs[spec.identifier] = spec
+        self._activate_solid(spec.identifier, reset_camera=False)
+        self._schedule_state_save()
+
+    def cancel_solid_properties(self) -> None:
+        """Discard a Solid draft or reload the selected committed Solid."""
+        if self.pending_solid_spec is not None:
+            self.pending_solid_spec = None
+            self._restore_solid_return_target()
+            return
+        if self.active_solid_id in self.solid_specs:
+            self._show_solid_properties(self.solid_specs[self.active_solid_id])
+
+    def _restore_solid_return_target(self) -> None:
+        identifier = self._solid_return_identifier
+        route = self._route_by_key(self._solid_return_route)
+        self._solid_return_identifier = None
+        self._solid_return_route = None
+        if identifier in self.solid_specs:
+            self._select_item(self.solid_items[identifier])
+            self._activate_solid(identifier, reset_camera=False)
+        elif route is not None and route.key in self.items:
+            self._select_item(self.items[route.key])
+            self._activate_route(route)
+        else:
+            self._activate_available_route()
+
+    def select_solid_surface(self) -> None:
+        """Use the globally selected viewport surface for the current Solid."""
+        reference = getattr(self.app, "selected_surface_reference", None)
+        if reference is None:
+            self._set_status("Hover a surface and click it in the viewport.")
+            return
+        self.solid_properties.set_surface_reference(reference)
+        self._set_status("Surface selected. Review dimensions and choose Apply.")
+
+    def on_viewport_surface_changed(self, reference, mesh, actor) -> None:
+        """Synchronize a persistent viewport selection with Solid Properties."""
+        self.solid_support_mesh = mesh
+        self.solid_support_actor = actor
+        if not self.solid_properties.isVisible():
+            return
+        if reference is None:
+            self.solid_properties.clear_selected_surface()
+        else:
+            self.solid_properties.set_surface_reference(reference)
+
     def _activate_solid(self, identifier: str, reset_camera: bool) -> None:
         spec = self.solid_specs.get(identifier)
         if spec is None:
@@ -224,22 +335,15 @@ class FeatureWorkbench:
         self._show_solid_properties(spec)
         self._render_solid(spec, reset_camera)
 
-    def _show_solid_properties(self, spec: SolidPrimitiveSpec) -> None:
-        self.properties_title.setText(f"{PROPERTIES_LABEL} - {spec.name}")
+    def _show_solid_properties(self, spec: SolidPrimitiveSpec, new: bool = False) -> None:
+        title = f"New {spec.kind.title()}" if new else spec.name
+        self.app.left_panel.setAccessibleName(f"{PROPERTIES_LABEL} - {title}")
         stack = getattr(self.app, "stacked_widget", None)
         if stack is not None:
             stack.hide()
-        self._expand_properties_spacer()
         self.solid_properties.load(spec)
         self.solid_properties.show()
         self._set_auto_mesh_visible(False)
-
-    def _expand_properties_spacer(self) -> None:
-        spacer = getattr(self.app, "left_panel_content_spacer", None)
-        if spacer is None:
-            return
-        spacer.changeSize(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
-        self.app.left_panel.layout().invalidate()
 
     def _render_solid(self, spec: SolidPrimitiveSpec, reset_camera: bool) -> None:
         result = build_solid_primitive_model(spec)
@@ -247,6 +351,32 @@ class FeatureWorkbench:
             self._set_status(result.error or "Solid geometry could not be created.")
             return
         self._publish_solid_model(result.value, spec, reset_camera)
+        self._add_inactive_solid_actors(spec.identifier, reset_camera)
+
+    def _add_inactive_solid_actors(self, active_identifier: str, reset_camera: bool) -> None:
+        if getattr(self.app, "plotter", None) is None:
+            return
+        for identifier, spec in self.solid_specs.items():
+            if identifier != active_identifier:
+                self._add_inactive_solid_actor(spec)
+        sync = getattr(self.app, "_sync_surface_interaction_targets", None)
+        if callable(sync):
+            sync()
+        if reset_camera:
+            self.app.set_camera_view(ISO_CAMERA_VIEW)
+        self.app.plotter.render()
+
+    def _add_inactive_solid_actor(self, spec: SolidPrimitiveSpec) -> None:
+        result = build_solid_primitive_mesh(spec)
+        if not result.is_success or result.value is None:
+            return
+        render_mesh = create_render_mesh(result.value, getattr(self.app, "current_color", MODEL_COLOR))
+        style = getattr(self.app, "_style_main_mesh_actor", None)
+        if callable(style):
+            style(render_mesh.actor)
+        self.app.plotter.add(render_mesh)
+        self.app.current_region_vedo_meshes.append(render_mesh)
+        self.app.current_region_mesh_actors.append(render_mesh.actor)
 
     def _publish_solid_model(self, model, spec: SolidPrimitiveSpec, reset_camera: bool) -> None:
         self.app.current_model = model
@@ -419,6 +549,11 @@ class FeatureWorkbench:
         removable = folder_selected or self._selected_route() is not None or self._selected_solid_id() is not None
         self.remove_button.setText(FEATURE_REMOVE_FOLDER_LABEL if folder_selected else FEATURE_REMOVE_LABEL)
         self.remove_button.setEnabled(removable)
+        self.history_dialog.set_undo_enabled(removable)
+
+    def undo_selected_operation(self) -> None:
+        """Undo the operation selected in the Feature Tree window."""
+        self.remove_selected_feature()
 
     def _selected_route(self) -> FeatureRoute | None:
         item = self.tree.currentItem()
@@ -468,7 +603,7 @@ class FeatureWorkbench:
         self.active_solid_id = None
         self._show_route_properties()
         self._switch_route_controls(route)
-        self.properties_title.setText(f"{PROPERTIES_LABEL} - {route.display_label}")
+        self.app.left_panel.setAccessibleName(f"{PROPERTIES_LABEL} - {route.display_label}")
         self._restore_route(route, previous_key)
 
     def _show_route_properties(self) -> None:
@@ -587,7 +722,7 @@ class FeatureWorkbench:
         self.active_route_key = None
         self.active_solid_id = None
         self._allow_route_autocreate = False
-        self.properties_title.setText(PROPERTIES_LABEL)
+        self.app.left_panel.setAccessibleName(PROPERTIES_LABEL)
         self.solid_properties.hide()
         stack = getattr(self.app, "stacked_widget", None)
         if stack is not None:

@@ -74,6 +74,13 @@ class GenerationPerformanceLogTest(unittest.TestCase):
         self.assertEqual(events[-1]["event"], GENERATION_EVENT_COMPLETED)
         self.assertEqual(events[-1]["outcome"], "failure")
 
+    def test_request_settings_survive_generation_failure(self) -> None:
+        """A failed model must retain the settings needed for reproduction."""
+        values = {"tpms": "BCC", "mesh": 0.4, "z_origin": "centered"}
+        result = generate_model_result("Normal", values, None, None, None, False)
+        self.assertFalse(result.is_success)
+        self.assertEqual(self._events()[0]["values"], values)
+
     def test_iteration_updates_are_grouped_into_one_phase(self) -> None:
         """Frequent solver updates must not create synchronous log noise."""
         session = begin_generation_performance("Spinodal", False, None, None)

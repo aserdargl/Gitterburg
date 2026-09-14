@@ -1,3 +1,4 @@
+from ui_components.text_selection import install_text_selection
 import sys
 
 from PySide6.QtCore import QLocale, QTimer
@@ -44,7 +45,6 @@ from ui_components.app_bootstrap_components import (
 )
 from ui_components.main_window_dependencies import MainWindowDependencies
 from ui_components.feature_workbench import FeatureWorkbench
-from ui_components.solid_primitive_toolbar import SolidPrimitiveToolbar
 from ui_components.workbench_toolbar import WorkbenchToolbar
 from ui_components.main_window_startup_constants import (
     INPUT_BUTTON_FONT_SIZE_PROPERTY,
@@ -104,6 +104,7 @@ class GitterburgApp(
         self._initialize_application(initial_state)
 
     def _initialize_application(self, initial_state: MainWindowInitialState) -> None:
+        install_text_selection(QApplication.instance())
         self._initialize_main_window_state(initial_state)
         self._initialize_theme_state()
         self._initialize_builders()
@@ -172,7 +173,6 @@ class GitterburgApp(
         self.page_builder = ModePageBuilder(self)
         self.navigation_builder = NavigationBuilder(self)
         self.workbench_toolbar = WorkbenchToolbar(self)
-        self.solid_primitive_toolbar = SolidPrimitiveToolbar(self)
         self.feature_workbench: FeatureWorkbench | None = None
 
     def _initialize_mode_catalog(self, initial_state: MainWindowInitialState) -> None:

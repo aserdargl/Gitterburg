@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGroupBox, QLayout, QVBoxLayout
+from .section_header_painter import paint_section_header
 
 from constants import (
     COLLAPSIBLE_GROUP_COLLAPSED_TITLE_PREFIX,
@@ -23,6 +25,10 @@ class CollapsibleGroupBox(QGroupBox):
         super().__init__("", parent)
         self._base_title = self._clean_title(title)
         self._expanded = not collapsed
+        self._collapsed_visibility = {}
+        self._header_hovered = False
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCheckable(False)
         self.setStyleSheet(COLLAPSIBLE_GROUP_INDICATOR_STYLE)
         self.toggled.connect(self._sync_collapsed_state)
@@ -55,21 +61,72 @@ class CollapsibleGroupBox(QGroupBox):
         """Apply the current expanded state to newly added layout items."""
         self._sync_collapsed_state(self.isChecked())
 
+    def minimumSizeHint(self):
+        """Size from controls instead of letting a long native title widen the page."""
+        hint = super().minimumSizeHint()
+        layout = self.layout()
+        if layout is not None:
+            hint.setWidth(layout.minimumSize().width())
+        return hint
+
     def mousePressEvent(self, event) -> None:
         """Toggle the group when the title area is clicked."""
-        if event.position().y() <= COLLAPSIBLE_GROUP_TITLE_CLICK_HEIGHT:
+        if event.button() == Qt.MouseButton.LeftButton and event.position().y() < COLLAPSIBLE_GROUP_TITLE_CLICK_HEIGHT:
+            self.setFocus(Qt.FocusReason.MouseFocusReason)
             self.setChecked(not self.isChecked())
+            event.accept()
             return
         super().mousePressEvent(event)
+
+    def paintEvent(self, event) -> None:
+        """Render the shared disclosure strip instead of the native group title."""
+        paint_section_header(self, self._base_title, self._header_hovered)
+
+    def mouseMoveEvent(self, event) -> None:
+        """Highlight only the clickable header without changing its dimensions."""
+        self._header_hovered = event.position().y() < COLLAPSIBLE_GROUP_TITLE_CLICK_HEIGHT
+        self.setCursor(Qt.CursorShape.PointingHandCursor if self._header_hovered else Qt.CursorShape.ArrowCursor)
+        self.update()
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        """Clear the header highlight when the pointer leaves the group."""
+        self._header_hovered = False
+        self.unsetCursor()
+        self.update()
+        super().leaveEvent(event)
+
+    def keyPressEvent(self, event) -> None:
+        """Let keyboard users expand and collapse the focused parameter section."""
+        if event.key() in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.setChecked(not self.isChecked())
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def _sync_collapsed_state(self, expanded: bool) -> None:
         self._apply_title()
         self._set_layout_visible(self.layout(), bool(expanded))
-        self.setMaximumHeight(COLLAPSIBLE_GROUP_EXPANDED_MAX_HEIGHT if expanded else self.minimumSizeHint().height())
+        self._update_section_height(expanded)
         self.updateGeometry()
 
+    def _update_section_height(self, expanded: bool) -> None:
+        layout = self.layout()
+        if layout is not None:
+            layout.setContentsMargins(
+                COLLAPSIBLE_GROUP_LAYOUT_MARGIN_LEFT,
+                COLLAPSIBLE_GROUP_LAYOUT_MARGIN_TOP if expanded else COLLAPSIBLE_GROUP_TITLE_CLICK_HEIGHT,
+                COLLAPSIBLE_GROUP_LAYOUT_MARGIN_RIGHT,
+                COLLAPSIBLE_GROUP_LAYOUT_MARGIN_BOTTOM if expanded else 0,
+            )
+        self.setMinimumHeight(0 if expanded else COLLAPSIBLE_GROUP_TITLE_CLICK_HEIGHT)
+        self.setMaximumHeight(COLLAPSIBLE_GROUP_EXPANDED_MAX_HEIGHT if expanded else COLLAPSIBLE_GROUP_TITLE_CLICK_HEIGHT)
+
     def _apply_title(self) -> None:
-        super().setTitle(f"{self._base_title} {self._title_marker()}")
+        super().setTitle(f"{self._title_marker()}  {self._base_title}")
+        self.setContentsMargins(0, 0, 0, 0)
+        self.setAccessibleName(self._base_title)
+        self.update()
 
     def _title_marker(self) -> str:
         return COLLAPSIBLE_GROUP_EXPANDED_TITLE_PREFIX if self.isChecked() else COLLAPSIBLE_GROUP_COLLAPSED_TITLE_PREFIX
@@ -93,7 +150,11 @@ class CollapsibleGroupBox(QGroupBox):
     def _set_item_visible(self, item, visible: bool) -> None:
         widget = item.widget()
         if widget is not None:
-            widget.setVisible(visible)
+            if not visible:
+                self._collapsed_visibility.setdefault(widget, not widget.isHidden())
+                widget.hide()
+            elif widget in self._collapsed_visibility:
+                widget.setVisible(self._collapsed_visibility.pop(widget))
         self._set_layout_visible(item.layout(), visible)
 
 

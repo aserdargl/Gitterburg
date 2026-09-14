@@ -33,7 +33,7 @@ class MainWindowProjectStateMixin(MainWindowProjectRestoreMixin):
         return {
             key: value
             for key, widget in self.inputs.items()
-            if not (key.startswith("Hybrid_") and key in {"Hybrid_type", "Hybrid_custom_enabled", "Hybrid_custom_eq"})
+            if not (key.startswith("Hybrid_") and key in {"Hybrid_type", "Hybrid_custom_eq"})
             if (value := self._serialize_widget_value(widget)) is not None
         }
 
@@ -54,7 +54,6 @@ class MainWindowProjectStateMixin(MainWindowProjectRestoreMixin):
             "name": region["name"].text().strip() or f"Structure {index}",
             "family": region["family"].currentText(),
             "tpms": region["tpms"].currentData() or region["tpms"].currentText(),
-            "custom_enabled": region["custom"].isChecked(),
             "custom_equation": region["eq"].toPlainText(),
             "density": structure_density_value(region),
             "color": self._sequential_structure_color(region, index - 1),

@@ -415,6 +415,8 @@ def _call_weld(
     faces: np.ndarray,
     decimals: int,
 ) -> MeshTuple | None:
+    if vertices.dtype != np.dtype(np.float32):
+        return None
     try:
         welded = function(*_mesh_arrays(vertices, faces), int(decimals))
         return np.asarray(welded[0], dtype=np.float32), np.asarray(welded[1], dtype=np.int32)
@@ -469,6 +471,8 @@ def _call_tolerance_weld(
     faces: np.ndarray,
     tolerance: float,
 ) -> MeshTuple | None:
+    if vertices.dtype != np.dtype(np.float32):
+        return None
     try:
         welded = function(*_mesh_arrays(vertices, faces), float(tolerance))
         return np.asarray(welded[0], dtype=np.float32), np.asarray(welded[1], dtype=np.int32)
@@ -515,7 +519,7 @@ def _call_surface_area(
     faces: np.ndarray,
 ) -> float | None:
     try:
-        return float(function(*_mesh_arrays(vertices, faces)))
+        return float(function(*_mesh_arrays(vertices, faces, np.float64)))
     except Exception as exc:
         set_rust_acceleration_warning(f"Rust surface-area acceleration failed: {exc}")
         return None
@@ -529,9 +533,9 @@ def _call_outward_faces(function: Any, vertices: np.ndarray, faces: np.ndarray) 
         return None
 
 
-def _mesh_arrays(vertices: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def _mesh_arrays(vertices: np.ndarray, faces: np.ndarray, vertex_dtype=np.float32) -> tuple[np.ndarray, np.ndarray]:
     return (
-        np.ascontiguousarray(vertices, dtype=np.float32),
+        np.ascontiguousarray(vertices, dtype=vertex_dtype),
         np.ascontiguousarray(faces, dtype=np.int32),
     )
 
@@ -557,6 +561,7 @@ def _stats_tuple(
     signed_field_override: np.ndarray | None,
 ) -> StatsTuple:
     thickness_array, thickness_scalar = _split_thickness(thickness_field)
+    mesh_vertices, mesh_faces = _mesh_arrays(vertices, faces, np.float64)
     result = module.calculate_mesh_stats(
         field_values,
         thickness_array,
@@ -565,8 +570,8 @@ def _stats_tuple(
         cell_size,
         dims,
         np.asarray(point_counts, dtype=np.int32),
-        np.asarray(faces, dtype=np.int32),
-        vertices,
+        mesh_faces,
+        mesh_vertices,
         signed_field_override,
     )
     return (

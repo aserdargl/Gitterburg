@@ -27,6 +27,14 @@ class MainNavigationLayoutTest(unittest.TestCase):
         content_index = source.index("self.build_content()")
         self.assertLess(header_index, content_index)
 
+    def test_main_tabs_are_built_into_command_toolbar(self) -> None:
+        """The main mode row must not return below the project commands."""
+        layout = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
+        toolbar = Path("ui_components/workbench_toolbar.py").read_text(encoding="utf-8")
+        self.assertIn("self.navigation_builder.build_main_tabs()", layout)
+        self.assertIn("layout.addWidget(self.app.main_tab_bar)", toolbar)
+        self.assertIn("build_sub_navigation()", layout)
+
     def test_decorative_header_source_is_removed(self) -> None:
         """The old ornamental header must not survive as a fallback."""
         source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")

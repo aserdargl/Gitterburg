@@ -21,6 +21,7 @@ from constants import C_BG_SOFT, C_BORDER, DEFAULT_TPMS_ITEM, TRUSS_LATTICE_LABE
 from services.merge_methods import merge_method_by_display_name, merge_method_options
 from services.structure_family_visibility import VISIBLE_INTERPHASE_LABELS, VISIBLE_STRUCTURE_LABELS
 from services.lattice_variant_constants import LATTICE_VARIANT_KEY, LATTICE_VARIANTS
+from services.structure_equation_choice import items_with_equation_choice
 from ui_components.sequential_structure_defaults import sequential_structure_defaults
 from services.model_service_constants import (
     CORE_LAYER_CENTER_X_KEY,
@@ -49,7 +50,6 @@ from ui_components.custom_widgets import _EditableLabel
 from ui_components.numeric_stepper import NumericStepper
 from ui_components.button_styles import (
     display_toggle_button_style,
-    equation_toggle_button_style,
     menu_popup_style,
 )
 from ui_components.mode_value_collectors import (
@@ -64,8 +64,9 @@ from ui_components.density_thickness_memory import (
     initialize_density_thickness_memory,
     remember_density_thickness_text,
 )
-from .button_factory import make_display_toggle_button, make_equation_toggle_button
+from .button_factory import make_display_toggle_button
 from .equation_editor_factory import create_custom_equation_editor
+from .structure_equation_selection import sync_structure_equation_editor
 
 HYBRID_STRUCTURE_COLORS = ["#E53935", "#1E88E5", "#43A047", "#FDD835", "#8E24AA", "#FB8C00", "#00ACC1", "#3949AB"]
 HYBRID_MERGE_BUTTON_FONT_FALLBACK = 11
@@ -76,7 +77,7 @@ INTERPHASE_STEPPER_WIDTH = 70
 FUSION_HEADER_NAME_WIDTH = 76
 FUSION_HEADER_DENSITY_WIDTH = 42
 FUSION_HEADER_CELL_WIDTH = 42
-FUSION_HEADER_MODE_WIDTH = 64
+FUSION_HEADER_FIELD_SPACING = 4
 
 class _InterphaseThicknessEdit(NumericStepper):
     def __init__(self, value: float, unit_label: QLabel):
@@ -229,8 +230,11 @@ def _remember_structure_density_text(button: QPushButton, field: QLineEdit, text
 
 
 def _add_fusion_structure_header_controls(
-    header_row, density_label, density_mode, density_input, cell_label, cell_input
+    layout, density_label, density_mode, density_input, cell_label, cell_input
 ) -> None:
+    header_row = QHBoxLayout()
+    header_row.setSpacing(FUSION_HEADER_FIELD_SPACING)
+    layout.addLayout(header_row)
     header_row.addWidget(density_label)
     header_row.addWidget(density_mode)
     header_row.addWidget(density_input)
@@ -295,16 +299,13 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     variant_combo = builder._make_combo(list(LATTICE_VARIANTS))
     variant_combo.setCurrentText(str((preserved or {}).get(LATTICE_VARIANT_KEY, "Strut")))
     variant_combo.setFixedWidth(72)
-    custom_check = make_equation_toggle_button(
-        "Equation",
-        bool((preserved or {}).get("custom_enabled", False)),
-        font_px=builder._input_button_font_px(),
-    )
-    custom_check.setFixedHeight(24)
-
     builder._replace_combo_items(
         type_combo,
-        builder._fusion_items_for_family(family_key) if builder._is_fusion_mode(mode) else hybrid_structure_items(builder),
+        items_with_equation_choice(
+            builder._fusion_items_for_family(family_key)
+            if builder._is_fusion_mode(mode)
+            else hybrid_structure_items(builder)
+        ),
     )
     type_combo.setCurrentText(selected_tpms)
 
@@ -347,7 +348,6 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         header_row.addWidget(type_combo)
         header_row.addWidget(variant_combo)
         header_row.addStretch()
-        header_row.addWidget(custom_check, 0, Qt.AlignBottom)
         fl.addLayout(header_row)
         hybrid_row = QHBoxLayout()
         hybrid_row.setContentsMargins(0, 0, 0, 0)
@@ -365,13 +365,12 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
             cell_input.setFixedWidth(FUSION_HEADER_CELL_WIDTH)
         if density_mode is not None:
             density_mode.setFixedWidth(STRUCTURE_MODE_WIDTH)
-        custom_check.setFixedSize(FUSION_HEADER_MODE_WIDTH, STRUCTURE_CONTROL_HEIGHT)
         header_row.insertWidget(0, color_chip)
         if builder._is_fusion_mode(mode):
-            _add_fusion_structure_header_controls(
-                header_row, dens_lbl, density_mode, dens_input, cell_lbl, cell_input
-            )
             fl.addLayout(header_row)
+            _add_fusion_structure_header_controls(
+                fl, dens_lbl, density_mode, dens_input, cell_lbl, cell_input
+            )
         else:
             header_row.addWidget(dens_lbl)
             header_row.addWidget(dens_input)
@@ -380,7 +379,6 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
                 header_row.addWidget(cell_input)
             if density_mode is not None:
                 header_row.addWidget(density_mode)
-            header_row.addWidget(custom_check)
             header_row.addStretch()
             fl.addLayout(header_row)
 
@@ -403,8 +401,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
             type_combo.setFixedWidth(structure_combo_width)
             fields.addWidget(family_combo, 1, structure_col)
             fields.addWidget(type_combo, 1, next_col)
-            equation_col = next_col + 2
-            fields.addWidget(custom_check, 1, equation_col)
+            equation_col = next_col
         else:
             type_combo.setFixedWidth(structure_combo_width)
             fields.addWidget(type_combo, 1, next_col)
@@ -424,18 +421,11 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         fl.addLayout(fields)
 
     eq_editor = create_custom_equation_editor("sin(X)*cos(Y) + sin(Y)*cos(Z) + sin(Z)*cos(X)")
-    eq_editor.setVisible(custom_check.isChecked())
-    eq_editor.setEnabled(custom_check.isChecked())
     eq_editor.setPlainText(str((preserved or {}).get("custom_equation", "")))
     fl.addWidget(eq_editor)
 
-    def _toggle_custom(checked):
-        eq_editor.setVisible(checked)
-        eq_editor.setEnabled(checked)
-        family_combo.setEnabled(not checked)
-        type_combo.setEnabled(not checked)
-        variant_combo.setEnabled(not checked)
-        custom_check.setStyleSheet(equation_toggle_button_style(bool(checked), builder._input_button_font_px()))
+    def _sync_equation_editor(structure_name):
+        sync_structure_equation_editor(structure_name, eq_editor, variant=variant_combo)
 
     def _choose_color():
         nonlocal structure_color
@@ -470,7 +460,11 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         family = builder._family_key_from_text(text)
         builder._replace_combo_items(
             type_combo,
-            builder._fusion_items_for_family(family) if builder._is_fusion_mode(mode) else hybrid_structure_items(builder),
+            items_with_equation_choice(
+                builder._fusion_items_for_family(family)
+                if builder._is_fusion_mode(mode)
+                else hybrid_structure_items(builder)
+            ),
         )
         idx = type_combo.findText(current)
         type_combo.setCurrentIndex(idx if idx >= 0 else 0)
@@ -486,17 +480,17 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         if variant_label is not None:
             variant_label.setVisible(visible)
 
-    custom_check.toggled.connect(_toggle_custom)
+    type_combo.currentTextChanged.connect(_sync_equation_editor)
     color_chip.clicked.connect(_choose_color)
     if builder._is_fusion_mode(mode):
         family_combo.currentTextChanged.connect(_on_family_changed)
     else:
         family_combo.setVisible(False)
-    _toggle_custom(custom_check.isChecked())
+    _sync_equation_editor(type_combo.currentText())
     _sync_variant_visibility()
     # header (_EditableLabel) is a QLineEdit subclass → textChanged fires on rename
     header.editingFinished.connect(lambda m=mode: builder._refresh_sequential_ui(m))
-    for widget in [type_combo, variant_combo, dens_input, cell_input, density_mode, custom_check, eq_editor]:
+    for widget in [type_combo, variant_combo, dens_input, cell_input, density_mode, eq_editor]:
         if widget is None:
             continue
         if isinstance(widget, QLineEdit):
@@ -520,7 +514,6 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         "density_mode": density_mode,
         "density": dens_input,
         "density_label": dens_lbl,
-        "custom": custom_check,
         "eq": eq_editor,
         "layout": fl,
         "frame": frame,

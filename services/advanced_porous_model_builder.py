@@ -6,6 +6,9 @@ from typing import Any, Callable
 
 import numpy as np
 
+from services.sandwich_rounding import rounded_sandwich_union
+from services.sandwich_rounding_constants import ROUNDING_HALF_CELL, SANDWICH_ROUNDING_KEY
+
 from core.analysis import MeshStats, extract_partitioned_solid_mesh
 from services.fdm_layer_quantizer import quantize_vertices_to_fdm_layers
 from services.fdm_printing_metadata import add_fdm_profile, append_fdm_description
@@ -119,6 +122,7 @@ def _sandwich_binary(
     axis_index = sandwich_axis_index(axis)
     pad_voxels = _sandwich_pad_voxels(binary, object_lengths, sandwich_thickness, axis_index)
     padded = _with_sandwich_panels(binary, pad_voxels, axis_index)
+    padded = _round_binary_sandwich(binary, padded, pad_voxels, axis_index, object_lengths, values)
     return padded, _sandwich_lengths(object_lengths, sandwich_thickness, axis), _sandwich_offset(sandwich_thickness, axis_index)
 
 
@@ -359,3 +363,22 @@ def _resolution_profile(
     geometry: _BinaryGeometry,
 ) -> dict[str, float]:
     return dependencies.resolution_profile(input_data.values, geometry.shape, None)
+
+
+def _round_binary_sandwich(
+    binary: np.ndarray, padded: np.ndarray, pad: int, axis: int,
+    lengths: tuple[float, float, float], values: dict[str, Any],
+) -> np.ndarray:
+    radius = float(values.get(SANDWICH_ROUNDING_KEY, 0.0))
+    if radius <= 0:
+        return padded
+    spacing = tuple(lengths[index] / max(binary.shape[index] - 1, 1) for index in range(3))
+    coordinates = np.meshgrid(*(np.arange(size) * spacing[index] for index, size in enumerate(padded.shape)), indexing="ij")
+    slices = [slice(None)] * 3
+    slices[axis] = slice(pad, -pad)
+    core = np.zeros_like(padded)
+    core[tuple(slices)] = binary
+    position = coordinates[axis]
+    panel = np.minimum(position - (pad - ROUNDING_HALF_CELL) * spacing[axis], (padded.shape[axis] - pad - ROUNDING_HALF_CELL) * spacing[axis] - position)
+    rounded = rounded_sandwich_union(np.where(core, -1.0, 1.0), panel, coordinates, radius)
+    return padded | (rounded < 0)

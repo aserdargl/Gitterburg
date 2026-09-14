@@ -6,13 +6,10 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication, QToolButton
+from ui_components.custom_widgets import _NoScrollComboBox
 
 from services.tpms_morphology import TPMS_PHASE_A, TPMS_PHASE_B, TPMS_SHEET, TPMS_SOLID, TPMS_SURFACE
 from ui_components.tpms_morphology_selector import MORPHOLOGY_OPTIONS, TpmsMorphologySelector
-
-LABEL_COLUMN_WIDTH = 108
-ROW_SPACING = 1
-
 
 class TpmsMorphologySelectorTest(unittest.TestCase):
     """Behavior checks for the shared TPMS morphology dropdown button."""
@@ -26,30 +23,39 @@ class TpmsMorphologySelectorTest(unittest.TestCase):
         """The menu must expose both structural forms and the non-solid reference."""
         selector = self._selector(TPMS_SHEET)
         labels = [label for label, _morphology, _phase in MORPHOLOGY_OPTIONS]
-        self.assertEqual(labels, [action.text() for action in selector._button.menu().actions()])
-        self.assertEqual(1, len(selector.findChildren(QToolButton)))
+        self.assertEqual(labels, [selector._combo.itemText(index) for index in range(selector._combo.count())])
+        self.assertEqual(0, len(selector.findChildren(QToolButton)))
+        self.assertIsInstance(selector._combo, _NoScrollComboBox)
 
     def test_network_a_maps_to_existing_solid_phase_a_contract(self) -> None:
         """The renamed Network choice must preserve the established generator contract."""
         changes = []
         selector = self._selector(TPMS_SHEET, changes)
-        selector._actions["Network A"].trigger()
-        self.assertEqual("Network A", selector._button.text())
+        selector._combo.setCurrentText("Network A")
+        self.assertEqual("Network A", selector._combo.currentText())
         self.assertEqual((TPMS_SOLID, TPMS_PHASE_A), changes[-1])
 
     def test_network_b_selects_the_complementary_labyrinth(self) -> None:
         """Network B must retain the complementary solid phase selection."""
         changes = []
         selector = self._selector(TPMS_SOLID, changes)
-        selector._actions["Network B"].trigger()
+        selector._combo.setCurrentText("Network B")
         self.assertEqual((TPMS_SOLID, TPMS_PHASE_B), changes[-1])
 
     def test_reference_surface_is_clearly_not_labeled_as_network(self) -> None:
         """The legacy zero-thickness Surface path must remain explicit and selectable."""
         changes = []
         selector = self._selector(TPMS_SHEET, changes)
-        selector._actions["Reference Surface"].trigger()
+        selector._combo.setCurrentText("Reference Surface")
         self.assertEqual((TPMS_SURFACE, TPMS_PHASE_A), changes[-1])
+
+    def test_restoring_selection_does_not_emit_change(self) -> None:
+        """Restoring saved morphology must not trigger generation callbacks."""
+        changes = []
+        selector = self._selector(TPMS_SHEET, changes)
+        selector.set_selection(TPMS_SOLID, TPMS_PHASE_B)
+        self.assertEqual("Network B", selector._combo.currentText())
+        self.assertEqual([], changes)
 
     def _selector(self, morphology: str, changes: list | None = None) -> TpmsMorphologySelector:
         changes = changes if changes is not None else []
@@ -57,8 +63,7 @@ class TpmsMorphologySelectorTest(unittest.TestCase):
             morphology,
             TPMS_PHASE_A,
             lambda selected, phase: changes.append((selected, phase)),
-            LABEL_COLUMN_WIDTH,
-            ROW_SPACING,
+            _NoScrollComboBox(),
         )
         selector.show()
         self.application.processEvents()

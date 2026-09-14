@@ -5,6 +5,8 @@ from __future__ import annotations
 import numpy as np
 from scipy.spatial import cKDTree
 
+from core.generated_mesh_cleanup import clean_generated_mesh
+
 from core.rust_backend import RustGridBackend
 from core.mesh_extraction_constants import (
     STREAMED_VERTEX_WELD_MAX_TOLERANCE_MM,
@@ -27,11 +29,11 @@ def stitch_streamed_mesh(
         vertices, faces, tolerance,
     )
     if rust_mesh is not None:
-        return rust_mesh
+        return clean_generated_mesh(*rust_mesh)
     pairs = cKDTree(vertices).query_pairs(tolerance, output_type="ndarray")
     representatives = _union_representatives(len(vertices), pairs)
     stitched_faces = representatives[faces].astype(np.int32, copy=False)
-    return _compact_mesh(vertices, _clean_faces(stitched_faces))
+    return clean_generated_mesh(*_compact_mesh(vertices, _clean_faces(stitched_faces)))
 def _weld_tolerance(spacing_mm: float) -> float:
     scaled = abs(float(spacing_mm)) * STREAMED_VERTEX_WELD_TOLERANCE_FACTOR
     return min(scaled, STREAMED_VERTEX_WELD_MAX_TOLERANCE_MM)

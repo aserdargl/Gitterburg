@@ -32,7 +32,7 @@ class MessageDialogTests(unittest.TestCase):
         box.setDetailedText("Traceback details")
         _apply_text_selection(box)
         flags = Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.TextSelectableByKeyboard
-        self.assertEqual(flags, box.textInteractionFlags())
+        self.assertEqual(flags, box.textInteractionFlags() & flags)
         for widget in [*box.findChildren(QLabel), *box.findChildren(QTextEdit)]:
             self.assertTrue(widget.textInteractionFlags() & flags)
 

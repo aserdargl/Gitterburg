@@ -72,9 +72,9 @@ def _centered_model(model: Any, shift: float) -> Any:
 
 
 def _shift_vertices(vertices: np.ndarray, shift: float) -> np.ndarray:
-    shifted = np.asarray(vertices, dtype=np.float32).copy()
+    shifted = np.asarray(vertices, dtype=np.float64).copy()
     if shifted.size:
-        shifted[:, Z_VECTOR_INDEX] -= np.float32(shift)
+        shifted[:, Z_VECTOR_INDEX] -= shift
     return shifted
 
 

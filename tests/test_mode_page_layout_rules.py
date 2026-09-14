@@ -264,56 +264,25 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertNotIn("self._visible_sticky_actions_height()", source)
         self.assertIn("def _target_stack_height", source)
 
-    def test_fdm_and_fusion_stacks_use_all_available_height(self) -> None:
-        """Long FDM and Fusion forms must not leave a spacer over their lower inputs."""
+    def test_every_properties_stack_uses_all_available_height(self) -> None:
+        """Every mode must give the full Properties column to its page stack."""
         layout = object.__new__(MainWindowLayoutMixin)
 
-        for mode in ("FDM", "Fusion", "Nested"):
+        for mode in ("FDM", "Fusion", "Nested", "Normal"):
             layout.current_mode = mode
             self.assertEqual(500, layout._target_stack_height(420, 500))
-        layout.current_mode = "Normal"
-        self.assertEqual(420, layout._target_stack_height(420, 500))
 
-    def test_sticky_actions_bar_is_not_framed_as_inner_group(self) -> None:
-        """Actions already lives in its own lower area and must not look double-boxed."""
-        block = Path("ui_components/sticky_actions_bar.py").read_text(encoding="utf-8")
 
-        self.assertIn("owner.sticky_actions_group = dock", block)
-        self.assertNotIn('setObjectName("StickyActionsBar")', block)
-        self.assertNotIn("QFrame#StickyActionsBar", block)
 
-    def test_sticky_actions_dock_owns_divider_and_color(self) -> None:
-        """Sticky actions must not fall back to the plain yellow left-panel area."""
-        constants = Path("constants.py").read_text(encoding="utf-8")
-        block = Path("ui_components/sticky_actions_bar.py").read_text(encoding="utf-8")
 
-        self.assertIn('STICKY_ACTIONS_BACKGROUND = "#E8EEE6"', constants)
-        self.assertIn("border-top: 1px solid", block)
-        self.assertIn("STICKY_DIVIDER_OBJECT_NAME", block)
-        self.assertIn("STICKY_ACTIONS_DIVIDER_HEIGHT", block)
-        self.assertIn("STICKY_ACTIONS_TOP_GAP", block)
-        self.assertNotIn("#C0AE7A", block)
-
-    def test_feature_tree_extra_space_pushes_mesh_actions_to_bottom(self) -> None:
-        """Unused tree height must keep shared mesh actions near the lower edge."""
-        source = Path("ui_components/feature_workbench.py").read_text(encoding="utf-8")
-        block = source.split("def _build_tree_panel", 1)[1].split("def _panel_layout", 1)[0]
-        sticky_block = Path("ui_components/sticky_actions_bar.py").read_text(encoding="utf-8")
-
-        self.assertLess(block.index("layout.addStretch(1)"), block.index("self.mesh_controls_builder(self.app, layout)"))
-        self.assertIn("STICKY_ACTIONS_BOTTOM_GAP", sticky_block)
-
-    def test_full_height_modes_disable_left_panel_spacer(self) -> None:
-        """FDM and Fusion must not keep blank space between form and sticky actions."""
+    def test_properties_column_has_no_legacy_generate_spacer(self) -> None:
+        """Removed Generate placement must not reserve blank Properties space."""
         layout_source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
         state_source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
-        spacer_block = layout_source.split("def _sync_left_panel_content_spacer", 1)[1].split("def _visible_sticky_actions_height", 1)[0]
-        sticky_block = state_source.split("def _sync_sticky_mesh_control", 1)[1].split("def _refresh_fdm_target_summary", 1)[0]
 
-        self.assertIn("self._mode_page_fills_available_height()", spacer_block)
-        self.assertIn("QSizePolicy.Policy.Fixed", spacer_block)
-        self.assertIn("QSizePolicy.Policy.Expanding", spacer_block)
-        self.assertIn("self._sync_left_panel_content_spacer()", sticky_block)
+        self.assertIn("layout.addWidget(self.stacked_widget, 1)", layout_source)
+        self.assertNotIn("left_panel_content_spacer", layout_source + state_source)
+        self.assertNotIn("_sync_left_panel_content_spacer", layout_source + state_source)
 
     def test_porous_page_does_not_restore_bottom_live_panel(self) -> None:
         """Porous definitions must not be followed by the removed Live panel."""
@@ -351,7 +320,9 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         mode_page_source = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
         helper_source = Path("ui_components/parameter_menu_group.py").read_text(encoding="utf-8")
 
-        self.assertIn('create_parameter_menu_group("Twist")', twist_source)
+        self.assertNotIn("create_parameter_menu_group", twist_source)
+        self.assertNotIn("menu_button", twist_source)
+        self.assertIn("return group", twist_source)
         self.assertNotIn("_build_twist_header_actions", twist_source)
         self.assertIn('create_collapsible_group_box("Gradient")', gradient_source)
         self.assertNotIn("title_as_header", gradient_source)

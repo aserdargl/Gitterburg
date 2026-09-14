@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import unittest
 from unittest.mock import patch
 
@@ -9,6 +10,7 @@ import core.analysis as analysis
 import core.grid as grid
 from core.acceleration_settings import set_rust_acceleration_enabled
 from core.acceleration_warning_state import pop_rust_acceleration_warning
+from core.rust_backend import RustGridBackend
 
 
 class _FakeAnalysisBackend:
@@ -115,6 +117,47 @@ class RustAccelerationAnalysisTests(unittest.TestCase):
 
         self.assertEqual(0.5, actual.relative_density)
         self.assertEqual(0.0, actual.surface_area)
+
+    @unittest.skipUnless(importlib.util.find_spec("gitterburg_accel"), "Rust module unavailable")
+    def test_native_stats_accept_double_precision_mesh_without_fallback(self) -> None:
+        """Float64 and strided meshes must reach Rust without changing source data."""
+        import gitterburg_accel
+
+        analysis._RUST_ANALYSIS_BACKEND = RustGridBackend(gitterburg_accel)
+        for dtype in (np.float32, np.float64):
+            for strided in (False, True):
+                with self.subTest(dtype=dtype, strided=strided):
+                    self._assert_native_mesh_stats(dtype, strided)
+
+    def _assert_native_mesh_stats(self, dtype, strided) -> None:
+        vertices = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], dtype=dtype)
+        vertices += 2**26 if dtype == np.float64 else 0
+        faces = np.array([[0, 1, 2]], dtype=np.int64)
+        if strided:
+            vertices, faces = vertices[:, ::-1], faces[:, ::-1]
+        original = vertices.copy()
+        field = np.tile(np.array([0.1, 0.4], dtype=np.float32), (2, 2, 1))
+        args = (field, 0.3, np.ones_like(field, dtype=bool), 1.0, [1.0] * 3, np.array(field.shape), faces, vertices)
+        expected = analysis._calculate_mesh_stats_numpy(*args)
+        with patch.object(analysis, "_calculate_mesh_stats_numpy", side_effect=AssertionError("Unexpected fallback")):
+            actual = analysis.calculate_mesh_stats(*args)
+        self.assertEqual(expected, actual)
+        self.assertEqual(dtype, vertices.dtype)
+        np.testing.assert_array_equal(original, vertices)
+        self.assertIsNone(pop_rust_acceleration_warning())
+
+    @unittest.skipUnless(importlib.util.find_spec("gitterburg_accel"), "Rust module unavailable")
+    def test_native_surface_area_preserves_double_precision_coordinates(self) -> None:
+        """Both native dtypes and the shared wrapper must preserve triangle area."""
+        import gitterburg_accel
+
+        faces = np.array([[0, 1, 2]], dtype=np.int32)
+        for dtype in (np.float32, np.float64):
+            vertices = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], dtype=dtype)
+            vertices += 2**26 if dtype == np.float64 else 0
+            self.assertEqual(0.5, gitterburg_accel.calculate_surface_area(vertices, faces))
+            self.assertEqual(0.5, RustGridBackend(gitterburg_accel).calculate_surface_area(vertices, faces))
+        self.assertIsNone(pop_rust_acceleration_warning())
 
 
 if __name__ == "__main__":

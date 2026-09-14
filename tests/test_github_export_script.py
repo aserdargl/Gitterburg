@@ -1,23 +1,50 @@
 from pathlib import Path
-
+import subprocess
 
 SCRIPT_PATH = Path("tools/export_gitterburg_to_github.ps1")
-DEFAULT_BRANCH_ASSIGNMENT = '$DefaultBranch = "main"'
-REMOVED_EXPORT_BRANCH_NAME = "codex/gitterburg-export"
-REMOVED_EXPORT_BRANCH_VARIABLE = "$ExportBranch"
-DEFAULT_BRANCH_PUSH = '@("push", "-u", $RemoteName, $DefaultBranch)'
-DEFAULT_BRANCH_SWITCH = "function Set-DefaultBranch"
-REMOTE_BRANCH_CLEANUP = "function Remove-NonDefaultRemoteBranches"
-REMOTE_BRANCH_DELETE = '@("push", $RemoteName, "--delete", $branch)'
+BAT_PATH = Path("export_gitterburg_to_github.bat")
+REMOTE_URL = "https://github.com/aserdargl/Gitterburg.git"
 
 
-def test_github_export_script_targets_main_only() -> None:
+def run_command(*arguments: str, cwd: Path) -> str:
+    """Run a command in the isolated export repository."""
+    return subprocess.check_output(arguments, cwd=cwd, text=True, stderr=subprocess.STDOUT).strip()
+
+
+def test_github_export_preserves_current_branch() -> None:
     script = SCRIPT_PATH.read_text(encoding="utf-8")
+    assert '$DefaultBranch = "main"' in script
+    assert '$PushReference = "HEAD:refs/heads/$DefaultBranch"' in script
+    assert 'Set-Location -LiteralPath $RepositoryRoot' in script
+    assert '"switch"' not in script
+    assert '"--delete"' not in script
+    assert 'Remove-NonDefaultRemoteBranches' not in script
+    assert 'exit /b %EXPORT_EXIT_CODE%' in BAT_PATH.read_text()
 
-    assert DEFAULT_BRANCH_ASSIGNMENT in script
-    assert DEFAULT_BRANCH_SWITCH in script
-    assert DEFAULT_BRANCH_PUSH in script
-    assert REMOTE_BRANCH_CLEANUP in script
-    assert REMOTE_BRANCH_DELETE in script
-    assert REMOVED_EXPORT_BRANCH_NAME not in script
-    assert REMOVED_EXPORT_BRANCH_VARIABLE not in script
+
+def prepare_repository(root: Path, remote: Path) -> None:
+    """Create a development branch and a dirty working tree."""
+    run_command("git", "init", "--bare", str(remote), cwd=root)
+    run_command("git", "init", "-b", "main", cwd=root)
+    run_command("git", "config", "user.name", "Export Test", cwd=root)
+    run_command("git", "config", "user.email", "export@example.invalid", cwd=root)
+    (root / "project.txt").write_text("initial\n")
+    run_command("git", "add", "project.txt", cwd=root)
+    run_command("git", "commit", "-m", "Initial", cwd=root)
+    run_command("git", "switch", "-c", "github-new", cwd=root)
+    (root / "project.txt").write_text("current development\n")
+
+
+def test_export_from_other_directory_with_dirty_branch(tmp_path: Path) -> None:
+    root, remote = tmp_path / "project with spaces", tmp_path / "remote.git"
+    root.mkdir()
+    prepare_repository(root, remote)
+    tools = root / "tools"
+    tools.mkdir()
+    script = SCRIPT_PATH.read_text().replace(REMOTE_URL, remote.as_posix())
+    (tools / SCRIPT_PATH.name).write_text(script)
+    (root / BAT_PATH.name).write_bytes(BAT_PATH.read_bytes())
+    run_command("cmd.exe", "/c", str(root / BAT_PATH.name), "-NonInteractive", "-SkipTests", cwd=tmp_path)
+    assert run_command("git", "branch", "--show-current", cwd=root) == "github-new"
+    assert run_command("git", "status", "--porcelain", cwd=root) == ""
+    assert run_command("git", "rev-parse", "HEAD", cwd=root) == run_command("git", "--git-dir", str(remote), "rev-parse", "main", cwd=root)

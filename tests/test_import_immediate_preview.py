@@ -82,7 +82,7 @@ def test_all_geometry_import_surfaces_use_immediate_preview_route() -> None:
     studio = (ROOT / "ui_components" / "region_studio_contacts_mixin.py").read_text(encoding="utf-8")
     designer = (ROOT / "ui_components" / "region_designer_table_mixin.py").read_text(encoding="utf-8")
 
-    assert "self._show_imported_mesh(geometry.mesh, reset_camera=True)" in texture
+    assert "self._show_imported_mesh(geometry.mesh, reset_camera=True, native_source=" in texture
     assert "self._show_region_import_preview()" in studio
     assert "self._show_imported_regions()" in designer
 

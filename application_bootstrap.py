@@ -8,10 +8,13 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon, QPixmap, QSurfaceFormat
 from PySide6.QtWidgets import QApplication, QMainWindow, QSplashScreen, QStyleFactory
 
+from ui_components.text_selection import install_text_selection
+
 from branding import active_brand
 from resources import brand_asset_path
 from services.application_edition_constants import PUBLIC_RELEASE_CAD_MAIN_TAB_ID
 from services.application_edition_policy import is_main_tab_available
+from services.step_solid_export_constants import STEP_WORKER_FLAG
 from services.startup_performance_log import (
     begin_startup_performance,
     finish_startup_performance,
@@ -27,6 +30,7 @@ SURFACE_SAMPLE_COUNT = 0
 INTERPHASE_WORKER_FLAG = "--interphase-worker"
 REGION_PROJECT_WORKER_FLAG = "--region-project-worker"
 REGION_PROJECT_FLAG = "--region-project"
+WORKER_FLAGS = (INTERPHASE_WORKER_FLAG, REGION_PROJECT_WORKER_FLAG, STEP_WORKER_FLAG)
 WORKER_ARGUMENT_COUNT = 2
 INVALID_WORKER_ARGUMENT_EXIT_CODE = 2
 
@@ -88,24 +92,26 @@ def run_worker_command(arguments: Sequence[str]) -> int | None:
     if has_missing_worker_arguments(arguments):
         return INVALID_WORKER_ARGUMENT_EXIT_CODE
 
-    interphase_arguments = collect_worker_arguments(arguments, INTERPHASE_WORKER_FLAG)
-    if interphase_arguments is not None:
-        from services.region_project_interphase_worker import main as interphase_worker_main
-
-        return interphase_worker_main(interphase_arguments)
-
-    region_arguments = collect_worker_arguments(arguments, REGION_PROJECT_WORKER_FLAG)
-    if region_arguments is not None:
-        from services.region_project_worker import main as region_project_worker_main
-
-        return region_project_worker_main(region_arguments)
-
+    for flag in WORKER_FLAGS:
+        worker_arguments = collect_worker_arguments(arguments, flag)
+        if worker_arguments is not None:
+            return _dispatch_worker(flag, worker_arguments)
     return None
+
+
+def _dispatch_worker(flag: str, arguments: list[str]) -> int:
+    if flag == STEP_WORKER_FLAG:
+        from services.step_export_worker import main as worker_main
+    elif flag == INTERPHASE_WORKER_FLAG:
+        from services.region_project_interphase_worker import main as worker_main
+    else:
+        from services.region_project_worker import main as worker_main
+    return worker_main(arguments)
 
 
 def has_missing_worker_arguments(arguments: Sequence[str]) -> bool:
     """Return whether a worker flag is present without enough values."""
-    for flag in (INTERPHASE_WORKER_FLAG, REGION_PROJECT_WORKER_FLAG):
+    for flag in WORKER_FLAGS:
         if flag in arguments and arguments.index(flag) + WORKER_ARGUMENT_COUNT >= len(arguments):
             return True
     return False
@@ -129,6 +135,7 @@ def build_application(arguments: Sequence[str]) -> QApplication:
     """Build the Qt application after applying process-level configuration."""
     configure_surface_format()
     app = QApplication(list(arguments))
+    install_text_selection(app)
     app.setApplicationName(active_brand().display_name)
     app.setApplicationDisplayName(active_brand().display_name)
     _apply_classic_windows_style(app)

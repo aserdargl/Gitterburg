@@ -1,11 +1,16 @@
+from PySide6.QtWidgets import QGroupBox, QScrollArea
+from .button_styles import axis_button_style
+from .compact_button_tooltips import set_axis_view_purpose
+from .render_camera_constants import CAMERA_VIEW_BUTTON_ICONS, CAMERA_VIEW_BUTTON_LABELS, CAMERA_VIEW_BUTTON_NAMES, CAMERA_VIEW_CONTROL_WIDTH, CAMERA_VIEW_ICON_SIZE, CAMERA_VIEW_PAIR_SPACING, RENDER_VIEW_BUTTON_LABEL, RENDER_VIEW_BUTTON_TOOLTIP
+from .right_toolbar_controls import CameraViewButton, ClickableGroupBox, RIGHT_TOOLBAR_CONTROLS_OBJECT_NAME, RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN, RIGHT_TOOLBAR_SCROLL_OBJECT_NAME, fit_group_box_to_contents, right_toolbar_background_style
 import traceback
 from importlib import metadata
 
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
-    QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QProgressBar, QPushButton,
-    QScrollArea, QSizePolicy, QSpacerItem, QSplitter, QStackedWidget, QStyle, QVBoxLayout, QWidget,
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton,
+    QSizePolicy, QSplitter, QStackedWidget, QStyle, QVBoxLayout, QWidget,
 )
 
 from constants import (
@@ -28,7 +33,6 @@ from constants import (
     INPUT_PANEL_RIGHT_MIN_WIDTH,
     INPUT_PANEL_SPLITTER_INITIAL_TOTAL_WIDTH,
 )
-from services.fusion_mode_constants import is_fusion_mode
 from services.app_data_paths import app_data_dir
 from services.generation_progress import GenerationProgress
 from services.generation_progress_parser import generation_stage_percent
@@ -41,6 +45,10 @@ from services.ui_performance_constants import (
     UI_STEP_STATE_BINDINGS_CREATED,
 )
 from services.ui_performance_log import record_ui_performance_step
+from services.surface_interaction_constants import (
+    SURFACE_SELECT_BUTTON_LABEL,
+    SURFACE_SELECT_BUTTON_TOOLTIP,
+)
 from ui_components.main_window_generation_constants import (
     GENERATION_PROGRESS_BAR_HEIGHT,
     GENERATION_PROGRESS_BAR_WIDTH,
@@ -52,7 +60,6 @@ from resources import image_asset_path
 from .button_styles import (
     ButtonFamily,
     DISPLAY_CONTROL_FONT_SIZE,
-    axis_button_style,
     display_control_group_style,
     display_toggle_button_style,
     header_button_style,
@@ -60,24 +67,15 @@ from .button_styles import (
     view_tool_button_style,
 )
 from .button_factory import make_display_toggle_button, make_header_icon_button, make_view_tool_button
-from .compact_button_tooltips import set_axis_view_purpose
 from .icon_button_constants import IconName, header_icon_purpose
 from .scrolling_status_label import ScrollingStatusLabel
 from .render_camera_constants import (
     CAMERA_VIEW_ACTION_ICON_SIZE,
     CAMERA_VIEW_BUTTON_HEIGHT,
-    CAMERA_VIEW_BUTTON_ICONS,
-    CAMERA_VIEW_BUTTON_LABELS,
-    CAMERA_VIEW_BUTTON_NAMES,
-    CAMERA_VIEW_CONTROL_WIDTH,
-    CAMERA_VIEW_ICON_SIZE,
     CAMERA_VIEW_PAIR_BUTTON_WIDTH,
-    CAMERA_VIEW_PAIR_SPACING,
     CURSOR_ZOOM_MIN_PARALLEL_SCALE,
     CURSOR_ZOOM_STEP_FACTOR,
     CURSOR_ZOOM_WHEEL_DELTA,
-    RENDER_VIEW_BUTTON_LABEL,
-    RENDER_VIEW_BUTTON_TOOLTIP,
 )
 from .scalar_bar_interaction_filter import ScalarBarInteractionFilter
 from .texture_actions_dock import build_texture_actions_dock
@@ -86,18 +84,13 @@ from .status_message_dialog_constants import STATUS_MESSAGE_BUTTON_TOOLTIP
 from .status_notification_controller import StatusNotificationController
 from .status_notification_model import StatusSeverity
 from .status_product_information import format_status_product_information
-from .right_toolbar_controls import (
-    CameraViewButton,
-    ClickableGroupBox,
-    RIGHT_TOOLBAR_CONTROLS_OBJECT_NAME,
-    RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN,
-    RIGHT_TOOLBAR_SCROLL_OBJECT_NAME,
-    fit_group_box_to_contents,
-    right_toolbar_background_style,
-)
 from .viewport_cursor_zoom import ViewportCursorZoomController
-from .feature_workbench_constants import WORKBENCH_PREFERRED_WIDTH
+from .command_bar_constants import INSPECTOR_DEFAULT_WIDTH
+from .workbench_styles import workbench_stylesheet
 from .feature_workbench import FeatureWorkbench
+from .operation_progress_bar import OperationProgressBar
+from .origin_reference_scene import OriginReferenceScene
+from .preview_empty_state import preview_empty_state_text
 
 
 class MainWindowLayoutMixin:
@@ -161,6 +154,18 @@ class MainWindowLayoutMixin:
             self.orientation_widget.SetEnabled(1)
             self.orientation_widget.InteractiveOff()
 
+            render_window = self.preview_vtk_widget.GetRenderWindow()
+            self.origin_reference_scene = OriginReferenceScene(vtk, self.plotter.renderer, render_window)
+            self.origin_reference_scene.show()
+            self.surface_interaction_controller = self.selection_controller_factory.create_surface(
+                self.plotter,
+                self.preview_interactor,
+                self.origin_reference_scene.renderer,
+                self._on_viewport_surface_changed,
+            )
+            self.preview_vtk_widget.bind_surface_controller(self.surface_interaction_controller)
+            self.plotter.render()
+
             self.preview_vtk_widget.lower()
             self.preview_image_label.raise_()
             self.preview_loading_label.hide()
@@ -205,6 +210,8 @@ class MainWindowLayoutMixin:
         self.preview_interactor = None
         self.orientation_widget = None
         self._scale_bar = None
+        self.origin_reference_scene = None
+        self.surface_interaction_controller = None
 
     def _apply_display_group_style(self) -> None:
         self.display_group.setStyleSheet(display_control_group_style())
@@ -267,8 +274,10 @@ class MainWindowLayoutMixin:
 
     def build_header(self) -> None:
         """Build the classic Windows menu and command toolbar."""
+        self.navigation_builder.build_main_tabs()
         self.main_layout.addWidget(self.workbench_toolbar.build())
-        self.main_layout.addWidget(self.solid_primitive_toolbar.build())
+        self.mode_navigation_frame = self.navigation_builder.build_sub_navigation()
+        self.main_layout.addWidget(self.mode_navigation_frame)
 
     def _make_header_icon_button(self, icon: IconName, color: str) -> QPushButton:
         """Build a shared icon-only header command."""
@@ -284,10 +293,8 @@ class MainWindowLayoutMixin:
         self.content_layout.setSpacing(8)
         self.content_splitter = QSplitter(Qt.Orientation.Horizontal)
         self.content_splitter.setChildrenCollapsible(False)
-        self.content_splitter.setHandleWidth(8)
-        self.content_splitter.setStyleSheet(
-            "QSplitter::handle { background: #B8B8B8; border-radius: 0px; }"
-        )
+        self.content_splitter.setHandleWidth(5)
+        self.content_splitter.setStyleSheet(workbench_stylesheet())
         self.build_left_panel()
         self.build_right_panel()
         self.feature_workbench = FeatureWorkbench(self)
@@ -296,13 +303,14 @@ class MainWindowLayoutMixin:
         self.content_splitter.addWidget(self.right_panel)
         self.content_splitter.setStretchFactor(0, 0)
         self.content_splitter.setStretchFactor(1, 1)
-        self.input_panel_width_px = WORKBENCH_PREFERRED_WIDTH
+        self.input_panel_width_px = INSPECTOR_DEFAULT_WIDTH
         self.content_splitter.setSizes(
             [self.input_panel_width_px, max(INPUT_PANEL_RIGHT_MIN_WIDTH, INPUT_PANEL_SPLITTER_INITIAL_TOTAL_WIDTH - self.input_panel_width_px)]
         )
         self.content_splitter.splitterMoved.connect(self._on_content_splitter_moved)
         self.content_layout.addWidget(self.content_splitter)
         self.main_layout.addLayout(self.content_layout, stretch=1)
+        self.main_layout.addWidget(self.feature_workbench.command_bar)
 
     def build_left_panel(self) -> None:
         panel = QFrame()
@@ -319,9 +327,7 @@ class MainWindowLayoutMixin:
         for mode in self.all_modes:
             self.page_index_by_mode[mode] = self.stacked_widget.count()
             self.stacked_widget.addWidget(QWidget())
-        layout.addWidget(self.stacked_widget, 0)
-        self.left_panel_content_spacer = QSpacerItem(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
-        layout.addItem(self.left_panel_content_spacer)
+        layout.addWidget(self.stacked_widget, 1)
         self.left_panel_default_width = INPUT_PANEL_DEFAULT_WIDTH
         self.left_panel = panel
 
@@ -388,35 +394,10 @@ class MainWindowLayoutMixin:
     def _property_stack_available_height(self) -> int:
         layout = self.left_panel.layout()
         margins = layout.contentsMargins()
-        title = getattr(self.feature_workbench, "properties_title", None)
-        auto_mesh = getattr(self, "sticky_mesh_auto_btn", None)
-        reserved_heights = tuple(self._visible_layout_widget_height(widget) for widget in (title, auto_mesh))
-        vertical_margins = margins.top() + margins.bottom()
-        reserved_spacing = layout.spacing() * sum(height > 0 for height in reserved_heights)
-        return max(0, self.left_panel.height() - sum(reserved_heights) - vertical_margins - reserved_spacing)
-
-    @staticmethod
-    def _visible_layout_widget_height(widget: QWidget | None) -> int:
-        if widget is None or widget.isHidden():
-            return 0
-        return widget.sizeHint().height()
+        return max(0, self.left_panel.height() - margins.top() - margins.bottom())
 
     def _target_stack_height(self, content_height: int, available_height: int) -> int:
-        if self._mode_page_fills_available_height() and available_height:
-            return available_height
-        return min(content_height, available_height) if available_height else content_height
-
-    def _mode_page_fills_available_height(self) -> bool:
-        mode = getattr(self, "current_mode", "")
-        return mode == "FDM" or is_fusion_mode(mode)
-
-    def _sync_left_panel_content_spacer(self) -> None:
-        spacer = getattr(self, "left_panel_content_spacer", None)
-        if spacer is None:
-            return
-        policy = QSizePolicy.Policy.Fixed if self._mode_page_fills_available_height() else QSizePolicy.Policy.Expanding
-        spacer.changeSize(0, 0, QSizePolicy.Policy.Minimum, policy)
-        self.left_panel.layout().invalidate()
+        return available_height or content_height
 
     @staticmethod
     def _mode_page_content_height(page: QWidget) -> int:
@@ -448,6 +429,7 @@ class MainWindowLayoutMixin:
         self.preview_interactor = None
         self.orientation_widget = None
         self._scale_bar = None
+        self.origin_reference_scene = None
 
         self.preview_loading_label = QLabel("Preparing 3D preview...", self.preview_container)
         self.preview_loading_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -512,6 +494,9 @@ class MainWindowLayoutMixin:
         self.display_mesh_edges_button = self._make_display_mesh_edges_button()
         self.section_button = make_view_tool_button("Section", width=75)
         self.section_button.clicked.connect(self._on_section_button_toggled)
+        self.surface_select_button = make_view_tool_button(SURFACE_SELECT_BUTTON_LABEL, width=75)
+        self.surface_select_button.setToolTip(SURFACE_SELECT_BUTTON_TOOLTIP)
+        self.surface_select_button.clicked.connect(self._on_surface_selection_button_toggled)
         cam_col = QVBoxLayout()
         cam_col.setSpacing(5)
         cam_col.setContentsMargins(0, 0, 0, 0)
@@ -655,7 +640,7 @@ class MainWindowLayoutMixin:
         viewer_row.addWidget(cam_scroll)
         outer.addLayout(viewer_row, stretch=1)
 
-        self.preview_hint = QLabel(UI_LABELS["EN"]["view_empty"])
+        self.preview_hint = QLabel(self._empty_preview_text())
         self.preview_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_hint.setStyleSheet(
             "background: rgba(245,245,245,0.92); border: 1px dashed #B0BAC8; "
@@ -664,6 +649,7 @@ class MainWindowLayoutMixin:
         outer.addWidget(self.preview_hint)
 
         self.right_panel = panel
+        QTimer.singleShot(0, self._initialize_preview_viewport)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -703,7 +689,7 @@ class MainWindowLayoutMixin:
         self.status.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.status.setCursor(Qt.CursorShape.IBeamCursor)
 
-        self.spinner = QProgressBar()
+        self.spinner = OperationProgressBar(self._sync_status_stop_button)
         self.spinner.setRange(0, 100)
         self.spinner.setValue(0)
         self.spinner.setFixedSize(
@@ -747,6 +733,7 @@ class MainWindowLayoutMixin:
             "QPushButton:pressed { background: #702419; }"
         )
         self.status_stop_button.clicked.connect(self.stop_active_operations)
+        self.status_stop_button.hide()
 
         self._progress_timer = QTimer(self)
         self._progress_timer.timeout.connect(self._update_generation_progress)
@@ -755,12 +742,22 @@ class MainWindowLayoutMixin:
         layout.addWidget(self.spinner)
         layout.addWidget(self.status_message_button)
         layout.addWidget(self.sound_button)
-        build_texture_actions_dock(self, layout)
+        build_texture_actions_dock(self, self.feature_workbench.command_bar.layout())
         layout.addWidget(self.status_stop_button)
         self.main_layout.addWidget(frame)
         self.status_notifications = StatusNotificationController(
             frame, self.status, self.status_message_button
         )
+
+    def _sync_status_stop_button(self, visible: bool) -> None:
+        button = getattr(self, "status_stop_button", None)
+        if button is not None:
+            button.setVisible(visible)
+
+    def _empty_preview_text(self, mode: str | None = None) -> str:
+        mode = mode or getattr(self, "current_mode", "Model")
+        label = getattr(self, "mode_titles", {}).get(mode, mode)
+        return preview_empty_state_text(str(label), getattr(self, "current_language", "EN"))
 
     def _show_status_message(self) -> None:
         message = self.status_notifications.history_text() or self.status.text()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import asdict
 
 import numpy as np
 
@@ -15,17 +16,25 @@ from services.solid_primitive_constants import (
     SOLID_CYLINDER_RESOLUTION,
     SOLID_SPHERE_PHI_RESOLUTION,
     SOLID_SPHERE_THETA_RESOLUTION,
-    SOLID_Z_CENTERED,
-    SOLID_Z_NEGATIVE,
+    SOLID_SURFACE_LABELS,
 )
+from services.solid_primitive_orientation import solid_normal, solid_origin, solid_rotation
 from services.solid_primitive_spec import SolidPrimitiveSpec
+from services.step_native_source import StepNativeSource, mesh_fingerprint
 
 
 def build_solid_primitive_model(spec: SolidPrimitiveSpec) -> Result[GeneratedModel]:
     """Build one closed surface model from a validated primitive specification."""
+    result = build_solid_primitive_mesh(spec)
+    if not result.is_success or result.value is None:
+        return Result.fail(result.error or "Solid geometry could not be created.")
+    return Result.ok(_generated_model(spec, result.value))
+
+
+def build_solid_primitive_mesh(spec: SolidPrimitiveSpec) -> Result:
+    """Build the renderable surface mesh for one Solid specification."""
     try:
-        mesh = _primitive_mesh(spec)
-        return Result.ok(_generated_model(spec, mesh))
+        return Result.ok(_primitive_mesh(spec))
     except (TypeError, ValueError, RuntimeError) as exc:
         return Result.fail(str(exc))
 
@@ -34,45 +43,35 @@ def _primitive_mesh(spec: SolidPrimitiveSpec):
     import pyvista as pv
 
     if spec.kind == SOLID_BOX:
-        return pv.Box(bounds=_box_bounds(spec)).triangulate().clean()
+        mesh = pv.Box(bounds=_local_box_bounds(spec)).triangulate().clean()
+        return _transform_mesh(mesh, spec)
     if spec.kind == SOLID_CYLINDER:
-        center = (0.0, 0.0, _z_center(spec.height, spec.z_mode))
-        return pv.Cylinder(center=center, direction=(0, 0, 1), radius=spec.radius,
+        return pv.Cylinder(center=solid_origin(spec), direction=solid_normal(spec), radius=spec.radius,
                            height=spec.height, resolution=SOLID_CYLINDER_RESOLUTION).triangulate().clean()
-    return pv.Sphere(radius=spec.radius, center=_sphere_center(spec),
+    return pv.Sphere(radius=spec.radius, center=solid_origin(spec),
                      theta_resolution=SOLID_SPHERE_THETA_RESOLUTION,
                      phi_resolution=SOLID_SPHERE_PHI_RESOLUTION).triangulate().clean()
 
 
-def _box_bounds(spec: SolidPrimitiveSpec) -> tuple[float, ...]:
-    half_x, half_y = spec.length * 0.5, spec.width * 0.5
-    z_min, z_max = _z_bounds(spec.height, spec.z_mode)
-    return (-half_x, half_x, -half_y, half_y, z_min, z_max)
+def _local_box_bounds(spec: SolidPrimitiveSpec) -> tuple[float, ...]:
+    half = (spec.length * 0.5, spec.width * 0.5, spec.height * 0.5)
+    return (-half[0], half[0], -half[1], half[1], -half[2], half[2])
 
 
-def _sphere_center(spec: SolidPrimitiveSpec) -> tuple[float, float, float]:
-    return (0.0, 0.0, _z_center(spec.radius * 2.0, spec.z_mode))
-
-
-def _z_bounds(height: float, mode: str) -> tuple[float, float]:
-    if mode == SOLID_Z_CENTERED:
-        return (-height * 0.5, height * 0.5)
-    if mode == SOLID_Z_NEGATIVE:
-        return (-height, 0.0)
-    return (0.0, height)
-
-
-def _z_center(height: float, mode: str) -> float:
-    lower, upper = _z_bounds(height, mode)
-    return (lower + upper) * 0.5
+def _transform_mesh(mesh, spec: SolidPrimitiveSpec):
+    points = np.asarray(mesh.points, dtype=float) @ solid_rotation(spec).T
+    mesh.points = points + np.asarray(solid_origin(spec), dtype=float)
+    return mesh
 
 
 def _generated_model(spec: SolidPrimitiveSpec, mesh) -> GeneratedModel:
     vertices = np.asarray(mesh.points, dtype=np.float32)
     faces = np.asarray(mesh.faces, dtype=np.int32).reshape(-1, 4)[:, 1:]
     bounds = tuple(float(value) for value in mesh.bounds)
+    source = StepNativeSource("primitive", asdict(spec), mesh_fingerprint(vertices, faces))
     return GeneratedModel(vertices, faces, _mesh_stats(spec), 0.0, None, "", spec.name,
-                          _description(spec), _profile(spec), _grid_min(bounds), _grid_max(bounds), (2, 2, 2))
+                          _description(spec), _profile(spec), _grid_min(bounds), _grid_max(bounds), (2, 2, 2),
+                          step_native_source=source)
 
 
 def _mesh_stats(spec: SolidPrimitiveSpec) -> MeshStats:
@@ -101,11 +100,11 @@ def _sphere_metrics(radius: float) -> tuple[float, float]:
 
 
 def _description(spec: SolidPrimitiveSpec) -> str:
-    return f"Solid {spec.kind.title()} | Z placement: {spec.z_mode}"
+    return f"Solid {spec.kind.title()} | Surface: {SOLID_SURFACE_LABELS[spec.surface]} | Center: support"
 
 
 def _profile(spec: SolidPrimitiveSpec) -> dict[str, object]:
-    return {"solid_primitive": spec.kind, "z_placement": spec.z_mode}
+    return {"solid_primitive": spec.kind, "surface": spec.surface, "support_origin": spec.support_origin}
 
 
 def _grid_min(bounds: tuple[float, ...]) -> tuple[float, float, float]:

@@ -13,6 +13,7 @@ from typing import Any
 from uuid import uuid4
 
 from core.acceleration_settings import current_acceleration_settings
+from services.mesh_diagnostic_log import diagnostic_json_default, record_mesh_diagnostic
 from services.generation_performance_constants import (
     GENERATION_ERROR_MAX_LENGTH,
     GENERATION_EVENT_COMPLETED,
@@ -41,6 +42,7 @@ class GenerationPerformanceSession:
     started_at: float = field(default_factory=perf_counter)
     phase_started_at: float = field(default_factory=perf_counter)
     stage: str = ""
+    request_values: dict[str, Any] = field(default_factory=dict)
 
     def start(self) -> None:
         """Write the generation-start event."""
@@ -72,6 +74,7 @@ class GenerationPerformanceSession:
         return {
             "mesh_override": self.mesh_override,
             "point_budget": self.point_budget,
+            "values": self.request_values,
         }
 
     def _result_payload(self, result: Any) -> dict[str, Any]:
@@ -90,12 +93,25 @@ def begin_generation_performance(
     preview: bool,
     mesh_override: int | None,
     point_budget: int | None,
+    values: dict[str, Any] | None = None,
 ) -> GenerationPerformanceSession:
     """Start a structured timing session for one generation request."""
     session = GenerationPerformanceSession(mode, preview, mesh_override, point_budget)
+    session.request_values = dict(values or {})
     _ACTIVE_SESSION.set(session)
     session.start()
     return session
+
+
+def record_generation_mesh(stage: str, model: Any) -> None:
+    """Record full-generation geometry stages correlated with request settings."""
+    session = _ACTIVE_SESSION.get()
+    if session is None or session.preview:
+        return
+    context = {"session_id": session.session_id, "profile": getattr(model, "profile", {})}
+    chunks = getattr(model, "mesh_chunks", ()) or (model,)
+    for index, chunk in enumerate(chunks):
+        record_mesh_diagnostic(stage, chunk.vertices, chunk.faces, {**context, "chunk": index})
 
 
 def record_generation_stage(stage: str) -> None:
@@ -163,7 +179,7 @@ def _write_event(
     payload.update(details)
     logger = _performance_logger()
     if logger is not None:
-        logger.info(json.dumps(payload, ensure_ascii=True, sort_keys=True))
+        logger.info(json.dumps(payload, ensure_ascii=True, sort_keys=True, default=diagnostic_json_default))
 
 
 def _base_payload(event: str, session: GenerationPerformanceSession) -> dict[str, Any]:

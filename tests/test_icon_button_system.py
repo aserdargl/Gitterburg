@@ -56,11 +56,16 @@ def test_header_actions_do_not_restore_text_or_painted_settings_icon() -> None:
 
 
 def test_project_commands_are_icon_only_35_px_buttons() -> None:
-    """New, Open, and Save must remain compact without visible text fallbacks."""
+    """New, Open, Save, and Import stay compact without text fallbacks."""
     _application()
     probe = _HeaderActionProbe()
     WorkbenchToolbar(probe)._create_header_actions()
-    buttons = (probe.btn_clear_geometry, probe.btn_open_project, probe.btn_save_project)
+    buttons = (
+        probe.btn_clear_geometry,
+        probe.btn_open_project,
+        probe.btn_save_project,
+        probe.btn_upload_geometry,
+    )
     assert all(button.text() == "" for button in buttons)
     assert all((button.width(), button.height()) == (35, 35) for button in buttons)
     assert all(not button.icon().isNull() for button in buttons)
@@ -79,6 +84,7 @@ def test_new_project_uses_page_icon_without_clear_workspace_fallback() -> None:
 class _HeaderActionProbe:
     def __init__(self) -> None:
         self.current_language = "EN"
+        self.header_frame = None
 
     def _make_header_icon_button(self, icon: IconName, color: str):
         return make_header_icon_button(icon, icon.value, color)

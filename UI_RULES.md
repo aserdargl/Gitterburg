@@ -10,6 +10,10 @@ Use this checklist before and after changing the interface.
 
 ## Layout Safety
 
+- Do not restore a separate vertical command column or its reserved splitter space.
+- Persist the shared `inspector_width`; ignore legacy per-mode width settings.
+- Verify bottom commands and form contents fit at 1360 x 880 and 1120 x 700.
+
 - Do not let hover, active, checked, disabled, or loading states change widget dimensions.
 - Do not depend on a single viewport size. Verify at the default size and minimum size when changing layout.
 - Avoid fixed widths for text-heavy labels unless the text is guaranteed short.

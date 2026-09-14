@@ -7,14 +7,17 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
+import pyvista as pv
 
-from PySide6.QtWidgets import QApplication, QFrame, QGroupBox, QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QFrame, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from services.feature_render_memory import FeatureRenderMemory
-from services.solid_primitive_constants import SOLID_BOX, SOLID_Z_NEGATIVE
+from services.solid_primitive_constants import (
+    SOLID_BOX, SOLID_SURFACE_SELECTED, SOLID_SURFACE_XY, SOLID_SURFACE_YZ,
+)
+from services.solid_surface_reference import SolidSurfaceReference
+from services.surface_interaction_constants import SURFACE_SELECT_BUTTON_LABEL
 from ui_components.feature_workbench import FeatureWorkbench
-from ui_components.solid_primitive_toolbar import SolidPrimitiveToolbar
-from ui_components.workbench_styles import workbench_stylesheet
 
 
 class _WorkbenchProbe(QWidget):
@@ -33,6 +36,8 @@ class _WorkbenchProbe(QWidget):
         self.current_model = None
         self.current_model_is_visual_preview = False
         self.current_product_cache_key = None
+        self.inputs = {}
+        self.generation_requests = []
         self.status = QLabel()
         self.left_panel = QFrame()
         QVBoxLayout(self.left_panel).addWidget(QWidget())
@@ -56,6 +61,9 @@ class _WorkbenchProbe(QWidget):
     def clear_feature_render(self) -> None:
         self.cleared += 1
 
+    def run_generator(self, mode: str, preview: bool = False) -> None:
+        self.generation_requests.append((mode, preview))
+
     def _collect_mode_values(self, _mode: str) -> dict[str, object]:
         return {
             "length": 2.0, "width": 3.0, "height": 4.0,
@@ -72,7 +80,7 @@ class FeatureWorkbenchUiTest(unittest.TestCase):
 
     def setUp(self) -> None:
         self.probe = _WorkbenchProbe()
-        self.workbench = FeatureWorkbench(self.probe, lambda owner, layout: None)
+        self.workbench = FeatureWorkbench(self.probe, lambda owner, layout, rail: None)
         self.workbench.refresh_selection()
 
     def test_add_feature_selects_central_route(self) -> None:
@@ -83,12 +91,15 @@ class FeatureWorkbenchUiTest(unittest.TestCase):
         self.assertIn(route.key, self.workbench.route_keys())
         self.assertGreater(self.probe.saved, 0)
 
-    def test_new_way_menu_only_exposes_sequential_transformations(self) -> None:
-        """The New Way command must not duplicate independent Normal generation."""
-        labels = []
-        for category_action in self.workbench.add_new_way_button.menu().actions():
-            labels.extend(action.text() for action in category_action.menu().actions())
+    def test_single_add_menu_owns_current_model_transformations(self) -> None:
+        """One Add Feature control must own the sequential transformation path."""
+        actions = self.workbench.add_button.menu().actions()
+        current_model = next(action.menu() for action in actions if action.text() == "From Current Model")
+        labels = [action.text() for action in current_model.actions()]
         self.assertEqual(["Gradient", "Hybrid"], labels)
+        self.assertEqual("From Current Model", actions[0].text())
+        self.assertNotIn("Solid", [action.text() for action in actions])
+        self.assertFalse(hasattr(self.workbench, "add_new_way_button"))
 
     def test_remove_feature_removes_only_the_selected_route(self) -> None:
         """Removing an entry must preserve unrelated feature routes."""
@@ -139,18 +150,52 @@ class FeatureWorkbenchUiTest(unittest.TestCase):
         self.assertIn("tpms:Normal", self.workbench.route_keys())
         self.assertNotIn("removed:Legacy", self.workbench.route_keys())
 
-    def test_auto_mesh_is_appended_to_properties_bottom(self) -> None:
-        """Auto Mesh must not return to the Feature Tree controls."""
+    def test_auto_mesh_is_appended_below_feature_tree(self) -> None:
+        """Auto Mesh must stay in the Feature Tree pane, outside Properties."""
         button = QPushButton("Auto Mesh")
 
-        def build_auto_mesh(owner, _layout) -> None:
+        def build_auto_mesh(owner, layout, rail) -> None:
             owner.sticky_mesh_auto_btn = button
+            rail.addWidget(button)
 
         workbench = FeatureWorkbench(self.probe, build_auto_mesh)
-        properties_layout = self.probe.left_panel.layout()
-        self.assertIs(properties_layout.itemAt(properties_layout.count() - 1).widget(), button)
-        self.assertIs(button.parentWidget(), self.probe.left_panel)
+        tree_panel = workbench.command_bar
+        rail_layout = tree_panel.layout().itemAt(0).layout()
+        widgets = [rail_layout.itemAt(index).widget() for index in range(rail_layout.count())]
+        self.assertIn(button, widgets)
+        self.assertIs(button.parentWidget(), tree_panel)
+        self.assertIsNot(button.parentWidget(), self.probe.left_panel)
         workbench.panel.deleteLater()
+
+    def test_feature_tree_button_opens_the_operation_window(self) -> None:
+        """The removed inline tree must reopen through its vertical rail button."""
+        tree_panel = self.workbench.command_bar
+        self.assertIsNot(self.workbench.tree.parentWidget(), tree_panel)
+        self.workbench.history_button.click()
+        QApplication.processEvents()
+        self.assertTrue(self.workbench.history_dialog.isVisible())
+
+    def test_vertical_rail_uses_the_requested_action_labels(self) -> None:
+        """The old Turkish surface label and prefixed Add label must not return."""
+        self.assertEqual("Add Feature", self.workbench.add_button.text())
+        self.assertEqual("Select Surface", SURFACE_SELECT_BUTTON_LABEL)
+
+    def test_history_window_undo_uses_the_central_remove_path(self) -> None:
+        """Undo Selected must remove the selected operation without a fallback path."""
+        route = next(route for route in self.workbench.routes if route.key == "tpms:Normal")
+        self.workbench.add_feature(route)
+        self.workbench.history_dialog.undo_button.click()
+        self.assertEqual(["lattice:Normal"], self.workbench.route_keys())
+
+
+    def test_feature_rail_commands_are_readable_and_equal_width(self) -> None:
+        """Add and Remove must use the shared readable button geometry."""
+        self.workbench.panel.resize(600, 700)
+        self.workbench.panel.show()
+        QApplication.processEvents()
+        width_delta = abs(self.workbench.add_button.width() - self.workbench.remove_button.width())
+        self.assertLessEqual(width_delta, 16)
+        self.assertGreater(self.workbench.add_button.width(), self.workbench.add_button.height())
 
     def test_family_folder_is_directly_below_model_root(self) -> None:
         """Truss Lattice and TPMS must not be wrapped in a Material folder."""
@@ -183,40 +228,64 @@ class FeatureWorkbenchUiTest(unittest.TestCase):
         state = self.workbench.workspace_state()
         self.assertEqual(["lattice:Normal", "tpms:Normal"], state)
 
-    def test_solid_buttons_are_fixed_icon_commands(self) -> None:
-        """The experimental primitive palette must keep three stable 35 px commands."""
-        self.probe.feature_workbench = self.workbench
-        toolbar = SolidPrimitiveToolbar(self.probe).build()
-        solid_buttons = toolbar.findChildren(QToolButton)
-        groups = toolbar.findChildren(QGroupBox)
-        self.assertEqual(3, len([button for button in solid_buttons if button.objectName() == "SolidPrimitiveCommand"]))
-        self.assertTrue(all(button.width() == 35 and button.height() == 35 for button in solid_buttons))
-        self.assertEqual(["Solid"], [group.title() for group in groups])
-        self.assertNotIn("Add Solid", [label.text() for label in toolbar.findChildren(QLabel)])
+    def test_selected_surface_and_dimensions_commit_only_on_apply(self) -> None:
+        """A viewport face reference and edited dimensions must commit together."""
+        self.workbench.begin_solid(SOLID_BOX)
+        reference = SolidSurfaceReference(
+            SOLID_SURFACE_SELECTED, (7.0, 8.0, 9.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0),
+        )
+        self.workbench.solid_properties.set_surface_reference(reference)
+        self.workbench.solid_properties.controls["height"].setValue(12.0)
+        self.workbench.solid_properties._apply()
+        spec = self.workbench.solid_specs[self.workbench.active_solid_id]
+        self.assertEqual(SOLID_SURFACE_SELECTED, spec.surface)
+        self.assertEqual((7.0, 8.0, 9.0), spec.support_origin)
+        self.assertEqual(12.0, spec.height)
 
-    def test_command_groups_receive_one_separator_between_neighbors(self) -> None:
-        """Future command families must be separated by one vertical rule."""
-        toolbar = SolidPrimitiveToolbar(self.probe)
-        frame = QFrame()
-        layout = QHBoxLayout(frame)
-        toolbar._add_groups(layout, (QGroupBox("Solid"), QGroupBox("Next")))
-        separators = [item for item in frame.findChildren(QFrame) if item.objectName() == "WorkbenchGroupSeparator"]
-        self.assertEqual(1, len(separators))
+    def test_new_solid_uses_the_persistent_viewport_surface(self) -> None:
+        """A selected viewport surface must become the next Solid support automatically."""
+        reference = SolidSurfaceReference(
+            SOLID_SURFACE_SELECTED, (3.0, 4.0, 5.0), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0),
+        )
+        self.probe.selected_surface_reference = reference
+        self.probe.selected_surface_mesh = pv.Plane(center=(3.0, 4.0, 5.0)).triangulate()
+        self.probe.selected_surface_actor = object()
+        self.workbench.begin_solid(SOLID_BOX)
+        self.assertTrue(self.workbench.solid_properties._spec.support_selected)
+        self.assertEqual((3.0, 4.0, 5.0), self.workbench.solid_properties._spec.support_origin)
 
-    def test_solid_group_title_has_gray_background(self) -> None:
-        """The command-group caption must remain visibly gray over its border."""
-        stylesheet = workbench_stylesheet()
-        title_rule = stylesheet.split("QGroupBox#WorkbenchCommandGroup::title", 1)[1].split("}", 1)[0]
-        self.assertIn("background: #D9D9D9;", title_rule)
+    def test_empty_viewport_click_releases_the_solid_surface_draft(self) -> None:
+        """Clearing the global selection must make Selected Surface uncommittable again."""
+        self.workbench.begin_solid(SOLID_BOX)
+        reference = SolidSurfaceReference(
+            SOLID_SURFACE_SELECTED, (3.0, 4.0, 5.0), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0),
+        )
+        self.workbench.on_viewport_surface_changed(reference, object(), object())
+        self.workbench.on_viewport_surface_changed(None, None, None)
+        self.assertFalse(self.workbench.solid_properties._spec.support_selected)
+
+    def test_every_committed_solid_remains_in_the_shared_viewport(self) -> None:
+        """Rendering one active Solid must retain every sibling as a selectable actor."""
+        first = self.workbench._new_solid_spec(SOLID_BOX, SOLID_SURFACE_XY)
+        second = self.workbench._new_solid_spec(SOLID_BOX, SOLID_SURFACE_XY)
+        self.workbench.solid_specs = {first.identifier: first, second.identifier: second}
+        self.probe.plotter = _PlotterProbe()
+        self.probe.current_color = "#3B5323"
+        self.probe.current_region_vedo_meshes = []
+        self.probe.current_region_mesh_actors = []
+        self.probe._sync_surface_interaction_targets = lambda: None
+        self.workbench._add_inactive_solid_actors(first.identifier, reset_camera=False)
+        self.assertEqual(1, len(self.probe.current_region_mesh_actors))
+        self.assertEqual(1, len(self.probe.plotter.actors))
 
     def test_solid_add_and_edit_preserve_classic_feature_route(self) -> None:
         """A primitive experiment must not replace the existing lattice route."""
-        self.workbench.add_solid(SOLID_BOX)
+        self.workbench.add_solid(SOLID_BOX, SOLID_SURFACE_XY)
         identifier = self.workbench.active_solid_id
         self.assertEqual(["lattice:Normal"], self.workbench.route_keys())
         self.assertEqual("Solids", self.workbench.solid_group.text(0))
-        self.workbench.update_active_solid({"height": 32.0, "z_mode": SOLID_Z_NEGATIVE})
-        self.assertEqual((-32.0, 0.0), tuple(self.probe.current_model.grid_min[2:]) + tuple(self.probe.current_model.grid_max[2:]))
+        self.workbench.update_active_solid({"height": 32.0, "surface": SOLID_SURFACE_YZ})
+        self.assertEqual((-16.0, 16.0), (self.probe.current_model.grid_min[0], self.probe.current_model.grid_max[0]))
         route = next(route for route in self.workbench.routes if route.key == "lattice:Normal")
         self.workbench.add_feature(route)
         self.assertEqual("lattice:Normal", self.workbench.active_route_key)
@@ -290,6 +359,17 @@ class FeatureWorkbenchUiTest(unittest.TestCase):
             "thickness_field": np.full(shape, 0.4),
             "solid_signed_field": np.full(shape, -0.2),
         })()
+
+
+class _PlotterProbe:
+    def __init__(self) -> None:
+        self.actors = []
+
+    def add(self, actor) -> None:
+        self.actors.append(actor)
+
+    def render(self) -> None:
+        return None
 
 
 if __name__ == "__main__":

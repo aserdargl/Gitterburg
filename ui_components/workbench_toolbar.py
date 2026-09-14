@@ -35,6 +35,7 @@ class WorkbenchToolbar:
         self._create_compatibility_labels()
         self._create_header_actions()
         self._add_project_actions(layout)
+        self._add_main_navigation(layout)
         self._add_utility_actions(layout)
         return frame
 
@@ -62,7 +63,7 @@ class WorkbenchToolbar:
     def _create_header_actions(self) -> None:
         self.app.btn_open_project = self._project_icon_button(IconName.OPEN_PROJECT, C_BTN_BLUE, self.app.open_project)
         self.app.btn_save_project = self._project_icon_button(IconName.SAVE_PROJECT, C_BTN_BEIGE, self.app.save_project)
-        self.app.btn_upload_geometry = self._icon_button(IconName.UPLOAD_GEOMETRY, "Import", C_BTN_GREEN, self.app.upload_custom_geometry)
+        self.app.btn_upload_geometry = self._project_icon_button(IconName.UPLOAD_GEOMETRY, C_BTN_GREEN, self.app.upload_custom_geometry)
         self.app.btn_clear_geometry = self._project_icon_button(IconName.NEW_PROJECT, C_BTN_RED, self.app.clear_active_workspace)
         self.app.btn_settings = self._icon_button(IconName.SETTINGS, "Settings", C_BTN_BEIGE, self.app.open_theme_dialog)
         self._create_secondary_actions()
@@ -75,7 +76,7 @@ class WorkbenchToolbar:
         return button
 
     def _create_secondary_actions(self) -> None:
-        self.app.btn_about = self._hidden_button("About", self.app.show_about)
+        self.app.btn_about = self._command("About", self.app.show_about)
         self.app.btn_academics = self._hidden_button("Science", self.app.show_academics)
         self.app.btn_en = self._language_button("EN")
         self.app.btn_tr = self._language_button("TR")
@@ -107,6 +108,9 @@ class WorkbenchToolbar:
             layout.addWidget(button)
         self._add_separator(layout)
 
+    def _add_main_navigation(self, layout: QHBoxLayout) -> None:
+        layout.addWidget(self.app.main_tab_bar)
+
     def _project_buttons(self) -> tuple[QPushButton, ...]:
         return (
             self.app.btn_clear_geometry,
@@ -119,6 +123,7 @@ class WorkbenchToolbar:
         layout.addStretch(1)
         if self.app.btn_region_designer.isEnabled():
             layout.addWidget(self._command("Regions", self.app.open_region_studio))
+        layout.addWidget(self.app.btn_about)
         layout.addWidget(self.app.btn_settings)
 
     def _command(self, text: str, callback: Callable, primary: bool = False) -> QPushButton:

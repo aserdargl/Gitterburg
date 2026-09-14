@@ -21,6 +21,7 @@ dist_branded/
 ~$*
 logs/startup_performance.jsonl
 logs/generation_performance.jsonl
+logs/mesh_diagnostics/
 logs/ui_performance.jsonl*
 .codegraph/daemon.pid
 

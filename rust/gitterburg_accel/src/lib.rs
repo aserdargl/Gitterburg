@@ -11,6 +11,9 @@ mod lattice;
 mod mesh;
 mod research_lattice;
 mod tpms;
+mod surface_stats;
+
+use surface_stats::{surface_area_value, MeshVertices};
 
 const AXIS_COUNT: usize = 3;
 const TWO_PI: f32 = std::f32::consts::PI * 2.0;
@@ -411,7 +414,7 @@ fn analyze_mesh_topology(
 /// Calculate triangle surface area with parallel native accumulation.
 #[pyfunction]
 fn calculate_surface_area(
-    vertices: PyReadonlyArrayDyn<'_, f32>,
+    vertices: MeshVertices<'_>,
     faces: PyReadonlyArrayDyn<'_, i32>,
 ) -> PyResult<f64> {
     surface_area_value(faces, vertices)
@@ -500,7 +503,7 @@ fn calculate_mesh_stats(
     dims: PyReadonlyArray1<'_, f64>,
     point_counts: PyReadonlyArray1<'_, i32>,
     faces: PyReadonlyArrayDyn<'_, i32>,
-    vertices: PyReadonlyArrayDyn<'_, f32>,
+    vertices: MeshVertices<'_>,
     signed_field_override: Option<PyReadonlyArrayDyn<'_, f32>>,
 ) -> PyResult<(f64, f64, f64, f64)> {
     let counts = read_counts(point_counts.as_slice()?)?;
@@ -952,41 +955,6 @@ fn solid_volume(
         * (cells[1] * dims[1] / counts[1] as f32)
         * (cells[2] * dims[2] / counts[2] as f32);
     solid_count as f64 * voxel as f64
-}
-
-fn surface_area_value(
-    faces: PyReadonlyArrayDyn<'_, i32>,
-    vertices: PyReadonlyArrayDyn<'_, f32>,
-) -> PyResult<f64> {
-    let faces = faces.as_slice()?;
-    let vertices = vertices.as_slice()?;
-    Ok(faces
-        .par_chunks_exact(3)
-        .map(|face| triangle_area(face, vertices))
-        .sum())
-}
-
-fn triangle_area(face: &[i32], vertices: &[f32]) -> f64 {
-    let a = vertex(face[0], vertices);
-    let b = vertex(face[1], vertices);
-    let c = vertex(face[2], vertices);
-    let edge_a = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    let edge_b = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-    let cross = cross(edge_a, edge_b);
-    (0.5 * (cross[0].powi(2) + cross[1].powi(2) + cross[2].powi(2)).sqrt()) as f64
-}
-
-fn vertex(index: i32, vertices: &[f32]) -> [f32; AXIS_COUNT] {
-    let start = index as usize * AXIS_COUNT;
-    [vertices[start], vertices[start + 1], vertices[start + 2]]
-}
-
-fn cross(a: [f32; AXIS_COUNT], b: [f32; AXIS_COUNT]) -> [f32; AXIS_COUNT] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
 }
 
 fn same_len(left: usize, right: usize) -> PyResult<()> {

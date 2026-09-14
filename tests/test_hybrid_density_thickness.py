@@ -89,28 +89,25 @@ class HybridDensityThicknessTest(unittest.TestCase):
         block = source.split("def _add_fusion_structure_header_controls", 1)[1].split("def make_structure_card", 1)[0]
 
         self.assertLess(block.index("header_row.addWidget(density_mode)"), block.index("header_row.addWidget(density_input)"))
-        self.assertLess(block.index('header_row.addWidget(field_label("Cell"'), block.index("header_row.addWidget(cell_input)"))
+        self.assertLess(block.index('header_row.addWidget(cell_label'), block.index("header_row.addWidget(cell_input)"))
         self.assertNotIn("equation", block)
-        self.assertIn("fields.addWidget(custom_check, 1, equation_col)", source)
+        self.assertNotIn("custom_check", source)
 
-    def test_fusion_equation_toggle_disables_structure_selectors(self) -> None:
-        """Active custom equations must own the field instead of a dropdown."""
+    def test_fusion_equation_choice_uses_structure_dropdown(self) -> None:
+        """Sequential structures must expose Equation as the final dropdown choice."""
         source = Path("ui_components/fusion_card_builders.py").read_text(encoding="utf-8")
 
-        self.assertIn("custom_check = make_equation_toggle_button(", source)
-        self.assertNotIn('QCheckBox("Custom Eq.")', source)
-        self.assertIn("family_combo.setEnabled(not checked)", source)
-        self.assertIn("type_combo.setEnabled(not checked)", source)
-        self.assertIn("custom_check.setFixedSize(FUSION_HEADER_MODE_WIDTH, STRUCTURE_CONTROL_HEIGHT)", source)
+        self.assertIn("items_with_equation_choice(", source)
+        self.assertIn("type_combo.currentTextChanged.connect(_sync_equation_editor)", source)
+        self.assertNotIn("make_equation_toggle_button", source)
+        self.assertNotIn("custom_check", source)
 
-    def test_standard_mode_equation_toggle_disables_lattice_selector(self) -> None:
-        """Normal mode pages must share the Equation-to-lattice exclusion rule."""
-        core_source = Path("ui_components/mode_page_core_mixin.py").read_text(encoding="utf-8")
+    def test_standard_mode_equation_choice_uses_structure_dropdown(self) -> None:
+        """Normal mode pages must use the shared final Equation choice."""
         pages_source = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
 
-        self.assertIn("def _bind_equation_structure_selector", core_source)
-        self.assertIn("widget.setEnabled(not checked)", core_source)
-        self.assertIn("self._bind_equation_structure_selector(mode, custom_toggle)", pages_source)
+        self.assertIn("items_with_equation_choice(self._items_for_mode(mode))", pages_source)
+        self.assertNotIn("_attach_mode_equation_toggle", pages_source)
 
     def test_fusion_ignores_removed_contact_tolerance_value(self) -> None:
         """Old Fusion contact_tolerance data must not change generated fields."""

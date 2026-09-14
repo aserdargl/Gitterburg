@@ -6,8 +6,9 @@ from PySide6.QtWidgets import QInputDialog
 
 from services.file_dialog_history import get_open_file_name, get_save_file_name
 from services.import_geometry_constants import IMPORT_GEOMETRY_FILTER
-from services.mesh_export_constants import MESH_EXPORT_DEFAULT_FILENAME
+from services.mesh_export_constants import MESH_EXPORT_DEFAULT_FILENAME, MESH_EXPORT_FORMAT_3MF
 from services.mesh_exporter import export_mesh
+from services.geometry_export_source import export_geometry_sources
 from services.responsiveness_constants import (
     ADVANCED_BRICK_PREVIEW_STATUS,
     ADVANCED_BRICK_PREVIEW_TASK_ID,
@@ -150,10 +151,17 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
 
         def save_current_surface_mesh(self) -> None:
             """Export the current triangle surface in a standard mesh format."""
+            self._save_current_surface_mesh(None)
+
+        def save_current_3mf_mesh(self) -> None:
+            """Export committed geometry as 3MF through the shared surface service."""
+            self._save_current_surface_mesh(MESH_EXPORT_FORMAT_3MF)
+
+        def _save_current_surface_mesh(self, mesh_format: str | None) -> None:
             if self.current_mode in {"Region Studio", "Contacts"} and getattr(self, "region_studio_project", None) is not None:
-                self.page_builder._region_studio_export()
+                self.page_builder._region_studio_export_as(mesh_format)
                 return
-            mesh_format, filename = select_mesh_export_path(self, MESH_EXPORT_DEFAULT_FILENAME)
+            mesh_format, filename = select_mesh_export_path(self, MESH_EXPORT_DEFAULT_FILENAME, mesh_format=mesh_format)
             if not mesh_format or not filename:
                 return
             self.ensure_product_for_action(
@@ -161,7 +169,7 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             )
 
         def _start_surface_mesh_export(self, filename: str, mesh_format: str) -> None:
-            model, mesh = self.current_model, self.current_mesh
+            model, mesh = self._current_export_sources()
             self._start_background_task(
                 SURFACE_EXPORT_TASK_ID,
                 SURFACE_EXPORT_STATUS,
@@ -186,9 +194,9 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
         def _handle_surface_mesh_export_failed(self, reason: str) -> None:
             """Report a background surface-mesh export failure."""
             if self.current_language == "TR":
-                self._report_error("STL kaydedilemedi: {reason}", "Kaydetme Hatasi", "STL dosyasi kaydedilemedi.", reason)
+                self._report_error("Mesh kaydedilemedi: {reason}", "Kaydetme Hatasi", "Mesh dosyasi kaydedilemedi.", reason)
                 return
-            self._report_error("STL export failed: {reason}", "Save Error", "STL file could not be saved.", reason)
+            self._report_error("Mesh export failed: {reason}", "Save Error", "Mesh file could not be saved.", reason)
 
         def open_fem_mesh_dialog(self) -> None:
             """Open FEM volume-mesh preparation and solver export controls."""
@@ -198,11 +206,25 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             self.page_builder.open_fem_mesh_dialog()
 
         def save_current_step_solid(self) -> None:
-            """Export the current closed surface as a validated STEP B-Rep solid."""
+            """Export the exact product as STEP solids and open surfaces."""
             filename = self._select_step_solid_filename()
             if not filename:
                 return
+            if self._has_independent_step_product():
+                self._start_step_solid_export(filename)
+                return
             self.ensure_product_for_action(lambda: self._start_step_solid_export(filename))
+
+        def _has_independent_step_product(self) -> bool:
+            """Allow imported surfaces and explicit primitives without regenerating a lattice."""
+            imported = self.current_model is None and self.current_mesh is not None
+            primitive = getattr(self.current_model, "step_native_source", None) is not None
+            return (imported or primitive) and not getattr(self, "current_model_is_visual_preview", False)
+
+        def _current_export_sources(self):
+            """Use the committed product, excluding an unapplied texture preview."""
+            return export_geometry_sources(self.current_model, self.current_mesh, self.current_mode,
+                                           getattr(self, "texture_preview_source_mesh", None))
 
         def _select_step_solid_filename(self) -> str:
             """Return the chosen STEP solid destination or an empty path."""
@@ -210,36 +232,41 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
 
         def _start_step_solid_export(self, filename: str) -> None:
             """Write the validated STEP solid in the shared background worker."""
-            model, mesh = self.current_model, self.current_mesh
+            model, mesh = self._current_export_sources()
+            source = getattr(self.current_model, "step_native_source", None) or getattr(self, "current_step_native_source", None)
             self._start_background_task(
                 STEP_EXPORT_TASK_ID,
                 STEP_EXPORT_STATUS,
-                lambda: self._export_current_step_solid(filename, model, mesh),
+                lambda cancel, progress: self._export_current_step_solid(filename, model, mesh, cancel, progress, source),
                 self._handle_step_solid_exported,
                 self._handle_step_solid_export_failed,
                 (getattr(self, "sticky_step_solid_btn", None),),
+                cancellable=True, reports_progress=True,
             )
 
         @staticmethod
-        def _export_step_solid_file(filename: str, vertices, faces) -> str:
-            from services.step_mesh_exporter import export_step_solid
+        def _export_step_solid_file(filename: str, vertices, faces, cancel_check=None, progress=None, native_source=None):
+            """Route desktop exports through the shared isolated STEP exporter."""
+            from services.step_mesh_exporter import export_step_geometry
+            from services.step_export_outcome import StepExportOutcome
+            from services.step_export_progress import ignore_step_progress
 
             path = Path(filename)
             output = path if path.suffix.lower() in {".step", ".stp"} else path.with_suffix(".step")
-            export_step_solid(output, vertices, faces)
-            return str(output)
+            report = export_step_geometry(output, vertices, faces, cancel_check, progress or ignore_step_progress, native_source)
+            return StepExportOutcome(str(output), report)
 
         def _handle_step_solid_exported(self, output: object) -> None:
             """Report a completed validated STEP solid export."""
-            self.status.setText(f"STEP solid saved: {output}")
+            self.status.setText(f"{output.summary} Saved: {output}")
             show_export_notification(self, str(output))
 
         def _handle_step_solid_export_failed(self, reason: str) -> None:
             """Report why a surface could not become a valid STEP solid."""
             self._report_error(
-                "STEP solid export failed: {reason}",
-                "STEP Solid Export",
-                "A closed, valid surface mesh is required for STEP solid export.",
+                "STEP export failed: {reason}",
+                "STEP Export",
+                "STEP export could not be completed. See details below.",
                 reason,
             )
 

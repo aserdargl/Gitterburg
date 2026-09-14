@@ -34,6 +34,8 @@ class StopActiveOperationsTest(unittest.TestCase):
         source = (ROOT / "ui_components" / "main_window_layout.py").read_text(encoding="utf-8")
 
         self.assertIn("self.status_stop_button.clicked.connect(self.stop_active_operations)", source)
+        self.assertIn("OperationProgressBar(self._sync_status_stop_button)", source)
+        self.assertIn("self.status_stop_button.hide()", source)
         self.assertNotIn("self.status_stop_button.clicked.connect(self.clear_current_model)", source)
 
     def test_region_clear_stops_work_before_clearing(self) -> None:

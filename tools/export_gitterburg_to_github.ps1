@@ -1,9 +1,18 @@
+param(
+    [switch] $NonInteractive,
+    [switch] $SkipTests,
+    [string] $CommitMessage = "Back up Gitterburg project to main"
+)
+
 $ErrorActionPreference = "Stop"
 
 $RepoName = "Gitterburg"
 $RemoteName = "origin"
 $RemoteUrl = "https://github.com/aserdargl/Gitterburg.git"
 $DefaultBranch = "main"
+$PushReference = "HEAD:refs/heads/$DefaultBranch"
+$RepositoryRoot = Split-Path -Parent $PSScriptRoot
+Set-Location -LiteralPath $RepositoryRoot
 $PythonPath = ".\.venv\Scripts\python.exe"
 $TestCommand = @("-m", "pytest", "tests")
 $PytestCheckCommand = @("-m", "pytest", "--version")
@@ -66,11 +75,12 @@ function Test-HasChanges {
 Ensures the GitHub remote points to the Gitterburg repository.
 #>
 function Set-GitterburgRemote {
-    $currentUrl = git remote get-url $RemoteName 2>$null
-    if ($LASTEXITCODE -ne 0) {
+    $remotes = @(git remote)
+    if ($RemoteName -notin $remotes) {
         Invoke-CheckedCommand "git" @("remote", "add", $RemoteName, $RemoteUrl)
         return
     }
+    $currentUrl = git remote get-url $RemoteName
     if ($currentUrl -ne $RemoteUrl) {
         Invoke-CheckedCommand "git" @("remote", "set-url", $RemoteName, $RemoteUrl)
     }
@@ -78,26 +88,13 @@ function Set-GitterburgRemote {
 
 <#
 .SYNOPSIS
-Checks out the default branch without losing local changes.
-#>
-function Set-DefaultBranch {
-    $branch = git branch --show-current
-    if ($branch -eq $DefaultBranch) {
-        return
-    }
-    $exists = git branch --list $DefaultBranch
-    if ([string]::IsNullOrWhiteSpace($exists)) {
-        Invoke-CheckedCommand "git" @("switch", "-c", $DefaultBranch)
-        return
-    }
-    Invoke-CheckedCommand "git" @("switch", $DefaultBranch)
-}
-
-<#
-.SYNOPSIS
 Runs the repository test suite when the virtual environment exists.
 #>
 function Invoke-Tests {
+    if ($SkipTests) {
+        Write-Host "Tests skipped by explicit command-line option."
+        return
+    }
     if (-not (Test-Path $PythonPath)) {
         Write-Host "Virtual environment not found; skipping tests."
         return
@@ -119,6 +116,7 @@ function Invoke-Tests {
 Installs pytest or returns false when the user explicitly skips tests.
 #>
 function Resolve-MissingPytest {
+    if ($NonInteractive) { throw "pytest is missing; install it before exporting." }
     Write-Host "pytest is not installed in the virtual environment."
     $answer = Read-Host "Install pytest now, or skip tests? [$YesAnswer/$SkipAnswer]"
     if ($answer -eq $SkipAnswer) {
@@ -137,6 +135,7 @@ function Resolve-MissingPytest {
 Continues after failed tests only when the user explicitly confirms it.
 #>
 function Resolve-FailedTests {
+    if ($NonInteractive) { throw "Export cancelled because tests failed." }
     Write-Host "Tests failed. Export should normally stop here."
     $answer = Read-Host "Continue export anyway, or cancel? [$ContinueAnswer/n]"
     if ($answer -eq $ContinueAnswer) {
@@ -158,31 +157,17 @@ function New-ExportCommit {
 
 <#
 .SYNOPSIS
-Deletes every remote branch except the default branch.
-#>
-function Remove-NonDefaultRemoteBranches {
-    Invoke-CheckedCommand "git" @("fetch", $RemoteName, "--prune")
-    $references = git for-each-ref --format="%(refname:strip=3)" "refs/remotes/$RemoteName"
-    $branches = @($references | Where-Object { $_ -and $_ -ne "HEAD" -and $_ -ne $DefaultBranch })
-    foreach ($branch in $branches) {
-        Invoke-CheckedCommand "git" @("push", $RemoteName, "--delete", $branch)
-    }
-    Invoke-CheckedCommand "git" @("fetch", $RemoteName, "--prune")
-}
-
-<#
-.SYNOPSIS
 Asks for a yes/no confirmation and returns true for yes.
 #>
 function Confirm-Step {
     param([string] $Prompt)
+    if ($NonInteractive) { return $true }
     $answer = Read-Host "$Prompt [$YesAnswer/n]"
     return $answer -eq $YesAnswer
 }
 
 Assert-CommandExists "git"
 Set-GitterburgRemote
-Set-DefaultBranch
 
 Write-Host ""
 Write-Host "Backup target: $RemoteUrl ($DefaultBranch only)"
@@ -195,21 +180,20 @@ if (Test-HasChanges) {
         exit 0
     }
     Invoke-Tests
-    $commitMessage = Read-Host "Commit message"
-    if ([string]::IsNullOrWhiteSpace($commitMessage)) {
-        $commitMessage = "Back up Gitterburg project to main"
+    if (-not $NonInteractive) { $CommitMessage = Read-Host "Commit message" }
+    if ([string]::IsNullOrWhiteSpace($CommitMessage)) {
+        $CommitMessage = "Back up Gitterburg project to main"
     }
-    New-ExportCommit $commitMessage
+    New-ExportCommit $CommitMessage
 }
 else {
-    Write-Host "No new local changes; main will still be synchronized."
+    Write-Host "No new local changes; the current commit will still be exported to main."
 }
 
-if (-not (Confirm-Step "Push main and delete every other GitHub branch")) {
-    Write-Host "Backup push and remote branch cleanup cancelled."
+if (-not (Confirm-Step "Push the current project to GitHub main")) {
+    Write-Host "Backup push cancelled."
     exit 0
 }
 
-Invoke-CheckedCommand "git" @("push", "-u", $RemoteName, $DefaultBranch)
-Remove-NonDefaultRemoteBranches
-Write-Host "Backup completed. GitHub now keeps only the $DefaultBranch branch."
+Invoke-CheckedCommand "git" @("push", $RemoteName, $PushReference)
+Write-Host "Backup completed. Current project exported to GitHub $DefaultBranch."

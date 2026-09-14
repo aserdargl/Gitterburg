@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QThread, Slot
+from PySide6.QtCore import Qt, QThread, Slot
 
 from services.advanced_brick_apply_log import log_advanced_brick_apply
 from services.background_task_worker import BackgroundTaskWorker
+from ui_components.background_task_progress_relay import BackgroundTaskProgressRelay
 
 
 class BackgroundTaskMixin:
@@ -16,6 +17,7 @@ class BackgroundTaskMixin:
     def _init_background_task_state(self) -> None:
         """Initialize the task registry before the UI is built."""
         self._background_tasks: dict[str, tuple[QThread, BackgroundTaskWorker, tuple, Callable, Callable | None]] = {}
+        self._background_progress_relay = BackgroundTaskProgressRelay(self._handle_background_progress, self)
 
     def _start_background_task(
         self,
@@ -26,24 +28,25 @@ class BackgroundTaskMixin:
         on_failure: Callable[[str], None] | None = None,
         busy_widgets: tuple = (),
         cancellable: bool = False,
+        reports_progress: bool = False,
     ) -> bool:
         """Start one task and keep the window responsive until it completes."""
         if task_id in self._background_tasks:
             self.status.setText(f"{status} Already running.")
             return False
-        self._launch_background_task(task_id, status, task, on_success, on_failure, busy_widgets, cancellable)
+        self._launch_background_task(task_id, status, task, on_success, on_failure, busy_widgets, cancellable, reports_progress)
         return True
 
     def _launch_background_task(
         self, task_id: str, status: str, task: Callable[[], object], on_success: Callable[[object], None],
-        on_failure: Callable[[str], None] | None, busy_widgets: tuple, cancellable: bool,
+        on_failure: Callable[[str], None] | None, busy_widgets: tuple, cancellable: bool, reports_progress: bool = False,
     ) -> None:
         """Create and start the worker objects for one registered task."""
         self._set_background_task_widgets(busy_widgets, False)
         self.status.setText(status)
         self._show_background_task_progress()
         thread = QThread(self)
-        worker = BackgroundTaskWorker(task_id, task, cancellable)
+        worker = BackgroundTaskWorker(task_id, task, cancellable, reports_progress)
         self._background_tasks[task_id] = (thread, worker, busy_widgets, on_success, on_failure)
         worker.moveToThread(thread)
         self._connect_background_task(thread, worker)
@@ -55,7 +58,15 @@ class BackgroundTaskMixin:
         worker.finished.connect(thread.quit)
         worker.failed.connect(thread.quit)
         worker.cancelled.connect(thread.quit)
+        worker.progress.connect(self._background_progress_relay.deliver, Qt.ConnectionType.QueuedConnection)
         thread.finished.connect(self._finish_background_task)
+
+    @Slot(str, str)
+    def _handle_background_progress(self, task_id: str, message: str) -> None:
+        """Display worker progress on the UI thread while its task is active."""
+        state = self._background_tasks.get(task_id)
+        if state is not None and not state[1].is_cancel_requested():
+            self.status.setText(message)
 
     @Slot()
     def _finish_background_task(self) -> None:

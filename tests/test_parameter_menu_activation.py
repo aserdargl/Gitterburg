@@ -16,6 +16,10 @@ class _Text:
     def __init__(self, value: str) -> None:
         self.value = value
 
+    def property(self, _name: str):
+        """Match unset Qt widget properties used by density collection."""
+        return None
+
     def text(self) -> str:
         return self.value
 
@@ -52,14 +56,14 @@ class _PageBuilder:
 
 
 class ParameterMenuActivationTests(unittest.TestCase):
-    def test_closed_twist_menu_ignores_stale_checked_inputs(self) -> None:
+    def test_closed_twist_group_ignores_stale_checked_inputs(self) -> None:
         app = self._app_with_normal_inputs()
         app.inputs["Normal_twist_enabled"] = _Check(True)
         app.inputs["Normal_twist_after_generated"] = _Check(True)
         app.inputs["Normal_twist_0"] = _Text("12")
         app.inputs["Normal_twist_1"] = _Text("8")
         app.inputs["Normal_twist_2"] = _Text("4")
-        app.twist_controls = {"Normal": {"button": _Check(False)}}
+        app.twist_controls = {"Normal": {"group": _Check(False)}}
 
         values = app._collect_mode_values("Normal")
 
@@ -68,14 +72,14 @@ class ParameterMenuActivationTests(unittest.TestCase):
         self.assertNotIn("twist_components", values)
         self.assertFalse(values["wall_layers_enabled"])
 
-    def test_open_twist_menu_allows_checked_inputs(self) -> None:
+    def test_open_twist_group_allows_checked_inputs(self) -> None:
         app = self._app_with_normal_inputs()
         app.inputs["Normal_twist_enabled"] = _Check(True)
         app.inputs["Normal_twist_after_generated"] = _Check(False)
         app.inputs["Normal_twist_0"] = _Text("12")
         app.inputs["Normal_twist_1"] = _Text("8")
         app.inputs["Normal_twist_2"] = _Text("4")
-        app.twist_controls = {"Normal": {"button": _Check(True)}}
+        app.twist_controls = {"Normal": {"group": _Check(True)}}
 
         values = app._collect_mode_values("Normal")
 

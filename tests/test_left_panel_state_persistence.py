@@ -307,13 +307,14 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
 
         self.assertEqual(state["sequential_states"]["Hybrid"]["region_count"], 4)
 
-    def test_manual_widths_are_persisted_per_mode(self) -> None:
+    def test_inspector_width_is_persisted(self) -> None:
         app, _ = self._stub_app()
-        app._manual_input_panel_width_by_mode = {"Normal": 410}
+        app.inspector_width = 410
 
         state = app._collect_left_panel_state()
 
-        self.assertEqual(state["input_panel_widths_by_mode"], {"Normal": 410})
+        self.assertEqual(state["inspector_width"], 410)
+        self.assertNotIn("input_panel_widths_by_mode", state)
 
     def test_last_generated_product_is_persisted(self) -> None:
         app, _ = self._stub_app()
@@ -402,12 +403,12 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
             "main_tab_id": "lattice",
             "sub_tab_id": "Normal",
             "inputs": {},
-            "input_panel_widths_by_mode": {"Normal": 390},
+            "inspector_width": 390,
         }
 
         app._apply_left_panel_state(state)
 
-        self.assertEqual(app._manual_input_panel_width_by_mode, {"Normal": 390})
+        self.assertEqual(app.inspector_width, 390)
         self.assertEqual(events["tabs"], {"main": "", "sub": ""})
 
     def test_old_state_path_is_not_used_when_loading(self) -> None:

@@ -14,6 +14,7 @@ from services.model_service_constants import (
     CORE_LAYERS_MODE,
 )
 from services.lattice_variant_constants import LATTICE_VARIANT_KEY
+from services.structure_equation_choice import is_equation_structure
 from services.fusion_mode_constants import (
     FUSION_ARRANGEMENT_KEY,
     FUSION_ARRANGEMENT_NESTED,
@@ -330,11 +331,11 @@ class MainWindowModeValueMixin:
             values.update(collect_unit_cell_metric(self, mode))
 
     def _add_custom_equation_values(self, values: dict, mode: str) -> None:
-        enabled = self.inputs.get(f"{mode}_custom_enabled")
+        structure = self.inputs.get(f"{mode}_type")
         equation = self.inputs.get(f"{mode}_custom_eq")
-        if enabled is None or equation is None:
+        if structure is None or equation is None:
             return
-        values["custom_enabled"] = enabled.isChecked()
+        values["custom_enabled"] = is_equation_structure(structure.currentText())
         values["custom_equation"] = equation.toPlainText().strip()
 
     def _add_twist_values(self, values: dict, mode: str) -> None:

@@ -1,3 +1,5 @@
+from .command_button import refresh_command_button
+from .command_bar_constants import COMMAND_BUTTON_PROPERTY
 
 from PySide6.QtCore import QEvent, QObject, Qt, Signal, Slot
 from PySide6.QtWidgets import (
@@ -12,6 +14,7 @@ from constants import (
     INPUT_PANEL_CONTROL_MAX_WIDTH,
     INPUT_PANEL_CONTROL_MIN_WIDTH,
     INPUT_PANEL_RIGHT_MIN_WIDTH,
+    INPUT_PANEL_SPLITTER_INITIAL_TOTAL_WIDTH,
     INPUT_PANEL_WIDTH_SLIDER_WIDTH,
     INPUT_PANEL_WIDTH_SPIN_WIDTH,
     SECTION_AXIS_ITEMS, WINDOW_GEOMETRY_KEY_THEME_DIALOG,
@@ -116,9 +119,7 @@ class AppearanceThemeMixin:
             self.navigation_builder.refresh_theme()
             if hasattr(self, "display_group") and hasattr(self, "_apply_display_group_style"):
                 self._apply_display_group_style()
-            self.content_splitter.setStyleSheet(
-                "QSplitter::handle { background: #B8B8B8; border-radius: 0px; }"
-            )
+            self.content_splitter.setStyleSheet(workbench_stylesheet())
             self.preview_hint.setStyleSheet(
                 "background: rgba(245,245,245,0.92); border: 1px dashed #B0BAC8; "
                 "padding: 9px; border-radius: 2px; color: #4A5670;"
@@ -228,13 +229,6 @@ class AppearanceThemeMixin:
             ui_layout.addWidget(panel_width_label, 6, 0)
             ui_layout.addWidget(panel_width_slider, 6, 1)
             ui_layout.addWidget(panel_width_spin, 6, 2)
-
-            text_select_cb = QCheckBox("Allow mouse text selection")
-            text_select_cb.setChecked(self.text_selection_enabled)
-            text_select_cb.toggled.connect(self._on_text_selection_toggled)
-            self.text_select_checkbox = text_select_cb
-            ui_layout.addWidget(QLabel("Text Selection"), 7, 0)
-            ui_layout.addWidget(text_select_cb, 7, 1, 1, 2)
 
             left_column.addStretch(1)
 
@@ -417,18 +411,6 @@ class AppearanceThemeMixin:
                 for widget in self.theme_dialog.findChildren(widget_type):
                     widget.installEventFilter(self._settings_wheel_blocker)
 
-        def _on_text_selection_toggled(self, enabled: bool) -> None:
-            self.text_selection_enabled = enabled
-            self._apply_text_selection(enabled)
-
-        def _apply_text_selection(self, enabled: bool) -> None:
-            flag = (
-                Qt.TextInteractionFlag.TextSelectableByMouse |
-                Qt.TextInteractionFlag.TextSelectableByKeyboard
-            ) if enabled else Qt.TextInteractionFlag.NoTextInteraction
-            for widget in self.findChildren(QLabel):
-                widget.setTextInteractionFlags(flag)
-
         def open_theme_dialog(self) -> None:
             if self.theme_dialog is None:
                 self._build_theme_dialog()
@@ -511,10 +493,7 @@ class AppearanceThemeMixin:
                 return
             if getattr(self, "_programmatic_panel_resize", False):
                 return
-            if not hasattr(self, "_manual_input_panel_width_by_mode"):
-                return
-            if self.current_mode is not None:
-                self._manual_input_panel_width_by_mode[self.current_mode] = width
+            self.inspector_width = width
             if hasattr(self, "_schedule_left_panel_state_save"):
                 self._schedule_left_panel_state_save()
 
@@ -523,7 +502,7 @@ class AppearanceThemeMixin:
                 self.left_panel.setMinimumWidth(INPUT_PANEL_CONTROL_MIN_WIDTH)
                 self.left_panel.setMaximumWidth(INPUT_PANEL_CONTROL_MAX_WIDTH)
             if hasattr(self, "content_splitter") and self.content_splitter is not None:
-                total = max(sum(self.content_splitter.sizes()), 1000)
+                total = sum(self.content_splitter.sizes()) or INPUT_PANEL_SPLITTER_INITIAL_TOTAL_WIDTH
                 self.content_splitter.setSizes([width, max(INPUT_PANEL_RIGHT_MIN_WIDTH, total - width)])
             if update_controls:
                 if hasattr(self, "panel_width_slider"):
@@ -565,6 +544,10 @@ class AppearanceThemeMixin:
                 if hasattr(self, "sticky_fem_mesh_btn"):
                     self.sticky_fem_mesh_btn.setStyleSheet(self.page_builder._action_button_style(C_BTN_BEIGE))
                     self.sticky_step_solid_btn.setStyleSheet(self.page_builder._action_button_style(C_BTN_BEIGE))
+
+            for button in self.findChildren(QPushButton):
+                if button.property(COMMAND_BUTTON_PROPERTY):
+                    refresh_command_button(button)
 
         def _refresh_input_button_styles(self) -> None:
             self.page_builder.refresh_lattice_family_ui()

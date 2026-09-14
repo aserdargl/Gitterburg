@@ -10,9 +10,12 @@ from vtkmodules.util.numpy_support import numpy_to_vtk, vtk_to_numpy
 
 from core.mesh_extraction_constants import (
     DEFAULT_VERTEX_WELD_DECIMALS,
+    SURFACE_MANIFOLD_EDGE_INCIDENCE,
 )
 from core.rust_backend import RustGridBackend
 from core.surface_extraction_policy import surface_worker_count
+from core.generated_mesh_cleanup import clean_generated_mesh
+from core.precise_surface_contour import precise_contour_mesh
 
 _RUST_ANALYSIS_BACKEND = RustGridBackend()
 _SIGNED_FIELD_ARRAY_NAME = "signed_field"
@@ -73,7 +76,7 @@ def extract_solid_mesh(
     real_y: np.ndarray,
     real_z: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Extract a solid surface with the proven VTK Flying Edges path."""
+    """Extract a solid surface, recontouring when fast cleanup damages connectivity."""
     return _extract_solid_mesh_vtk(signed_field, real_x, real_y, real_z)
 
 
@@ -112,24 +115,7 @@ def _extract_solid_mesh_vtk(
     vtk_array.SetName("signed_field")
     image.GetPointData().SetScalars(vtk_array)
 
-    extractor = vtk.vtkFlyingEdges3D()
-    extractor.SetInputData(image)
-    extractor.SetValue(0, 0.0)
-    extractor.ComputeNormalsOff()
-    extractor.ComputeGradientsOff()
-    extractor.ComputeScalarsOff()
-    extractor.Update()
-
-    poly = extractor.GetOutput()
-    if poly.GetNumberOfPoints() == 0 or poly.GetNumberOfPolys() == 0:
-        return np.empty((0, 3), dtype=np.float32), np.empty((0, 3), dtype=np.int32)
-
-    vertices = vtk_to_numpy(poly.GetPoints().GetData()).astype(np.float32, copy=False)
-    legacy_polys = vtk.vtkIdTypeArray()
-    poly.GetPolys().ExportLegacyFormat(legacy_polys)
-    polys = vtk_to_numpy(legacy_polys)
-    faces = polys.reshape(-1, 4)[:, 1:4].astype(np.int32, copy=False)
-    return vertices, faces
+    return _flying_edges_mesh(image)
 
 
 def extract_solid_mesh_region(
@@ -223,19 +209,26 @@ def _flying_edges_mesh(image):
     extractor.ComputeGradientsOff()
     extractor.ComputeScalarsOff()
     extractor.Update()
-    return _polydata_mesh(extractor.GetOutput())
+    return _polydata_mesh(extractor.GetOutput(), image)
 
 
-def _polydata_mesh(poly):
+def _polydata_mesh(poly, source_image=None):
     if poly.GetNumberOfPoints() == 0 or poly.GetNumberOfPolys() == 0:
         return _empty_surface_mesh()
-    vertices = vtk_to_numpy(poly.GetPoints().GetData()).astype(
-        np.float32, copy=False,
-    )
+    vertices = vtk_to_numpy(poly.GetPoints().GetData())
     legacy_polys = vtk.vtkIdTypeArray()
     poly.GetPolys().ExportLegacyFormat(legacy_polys)
     faces = vtk_to_numpy(legacy_polys).reshape(-1, 4)[:, 1:4]
-    return vertices, faces.astype(np.int32, copy=False)
+    cleaned = clean_generated_mesh(vertices, faces.astype(np.int32, copy=False))
+    if source_image is not None and len(cleaned[1]) != len(faces) and _needs_precise_contour(cleaned[1]):
+        return clean_generated_mesh(*precise_contour_mesh(source_image))
+    return cleaned
+
+
+def _needs_precise_contour(faces):
+    edges = np.sort(faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
+    _, counts = np.unique(edges, axis=0, return_counts=True)
+    return bool(np.any(counts != SURFACE_MANIFOLD_EDGE_INCIDENCE))
 
 
 def _empty_surface_mesh():
@@ -300,7 +293,7 @@ def _extract_surface_slab_part(
 
 def _weld_surface_slab_parts(parts: list[tuple[np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
     vertices, faces = _stack_surface_slab_parts(parts)
-    return weld_vertices(vertices, faces)
+    return clean_generated_mesh(*weld_vertices(vertices, faces))
 
 
 def _stack_surface_slab_parts(parts: list[tuple[np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:

@@ -111,7 +111,7 @@ class TextureSelectionMixin:
         self.texture_preview_source_mesh = None
         self._texture_apply_selected_faces = set()
         self._clear_texture_preview_cache()
-        self._show_imported_mesh(geometry.mesh, reset_camera=True)
+        self._show_imported_mesh(geometry.mesh, reset_camera=True, native_source=getattr(geometry, "step_native_source", None))
         self._bind_imported_texture_selection()
         self.status.setText(f"STL imported: {Path(geometry.path).name}")
         self._update_texture_history_controls()

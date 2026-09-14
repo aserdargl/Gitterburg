@@ -22,8 +22,8 @@ def test_feature_workbench_owns_shared_mesh_controls() -> None:
     sticky_source = _source("ui_components/sticky_actions_bar.py")
     assert "self.feature_workbench = FeatureWorkbench(self)" in source
     assert "def _build_sticky_actions_bar" not in source
-    assert "mesh_controls_builder=build_feature_tree_mesh_controls" in workbench_source
-    assert "def build_feature_tree_mesh_controls" in sticky_source
+    assert "mesh_controls_builder=build_command_bar_controls" in workbench_source
+    assert "def build_command_bar_controls" in sticky_source
 
 
 def test_main_window_layout_stays_under_modularity_limit() -> None:

@@ -6,6 +6,9 @@ from typing import Any
 
 import numpy as np
 
+from services.sandwich_rounding import rounded_sandwich_union, sandwich_footprint
+from services.sandwich_rounding_constants import SANDWICH_ROUNDING_KEY
+
 from core.analysis import extract_partitioned_solid_mesh
 from core.tpms_surface_mesh import extract_tpms_surface_mesh
 from services.fdm_layer_quantizer import quantize_vertices_to_fdm_layers
@@ -163,8 +166,9 @@ def _apply_sandwich(
     index = sandwich_axis_index(axis)
     coordinates[index] = coordinates[index] + input_data.sandwich_thickness
     sandwich_field = dependencies.outward_sandwich_signed_field(*coordinates, input_data.lengths, _effective_boundary_type(input_data), input_data.radius_value, input_data.sandwich_thickness, axis)
-    np.minimum(signed_field, sandwich_field, out=signed_field)
-    return signed_field
+    radius = float(input_data.values.get(SANDWICH_ROUNDING_KEY, 0.0))
+    footprint = sandwich_footprint(coordinates, input_data.lengths, _effective_boundary_type(input_data), input_data.radius_value, axis) if radius > 0 else None
+    return rounded_sandwich_union(signed_field, sandwich_field, coordinates, radius, footprint)
 
 
 def _apply_wall_layers(

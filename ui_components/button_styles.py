@@ -49,7 +49,6 @@ class ButtonFamily(str, Enum):
     LOCAL_ACTION = "local_action"
     TEXTURE_SELECTION = "texture_selection"
     AXIS = "axis"
-    EQUATION_TOGGLE = "equation_toggle"
     MULTIPLE_SAMPLE = "multiple_sample"
     MULTIPLE_TOOL = "multiple_tool"
     MULTIPLE_VARIANT = "multiple_variant"
@@ -163,13 +162,6 @@ def axis_button_style(
         "QPushButton:hover { background: #F8FAFC; border: 1px solid #94A3B8; padding: 0px; }"
         "QPushButton:pressed { background: #EEF2F7; border: 1px solid #64748B; padding: 0px; }"
     )
-
-
-def equation_toggle_button_style(active: bool, font_px: int = 11) -> str:
-    """Return shared style for equation-toggling buttons."""
-    if active:
-        return _choice_style(C_BTN_BLUE, "white", "#1C3555", font_px, 7)
-    return _choice_style("#E5E7EB", "#334155", "#B8C0CC", font_px, 7, "#F3F4F6")
 
 
 def multiple_sample_button_style(active: bool, font_px: int = 10) -> str:
@@ -296,19 +288,6 @@ def tpms_morphology_icon_button_style(active: bool) -> str:
 def tpms_phase_button_style() -> str:
     """Return the compact Solid phase-switch style."""
     return _compact_panel_button_style(C_BTN_BLUE, "white", "#1C3555", 9)
-
-
-def tpms_morphology_menu_button_style() -> str:
-    """Return the shared compact TPMS morphology menu-button style."""
-    return (
-        "QToolButton { background: #FFFFFF; color: #1E2E4A; border: 1px solid #9AA8B8; "
-        f"border-radius: {_button_radius(3)}px; padding: 1px 7px; font-size: 10px; font-weight: 400; }}"
-        "QToolButton:hover { background: #F3F6FA; border-color: #6E8F5B; }"
-        "QToolButton::menu-indicator { subcontrol-position: right center; subcontrol-origin: padding; }"
-        "QMenu { background: #FFFFFF; color: #1E2E4A; border: 1px solid #9AA8B8; }"
-        "QMenu::item { padding: 5px 18px 5px 8px; }"
-        "QMenu::item:selected { background: #DEE8D2; }"
-    )
 
 
 def local_action_button_style(color: str, text_color: str = "white", font_px: int = 10) -> str:

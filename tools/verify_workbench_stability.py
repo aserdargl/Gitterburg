@@ -5,9 +5,13 @@ from __future__ import annotations
 import json
 import sys
 import time
+from math import dist
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+CAMERA_DRAG_X_PX = 80
+CAMERA_DRAG_Y_PX = 45
+CAMERA_POSITION_TOLERANCE = 1.0e-6
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -66,9 +70,28 @@ def _verify_single_viewport(window, app) -> dict[str, object]:
     window.inputs["Normal_thickness_control_mode"].setChecked(True)
     window.inputs["Normal_dens"].setText("45")
     second_model, second_samples = _generate(window, app)
+    camera_drag_rotates = _camera_drag_rotates(app, window)
     lattice = next(route for route in window.feature_workbench.routes if route.key == "lattice:Normal")
     window.feature_workbench.add_feature(lattice)
-    return _single_view_result(window, plotter, interactor, first_model, second_model, first_samples, second_samples)
+    result = _single_view_result(window, plotter, interactor, first_model, second_model, first_samples, second_samples)
+    result["camera_drag_rotates"] = camera_drag_rotates
+    return result
+
+
+def _camera_drag_rotates(app, window) -> bool:
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    widget = window.preview_vtk_widget
+    start = QPoint(widget.width() // 2, widget.height() // 2)
+    end = start + QPoint(CAMERA_DRAG_X_PX, CAMERA_DRAG_Y_PX)
+    camera = window.plotter.renderer.GetActiveCamera()
+    before = tuple(camera.GetPosition())
+    QTest.mousePress(widget, Qt.MouseButton.LeftButton, pos=start)
+    QTest.mouseMove(widget, end)
+    QTest.mouseRelease(widget, Qt.MouseButton.LeftButton, pos=end)
+    app.processEvents()
+    return dist(before, tuple(camera.GetPosition())) > CAMERA_POSITION_TOLERANCE
 
 
 def _single_view_result(
@@ -125,6 +148,7 @@ def _passed(result: dict[str, object]) -> bool:
         and result["restored_first_model"]
         and result["shared_plotter"]
         and result["shared_interactor"]
+        and result["camera_drag_rotates"]
         and result["actor"]["exists"]
         and not result["has_view_tabs"]
         and result["idle_geometry_states"] == 1

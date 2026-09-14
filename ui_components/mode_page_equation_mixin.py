@@ -13,6 +13,7 @@ from services.custom_equation_catalog import get_custom_equation
 from services.equation_box_height_state import load_equation_box_height, save_equation_box_height
 from services.mode_definition_notes import mode_definition_note
 from services.model_service_constants import CORE_LAYERS_MODE
+from services.structure_equation_choice import is_equation_structure
 from services.transformation_equation_notes import mode_equation_note
 from .custom_widgets import (
     _ResizableDragScrollPlainTextEdit,
@@ -69,6 +70,7 @@ class ModePageEquationMixin:
             box.textChanged.connect(lambda current_box=box: self._sync_equation_box_height(current_box))
             self._sync_equation_box_height(box)
             group.layout().addWidget(box)
+            group.setChecked(False)
             return group, box
 
         def _restore_equation_box_height(self, box) -> None:
@@ -101,7 +103,8 @@ class ModePageEquationMixin:
                     f"Secondary Structure ({self.app.inputs['hi_family2'].currentText()})\n{secondary}:\n{self._display_equation(secondary, secondary_family)}"
                 )
             lattice = self.app.inputs[f"{mode}_type"].currentText()
-            text = f"{lattice}\n{self._display_equation(lattice, family)}"
+            equation = self._selected_structure_equation(mode, lattice, family)
+            text = f"{lattice}\n{equation}"
             operation_note = mode_equation_note(mode)
             if operation_note:
                 text = f"{text}\n\n{operation_note}"
@@ -111,6 +114,14 @@ class ModePageEquationMixin:
             if mode == "Gradient":
                 text = f"{text}\n\n{self._gradient_definition_text()}"
             return self._append_twist_note(text, mode)
+
+        def _selected_structure_equation(self, mode: str, name: str, family: str) -> str:
+            """Return the custom editor text or the selected catalog equation."""
+            if not is_equation_structure(name):
+                return self._display_equation(name, family)
+            editor = self.app.inputs.get(f"{mode}_custom_eq")
+            text = editor.toPlainText().strip() if editor is not None else ""
+            return text or "Custom equation not provided."
 
         def _display_equation(self, name: str, family: str) -> str:
             custom = get_custom_equation(family, name)
@@ -125,6 +136,9 @@ class ModePageEquationMixin:
                 self._set_equation_text(box, self._mode_equation_text(mode))
 
             self.app.inputs[f"{mode}_type"].currentTextChanged.connect(lambda _text: _update())
+            custom_editor = self.app.inputs.get(f"{mode}_custom_eq")
+            if custom_editor is not None:
+                custom_editor.textChanged.connect(_update)
             if mode == "Gradient":
                 self._bind_gradient_equation_controls(_update)
             twist_toggle = self.app.inputs.get(f"{mode}_twist_enabled")

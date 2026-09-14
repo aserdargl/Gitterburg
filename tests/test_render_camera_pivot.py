@@ -30,6 +30,14 @@ class RenderCameraPivotTests(unittest.TestCase):
         self.assertEqual(1, renderer.refresh_count)
         self.assertEqual([], renderer.view_resets)
 
+    def test_finish_render_view_hides_initial_origin_reference(self) -> None:
+        """Every successful object render must leave the initial reference hidden."""
+        renderer = _RendererHarness()
+        renderer.origin_reference_scene = _FakeOriginReferenceScene()
+        renderer._finish_render_view(False, (2.0, 4.0, 6.0, 8.0, 10.0, 12.0))
+
+        self.assertEqual(1, renderer.origin_reference_scene.hide_count)
+
     def test_projection_policy_keeps_iso_orthographic_in_normal_mode(self) -> None:
         """The central policy must not retain a mode-specific perspective fallback."""
         renderer = _RendererHarness()
@@ -125,6 +133,14 @@ class _FakePlotter:
 
     def render(self) -> None:
         self.render_count += 1
+
+
+class _FakeOriginReferenceScene:
+    def __init__(self) -> None:
+        self.hide_count = 0
+
+    def hide(self) -> None:
+        self.hide_count += 1
 
 
 class _MeshPart:

@@ -115,6 +115,10 @@ def _apply_model_state(window: Any, state: MainWindowInitialState) -> None:
     window.current_axes_actor = None
     window.current_section_volume_edges_actor = None
     window.selection_controller = None
+    window.surface_interaction_controller = None
+    window.selected_surface_reference = None
+    window.selected_surface_mesh = None
+    window.selected_surface_actor = None
     window.texture_preview_source_mesh = None
     window._texture_apply_selected_faces = set()
     window._texture_preview_cache = None
@@ -182,7 +186,7 @@ def _apply_layout_state(window: Any, state: MainWindowInitialState) -> None:
     window.mesh_quality_max_points = state.mesh_quality_max_points
     window.coordinate_systems = {}
     window.input_panel_width_px = state.input_panel_width_px
-    window._manual_input_panel_width_by_mode = {}
+
     window.action_button_font_size = state.action_button_font_size
     window.input_button_font_size = state.input_button_font_size
     window.input_text_font_size = state.input_text_font_size
@@ -203,4 +207,3 @@ def _apply_audio_state(window: Any, state: MainWindowInitialState) -> None:
     window._music_index = state.music_index
     window._about_music_index = state.about_music_index
     window._about_music_active = False
-    window.text_selection_enabled = False

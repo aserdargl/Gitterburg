@@ -17,6 +17,7 @@ from shiboken6 import isValid
 from constants import AXES_ITEMS, C_BORDER, C_BTN_BLUE
 from core.libraries import get_lattice_equation
 from services.custom_equation_catalog import get_custom_equation
+from services.structure_equation_choice import is_equation_structure
 from localization import PAGE_TITLES
 from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X_LABEL, SAMPLE_WIDTH_Y_LABEL
 from services.merge_coordinate import normalized_merge_axis_label
@@ -176,7 +177,6 @@ def capture_sequential_state(builder, mode: str) -> tuple[list[dict], list[dict]
             "family": builder._family_key_from_text(widget["family"].currentText()),
             "tpms": _combo_selected_value(widget["tpms"]),
             "density": structure_density_value(widget),
-            "custom_enabled": widget["custom"].isChecked(),
             "custom_equation": widget["eq"].toPlainText(),
             "color": _structure_color(widget, index),
             LATTICE_VARIANT_KEY: widget[LATTICE_VARIANT_KEY].currentText(),
@@ -351,7 +351,6 @@ def _structure_live_widgets(region: dict) -> list[QWidget]:
             region.get("cell"),
             region.get("density_mode"),
             region["density"],
-            region["custom"],
             region["eq"],
             *[region.get(key) for key in core_volume_widget_keys()],
             *[region.get(key) for key in fusion_structure_size_widget_keys()],
@@ -530,7 +529,7 @@ def sequential_equation_text(builder, mode: str):
         family = builder._family_key_from_text(structure["family"].currentText())
         name = structure["name"].text().strip() or f"Structure {index}"
         structure_name = _combo_selected_value(structure["tpms"])
-        if structure["custom"].isChecked():
+        if is_equation_structure(structure_name):
             formula = structure["eq"].toPlainText().strip() or "Custom equation not provided."
         else:
             custom = get_custom_equation(family, structure_name)

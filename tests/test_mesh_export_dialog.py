@@ -7,11 +7,14 @@ from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QVBoxLayo
 from services.mesh_export_constants import (
     MESH_EXPORT_DIALOG_PRIMARY_BUTTON_OBJECT_NAME,
     MESH_EXPORT_DIALOG_SECONDARY_BUTTON_OBJECT_NAME,
+    MESH_EXPORT_FORMAT_3MF,
+    MESH_EXPORT_FILTER_BY_FORMAT,
 )
 from styles import get_export_dialog_stylesheet
 from ui_components.custom_widgets import _NoScrollComboBox
 from ui_components.dropdown_styles import standard_dropdown_popup_style
 from ui_components.mesh_export_dialog import _add_mesh_export_actions
+from ui_components import mesh_export_dialog
 
 
 class MeshExportDialogTest(unittest.TestCase):
@@ -45,3 +48,24 @@ class MeshExportDialogTest(unittest.TestCase):
         """Dialog-owned selectors must not fall back to the native dark popup."""
         combo = _NoScrollComboBox()
         self.assertIn(standard_dropdown_popup_style(), combo.styleSheet())
+
+
+def test_direct_3mf_skips_format_dialog_and_replaces_stl_suffix(tmp_path, monkeypatch):
+    """The direct action must use the 3MF filter and never reopen the format picker."""
+    requests = []
+    def save_path(*args):
+        requests.append(args)
+        return str(tmp_path / "part.stl")
+    def unexpected_picker(_parent):
+        raise AssertionError("Direct 3MF must skip the format dialog")
+    monkeypatch.setattr(mesh_export_dialog, "get_save_file_name", save_path)
+    monkeypatch.setattr(mesh_export_dialog, "_choose_mesh_export_format", unexpected_picker)
+    selected, path = mesh_export_dialog.select_mesh_export_path(None, mesh_format=MESH_EXPORT_FORMAT_3MF)
+    assert selected == MESH_EXPORT_FORMAT_3MF and path.endswith(".3mf")
+    assert requests[0][-1] == MESH_EXPORT_FILTER_BY_FORMAT[MESH_EXPORT_FORMAT_3MF]
+
+
+def test_direct_3mf_cancel_returns_no_export_path(monkeypatch):
+    """Cancelling the save dialog must not start a 3MF export."""
+    monkeypatch.setattr(mesh_export_dialog, "get_save_file_name", lambda *args: "")
+    assert mesh_export_dialog.select_mesh_export_path(None, mesh_format=MESH_EXPORT_FORMAT_3MF) == ("", "")

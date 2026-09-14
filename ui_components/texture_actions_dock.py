@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from .command_button import configure_command_button
+from .command_bar_constants import COMMAND_NEUTRAL, COMMAND_PRIMARY, COMMAND_PREVIEW
+
 from typing import Any, Protocol
 
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
@@ -11,7 +14,6 @@ from constants import (
     C_BTN_BEIGE,
     C_BTN_BLUE,
     C_BTN_GREEN,
-    STICKY_ACTION_BUTTON_WIDTH,
     STICKY_ACTIONS_BACKGROUND,
     STICKY_ACTIONS_BORDER,
 )
@@ -51,7 +53,7 @@ def build_texture_actions_dock(owner: TextureActionOwner, layout: QVBoxLayout) -
     buttons = _make_buttons(owner)
     _append_buttons(row, buttons)
     _register_buttons(owner, buttons)
-    layout.addWidget(dock, 0)
+    layout.insertWidget(layout.count() - 1, dock, 0)
     dock.hide()
 
 
@@ -92,10 +94,9 @@ def _make_buttons(owner: TextureActionOwner) -> dict[str, Any]:
 
 
 def _configure_buttons(owner: TextureActionOwner, buttons: dict[str, Any]) -> None:
-    for button in buttons.values():
-        button.setFixedSize(STICKY_ACTION_BUTTON_WIDTH, ACTION_BUTTON_HEIGHT)
-        button.setProperty("_gitterburg_keep_button_size", True)
-    buttons["preview"].setFixedWidth(TEXTURE_VISUAL_PREVIEW_BUTTON_WIDTH)
+    configure_command_button(buttons["preview"], TEXTURE_VISUAL_PREVIEW_BUTTON_WIDTH, COMMAND_PREVIEW)
+    configure_command_button(buttons["apply"], role=COMMAND_PRIMARY)
+    configure_command_button(buttons["export"], role=COMMAND_NEUTRAL)
     buttons["export"].setToolTip(TEXTURE_STL_EXPORT_BUTTON_TOOLTIP)
     buttons["preview"].clicked.connect(owner.preview_texture_operation)
     buttons["apply"].clicked.connect(owner.apply_texture_operation)

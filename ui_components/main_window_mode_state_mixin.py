@@ -1,3 +1,7 @@
+from services.sandwich_rounding_constants import SANDWICH_ROUNDING_KEY, SANDWICH_ROUNDING_SUFFIX
+from .language_update_helpers import refresh_active_inspector_labels
+from .command_bar_constants import INSPECTOR_DEFAULT_WIDTH
+from .command_button import refresh_command_button
 import numpy as np
 
 from PySide6.QtCore import QTimer
@@ -29,6 +33,12 @@ from ui_components.auto_mesh_input_keys import (
     AUTO_MESH_CELL_INPUT_KEYS,
     AUTO_MESH_THICKNESS_INPUT_KEYS,
 )
+from ui_components.density_thickness_pair_constants import (
+    DENSITY_SOURCE,
+    DENSITY_THICKNESS_INPUT_SUFFIX,
+    DENSITY_THICKNESS_SOURCE_PROPERTY,
+    THICKNESS_SOURCE,
+)
 from services.multiple_design_constants import (
     MULTIPLE_EMPTY_PREVIEW_MESSAGE,
     MULTIPLE_MODE,
@@ -52,12 +62,7 @@ from services.ui_performance_log import (
 )
 
 from constants import (
-    C_BTN_GREEN, C_BTN_RED, INPUT_PANEL_DEFAULT_WIDTH,
-    INPUT_PANEL_HINT_PADDING,
-    INPUT_PANEL_MAX_WIDTH,
-    MODE_INPUT_PANEL_MAX_WIDTHS,
-    INPUT_PANEL_MIN_WIDTH,
-    MODE_INPUT_PANEL_WIDTH_HINTS,
+    C_BTN_GREEN, C_BTN_RED,
     STICKY_AUTO_MESH_BUTTON_TEXT,
 )
 from localization import UI_LABELS
@@ -267,7 +272,7 @@ class MainWindowModeStateMixin(
             if button is None:
                 return
             button.setText(STICKY_AUTO_MESH_BUTTON_TEXT)
-            button.setStyleSheet(tight_action_button_style(C_BTN_GREEN, self.page_builder._action_button_font_px()))
+            refresh_command_button(button)
 
         def _sync_sticky_generate_active_button(self) -> None:
             button = getattr(self, "sticky_generate_active_btn", None)
@@ -285,6 +290,7 @@ class MainWindowModeStateMixin(
                 "sandwich_enabled": enabled,
                 "sandwich_thickness": thickness,
                 "sandwich_axis": axis,
+                SANDWICH_ROUNDING_KEY: self.get_val(f"{mode}_{SANDWICH_ROUNDING_SUFFIX}") if f"{mode}_{SANDWICH_ROUNDING_SUFFIX}" in self.inputs else 0.0,
             }
 
         def _with_sandwich(self, mode: str, values: dict) -> dict:
@@ -302,7 +308,7 @@ class MainWindowModeStateMixin(
             controls = getattr(self, "twist_controls", {}).get(mode)
             if not isinstance(controls, dict):
                 return False
-            return self._is_parameter_menu_active(controls.get("button"))
+            return self._is_parameter_menu_active(controls.get("group"))
 
         def _is_gradient_parameter_menu_active(self) -> bool:
             return self._is_parameter_menu_active(getattr(self, "_gradient_parameter_button", None))
@@ -346,14 +352,21 @@ class MainWindowModeStateMixin(
             return values
 
         def _with_density_thickness_control(self, mode: str, values: dict, input_key: str) -> dict:
-            toggle = self.inputs.get(f"{mode}_thickness_control_mode")
-            use_density = bool(toggle is None or not hasattr(toggle, "isChecked") or toggle.isChecked())
-            if use_density:
+            density_input = self.inputs.get(input_key)
+            source = self._density_thickness_generation_source(density_input)
+            if source != THICKNESS_SOURCE:
                 values[THICKNESS_CONTROL_MODE_KEY] = "density"
             else:
                 values[THICKNESS_CONTROL_MODE_KEY] = THICKNESS_CONTROL_MODE
-                values[FIELD_THICKNESS_KEY] = self.get_val(input_key)
+                values[FIELD_THICKNESS_KEY] = self.get_val(f"{mode}{DENSITY_THICKNESS_INPUT_SUFFIX}")
             return values
+
+        @staticmethod
+        def _density_thickness_generation_source(density_input) -> str:
+            if density_input is None:
+                return DENSITY_SOURCE
+            source = density_input.property(DENSITY_THICKNESS_SOURCE_PROPERTY)
+            return THICKNESS_SOURCE if source == THICKNESS_SOURCE else DENSITY_SOURCE
 
         def _apply_boundary_dimensions(self, values: dict) -> dict:
             boundary = values.get("boundary", "Cuboid")
@@ -520,12 +533,19 @@ class MainWindowModeStateMixin(
                 self._sync_left_panel_stack_height()
 
         def _sync_mode_workspace(self, mode: str) -> None:
+            self._sync_global_surface_interaction()
             if mode == "Region Studio":
                 self.page_builder._region_studio_refresh_table()
             elif mode == "Contacts":
                 self.page_builder._region_contacts_refresh()
             elif mode == MULTIPLE_MODE:
                 self._ensure_multiple_viewport_selection_controller()
+
+        def _sync_global_surface_interaction(self) -> None:
+            controller = getattr(self, "surface_interaction_controller", None)
+            enabled = getattr(self, "_surface_interaction_enabled", None)
+            if controller is not None and callable(enabled):
+                controller.set_enabled(enabled())
 
         def _sync_texture_workspace(self, mode: str) -> None:
             from services.texture.surface_style_catalog import TEXTURE_WORKSPACE_MODES
@@ -548,6 +568,7 @@ class MainWindowModeStateMixin(
                 self.selection_controller.set_pick_actor(self.current_mesh_actor)
 
         def _finalize_mode_navigation(self, mode: str) -> None:
+            refresh_active_inspector_labels(self, mode)
             self.navigation_builder._apply_tab_styles()
             self._apply_mode_panel_width(mode)
             self._normalize_button_layout()
@@ -587,7 +608,7 @@ class MainWindowModeStateMixin(
         def _sync_empty_preview_hint(self, mode: str) -> None:
             if self.current_model is not None or not hasattr(self, "preview_hint"):
                 return
-            text = MULTIPLE_EMPTY_PREVIEW_MESSAGE if mode == MULTIPLE_MODE else UI_LABELS[self.current_language]["view_empty"]
+            text = MULTIPLE_EMPTY_PREVIEW_MESSAGE if mode == MULTIPLE_MODE else self._empty_preview_text(mode)
             self.preview_hint.setText(text)
 
         def _apply_mode_panel_width(self, mode: str) -> None:
@@ -601,49 +622,7 @@ class MainWindowModeStateMixin(
                 self._programmatic_panel_resize = False
 
         def _resolve_input_panel_width(self, mode: str) -> int:
-            manual = self._manual_input_panel_width_by_mode.get(mode)
-            mode_maximum = MODE_INPUT_PANEL_MAX_WIDTHS.get(mode, INPUT_PANEL_MAX_WIDTH)
-            if manual is not None:
-                return min(mode_maximum, manual)
-            measured = MODE_INPUT_PANEL_WIDTH_HINTS.get(mode)
-            if measured is None:
-                measured = self._measure_mode_panel_width(mode)
-            return max(
-                INPUT_PANEL_MIN_WIDTH,
-                min(mode_maximum, measured),
-            )
-
-        def _measure_mode_panel_width(self, mode: str) -> int:
-            if mode not in self.page_index_by_mode:
-                return INPUT_PANEL_DEFAULT_WIDTH
-            self._ensure_mode_page(mode)
-            mode_index = self.page_index_by_mode.get(mode)
-            if mode_index is None:
-                return INPUT_PANEL_DEFAULT_WIDTH
-            mode_widget = self.stacked_widget.widget(mode_index)
-            if mode_widget is None:
-                return INPUT_PANEL_DEFAULT_WIDTH
-            mode_widget.adjustSize()
-            return max(self._collect_mode_panel_width_candidates(mode_widget)) + INPUT_PANEL_HINT_PADDING
-
-        def _collect_mode_panel_width_candidates(self, mode_widget: QWidget) -> list[int]:
-            return self._mode_widget_width_candidates(mode_widget)
-
-        def _mode_widget_width_candidates(self, mode_widget: QWidget) -> list[int]:
-            widgets = [mode_widget]
-            widgets.extend(mode_widget.findChildren(QWidget))
-            candidates = [self._widget_required_width(widget) for widget in widgets if self._should_measure_width_widget(widget)]
-            return candidates or [mode_widget.minimumSizeHint().width()]
-
-        @staticmethod
-        def _should_measure_width_widget(widget: QWidget) -> bool:
-            return bool(widget is not None and widget.isVisibleTo(widget.window()) and not widget.isWindow())
-
-        @staticmethod
-        def _widget_required_width(widget: QWidget) -> int:
-            hint_width = widget.minimumSizeHint().width()
-            minimum_width = widget.minimumWidth() if widget.minimumWidth() > 0 else 0
-            return max(hint_width, minimum_width)
+            return getattr(self, "inspector_width", INSPECTOR_DEFAULT_WIDTH)
 
         def _sync_sticky_mesh_control(self) -> None:
             if hasattr(self, "sticky_actions_group"):
@@ -652,10 +631,12 @@ class MainWindowModeStateMixin(
                 self.sticky_actions_group.setVisible(not hidden)
                 self.sticky_mesh_auto_btn.setVisible(not hidden)
                 set_status_action_buttons_visible(self, not hidden)
+                self.generation_actions_group.setVisible(not hidden)
                 self.texture_actions_group.setVisible(self.current_mode == TEXTURE_STUDIO_MODE)
                 self._sync_sticky_generate_active_button()
-                if hasattr(self, "_sync_left_panel_content_spacer"):
-                    self._sync_left_panel_content_spacer()
+                fdm_actions = getattr(self, "fdm_actions_group", None)
+                if fdm_actions is not None:
+                    fdm_actions.setVisible(self.current_mode == "FDM")
             if self.current_mode in NON_GENERATIVE_MODES:
                 return
             if hasattr(self, "sticky_cad_mesh_btn"):

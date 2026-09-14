@@ -10,6 +10,7 @@ from services.mesh_representation import tetrahedral_volume_requested
 from services.generation_performance_log import (
     begin_generation_performance,
     finish_generation_performance,
+    record_generation_mesh,
 )
 from services.model_service import GenerationCancelledError, generate_model
 from services.model_service_fields import set_generation_stage
@@ -33,7 +34,7 @@ def generate_model_result(
 ) -> Result[object]:
     """Generate a model and expose the result through the Result pattern."""
     session = begin_generation_performance(
-        mode, is_preview, mesh_pts_override, point_budget,
+        mode, is_preview, mesh_pts_override, point_budget, values,
     )
     optimized = is_preview and memory_optimized_preview_requested(values)
     start_memory = process_memory_snapshot() if optimized else None
@@ -81,7 +82,9 @@ def _generated_result(
         point_budget, cancel_check, is_preview,
         mesh_chunk_reporter,
     )
+    record_generation_mesh("before_z_origin", model)
     model = apply_model_z_origin(model, values)
+    record_generation_mesh("after_z_origin", model)
     set_generation_stage("final model assembly")
     volume = _attach_volume_mesh(model, values, is_preview, cancel_check)
     if not volume.is_success or volume.value is None:

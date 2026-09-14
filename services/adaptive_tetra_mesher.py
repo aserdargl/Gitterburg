@@ -12,6 +12,7 @@ import tetgen
 
 from services.model_service_fields import GenerationCancelledError
 from services.result import Result
+from services.mesh_diagnostic_log import record_mesh_diagnostic
 from services.solid_volume_constants import VTK_TETRA_CELL_TYPE
 from services.tetra_interior_policy import (
     ADAPTIVE_TETRA_BACKEND,
@@ -38,11 +39,18 @@ def tetrahedralize_surface(
 ) -> Result[Any]:
     """Fill a closed triangle surface with graded constrained tetrahedra."""
     _raise_if_cancelled(cancel_check)
+    topology = record_mesh_diagnostic("tetra_input", vertices, faces, {"target_size": target_size})
     surface = _surface_mesh(vertices, faces)
     error = _surface_validation_error(surface)
     if error:
-        return Result.fail(error)
+        return Result.fail(_topology_error(error, topology))
     return _run_tetgen(surface, target_size, cancel_check)
+
+
+def _topology_error(error: str, topology: dict) -> str:
+    details = "; ".join(f"{key}={topology[key]}" for key in (
+        "zero_area_faces", "boundary_edges", "nonmanifold_edges") if key in topology)
+    return f"{error} {details}" if details else error
 
 
 def _surface_mesh(vertices: np.ndarray, faces: np.ndarray) -> pv.PolyData:

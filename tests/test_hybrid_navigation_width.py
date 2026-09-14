@@ -5,13 +5,15 @@ import unittest
 
 
 class HybridNavigationWidthTest(unittest.TestCase):
-    """Regression checks for feature-workbench navigation ownership."""
+    """Regression checks for native sub-tab sizing behavior."""
 
     def test_hybrid_does_not_restore_fixed_sub_tab_buttons(self) -> None:
-        """Hybrid navigation must stay delegated to the feature workbench."""
+        """Sub-tabs must remain content-sized and expose overflow controls."""
         source = Path("ui_components/navigation.py").read_text(encoding="utf-8")
 
-        self.assertIn("workbench.refresh_selection()", source)
+        self.assertIn("QTabBar", source)
+        self.assertIn("bar.setExpanding(False)", source)
+        self.assertIn("bar.setUsesScrollButtons(True)", source)
         self.assertNotIn("SUB_TAB_WIDTH", source)
         self.assertNotIn("SUB_TAB_MODE_WIDTHS", source)
 

@@ -23,6 +23,12 @@ Use these first. Add new colors only when the existing palette cannot express a 
 
 ## Layout
 
+- Use a two-pane workbench: inspector at the left edge, preview on the right.
+- Keep feature, mesh, and generation actions in the shared bottom command bar.
+- Left-align the bottom groups in this order: generation/output, separator, mesh controls, feature actions.
+- Keep View, Axes, and Display directly accessible in their classic right-side vertical groups.
+- Use the shared inspector width (385 px default); group detailed fields in collapsible sections.
+
 - Main window default: `1360 x 880`.
 - Minimum window: `1120 x 700`.
 - Main margins are compact: 8-10 px is the normal outer rhythm.

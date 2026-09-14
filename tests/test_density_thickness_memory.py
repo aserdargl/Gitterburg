@@ -40,8 +40,8 @@ class DensityThicknessMemoryTests(unittest.TestCase):
         self.assertIn("initialize_density_thickness_memory", source)
         self.assertNotIn('persisted["thickness"] = (density_input.text()', source)
 
-    def test_mode_page_initial_checked_signal_does_not_overwrite_thickness(self) -> None:
-        """Initial density setup must not copy 30 percent into thickness memory."""
+    def test_mode_page_builds_separate_density_and_thickness_inputs(self) -> None:
+        """The standard mode row must expose both values without a toggle."""
         QApplication.instance() or QApplication([])
         host = _ModePageHost()
         page = QWidget()
@@ -49,11 +49,12 @@ class DensityThicknessMemoryTests(unittest.TestCase):
 
         host._add_density_mode_input(layout, "Region Studio", "Region Studio_dens", "Relative Density", 30.0)
         field = host.app.inputs["Region Studio_dens"]
-        button = host.app.inputs["Region Studio_thickness_control_mode"]
-        button.click()
+        thickness = host.app.inputs["Region Studio_field_thickness"]
 
-        self.assertEqual("1.0", field.text())
+        self.assertEqual("30.0", field.text())
+        self.assertEqual("1.0", thickness.text())
         self.assertEqual("1.0", field.property(FIELD_THICKNESS_KEY))
+        self.assertNotIn("Region Studio_thickness_control_mode", host.app.inputs)
 
 
 class _PropertyControl:

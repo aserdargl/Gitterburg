@@ -34,6 +34,7 @@ from services.model_service_constants import (
     THICKNESS_CONTROL_MODE_KEY,
 )
 from services.lattice_variant_constants import LATTICE_VARIANT_KEY
+from services.structure_equation_choice import is_equation_structure
 
 
 DEFAULT_STRUCTURE_DENSITY = 30.0
@@ -204,7 +205,7 @@ def _structure_value(
         "family": family_resolver(region),
         "tpms": tpms_value,
         "density": density_reader(region),
-        "custom_enabled": region["custom"].isChecked(),
+        "custom_enabled": is_equation_structure(tpms_value),
         "custom_equation": region["eq"].toPlainText().strip(),
         "color": color_resolver(region, index),
     }

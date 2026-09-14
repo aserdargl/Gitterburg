@@ -283,7 +283,6 @@ def _build_boolean_result_mesh(
         porous_mesh = trimesh.util.concatenate(tuple(porous_mesh))
 
     porous_mesh.remove_unreferenced_vertices()
-    porous_mesh.process(validate=True)
     return porous_mesh
 
 

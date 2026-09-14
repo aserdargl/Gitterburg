@@ -21,7 +21,7 @@ def iter_model_mesh_parts(model: Any) -> Iterator[MeshChunk]:
     if chunks:
         yield from chunks
         return
-    vertices = np.asarray(model.vertices, dtype=np.float32)
+    vertices = np.asarray(model.vertices)
     faces = np.asarray(model.faces, dtype=np.int32)
     if len(vertices) and len(faces):
         yield MeshChunk(vertices, faces)
@@ -50,7 +50,7 @@ def materialize_model_mesh(model: Any) -> tuple[np.ndarray, np.ndarray]:
 
 def _stored_arrays(model: Any) -> tuple[np.ndarray, np.ndarray]:
     return (
-        np.asarray(model.vertices, dtype=np.float32),
+        np.asarray(model.vertices),
         np.asarray(model.faces, dtype=np.int32),
     )
 

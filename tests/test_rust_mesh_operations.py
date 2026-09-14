@@ -83,8 +83,9 @@ class RustMeshOperationTests(unittest.TestCase):
             set_rust_acceleration_enabled(True)
         RustGridBackend(module).weld_vertices(*_tetrahedron(), 4)
         RustGridBackend(module).weld_vertices_by_tolerance(*_tetrahedron(), 1.0e-5)
-        RustGridBackend(module).calculate_surface_area(*_tetrahedron())
         self.assertEqual(np.float32, module.vertex_dtype)
+        RustGridBackend(module).calculate_surface_area(*_tetrahedron())
+        self.assertEqual(np.float64, module.vertex_dtype)
         self.assertEqual(np.int32, module.face_dtype)
 
     @unittest.skipUnless(

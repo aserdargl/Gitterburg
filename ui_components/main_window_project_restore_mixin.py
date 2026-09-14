@@ -20,6 +20,7 @@ from services.model_service_constants import (
     CORE_LAYERS_MODE,
 )
 from ui_components.core_layer_volume_controls import core_volume_widget_keys
+from ui_components.density_thickness_state_migration import migrate_density_thickness_inputs
 from ui_components.fusion_structure_size_controls import fusion_structure_size_widget_keys
 from ui_components.render_style_constants import (
     MATERIAL_OPACITY_DEFAULT,
@@ -68,7 +69,7 @@ class MainWindowProjectRestoreMixin:
         self._restore_merge_states(getattr(self, "hybrid_merge_widgets", []), merges)
 
     def _restore_project_inputs(self, state: dict, version: int) -> None:
-        values = state.get("inputs", {})
+        values = migrate_density_thickness_inputs(state.get("inputs", {}))
         self._apply_mesh_unit_state(state.get("mesh_units", {}))
         for key, value in values.items():
             widget = self.inputs.get(key)
@@ -140,7 +141,6 @@ class MainWindowProjectRestoreMixin:
         region["name"].setText(str(state.get("name", fallback_name)))
         self._apply_widget_value(region["family"], state.get("family"))
         self._apply_widget_value(region["tpms"], state.get("tpms"))
-        self._apply_widget_value(region["custom"], state.get("custom_enabled"))
         region["eq"].setPlainText(str(state.get("custom_equation", "")))
         region["density"].setText(str(state.get("density", "30")))
         self._apply_structure_parameter_state(region, state)

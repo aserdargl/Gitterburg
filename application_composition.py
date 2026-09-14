@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from services.app_data_paths import app_data_file
@@ -17,6 +18,8 @@ from services.region_model_cache_loader import RegionModelCacheLoader
 from services.region_single_model_builder import RegionSingleModelBuilder
 from services.texture.history_factory import build_texture_geometry_history
 from services.texture.operation_tree_factory import build_texture_operation_tree
+from services.surface_interaction_constants import SURFACE_PICKER_TOLERANCE
+from services.virtual_bounding_surface import build_virtual_box_surface
 from services.worker_composition import build_default_worker_factory
 from ui_components.generation_status_formatter import GenerationStatusFormatter
 from ui_components.live_preview_policy import LivePreviewPolicy
@@ -106,6 +109,7 @@ def _selection_controller_factory() -> SelectionControllerFactory:
     return SelectionControllerFactory(
         _build_texture_selection_controller,
         _build_multiple_selection_controller,
+        _build_surface_interaction_controller,
     )
 
 
@@ -119,6 +123,20 @@ def _build_multiple_selection_controller(*args, **kwargs):
     from services.multiple_viewport_selection import MultipleViewportSelectionController
 
     return MultipleViewportSelectionController(*args, **kwargs)
+
+
+def _build_surface_interaction_controller(plotter, interactor, overlay_renderer, callback):
+    import pyvista
+    import vtk
+
+    from services.surface_interaction_controller import SurfaceInteractionController
+
+    picker = vtk.vtkCellPicker()
+    picker.SetTolerance(SURFACE_PICKER_TOLERANCE)
+    return SurfaceInteractionController(
+        vtk, picker, plotter, interactor, overlay_renderer,
+        partial(build_virtual_box_surface, pyvista), callback,
+    )
 
 
 def _region_builder(

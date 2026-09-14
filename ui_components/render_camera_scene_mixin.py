@@ -39,6 +39,13 @@ from ui_components.render_mesh_factory import create_render_mesh
 from ui_components.scalar_overlay_policy_constants import SCALAR_OVERLAY_NO_FIELD_TOOLTIP
 from ui_components.scalar_bar_title_editor import scalar_bar_title
 from ui_components.scalar_bar_interaction_filter import scalar_bar_label_format, scalar_bar_position
+from services.solid_surface_reference import mesh_surface_reference, surface_reference_toward_view
+from services.surface_interaction_constants import (
+    SURFACE_SELECT_MODE_CLOSED_STATUS,
+    SURFACE_SELECT_MODE_STATUS,
+    SURFACE_SELECTED_STATUS,
+    SURFACE_SELECTION_ERROR_STATUS,
+)
 
 class RenderCameraSceneMixin:
         @staticmethod
@@ -118,15 +125,25 @@ class RenderCameraSceneMixin:
             chunked_bounds = self._chunked_camera_bounds()
             if chunked_bounds is not None:
                 return chunked_bounds
-            actor = getattr(self, "current_mesh_actor", None)
-            if actor is not None:
-                try:
-                    bounds = tuple(float(v) for v in actor.GetBounds())
-                    if len(bounds) == 6 and all(np.isfinite(bounds)):
-                        return bounds
-                except Exception:
-                    pass
+            actor_bounds = self._visible_actor_bounds()
+            if actor_bounds is not None:
+                return actor_bounds
             return tuple(float(v) for v in self.current_mesh.bounds)
+
+        def _visible_actor_bounds(self) -> tuple[float, ...] | None:
+            actors = [getattr(self, "current_mesh_actor", None)]
+            actors.extend(getattr(self, "current_region_mesh_actors", []) or [])
+            bounds = [actor.GetBounds() for actor in actors if actor is not None]
+            if not bounds:
+                return None
+            values = np.asarray(bounds, dtype=float)
+            if values.shape[1] != 6 or not np.all(np.isfinite(values)):
+                return None
+            return (
+                float(np.min(values[:, 0])), float(np.max(values[:, 1])),
+                float(np.min(values[:, 2])), float(np.max(values[:, 3])),
+                float(np.min(values[:, 4])), float(np.max(values[:, 5])),
+            )
 
         def _chunked_camera_bounds(self) -> tuple[float, ...] | None:
             parts = getattr(self, "current_mesh_parts", ())
@@ -220,6 +237,8 @@ class RenderCameraSceneMixin:
                 self.plotter.renderer.ResetCameraClippingRange()
 
         def _finish_render_view(self, reset_camera: bool, bounds: tuple[float, ...]) -> None:
+            self._hide_origin_reference()
+            self._sync_surface_interaction_targets()
             if reset_camera:
                 self.set_camera_view(ISO_CAMERA_VIEW)
                 return
@@ -390,6 +409,12 @@ class RenderCameraSceneMixin:
             self._refresh_embedded_preview()
 
         def _clear_render_scene(self) -> None:
+            surface_controller = getattr(self, "surface_interaction_controller", None)
+            if surface_controller is not None:
+                surface_controller.clear_targets()
+            self.selected_surface_reference = None
+            self.selected_surface_mesh = None
+            self.selected_surface_actor = None
             clear_section_planes = getattr(self, "_clear_section_clipping_planes", None)
             if callable(clear_section_planes):
                 clear_section_planes()
@@ -426,6 +451,7 @@ class RenderCameraSceneMixin:
                 self.plotter.clear()
             except Exception:
                 pass
+            self._show_origin_reference()
             self.current_vedo_mesh = None
             self.current_region_vedo_meshes = []
             self.current_region_mesh_actors = []
@@ -434,6 +460,67 @@ class RenderCameraSceneMixin:
             self.current_section_volume_edges_actor = None
             self._rendered_display_mesh_id = None
             self._surface_actor_base_opacities = {}
+
+        def _show_origin_reference(self, bounds: tuple[float, ...] | None = None) -> None:
+            scene = getattr(self, "origin_reference_scene", None)
+            if scene is not None:
+                scene.show(bounds)
+
+        def _hide_origin_reference(self) -> None:
+            scene = getattr(self, "origin_reference_scene", None)
+            if scene is not None:
+                scene.hide()
+
+        def _sync_surface_interaction_targets(self) -> None:
+            controller = getattr(self, "surface_interaction_controller", None)
+            if controller is None:
+                return
+            actors = [getattr(self, "current_mesh_actor", None)]
+            actors.extend(getattr(self, "current_region_mesh_actors", []) or [])
+            controller.set_enabled(self._surface_interaction_enabled())
+            controller.set_targets(actor for actor in actors if actor is not None)
+
+        def _surface_interaction_enabled(self) -> bool:
+            from services.multiple_design_constants import MULTIPLE_MODE
+            from services.texture.surface_style_catalog import TEXTURE_WORKSPACE_MODES
+
+            mode = getattr(self, "current_mode", None)
+            button = getattr(self, "surface_select_button", None)
+            requested = button is not None and button.isChecked()
+            return requested and mode != MULTIPLE_MODE and mode not in TEXTURE_WORKSPACE_MODES
+
+        def _on_surface_selection_button_toggled(self, checked: bool) -> None:
+            controller = getattr(self, "surface_interaction_controller", None)
+            enabled = bool(checked) and self._surface_interaction_enabled()
+            if controller is not None:
+                controller.set_enabled(enabled)
+            message = SURFACE_SELECT_MODE_STATUS if enabled else SURFACE_SELECT_MODE_CLOSED_STATUS
+            self.status.setText(message)
+
+        def _on_viewport_surface_changed(self, hit) -> None:
+            if hit is None:
+                self._publish_surface_reference(None, None, None)
+                return
+            result = mesh_surface_reference(hit.target.mesh, hit.cell_id, hit.point)
+            if not result.is_success or result.value is None:
+                self.status.setText(result.error or SURFACE_SELECTION_ERROR_STATUS)
+                return
+            reference = surface_reference_toward_view(result.value, self._surface_view_position())
+            self._publish_surface_reference(reference, hit.target.mesh, hit.target.actor)
+            self.status.setText(SURFACE_SELECTED_STATUS)
+
+        def _surface_view_position(self) -> tuple[float, float, float]:
+            camera = self.plotter.renderer.GetActiveCamera()
+            return tuple(float(value) for value in camera.GetPosition())
+
+        def _publish_surface_reference(self, reference, mesh, actor) -> None:
+            self.selected_surface_reference = reference
+            self.selected_surface_mesh = mesh
+            self.selected_surface_actor = actor
+            workbench = getattr(self, "feature_workbench", None)
+            callback = getattr(workbench, "on_viewport_surface_changed", None)
+            if callable(callback):
+                callback(reference, mesh, actor)
 
         def _try_update_existing_actor(self, display_mesh, render_color: str, reset_camera: bool) -> bool:
             if reset_camera or display_mesh is None:

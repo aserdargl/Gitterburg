@@ -22,9 +22,10 @@ from services.mesh_exporter import export_mesh_path
 from styles import get_export_dialog_stylesheet
 
 
-def select_mesh_export_path(parent, default_filename: str = MESH_EXPORT_DEFAULT_FILENAME) -> tuple[str, str]:
+def select_mesh_export_path(parent, default_filename: str = MESH_EXPORT_DEFAULT_FILENAME,
+                            *, mesh_format: str | None = None) -> tuple[str, str]:
     """Return selected mesh format and output path, or empty values when cancelled."""
-    mesh_format = _choose_mesh_export_format(parent)
+    mesh_format = mesh_format or _choose_mesh_export_format(parent)
     if not mesh_format:
         return "", ""
     filename = _choose_mesh_export_file(parent, default_filename, mesh_format)

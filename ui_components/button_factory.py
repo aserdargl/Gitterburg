@@ -20,7 +20,6 @@ from .button_styles import (
     axis_button_style,
     coordinate_button_style,
     display_toggle_button_style,
-    equation_toggle_button_style,
     family_for_action_color,
     header_button_style,
     merge_method_button_style,
@@ -135,18 +134,6 @@ def make_merge_method_button(text: str, active: bool, font_px: int = 11) -> QPus
     button.setFixedSize(56, 24)
     _set_button_family(button, ButtonFamily.MERGE_METHOD)
     _apply_stylesheet(button, merge_method_button_style(active, font_px))
-    return button
-
-
-def make_equation_toggle_button(text: str, active: bool, font_px: int = 11) -> QPushButton:
-    """Build a shared equation toggle button."""
-    button = QPushButton(text)
-    button.setCheckable(True)
-    button.setChecked(active)
-    button.setFixedSize(74, 28)
-    button.setProperty("_gitterburg_equation_toggle", True)
-    _set_button_family(button, ButtonFamily.EQUATION_TOGGLE)
-    _apply_stylesheet(button, equation_toggle_button_style(active, font_px))
     return button
 
 

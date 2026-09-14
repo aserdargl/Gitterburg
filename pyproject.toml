@@ -6,6 +6,7 @@ dependencies = [
     "cadquery-ocp==7.9.3.1.1",
     "colorthief>=0.2,<1",
     "matplotlib>=3.10,<4",
+    "manifold3d>=3.5,<4",
     "meshio>=5.3,<6",
     "numexpr>=2.14,<3",
     "numpy>=2.4,<3",
@@ -29,8 +30,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# numba is optional: core/jit_kernels.py falls back to NumPy when it is missing,
-# and numba does not yet support Python 3.14.
+# Optional JIT acceleration; core kernels retain their NumPy fallback.
 jit = ["numba"]
 cuda = ["cupy-cuda12x>=14,<15"]
 

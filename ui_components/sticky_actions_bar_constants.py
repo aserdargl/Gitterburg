@@ -1,4 +1,5 @@
 from services.mesh_representation import SURFACE_MESH, TETRAHEDRAL_VOLUME
+from services.mesh_export_constants import MESH_EXPORT_FORMAT_3MF
 from services.tetra_interior_policy import TETRA_INTERIOR_SIZE_FACTOR
 
 STICKY_ACTION_ROW_SPACING = 5
@@ -8,16 +9,15 @@ STICKY_PREVIEW_BUTTON_TOOLTIP = (
     "Generate complete Cuboid BCC/FCC/Octet/Cubic Strut models directly as mesh-free beam geometry."
 )
 STICKY_SURFACE_EXPORT_BUTTON_TEXT = "Surface"
+STICKY_3MF_EXPORT_BUTTON_TEXT = MESH_EXPORT_FORMAT_3MF
 STICKY_SURFACE_EXPORT_BUTTON_TOOLTIP = "Export a standard surface mesh such as STL or 3MF."
 STICKY_FEM_MESH_BUTTON_TEXT = "FEM Mesh"
 STICKY_FEM_MESH_BUTTON_TOOLTIP = "Prepare a tetrahedral or hexahedral mesh for solver export."
-STICKY_STEP_SOLID_BUTTON_TEXT = "STEP Solid"
-STICKY_STEP_SOLID_BUTTON_TOOLTIP = "Export a validated closed B-Rep solid as STEP."
+STICKY_STEP_SOLID_BUTTON_TEXT = "STEP"
+STICKY_STEP_SOLID_BUTTON_TOOLTIP = "Export geometry as STEP solids or open surfaces; reopen and verify the result."
 STICKY_CAD_MESH_BUTTON_TEXT = "Mesh"
 STICKY_CAD_MESH_BUTTON_TOOLTIP = "Apply mesh spacing to every CAD region."
-STICKY_DIVIDER_OBJECT_NAME = "StickyActionsDivider"
 STICKY_DOCK_OBJECT_NAME = "StickyActionsDock"
-STICKY_HEADER_BOTTOM_SPACING = 6
 STICKY_HEADER_CONTROL_HEIGHT = 24
 STICKY_MESH_AUTO_TOOLTIP = "Use size-aware mesh spacing for the active mode."
 STICKY_MESH_DEFAULT_UNIT = "mm"

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Signal, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, Signal, QSize, Qt, QTimer
 from PySide6.QtGui import QCursor, QResizeEvent
 from PySide6.QtWidgets import QLabel, QSizePolicy, QWidget
 
@@ -21,6 +21,8 @@ class ScrollingStatusLabel(QWidget):
     def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._label = QLabel(self)
+        self._label.installEventFilter(self)
+        self._hovered = False
         self._offset = 0
         self._timer = QTimer(self)
         self._timer.setInterval(SCROLL_INTERVAL_MS)
@@ -33,6 +35,8 @@ class ScrollingStatusLabel(QWidget):
         """Set displayed text and restart overflow scrolling."""
         normalized = str(text)
         changed = normalized != self._label.text()
+        if not changed:
+            return
         self._label.setText(normalized)
         self._label.setToolTip(normalized)
         self._label.adjustSize()
@@ -80,9 +84,35 @@ class ScrollingStatusLabel(QWidget):
         super().resizeEvent(event)
         self._sync_scroll_state()
 
+    def enterEvent(self, event) -> None:
+        """Freeze the text before the user starts selecting it."""
+        self._hovered = True
+        self._timer.stop()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        """Resume only when no keyboard focus or selection needs stability."""
+        self._hovered = False
+        self._sync_scroll_state()
+        super().leaveEvent(event)
+
+    def eventFilter(self, watched, event) -> bool:
+        """Pause keyboard selection and recheck after focus leaves the text."""
+        if watched is self._label and event.type() == QEvent.Type.FocusIn:
+            self._timer.stop()
+        elif watched is self._label and event.type() == QEvent.Type.FocusOut:
+            QTimer.singleShot(0, self._sync_scroll_state)
+        return super().eventFilter(watched, event)
+
+    def _selection_in_progress(self) -> bool:
+        return self._hovered or self._label.hasFocus() or self._label.hasSelectedText()
+
     def _sync_scroll_state(self) -> None:
         if self._label.width() > self.width() and self.width() > 0:
-            self._timer.start()
+            if self._selection_in_progress():
+                self._timer.stop()
+            else:
+                self._timer.start()
             self._place_label()
             return
         self._offset = 0
@@ -90,6 +120,9 @@ class ScrollingStatusLabel(QWidget):
         self._place_label()
 
     def _advance(self) -> None:
+        if self._selection_in_progress():
+            self._timer.stop()
+            return
         if self._label.width() <= self.width():
             self._sync_scroll_state()
             return

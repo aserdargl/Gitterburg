@@ -33,10 +33,12 @@ class Scenario:
     texture_operation: str | None = None
     tpms_morphology: str | None = None
     scroll_y: int = 0
+    solid_kind: str | None = None
 
 
 SCENARIOS = [
     Scenario("lattice_normal", "lattice", "Normal"),
+    Scenario("solid_properties", "lattice", "Normal", solid_kind="box"),
     Scenario("lattice_hybrid", "lattice", "Hybrid"),
     Scenario("tpms_custom_field", "tpms", "Custom Field"),
     Scenario("tpms_wall_layers", "tpms", "Wall Layers"),
@@ -84,8 +86,11 @@ def _wait_for_generation(app, window, timeout_seconds: float = 30.0) -> None:
         raise SystemExit("Generation did not finish before the screenshot timeout.")
 
 
-def _generate_for_capture(app, window, mode: str, delay: float) -> None:
-    window.run_parametric_generator(mode)
+def _generate_for_capture(app, window, mode: str, delay: float, full_model: bool = False) -> None:
+    if full_model:
+        window.sticky_generate_btn.click()
+    else:
+        window.sticky_preview_btn.click()
     _wait_for_generation(app, window)
     _settle(app, max(delay, MATERIAL_RENDER_SETTLE_SECONDS))
     window.workbench_toolbar._fit_view()
@@ -93,6 +98,8 @@ def _generate_for_capture(app, window, mode: str, delay: float) -> None:
 
 
 def _set_capture_density(window, value: int) -> None:
+    if window.current_mode != "Normal":
+        return
     density_mode = window.inputs.get("Normal_thickness_control_mode")
     if density_mode is not None:
         density_mode.setChecked(True)
@@ -117,12 +124,13 @@ def _union_rect_for_widgets(window, widgets):
 def _grab_component(window, component: str, include_popups: bool = False):
     component = component.strip().lower()
     if component == "full":
-        return _grab_window_with_popups(window)
+        return _grab_window_with_popups(window, include_popups)
     if component == "navigation":
         rect = _union_rect_for_widgets(
             window,
             [
                 getattr(window, "header_frame", None),
+                getattr(window, "mode_navigation_frame", None),
             ],
         )
         return window.grab(rect) if not rect.isNull() else None
@@ -134,26 +142,49 @@ def _grab_component(window, component: str, include_popups: bool = False):
     if target is None or not target.isVisible():
         return None
     if component == "right_panel":
-        return _grab_widget_from_screen(target)
+        return _grab_application_widget(window, target)
     return target.grab()
 
 
-def _grab_widget_from_screen(widget):
+def _grab_application_widget(window, widget):
     from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QImage, QPainter
+    pixmap = widget.grab()
+    if window.plotter is None or window.preview_image_label.isVisible():
+        return pixmap
+    if widget is not window and not widget.isAncestorOf(window.preview_vtk_widget):
+        return pixmap
+    pixels = window.plotter.screenshot(asarray=True).copy(order="C")
+    height, width, channels = pixels.shape
+    image_format = QImage.Format.Format_RGBA8888 if channels == 4 else QImage.Format.Format_RGB888
+    rendered = QImage(pixels.data, width, height, pixels.strides[0], image_format).copy()
+    painter = QPainter(pixmap)
+    origin = window.preview_vtk_widget.mapTo(widget, QPoint())
+    painter.drawImage(origin.x(), origin.y(), rendered.scaled(window.preview_vtk_widget.size()))
+    painter.end()
+    return pixmap
 
-    top_left = widget.mapToGlobal(QPoint())
-    return widget.screen().grabWindow(
-        0, top_left.x(), top_left.y(), widget.width(), widget.height()
-    )
+
+def _grab_window_with_popups(window, include_popups=False):
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtGui import QPainter
+    pixmap = _grab_application_widget(window, window)
+    popup = QApplication.activePopupWidget() if include_popups else None
+    if popup is not None:
+        painter = QPainter(pixmap)
+        painter.drawPixmap(window.mapFromGlobal(popup.pos()), popup.grab())
+        painter.end()
+    return pixmap
 
 
-def _grab_window_with_popups(window):
-    from PySide6.QtCore import QPoint
-
-    top_left = window.mapToGlobal(QPoint())
-    return window.screen().grabWindow(
-        0, top_left.x(), top_left.y(), window.width(), window.height()
-    )
+def _disable_capture_live_updates(window) -> None:
+    for timer_name in ("live_preview_timer", "slider_preview_timer"):
+        timer = getattr(window, timer_name, None)
+        if timer is not None:
+            timer.stop()
+    toggle = window.page_meta.get(window.current_mode, {}).get("live_toggle")
+    if toggle is not None:
+        toggle.setChecked(False)
 
 
 def _reset_feature_tree(window) -> None:
@@ -221,7 +252,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--scenarios", default="all", help="Comma-separated scenario names, or 'all'.")
     parser.add_argument("--components", default="default", help="Comma-separated component names, or 'default'.")
     parser.add_argument("--minimum-size", action="store_true", help="Capture at the app minimum size instead.")
+    parser.add_argument("--language", choices=("EN", "TR"), default="EN")
     parser.add_argument("--open-feature-menu", action="store_true", help="Show Add Feature during full capture.")
+    parser.add_argument("--generate-model", action="store_true", help="Generate a full model before capture.")
     parser.add_argument("--generate-preview", action="store_true", help="Generate the selected scenario before capture.")
     args = parser.parse_args(argv)
 
@@ -256,6 +289,8 @@ def main(argv: list[str] | None = None) -> int:
     from ui_components.main_window_state import MainWindowInitialState
 
     main_ui.GitterburgApp.check_for_updates_silent = lambda self: None
+    main_ui.GitterburgApp._schedule_left_panel_state_save = lambda self: None
+    main_ui.GitterburgApp._save_left_panel_state = lambda self: None
     window = main_ui.GitterburgApp(
         build_default_main_window_dependencies(
             generate_region_model,
@@ -264,6 +299,8 @@ def main(argv: list[str] | None = None) -> int:
         ),
         MainWindowInitialState(),
     )
+    window.current_language = args.language
+    window.apply_language()
     if args.minimum_size:
         window.resize(window.minimumSize())
     else:
@@ -283,6 +320,9 @@ def main(argv: list[str] | None = None) -> int:
         window.switch_main_tab(scenario.main_tab)
         window.switch_sub_tab(scenario.mode)
         _reset_feature_tree(window)
+        _disable_capture_live_updates(window)
+        if scenario.solid_kind:
+            window.feature_workbench.begin_solid(scenario.solid_kind)
         _set_capture_density(window, 30)
         if scenario.tpms_morphology:
             window._set_tpms_morphology(scenario.tpms_morphology, TPMS_PHASE_A)
@@ -297,13 +337,13 @@ def main(argv: list[str] | None = None) -> int:
                 if area.isVisible():
                     area.verticalScrollBar().setValue(scenario.scroll_y)
         _settle(app, args.delay)
-        if args.generate_preview:
-            _generate_for_capture(app, window, scenario.mode, args.delay)
+        if args.generate_preview or args.generate_model:
+            _generate_for_capture(app, window, scenario.mode, args.delay, args.generate_model)
         if args.open_feature_menu:
             _open_feature_menu(window)
             _settle(app, args.delay)
         for component in components:
-            include_popups = args.open_feature_menu and component == "full"
+            include_popups = bool(args.open_feature_menu) and component == "full"
             pixmap = _grab_component(window, component, include_popups)
             name = f"{scenario.name}__{component}.png"
             path = output_dir / name

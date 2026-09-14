@@ -30,16 +30,34 @@ def tessellate_shape(
     angular_deflection: float = BREP_IMPORT_ANGULAR_DEFLECTION_RAD,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return (vertices, triangle faces) meshed from a BREP shape."""
+    vertices, faces, _identifiers = tessellate_shape_with_face_ids(
+        shape, linear_deflection, angular_deflection,
+    )
+    return vertices, faces
+
+
+def tessellate_shape_with_face_ids(
+    shape,
+    linear_deflection: float = BREP_IMPORT_LINEAR_DEFLECTION_MM,
+    angular_deflection: float = BREP_IMPORT_ANGULAR_DEFLECTION_RAD,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return indexed triangles and their one-based source BRep face IDs."""
     BRepMesh_IncrementalMesh(shape, linear_deflection, False, angular_deflection, True)
     vertex_blocks: list[np.ndarray] = []
     face_blocks: list[np.ndarray] = []
+    identifier_blocks: list[np.ndarray] = []
     explorer = TopExp_Explorer(shape, TopAbs_FACE)
+    face_identifier = 1
     while explorer.More():
+        count = len(face_blocks)
         _append_face_blocks(explorer.Current(), vertex_blocks, face_blocks)
+        if len(face_blocks) > count:
+            identifier_blocks.append(np.full(len(face_blocks[-1]), face_identifier, dtype=np.int32))
+        face_identifier += 1
         explorer.Next()
     if not vertex_blocks or not face_blocks:
         raise ValueError("BREP shape did not tessellate into any triangles.")
-    return np.vstack(vertex_blocks), np.vstack(face_blocks)
+    return np.vstack(vertex_blocks), np.vstack(face_blocks), np.concatenate(identifier_blocks)
 
 
 def _append_face_blocks(

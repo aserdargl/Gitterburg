@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -12,10 +11,10 @@ from PySide6.QtWidgets import (
 )
 
 
-SELECTABLE_DIALOG_TEXT_FLAGS = (
-        Qt.TextInteractionFlag.TextSelectableByMouse
-        | Qt.TextInteractionFlag.TextSelectableByKeyboard
-    )
+from ui_components.text_selection import enable_text_selection
+from ui_components.text_selection_constants import SELECTABLE_TEXT_FLAGS as SELECTABLE_DIALOG_TEXT_FLAGS
+
+
 ERROR_DIALOG_WIDTH = 680
 ERROR_DIALOG_HEIGHT = 360
 
@@ -63,11 +62,10 @@ def _show_selectable_error_dialog(
 
 
 def _apply_text_selection(message_box: QMessageBox) -> None:
-    message_box.setTextInteractionFlags(SELECTABLE_DIALOG_TEXT_FLAGS)
-    for label in message_box.findChildren(QLabel):
-        label.setTextInteractionFlags(SELECTABLE_DIALOG_TEXT_FLAGS)
-    for text_edit in message_box.findChildren(QTextEdit):
-        text_edit.setTextInteractionFlags(SELECTABLE_DIALOG_TEXT_FLAGS)
+    enable_text_selection(message_box)
+    for widget_type in (QLabel, QTextEdit):
+        for widget in message_box.findChildren(widget_type):
+            enable_text_selection(widget)
 
 
 def show_message_box(

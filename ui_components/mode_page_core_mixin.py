@@ -1,3 +1,4 @@
+from ui_components.sandwich_rounding_controls import create_sandwich_rounding_row
 from PySide6.QtCore import QLocale, Qt
 from PySide6.QtGui import QDoubleValidator, QFont
 from PySide6.QtWidgets import (
@@ -11,7 +12,6 @@ from constants import (
     MESH_SPACING_MIN_MM,
     TRUSS_LATTICE_LABEL,
 )
-from localization import UI_LABELS
 from mode_catalog import FUSION_GROUPS, FUSION_METHOD_DEFAULTS, TPMS_MODES
 from services.fusion_mode_constants import (
     FUSION_NESTED_DEFAULT_MERGE_DISPLAY,
@@ -36,16 +36,21 @@ from .custom_widgets import (
 )
 from .button_styles import (
     density_thickness_mode_button_style,
-    equation_toggle_button_style,
     merge_group_button_style,
     merge_method_button_style,
     unavailable_merge_button_style,
 )
-from .button_factory import make_equation_toggle_button
 from .density_thickness_memory import (
-    density_thickness_memory_text,
     initialize_density_thickness_memory,
-    remember_density_thickness_text,
+)
+from .density_thickness_pair_constants import (
+    DENSITY_SOURCE,
+    DENSITY_THICKNESS_INPUT_SUFFIX,
+    DENSITY_THICKNESS_SOURCE_PROPERTY,
+    DENSITY_TOOLTIP,
+    THICKNESS_SOURCE,
+    THICKNESS_LABEL_INPUT_GAP,
+    THICKNESS_TOOLTIP,
 )
 from .inline_live_slider_constants import (
     INLINE_LIVE_TOGGLE_TEXT,
@@ -128,10 +133,6 @@ class ModePageCoreMixin:
         def _density_thickness_mode_button_style(self, is_density: bool) -> str:
             font_px = int(getattr(self.app, "merge_button_font_size", DEFAULT_MERGE_BUTTON_FONT_SIZE))
             return density_thickness_mode_button_style(is_density, font_px)
-
-        def _equation_toggle_button_style(self, active: bool) -> str:
-            font_px = int(getattr(self.app, "merge_button_font_size", DEFAULT_MERGE_BUTTON_FONT_SIZE))
-            return equation_toggle_button_style(active, font_px)
 
         def _merge_group_button_style(self, active: bool) -> str:
             font_px = int(getattr(self.app, "merge_button_font_size", DEFAULT_MERGE_BUTTON_FONT_SIZE))
@@ -217,7 +218,12 @@ class ModePageCoreMixin:
                 "base_text": "Panel Thickness",
                 "row": row_widget,
             }
-            return row_widget
+            container = QWidget()
+            layout = QVBoxLayout(container)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.addWidget(row_widget)
+            layout.addWidget(create_sandwich_rounding_row(self, mode, toggle))
+            return container
 
         def _add_density_mode_input(
             self,
@@ -233,14 +239,8 @@ class ModePageCoreMixin:
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(FORM_ROW_SPACING)
 
-            mode_button = QPushButton("Density")
-            mode_button.setCheckable(True)
-            mode_button.setFixedSize(82, 24)
-            mode_button.setToolTip("Toggle density/thickness generation mode.")
-            mode_button.setStyleSheet(self._density_thickness_mode_button_style(True))
-
             field_label = QLabel(label_text)
-            field_label.setMinimumWidth(FORM_LABEL_MIN_WIDTH)
+            field_label.setMinimumWidth(self._form_label_min_width_px())
 
             density_input = QLineEdit(f"{density_default}")
             density_input.setAlignment(Qt.AlignLeft)
@@ -249,56 +249,61 @@ class ModePageCoreMixin:
             thickness_validator = QDoubleValidator(0.01, 99999.9, 3)
             thickness_validator.setLocale(QLocale(QLocale.C))
             density_input.setValidator(density_validator)
-            density_input.setMinimumWidth(58)
-            density_input.setMaximumWidth(58)
+            density_input.setMinimumWidth(46)
+            density_input.setMaximumWidth(46)
             density_input.setMinimumHeight(20)
             density_input.setMaximumHeight(20)
             density_input.setStyleSheet(self.app._global_line_edit_style())
+            density_input.setToolTip(DENSITY_TOOLTIP)
+            density_input.setProperty(DENSITY_THICKNESS_SOURCE_PROPERTY, DENSITY_SOURCE)
+
+            thickness_label = QLabel("Thickness")
+            thickness_label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+            thickness_input = QLineEdit(f"{thickness_default}")
+            thickness_input.setAlignment(Qt.AlignLeft)
+            thickness_input.setValidator(thickness_validator)
+            thickness_input.setFixedSize(46, 20)
+            thickness_input.setStyleSheet(self.app._global_line_edit_style())
+            thickness_input.setToolTip(THICKNESS_TOOLTIP)
 
             unit = QLabel("%")
-            unit.setMinimumWidth(24)
+            unit.setMinimumWidth(18)
             unit.setStyleSheet("font-size: 10px; color: #1E3018;")
+            thickness_unit = QLabel("mm")
+            thickness_unit.setMinimumWidth(18)
+            thickness_unit.setStyleSheet("font-size: 10px; color: #1E3018;")
 
-            toggle_key = f"{mode}_thickness_control_mode"
+            thickness_key = f"{mode}{DENSITY_THICKNESS_INPUT_SUFFIX}"
             self.app.inputs[key] = density_input
-            self.app.inputs[toggle_key] = mode_button
+            self.app.inputs[thickness_key] = thickness_input
             self.app.input_meta[key] = {
                 "label": field_label,
                 "unit": unit,
                 "base_text": label_text,
                 "row": row_widget,
             }
-            self.app.input_meta[toggle_key] = {
-                "label": None,
-                "unit": None,
-                "base_text": "Density / Thickness",
+            self.app.input_meta[thickness_key] = {
+                "label": thickness_label,
+                "unit": thickness_unit,
+                "base_text": "Thickness",
                 "row": row_widget,
             }
 
             initialize_density_thickness_memory(density_input, density_default, thickness_default)
-
-            def _sync_mode(is_density: bool, remember_previous: bool = True) -> None:
-                if remember_previous:
-                    remember_density_thickness_text(density_input, not is_density, density_input.text())
-                density_input.setValidator(density_validator if is_density else thickness_validator)
-                density_input.setText(density_thickness_memory_text(density_input, is_density))
-                density_input.setToolTip("Relative density percentage." if is_density else "Thickness in millimeters.")
-                field_label.setText(label_text if is_density else "Thickness")
-                unit.setText("%" if is_density else "mm")
-                mode_button.setText("Density" if is_density else "Thickness")
-                mode_button.setStyleSheet(self._density_thickness_mode_button_style(is_density))
-
-            density_input.textChanged.connect(
-                lambda text: remember_density_thickness_text(density_input, mode_button.isChecked(), text)
+            density_input.editingFinished.connect(
+                lambda m=mode: self._recompute_density_thickness_pair(m, DENSITY_SOURCE)
             )
-            mode_button.setChecked(True)
-            mode_button.toggled.connect(lambda checked: _sync_mode(checked))
-            _sync_mode(True, remember_previous=False)
+            thickness_input.editingFinished.connect(
+                lambda m=mode: self._recompute_density_thickness_pair(m, THICKNESS_SOURCE)
+            )
 
             row.addWidget(field_label)
             row.addWidget(density_input)
             row.addWidget(unit)
-            row.addWidget(mode_button)
+            row.addWidget(thickness_label)
+            row.addSpacing(THICKNESS_LABEL_INPUT_GAP)
+            row.addWidget(thickness_input)
+            row.addWidget(thickness_unit)
             row.addStretch()
             layout.addWidget(row_widget)
 
@@ -561,8 +566,7 @@ class ModePageCoreMixin:
                 self.app.tpms_morphology,
                 self.app.tpms_solid_phase,
                 self.app._set_tpms_morphology,
-                FORM_LABEL_MIN_WIDTH,
-                FORM_ROW_SPACING,
+                self._make_combo([]),
             )
             self.app.tpms_morphology_selectors[mode] = selector
             selector.setVisible(self.app.current_main_tab == "tpms")
@@ -596,23 +600,3 @@ class ModePageCoreMixin:
             subtitle.setWordWrap(True)
             layout.addWidget(subtitle)
             return subtitle
-
-        def _attach_mode_equation_toggle(self, mode: str) -> QPushButton | None:
-            type_meta = self.app.input_meta.get(f"{mode}_type", {})
-            row_widget = type_meta.get("row")
-            if row_widget is None:
-                return None
-            row = row_widget.layout()
-            if row is None:
-                return None
-            button = make_equation_toggle_button(UI_LABELS["EN"].get("equation_toggle", "Equation"), False)
-            row.insertWidget(max(0, row.count() - 2), button)
-            return button
-
-        def _bind_equation_structure_selector(self, mode: str, toggle: QPushButton) -> None:
-            """Disable the mode's lattice selector while a custom equation is active."""
-            selector = self.app.inputs.get(f"{mode}_type")
-            if selector is None:
-                return
-            toggle.toggled.connect(lambda checked, widget=selector: widget.setEnabled(not checked))
-            selector.setEnabled(not toggle.isChecked())

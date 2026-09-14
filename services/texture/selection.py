@@ -46,7 +46,6 @@ class SelectionController:
         self.brush_radius = DEFAULT_BRUSH_RADIUS_PX
         self.surface_angle_degrees = DEFAULT_SURFACE_ANGLE_DEGREES
         self.is_painting = False
-        self._capture_callback = None
 
         # Seçilen hücrelerin görsel aktörü ve vedo mesh'i
         self.selection_vedo_mesh = None
@@ -275,22 +274,6 @@ class SelectionController:
         self.picker.PickFromListOn()
         self.picker.AddPickList(actor)
 
-    def begin_surface_capture(self, callback) -> None:
-        """Capture the next visible surface hit without changing face selection."""
-        self._capture_callback = callback
-
-    def _capture_surface_hit(self, click_pos) -> bool:
-        """Deliver one picked cell and world position to a pending callback."""
-        if self._capture_callback is None:
-            return False
-        x, y = click_pos
-        self.picker.Pick(x, y, 0, self.plotter.renderer)
-        if self.picker.GetCellId() < 0:
-            return True
-        callback, self._capture_callback = self._capture_callback, None
-        callback(self.picker.GetCellId(), tuple(float(value) for value in self.picker.GetPickPosition()))
-        return True
-
     # ==========================================================================
     # VTK OBSERVERS (FARE ETKİLEŞİMLERİ)
     # ==========================================================================
@@ -298,9 +281,6 @@ class SelectionController:
     def on_left_button_press(self, obj, event):
         """Fare sol tuşuna basıldığında tetiklenir."""
         if not self.mesh or not self.plotter or not self.interactor:
-            return
-
-        if self._capture_surface_hit(self.interactor.GetEventPosition()):
             return
 
         if self._requires_ctrl_selection() and not self._has_selection_modifier():

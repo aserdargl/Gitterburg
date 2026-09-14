@@ -5,6 +5,8 @@ from __future__ import annotations
 import numpy as np
 
 from services.model_mesh_parts import materialize_model_mesh
+from services.step_export_progress import ignore_step_progress
+from services.task_cancellation import raise_if_task_cancelled
 
 
 class GeometryBackgroundCallbacksMixin:
@@ -24,19 +26,21 @@ class GeometryBackgroundCallbacksMixin:
         self._sync_imported_geometry_boundary_options(auto_select=True)
         self.imported_geometry_label.setText(geometry.name)
         self.imported_geometry_label.show()
-        self._show_imported_mesh(geometry.mesh, reset_camera=True)
+        self._show_imported_mesh(geometry.mesh, reset_camera=True, native_source=getattr(geometry, "step_native_source", None))
         self.status.setText(f"Custom geometry loaded and selected as boundary: {geometry.name}")
 
-    def _show_imported_mesh(self, mesh, *, reset_camera: bool, overlay_info: dict | None = None) -> None:
+    def _show_imported_mesh(self, mesh, *, reset_camera: bool, overlay_info: dict | None = None, native_source=None) -> None:
         """Display imported geometry immediately through the shared viewport path."""
         self._prepare_imported_mesh_preview()
         self.current_mesh = mesh
+        self.current_step_native_source = native_source
         self.current_import_overlay_info = overlay_info
         self.apply_render_settings(reset_camera=reset_camera)
 
     def _prepare_imported_mesh_preview(self) -> None:
         """Clear generated-model state that could obscure an imported surface."""
         self.current_model = None
+        self.current_model_is_visual_preview = False
         self.current_import_overlay_info = None
         self.current_solid_mesh = None
         self.current_mesh_parts = []
@@ -59,10 +63,12 @@ class GeometryBackgroundCallbacksMixin:
         return self._export_mesh_files(filename, vertices, faces, wall_parts, mesh_format)
 
     @classmethod
-    def _export_current_step_solid(cls, filename: str, model, mesh) -> str:
+    def _export_current_step_solid(cls, filename: str, model, mesh, cancel_check=None, progress=ignore_step_progress, native_source=None):
         """Materialize and write STEP geometry entirely in the worker."""
+        raise_if_task_cancelled(cancel_check)
         vertices, faces = cls._export_mesh_arrays(model, mesh)
-        return cls._export_step_solid_file(filename, vertices, faces)
+        source = getattr(model, "step_native_source", None) if model is not None else native_source
+        return cls._export_step_solid_file(filename, vertices, faces, cancel_check, progress, source)
 
     @staticmethod
     def _export_mesh_arrays(model, mesh) -> tuple[np.ndarray, np.ndarray]:
@@ -70,7 +76,7 @@ class GeometryBackgroundCallbacksMixin:
         if model is not None:
             return materialize_model_mesh(model)
         faces = np.asarray(mesh.faces, dtype=np.int32).reshape(-1, 4)[:, 1:]
-        return np.asarray(mesh.points, dtype=np.float32), faces
+        return np.asarray(mesh.points), faces
 
     @classmethod
     def _subdivide_texture_payload(cls, payload, selected):

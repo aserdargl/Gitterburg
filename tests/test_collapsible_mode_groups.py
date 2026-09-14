@@ -30,16 +30,16 @@ class CollapsibleModeGroupsTest(unittest.TestCase):
 
         self.assertIsInstance(group, CollapsibleGroupBox)
         self.assertFalse(child.isVisible())
-        self.assertTrue(group.title().endswith(" >"))
+        self.assertTrue(group.title().startswith(">  "))
 
     def test_shared_collapsible_group_titles_are_black_and_larger(self) -> None:
         """Clickable mode cluster headers must keep black, larger title text."""
         from constants import COLLAPSIBLE_GROUP_INDICATOR_STYLE
 
-        self.assertIn("QGroupBox { color: #000000", COLLAPSIBLE_GROUP_INDICATOR_STYLE)
+        self.assertIn("QGroupBox { color: #18212F", COLLAPSIBLE_GROUP_INDICATOR_STYLE)
         self.assertIn("QGroupBox::title", COLLAPSIBLE_GROUP_INDICATOR_STYLE)
-        self.assertIn("color: #000000", COLLAPSIBLE_GROUP_INDICATOR_STYLE)
-        self.assertIn("font-size: 11pt", COLLAPSIBLE_GROUP_INDICATOR_STYLE)
+        self.assertIn("color: #18212F", COLLAPSIBLE_GROUP_INDICATOR_STYLE)
+        self.assertIn("font-size: 12px", COLLAPSIBLE_GROUP_INDICATOR_STYLE)
 
     def test_parameter_menu_does_not_own_lined_group_titles(self) -> None:
         """Lined cluster titles must stay on the shared collapsible group owner."""
@@ -87,6 +87,21 @@ class CollapsibleModeGroupsTest(unittest.TestCase):
         self.assertNotIn("create_unit_cell_geometry_group", pages)
         self.assertNotIn("add_unit_cell_geometry_controls", pages)
         self.assertNotIn("layout.addWidget(group)", controls)
+
+    def test_unit_cell_group_creation_blocks_reentrant_duplicates(self) -> None:
+        """Selector signals must not create a second metric group while the first builds."""
+        fields = (ROOT / "ui_components" / "mode_page_fields_mixin.py").read_text(encoding="utf-8")
+        block = fields.split("def _add_unit_cell_geometry_group", 1)[1]
+        block = block.split("def _remove_unit_cell_geometry_group", 1)[0]
+        self.assertIn('geometry["group"] = _UNIT_CELL_GROUP_BUILDING', block)
+        self.assertLess(block.index("_UNIT_CELL_GROUP_BUILDING"), block.index("create_unit_cell_geometry_group"))
+
+    def test_removed_unit_cell_group_hides_before_deferred_delete(self) -> None:
+        """A family refresh must not leave the replaced metric group visibly overpainted."""
+        fields = (ROOT / "ui_components" / "mode_page_fields_mixin.py").read_text(encoding="utf-8")
+        block = fields.split("def _remove_unit_cell_geometry_group", 1)[1]
+        block = block.split("def _add_graded_mode_selector", 1)[0]
+        self.assertLess(block.index("group.hide()"), block.index("group.deleteLater()"))
 
     def test_mode_tab_groups_do_not_restore_direct_group_boxes(self) -> None:
         """Mode-tab clusters must stay wired to the shared collapsible group owner."""

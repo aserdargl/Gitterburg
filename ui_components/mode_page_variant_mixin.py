@@ -3,7 +3,6 @@ from PySide6.QtGui import QDoubleValidator
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QWidget
 
 from localization import PAGE_TITLES
-from .parameter_menu_group import create_parameter_menu_group
 
 _SLIDER_MIN = -500   # → -5.00
 _SLIDER_MAX = 500    # →  5.00
@@ -62,8 +61,6 @@ class ModePageVariantMixin:
                 },
             }
             controls["group"].setTitle("Twist Parametreleri" if is_tr else "Twist Parameters")
-            if "button" in controls:
-                controls["button"].setText("Twist")
             controls["toggle"].setText("Twist")
             if "after_toggle" in controls:
                 controls["after_toggle"].setText("Generated Twist" if not is_tr else "Generated Twist")
@@ -71,9 +68,7 @@ class ModePageVariantMixin:
                 row["label"].setText(label_sets["TR" if is_tr else "EN"][label_key])
 
         def _add_twist_fields(self, mode):
-            host, menu_layout, menu_button = create_parameter_menu_group("Twist")
             group = self._make_group(PAGE_TITLES["EN"]["twist"])
-            menu_layout.addWidget(group)
             toggles_row = QWidget()
             toggles_layout = QHBoxLayout(toggles_row)
             toggles_layout.setContentsMargins(0, 0, 0, 0)
@@ -143,10 +138,10 @@ class ModePageVariantMixin:
                 self.app.twist_controls = {}
             self.app.twist_controls[mode] = {
                 "group": group,
-                "button": menu_button,
                 "toggle": toggle,
                 "after_toggle": after_toggle,
                 "rows": rows,
             }
             self._update_twist_ui_for_mode(mode)
-            return host
+            group.setChecked(False)
+            return group

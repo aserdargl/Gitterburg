@@ -79,7 +79,7 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         )
         self.assertLess(
             source.index("layout.addStretch()"),
-            source.index("layout.addWidget(self._create_fdm_actions_group())"),
+            source.index("command_layout.insertWidget(command_layout.count() - 1, self.app.fdm_actions_group)"),
         )
 
     def test_fdm_sticky_hide_does_not_force_old_blank_page_height(self) -> None:

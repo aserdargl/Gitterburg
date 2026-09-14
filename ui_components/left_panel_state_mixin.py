@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .command_bar_constants import INSPECTOR_DEFAULT_WIDTH, INSPECTOR_WIDTH_STATE_KEY
+
 from pathlib import Path
 
 from PySide6.QtCore import QTimer
@@ -17,6 +19,7 @@ from PySide6.QtWidgets import (
 from constants import TRUSS_LATTICE_LABEL
 from services.app_data_paths import app_data_file
 from ui_components.feature_workbench_constants import FEATURE_ROUTES_STATE_KEY
+from ui_components.density_thickness_state_migration import migrate_density_thickness_inputs
 from services.advanced_porous_spinodal_state_migration import migrate_spinodal_saved_inputs
 from services.mesh_spacing import mesh_spacing_text, normalized_mesh_spacing
 from services.model_service_constants import (
@@ -59,8 +62,7 @@ from ui_components.scalar_bar_state import (
 )
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
-LEFT_PANEL_STATE_VERSION = 8
-LEFT_PANEL_INPUT_WIDTHS_KEY = "input_panel_widths_by_mode"
+LEFT_PANEL_STATE_VERSION = 9
 LEFT_PANEL_MODE_OPTIONS_KEY = "mode_options"
 LEFT_PANEL_MULTIPLE_STATE_KEY = "multiple_state"
 LEFT_PANEL_SEQUENTIAL_STATES_KEY = "sequential_states"
@@ -91,7 +93,7 @@ CORE_LAYER_VOLUME_STATE_KEYS = (
     CORE_LAYER_SUBTRACT_WIDTH_Y_KEY,
     CORE_LAYER_SUBTRACT_HEIGHT_KEY,
 )
-HYBRID_LOCAL_ONLY_INPUT_KEYS = frozenset({"Hybrid_type", "Hybrid_custom_enabled", "Hybrid_custom_eq"})
+HYBRID_LOCAL_ONLY_INPUT_KEYS = frozenset({"Hybrid_type", "Hybrid_custom_eq"})
 
 
 def _set_combo_value(widget, text: str) -> None:
@@ -212,7 +214,7 @@ class LeftPanelStateMixin:
             "version": LEFT_PANEL_STATE_VERSION,
             "inputs": self._collect_left_panel_inputs(),
             FEATURE_ROUTES_STATE_KEY: self._collect_feature_workbench_routes(),
-            LEFT_PANEL_INPUT_WIDTHS_KEY: self._collect_input_panel_widths(),
+            INSPECTOR_WIDTH_STATE_KEY: getattr(self, "inspector_width", INSPECTOR_DEFAULT_WIDTH),
             LEFT_PANEL_MODE_OPTIONS_KEY: self._collect_left_panel_mode_options(),
             LEFT_PANEL_MULTIPLE_STATE_KEY: self._collect_left_panel_multiple_state(),
             LEFT_PANEL_SEQUENTIAL_STATES_KEY: self._collect_left_panel_sequential_states(),
@@ -341,40 +343,11 @@ class LeftPanelStateMixin:
         created = getattr(self, "_created_mode_pages", None)
         return created is None or mode in created
 
-    def _collect_input_panel_widths(self) -> dict[str, int]:
-        widths = getattr(self, "_manual_input_panel_width_by_mode", {})
-        return {
-            str(mode): self._clamp_input_panel_width(int(width))
-            for mode, width in widths.items()
-            if self._is_valid_panel_width(mode, width)
-        }
-
-    @staticmethod
-    def _is_valid_panel_width(mode: object, width: object) -> bool:
-        try:
-            int(width)
-        except (TypeError, ValueError):
-            return False
-        return str(mode).strip() != ""
-
     def _restore_input_panel_widths(self, state: dict) -> None:
-        widths = state.get(LEFT_PANEL_INPUT_WIDTHS_KEY, {})
-        if not isinstance(widths, dict):
-            widths = {}
-        self._manual_input_panel_width_by_mode = self._normalized_panel_widths(widths)
-
-    def _normalized_panel_widths(self, widths: dict) -> dict[str, int]:
-        result: dict[str, int] = {}
-        for mode, width in widths.items():
-            if self._should_restore_panel_width(mode, width):
-                result[str(mode)] = self._clamp_input_panel_width(int(width))
-        return result
-
-    def _should_restore_panel_width(self, mode: object, width: object) -> bool:
-        return (
-            str(mode) in getattr(self, "all_modes", [])
-            and self._is_valid_panel_width(mode, width)
-        )
+        width = state.get(INSPECTOR_WIDTH_STATE_KEY, INSPECTOR_DEFAULT_WIDTH)
+        if not isinstance(width, (int, float)) or isinstance(width, bool):
+            width = INSPECTOR_DEFAULT_WIDTH
+        self.inspector_width = self._clamp_input_panel_width(width)
 
     def _apply_left_panel_state(self, state: dict) -> None:
         self._remember_left_panel_state(state)
@@ -392,7 +365,8 @@ class LeftPanelStateMixin:
         multiple = state.get(LEFT_PANEL_MULTIPLE_STATE_KEY, {})
         sequential = state.get(LEFT_PANEL_SEQUENTIAL_STATES_KEY, {})
         self._left_panel_restored_version = version
-        restored_inputs = migrate_spinodal_saved_inputs(inputs, version) if isinstance(inputs, dict) else {}
+        spinodal_inputs = migrate_spinodal_saved_inputs(inputs, version) if isinstance(inputs, dict) else {}
+        restored_inputs = migrate_density_thickness_inputs(spinodal_inputs)
         setattr(self, LEFT_PANEL_RESTORED_INPUTS_ATTR, restored_inputs)
         setattr(self, LEFT_PANEL_RESTORED_MODE_OPTIONS_ATTR, dict(mode_options) if isinstance(mode_options, dict) else {})
         setattr(self, LEFT_PANEL_RESTORED_MULTIPLE_ATTR, dict(multiple) if isinstance(multiple, dict) else {})
@@ -641,7 +615,6 @@ class LeftPanelStateMixin:
         region["name"].setText(str(state.get("name", f"Structure {index + 1}")))
         self._apply_widget_value(region["family"], self._left_panel_family_display(state.get("family")))
         self._apply_widget_value(region["tpms"], state.get("tpms"))
-        self._apply_widget_value(region["custom"], state.get("custom_enabled"))
         region["eq"].setPlainText(str(state.get("custom_equation", "")))
         region["density"].setText(str(state.get("density", "30")))
         self._apply_structure_parameter_state(region, state)

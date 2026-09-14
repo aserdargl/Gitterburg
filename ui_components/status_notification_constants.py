@@ -1,7 +1,9 @@
+from constants import C_BG_SOFT, C_BORDER
+
 STATUS_NOTIFICATION_HISTORY_LIMIT = 50
 STATUS_FRAME_STYLE = (
-    "QFrame#PanelFrame { background: #DCEED8; border: 1px solid #78A870; "
-    "border-radius: 8px; }"
+    f"QFrame#PanelFrame {{ background: {C_BG_SOFT}; border: 1px solid {C_BORDER}; "
+    "border-radius: 3px; }"
 )
 
 STATUS_TEXT_STYLES = {

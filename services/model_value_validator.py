@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from services.sandwich_rounding_constants import SANDWICH_ROUNDING_KEY
+
 from math import isfinite, pi, sqrt
 from typing import Any
 
@@ -200,6 +202,9 @@ def _validate_positive_fields(fields: dict[str, float]) -> None:
 def _validate_sandwich_values(values: dict[str, Any]) -> None:
     if not values.get("sandwich_enabled"):
         return
+    rounding = float(values.get(SANDWICH_ROUNDING_KEY, 0.0))
+    if not isfinite(rounding) or rounding < 0.0:
+        raise ValueError("Sandwich rounding radius must be finite and non-negative.")
     thickness = float(values.get("sandwich_thickness", 0.0))
     if thickness <= 0:
         raise ValueError("Sandwich panel thickness must be greater than 0.")

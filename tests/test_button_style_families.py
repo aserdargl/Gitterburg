@@ -236,14 +236,14 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         source = (ROOT / "ui_components" / "texture_studio_mixin.py").read_text(encoding="utf-8")
         dock = (ROOT / "ui_components" / "texture_actions_dock.py").read_text(encoding="utf-8")
         self.assertNotIn("_make_texture_actions_group", source)
-        self.assertIn("STICKY_ACTION_BUTTON_WIDTH, ACTION_BUTTON_HEIGHT", dock)
+        self.assertIn("configure_command_button", dock)
         self.assertIn('buttons["preview"].clicked.connect(owner.preview_texture_operation)', dock)
         self.assertIn('for name in ("preview", "apply", "export")', dock)
         self.assertNotIn('"live":', dock)
         self.assertIn("QCheckBox(TEXTURE_LIVE_TOGGLE_TEXT)", source)
         self.assertEqual("Visual Preview", TEXTURE_PREVIEW_BUTTON_TEXT)
         self.assertIn("TEXTURE_VISUAL_PREVIEW_BUTTON_WIDTH", dock)
-        self.assertIn('button.setProperty("_gitterburg_keep_button_size", True)', dock)
+        self.assertIn("COMMAND_PRIMARY", dock)
         self.assertGreater(TEXTURE_VISUAL_PREVIEW_BUTTON_WIDTH, 80)
 
     def test_texture_import_uses_the_central_stl_import_path(self) -> None:
@@ -284,13 +284,13 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         self.assertIn("local_action_button_style(", generation_path.read_text(encoding="utf-8"))
         self.assertNotIn("background: #F7F4E8; color: #1E2E4A", visual_path.read_text(encoding="utf-8"))
 
-    def test_equation_toggle_fallback_uses_factory(self) -> None:
-        """Equation toggle fallback should use the central button factory."""
+    def test_equation_button_source_is_removed_from_standard_modes(self) -> None:
+        """Standard modes must drive custom equations from the structure selector."""
         path = ROOT / "ui_components" / "mode_pages.py"
         source = _function_source(path, "create_mode_page")
-        self.assertIn("make_equation_toggle_button(", source)
-        self.assertNotIn("QPushButton(UI_LABELS[\"EN\"].get(\"equation_toggle\", \"Equation\")", source)
-        self.assertNotIn("set_button_family(custom_toggle, ButtonFamily.EQUATION_TOGGLE)", source)
+        self.assertIn("items_with_equation_choice(self._items_for_mode(mode))", source)
+        self.assertIn("structure_selector.currentTextChanged.connect(on_structure_changed)", source)
+        self.assertNotIn("make_equation_toggle_button", source)
 
     def test_region_studio_menu_uses_shared_popup_style(self) -> None:
         """Color menu styling must come from the shared popup style helper."""

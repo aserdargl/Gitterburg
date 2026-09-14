@@ -26,7 +26,6 @@ from services.mesh_auto_spacing_constants import (
 from core.acceleration_warning_state import pop_rust_acceleration_warning
 from services.performance_runtime import settings_for_profile
 from services.render_result import RenderResult
-from services.model_service_constants import PHYSICAL_THICKNESS_PROFILE_KEY
 from services.model_value_validator import validate_model_values
 from services.mesh_representation import (
     MESH_REPRESENTATION_KEY,
@@ -37,6 +36,7 @@ from services.tetra_interior_policy import (
     ADAPTIVE_TETRA_INTERIOR_KEY,
     DEFAULT_ADAPTIVE_TETRA_INTERIOR,
 )
+from services.structure_equation_choice import is_equation_structure
 from services.worker_messages import GENERATION_CANCELLED_MESSAGE
 from ui_components.generation_status_formatter import GenerationStatusInput
 
@@ -274,6 +274,9 @@ class MainWindowGenerationMixin:
             checkbox = getattr(self, "adaptive_tetra_interior_checkbox", None)
             if checkbox is not None:
                 checkbox.setVisible(self.mesh_representation == TETRAHEDRAL_VOLUME)
+            options = getattr(self, "mesh_options_button", None)
+            if options is not None:
+                options.setVisible(self.mesh_representation == TETRAHEDRAL_VOLUME)
 
         def _update_gradient_button_state(self) -> None:
             decision = self.scalar_overlay_policy.button_state(self._scalar_overlay_button_input())
@@ -693,8 +696,11 @@ class MainWindowGenerationMixin:
             return self.current_model.description
 
         def _custom_generation_enabled(self, mode: str) -> bool:
-            input_key = f"{mode}_custom_enabled"
-            return input_key in self.inputs and self.inputs[input_key].isChecked()
+            selector = self.inputs.get(f"{mode}_type")
+            if selector is not None:
+                return is_equation_structure(selector.currentText())
+            toggle = self.inputs.get(f"{mode}_custom_enabled")
+            return toggle is not None and toggle.isChecked()
 
         def _next_generation_id(self) -> int:
             self._generation_counter += 1
@@ -841,7 +847,6 @@ class MainWindowGenerationMixin:
                 self.live_input_validation_controller.clear(request.mode)
             self.current_solid_mesh = None
             self._mark_current_model_kind(request.preview, request.cache_key, request.direct_geometry)
-            self._update_wall_layers_thickness_result(request.mode, cached_model)
             self._render_current_model(request.mode, request.preview)
             if not request.preview and not request.direct_geometry:
                 self.record_last_generated_product(request.mode)
@@ -880,7 +885,6 @@ class MainWindowGenerationMixin:
             self.current_model = model
             self.current_solid_mesh = None
             self._mark_current_model_kind(preview, cache_key, direct_geometry)
-            self._update_wall_layers_thickness_result(mode, model)
             self._render_current_model(mode, preview)
             if not preview and not direct_geometry:
                 self.record_last_generated_product(mode)
@@ -904,15 +908,6 @@ class MainWindowGenerationMixin:
                 self.model_cache.store_preview(cache_key, model, PREVIEW_MODEL_CACHE_LIMIT_BYTES)
                 return
             self.model_cache.store(cache_key, model)
-
-        def _update_wall_layers_thickness_result(self, mode: str, model) -> None:
-            """Show density-derived physical thickness below the Wall Layers density control."""
-            label = getattr(self, "wall_layers_generated_thickness_result", None)
-            toggle = self.inputs.get("Wall Layers_thickness_control_mode")
-            if mode != "Wall Layers" or label is None or toggle is None or not toggle.isChecked():
-                return
-            thickness = float(model.profile.get(PHYSICAL_THICKNESS_PROFILE_KEY, 0.0) or 0.0)
-            label.setText(f"Generated Thickness: {thickness:.3g} mm")
 
         def _show_rust_acceleration_warning(self) -> None:
             warning = pop_rust_acceleration_warning()

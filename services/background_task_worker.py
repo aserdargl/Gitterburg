@@ -16,12 +16,14 @@ class BackgroundTaskWorker(QObject):
     finished = Signal(str, object)
     failed = Signal(str, str)
     cancelled = Signal(str)
+    progress = Signal(str, str)
 
-    def __init__(self, task_id: str, task: Callable, cancellable: bool = False) -> None:
+    def __init__(self, task_id: str, task: Callable, cancellable: bool = False, reports_progress: bool = False) -> None:
         super().__init__()
         self._task_id = task_id
         self._task = task
         self._cancellable = cancellable
+        self._reports_progress = reports_progress
         self._cancel_requested = False
         self._outcome: tuple[bool, object] | None = None
 
@@ -42,18 +44,35 @@ class BackgroundTaskWorker(QObject):
         """Execute the task and return its result through Qt signals."""
         try:
             self._log_bake_event("worker started")
-            result = self._task(self.is_cancel_requested) if self._cancellable else self._task()
-            self._outcome = (True, result)
-            self._log_bake_event("worker finished")
-            self.finished.emit(self._task_id, result)
+            result = self._execute_task()
+            self._finish_successfully(result)
         except TaskCancelledError:
-            self._outcome = (False, None)
-            self._log_bake_event("worker cancelled")
-            self.cancelled.emit(self._task_id)
+            self._finish_cancelled()
         except Exception as exc:
-            self._outcome = (False, str(exc))
-            self._log_bake_event("worker failed: %s", exc)
-            self.failed.emit(self._task_id, str(exc))
+            self._finish_failed(str(exc))
+
+    def _finish_successfully(self, result) -> None:
+        self._outcome = (True, result)
+        self._log_bake_event("worker finished")
+        self.finished.emit(self._task_id, result)
+
+    def _finish_cancelled(self) -> None:
+        self._outcome = (False, None)
+        self._log_bake_event("worker cancelled")
+        self.cancelled.emit(self._task_id)
+
+    def _finish_failed(self, reason: str) -> None:
+        self._outcome = (False, reason)
+        self._log_bake_event("worker failed: %s", reason)
+        self.failed.emit(self._task_id, reason)
+
+    def _execute_task(self):
+        if self._reports_progress:
+            return self._task(self.is_cancel_requested, self._report_progress)
+        return self._task(self.is_cancel_requested) if self._cancellable else self._task()
+
+    def _report_progress(self, message: str) -> None:
+        self.progress.emit(self._task_id, message)
 
     def _log_bake_event(self, message: str, *args) -> None:
         """Log only the advanced brick apply task to avoid unrelated task noise."""

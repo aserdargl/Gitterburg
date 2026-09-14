@@ -1,3 +1,4 @@
+from .inspector_sections import organize_inspector_sections
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QCheckBox, QLabel, QLineEdit,
@@ -9,6 +10,7 @@ from localization import PAGE_TITLES, UI_LABELS
 from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X_LABEL, SAMPLE_WIDTH_Y_LABEL
 from services.negative_geometry_constants import NEGATIVE_BUTTON_LABEL
 from services.structure_item_catalog import structure_items_for_family
+from services.structure_equation_choice import items_with_equation_choice
 from services.lattice_variant_constants import LATTICE_VARIANT_KEY, LATTICE_VARIANTS
 from services.ui_performance_constants import (
     UI_STEP_DIMENSION_FIELDS_CREATED,
@@ -34,10 +36,10 @@ from .button_styles import (
     action_button_style,
     header_button_style,
 )
-from .button_factory import make_equation_toggle_button
 from .equation_editor_factory import create_custom_equation_editor
 from .custom_strut_editor_dialog import show_custom_strut_editor
 from .coordinate_system_selector import CoordinateSystemSelector
+from .structure_equation_selection import sync_structure_equation_editor
 
 _SLIDER_MIN = -500   # → -5.00
 _SLIDER_MAX = 500    # →  5.00
@@ -134,7 +136,7 @@ class ModePageBuilder(
         )
         record_ui_performance_step(UI_STEP_MODE_PAGE_HEADER_CREATED)
 
-        type_items = self._items_for_mode(mode)
+        type_items = items_with_equation_choice(self._items_for_mode(mode))
         selector_row = QWidget()
         selector_layout = QVBoxLayout(selector_row)
         selector_layout.setContentsMargins(0, 0, 0, 0)
@@ -210,12 +212,6 @@ class ModePageBuilder(
             layout.addWidget(coord_note)
             boundary_widget.currentTextChanged.connect(lambda _, m=mode: self._update_coord_note(m))
 
-        custom_key = f"{mode}_custom_enabled"
-        custom_toggle = self._attach_mode_equation_toggle(mode)
-        if custom_toggle is None:
-            custom_toggle = make_equation_toggle_button(UI_LABELS["EN"].get("equation_toggle", "Equation"), False)
-        self.app.inputs[custom_key] = custom_toggle
-        self._bind_equation_structure_selector(mode, custom_toggle)
         custom_group = self._make_group(PAGE_TITLES["EN"]["custom"])
         custom_group.setVisible(False)
         custom_layout = custom_group.layout()
@@ -223,17 +219,12 @@ class ModePageBuilder(
         custom_editor.setEnabled(False)
         custom_editor.setVisible(False)
 
-        def on_toggle(checked):
-            custom_toggle.setStyleSheet(self._equation_toggle_button_style(bool(checked)))
-            custom_editor.setEnabled(checked)
-            custom_editor.setVisible(checked)
-            custom_group.setVisible(checked)
-            if checked:
-                custom_editor.setStyleSheet("background-color: white;")
-            else:
-                custom_editor.setStyleSheet("")
+        def on_structure_changed(structure_name):
+            sync_structure_equation_editor(structure_name, custom_editor, custom_group)
 
-        custom_toggle.toggled.connect(on_toggle)
+        structure_selector = self.app.inputs[f"{mode}_type"]
+        structure_selector.currentTextChanged.connect(on_structure_changed)
+        on_structure_changed(structure_selector.currentText())
 
         self.app.inputs[f"{mode}_custom_eq"] = custom_editor
         custom_layout.addWidget(custom_editor)
@@ -281,7 +272,6 @@ class ModePageBuilder(
         self.app.page_meta[mode] = {
             "title": title,
             "subtitle": subtitle,
-            "custom_toggle": custom_toggle,
             "custom_editor": custom_editor,
             "section_titles": {
                 "custom": custom_group,
@@ -308,6 +298,7 @@ class ModePageBuilder(
             },
         }
         self._sync_unit_cell_geometry_group(mode)
+        organize_inspector_sections(self, mode, layout, selector_row, sample, twist_group)
         self.app.update_radius_state(mode)
         record_ui_performance_step(UI_STEP_SEQUENTIAL_CONTROLS_CREATED)
         layout.addStretch()

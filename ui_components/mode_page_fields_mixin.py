@@ -16,6 +16,7 @@ from services.mesh_spacing import mesh_spacing_unit_range
 from services.fusion_mode_constants import FUSION_WORKSPACE_MODES
 from services.multiple_design_constants import MULTIPLE_SPACING_INPUT_KEY
 from services.structure_item_catalog import canonical_structure_item
+from services.structure_equation_choice import items_with_equation_choice
 from services.lattice_variant_constants import LATTICE_VARIANT_KEY
 from services.z_origin import z_origin_input_key
 from services.z_origin_constants import (
@@ -25,6 +26,7 @@ from services.z_origin_constants import (
     Z_ORIGIN_TOOLTIP,
 )
 from ui_components.structure_combo_tooltips import apply_structure_item_tooltips
+from ui_components.structure_equation_selection import sync_structure_equation_editor
 from ui_components.unit_cell_geometry_controls import (
     create_unit_cell_geometry_group,
     unit_cell_metric_input_keys,
@@ -59,7 +61,16 @@ from services.wall_parameter_solver import (
 from .custom_widgets import (
     _NoScrollComboBox,
 )
+from .density_thickness_pair_constants import (
+    DENSITY_SOURCE,
+    DENSITY_THICKNESS_INPUT_SUFFIX,
+    DENSITY_THICKNESS_SOURCE_PROPERTY,
+    THICKNESS_SOURCE,
+)
+
 from .collapsible_group_box import create_collapsible_group_box
+
+_UNIT_CELL_GROUP_BUILDING = object()
 
 _SLIDER_MIN = -500   # → -5.00
 _SLIDER_MAX = 500    # →  5.00
@@ -73,6 +84,7 @@ class ModePageFieldsMixin:
             if mode == "Normal":
                 self._add_density_mode_input(layout, "Normal", "Normal_dens", "Relative Density")
                 self.add_input(layout, "Normal_cell", "Unit Cell Size", 1, "mm")
+                self._connect_density_thickness_dependencies("Normal")
 
             elif mode == "Gradient":
                 # ── Mode toggle ───────────────────────────────────────────────
@@ -350,6 +362,7 @@ class ModePageFieldsMixin:
             elif mode == "Shift":
                 self._add_density_mode_input(layout, "Shift", "Shift_dens", "Relative Density")
                 self.add_input(layout, "Shift_cell", "Unit Cell Size", 1, "mm")
+                self._connect_density_thickness_dependencies("Shift")
                 self.add_input(layout, "shift_axis", "Shift Axis", is_dropdown=True, combo_items=AXES_ITEMS, wide=196)
                 self.add_input(layout, "shift_angle", "Shift Angle", 45, "deg")
 
@@ -357,12 +370,9 @@ class ModePageFieldsMixin:
                 self._add_density_mode_input(layout, mode, "Wall Layers_dens", "Relative Density")
                 result = QLabel("Generated Thickness: -")
                 result.setProperty("role", "subtle")
-                density_button = self.app.inputs[f"{mode}_thickness_control_mode"]
-                result.setVisible(density_button.isChecked())
-                density_button.toggled.connect(result.setVisible)
-                layout.addWidget(result)
-                self.app.wall_layers_generated_thickness_result = result
+                result.hide()
                 self.add_input(layout, "Wall Layers_cell", "Unit Cell Size", 1, "mm")
+                self._connect_density_thickness_dependencies(mode)
                 self.add_input(layout, f"{mode}{CENTER_GAP_INPUT_SUFFIX}", "Gap", CENTER_GAP_DEFAULT_MM, "mm")
 
             elif mode == "Hierarchic":
@@ -520,6 +530,73 @@ class ModePageFieldsMixin:
             result.setText(f"Total Thickness: {total:.3g} mm")
 
         # ── Reactive parameter coupling (density ⇄ thickness ⇄ cell) ─────────
+        def _connect_density_thickness_dependencies(self, mode: str) -> None:
+            """Update the paired value after cell or structure changes."""
+            cell = self.app.inputs.get(f"{mode}_cell")
+            structure = self.app.inputs.get(f"{mode}_type")
+            if cell is not None:
+                cell.editingFinished.connect(lambda m=mode: self._recompute_density_thickness_pair(m))
+            if structure is not None:
+                structure.currentTextChanged.connect(lambda _text, m=mode: self._recompute_density_thickness_pair(m))
+
+        def _recompute_density_thickness_pair(self, mode: str, source: str | None = None) -> None:
+            """Recompute density or thickness from the edited paired input."""
+            widgets = self._density_thickness_pair_widgets(mode)
+            values = self._density_thickness_pair_values(widgets)
+            if values is None:
+                return
+            source = source or self._density_thickness_source(widgets)
+            calibration = self._density_thickness_calibration(widgets)
+            if calibration is None:
+                return
+            self._write_density_thickness_pair(widgets, calibration, values, source)
+
+        def _density_thickness_pair_widgets(self, mode: str) -> dict:
+            """Return widgets participating in a standard paired control."""
+            return {
+                DENSITY_SOURCE: self.app.inputs.get(f"{mode}_dens"),
+                THICKNESS_SOURCE: self.app.inputs.get(f"{mode}{DENSITY_THICKNESS_INPUT_SUFFIX}"),
+                _WALL_CELL: self.app.inputs.get(f"{mode}_cell"),
+                "structure": self.app.inputs.get(f"{mode}_type"),
+            }
+
+        @staticmethod
+        def _density_thickness_pair_values(widgets: dict) -> dict | None:
+            """Parse paired input values, returning none while an edit is incomplete."""
+            if any(widgets.get(key) is None for key in (DENSITY_SOURCE, THICKNESS_SOURCE, _WALL_CELL)):
+                return None
+            try:
+                return {key: float(widgets[key].text()) for key in (DENSITY_SOURCE, THICKNESS_SOURCE, _WALL_CELL)}
+            except ValueError:
+                return None
+
+        def _density_thickness_calibration(self, widgets: dict):
+            """Build the selected structure's cached conversion calibration."""
+            structure = widgets.get("structure")
+            if structure is None:
+                return None
+            family = "lattice" if getattr(self.app, "current_main_tab", "tpms") == "lattice" else "tpms"
+            try:
+                return build_calibration(family, structure.currentText())
+            except (KeyError, TypeError, ValueError):
+                return None
+
+        @staticmethod
+        def _density_thickness_source(widgets: dict) -> str:
+            source = widgets[DENSITY_SOURCE].property(DENSITY_THICKNESS_SOURCE_PROPERTY)
+            return THICKNESS_SOURCE if source == THICKNESS_SOURCE else DENSITY_SOURCE
+
+        def _write_density_thickness_pair(self, widgets, calibration, values, source: str) -> None:
+            """Write the dependent paired value without triggering another edit."""
+            density = widgets[DENSITY_SOURCE]
+            density.setProperty(DENSITY_THICKNESS_SOURCE_PROPERTY, source)
+            if source == THICKNESS_SOURCE:
+                value = calibration.thickness_to_density(values[THICKNESS_SOURCE], values[_WALL_CELL])
+                density.setText(f"{value:.3g}")
+                return
+            value = calibration.density_to_thickness(values[DENSITY_SOURCE], values[_WALL_CELL])
+            widgets[THICKNESS_SOURCE].setText(f"{value:.3g}")
+
         def _wall_lock_button(self, lock_suffix: str, target) -> QPushButton:
             """Create a checkable lock toggle bound to a coupled-parameter field."""
             button = QPushButton("\U0001F513")
@@ -818,13 +895,30 @@ class ModePageFieldsMixin:
             combo.setCurrentIndex(idx if idx >= 0 else 0)
             combo.blockSignals(False)
 
+        def _replace_mode_structure_items(self, mode: str, preferred_item=None) -> None:
+            combo = self.app.inputs.get(f"{mode}_type")
+            if combo is None:
+                return
+            items = items_with_equation_choice(self._items_for_mode(mode))
+            self._replace_combo_items(combo, items, preferred_item)
+            meta = self.app.page_meta.get(mode, {})
+            group = meta.get("section_titles", {}).get("custom")
+            sync_structure_equation_editor(combo.currentText(), meta.get("custom_editor"), group)
+
+        def _replace_region_structure_items(self, region: dict, family: str, preferred_item=None) -> None:
+            items = items_with_equation_choice(self._fusion_items_for_family(family))
+            self._replace_combo_items(region["tpms"], items, preferred_item)
+            sync_structure_equation_editor(
+                region["tpms"].currentText(),
+                region["eq"],
+                variant=region.get(LATTICE_VARIANT_KEY),
+            )
+
         def refresh_lattice_family_ui(self):
             """Refresh controls while preserving valid explicit selections."""
             for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic"]:
                 self._refresh_family_specific_controls(mode)
-                combo = self.app.inputs.get(f"{mode}_type")
-                if combo is not None:
-                    self._replace_combo_items(combo, self._items_for_mode(mode))
+                self._replace_mode_structure_items(mode)
             secondary = self.app.inputs.get("hi_type2")
             if secondary is not None:
                 self._replace_combo_items(secondary, self._hierarchic_secondary_items())
@@ -838,7 +932,7 @@ class ModePageFieldsMixin:
                         region["family"].blockSignals(False)
                     else:
                         family = self._family_key_from_text(region["family"].currentText())
-                    self._replace_combo_items(region["tpms"], self._fusion_items_for_family(family))
+                    self._replace_region_structure_items(region, family)
             for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic"]:
                 box = self.app.page_meta.get(mode, {}).get("equation_box")
                 if box is not None:
@@ -853,9 +947,7 @@ class ModePageFieldsMixin:
 
         def reset_tpms_mode_selection(self, mode: str) -> None:
             """Reset one newly restored TPMS page to the shared Gyroid default."""
-            combo = self.app.inputs.get(f"{mode}_type")
-            if combo is not None:
-                self._replace_combo_items(combo, self._items_for_mode(mode), DEFAULT_TPMS_ITEM)
+            self._replace_mode_structure_items(mode, DEFAULT_TPMS_ITEM)
             if mode == "Hierarchic":
                 secondary = self.app.inputs.get("hi_type2")
                 if secondary is not None:
@@ -869,7 +961,7 @@ class ModePageFieldsMixin:
             for region in getattr(self.app, state["structure_widgets_attr"], []):
                 family = self._family_key_from_text(region["family"].currentText())
                 if family == "tpms":
-                    self._replace_combo_items(region["tpms"], self._fusion_items_for_family(family), DEFAULT_TPMS_ITEM)
+                    self._replace_region_structure_items(region, family, DEFAULT_TPMS_ITEM)
 
         def _refresh_family_specific_controls(self, mode: str) -> None:
             type_meta = self.app.input_meta.get(f"{mode}_type", {})
@@ -891,6 +983,7 @@ class ModePageFieldsMixin:
             geometry = self.app.page_meta.get(mode, {}).get("unit_cell_geometry")
             if not geometry or geometry.get("group") is not None:
                 return
+            geometry["group"] = _UNIT_CELL_GROUP_BUILDING
             group = create_unit_cell_geometry_group(self, mode)
             group.hide()
             layout = geometry["layout"]
@@ -905,7 +998,10 @@ class ModePageFieldsMixin:
             if not geometry or geometry.get("group") is None:
                 return
             group = geometry["group"]
+            if group is _UNIT_CELL_GROUP_BUILDING:
+                return
             geometry["layout"].removeWidget(group)
+            group.hide()
             group.deleteLater()
             geometry["group"] = None
             for key in unit_cell_metric_input_keys(mode):

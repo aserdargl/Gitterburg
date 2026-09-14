@@ -6,6 +6,9 @@ from typing import Any, Callable
 
 import numpy as np
 
+from services.sandwich_rounding import rounded_sandwich_union, sandwich_footprint
+from services.sandwich_rounding_constants import SANDWICH_ROUNDING_KEY
+
 from core.analysis import calculate_mesh_stats, extract_partitioned_solid_mesh
 from core.grid import build_grid
 from services.fdm_layer_quantizer import quantize_vertices_to_fdm_layers
@@ -131,7 +134,7 @@ def _build_plate_field(
         index = sandwich_axis_index(context.sandwich_axis)
         coordinates[index] = coordinates[index] - context.sandwich_thickness
     field = _plate_field_for_mode(mode, values, *coordinates)
-    signed_field = _with_sandwich_field(field.signed_field, context, grid)
+    signed_field = _with_sandwich_field(field.signed_field, context, grid, values)
     return ProfiledPlateField(
         signed_field=signed_field,
         visualization_field=field.visualization_field,
@@ -167,11 +170,14 @@ def _shell_field(values: dict[str, Any], real_x: np.ndarray, real_y: np.ndarray,
     return PlateField(field, real_z, "Shell Elevation", desc)
 
 
-def _with_sandwich_field(field: np.ndarray, context: ModelGenerationContext, grid: PlateGrid) -> np.ndarray:
+def _with_sandwich_field(field: np.ndarray, context: ModelGenerationContext, grid: PlateGrid, values: dict | None = None) -> np.ndarray:
     if not context.sandwich_enabled:
         return field
     sandwich_field = _outward_sandwich_signed_field(grid.real_x, grid.real_y, grid.real_z, context.lengths, PLATE_BOUNDARY_TYPE, PLATE_RADIUS_VALUE, context.sandwich_thickness, context.sandwich_axis)
-    return np.minimum(field.astype(np.float32, copy=False), sandwich_field)
+    coordinates = (grid.real_x, grid.real_y, grid.real_z)
+    radius = float((values or {}).get(SANDWICH_ROUNDING_KEY, 0.0))
+    footprint = sandwich_footprint(coordinates, context.lengths, PLATE_BOUNDARY_TYPE, PLATE_RADIUS_VALUE, context.sandwich_axis) if radius > 0 else None
+    return rounded_sandwich_union(field, sandwich_field, coordinates, radius, footprint)
 
 
 def _extract_plate_mesh(signed_field: np.ndarray, grid: PlateGrid) -> tuple[np.ndarray, np.ndarray, float]:

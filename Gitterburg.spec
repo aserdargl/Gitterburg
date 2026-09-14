@@ -34,6 +34,7 @@ for package in ["vedo", "pyvista", "vtkmodules", "scipy", "tetgen"]:
 datas += collect_data_files("pyvista")
 hiddenimports += [
     RUST_ACCELERATION_MODULE_NAME,
+    "manifold3d",
     "services.region_project_interphase_worker",
     "services.region_project_worker",
 ]

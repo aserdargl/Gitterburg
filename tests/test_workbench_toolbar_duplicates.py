@@ -20,3 +20,11 @@ def test_contextual_model_and_camera_controls_remain_available() -> None:
     assert "owner.sticky_output_btn" in sticky
     assert "CAMERA_VIEW_BUTTON_NAMES" in layout
 
+
+def test_about_remains_visible_immediately_before_settings() -> None:
+    """About must stay on the toolbar directly before Settings."""
+    toolbar = (ROOT / "ui_components" / "workbench_toolbar.py").read_text(encoding="utf-8")
+    assert 'self.app.btn_about = self._command("About", self.app.show_about)' in toolbar
+    about_position = toolbar.index("layout.addWidget(self.app.btn_about)")
+    settings_position = toolbar.index("layout.addWidget(self.app.btn_settings)")
+    assert about_position < settings_position

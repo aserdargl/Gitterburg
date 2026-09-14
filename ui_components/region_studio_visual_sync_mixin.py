@@ -388,13 +388,20 @@ class RegionStudioVisualSyncMixin:
                 self._region_studio_generate_async(preview=preview)
 
             def _region_studio_export(self) -> None:
+                """Choose a surface format and export the committed region project."""
+                self._region_studio_export_as(None)
+
+            def _region_studio_export_as(self, mesh_format: str | None) -> None:
                 if not self.app.region_studio_project.regions:
                     self.app.status.setText("Import geometry first.")
                     return
                 self._region_studio_sync_project()
-                mesh_format, path = select_mesh_export_path(self.app, "region_studio_output.stl")
+                mesh_format, path = select_mesh_export_path(self.app, "region_studio_output.stl", mesh_format=mesh_format)
                 if not mesh_format or not path:
                     return
+                self._start_region_studio_mesh_export(path, mesh_format)
+
+            def _start_region_studio_mesh_export(self, path: str, mesh_format: str) -> None:
                 project = copy.deepcopy(self.app.region_studio_project)
                 self.app._start_background_task(
                     "region-studio-mesh-export",

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .inspector_sections import apply_inspector_section_language
+
 from typing import Any
 
 from services.model_service_constants import CORE_LAYERS_MODE
@@ -30,7 +32,7 @@ TEXTURE_STUDIO_PROJECTION_ITEMS = {
 def apply_sequential_region_language(app: Any, ui: dict[str, str], is_tr: bool) -> None:
     """Apply language labels to hybrid and fusion sequential region widgets."""
     for group_name in _sequential_group_names(app):
-        _apply_region_group_language(app, group_name, ui, is_tr)
+        _apply_region_group_language(app, group_name, is_tr)
 
 
 def apply_texture_studio_language(app: Any, is_tr: bool) -> None:
@@ -66,12 +68,10 @@ def _sequential_group_names(app: Any) -> list[str]:
 def _apply_region_group_language(
     app: Any,
     group_name: str,
-    ui: dict[str, str],
     is_tr: bool,
 ) -> None:
     for index, region in enumerate(getattr(app, group_name, []), start=1):
         _apply_region_name_language(region, group_name, index, is_tr)
-        _apply_region_custom_label(region, ui)
 
 
 def _apply_region_name_language(region: dict[str, Any], group_name: str, index: int, is_tr: bool) -> None:
@@ -80,13 +80,6 @@ def _apply_region_name_language(region: dict[str, Any], group_name: str, index: 
     old_defaults = {default_en, default_tr, f"Structure {index}", f"Yapi {index}"}
     if not current_name or current_name in old_defaults:
         region["name"].setText(default_tr if is_tr else default_en)
-
-
-def _apply_region_custom_label(
-    region: dict[str, Any],
-    ui: dict[str, str],
-) -> None:
-    region["custom"].setText(ui.get("equation_toggle", "Equation"))
 
 
 def _region_default_names(group_name: str, index: int) -> tuple[str, str]:
@@ -126,6 +119,7 @@ def _apply_single_mode_page_language(app: Any, mode: str, ui: dict[str, str], se
     _apply_mode_subtitle_language(app, mode, meta)
     _apply_custom_editor_language(meta, ui)
     _apply_section_title_language(meta, section_titles)
+    apply_inspector_section_language(app, meta)
 
 
 def _apply_mode_subtitle_language(app: Any, mode: str, meta: dict[str, Any]) -> None:
@@ -135,13 +129,21 @@ def _apply_mode_subtitle_language(app: Any, mode: str, meta: dict[str, Any]) -> 
 
 
 def _apply_custom_editor_language(meta: dict[str, Any], ui: dict[str, str]) -> None:
-    if "custom_toggle" not in meta:
+    editor = meta.get("custom_editor")
+    if editor is None:
         return
-    meta["custom_toggle"].setText(ui.get("equation_toggle", "Equation"))
-    meta["custom_editor"].setPlaceholderText(ui["custom_placeholder"])
+    editor.setPlaceholderText(ui["custom_placeholder"])
 
 
 def _apply_section_title_language(meta: dict[str, Any], section_titles: dict[str, str]) -> None:
     for section_key, group in meta.get("section_titles", {}).items():
         if group is not None and section_key in section_titles and hasattr(group, "setTitle"):
             group.setTitle(section_titles[section_key])
+
+
+def refresh_active_inspector_labels(owner, mode):
+    """Refresh contextual text when the shared mode changes architecture family."""
+    meta = owner.page_meta.get(mode)
+    if meta is not None:
+        _apply_mode_subtitle_language(owner, mode, meta)
+        apply_inspector_section_language(owner, meta)

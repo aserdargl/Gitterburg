@@ -36,3 +36,4 @@ class GeneratedModel:
     mesh_chunks: tuple[MeshChunk, ...] = ()
     beam_preview_geometry: object | None = None
     beam_lattice_geometry: object | None = None
+    step_native_source: object | None = None

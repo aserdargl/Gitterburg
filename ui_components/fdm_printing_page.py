@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from .command_button import configure_command_button
+from .command_bar_constants import COMMAND_NEUTRAL, COMMAND_PRIMARY, COMMAND_DESTRUCTIVE
+
 from PySide6.QtCore import QLocale
 from PySide6.QtGui import QDoubleValidator
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QWidget
@@ -40,7 +43,9 @@ class FdmPrintingPageMixin:
         layout.addWidget(self._create_fdm_target_group())
         layout.addWidget(self._create_fdm_parameters_group())
         layout.addStretch()
-        layout.addWidget(self._create_fdm_actions_group())
+        self.app.fdm_actions_group = self._create_fdm_actions_group()
+        command_layout = self.app.feature_workbench.command_bar.layout()
+        command_layout.insertWidget(command_layout.count() - 1, self.app.fdm_actions_group)
         return scroll
 
     def _add_fdm_header(self, layout) -> None:
@@ -98,7 +103,8 @@ class FdmPrintingPageMixin:
 
     def _make_fdm_action_button(self, text: str, color: str):
         button = self._make_action_button(text, color)
-        button.setFixedSize(FDM_ACTION_BUTTON_WIDTH, FDM_ACTION_BUTTON_HEIGHT)
+        role = {C_BTN_GREEN: COMMAND_PRIMARY, C_BTN_RED: COMMAND_DESTRUCTIVE}.get(color, COMMAND_NEUTRAL)
+        configure_command_button(button, role=role)
         return button
 
     def _make_fdm_import_button(self) -> QPushButton:
