@@ -1,6 +1,8 @@
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use rayon::prelude::*;
+
 const AXIS_COUNT: usize = 3;
 const SIX: f64 = 6.0;
 const TOPOLOGY_WELD_DECIMALS: u32 = 7;
@@ -11,6 +13,122 @@ pub struct MeshTopology {
     pub is_manifold: bool,
     pub has_volume: bool,
     pub body_count: usize,
+}
+
+/// Exact generated-mesh cleanup output and contour-recovery decision.
+pub struct GeneratedMeshCleanup {
+    pub vertices: Vec<f32>,
+    pub faces: Vec<i32>,
+    pub requires_precise_contour: bool,
+}
+
+/// Remove coordinate-degenerate faces and weld exactly equal float32 vertices.
+pub fn clean_generated_mesh(
+    vertices: &[f32],
+    faces: &[i32],
+) -> Result<Option<GeneratedMeshCleanup>, String> {
+    validate_mesh(vertices, faces)?;
+    if !faces
+        .par_chunks_exact(AXIS_COUNT)
+        .any(|face| face_has_zero_area(vertices, face))
+    {
+        return Ok(None);
+    }
+    let (cleaned_vertices, cleaned_faces) = clean_degenerate_faces(vertices, faces);
+    let requires_precise_contour = has_non_manifold_edge(&cleaned_faces);
+    Ok(Some(GeneratedMeshCleanup {
+        vertices: cleaned_vertices,
+        faces: cleaned_faces,
+        requires_precise_contour,
+    }))
+}
+
+fn clean_degenerate_faces(vertices: &[f32], faces: &[i32]) -> (Vec<f32>, Vec<i32>) {
+    let (indexed_vertices, remap) = index_exact_vertices(vertices);
+    let valid_faces = faces
+        .par_chunks_exact(AXIS_COUNT)
+        .filter(|face| !face_has_zero_area(vertices, face))
+        .flat_map_iter(|face| face.iter().map(|index| remap[*index as usize]))
+        .collect::<Vec<_>>();
+    compact_mesh(&indexed_vertices, &valid_faces)
+}
+
+fn index_exact_vertices(vertices: &[f32]) -> (Vec<f32>, Vec<i32>) {
+    let mut lookup = HashMap::with_capacity(vertices.len() / AXIS_COUNT);
+    let mut indexed = Vec::with_capacity(vertices.len());
+    let remap = vertices
+        .chunks_exact(AXIS_COUNT)
+        .map(|point| exact_vertex_index(point, &mut lookup, &mut indexed))
+        .collect();
+    (indexed, remap)
+}
+
+fn exact_vertex_index(
+    point: &[f32],
+    lookup: &mut HashMap<[u32; AXIS_COUNT], i32>,
+    output: &mut Vec<f32>,
+) -> i32 {
+    let key = [point[0], point[1], point[2]].map(normalized_float_bits);
+    *lookup.entry(key).or_insert_with(|| {
+        let mapped = (output.len() / AXIS_COUNT) as i32;
+        output.extend_from_slice(point);
+        mapped
+    })
+}
+
+fn normalized_float_bits(value: f32) -> u32 {
+    if value == 0.0 {
+        0
+    } else {
+        value.to_bits()
+    }
+}
+
+fn face_has_zero_area(vertices: &[f32], face: &[i32]) -> bool {
+    let a = point(vertices, face[0]);
+    let b = point(vertices, face[1]);
+    let c = point(vertices, face[2]);
+    let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    let cross = [
+        ab[1] * ac[2] - ab[2] * ac[1],
+        ab[2] * ac[0] - ab[0] * ac[2],
+        ab[0] * ac[1] - ab[1] * ac[0],
+    ];
+    cross == [0.0; AXIS_COUNT]
+}
+
+fn has_non_manifold_edge(faces: &[i32]) -> bool {
+    let mut edges = packed_edges(faces);
+    edges.par_sort_unstable();
+    edge_run_has_non_pair(&edges)
+}
+
+fn packed_edges(faces: &[i32]) -> Vec<u64> {
+    let mut edges = Vec::with_capacity(faces.len());
+    for face in faces.chunks_exact(AXIS_COUNT) {
+        edges.extend(triangle_edge_keys(face).map(pack_edge));
+    }
+    edges
+}
+
+fn pack_edge(edge: (i32, i32)) -> u64 {
+    ((edge.0 as u32 as u64) << 32) | edge.1 as u32 as u64
+}
+
+fn edge_run_has_non_pair(edges: &[u64]) -> bool {
+    let mut start = 0;
+    while start < edges.len() {
+        let mut stop = start + 1;
+        while stop < edges.len() && edges[stop] == edges[start] {
+            stop += 1;
+        }
+        if stop - start != 2 {
+            return true;
+        }
+        start = stop;
+    }
+    false
 }
 
 /// Crop triangle centers to owned partition bounds and compact the mesh.
@@ -676,7 +794,10 @@ fn root(parents: &mut [usize], index: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{analyze_topology, outward_faces, weld_vertices, weld_vertices_by_tolerance};
+    use super::{
+        analyze_topology, clean_generated_mesh, outward_faces, weld_vertices,
+        weld_vertices_by_tolerance,
+    };
 
     const VERTICES: [f32; 12] = [0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0., 1.];
     const FACES: [i32; 12] = [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3];
@@ -719,5 +840,26 @@ mod tests {
         faces.extend([0, 0, 1]);
         let topology = analyze_topology(&VERTICES, &faces, 1e-12, 1e-9).unwrap();
         assert!(topology.is_watertight && topology.is_manifold && topology.has_volume);
+    }
+
+    #[test]
+    fn generated_cleanup_removes_zero_area_face_without_changing_tetrahedron() {
+        let mut faces = vec![0, 1, 1];
+        faces.extend(FACES);
+        let cleaned = clean_generated_mesh(&VERTICES, &faces).unwrap().unwrap();
+        let actual = indexed_coordinates(&cleaned.vertices, &cleaned.faces);
+        let expected = indexed_coordinates(&VERTICES, &FACES);
+        assert_eq!(expected, actual);
+        assert!(!cleaned.requires_precise_contour);
+    }
+
+    fn indexed_coordinates(vertices: &[f32], faces: &[i32]) -> Vec<f32> {
+        faces
+            .iter()
+            .flat_map(|index| {
+                let start = *index as usize * 3;
+                vertices[start..start + 3].iter().copied()
+            })
+            .collect()
     }
 }

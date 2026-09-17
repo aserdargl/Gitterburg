@@ -25,10 +25,13 @@ def _corner(axis):
 class SandwichRoundingTests(unittest.TestCase):
     """Check sharp fallback, physical radius, localization and shared controls."""
 
-    def test_zero_preserves_original_field(self):
-        """Zero radius must restore exactly the original sharp union."""
+    def test_zero_preserves_sharp_solid_and_nonzero_field(self):
+        """Zero radius repairs internal seams without adding exterior material."""
         coordinates, core, panel = _corner(2)
-        np.testing.assert_array_equal(np.minimum(core, panel), rounded_sandwich_union(core, panel, coordinates, 0))
+        sharp = np.minimum(core, panel)
+        result = rounded_sandwich_union(core, panel, coordinates, 0)
+        np.testing.assert_array_equal(sharp <= 0, result <= 0)
+        np.testing.assert_array_equal(sharp[sharp != 0], result[sharp != 0])
 
     def test_rounding_adds_only_local_material_on_each_axis(self):
         """Fillets grow monotonically and do not modify distant geometry."""

@@ -11,6 +11,7 @@ import numpy as np
 from services.three_mf_package_constants import (
     CONTENT_TYPES_PATH,
     MODEL_CONTENT_TYPE,
+    RELATIONSHIP_CONTENT_TYPE,
     MODEL_RELATIONSHIP_TYPE,
     RELATIONSHIP_NAMESPACE,
     RELATIONSHIP_PATH,
@@ -35,6 +36,7 @@ def _content_types_xml() -> str:
     return (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        f'<Default Extension="rels" ContentType="{RELATIONSHIP_CONTENT_TYPE}"/>'
         f'<Override PartName="/{THREE_MF_MODEL_PATH}" ContentType="{MODEL_CONTENT_TYPE}"/>'
         "</Types>"
     )

@@ -157,22 +157,12 @@ def _clean_imported_surface(mesh: Any) -> Any:
 
 
 def fit_mesh_to_box(mesh: Any, lengths: np.ndarray) -> Any:
+    """Fit a copied surface with the same transform used by native CAD clipping."""
+    from services.geometry_box_fit import geometry_box_transform
+
     fitted = mesh.copy(deep=True)
-    bounds = np.array(fitted.bounds, dtype=float)
-    mins = np.array([bounds[0], bounds[2], bounds[4]], dtype=float)
-    maxs = np.array([bounds[1], bounds[3], bounds[5]], dtype=float)
-    size = np.maximum(maxs - mins, 1e-9)
-
-    uniform_scale = float(np.min(np.array(lengths, dtype=float) / size))
-    fitted.points = (fitted.points - mins) * uniform_scale
-
-    scaled_bounds = np.array(fitted.bounds, dtype=float)
-    scaled_size = np.array(
-        [scaled_bounds[1] - scaled_bounds[0], scaled_bounds[3] - scaled_bounds[2], scaled_bounds[5] - scaled_bounds[4]],
-        dtype=float,
-    )
-    translation = (np.array(lengths, dtype=float) - scaled_size) / 2.0
-    fitted.points = fitted.points + translation
+    scale, offset = geometry_box_transform(mesh.bounds, lengths)
+    fitted.points = np.asarray(fitted.points, dtype=float) * scale + offset
     return fitted
 
 

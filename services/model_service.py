@@ -20,7 +20,7 @@ from services.tpms_morphology import (
     normalized_tpms_solid_phase,
 )
 from services.tpms_surface_stats import calculate_tpms_surface_stats
-from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
+from services.advanced_porous_registry import ADVANCED_POROUS_MODES, get_advanced_porous_generator
 from services.import_geometry import build_imported_boundary
 from services.hybrid_structure_metrics import HybridMetricsInput, calculate_hybrid_structure_metrics
 from services.core_layer_geometry import apply_core_layer_dimensions
@@ -38,6 +38,7 @@ from services.model_generation_context import build_model_generation_context
 from services.model_evaluation_grid import build_evaluation_grid
 from services.model_field_evaluator import FieldEvaluationInput, evaluate_model_field
 from services.model_grid_builder import build_model_grid
+from services.node_sphere_field import node_spheres_enabled
 from services.model_lattice_evaluator import resolve_lattice_evaluator
 from services.model_mesh_extractor import MeshExtractionDependencies, MeshExtractionInput, extract_model_mesh
 from services.model_center_gap import center_gap_threshold
@@ -66,7 +67,7 @@ from services.streamed_generation_settings import (
     streamed_generation_enabled,
     streamed_generation_requested,
 )
-from services.streaming_policy import requires_streaming, streamed_partition_fits
+from services.streaming_policy import requires_streaming, streamed_partition_fits, validate_full_grid_fallback
 from constants import (
     PREVIEW_STREAMED_GENERATION_SLAB_TARGET_VOXELS,
     STREAMED_GENERATION_SLAB_TARGET_VOXELS,
@@ -220,6 +221,9 @@ def generate_model(
             mesh_chunk_reporter=mesh_chunk_reporter,
         ))
 
+    fallback = validate_full_grid_fallback(values, mesh_spacing_mm, point_budget, slab_target_voxels)
+    if not fallback.is_success:
+        raise ValueError(fallback.error)
     imported_geometry = values.get("imported_geometry")
     lattice_family = values.get("lattice_family", "tpms")
     lattice_eval = resolve_lattice_evaluator(str(lattice_family))
@@ -395,6 +399,7 @@ def generate_model(
             imported_geometry=imported_geometry,
             sandwich_thickness=sandwich_thickness,
             cancel_check=cancel_check,
+            lattice_phase_coordinates=(model_grid.x_grid, model_grid.y_grid, model_grid.z_grid),
         ),
         MeshExtractionDependencies(
             boundary_layers_signed_field=_boundary_layers_signed_field,
@@ -429,6 +434,7 @@ def generate_model(
         signed_field_override=signed_field
         if (
             signed_field_override is not None
+            or node_spheres_enabled(values)
             or wall_layer_parts
             or values.get(NEGATIVE_GEOMETRY_KEY)
             or normalized_tpms_morphology(values) != TPMS_SHEET

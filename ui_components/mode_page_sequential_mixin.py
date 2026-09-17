@@ -95,6 +95,7 @@ class ModePageSequentialMixin:
             while layout.count():
                 item = layout.takeAt(0)
                 if item.widget():
+                    item.widget().hide()
                     item.widget().deleteLater()
             merge_widget["param_widgets"] = {}
             merge_widget["param_labels"] = {}

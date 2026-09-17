@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
@@ -58,6 +60,7 @@ from ui_components.custom_widgets import _NoScrollComboBox
 from ui_components.collapsible_group_box import create_collapsible_group_box
 from ui_components.numeric_stepper import NumericStepper
 from ui_components.solid_mesh_export_dialog import select_solid_mesh_export_path, write_solid_mesh
+from ui_components.solid_mesh_export_constants import SOLID_MESH_EXPORT_DEFAULT_FILENAME
 
 
 MESH_WORKSPACE_MODE = "FEM Mesh"
@@ -366,7 +369,9 @@ class MeshWorkspacePageMixin:
         if solid is None:
             self.app.status.setText("Create a Tetra or Hexa FEM mesh before solver export.")
             return
-        selection = select_solid_mesh_export_path(self.app)
+        fallback = Path(SOLID_MESH_EXPORT_DEFAULT_FILENAME).stem
+        default_name = self.app._lattice_export_filename(fallback)
+        selection = select_solid_mesh_export_path(self.app, default_name)
         if selection is None:
             return
         output, selected_filter = selection

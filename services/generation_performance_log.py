@@ -13,7 +13,7 @@ from typing import Any
 from uuid import uuid4
 
 from core.acceleration_settings import current_acceleration_settings
-from services.mesh_diagnostic_log import diagnostic_json_default, record_mesh_diagnostic
+from services.mesh_diagnostic_log import diagnostic_json_default
 from services.generation_performance_constants import (
     GENERATION_ERROR_MAX_LENGTH,
     GENERATION_EVENT_COMPLETED,
@@ -101,17 +101,6 @@ def begin_generation_performance(
     _ACTIVE_SESSION.set(session)
     session.start()
     return session
-
-
-def record_generation_mesh(stage: str, model: Any) -> None:
-    """Record full-generation geometry stages correlated with request settings."""
-    session = _ACTIVE_SESSION.get()
-    if session is None or session.preview:
-        return
-    context = {"session_id": session.session_id, "profile": getattr(model, "profile", {})}
-    chunks = getattr(model, "mesh_chunks", ()) or (model,)
-    for index, chunk in enumerate(chunks):
-        record_mesh_diagnostic(stage, chunk.vertices, chunk.faces, {**context, "chunk": index})
 
 
 def record_generation_stage(stage: str) -> None:

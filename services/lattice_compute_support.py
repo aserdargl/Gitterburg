@@ -1,5 +1,6 @@
 from typing import Any
 
+from services.node_sphere_field import node_spheres_enabled
 from services.negative_geometry_constants import NEGATIVE_GEOMETRY_KEY
 from services.tpms_compute_constants import (
     TPMS_COMPUTE_SUPPORTED_MODES,
@@ -18,6 +19,7 @@ def supports_accelerated_lattice(
     return (
         mode in TPMS_COMPUTE_SUPPORTED_MODES
         and family == "lattice"
+        and not node_spheres_enabled(values)
         and values.get(TPMS_STRUCTURE_KEY) in structures
         and not values.get(NEGATIVE_GEOMETRY_KEY)
         and not values.get(TPMS_PRESERVED_SHELL_KEY)

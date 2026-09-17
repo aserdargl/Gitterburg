@@ -1,5 +1,5 @@
 from services.mesh_representation import SURFACE_MESH, TETRAHEDRAL_VOLUME
-from services.mesh_export_constants import MESH_EXPORT_FORMAT_3MF
+from services.mesh_export_constants import MESH_EXPORT_FORMAT_3MF, MESH_EXPORT_FORMAT_STL
 from services.tetra_interior_policy import TETRA_INTERIOR_SIZE_FACTOR
 
 STICKY_ACTION_ROW_SPACING = 5
@@ -9,6 +9,7 @@ STICKY_PREVIEW_BUTTON_TOOLTIP = (
     "Generate complete Cuboid BCC/FCC/Octet/Cubic Strut models directly as mesh-free beam geometry."
 )
 STICKY_SURFACE_EXPORT_BUTTON_TEXT = "Surface"
+STICKY_STL_EXPORT_BUTTON_TEXT = MESH_EXPORT_FORMAT_STL
 STICKY_3MF_EXPORT_BUTTON_TEXT = MESH_EXPORT_FORMAT_3MF
 STICKY_SURFACE_EXPORT_BUTTON_TOOLTIP = "Export a standard surface mesh such as STL or 3MF."
 STICKY_FEM_MESH_BUTTON_TEXT = "FEM Mesh"
@@ -23,8 +24,6 @@ STICKY_MESH_AUTO_TOOLTIP = "Use size-aware mesh spacing for the active mode."
 STICKY_MESH_DEFAULT_UNIT = "mm"
 STICKY_MESH_INPUT_DECIMALS = 3
 STICKY_MESH_INPUT_STEP = 0.005
-STICKY_MESH_LABEL_STYLE = "font-weight: 600; color: #51472F;"
-STICKY_MESH_LABEL_TEXT = "Mesh"
 STICKY_REPRESENTATION_COMBO_WIDTH = 112
 STICKY_REPRESENTATION_ITEMS = (
     ("Surface", SURFACE_MESH),

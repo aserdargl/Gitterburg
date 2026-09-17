@@ -16,9 +16,11 @@ from ui_components.solid_mesh_export_constants import (
 )
 
 
-def export_solid_mesh(parent, solid: object) -> str | None:
+def export_solid_mesh(
+    parent, solid: object, default_filename: str = SOLID_MESH_EXPORT_DEFAULT_FILENAME
+) -> str | None:
     """Prompt for and export a tetrahedral or hexahedral volume mesh."""
-    selection = select_solid_mesh_export_path(parent)
+    selection = select_solid_mesh_export_path(parent, default_filename)
     if selection is None:
         return None
     output, selected_filter = selection
@@ -26,10 +28,12 @@ def export_solid_mesh(parent, solid: object) -> str | None:
     return output
 
 
-def select_solid_mesh_export_path(parent) -> tuple[str, str] | None:
+def select_solid_mesh_export_path(
+    parent, default_filename: str = SOLID_MESH_EXPORT_DEFAULT_FILENAME
+) -> tuple[str, str] | None:
     """Prompt for a volume-mesh target without writing it in the UI thread."""
     path, selected_filter = get_save_file_name_with_filter(
-        parent, SOLID_MESH_EXPORT_TITLE, SOLID_MESH_EXPORT_DEFAULT_FILENAME, SOLID_MESH_EXPORT_FILTER
+        parent, SOLID_MESH_EXPORT_TITLE, default_filename, SOLID_MESH_EXPORT_FILTER
     )
     if not path:
         return None

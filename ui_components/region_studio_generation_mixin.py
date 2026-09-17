@@ -169,7 +169,11 @@ class RegionStudioGenerationMixin:
             work_dir = Path(temp_dir.name)
             input_path = work_dir / "region_project.json"
             output_path = work_dir / "region_model.npz"
-            payload = {"project": region_project_to_dict(project), "preview": bool(preview), "force_large_grid": bool(force_large_grid)}
+            from services.cad_production_policy import cad_production_requested
+
+            payload = {"project": region_project_to_dict(project), "preview": bool(preview),
+                       "force_large_grid": bool(force_large_grid),
+                       "brep_requested": cad_production_requested(vars(self.app))}
             input_path.write_text(
                 json.dumps(payload),
                 encoding="utf-8",

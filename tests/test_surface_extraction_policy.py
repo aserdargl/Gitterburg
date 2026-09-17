@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
 
 import numpy as np
 
@@ -23,6 +24,13 @@ class SurfaceExtractionPolicyTests(unittest.TestCase):
     def test_explicit_benchmark_can_compare_partition_workers(self) -> None:
         """Benchmarks retain a bounded opt-in worker matrix."""
         self.assertEqual(8, surface_worker_count(928, requested_workers=16))
+
+    def test_surface_extraction_skips_legacy_expansions(self) -> None:
+        """Extraction must not restore either repeated expansion path."""
+        source = Path("core/analysis.py").read_text(encoding="utf-8")
+        rust_source = Path("rust/gitterburg_accel/src/mesh.rs").read_text(encoding="utf-8")
+        self.assertNotIn("ExportLegacyFormat", source)
+        self.assertNotIn("append_clean_face", rust_source)
 
     def test_std_thread_backend_preserves_exact_mesh_arrays(self) -> None:
         """Parallel Flying Edges must preserve the canonical mesh output."""

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import trimesh
 
-from core.generated_mesh_cleanup import clean_generated_mesh
+from core.generated_mesh_cleanup import clean_generated_mesh, clean_generated_mesh_with_topology
 from core.triangle_geometry import zero_area_triangle_mask
 from services.model_mesh_parts import materialize_model_mesh
 from services.model_service import generate_model
@@ -42,6 +42,24 @@ def test_empty_and_entirely_degenerate_meshes_are_supported():
     assert result[0] is vertices and result[1] is faces
 
 
+def test_native_float32_cleanup_matches_exact_geometry_and_topology_decision():
+    """The native cleanup must remove the old path without moving valid points."""
+    vertices = np.array([
+        [0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [2, 0, 0],
+    ], dtype=np.float32)
+    valid_faces = np.array([
+        [0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3],
+    ], dtype=np.int32)
+    faces = np.vstack((np.array([[0, 1, 4]], dtype=np.int32), valid_faces))
+
+    cleaned_vertices, cleaned_faces, requires_precise = clean_generated_mesh_with_topology(
+        vertices, faces,
+    )
+
+    np.testing.assert_array_equal(cleaned_vertices[cleaned_faces], vertices[valid_faces])
+    assert requires_precise is False
+
+
 def test_export_materialization_preserves_double_precision():
     """Export must not collapse distinct stored float64 coordinates into float32."""
     vertices = np.array([[1, 0, 0], [1 + 1e-9, 0, 0], [1, 1, 0]], dtype=np.float64)
@@ -68,7 +86,8 @@ def test_stitching_cleans_collinear_faces_on_both_backends(native):
 def test_normal_truss_generation_removes_reproduced_zero_area_faces(structure):
     """Compare the same normal production model with and without extraction cleanup."""
     with patch("core.analysis._needs_precise_contour", return_value=False), patch(
-        "core.analysis.clean_generated_mesh", side_effect=lambda vertices, faces: (vertices, faces)
+        "core.analysis.clean_generated_mesh_with_topology",
+        side_effect=lambda vertices, faces: (vertices, faces, None),
     ):
         original = generate_model("Normal", _values(structure), is_preview=False)
     corrected = generate_model("Normal", _values(structure), is_preview=False)

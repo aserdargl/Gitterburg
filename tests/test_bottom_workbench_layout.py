@@ -47,6 +47,30 @@ def settle():
     QApplication.processEvents()
 
 
+def test_production_selector_is_next_to_output_and_changes_request(window, monkeypatch):
+    """The real shared control must feed CAD into the generation request."""
+    window.switch_main_tab("lattice")
+    window.switch_sub_tab("Normal")
+    settle()
+    button = window.production_model_btn
+    original_width = button.width()
+    assert button.text() == "Model: Mesh"
+    assert button.x() >= window.sticky_output_btn.x() + window.sticky_output_btn.width()
+    button.menu().actions()[1].trigger()
+    settle()
+    assert button.text() == "Model: CAD"
+    assert button.width() == original_width
+    assert window._collect_mode_values("Normal")["production_model"] == "cad"
+    monkeypatch.setattr(window, "_apply_auto_mesh_resolution", lambda *args: pytest.fail("mesh sizing restored"))
+    request = window._prepare_generation_request("Normal", False)
+    assert request.values["production_model"] == "cad"
+    button.menu().actions()[0].trigger()
+    settle()
+    assert button.text() == "Model: Mesh"
+    assert button.width() == original_width
+    assert window._collect_mode_values("Normal")["production_model"] == "mesh"
+
+
 @pytest.mark.parametrize("size", [(1360, 880), (1120, 700)])
 @pytest.mark.parametrize("family,mode", [("lattice", "Normal"), ("lattice", "Hybrid"), ("tpms", "Custom Field"), ("multiple", "Multiple"), ("texture", "Texture Studio"), ("printing", "FDM")])
 def test_commands_fit_on_one_bottom_row(window, size, family, mode):
@@ -62,6 +86,9 @@ def test_commands_fit_on_one_bottom_row(window, size, family, mode):
     assert not window.left_panel.findChildren(QSplitter)
     assert bar.mapTo(window, QPoint()).y() >= window.content_splitter.mapTo(window, QPoint()).y() + window.content_splitter.height()
     buttons = [b for b in bar.findChildren(QPushButton) if b.isVisibleTo(bar)]
+    selector = window.production_model_btn
+    if selector.isVisibleTo(bar):
+        assert selector.parentWidget().rect().contains(selector.geometry())
     rectangles = [b.geometry().translated(b.parentWidget().mapTo(bar, QPoint())) for b in buttons]
     assert all(bar.rect().contains(rect) for rect in rectangles)
     assert max(rect.center().y() for rect in rectangles) - min(rect.center().y() for rect in rectangles) <= 2
@@ -131,7 +158,17 @@ def test_right_groups_retain_controls_and_export_choices(window):
         assert group.isAncestorOf(child)
         assert group.isVisible()
     assert not hasattr(window, "viewport_toolbar")
-    assert [a.text() for a in window.sticky_output_btn.menu().actions()] == ["Surface", "3MF", "FEM Mesh", "STEP"]
+    assert [a.text() for a in window.sticky_output_btn.menu().actions()] == ["Surface", "STL", "3MF", "FEM Mesh", "STEP"]
+
+
+def test_output_stl_action_selects_format_and_uses_shared_export(window, tmp_path, monkeypatch):
+    """The direct STL action must use the same exact-product export lifecycle."""
+    requests = []
+    monkeypatch.setattr("ui_components.mesh_export_dialog.get_save_file_name", lambda *args: str(tmp_path / "tpms.stl"))
+    monkeypatch.setattr(window, "ensure_product_for_action", lambda action: action())
+    monkeypatch.setattr(window, "_start_surface_mesh_export", lambda path, mesh_format: requests.append((path, mesh_format)))
+    next(action for action in window.sticky_output_btn.menu().actions() if action.text() == "STL").trigger()
+    assert requests == [(str(tmp_path / "tpms.stl"), "STL")]
 
 
 def test_output_3mf_action_selects_format_and_uses_shared_export(window, tmp_path, monkeypatch):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import prod
 
 import numpy as np
 
@@ -11,6 +12,7 @@ from constants import (
     PREVIEW_STREAMED_GENERATION_MIN_AXIS_PARTITIONS,
     PREVIEW_STREAMED_GENERATION_TARGET_PARTITIONS,
     STREAMED_GENERATION_MIN_PARTITION_VOXELS,
+    STREAMED_GENERATION_MAX_PARTITIONS,
 )
 from core.grid import _coerce_cell_size, uniform_axes_mm, uniform_point_counts
 from services.grid_partitioning import (
@@ -20,6 +22,7 @@ from services.grid_partitioning import (
     shared_plane_cuts,
 )
 from services.preview_generation_policy import memory_optimized_preview_requested
+from services.streaming_safety_constants import PARTITION_LIMIT_ERROR
 
 _FIELD_VIEW_VOXEL_CEILING = 64_000_000
 
@@ -52,9 +55,11 @@ def build_model_partition_plan(
 ) -> ModelPartitionPlan:
     """Build an adaptive XYZ partition plan for the requested resolution."""
     cell_size, dims, point_counts = _grid_spec(values, context, resolution)
-    axes = uniform_axes_mm(cell_size, dims, point_counts)
     target = _progressive_target(values, point_counts, target_voxels)
     cuts = _partition_cuts(values, point_counts, target)
+    if prod(len(axis) - 1 for axis in cuts) > STREAMED_GENERATION_MAX_PARTITIONS:
+        raise ValueError(PARTITION_LIMIT_ERROR)
+    axes = uniform_axes_mm(cell_size, dims, point_counts)
     partitions = build_grid_partitions(*cuts)
     stride = _view_stride(point_counts, _view_ceiling(values))
     return ModelPartitionPlan(

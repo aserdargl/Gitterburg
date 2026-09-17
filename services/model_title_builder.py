@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from services.advanced_porous_generators import ADVANCED_POROUS_MODES
+from services.advanced_porous_registry import ADVANCED_POROUS_MODES
 from services.model_service_constants import FUSION_SEQUENTIAL_MODES
 
 

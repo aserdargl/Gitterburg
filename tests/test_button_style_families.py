@@ -23,6 +23,8 @@ from ui_components.texture_studio_constants import (
     TEXTURE_PREVIEW_BUTTON_TEXT,
     TEXTURE_VISUAL_PREVIEW_BUTTON_WIDTH,
 )
+from ui_components.navigation_constants import MAIN_MODE_TAB_RADIUS
+from ui_components.navigation_styles import main_tab_action_style
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,9 +56,9 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         """Header and viewport button styles must delegate centrally."""
         path = ROOT / "ui_components" / "main_window_layout.py"
         toolbar_path = ROOT / "ui_components" / "workbench_toolbar.py"
-        icon_source = _function_source(toolbar_path, "_icon_button")
-        self.assertIn("_make_header_icon_button", icon_source)
-        self.assertIn('setObjectName("WorkbenchCommand")', icon_source)
+        tab_action_source = _function_source(toolbar_path, "_main_tab_action")
+        self.assertIn("main_tab_action_style()", tab_action_source)
+        self.assertIn('setObjectName("MainTabAction")', tab_action_source)
         self.assertIn("header_button_style(", _function_source(path, "_header_button_style"))
         self.assertIn("view_tool_button_style(", _function_source(path, "_modern_view_button_style"))
         self.assertIn("display_toggle_button_style(", _function_source(path, "_sub_tabs_display_button_style"))
@@ -66,7 +68,8 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         workbench_source = (ROOT / "ui_components" / "workbench_styles.py").read_text(encoding="utf-8")
         self.assertEqual(2, BUTTON_BORDER_RADIUS_PX)
         self.assertIn(f"border-radius: {BUTTON_BORDER_RADIUS_PX}px", header_button_style(C_BTN_BLUE, 11, 400))
-        self.assertIn(f"border-radius: {BUTTON_BORDER_RADIUS_PX}px", settings_alert_button_style())
+        self.assertIn(f"border-radius: {MAIN_MODE_TAB_RADIUS}px", settings_alert_button_style())
+        self.assertEqual(main_tab_action_style(alert=True), settings_alert_button_style())
         self.assertIn("border-radius: 2px", workbench_source)
         self.assertNotIn("border-radius: 7px", workbench_source)
 

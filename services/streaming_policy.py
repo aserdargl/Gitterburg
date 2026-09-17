@@ -8,6 +8,22 @@ from constants import (
 )
 from services.grid_partitioning import partition_count
 from services.mesh_spacing import normalized_mesh_spacing
+from services.result import Result
+from services.streaming_safety_constants import FULL_GRID_FALLBACK_ERROR
+
+
+def validate_full_grid_fallback(
+    values: dict[str, Any], spacing_mm: float | None,
+    point_budget: int | None, target_voxels: int,
+) -> Result[None]:
+    """Reject an oversized unbounded fallback before allocating grid arrays."""
+    if spacing_mm is None:
+        return Result.ok(None)
+    points = estimated_grid_points(values, spacing_mm)
+    effective_points = min(points, point_budget) if point_budget else points
+    if effective_points > target_voxels:
+        return Result.fail(FULL_GRID_FALLBACK_ERROR)
+    return Result.ok(None)
 
 
 def estimated_grid_points(values: dict[str, Any], spacing_mm: float | None) -> int:

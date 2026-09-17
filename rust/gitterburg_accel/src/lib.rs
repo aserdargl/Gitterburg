@@ -10,8 +10,8 @@ mod advanced_voronoi;
 mod lattice;
 mod mesh;
 mod research_lattice;
-mod tpms;
 mod surface_stats;
+mod tpms;
 
 use surface_stats::{surface_area_value, MeshVertices};
 
@@ -371,6 +371,25 @@ fn weld_vertices<'py>(
     ))
 }
 
+/// Remove exact generated-mesh degeneracies without changing valid coordinates.
+#[pyfunction]
+fn clean_generated_mesh<'py>(
+    py: Python<'py>,
+    vertices: PyReadonlyArray2<'py, f32>,
+    faces: PyReadonlyArray2<'py, i32>,
+) -> PyResult<(Option<&'py PyArray2<f32>>, Option<&'py PyArray2<i32>>, bool)> {
+    let cleaned = mesh::clean_generated_mesh(vertices.as_slice()?, faces.as_slice()?)
+        .map_err(|message| value_error(&message))?;
+    let Some(cleaned) = cleaned else {
+        return Ok((None, None, false));
+    };
+    Ok((
+        Some(vertex_array(cleaned.vertices)?.into_pyarray(py)),
+        Some(face_array(cleaned.faces)?.into_pyarray(py)),
+        cleaned.requires_precise_contour,
+    ))
+}
+
 /// Merge near-coincident mesh vertices and clean triangle faces.
 #[pyfunction]
 fn weld_vertices_by_tolerance<'py>(
@@ -714,6 +733,7 @@ fn gitterburg_accel(_py: Python<'_>, module: &PyModule) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(subdivide_triangles, module)?)?;
     module.add_function(wrap_pyfunction!(select_smooth_faces, module)?)?;
     module.add_function(wrap_pyfunction!(crop_partition_surface, module)?)?;
+    module.add_function(wrap_pyfunction!(clean_generated_mesh, module)?)?;
     module.add_function(wrap_pyfunction!(weld_vertices, module)?)?;
     module.add_function(wrap_pyfunction!(weld_vertices_by_tolerance, module)?)?;
     module.add_function(wrap_pyfunction!(analyze_mesh_topology, module)?)?;

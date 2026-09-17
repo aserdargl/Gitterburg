@@ -6,7 +6,7 @@ from core.libraries import get_lattice_equation
 from mode_catalog import FUSION_GROUPS, MAIN_TABS, SUB_TABS
 from services.custom_equation_catalog import CUSTOM_EQUATION_FAMILY_LABELS
 from services.equation_templates import EQUATION_TEMPLATES
-from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
+from services.advanced_porous_registry import ADVANCED_POROUS_MODES, get_advanced_porous_generator
 from services.model_service_constants import (
     CORE_LAYERS_MODE,
     FDM_DEFAULT_LAYER_THICKNESS,

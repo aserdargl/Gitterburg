@@ -68,6 +68,7 @@ from .density_thickness_pair_constants import (
     THICKNESS_SOURCE,
 )
 
+from ui_components.node_sphere_controls import refresh_node_sphere_control
 from .collapsible_group_box import create_collapsible_group_box
 
 _UNIT_CELL_GROUP_BUILDING = object()
@@ -971,6 +972,7 @@ class ModePageFieldsMixin:
             variant_row = self.app.input_meta.get(f"{mode}_{LATTICE_VARIANT_KEY}", {}).get("row")
             if variant_row is not None:
                 variant_row.setVisible(self._family_for_mode(mode) == "lattice")
+            refresh_node_sphere_control(self, mode)
             self._sync_unit_cell_geometry_group(mode)
 
         def _sync_unit_cell_geometry_group(self, mode: str) -> None:

@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QPushButton
 
 from .command_bar_constants import (
     COMMAND_BUTTON_HEIGHT, COMMAND_BUTTON_PROPERTY, COMMAND_BUTTON_WIDTH,
-    COMMAND_NEUTRAL, COMMAND_ROLE_PROPERTY, COMMAND_WIDTH_PROPERTY,
+    COMMAND_NEUTRAL, COMMAND_ROLE_PROPERTY, COMMAND_WIDTH_PROPERTY, COMMAND_MENU_PROPERTY,
 )
 from .workbench_styles import command_button_style
 from .command_bar import command_button_width
@@ -35,5 +35,6 @@ def configure_command_button(button: QPushButton, width=COMMAND_BUTTON_WIDTH, ro
 
 def refresh_command_button(button: QPushButton):
     """Reapply the shared style after a language, theme, or state change."""
+    button.setProperty(COMMAND_MENU_PROPERTY, button.menu() is not None)
     button.setStyleSheet(command_button_style(button.property(COMMAND_ROLE_PROPERTY) or COMMAND_NEUTRAL))
 

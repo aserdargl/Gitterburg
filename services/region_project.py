@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 
 
-from services.advanced_porous_generators import ADVANCED_POROUS_MODES
+from services.advanced_porous_registry import ADVANCED_POROUS_MODES
 from services.region_project_domain import (
     CAD_BOUNDARY_PADDING_MM,
     DEFAULT_STRUCTURE_BY_FAMILY,

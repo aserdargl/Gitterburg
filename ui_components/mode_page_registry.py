@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from services.advanced_porous_generators import ADVANCED_POROUS_MODES
+from services.advanced_porous_registry import ADVANCED_POROUS_MODES
 from services.model_service_constants import CORE_LAYERS_MODE
 from services.multiple_design_constants import MULTIPLE_MODE
 from services.texture.surface_style_catalog import PATTERN_MODE

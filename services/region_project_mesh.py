@@ -9,7 +9,7 @@ import numpy as np
 
 from constants import DEFAULT_TPMS_ITEM
 from core.analysis import MeshStats
-from services.advanced_porous_generators import ADVANCED_POROUS_MODES
+from services.advanced_porous_registry import ADVANCED_POROUS_MODES
 from services.model_entities import GeneratedModel
 from services.model_generation_result import generate_model_result
 from services.negative_geometry_constants import NEGATIVE_GEOMETRY_KEY

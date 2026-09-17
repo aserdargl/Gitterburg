@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QLocale, Qt
-from PySide6.QtGui import QColor, QDoubleValidator, QIcon, QPixmap
+from PySide6.QtGui import QDoubleValidator
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
-from constants import AXES_ITEMS, C_BORDER, C_BTN_BLUE
+from constants import AXES_ITEMS, C_BTN_BLUE
 from core.libraries import get_lattice_equation
 from services.custom_equation_catalog import get_custom_equation
 from services.structure_equation_choice import is_equation_structure
@@ -63,6 +63,7 @@ from ui_components.opacity_control import make_opacity_button, make_opacity_pane
 
 HYBRID_STRUCTURE_COLORS = ["#E53935", "#1E88E5", "#43A047", "#FDD835", "#8E24AA", "#FB8C00", "#00ACC1", "#3949AB"]
 from .fusion_card_builders import make_structure_card, make_merge_card
+from ui_components.structure_card_styles import _apply_hybrid_structure_card_color
 
 
 class _HybridOpacityCloser(QObject):
@@ -98,51 +99,6 @@ def _structure_color(widget: dict, index: int) -> str:
         if isinstance(value, str) and value:
             return value
     return str(widget.get("color") or HYBRID_STRUCTURE_COLORS[index % len(HYBRID_STRUCTURE_COLORS)])
-
-
-def _color_icon(color: str) -> QIcon:
-    pixmap = QPixmap(16, 16)
-    qcolor = QColor(color)
-    pixmap.fill(qcolor if qcolor.isValid() else QColor("#FFFFFF"))
-    return QIcon(pixmap)
-
-
-def _hybrid_card_background(builder, color: str) -> str:
-    qcolor = QColor(color if color else "#FFFFFF")
-    if not qcolor.isValid():
-        qcolor = QColor("#FFFFFF")
-    alpha = int(max(0, min(120, int(getattr(builder.app, "hybrid_card_alpha", 62)))))
-    return f"rgba({qcolor.red()}, {qcolor.green()}, {qcolor.blue()}, {alpha})"
-
-
-def _hybrid_card_border(color: str) -> str:
-    qcolor = QColor(color if color else C_BORDER)
-    if not qcolor.isValid():
-        qcolor = QColor(C_BORDER)
-    return qcolor.darker(150).name()
-
-
-def _hybrid_card_style(builder, color: str) -> str:
-    return (
-        f"QFrame#HybridStructureCard {{ background: {_hybrid_card_background(builder, color)}; "
-        f"border: 1px solid {_hybrid_card_border(color)}; border-radius: 6px; }}"
-        "QFrame#HybridStructureCard QLabel { color: #000000; }"
-        "QFrame#HybridStructureCard QLineEdit { color: #000000; }"
-    )
-
-
-def _apply_hybrid_structure_card_color(builder, widget: dict, color: str) -> None:
-    frame = widget.get("frame")
-    if frame is not None:
-        frame.setStyleSheet(_hybrid_card_style(builder, color))
-    chip = widget.get("color_chip")
-    if chip is not None:
-        qcolor = QColor(color if color else "#FFFFFF")
-        if not qcolor.isValid():
-            qcolor = QColor("#FFFFFF")
-        chip.setProperty("structure_color", qcolor.name())
-        chip.setStyleSheet(widget.get("color_chip_style", lambda c: "")(qcolor.name()))
-    widget["color"] = color
 
 
 def sequential_mode_state(builder, mode: str) -> dict:
@@ -272,6 +228,7 @@ def rebuild_sequential_regions(builder, mode: str, count: int):
     while layout.count():
         item = layout.takeAt(0)
         if item.widget():
+            item.widget().hide()
             item.widget().deleteLater()
 
     structure_widgets = []

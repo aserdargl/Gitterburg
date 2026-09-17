@@ -19,6 +19,8 @@ FIELD_VIEW_FIELD_KEY = "field_view_field"
 FIELD_VIEW_LABEL_KEY = "field_view_label"
 METADATA_KEY = "metadata"
 VISUALIZATION_FIELD_KEY = "visualization_field"
+STEP_NATIVE_SOURCE_KEY = "step_native_source"
+STEP_NATIVE_PAYLOAD_KEY = "step_native_payload"
 
 
 def save_generated_model_npz(model: GeneratedModel, path: str | Path) -> None:
@@ -32,6 +34,7 @@ def save_generated_model_npz(model: GeneratedModel, path: str | Path) -> None:
         visualization_field=_field_payload(model.visualization_field)[1],
         field_view_field=_field_payload(getattr(model, FIELD_VIEW_FIELD_KEY, None))[1],
         solid_signed_field=_field_payload(getattr(model, SIGNED_FIELD_ATTRIBUTE, None))[1],
+        step_native_payload=_step_native_payload(model),
         metadata=np.asarray(json.dumps(_metadata_payload(model)), dtype=np.str_),
     )
 
@@ -89,6 +92,7 @@ def _debug_payload(model: GeneratedModel) -> dict[str, Any]:
     return {
         "debug_label": getattr(model, "debug_label", ""),
         "overlay_info": getattr(model, "overlay_info", None),
+        STEP_NATIVE_SOURCE_KEY: _step_native_metadata(model),
     }
 
 
@@ -97,6 +101,32 @@ def _stats_payload(model: GeneratedModel) -> np.ndarray:
         [model.stats.relative_density, model.stats.porosity, model.stats.solid_volume, model.stats.surface_area],
         dtype=np.float64,
     )
+
+
+def _step_native_payload(model: GeneratedModel) -> np.ndarray:
+    source = getattr(model, STEP_NATIVE_SOURCE_KEY, None)
+    if source is None or source.kind != "brep":
+        return np.empty(0, dtype=np.uint8)
+    return np.frombuffer(bytes.fromhex(str(source.payload)), dtype=np.uint8)
+
+
+def _step_native_metadata(model: GeneratedModel) -> dict[str, Any] | None:
+    source = getattr(model, STEP_NATIVE_SOURCE_KEY, None)
+    if source is None or source.kind != "brep":
+        return None
+    return {"kind": source.kind, "fingerprint": source.fingerprint,
+            "export_metadata": source.export_metadata}
+
+
+def _step_native_source(data: Any, metadata: dict[str, Any]):
+    values = metadata.get(STEP_NATIVE_SOURCE_KEY)
+    if not isinstance(values, dict) or STEP_NATIVE_PAYLOAD_KEY not in data:
+        return None
+    from services.step_native_source import StepNativeSource
+
+    payload = data[STEP_NATIVE_PAYLOAD_KEY].astype(np.uint8, copy=False).tobytes().hex()
+    return StepNativeSource(str(values["kind"]), payload, str(values["fingerprint"]),
+                            values.get("export_metadata"))
 
 
 def _mesh_stats(stats_values: np.ndarray) -> MeshStats:
@@ -124,6 +154,7 @@ def _render_metadata(data: Any, metadata: dict[str, Any]) -> dict[str, Any]:
         FIELD_VIEW_LABEL_KEY: metadata.get(FIELD_VIEW_LABEL_KEY),
         SIGNED_FIELD_ATTRIBUTE: _field_from_payload(data, metadata, SIGNED_FIELD_ATTRIBUTE),
         SOLID_TRANSFORM_ATTRIBUTE: metadata.get(SOLID_TRANSFORM_ATTRIBUTE),
+        STEP_NATIVE_SOURCE_KEY: _step_native_source(data, metadata),
     }
 
 

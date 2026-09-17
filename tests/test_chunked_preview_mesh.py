@@ -143,7 +143,9 @@ class ChunkedPreviewMeshTest(unittest.TestCase):
 
         self.assertGreater(plan.partitions[0].counts[0], 1)
         self.assertGreater(plan.partitions[0].counts[1], 1)
-        self.assertEqual(len(plan.partitions), len(progress))
+        # Empty blocks have no mesh to report; tighter tiles may expose them.
+        self.assertGreater(len(progress), 0)
+        self.assertLessEqual(len(progress), len(plan.partitions))
         self.assertAlmostEqual(0.30, model.stats.relative_density, places=3)
         self.assertTrue(np.all(_edge_counts(faces) == 2))
 

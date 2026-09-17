@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
+from services.advanced_porous_registry import ADVANCED_POROUS_MODES, get_advanced_porous_generator
 from services.core_layer_cell_size import core_layer_grid_cell_size
 from services.mesh_spacing import normalized_mesh_spacing
 from services.model_service_constants import (
@@ -13,6 +13,7 @@ from services.model_service_constants import (
     CORE_LAYER_COORDINATES_ENABLED_KEY,
     CORE_LAYERS_MODE,
 )
+from ui_components.node_sphere_controls import collect_node_sphere_control
 from services.lattice_variant_constants import LATTICE_VARIANT_KEY
 from services.structure_equation_choice import is_equation_structure
 from services.fusion_mode_constants import (
@@ -53,6 +54,8 @@ from ui_components.mode_value_collection_constants import (
     WEIERSTRASS_IMPLICIT_MODE,
 )
 from ui_components.unit_cell_geometry_controls import collect_unit_cell_metric
+from services.production_model_constants import MESH_PRODUCTION, PRODUCTION_MODEL_KEY
+from services.cad_surface_constants import CAD_SURFACE_TOLERANCE_KEY
 
 
 class MainWindowModeValueMixin:
@@ -60,6 +63,8 @@ class MainWindowModeValueMixin:
 
     def _collect_mode_values(self, mode: str) -> dict:
         values = self._mode_values_before_z_origin(mode)
+        values[PRODUCTION_MODEL_KEY] = getattr(self, PRODUCTION_MODEL_KEY, MESH_PRODUCTION)
+        values[CAD_SURFACE_TOLERANCE_KEY] = getattr(self, CAD_SURFACE_TOLERANCE_KEY, None)
         return self._with_z_origin(mode, values)
 
     def _mode_values_before_z_origin(self, mode: str) -> dict:
@@ -329,6 +334,7 @@ class MainWindowModeValueMixin:
             variant = self.inputs.get(f"{mode}_{LATTICE_VARIANT_KEY}")
             values[LATTICE_VARIANT_KEY] = variant.currentText() if variant is not None else "Strut"
             values.update(collect_unit_cell_metric(self, mode))
+            values.update(collect_node_sphere_control(self, mode))
 
     def _add_custom_equation_values(self, values: dict, mode: str) -> None:
         structure = self.inputs.get(f"{mode}_type")

@@ -3,6 +3,7 @@
 import numpy as np
 
 from core.triangle_geometry import zero_area_triangle_mask
+from core.mesh_edge_incidence import unique_edge_counts
 from services.mesh_diagnostic_constants import (
     MESH_DIAGNOSTIC_SAMPLE_LIMIT, MESH_TRIANGLE_WIDTH, MESH_MANIFOLD_EDGE_INCIDENCE,
 )
@@ -13,8 +14,8 @@ def mesh_topology_diagnostic(vertices: np.ndarray, faces: np.ndarray) -> dict:
     if not _valid_arrays(vertices, faces):
         return {"invalid_arrays": True}
     degenerate = np.flatnonzero(zero_area_triangle_mask(vertices, faces))
-    edges = np.sort(faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
-    edges, counts = np.unique(edges, axis=0, return_counts=True)
+    edges = faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+    edges, counts = unique_edge_counts(edges)
     return {
         "zero_area_faces": int(len(degenerate)),
         "zero_area_face_ids": degenerate[:MESH_DIAGNOSTIC_SAMPLE_LIMIT].tolist(),
@@ -37,4 +38,3 @@ def _edge_diagnostic(label, edges, vertices):
     sample = edges[:MESH_DIAGNOSTIC_SAMPLE_LIMIT]
     return {f"{label}_edges": int(len(edges)), f"{label}_edge_ids": sample.tolist(),
             f"{label}_edge_coordinates": vertices[sample].tolist()}
-

@@ -1,7 +1,7 @@
 from PySide6.QtWidgets import QCheckBox, QGridLayout, QLabel
 
 from localization import PAGE_TITLES
-from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
+from services.advanced_porous_registry import ADVANCED_POROUS_MODES, get_advanced_porous_generator
 from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X_LABEL, SAMPLE_WIDTH_Y_LABEL
 from .collapsible_group_box import create_collapsible_group_box
 

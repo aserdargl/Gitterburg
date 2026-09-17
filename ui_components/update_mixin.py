@@ -3,10 +3,10 @@ from __future__ import annotations
 from PySide6.QtCore import QThread, QTimer, Slot
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from constants import C_BTN_BEIGE
 from services.update_installer_launcher import launch_installer_after_current_process_exits
 from services.update_service import UpdateInfo
 from ui_components.button_styles import settings_alert_button_style, settings_update_button_style
+from ui_components.navigation_styles import main_tab_action_style
 from ui_components.message_dialogs import show_info_box, show_question_box, show_warning_box
 
 CHECKING_FOR_UPDATES_MESSAGE = "Checking for updates..."
@@ -198,7 +198,7 @@ class UpdateMixin:
             if self._settings_header_alert_active and flash:
                 self.btn_settings.setStyleSheet(self._settings_alert_style())
             else:
-                self.btn_settings.setStyleSheet(self._header_button_style(C_BTN_BEIGE))
+                self.btn_settings.setStyleSheet(main_tab_action_style())
         settings_update_button = getattr(self, "settings_update_button", None)
         if settings_update_button is None:
             return

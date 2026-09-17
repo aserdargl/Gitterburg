@@ -6,7 +6,8 @@ from PySide6.QtWidgets import QInputDialog
 
 from services.file_dialog_history import get_open_file_name, get_save_file_name
 from services.import_geometry_constants import IMPORT_GEOMETRY_FILTER
-from services.mesh_export_constants import MESH_EXPORT_DEFAULT_FILENAME, MESH_EXPORT_FORMAT_3MF
+from services.lattice_export_filename import build_lattice_export_filename
+from services.mesh_export_constants import MESH_EXPORT_DEFAULT_FILENAME, MESH_EXPORT_FORMAT_3MF, MESH_EXPORT_FORMAT_STL
 from services.mesh_exporter import export_mesh
 from services.geometry_export_source import export_geometry_sources
 from services.responsiveness_constants import (
@@ -153,6 +154,10 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             """Export the current triangle surface in a standard mesh format."""
             self._save_current_surface_mesh(None)
 
+        def save_current_stl_mesh(self) -> None:
+            """Export committed geometry as STL through the shared surface service."""
+            self._save_current_surface_mesh(MESH_EXPORT_FORMAT_STL)
+
         def save_current_3mf_mesh(self) -> None:
             """Export committed geometry as 3MF through the shared surface service."""
             self._save_current_surface_mesh(MESH_EXPORT_FORMAT_3MF)
@@ -161,7 +166,8 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             if self.current_mode in {"Region Studio", "Contacts"} and getattr(self, "region_studio_project", None) is not None:
                 self.page_builder._region_studio_export_as(mesh_format)
                 return
-            mesh_format, filename = select_mesh_export_path(self, MESH_EXPORT_DEFAULT_FILENAME, mesh_format=mesh_format)
+            default_name = self._lattice_export_filename(MESH_EXPORT_DEFAULT_FILENAME)
+            mesh_format, filename = select_mesh_export_path(self, default_name, mesh_format=mesh_format)
             if not mesh_format or not filename:
                 return
             self.ensure_product_for_action(
@@ -205,6 +211,13 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
                 return
             self.page_builder.open_fem_mesh_dialog()
 
+        def _lattice_export_filename(self, fallback: str) -> str:
+            """Return an export filename derived from the selected lattice."""
+            selector = getattr(self, "inputs", {}).get(f"{self.current_mode}_type")
+            model = getattr(self, "current_model", None)
+            lattice_name = selector.currentText() if selector is not None else getattr(model, "title", "")
+            return build_lattice_export_filename(lattice_name, fallback)
+
         def save_current_step_solid(self) -> None:
             """Export the exact product as STEP solids and open surfaces."""
             filename = self._select_step_solid_filename()
@@ -228,7 +241,8 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
 
         def _select_step_solid_filename(self) -> str:
             """Return the chosen STEP solid destination or an empty path."""
-            return get_save_file_name(self, STEP_SOLID_EXPORT_TITLE, STEP_SOLID_EXPORT_DEFAULT_FILENAME, STEP_SOLID_EXPORT_FILTER)
+            default_name = self._lattice_export_filename(STEP_SOLID_EXPORT_DEFAULT_FILENAME)
+            return get_save_file_name(self, STEP_SOLID_EXPORT_TITLE, default_name, STEP_SOLID_EXPORT_FILTER)
 
         def _start_step_solid_export(self, filename: str) -> None:
             """Write the validated STEP solid in the shared background worker."""

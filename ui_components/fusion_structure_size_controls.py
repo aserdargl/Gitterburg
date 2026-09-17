@@ -14,11 +14,10 @@ from services.model_service_constants import (
     CORE_LAYER_WIDTH_Y_KEY,
 )
 from ui_components.core_layer_volume_controls import CoreVolumeInput
+from ui_components.fusion_layout_constants import FUSION_CARD_SPACING, FUSION_SIZE_FIELD_WIDTH
 
 FUSION_SIZE_DEFAULT_MM = 10.0
 FUSION_SIZE_INSERT_INDEX = 2
-FUSION_SIZE_LABEL_WIDTH = 54
-FUSION_SIZE_HORIZONTAL_SPACING = 1
 FUSION_SIZE_SPECS = (
     ("Length (X)", CORE_LAYER_LENGTH_X_KEY),
     ("Width (Y)", CORE_LAYER_WIDTH_Y_KEY),
@@ -43,7 +42,8 @@ def _make_size_row(structure: dict[str, Any]) -> QWidget:
     container = QWidget()
     grid = QGridLayout(container)
     grid.setContentsMargins(0, 0, 0, 0)
-    grid.setHorizontalSpacing(FUSION_SIZE_HORIZONTAL_SPACING)
+    grid.setHorizontalSpacing(FUSION_CARD_SPACING)
+    grid.setVerticalSpacing(FUSION_CARD_SPACING)
     grid.setAlignment(Qt.AlignLeft | Qt.AlignTop)
     for index, (text, key) in enumerate(FUSION_SIZE_SPECS):
         _add_size_control(grid, structure, index, text, key)
@@ -54,9 +54,10 @@ def _add_size_control(grid: QGridLayout, structure: dict[str, Any], index: int, 
     label = _size_label(text)
     field = CoreVolumeInput(_preserved_value(structure, key), CORE_LAYER_DISTANCE_MIN_MM)
     field.setToolTip(f"{text} in millimeters; Fusion stacks this structure automatically along +Z.")
+    field.setFixedWidth(FUSION_SIZE_FIELD_WIDTH)
     structure[key] = field
-    grid.addWidget(label, 0, index * 2)
-    grid.addWidget(field, 0, index * 2 + 1)
+    grid.addWidget(label, 0, index)
+    grid.addWidget(field, 1, index)
 
 
 def _preserved_value(structure: dict[str, Any], key: str) -> float:
@@ -66,7 +67,7 @@ def _preserved_value(structure: dict[str, Any], key: str) -> float:
 
 def _size_label(text: str) -> QLabel:
     label = QLabel(text)
-    label.setFixedWidth(FUSION_SIZE_LABEL_WIDTH)
+    label.setMinimumWidth(FUSION_SIZE_FIELD_WIDTH)
     label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
     label.setStyleSheet("font-size: 10px; font-weight: 600; color: #334155; border: none; background: transparent;")
     return label

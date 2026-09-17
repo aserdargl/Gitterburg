@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Iterable
 
 import numpy as np
+from core.mesh_edge_incidence import unique_edge_counts
 
 from services.texture.face_selection import valid_face_indices
 
@@ -59,5 +60,5 @@ def _propagate_weights(edges: np.ndarray, frontier: np.ndarray, weights: np.ndar
 
 def _boundary_vertices(triangles: np.ndarray) -> np.ndarray:
     edges = np.concatenate((triangles[:, :2], triangles[:, 1:], triangles[:, ::2]))
-    unique_edges, counts = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
+    unique_edges, counts = unique_edge_counts(edges)
     return np.unique(unique_edges[counts == 1]).astype(np.int64)

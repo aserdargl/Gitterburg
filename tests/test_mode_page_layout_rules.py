@@ -25,6 +25,17 @@ class ModePageLayoutRulesTest(unittest.TestCase):
 
         self.assertIn('variant_row.setVisible(self._family_for_mode(mode) == "lattice")', source)
 
+    def test_node_junction_control_is_owned_by_the_cell_section(self) -> None:
+        """The junction row must not drift back beside the structure selector."""
+        sections = Path("ui_components/inspector_sections.py").read_text(encoding="utf-8")
+        constants = Path("services/node_sphere_constants.py").read_text(encoding="utf-8")
+
+        self.assertIn('sphere_key = f"{mode}_{NODE_SPHERE_DIAMETER_KEY}"', sections)
+        self.assertIn("keys.append(sphere_key)", sections)
+        self.assertIn('NODE_JUNCTION_SHAPES = (', constants)
+        controls = Path("ui_components/node_sphere_controls.py").read_text(encoding="utf-8")
+        self.assertIn("_replace_label_with_shape_selector", controls)
+
     def test_mode_pages_do_not_show_horizontal_scrollbars(self) -> None:
         """Mode forms must not fall back to nested horizontal scrolling."""
         source = Path("ui_components/mode_page_core_mixin.py").read_text(encoding="utf-8")

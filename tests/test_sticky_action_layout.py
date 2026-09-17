@@ -10,7 +10,6 @@ from constants import (
 )
 from ui_components.sticky_actions_bar_constants import (
     STICKY_CAD_MESH_BUTTON_TEXT,
-    STICKY_MESH_LABEL_TEXT,
     STICKY_OUTPUT_BUTTON_TEXT,
     STICKY_PREVIEW_BUTTON_TEXT,
     STICKY_PREVIEW_BUTTON_TOOLTIP,
@@ -160,18 +159,21 @@ class StickyActionLayoutTest(unittest.TestCase):
 
 
 
-    def test_sticky_mesh_label_is_compact(self) -> None:
-        """Sticky mesh label must stay compact beside the unit dropdown."""
+    def test_auto_mesh_replaces_sticky_mesh_label(self) -> None:
+        """Auto Mesh must occupy the removed Mesh label position without fallback paths."""
         layout_source = _source("ui_components/sticky_actions_bar.py")
         language_source = Path("ui_components/main_window_language_audio_mixin.py").read_text(encoding="utf-8")
+        theme_source = Path("ui_components/appearance_theme_mixin.py").read_text(encoding="utf-8")
 
-        self.assertIn("QLabel(STICKY_MESH_LABEL_TEXT)", layout_source)
-        self.assertEqual("Mesh", STICKY_MESH_LABEL_TEXT)
+        auto_position = layout_source.index("row.addWidget(owner.sticky_mesh_auto_btn)")
+        input_position = layout_source.index("row.addWidget(_make_mesh_input(owner))")
+        self.assertLess(auto_position, input_position)
         self.assertEqual("Mesh", STICKY_CAD_MESH_BUTTON_TEXT)
-        self.assertIn('self.sticky_mesh_label.setText("Mesh")', language_source)
         self.assertIn('button.setText("Mesh")', language_source)
-        self.assertNotIn('self.sticky_mesh_label = QLabel("Mesh Spacing")', layout_source)
-        self.assertNotIn('sticky_mesh_label.setText(field_labels.get("Mesh Spacing"', language_source)
+        self.assertNotIn("sticky_mesh_label", layout_source)
+        self.assertNotIn("sticky_mesh_label", language_source)
+        self.assertNotIn("sticky_mesh_label", theme_source)
+        self.assertNotIn("STICKY_MESH_LABEL", layout_source)
 
     def test_display_group_owns_mesh_edges_toggle(self) -> None:
         """The same mesh toggle must remain beside Color in the Display group."""

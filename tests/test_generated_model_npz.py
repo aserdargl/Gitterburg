@@ -35,6 +35,24 @@ class GeneratedModelNpzTests(unittest.TestCase):
         """Old region-project import path must still expose the shared saver."""
         self.assertIs(save_generated_model_npz, legacy_save_generated_model_npz)
 
+    def test_roundtrip_preserves_brep_snapshot_without_json_expansion(self) -> None:
+        """Region workers must return the exact B-Rep source beside mesh arrays."""
+        from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+        from services.step_native_kernel import snapshot_brep
+        from services.step_native_source import StepNativeSource, mesh_fingerprint
+
+        model = _model()
+        model.step_native_source = StepNativeSource(
+            "brep", snapshot_brep(BRepPrimAPI_MakeBox(1., 1., 1.).Shape()),
+            mesh_fingerprint(model.vertices, model.faces), {"representation": "faceted"},
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "brep-model.npz"
+            save_generated_model_npz(model, path)
+            loaded = load_generated_model_npz(path)
+        self.assertTrue(loaded.step_native_source.matches(loaded.vertices, loaded.faces))
+        self.assertEqual("faceted", loaded.step_native_source.export_metadata["representation"])
+
     def test_old_inline_persistence_paths_do_not_return(self) -> None:
         """Region generation and worker modules must delegate NPZ persistence."""
         generation_source = Path("services/region_project_generation.py").read_text(encoding="utf-8")

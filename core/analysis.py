@@ -14,7 +14,8 @@ from core.mesh_extraction_constants import (
 )
 from core.rust_backend import RustGridBackend
 from core.surface_extraction_policy import surface_worker_count
-from core.generated_mesh_cleanup import clean_generated_mesh
+from core.generated_mesh_cleanup import clean_generated_mesh, clean_generated_mesh_with_topology
+from core.mesh_edge_incidence import unique_edge_counts
 from core.precise_surface_contour import precise_contour_mesh
 
 _RUST_ANALYSIS_BACKEND = RustGridBackend()
@@ -216,18 +217,25 @@ def _polydata_mesh(poly, source_image=None):
     if poly.GetNumberOfPoints() == 0 or poly.GetNumberOfPolys() == 0:
         return _empty_surface_mesh()
     vertices = vtk_to_numpy(poly.GetPoints().GetData())
-    legacy_polys = vtk.vtkIdTypeArray()
-    poly.GetPolys().ExportLegacyFormat(legacy_polys)
-    faces = vtk_to_numpy(legacy_polys).reshape(-1, 4)[:, 1:4]
-    cleaned = clean_generated_mesh(vertices, faces.astype(np.int32, copy=False))
-    if source_image is not None and len(cleaned[1]) != len(faces) and _needs_precise_contour(cleaned[1]):
+    faces = vtk_to_numpy(poly.GetPolys().GetConnectivityArray()).reshape(-1, 3)
+    cleaned = clean_generated_mesh_with_topology(vertices, faces.astype(np.int32, copy=False))
+    cleaned_mesh = cleaned[:2]
+    if source_image is not None and _requires_precise_contour(cleaned, len(faces)):
         return clean_generated_mesh(*precise_contour_mesh(source_image))
-    return cleaned
+    return cleaned_mesh
+
+
+def _requires_precise_contour(cleaned, original_face_count):
+    if len(cleaned[1]) == original_face_count:
+        return False
+    if cleaned[2] is not None:
+        return cleaned[2]
+    return _needs_precise_contour(cleaned[1])
 
 
 def _needs_precise_contour(faces):
-    edges = np.sort(faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
-    _, counts = np.unique(edges, axis=0, return_counts=True)
+    edges = faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+    _, counts = unique_edge_counts(edges)
     return bool(np.any(counts != SURFACE_MANIFOLD_EDGE_INCIDENCE))
 
 

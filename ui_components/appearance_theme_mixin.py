@@ -564,8 +564,6 @@ class AppearanceThemeMixin:
             font_px = int(self.input_text_font_size)
             if hasattr(self, "sticky_actions_title"):
                 self._apply_widget_font_px(self.sticky_actions_title, font_px)
-            if hasattr(self, "sticky_mesh_label"):
-                self._apply_widget_font_px(self.sticky_mesh_label, font_px)
             if hasattr(self, "stacked_widget"):
                 for widget in self.stacked_widget.findChildren(QLabel):
                     self._apply_widget_font_px(widget, font_px)

@@ -21,7 +21,7 @@ from services.merge_parameter_presentation import (
     merge_parameter_detail,
     merge_parameter_equation_symbol,
 )
-from services.advanced_porous_generators import ADVANCED_POROUS_MODES, get_advanced_porous_generator
+from services.advanced_porous_registry import ADVANCED_POROUS_MODES, get_advanced_porous_generator
 from services.structure_item_catalog import canonical_structure_item
 from ui_components.structure_combo_tooltips import apply_structure_item_tooltips
 from services.model_service_constants import (

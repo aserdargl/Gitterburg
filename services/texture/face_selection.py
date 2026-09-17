@@ -4,6 +4,7 @@ from numbers import Integral
 from typing import Iterable
 
 import numpy as np
+from core.mesh_edge_incidence import unique_edge_counts
 
 
 def valid_face_indices(mesh, face_indices: Iterable[int]) -> set[int]:
@@ -49,6 +50,5 @@ def movable_selected_vertex_indices(mesh, face_indices: Iterable[int]) -> np.nda
 def _boundary_vertex_indices(triangles: np.ndarray) -> np.ndarray:
     """Return vertices on edges used by only one selected triangle."""
     edges = np.concatenate((triangles[:, :2], triangles[:, 1:], triangles[:, ::2]))
-    canonical_edges = np.sort(edges, axis=1)
-    unique_edges, counts = np.unique(canonical_edges, axis=0, return_counts=True)
+    unique_edges, counts = unique_edge_counts(edges)
     return np.unique(unique_edges[counts == 1])

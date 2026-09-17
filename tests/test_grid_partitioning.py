@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from math import prod
+
+import pytest
+
 from services.grid_partitioning import (
     build_grid_partitions,
     partition_tile_shape,
@@ -13,7 +17,17 @@ def test_wide_xy_shape_is_partitioned_below_target() -> None:
 
     assert tile[0] < 2_000
     assert tile[1] < 2_000
-    assert tile[2] >= 3
+    assert tile[2] >= 2
+    assert prod(tile) <= 2_000_000
+
+
+@pytest.mark.parametrize("points", [(100, 100, 100), (2000, 2000, 40), (2, 500, 3)])
+@pytest.mark.parametrize("target", [8, 100, 20_000, 2_000_000])
+def test_every_tile_respects_point_budget(points, target) -> None:
+    """A third Z plane must never push a tile over its allocation budget."""
+    tile = partition_tile_shape(points, target)
+    assert prod(tile) <= target
+    assert all(2 <= size <= count for size, count in zip(tile, points))
 
 
 def test_partitions_follow_z_y_x_visual_order() -> None:
@@ -33,4 +47,3 @@ def test_internal_partition_faces_remain_open() -> None:
 
     assert center.position == (1, 1, 1)
     assert center.seal_flags() == (False, False, False, False, False, False)
-

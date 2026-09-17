@@ -7,6 +7,8 @@ from PySide6.QtCore import QLocale, Qt
 from PySide6.QtGui import QDoubleValidator
 from PySide6.QtWidgets import QComboBox, QGridLayout, QLabel, QLineEdit, QPushButton, QWidget
 
+from constants import DROPDOWN_BACKGROUND
+
 from services.model_service_constants import (
     CORE_LAYER_CENTER_X_KEY,
     CORE_LAYER_CENTER_Y_KEY,
@@ -324,4 +326,4 @@ def _subtract_button_style(checked: bool) -> str:
 
 
 def _shape_combo_style() -> str:
-    return "QComboBox { background: #F8F6EE; color: #1E2E4A; border: 1px solid #C8B98A; border-radius: 4px; padding-left: 4px; }"
+    return f"QComboBox {{ background: {DROPDOWN_BACKGROUND}; color: #1E2E4A; border: 1px solid #C8B98A; border-radius: 4px; padding-left: 4px; }}"

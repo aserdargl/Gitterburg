@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from core.mesh_edge_incidence import unique_edge_counts
 
 
 SURFACE_NORMAL_TOLERANCE = 1e-8
@@ -85,7 +86,7 @@ def _frame_edges(mesh):
     """Return boundary edges, falling back to mesh edges for a closed patch."""
     faces = np.asarray(mesh.faces).reshape(-1, 4)[:, 1:]
     directed = np.vstack((faces[:, (0, 1)], faces[:, (1, 2)], faces[:, (2, 0)]))
-    edges, counts = np.unique(np.sort(directed, axis=1), axis=0, return_counts=True)
+    edges, counts = unique_edge_counts(directed)
     boundary = edges[counts == 1]
     return boundary if len(boundary) else edges
 

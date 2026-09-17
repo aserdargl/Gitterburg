@@ -14,7 +14,8 @@ def test_main_ui_does_not_import_generation_or_cad_engines() -> None:
     """Main UI import must leave heavy generation and CAD engines deferred."""
     script = (
         "import main_ui,sys;"
-        "names=('services.model_generator_service','services.model_service','OCP');"
+        "names=('services.model_generator_service','services.model_service','OCP',"
+        "'services.advanced_porous_generators');"
         "print(any(name in sys.modules for name in names))"
     )
     result = _run_python(script)
@@ -87,4 +88,3 @@ def _open_block(source: str, function_name: str) -> str:
 
 def _finish_startup(source: str) -> str:
     return source.split("def _finish_startup", 1)[1].split("def tr", 1)[0]
-

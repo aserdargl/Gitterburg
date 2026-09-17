@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any, Protocol
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QMenu, QSizePolicy, QWidget, QWidgetAction, QPushButton
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLayout, QMenu, QSizePolicy, QWidget, QWidgetAction, QPushButton
 
 from constants import (
     C_BTN_BEIGE,
@@ -36,8 +36,6 @@ from ui_components.sticky_actions_bar_constants import (
     STICKY_MESH_DEFAULT_UNIT,
     STICKY_MESH_INPUT_DECIMALS,
     STICKY_MESH_INPUT_STEP,
-    STICKY_MESH_LABEL_STYLE,
-    STICKY_MESH_LABEL_TEXT,
     STICKY_MESH_LINE_EDIT_STYLE,
     STICKY_MESH_SPINBOX_STYLE,
     STICKY_MESH_UNIT_COMBO_STYLE,
@@ -48,6 +46,7 @@ from ui_components.sticky_actions_bar_constants import (
     STICKY_PREVIEW_BUTTON_TEXT,
     STICKY_PREVIEW_BUTTON_TOOLTIP,
     STICKY_SURFACE_EXPORT_BUTTON_TEXT,
+    STICKY_STL_EXPORT_BUTTON_TEXT,
     STICKY_3MF_EXPORT_BUTTON_TEXT,
     STICKY_SURFACE_EXPORT_BUTTON_TOOLTIP,
     STICKY_FEM_MESH_BUTTON_TEXT,
@@ -57,11 +56,13 @@ from ui_components.sticky_actions_bar_constants import (
 )
 from .command_button import configure_command_button
 from .command_bar_constants import (
-    COMMAND_BAR_SPACING, COMMAND_NEUTRAL, COMMAND_OUTPUT_WIDTH, COMMAND_OPTIONS_WIDTH, COMMAND_OPTIONS_TEXT, COMMAND_BUTTON_PRIMARY_WIDTH,
+    COMMAND_BAR_SPACING, COMMAND_GENERATION_SPACING, COMMAND_NEUTRAL, COMMAND_OUTPUT_WIDTH, COMMAND_OPTIONS_WIDTH, COMMAND_OPTIONS_TEXT, COMMAND_BUTTON_PRIMARY_WIDTH,
     COMMAND_BUTTON_SMALL_WIDTH, COMMAND_PRIMARY, COMMAND_PREVIEW,
     COMMAND_SEPARATOR_WIDTH, COMMAND_SEPARATOR_HEIGHT,
 )
 from .workbench_styles import workbench_stylesheet
+from .production_model_button import build_production_model_button
+from services.production_model_constants import PRODUCTION_BUTTON_WIDTH
 
 
 class StickyActionOwner(Protocol):
@@ -100,6 +101,9 @@ class StickyActionOwner(Protocol):
     def save_current_surface_mesh(self) -> None:
         """Export the current model as a standard surface mesh."""
 
+    def save_current_stl_mesh(self) -> None:
+        """Export the current committed mesh directly as STL."""
+
     def save_current_3mf_mesh(self) -> None:
         """Export the current committed mesh directly as 3MF."""
 
@@ -124,8 +128,9 @@ def build_command_bar_controls(owner: StickyActionOwner, layout: QHBoxLayout, ac
 def _add_generation_group(owner: StickyActionOwner, layout: QHBoxLayout) -> None:
     owner.generation_actions_group = QWidget()
     generation = QHBoxLayout(owner.generation_actions_group)
+    generation.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
     generation.setContentsMargins(0, 0, 0, 0)
-    generation.setSpacing(COMMAND_BAR_SPACING)
+    generation.setSpacing(COMMAND_GENERATION_SPACING)
     _add_action_buttons(owner, generation)
     layout.addWidget(owner.generation_actions_group)
 
@@ -163,6 +168,7 @@ def _add_action_buttons(owner: StickyActionOwner, layout: QHBoxLayout) -> None:
         (owner.sticky_generate_active_btn, COMMAND_BUTTON_PRIMARY_WIDTH, COMMAND_NEUTRAL),
         (owner.sticky_generate_btn, COMMAND_BUTTON_PRIMARY_WIDTH, COMMAND_PRIMARY),
         (owner.sticky_output_btn, COMMAND_OUTPUT_WIDTH, COMMAND_NEUTRAL),
+        (owner.production_model_btn, PRODUCTION_BUTTON_WIDTH, COMMAND_NEUTRAL),
     ):
         configure_command_button(button, width, role)
         layout.addWidget(button)
@@ -172,28 +178,26 @@ def _add_secondary_controls(owner: StickyActionOwner, row: QHBoxLayout) -> None:
     row.setContentsMargins(0, 0, 0, 0)
     row.setSpacing(COMMAND_BAR_SPACING)
     row.addWidget(_separator())
-    owner.sticky_mesh_label = _make_mesh_label()
-    row.addWidget(owner.sticky_mesh_label)
+    configure_command_button(owner.sticky_mesh_auto_btn)
+    row.addWidget(owner.sticky_mesh_auto_btn)
     row.addWidget(_make_mesh_input(owner))
     row.addWidget(_make_mesh_unit_combo(owner))
     row.addWidget(_make_representation_combo(owner))
     row.addWidget(_make_mesh_options(owner))
-    configure_command_button(owner.sticky_mesh_auto_btn)
     configure_command_button(owner.sticky_cad_mesh_btn)
-    row.addWidget(owner.sticky_mesh_auto_btn)
     row.addWidget(owner.sticky_cad_mesh_btn)
 
 
 def _make_mesh_options(owner: StickyActionOwner) -> QPushButton:
     button = QPushButton(COMMAND_OPTIONS_TEXT)
     button.setToolTip(STICKY_REPRESENTATION_TOOLTIP)
-    configure_command_button(button, COMMAND_OPTIONS_WIDTH)
     menu = QMenu(button)
     menu.setStyleSheet(workbench_stylesheet())
     action = QWidgetAction(menu)
     action.setDefaultWidget(_make_adaptive_interior_checkbox(owner))
     menu.addAction(action)
     button.setMenu(menu)
+    configure_command_button(button, COMMAND_OPTIONS_WIDTH)
     owner.mesh_options_button = button
     button.setVisible(owner.mesh_representation == TETRAHEDRAL_VOLUME)
     return button
@@ -224,12 +228,6 @@ def _make_cad_mesh_button(owner: StickyActionOwner):
     owner.sticky_cad_mesh_btn.setVisible(False)
     owner._style_sticky_cad_mesh_button(False)
     return owner.sticky_cad_mesh_btn
-
-
-def _make_mesh_label() -> QLabel:
-    label = QLabel(STICKY_MESH_LABEL_TEXT)
-    label.setStyleSheet(STICKY_MESH_LABEL_STYLE)
-    return label
 
 
 def _make_representation_combo(owner: StickyActionOwner) -> QComboBox:
@@ -297,6 +295,7 @@ def _create_generation_buttons(owner: StickyActionOwner) -> None:
     owner.sticky_step_solid_btn = owner.page_builder._make_action_button(STICKY_STEP_SOLID_BUTTON_TEXT, C_BTN_BEIGE)
     owner.sticky_step_solid_btn.setToolTip(STICKY_STEP_SOLID_BUTTON_TOOLTIP)
     owner.sticky_output_btn = _make_output_button(owner)
+    owner.production_model_btn = build_production_model_button(owner)
 
 
 def _make_preview_button(owner: StickyActionOwner):
@@ -316,6 +315,7 @@ def _make_output_button(owner: StickyActionOwner):
 def _make_output_menu(owner: StickyActionOwner, button) -> QMenu:
     menu = QMenu(button)
     menu.addAction(STICKY_SURFACE_EXPORT_BUTTON_TEXT, owner.save_current_surface_mesh)
+    menu.addAction(STICKY_STL_EXPORT_BUTTON_TEXT, owner.save_current_stl_mesh)
     menu.addAction(STICKY_3MF_EXPORT_BUTTON_TEXT, owner.save_current_3mf_mesh)
     menu.addAction(STICKY_FEM_MESH_BUTTON_TEXT, owner.open_fem_mesh_dialog)
     menu.addAction(STICKY_STEP_SOLID_BUTTON_TEXT, owner.save_current_step_solid)
@@ -337,4 +337,4 @@ def _connect_generation_buttons(owner: StickyActionOwner) -> None:
 
 
 def _action_buttons(owner: StickyActionOwner) -> tuple[Any, ...]:
-    return (owner.sticky_preview_btn, owner.sticky_generate_btn, owner.sticky_output_btn)
+    return (owner.sticky_preview_btn, owner.sticky_generate_btn, owner.sticky_output_btn, owner.production_model_btn)

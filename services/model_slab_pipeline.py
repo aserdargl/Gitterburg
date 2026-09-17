@@ -14,6 +14,8 @@ imported geometry / twist.
 
 from __future__ import annotations
 
+from services.node_sphere_field import node_spheres_enabled, union_node_spheres
+
 from concurrent.futures import ThreadPoolExecutor
 from threading import local
 from contextlib import nullcontext
@@ -1294,7 +1296,7 @@ def _gradient_or_standard_signed(
 def _fused_cpu_gradient_signed(
     field, grid, values, gap_threshold, parameters,
 ) -> np.ndarray | None:
-    if parameters is None or gap_threshold is not None:
+    if parameters is None or gap_threshold is not None or node_spheres_enabled(values):
         return None
     if values.get(NEGATIVE_GEOMETRY_KEY) or values.get("cad_preserve_shell_thickness"):
         return None
@@ -1420,6 +1422,7 @@ def _signed_field(field: np.ndarray, threshold: float | np.ndarray, gap_threshol
     )
     if gap_threshold is not None:
         np.maximum(signed, np.float32(gap_threshold) - np.abs(field), out=signed)
+    signed = union_node_spheres(signed, values, (grid.x_grid, grid.y_grid, grid.z_grid))
     np.maximum(signed, grid.boundary_field, out=signed)
     shell = preserved_geometry_shell_field(values, grid.boundary_field)
     if shell is not None:

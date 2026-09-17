@@ -3,6 +3,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from xml.etree import ElementTree
 from zipfile import ZipFile
 
 import numpy as np
@@ -58,6 +59,16 @@ class MeshExporterTest(unittest.TestCase):
             export_mesh(str(path), self.vertices, self.faces, MESH_EXPORT_FORMAT_3MF)
             with ZipFile(path) as package:
                 self.assertIn("3D/3dmodel.model", package.namelist())
+
+    def test_3mf_package_declares_relationship_content_type(self) -> None:
+        """The OPC package must declare its relationships part for external readers."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mesh.3mf"
+            export_mesh(str(path), self.vertices, self.faces, MESH_EXPORT_FORMAT_3MF)
+            with ZipFile(path) as package:
+                root = ElementTree.fromstring(package.read("[Content_Types].xml"))
+        declarations = {(item.attrib.get("Extension"), item.attrib["ContentType"]) for item in root}
+        self.assertIn(("rels", "application/vnd.openxmlformats-package.relationships+xml"), declarations)
 
     def test_abaqus_solid_export_uses_c3d4_tetrahedra(self) -> None:
         """Abaqus solid export must write volume tetra elements."""

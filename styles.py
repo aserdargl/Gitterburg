@@ -3,6 +3,7 @@ from constants import (
     C_BTN_GREEN, C_BTN_BEIGE, C_BTN_BLUE, C_BTN_RED,
     C_ERROR_BG, C_ERROR_TEXT,
     C_TEXT_BLUE,
+    DROPDOWN_BACKGROUND,
     SECTION_ADVANCED_AXIS_MENU_BUTTON_WIDTH,
 )
 from resources import image_asset_path
@@ -26,7 +27,8 @@ def get_global_stylesheet(theme: dict | None = None) -> str:
     field_focus = "#7F8B9D"
     field_disabled_bg = "#ECF1F7"
     field_disabled_text = "#8B98A9"
-    popup_bg = "#FFFFFF"
+    dropdown_bg = DROPDOWN_BACKGROUND
+    popup_bg = DROPDOWN_BACKGROUND
     popup_hover = "#F1F4EE"
     popup_selected = "#DEE4D6"
     scrollbar_handle = "#B6C4D6"
@@ -121,12 +123,12 @@ def get_global_stylesheet(theme: dict | None = None) -> str:
         }}
         QComboBox:focus, QComboBox:hover {{
             border: 1px solid {field_focus};
-            background: #FFFFFF !important;
+            background: {dropdown_bg} !important;
         }}
         QComboBox {{
             padding: 2px 0px 2px 6px;
-            background: #FFFFFF !important;
-            background-color: #FFFFFF !important;
+            background: {dropdown_bg} !important;
+            background-color: {dropdown_bg} !important;
             color: {text_primary} !important;
             border: 1px solid {field_border};
             border-radius: 4px;
@@ -165,6 +167,7 @@ def get_global_stylesheet(theme: dict | None = None) -> str:
             background-color: {popup_bg} !important;
         }}
         QComboBox QAbstractItemView::item {{
+            background: {popup_bg};
             min-height: 24px;
             padding: 4px 10px;
             border-radius: 8px;
@@ -645,6 +648,7 @@ def get_section_advanced_stylesheet(theme: dict | None = None) -> str:
             margin: 0px;
         }}
         QComboBox#sectionAdvancedSampleCombo {{
+            background: {DROPDOWN_BACKGROUND};
             min-height: 25px;
             max-height: 25px;
             padding: 0px 6px;
@@ -708,7 +712,7 @@ def get_section_advanced_stylesheet(theme: dict | None = None) -> str:
         QSpinBox#sectionAdvancedPrecisionSpin:hover,
         QSpinBox#sectionAdvancedRangeSpin:hover,
         QComboBox#sectionAdvancedSampleCombo:hover {{
-            background: #ECEFF1;
+            background: {DROPDOWN_BACKGROUND};
             border-color: #6B7280;
         }}
         QToolButton#sectionAdvancedAxisButton:focus,

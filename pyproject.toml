@@ -32,7 +32,7 @@ dependencies = [
 [project.optional-dependencies]
 # Optional JIT acceleration; core kernels retain their NumPy fallback.
 jit = ["numba"]
-cuda = ["cupy-cuda12x>=14,<15"]
+cuda = ["cupy-cuda13x>=14.2,<15"]
 
 [tool.ruff]
 target-version = "py311"
@@ -134,7 +134,7 @@ DEP001 = [
 
 [tool.deptry.package_module_name_map]
 pillow = ["PIL"]
-cupy-cuda12x = ["cupy"]
+cupy-cuda13x = ["cupy"]
 PySide6 = ["PySide6"]
 PyYAML = ["yaml"]
 pyopencl = ["pyopencl"]

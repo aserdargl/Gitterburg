@@ -13,6 +13,7 @@ class StepNativeSource:
     kind: str
     payload: object
     fingerprint: str
+    export_metadata: dict | None = None
 
     def matches(self, vertices, faces) -> bool:
         """Prevent exporting stale native geometry after a mesh edit."""
@@ -27,4 +28,3 @@ def mesh_fingerprint(vertices, faces) -> str:
         digest.update(str(array.shape).encode("ascii"))
         digest.update(array.tobytes())
     return digest.hexdigest()
-

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from services.node_sphere_validation import validate_node_spheres
 from services.sandwich_rounding_constants import SANDWICH_ROUNDING_KEY
 
 from math import isfinite, pi, sqrt
 from typing import Any
 
-from services.advanced_porous_generators import ADVANCED_POROUS_MODES
+from services.advanced_porous_registry import ADVANCED_POROUS_MODES
 from services.advanced_porous_connectivity_constants import (
     BUILD_DIRECTIONS,
     BUILD_DIRECTION_KEY,
@@ -73,6 +74,9 @@ FUSION_MODES = FUSION_SEQUENTIAL_MODES | {"Fusion", "Fusion Studio"}
 
 def validate_model_values(mode: str, values: dict[str, Any]) -> None:
     """Validate model generation input values before field generation."""
+    sphere_result = validate_node_spheres(mode, values)
+    if not sphere_result.is_success:
+        raise ValueError(sphere_result.error)
     if mode in PLATE_MODES:
         _validate_plate_values(mode, values)
         return

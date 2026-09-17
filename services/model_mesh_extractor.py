@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 
+from services.node_sphere_field import union_node_spheres
 from services.sandwich_rounding import rounded_sandwich_union, sandwich_footprint
 from services.sandwich_rounding_constants import SANDWICH_ROUNDING_KEY
 
@@ -55,6 +56,7 @@ class MeshExtractionInput:
     imported_geometry: Any
     sandwich_thickness: float
     cancel_check: Any
+    lattice_phase_coordinates: tuple | None = None
 
 
 @dataclass(frozen=True)
@@ -132,6 +134,8 @@ def _base_signed_field(input_data: MeshExtractionInput) -> np.ndarray:
         if input_data.values.get(CENTER_GAP_ENABLED_KEY) and normalized_tpms_morphology(input_data.values) == TPMS_SHEET:
             inner = float(input_data.values.get(CENTER_GAP_THRESHOLD_KEY, 0.0) or 0.0) - absolute
             np.maximum(signed, inner, out=signed)
+    if input_data.lattice_phase_coordinates is not None:
+        signed = union_node_spheres(signed, input_data.values, input_data.lattice_phase_coordinates)
     np.maximum(signed, input_data.boundary_field, out=signed)
     shell_field = preserved_geometry_shell_field(input_data.values, input_data.boundary_field)
     if shell_field is None:

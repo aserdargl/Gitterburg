@@ -56,7 +56,7 @@ def _write_shape(path, shape, progress):
         raise ValueError("STEP writer could not write the output file.")
 
 
-def export_native_step(path, shape, progress=ignore_step_progress) -> dict:
+def export_native_step(path, shape, progress=ignore_step_progress, metadata=None) -> dict:
     """Preserve original analytic or spline faces and verify their STEP exchange."""
     if shape.IsNull() or not BRepCheck_Analyzer(shape).IsValid():
         raise ValueError("Native STEP source is not a valid CAD shape.")
@@ -64,7 +64,20 @@ def export_native_step(path, shape, progress=ignore_step_progress) -> dict:
     progress(STEP_STAGE_READING)
     report = validate_step_roundtrip(path, shape)
     report.update(open_components=0, representation="native")
+    report.update(metadata or {})
     return report
+
+
+def export_independent_step(path, vertices, faces, progress=ignore_step_progress, reason=None) -> dict:
+    """Write every valid source triangle as an independent faceted B-Rep face."""
+    from services.step_face_compound import build_independent_face_product, independent_face_metadata
+
+    mesh = validated_step_mesh(vertices, faces)
+    if not mesh.is_success:
+        raise ValueError(mesh.error)
+    shape, retained, _omitted, omitted_area = build_independent_face_product(mesh.value.vertices, mesh.value.faces)
+    metadata = independent_face_metadata(len(mesh.value.faces), retained, omitted_area, reason)
+    return export_native_step(path, shape, progress, metadata)
 
 
 def _solid_shape(vertices: np.ndarray, faces: np.ndarray, progress=ignore_step_progress):
@@ -165,4 +178,3 @@ def _mesh_shell(vertices: np.ndarray, faces: np.ndarray, progress, allow_open=Fa
     if shape.IsNull() or (not allow_open and shape.ShapeType() != TopAbs_SHELL):
         raise ValueError("STEP solid export requires one closed surface shell.")
     return shape
-

@@ -12,12 +12,12 @@ from services.application_edition_policy import is_main_tab_available
 from .compact_button_tooltips import set_language_button_purpose
 from .feature_workbench_constants import (
     VIEW_FIT_ZOOM_FACTOR,
-    WORKBENCH_BUTTON_HEIGHT,
-    WORKBENCH_BUTTON_MIN_WIDTH,
-    WORKBENCH_PROJECT_ICON_BUTTON_SIZE,
+    WORKBENCH_PROJECT_ICON_BUTTON_WIDTH,
     WORKBENCH_TOOLBAR_HEIGHT,
 )
 from .icon_button_constants import IconName
+from .navigation_constants import MAIN_MODE_TAB_HEIGHT, MAIN_MODE_TAB_TOTAL_WIDTH
+from .navigation_styles import main_tab_action_style
 from .workbench_styles import workbench_stylesheet
 
 
@@ -65,30 +65,32 @@ class WorkbenchToolbar:
         self.app.btn_save_project = self._project_icon_button(IconName.SAVE_PROJECT, C_BTN_BEIGE, self.app.save_project)
         self.app.btn_upload_geometry = self._project_icon_button(IconName.UPLOAD_GEOMETRY, C_BTN_GREEN, self.app.upload_custom_geometry)
         self.app.btn_clear_geometry = self._project_icon_button(IconName.NEW_PROJECT, C_BTN_RED, self.app.clear_active_workspace)
-        self.app.btn_settings = self._icon_button(IconName.SETTINGS, "Settings", C_BTN_BEIGE, self.app.open_theme_dialog)
         self._create_secondary_actions()
 
     def _project_icon_button(self, icon: IconName, color: str, callback: Callable) -> QPushButton:
         button = self.app._make_header_icon_button(icon, color)
-        button.setFixedSize(WORKBENCH_PROJECT_ICON_BUTTON_SIZE, WORKBENCH_PROJECT_ICON_BUTTON_SIZE)
+        button.setFixedSize(WORKBENCH_PROJECT_ICON_BUTTON_WIDTH, MAIN_MODE_TAB_HEIGHT)
         button.setObjectName("WorkbenchCommand")
         button.clicked.connect(callback)
         return button
 
     def _create_secondary_actions(self) -> None:
-        self.app.btn_about = self._command("About", self.app.show_about)
+        self.app.btn_settings = self._main_tab_action("Settings", self.app.open_theme_dialog)
+        self.app.btn_about = self._main_tab_action("About", self.app.show_about)
         self.app.btn_academics = self._hidden_button("Science", self.app.show_academics)
         self.app.btn_en = self._language_button("EN")
         self.app.btn_tr = self._language_button("TR")
-        self.app.btn_region_designer = self._hidden_button("Regions", self.app.open_region_studio)
+        self.app.btn_region_designer = self._main_tab_action("Regions", self.app.open_region_studio)
         enabled = is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID)
         self.app.btn_region_designer.setEnabled(enabled)
 
-    def _icon_button(self, icon: IconName, text: str, color: str, callback: Callable) -> QPushButton:
-        button = self.app._make_header_icon_button(icon, color)
-        button.setText(text)
-        button.setFixedSize(max(WORKBENCH_BUTTON_MIN_WIDTH, len(text) * 9 + 34), WORKBENCH_BUTTON_HEIGHT)
-        button.setObjectName("WorkbenchCommand")
+    def _main_tab_action(self, text: str, callback: Callable) -> QPushButton:
+        """Build an action with the shared main-tab visual contract."""
+        button = QPushButton(text)
+        button.setObjectName("MainTabAction")
+        button.setProperty("_gitterburg_header_button", True)
+        button.setFixedSize(MAIN_MODE_TAB_TOTAL_WIDTH, MAIN_MODE_TAB_HEIGHT)
+        button.setStyleSheet(main_tab_action_style())
         button.clicked.connect(callback)
         return button
 
@@ -122,17 +124,9 @@ class WorkbenchToolbar:
     def _add_utility_actions(self, layout: QHBoxLayout) -> None:
         layout.addStretch(1)
         if self.app.btn_region_designer.isEnabled():
-            layout.addWidget(self._command("Regions", self.app.open_region_studio))
+            layout.addWidget(self.app.btn_region_designer)
         layout.addWidget(self.app.btn_about)
         layout.addWidget(self.app.btn_settings)
-
-    def _command(self, text: str, callback: Callable, primary: bool = False) -> QPushButton:
-        button = QPushButton(text)
-        button.setFixedHeight(WORKBENCH_BUTTON_HEIGHT)
-        button.setMinimumWidth(WORKBENCH_BUTTON_MIN_WIDTH)
-        button.setObjectName("PrimaryWorkbenchAction" if primary else "WorkbenchCommand")
-        button.clicked.connect(callback)
-        return button
 
     def _add_separator(self, layout: QHBoxLayout) -> None:
         separator = QFrame()

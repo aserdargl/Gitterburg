@@ -64,6 +64,8 @@ from ui_components.density_thickness_memory import (
     initialize_density_thickness_memory,
     remember_density_thickness_text,
 )
+from ui_components.structure_card_styles import _hybrid_card_style
+from ui_components.fusion_layout_constants import FUSION_CARD_SPACING, FUSION_NAME_WIDTH
 from .button_factory import make_display_toggle_button
 from .equation_editor_factory import create_custom_equation_editor
 from .structure_equation_selection import sync_structure_equation_editor
@@ -135,40 +137,6 @@ def _color_icon(color: str) -> QIcon:
     qcolor = QColor(color)
     pixmap.fill(qcolor if qcolor.isValid() else QColor("#FFFFFF"))
     return QIcon(pixmap)
-
-def _hybrid_card_background(builder, color: str) -> str:
-    qcolor = QColor(color if color else "#FFFFFF")
-    if not qcolor.isValid():
-        qcolor = QColor("#FFFFFF")
-    alpha = int(max(0, min(120, int(getattr(builder.app, "hybrid_card_alpha", 62)))))
-    return f"rgba({qcolor.red()}, {qcolor.green()}, {qcolor.blue()}, {alpha})"
-
-def _hybrid_card_border(color: str) -> str:
-    qcolor = QColor(color if color else C_BORDER)
-    if not qcolor.isValid():
-        qcolor = QColor(C_BORDER)
-    return qcolor.darker(150).name()
-
-def _hybrid_card_style(builder, color: str) -> str:
-    return (
-        f"QFrame#HybridStructureCard {{ background: {_hybrid_card_background(builder, color)}; "
-        f"border: 1px solid {_hybrid_card_border(color)}; border-radius: 6px; }}"
-        "QFrame#HybridStructureCard QLabel { color: #000000; }"
-        "QFrame#HybridStructureCard QLineEdit { color: #000000; }"
-    )
-
-def _apply_hybrid_structure_card_color(builder, widget: dict, color: str) -> None:
-    frame = widget.get("frame")
-    if frame is not None:
-        frame.setStyleSheet(_hybrid_card_style(builder, color))
-    chip = widget.get("color_chip")
-    if chip is not None:
-        qcolor = QColor(color if color else "#FFFFFF")
-        if not qcolor.isValid():
-            qcolor = QColor("#FFFFFF")
-        chip.setProperty("structure_color", qcolor.name())
-        chip.setStyleSheet(widget.get("color_chip_style", lambda c: "")(qcolor.name()))
-    widget["color"] = color
 
 def hybrid_structure_items(builder) -> list[str]:
     return builder._fusion_items_for_family(builder._family_for_mode("Hybrid"))
@@ -247,7 +215,7 @@ def _add_fusion_structure_header_controls(
 def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     frame = QFrame()
     core_controls_enabled = _core_structure_controls_enabled(mode, preserved)
-    if mode == "Hybrid":
+    if mode == "Hybrid" or is_fusion_mode(mode):
         frame.setObjectName("HybridStructureCard")
     else:
         frame.setStyleSheet(
@@ -255,7 +223,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         )
     fl = QVBoxLayout(frame)
     fl.setContentsMargins(8, 6, 8, 6)
-    fl.setSpacing(1)
+    fl.setSpacing(FUSION_CARD_SPACING if is_fusion_mode(mode) else 1)
 
     header_row = QHBoxLayout()
     header_row.setContentsMargins(0, 0, 0, 0)
@@ -265,7 +233,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     default_name = f"S{index + 1}" if mode == "Hybrid" else f"Structure {index + 1}"
     header = _EditableLabel((preserved or {}).get("name") or default_name)
     structure_color = str((preserved or {}).get("color") or HYBRID_STRUCTURE_COLORS[index % len(HYBRID_STRUCTURE_COLORS)])
-    if mode == "Hybrid":
+    if mode == "Hybrid" or is_fusion_mode(mode):
         frame.setStyleSheet(_hybrid_card_style(builder, structure_color))
     color_chip = QPushButton("")
     color_chip.setFixedSize(20, 20)
@@ -311,8 +279,8 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
 
     fields = QGridLayout()
     fields.setContentsMargins(0, 0, 0, 0)
-    fields.setHorizontalSpacing(1)
-    fields.setVerticalSpacing(1)
+    fields.setHorizontalSpacing(FUSION_CARD_SPACING if is_fusion_mode(mode) else 1)
+    fields.setVerticalSpacing(FUSION_CARD_SPACING if is_fusion_mode(mode) else 1)
     fields.setAlignment(Qt.AlignLeft | Qt.AlignTop)
 
     def _field_label(text: str, tooltip: str | None = None, width: int | None = None) -> QLabel:
@@ -358,7 +326,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         hybrid_row.addWidget(dens_input)
         fl.addLayout(hybrid_row)
     else:
-        header.setFixedWidth(FUSION_HEADER_NAME_WIDTH)
+        header.setFixedWidth(FUSION_NAME_WIDTH if is_fusion_mode(mode) else FUSION_HEADER_NAME_WIDTH)
         header_row.setSpacing(4)
         dens_input.setFixedWidth(FUSION_HEADER_DENSITY_WIDTH)
         if cell_input is not None:
@@ -367,6 +335,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
             density_mode.setFixedWidth(STRUCTURE_MODE_WIDTH)
         header_row.insertWidget(0, color_chip)
         if builder._is_fusion_mode(mode):
+            header_row.addStretch()
             fl.addLayout(header_row)
             _add_fusion_structure_header_controls(
                 fl, dens_lbl, density_mode, dens_input, cell_lbl, cell_input
@@ -390,8 +359,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         structure_col = 0
         if builder._is_fusion_mode(mode):
             fields.addWidget(_field_label("Family", width=family_combo_width), 0, structure_col)
-            fields.setColumnMinimumWidth(structure_col + 1, 6)
-            next_col = structure_col + 2
+            next_col = structure_col + 1
         else:
             next_col = structure_col
         fields.addWidget(_field_label("Structure", width=structure_combo_width), 0, next_col)
@@ -406,7 +374,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
             type_combo.setFixedWidth(structure_combo_width)
             fields.addWidget(type_combo, 1, next_col)
             equation_col = next_col
-        form_col = equation_col + 2
+        form_col = equation_col + 1
         variant_label = _field_label("Form", width=72)
         fields.addWidget(variant_label, 0, form_col)
         fields.addWidget(variant_combo, 1, form_col)
@@ -451,7 +419,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         structure_color = str(value)
         color_chip.setProperty("structure_color", structure_color)
         color_chip.setStyleSheet(_color_chip_style(structure_color))
-        if mode == "Hybrid":
+        if mode == "Hybrid" or is_fusion_mode(mode):
             frame.setStyleSheet(_hybrid_card_style(builder, structure_color))
         builder._refresh_sequential_ui(mode)
 

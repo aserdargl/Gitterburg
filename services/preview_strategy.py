@@ -6,6 +6,7 @@ from enum import Enum
 from math import isclose
 from typing import Any
 
+from services.node_sphere_field import node_spheres_enabled
 from services.beam_lattice_catalog import SUPPORTED_BEAM_LATTICES, classic_beam_edges
 from services.beam_preview_constants import (
     BEAM_PREVIEW_BLOCKED_KEYS,
@@ -28,7 +29,7 @@ class PreviewStrategy(Enum):
 
 def resolve_preview_strategy(mode: str, values: dict[str, Any]) -> PreviewStrategy:
     """Return the safest preview representation for the supplied request."""
-    if not _base_beam_request(mode, values):
+    if node_spheres_enabled(values) or not _base_beam_request(mode, values):
         return PreviewStrategy.MESH
     counts = beam_preview_cell_counts(values)
     if counts is None or _estimated_segments(values, counts) > BEAM_PREVIEW_MAX_SOURCE_SEGMENTS:

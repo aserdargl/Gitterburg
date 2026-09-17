@@ -713,7 +713,10 @@ class MainWindowGenerationMixin:
                 self.page_builder._region_studio_generate(preview=preview)
                 return None
             values = self._collect_mode_values(mode)
-            if not direct_geometry:
+            from services.cad_production_policy import cad_production_requested
+
+            native_cad = cad_production_requested(values)
+            if not direct_geometry and not native_cad:
                 values = self._apply_auto_mesh_resolution(mode, values)
             values = self._apply_new_way_source(mode, values)
             values[MESH_REPRESENTATION_KEY] = self.mesh_representation
@@ -729,7 +732,8 @@ class MainWindowGenerationMixin:
 
                 values[NEGATIVE_GEOMETRY_KEY] = True
             self._validate_live_preview_values(mode, preview, values)
-            self._remember_expensive_mesh_warning(values, preview or direct_geometry)
+            if not native_cad:
+                self._remember_expensive_mesh_warning(values, preview or direct_geometry)
             return self.generation_request_builder.build(
                 self._generation_request_build_input(mode, preview, values, direct_geometry)
             )
@@ -1017,6 +1021,11 @@ class MainWindowGenerationMixin:
 
         def run_parametric_generator(self, mode: str) -> None:
             """Generate a mesh-free direct representation for the active model."""
+            from services.cad_production_policy import cad_production_requested
+
+            if cad_production_requested(vars(self)):
+                self.run_generator(mode)
+                return
             try:
                 negative = self._negative_generation_enabled(mode)
                 request = self._prepare_generation_request(mode, False, negative, True)

@@ -23,6 +23,8 @@ from constants import (
     MATERIAL_COLOR_LUMA_GREEN_WEIGHT,
     MATERIAL_COLOR_LUMA_RED_WEIGHT,
     MODEL_COLOR,
+    SANDWICH_BUTTON_ACTIVE_TEXT,
+    SANDWICH_BUTTON_INACTIVE_TEXT,
 )
 
 
@@ -98,6 +100,13 @@ def merge_method_button_style(active: bool, font_px: int) -> str:
     if active:
         return _choice_style(C_BTN_BLUE, "white", "#1C3555", font_px, 7)
     return _choice_style("#FFFFFF", "#4A4030", "#D2C7AE", font_px, 7, "#F6F2E7")
+
+
+def sandwich_toggle_button_style(active: bool, font_px: int) -> str:
+    """Return the Sandwich toggle style with state-specific text contrast."""
+    if active:
+        return _choice_style(C_BTN_BLUE, SANDWICH_BUTTON_ACTIVE_TEXT, "#1C3555", font_px, 7)
+    return _choice_style("#FFFFFF", SANDWICH_BUTTON_INACTIVE_TEXT, "#D2C7AE", font_px, 7, "#F6F2E7")
 
 
 def merge_group_button_style(active: bool, font_px: int) -> str:
@@ -257,9 +266,9 @@ def material_color_button_style(color: str, font_px: int | str = DISPLAY_CONTROL
 
 def settings_alert_button_style() -> str:
     """Return the flashing settings header button style."""
-    return _filled_button_style(
-        "#F2C94C", "#231A05", 13, radius=BUTTON_BORDER_RADIUS_PX, border="#8A6A00"
-    )
+    from .navigation_styles import main_tab_action_style
+
+    return main_tab_action_style(alert=True)
 
 
 def settings_update_button_style(flash: bool, update_available: bool) -> str:

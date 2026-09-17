@@ -9,7 +9,7 @@ from constants import (
     TPMS_ITEMS,
 )
 from core.libraries import TPMS_FUNCTIONS
-from services.advanced_porous_generators import ADVANCED_POROUS_MODES
+from services.advanced_porous_registry import ADVANCED_POROUS_MODES
 from services.custom_equation_catalog import custom_equation_items_for_family
 from services.region_project_domain import DEFAULT_STRUCTURE_BY_FAMILY
 

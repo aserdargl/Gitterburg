@@ -38,6 +38,7 @@ from .button_styles import (
     density_thickness_mode_button_style,
     merge_group_button_style,
     merge_method_button_style,
+    sandwich_toggle_button_style,
     unavailable_merge_button_style,
 )
 from .density_thickness_memory import (
@@ -130,6 +131,10 @@ class ModePageCoreMixin:
             font_px = int(getattr(self.app, "merge_button_font_size", DEFAULT_MERGE_BUTTON_FONT_SIZE))
             return merge_method_button_style(active, font_px)
 
+        def _sandwich_toggle_button_style(self, active: bool) -> str:
+            font_px = int(getattr(self.app, "merge_button_font_size", DEFAULT_MERGE_BUTTON_FONT_SIZE))
+            return sandwich_toggle_button_style(active, font_px)
+
         def _density_thickness_mode_button_style(self, is_density: bool) -> str:
             font_px = int(getattr(self.app, "merge_button_font_size", DEFAULT_MERGE_BUTTON_FONT_SIZE))
             return density_thickness_mode_button_style(is_density, font_px)
@@ -151,7 +156,7 @@ class ModePageCoreMixin:
             toggle = QPushButton("Sandwich")
             toggle.setCheckable(True)
             toggle.setFixedSize(82, 24)
-            toggle.setStyleSheet(self._merge_method_button_style(False))
+            toggle.setStyleSheet(self._sandwich_toggle_button_style(False))
 
             axis_group = QButtonGroup(row_widget)
             axis_group.setExclusive(True)
@@ -181,7 +186,7 @@ class ModePageCoreMixin:
 
             def _sync_sandwich_state(checked: bool) -> None:
                 active = bool(checked)
-                toggle.setStyleSheet(self._merge_method_button_style(active))
+                toggle.setStyleSheet(self._sandwich_toggle_button_style(active))
                 field.setEnabled(active)
                 unit.setEnabled(active)
                 for _axis, button in axis_buttons:

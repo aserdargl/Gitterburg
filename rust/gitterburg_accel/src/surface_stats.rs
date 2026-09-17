@@ -24,10 +24,18 @@ pub fn surface_area_value(
 }
 
 fn area_sum<T: Copy + Into<f64> + Sync>(faces: &[i32], vertices: &[T]) -> PyResult<f64> {
-    if faces.iter().any(|&index| index < 0 || index as usize >= vertices.len() / AXIS_COUNT) {
-        return Err(crate::value_error("Face index is outside the vertex array."));
+    if faces
+        .iter()
+        .any(|&index| index < 0 || index as usize >= vertices.len() / AXIS_COUNT)
+    {
+        return Err(crate::value_error(
+            "Face index is outside the vertex array.",
+        ));
     }
-    Ok(faces.par_chunks_exact(AXIS_COUNT).map(|face| triangle_area(face, vertices)).sum())
+    Ok(faces
+        .par_chunks_exact(AXIS_COUNT)
+        .map(|face| triangle_area(face, vertices))
+        .sum())
 }
 
 fn triangle_area<T: Copy + Into<f64>>(face: &[i32], vertices: &[T]) -> f64 {
@@ -42,9 +50,17 @@ fn triangle_area<T: Copy + Into<f64>>(face: &[i32], vertices: &[T]) -> f64 {
 
 fn vertex<T: Copy + Into<f64>>(index: i32, vertices: &[T]) -> [f64; AXIS_COUNT] {
     let start = index as usize * AXIS_COUNT;
-    [vertices[start].into(), vertices[start + 1].into(), vertices[start + 2].into()]
+    [
+        vertices[start].into(),
+        vertices[start + 1].into(),
+        vertices[start + 2].into(),
+    ]
 }
 
 fn cross(a: [f64; AXIS_COUNT], b: [f64; AXIS_COUNT]) -> [f64; AXIS_COUNT] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }

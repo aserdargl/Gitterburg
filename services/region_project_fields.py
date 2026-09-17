@@ -10,7 +10,7 @@ from core.analysis import MeshStats
 from services.mesh_scalar_sampling import sample_volume_field
 from services.merge_methods import merge_method_by_display_name
 from services.merge_methods.no_merge_constants import NO_MERGE_KEY
-from services.advanced_porous_generators import ADVANCED_POROUS_MODES
+from services.advanced_porous_registry import ADVANCED_POROUS_MODES
 from services.model_entities import GeneratedModel
 from services.import_geometry import ImportedGeometry
 from services.mesh_spacing import normalized_mesh_spacing

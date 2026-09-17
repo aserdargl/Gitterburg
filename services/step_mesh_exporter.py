@@ -64,6 +64,8 @@ def _export_options(allow_open, source, vertices, faces):
     options = {STEP_ALLOW_OPEN_KEY: allow_open}
     if source is not None and source.matches(vertices, faces):
         options.update(native_kind=source.kind, native_payload=source.payload)
+        if source.export_metadata:
+            options["native_metadata"] = source.export_metadata
     return options
 
 

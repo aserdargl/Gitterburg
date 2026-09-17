@@ -2,6 +2,7 @@
 
 import sys
 import json
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -41,10 +42,16 @@ def _export(directory: Path, output: Path) -> None:
 
 def _export_native(directory, output, options):
     from services.step_native_kernel import native_step_shape
-    from services.step_solid_kernel import export_native_step
+    from services.step_solid_kernel import export_independent_step, export_native_step
 
     shape = native_step_shape(options["native_kind"], options["native_payload"])
-    report = export_native_step(output, shape, lambda message: write_step_status(directory, message))
+    progress = partial(write_step_status, directory)
+    try:
+        report = export_native_step(output, shape, progress, options.get("native_metadata"))
+    except Exception as error:
+        vertices = np.load(directory / STEP_WORKER_VERTICES, allow_pickle=False)
+        faces = np.load(directory / STEP_WORKER_FACES, allow_pickle=False)
+        report = export_independent_step(output, vertices, faces, progress, str(error))
     (directory / STEP_REPORT_FILE).write_text(json.dumps(report), encoding="utf-8")
 
 

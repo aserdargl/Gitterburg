@@ -1,7 +1,11 @@
 """Central styling for the compact engineering workbench."""
 
 from constants import C_BG_PANEL, C_BORDER, C_BTN_GREEN, C_BTN_BLUE, C_BTN_RED
-from .command_bar_constants import COMMAND_FONT_PX, COMMAND_FONT_FAMILY
+from resources import image_asset_path
+from .command_bar_constants import (
+    COMMAND_FONT_PX, COMMAND_FONT_FAMILY, COMMAND_MENU_ICON, COMMAND_MENU_ICON_SIZE,
+    COMMAND_MENU_ICON_RIGHT, COMMAND_MENU_TEXT_PADDING, COMMAND_MENU_PROPERTY,
+)
 
 
 def command_button_style(role: str) -> str:
@@ -15,9 +19,19 @@ def command_button_style(role: str) -> str:
         "QPushButton:pressed { border-color: #3B82F6; }"
         "QPushButton:checked { background: #DFECF8; color: #194E7B; border-color: #83ACD1; }"
         "QPushButton:disabled { background: #F3F4F6; color: #929CAA; border-color: #D8DEE6; }"
-        "QPushButton::menu-indicator { subcontrol-position: right center; right: 4px; }"
+        + command_menu_indicator_style()
     )
 
+
+def command_menu_indicator_style() -> str:
+    """Reserve label space and draw a clear shared chevron for command menus."""
+    icon = image_asset_path(COMMAND_MENU_ICON).as_posix()
+    return (
+        f'QPushButton[{COMMAND_MENU_PROPERTY}="true"] {{ padding-right: {COMMAND_MENU_TEXT_PADDING}px; }}'
+        f'QPushButton::menu-indicator {{ image: url("{icon}"); '
+        f"width: {COMMAND_MENU_ICON_SIZE}px; height: {COMMAND_MENU_ICON_SIZE}px; "
+        f"subcontrol-position: right center; right: {COMMAND_MENU_ICON_RIGHT}px; }}"
+    )
 
 
 def workbench_stylesheet() -> str:

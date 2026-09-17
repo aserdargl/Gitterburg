@@ -1,13 +1,14 @@
 """Organize standard mode inputs into the shared compact inspector hierarchy."""
 
-from .collapsible_group_box import create_collapsible_group_box
+from services.node_sphere_constants import NODE_SPHERE_DIAMETER_KEY
 
+from .collapsible_group_box import create_collapsible_group_box
 from .inspector_section_constants import CELL_INPUT_KEYS, INSPECTOR_SECTION_LABELS
 
 
 def organize_inspector_sections(builder, mode, layout, selector, sample, twist):
     """Group everyday cell inputs and move optional geometry into Advanced."""
-    keys = CELL_INPUT_KEYS.get(mode, ())
+    keys = _cell_input_keys(builder, mode)
     if not keys:
         return
     cell = create_collapsible_group_box("Cell")
@@ -18,6 +19,15 @@ def organize_inspector_sections(builder, mode, layout, selector, sample, twist):
     layout.insertWidget(layout.indexOf(selector) + 1, cell)
     builder.app.page_meta[mode]["cell_group"] = cell
     _add_advanced_section(builder, mode, layout, sample, twist)
+
+
+def _cell_input_keys(builder, mode):
+    """Return available rows that belong to the shared Cell section."""
+    keys = list(CELL_INPUT_KEYS.get(mode, ()))
+    sphere_key = f"{mode}_{NODE_SPHERE_DIAMETER_KEY}"
+    if sphere_key in builder.app.input_meta:
+        keys.append(sphere_key)
+    return tuple(keys)
 
 
 def _add_advanced_section(builder, mode, layout, sample, twist):

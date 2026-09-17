@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+from core.mesh_edge_incidence import unique_edge_counts
 
 
 def has_nonmanifold_edges(faces: np.ndarray) -> bool:
@@ -10,6 +11,5 @@ def has_nonmanifold_edges(faces: np.ndarray) -> bool:
     edges = np.concatenate(
         (faces[:, (0, 1)], faces[:, (1, 2)], faces[:, (2, 0)]),
     )
-    _unique, counts = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
+    _unique, counts = unique_edge_counts(edges)
     return bool(np.any(counts > 2))
-

@@ -11,6 +11,7 @@ from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X
 from services.negative_geometry_constants import NEGATIVE_BUTTON_LABEL
 from services.structure_item_catalog import structure_items_for_family
 from services.structure_equation_choice import items_with_equation_choice
+from ui_components.node_sphere_controls import add_node_sphere_control
 from services.lattice_variant_constants import LATTICE_VARIANT_KEY, LATTICE_VARIANTS
 from services.ui_performance_constants import (
     UI_STEP_DIMENSION_FIELDS_CREATED,
@@ -153,6 +154,7 @@ class ModePageBuilder(
         )
         variant_row = self.app.input_meta[f"{mode}_{LATTICE_VARIANT_KEY}"]["row"]
         variant_row.setVisible(self._family_for_mode(mode) == "lattice")
+        add_node_sphere_control(self, selector_layout, mode)
         self._add_custom_strut_editor_button(selector_layout, mode)
         if mode == "Graded":
             type_meta = self.app.input_meta.get(f"{mode}_type", {})

@@ -29,8 +29,19 @@ def _run(argv: list[str]) -> int:
     preview = bool(payload.get("preview", False))
     force_large_grid = bool(payload.get("force_large_grid", False))
     model = generate_region_project(project, preview=preview, force_large_grid=force_large_grid)
+    _attach_requested_brep(model, payload)
     save_generated_model_npz(model, output_path)
     return 0
+
+
+def _attach_requested_brep(model, payload):
+    if not payload.get("brep_requested"):
+        return
+    from services.generated_brep import attach_generated_brep
+
+    result = attach_generated_brep(model, "Region Studio uses assembled mesh-derived B-Rep.")
+    if not result.is_success:
+        raise ValueError(result.error)
 
 
 if __name__ == "__main__":

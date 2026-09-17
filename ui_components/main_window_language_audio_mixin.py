@@ -213,8 +213,7 @@ class MainWindowLanguageAudioMixin:
             if hasattr(self, "field_view_button"):
                 self.field_view_button.setText("Field")
             self.section_button.setText("Kesit" if is_tr else "Section")
-            if hasattr(self, "sticky_mesh_label"):
-                self.sticky_mesh_label.setText("Mesh")
+            if hasattr(self, "sticky_generate_btn"):
                 self.sticky_generate_btn.setText(ui["generate"])
                 for button in getattr(self, "surface_mesh_edge_buttons", []) or []:
                     button.setText("Mesh")

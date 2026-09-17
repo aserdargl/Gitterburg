@@ -5,6 +5,8 @@ from itertools import product
 from math import ceil, prod
 from typing import Sequence
 
+from services.streaming_safety_constants import MIN_TILE_AXIS_POINTS, MIN_TILE_POINTS
+
 
 @dataclass(frozen=True)
 class GridPartition:
@@ -38,8 +40,9 @@ def partition_tile_shape(
 ) -> tuple[int, int, int]:
     """Choose an XYZ tile shape bounded by the requested voxel target."""
     nx, ny, nz = (max(int(value), 2) for value in point_counts)
-    tx, ty = _bounded_xy_shape(nx, ny, max(int(target_voxels), 8))
-    z_target = max(3, int(target_voxels) // max(tx * ty, 1))
+    target = max(int(target_voxels), MIN_TILE_POINTS)
+    tx, ty = _bounded_xy_shape(nx, ny, target)
+    z_target = max(MIN_TILE_AXIS_POINTS, target // (tx * ty))
     tz = max(2, min(nz, z_target))
     return tx, ty, tz
 
@@ -75,7 +78,7 @@ def shared_plane_cuts(points: int, tile_points: int) -> list[int]:
 
 def _bounded_xy_shape(nx: int, ny: int, target: int) -> tuple[int, int]:
     tx, ty = nx, ny
-    while tx * ty * 2 > target:
+    while tx * ty * MIN_TILE_AXIS_POINTS > target:
         if tx >= ty:
             tx = max(2, (tx + 1) // 2)
         else:

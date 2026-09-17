@@ -13,6 +13,7 @@ from core.acceleration_warning_state import set_rust_acceleration_warning
 GridArrays = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 StatsTuple = tuple[float, float, float, float]
 MeshTuple = tuple[np.ndarray, np.ndarray]
+CleanMeshTuple = tuple[np.ndarray, np.ndarray, bool]
 TopologyTuple = tuple[bool, bool, bool, int]
 SubdivisionTuple = tuple[np.ndarray, np.ndarray, np.ndarray]
 
@@ -172,6 +173,16 @@ class RustGridBackend:
         module = self._module_for_call()
         function = None if module is None else getattr(module, "weld_vertices", None)
         return None if function is None else _call_weld(function, vertices, faces, decimals)
+
+    def clean_generated_mesh(
+        self,
+        vertices: np.ndarray,
+        faces: np.ndarray,
+    ) -> CleanMeshTuple | None:
+        """Return an exact Rust-cleaned float32 mesh and recovery decision."""
+        module = self._module_for_call()
+        function = None if module is None else getattr(module, "clean_generated_mesh", None)
+        return None if function is None else _call_generated_mesh_cleanup(function, vertices, faces)
 
     def subdivide_triangles(
         self,
@@ -422,6 +433,27 @@ def _call_weld(
         return np.asarray(welded[0], dtype=np.float32), np.asarray(welded[1], dtype=np.int32)
     except Exception as exc:
         set_rust_acceleration_warning(f"Rust vertex welding failed: {exc}")
+        return None
+
+
+def _call_generated_mesh_cleanup(
+    function: Any,
+    vertices: np.ndarray,
+    faces: np.ndarray,
+) -> CleanMeshTuple | None:
+    if vertices.dtype != np.dtype(np.float32):
+        return None
+    try:
+        cleaned = function(*_mesh_arrays(vertices, faces))
+        if cleaned[0] is None:
+            return vertices, faces, False
+        return (
+            np.asarray(cleaned[0], dtype=np.float32),
+            np.asarray(cleaned[1], dtype=np.int32),
+            bool(cleaned[2]),
+        )
+    except Exception as exc:
+        set_rust_acceleration_warning(f"Rust generated-mesh cleanup failed: {exc}")
         return None
 
 
