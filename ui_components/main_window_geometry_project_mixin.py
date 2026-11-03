@@ -323,9 +323,8 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
             show_export_notification(self, exported_path)
 
         def on_selection_changed(self, count: int) -> None:
-            is_tr = self.current_language == "TR"
-            msg = f"Seçili Yüzey: {count}" if is_tr else f"Selected Faces: {count}"
-            self.status.setText(msg)
+            from services.texture.selection_status import selected_faces_status_text
+            self.status.setText(selected_faces_status_text(count, self.current_language))
 
         def show_texture_selection_instruction(self, message: str) -> None:
             """Show a non-blocking Ctrl instruction below the Texture viewport."""
