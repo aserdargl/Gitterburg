@@ -44,11 +44,25 @@ def test_texture_preview_color_does_not_survive_preview_restore() -> None:
 
 
 def test_removed_gpu_shader_route_cannot_return() -> None:
-    """Texture preview must retain only the Pattern-style overlay route."""
-    source = (ROOT / "ui_components" / "main_window_geometry_project_mixin.py").read_text(encoding="utf-8")
-
-    assert "_show_texture_preview_overlay" in source
-    assert "_try_gpu_texture_preview" not in source
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from ui_components.main_window_geometry_project_mixin import MainWindowGeometryProjectMixin
+    host = MainWindowGeometryProjectMixin()
+    base_actor = _actor_for(pv.Plane().triangulate())
+    host.current_mesh_actor = base_actor
+    host.plotter = SimpleNamespace(add=Mock(), render=Mock(), remove=Mock())
+    host.selection_controller = Mock()
+    mesh = pv.Plane(i_resolution=1, j_resolution=1).triangulate()
+    host.current_mesh = mesh
+    host._show_texture_preview_overlay(mesh, {0}, highlight_processed_surface=True)
+    overlay = host._texture_preview_overlay
+    assert overlay is not None
+    assert overlay.actor.GetPickable() == 0
+    assert overlay.actor.GetMapper().GetScalarVisibility()
+    assert base_actor.GetVisibility() == 0
+    assert host.current_mesh is mesh
+    host.plotter.add.assert_called_once_with(overlay)
+    host.plotter.render.assert_called_with()
     assert not (ROOT / "ui_components" / "texture_gpu_preview_mixin.py").exists()
     assert not (ROOT / "services" / "texture" / "gpu_preview_service.py").exists()
 

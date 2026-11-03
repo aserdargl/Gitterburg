@@ -323,9 +323,8 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
             show_export_notification(self, exported_path)
 
         def on_selection_changed(self, count: int) -> None:
-            is_tr = self.current_language == "TR"
-            msg = f"SeÃ§ili YÃ¼zey: {count}" if is_tr else f"Selected Faces: {count}"
-            self.status.setText(msg)
+            from services.texture.selection_status import selected_faces_status_text
+            self.status.setText(selected_faces_status_text(count, self.current_language))
 
         def show_texture_selection_instruction(self, message: str) -> None:
             """Show a non-blocking Ctrl instruction below the Texture viewport."""
@@ -354,9 +353,6 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
 
         def _stop_texture_selection_instruction(self) -> None:
             """Hide the Ctrl instruction and restore the normal hint style."""
-            timer = getattr(self, "_texture_selection_hint_timer", None)
-            if timer is not None:
-                timer.stop()
             self.preview_hint.setMinimumWidth(0)
             self.preview_hint.setMaximumWidth(16777215)
             self.preview_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -381,8 +377,8 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
             if selected:
                 return selected
             is_tr = self.current_language == "TR"
-            title = "SeÃ§im Yok" if is_tr else "No Selection"
-            message = "LÃ¼tfen Ã¶nce yÃ¼zey seÃ§in!" if is_tr else "Please select faces first."
+            title = "Seçim Yok" if is_tr else "No Selection"
+            message = "Lütfen önce yüzey seçin!" if is_tr else "Please select faces first."
             show_warning_box(self, title, message)
             return set()
 
@@ -399,9 +395,9 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
         def load_image_file(self) -> None:
             filepath = get_open_file_name(
                 self,
-                "Doku Resmi SeÃ§" if self.current_language == "TR" else "Select Texture Image",
+                "Doku Resmi Seç" if self.current_language == "TR" else "Select Texture Image",
                 "",
-                "Resim DosyalarÄ± (*.png *.jpg *.jpeg *.bmp)" if self.current_language == "TR"
+                "Resim Dosyaları (*.png *.jpg *.jpeg *.bmp)" if self.current_language == "TR"
                 else "Image Files (*.png *.jpg *.jpeg *.bmp)"
             )
             if filepath:

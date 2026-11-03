@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 from ui_components.scalar_overlay_policy import (
@@ -90,13 +89,27 @@ class ScalarOverlayPolicyTest(unittest.TestCase):
         self.assertFalse(decision.field_view_enabled)
 
     def test_main_window_delegates_scalar_overlay_decisions(self) -> None:
-        """Main window mixin must not own scalar overlay button strings."""
-        source = Path("ui_components/main_window_generation_mixin.py").read_text(encoding="utf-8")
-        render_source = Path("ui_components/render_camera_scene_mixin.py").read_text(encoding="utf-8")
-        self.assertIn("self.scalar_overlay_policy.button_state", source)
-        self.assertIn("self.scalar_overlay_policy.mode_state", source)
-        self.assertNotIn("No scalar field is available for this model.", source)
-        self.assertNotIn("No scalar field is available for this model.", render_source)
+        from unittest.mock import Mock
+        from ui_components.main_window_generation_mixin import MainWindowGenerationMixin
+        host = MainWindowGenerationMixin()
+        host.scalar_overlay_policy = Mock(wraps=ScalarOverlayPolicy())
+        input_value = button_input(gradient_enabled=True, field_view_enabled=True)
+        host._scalar_overlay_button_input = lambda: input_value
+        host._apply_scalar_button_state = Mock()
+        host._update_gradient_button_state()
+        host.scalar_overlay_policy.button_state.assert_called_once_with(input_value)
+        self.assertTrue(host.gradient_enabled)
+        self.assertFalse(host.field_view_enabled)
+        mode_value = ScalarOverlayModeInput(SCALAR_OVERLAY_MODE_FIELD, True, True, True, True)
+        host._scalar_overlay_mode_input = lambda mode: mode_value
+        host._begin_scalar_overlay_performance = Mock()
+        host._record_scalar_overlay_step = Mock()
+        host._schedule_scalar_overlay_render = Mock()
+        host._set_scalar_overlay_mode(SCALAR_OVERLAY_MODE_FIELD)
+        host.scalar_overlay_policy.mode_state.assert_called_once_with(mode_value)
+        self.assertTrue(host.field_view_enabled)
+        self.assertFalse(host.gradient_enabled)
+        host._schedule_scalar_overlay_render.assert_called_once_with()
 
 
 if __name__ == "__main__":

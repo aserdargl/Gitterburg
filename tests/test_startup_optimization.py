@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 import subprocess
 import sys
+from source_behavior_fixtures import clean_widgets as clean_widgets
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,16 +45,34 @@ def test_update_worker_does_not_load_generation_engine() -> None:
     assert result.stdout.strip() == "False"
 
 
-def test_dialogs_and_audio_are_created_on_first_use() -> None:
-    """Startup must defer non-visible dialog and audio construction."""
-    layout = _source("ui_components/main_window_layout.py")
-    theme = _source("ui_components/appearance_theme_mixin.py")
-    appearance = _source("ui_components/appearance_section_mixin.py")
-    main = _source("main_ui.py")
-    assert "self._build_appearance_dialog()" not in _build_right_panel(layout)
-    assert "self._build_theme_dialog()" in _open_block(theme, "open_theme_dialog")
-    assert "self._build_appearance_dialog()" in _open_block(appearance, "open_appearance_dialog")
-    assert "self._init_audio_players()" not in _finish_startup(main)
+def test_dialogs_and_audio_are_created_on_first_use(clean_widgets, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from PySide6.QtWidgets import QDialog
+    from ui_components.appearance_theme_mixin import AppearanceThemeMixin
+    from ui_components.appearance_section_mixin import AppearanceSectionMixin
+    from main_ui import GitterburgApp
+    host = SimpleNamespace(theme_dialog=None, appearance_dialog=None, apply_language=Mock())
+    def build_theme():
+        host.theme_dialog = QDialog()
+    def build_appearance():
+        host.appearance_dialog = QDialog()
+    host._build_theme_dialog = Mock(side_effect=build_theme)
+    host._build_appearance_dialog = Mock(side_effect=build_appearance)
+    for _ in range(2):
+        AppearanceThemeMixin.open_theme_dialog(host)
+        AppearanceSectionMixin.open_appearance_dialog(host)
+    host._build_theme_dialog.assert_called_once_with()
+    host._build_appearance_dialog.assert_called_once_with()
+    assert host.theme_dialog.isVisible() and host.appearance_dialog.isVisible()
+    callbacks = []
+    monkeypatch.setattr("main_ui.QTimer.singleShot", lambda delay, callback: callbacks.append(callback))
+    startup = SimpleNamespace(current_main_tab="lattice", check_for_updates_silent=Mock(), _init_audio_players=Mock())
+    for name in ("_refresh_sound_button", "switch_main_tab", "apply_language", "_refresh_action_button_styles", "_refresh_input_button_styles", "_refresh_input_text_styles", "_apply_global_form_control_style", "_normalize_button_layout", "_restore_left_panel_state"):
+        setattr(startup, name, Mock())
+    GitterburgApp._finish_startup(startup)
+    startup._init_audio_players.assert_not_called()
+    assert callbacks == [startup.check_for_updates_silent]
 
 
 def test_packaging_filters_non_runtime_test_modules() -> None:

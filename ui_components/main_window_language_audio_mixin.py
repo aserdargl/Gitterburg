@@ -229,8 +229,7 @@ class MainWindowLanguageAudioMixin:
             self._apply_appearance_dialog_language(ui, field_labels, is_tr)
             if self.theme_dialog is not None:
                 self.theme_dialog.setWindowTitle("Tema Ayarlari" if is_tr else "Theme Settings")
-                if hasattr(self, "_apply_update_alert_styles"):
-                    self._apply_update_alert_styles()
+                self._apply_update_alert_styles()
             dialog = getattr(self, "section_control_dialog", None)
             if dialog is not None:
                 dialog.setWindowTitle("Kesit Ayarlari" if is_tr else "Section Controls")

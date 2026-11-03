@@ -1,4 +1,5 @@
-from pathlib import Path
+import pytest
+from source_behavior_fixtures import clean_widgets as clean_widgets
 import unittest
 
 from PySide6.QtWidgets import QApplication, QTabBar
@@ -35,6 +36,7 @@ class _NavigationProbe(_FeatureCatalogProbe):
         self.navigation_builder._apply_tab_styles()
 
 
+@pytest.mark.usefixtures("clean_widgets")
 class FeatureWorkbenchNavigationTest(unittest.TestCase):
     """Regression checks for native two-level mode navigation."""
 
@@ -109,32 +111,55 @@ class FeatureWorkbenchNavigationTest(unittest.TestCase):
         self.assertIn("tpms:Normal", keys)
 
     def test_add_feature_menu_uses_the_edition_filtered_catalog(self) -> None:
-        """All available modes must come from one feature-catalog route."""
-        source = Path("ui_components/feature_workbench.py").read_text(encoding="utf-8")
-        self.assertIn("build_feature_routes(app)", source)
-        self.assertIn("menu.addMenu(category)", source)
-        self.assertIn("handler(value)", source)
+        from ui_components.feature_workbench import FeatureWorkbench
+        from PySide6.QtWidgets import QWidget
+        host = QWidget()
+        for name in ("main_tabs", "sub_tabs_by_main", "mode_titles"):
+            setattr(host, name, getattr(_FeatureCatalogProbe, name))
+        workbench = FeatureWorkbench.__new__(FeatureWorkbench)
+        workbench.app = host
+        workbench.routes = build_feature_routes(host)
+        calls = []
+        menu = workbench._build_add_menu(["Normal", "Gradient"], calls.append)
+        from PySide6.QtWidgets import QMenu
+        categories = {child.title(): child for child in menu.findChildren(QMenu)}
+        self.assertEqual(set(route.category_label for route in workbench.routes), set(categories))
+        for route in workbench.routes:
+            action = next(action for action in categories[route.category_label].actions() if action.text() == route.display_label)
+            action.trigger()
+        self.assertEqual(list(workbench.routes), calls)
 
     def test_feature_selection_reuses_central_mode_switching(self) -> None:
-        """The workbench must not fork generation or page-selection behavior."""
-        source = Path("ui_components/feature_workbench.py").read_text(encoding="utf-8")
-        self.assertIn("self.app.switch_main_tab(route.main_tab_id)", source)
-        self.assertIn("self.app.switch_sub_tab(route.mode)", source)
-        self.assertNotIn("create_mode_page(", source)
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from ui_components.feature_workbench import FeatureWorkbench
+        route = build_feature_routes(_FeatureCatalogProbe())[-1]
+        workbench = FeatureWorkbench.__new__(FeatureWorkbench)
+        workbench.app = SimpleNamespace(current_main_tab="other", current_mode="other", switch_main_tab=Mock(), switch_sub_tab=Mock())
+        workbench._switch_route_controls(route)
+        workbench.app.switch_main_tab.assert_called_once_with(route.main_tab_id)
+        workbench.app.switch_sub_tab.assert_called_once_with(route.mode)
+        self.assertFalse(workbench._activating_route)
 
     def test_removed_tab_settings_have_no_source_or_fallback(self) -> None:
-        """Restored tabs must stay visible without reviving the hide-row setting."""
-        paths = ("constants.py", "ui_components/appearance_theme_mixin.py", "ui_components/left_panel_state_mixin.py")
-        source = "".join(Path(path).read_text(encoding="utf-8") for path in paths)
-        self.assertNotIn("SUB_TABS_PERSISTENT", source)
-        self.assertNotIn("sub_tabs_persistent", source)
+        from ui_components.appearance_theme_mixin import AppearanceThemeMixin
+        from ui_components.main_window_state import MainWindowInitialState
+        self.assertFalse(hasattr(MainWindowInitialState(), "sub_tabs_persistent"))
+        self.assertFalse(hasattr(AppearanceThemeMixin, "_on_sub_tabs_persistent_toggled"))
+        app = _NavigationProbe()
+        app.mode_navigation_frame = app.navigation_builder.build()
+        app.navigation_builder.refresh_sub_tabs()
+        self.assertFalse(app.sub_tab_bar.isHidden())
+        app.switch_main_tab("tpms")
+        self.assertFalse(app.sub_tab_bar.isHidden())
 
     def test_multiple_tools_do_not_restore_the_independent_toolbar(self) -> None:
-        """Multiple controls must remain inside the Properties page."""
-        navigation = Path("ui_components/navigation.py").read_text(encoding="utf-8")
-        layout = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
-        self.assertNotIn("build_workspace_tools", navigation + layout)
-        self.assertNotIn("workspace_tools_frame", navigation + layout)
+        from ui_components.main_window_layout import MainWindowLayoutMixin
+        self.assertFalse(hasattr(NavigationBuilder, "build_workspace_tools"))
+        self.assertFalse(hasattr(MainWindowLayoutMixin, "build_workspace_tools"))
+        app = _NavigationProbe()
+        frame = app.navigation_builder.build()
+        self.assertIsNone(frame.findChild(__import__("PySide6.QtWidgets", fromlist=["QWidget"]).QWidget, "workspace_tools_frame"))
 
 
 if __name__ == "__main__":

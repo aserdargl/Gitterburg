@@ -1,5 +1,7 @@
 import ast
 import unittest
+import pytest
+from source_behavior_fixtures import clean_widgets as clean_widgets
 from pathlib import Path
 
 from ui_components.render_style_constants import (
@@ -45,6 +47,7 @@ CENTRAL_CONSTANTS = {
 }
 
 
+@pytest.mark.usefixtures("clean_widgets")
 class RenderStyleConstantsTest(unittest.TestCase):
     """Regression checks for shared render style constants."""
 
@@ -59,9 +62,8 @@ class RenderStyleConstantsTest(unittest.TestCase):
             )
 
     def test_scalar_mixin_uses_central_render_style_constants(self) -> None:
-        """Scalar rendering must read palette and font options from one source."""
-        source = (ROOT / "ui_components" / "render_scalar_settings_mixin.py").read_text(encoding="utf-8")
-        self.assertIn("from ui_components.render_style_constants import", source)
+        tree = ast.parse((ROOT / "ui_components" / "render_scalar_settings_mixin.py").read_text(encoding="utf-8"))
+        self.assertTrue(any(isinstance(node, ast.ImportFrom) and node.module == "ui_components.render_style_constants" for node in ast.walk(tree)))
         self.assertGreaterEqual(len(REGION_RENDER_COLORS), 8)
         self.assertGreaterEqual(len(SCALAR_BAR_FONT_OPTIONS), 5)
         self.assertGreaterEqual(len(SCALAR_BAR_TEXT_COLORS), 5)
@@ -121,12 +123,22 @@ class RenderStyleConstantsTest(unittest.TestCase):
         self.assertEqual(0.5, prop.edge_opacity)
 
     def test_surface_mesh_edge_color_uses_mini_picker_swatches(self) -> None:
-        """Display menu must use the compact mesh-line color picker."""
-        source = (ROOT / "ui_components" / "render_scalar_settings_mixin.py").read_text(encoding="utf-8")
-        self.assertIn("_surface_mesh_edge_color_widget", source)
-        self.assertIn("SURFACE_MESH_EDGE_COLOR_SWATCHES", source)
-        self.assertGreaterEqual(len(SURFACE_MESH_EDGE_COLOR_SWATCHES), 8)
-        self.assertNotIn("QColorDialog.getColor", source)
+        from PySide6.QtWidgets import QMenu, QPushButton
+        from ui_components.render_scalar_settings_mixin import RenderScalarSettingsMixin
+        owner = RenderScalarSettingsMixin()
+        colors = []
+        owner._set_surface_mesh_edge_color = colors.append
+        menu = QMenu()
+        widget = owner._surface_mesh_edge_color_widget(menu)
+        widget.setParent(menu)
+        buttons = widget.findChildren(QPushButton)
+        self.assertEqual(len(SURFACE_MESH_EDGE_COLOR_SWATCHES), len(buttons))
+        self.assertGreaterEqual(len(buttons), 8)
+        for button, color in zip(buttons, SURFACE_MESH_EDGE_COLOR_SWATCHES):
+            button.ensurePolished()
+            self.assertEqual(color.lower(), button.palette().button().color().name())
+            button.click()
+        self.assertEqual(list(SURFACE_MESH_EDGE_COLOR_SWATCHES), colors)
 
     def test_surface_mesh_edge_opacity_clamps_slider_values(self) -> None:
         """Mesh-line opacity must accept slider values and clamp project fallbacks."""
@@ -168,16 +180,18 @@ class RenderStyleConstantsTest(unittest.TestCase):
         self.assertEqual(":.2f", VEDO_SCALAR_BAR_LABEL_FORMAT)
 
     def test_scalar_bar_paths_do_not_use_legacy_local_formats_or_titles(self) -> None:
-        """Scalar bar paths must not bypass the shared two-decimal Density format."""
-        camera_source = (ROOT / "ui_components" / "render_camera_scene_mixin.py").read_text(encoding="utf-8")
-        compare_source = (ROOT / "ui_components" / "compare_render_controls_mixin.py").read_text(encoding="utf-8")
-        layout_source = (ROOT / "ui_components" / "main_window_layout.py").read_text(encoding="utf-8")
-
-        for legacy_format in ('"%.3f"', '"%.4f"', '"%.5f"', '":6.4g"', "_visualization_label or"):
-            self.assertNotIn(legacy_format, camera_source)
-            self.assertNotIn(legacy_format, compare_source)
-        self.assertIn("ScalarBarInteractionFilter(self)", layout_source)
-        self.assertIn("preview_vtk_widget.installEventFilter", layout_source)
+        import vtk
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from ui_components.render_mixin import RenderMixin
+        owner = RenderMixin()
+        owner.plotter = SimpleNamespace(renderer=Mock())
+        lut = vtk.vtkLookupTable()
+        lut.Build()
+        bar = owner._add_vtk_scalarbar(lut, 0, 1)
+        self.assertEqual("Density", bar.GetTitle())
+        self.assertEqual("%.2f", bar.GetLabelFormat())
+        owner.plotter.renderer.AddActor2D.assert_called_once_with(bar)
 
 
 def _assigned_names(path: Path) -> set[str]:
@@ -243,3 +257,31 @@ class _FakeActorProperty:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_preview_installs_scalar_interaction_filter(clean_widgets, monkeypatch):
+    from unittest.mock import Mock
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication, QWidget
+    from ui_components.main_window_layout import MainWindowLayoutMixin
+    from ui_components.scalar_bar_interaction_filter import ScalarBarInteractionFilter
+    class Host(MainWindowLayoutMixin, QWidget):
+        pass
+    host = Host()
+    host.preview_loading_label = Mock()
+    host.preview_container = host
+    host._clear_failed_preview_viewport = Mock()
+    host._write_preview_viewport_error = Mock()
+    monkeypatch.setattr("ui_components.cursor_zoom_vtk_interactor.CursorZoomVTKInteractor", lambda parent, controller: QWidget(parent))
+    # Stop before allocating VTK's native renderer, after the actual filter installation.
+    monkeypatch.setattr("vedo.Plotter", Mock(side_effect=RuntimeError("native renderer excluded")))
+    host._initialize_preview_viewport()
+    event_filter = host._scalar_bar_interaction_filter
+    assert isinstance(event_filter, ScalarBarInteractionFilter)
+    presses = []
+    monkeypatch.setattr(event_filter, "_handle_press", lambda widget, event: presses.append(widget) or True)
+    event = QMouseEvent(QEvent.MouseButtonPress, QPointF(1, 1), QPointF(1, 1), Qt.LeftButton, Qt.LeftButton, Qt.NoModifier)
+    QApplication.sendEvent(host.preview_vtk_widget, event)
+    assert presses == [host.preview_vtk_widget]
+    host.preview_vtk_widget.removeEventFilter(event_filter)

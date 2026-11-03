@@ -23,16 +23,15 @@ class _NotificationProbe(MainWindowGenerationMixin):
         self.notifications.append((message, severity))
 
 
-def test_rust_failure_is_retained_as_error_without_modal_dialog() -> None:
-    """Rust fallback must use the red status history instead of a popup."""
+def test_rust_failure_is_retained_as_error_without_modal_dialog(monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("Rust fallback must publish status without a modal dialog")
+
+    monkeypatch.setattr(QMessageBox, "exec", unexpected)
     probe = _NotificationProbe()
     set_rust_acceleration_warning("module unavailable")
-
     probe._show_rust_acceleration_warning()
-
-    assert probe.notifications == [
-        ("Rust Acceleration error: module unavailable", StatusSeverity.ERROR)
-    ]
-    source = GENERATION_MIXIN_PATH.read_text(encoding="utf-8")
-    assert "show_warning_box" not in source
+    assert probe.notifications == [("Rust Acceleration error: module unavailable", StatusSeverity.ERROR)]
 

@@ -11,6 +11,7 @@ from services.import_geometry_constants import IMPORT_GEOMETRY_FILTER
 from services.responsiveness_constants import TEXTURE_IMPORT_STATUS, TEXTURE_IMPORT_TASK_ID
 from services.texture.operation_descriptor import TextureOperationDescriptor
 from services.texture.operation_descriptor_factory import build_baked_operation_descriptor
+from services.texture.selection_status import selected_faces_status_text
 from ui_components.message_dialogs import show_question_box
 from ui_components.texture_operation_editor import restore_texture_operation_controls
 
@@ -260,7 +261,4 @@ class TextureSelectionMixin:
         return answer == QMessageBox.StandardButton.Yes
 
     def on_selection_changed(self, count: int) -> None:
-        label = f"Selected Faces: {count}"
-        if self.current_language == "TR":
-            label = f"Seçili Yüzey: {count}"
-        self.status.setText(label)
+        self.status.setText(selected_faces_status_text(count, self.current_language))

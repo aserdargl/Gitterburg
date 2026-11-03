@@ -1,3 +1,8 @@
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ui_components.render_host import RenderModelHost, RenderViewportHost
+
 
 import logging
 import importlib
@@ -349,7 +354,7 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
                 return 70
             return 0
 
-        def _region_overlay_for_display(self) -> dict | None:
+        def _region_overlay_for_display(self: "RenderModelHost") -> dict | None:
             overlay = getattr(self.current_model, "overlay_info", None)
             if self.current_model is None:
                 overlay = getattr(self, "current_import_overlay_info", None)
@@ -360,7 +365,7 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
                 return None
             return overlay
 
-        def _sequential_overlay_for_display(self) -> dict | None:
+        def _sequential_overlay_for_display(self: "RenderModelHost") -> dict | None:
             overlay = getattr(self.current_model, "overlay_info", None)
             if not isinstance(overlay, dict) or overlay.get("mode") not in FUSION_RESULT_MODES:
                 return None
@@ -600,7 +605,7 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
         def _clear_gradient_overlays(self) -> None:
             return
 
-        def _refresh_embedded_preview(self) -> None:
+        def _refresh_embedded_preview(self: "RenderViewportHost") -> None:
             widget = getattr(self, "preview_vtk_widget", None)
             if widget is None:
                 return

@@ -12,33 +12,41 @@ from services.result import Result
 from ui_components.render_preset_controls_mixin import RenderPresetControlsMixin
 
 
-ROOT = Path(__file__).resolve().parents[1]
-RENDER_SOURCES = (
-    ROOT / "ui_components" / "main_render_settings_window.py",
-    ROOT / "ui_components" / "compare_render_controls_mixin.py",
-    ROOT / "ui_components" / "compare_camera_export_mixin.py",
-)
+import pytest
+from source_behavior_fixtures import clean_widgets as clean_widgets
+
+@pytest.fixture
+def render_window(clean_widgets, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QWidget
+    from ui_components.main_render_settings_window import MainRenderSettingsWindow
+    monkeypatch.setattr("ui_components.main_render_settings_window.bind_window_size_state", lambda *a: None)
+    owner = QWidget()
+    owner.plotter = None
+    owner.current_color = "#ffffff"
+    owner.current_tone = 0
+    owner._current_render_control_values = lambda: (28, 18, 45, 35)
+    owner._set_render_settings_button_active = lambda active: None
+    instance = MainRenderSettingsWindow(owner, JsonRenderPresetRepository(tmp_path / "presets.json"))
+    return instance
 
 
-def test_fixed_lighting_preset_path_does_not_return() -> None:
-    """Legacy fixed buttons, values, and hidden render branches must stay absent."""
-    source = "\n".join(path.read_text(encoding="utf-8") for path in RENDER_SOURCES)
-    for legacy in ("_apply_preset", "_preset_values", "_active_preset", "publication"):
-        assert legacy not in source
-    for label in ('("Clean",', '("Inspect",', '("Drama",', '("Publish",'):
-        assert label not in source
+def test_fixed_lighting_preset_path_does_not_return(render_window):
+    from PySide6.QtWidgets import QPushButton
+    labels = {button.text() for button in render_window.findChildren(QPushButton)}
+    assert not {"Clean", "Inspect", "Drama", "Publish"}.intersection(labels)
+    for legacy in ("_apply_preset", "_preset_values", "_active_preset"):
+        assert not hasattr(render_window, legacy)
 
 
-def test_custom_buttons_live_inside_background_and_edit_only_colors() -> None:
-    """The Add path must stay in Background without lighting preset controls."""
-    window_source = RENDER_SOURCES[0].read_text(encoding="utf-8")
-    dialog_source = (
-        ROOT / "ui_components" / "render_preset_settings_dialog.py"
-    ).read_text(encoding="utf-8")
-    assert "_add_render_preset_controls(bg_grid, len(bg_names))" in window_source
-    assert "_build_render_preset_box" not in window_source
-    assert "Scene Lighting" not in dialog_source
-    assert 'form.addRow("Material"' not in dialog_source
+def test_custom_buttons_live_inside_background_and_edit_only_colors(render_window):
+    from PySide6.QtWidgets import QGroupBox, QLabel, QPushButton
+    from ui_components.render_preset_settings_dialog import RenderPresetSettingsDialog
+    background = next(group for group in render_window.findChildren(QGroupBox) if group.title() == "Background")
+    assert "Add" in [button.text() for button in background.findChildren(QPushButton)]
+    dialog = RenderPresetSettingsDialog(_preset("a", "Warm"), render_window)
+    assert [group.title() for group in dialog.findChildren(QGroupBox)] == ["Background Colors"]
+    assert {label.text() for label in dialog.findChildren(QLabel)} == {"Bottom", "Top"}
+    assert dialog.values() == ("#112233", "#ddeeff")
 
 
 def test_render_preset_round_trip_preserves_active_background() -> None:

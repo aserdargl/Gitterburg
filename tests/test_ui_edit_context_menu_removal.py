@@ -1,44 +1,32 @@
-"""Regression coverage for removal of the global UI Edit context menu."""
+"""Generic right clicks fall through unless a feature owns the menu."""
+import pytest
+from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtGui import QMouseEvent
+from PySide6.QtWidgets import QWidget
+from source_behavior_fixtures import clean_widgets as clean_widgets
+from ui_components.ui_edit_inspector_mixin import UiEditInspectorMixin
 
-import unittest
-from pathlib import Path
+class Host(UiEditInspectorMixin, QWidget):
+    def _is_ui_edit_control(self, obj):
+        return False
 
+@pytest.mark.usefixtures("clean_widgets")
+def test_right_click_falls_through_when_no_feature_override_handles_it():
+    host = Host()
+    target = QWidget(host)
+    event = QMouseEvent(QEvent.MouseButtonPress, QPointF(2, 2), QPointF(2, 2),
+                        Qt.RightButton, Qt.RightButton, Qt.NoModifier)
+    for enabled in (False, True):
+        host.ui_edit_mode_enabled = enabled
+        assert not host.eventFilter(target, event)
+        assert target.actions() == []
+    calls = []
+    host._handle_ui_edit_context_menu_override = lambda obj, pos: calls.append((obj, pos)) or True
+    assert host.eventFilter(target, event)
+    assert calls == [(target, event.globalPosition().toPoint())]
 
-ROOT = Path(__file__).resolve().parents[1]
-REMOVED_LABELS = ("Quick Edit", "Advanced Edit", "Export All UI Changes")
-REMOVED_PATHS = (
-    "_show_ui_edit_context_menu",
-    "_open_ui_edit_inspector",
-    "_open_ui_edit_advanced",
-    "export_ui_edit_changes",
-    "WINDOW_GEOMETRY_KEY_UI_EDIT_INSPECTOR_DIALOG",
-)
-
-
-class UiEditContextMenuRemovalTests(unittest.TestCase):
-    """Prevent the removed edit menu and its fallback paths from returning."""
-
-    def test_removed_menu_labels_and_paths_do_not_return(self) -> None:
-        """No source, dialog, or settings fallback may recreate removed actions."""
-        source = "\n".join(
-            path.read_text(encoding="utf-8")
-            for path in (
-                ROOT / "constants.py",
-                ROOT / "ui_components" / "appearance_theme_mixin.py",
-                ROOT / "ui_components" / "ui_edit_mixin.py",
-                ROOT / "ui_components" / "ui_edit_inspector_mixin.py",
-            )
-        )
-        for value in (*REMOVED_LABELS, *REMOVED_PATHS):
-            self.assertNotIn(value, source)
-
-    def test_right_click_falls_through_when_no_feature_override_handles_it(self) -> None:
-        """Generic right-click handling must not consume M or other custom menus."""
-        source = (ROOT / "ui_components" / "ui_edit_inspector_mixin.py").read_text(encoding="utf-8")
-        block = source.split("def eventFilter", 1)[1].split("if not getattr", 1)[0]
-        self.assertIn("return super().eventFilter(obj, event)", block)
-
-
-if __name__ == "__main__":
-    unittest.main()
-
+def test_removed_menu_labels_and_paths_do_not_return():
+    from ui_components.ui_edit_mixin import UiEditMixin
+    for name in ("_show_ui_edit_context_menu", "_open_ui_edit_inspector", "_open_ui_edit_advanced", "export_ui_edit_changes"):
+        assert not hasattr(UiEditMixin, name)
+        assert not hasattr(UiEditInspectorMixin, name)

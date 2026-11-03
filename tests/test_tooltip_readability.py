@@ -1,35 +1,29 @@
-from __future__ import annotations
+"""Exercise readable tooltips for labels, inputs, and dropdowns."""
+import pytest
+from PySide6.QtCore import QEvent
+from PySide6.QtGui import QPalette
+from PySide6.QtWidgets import QComboBox, QLabel, QLineEdit, QWidget
+from source_behavior_fixtures import clean_widgets as clean_widgets
+from tooltip_style import apply_tooltip_palette
+from ui_components.app_bootstrap_components import ReadableToolTipFilter
 
-import unittest
-from pathlib import Path
+@pytest.mark.usefixtures("clean_widgets")
+@pytest.mark.parametrize("widget_type", [QLabel, QLineEdit, QComboBox])
+def test_tooltip_filter_handles_all_widgets_not_only_labels(widget_type):
+    owner = QWidget()
+    widget = widget_type(owner)
+    widget.setToolTip("Readable tooltip")
+    event_filter = ReadableToolTipFilter(owner)
+    assert event_filter.eventFilter(widget, QEvent(QEvent.Type.ToolTip))
+    assert event_filter._popup.isVisible()
+    assert event_filter._popup.text() == "Readable tooltip"
+    event_filter.eventFilter(widget, QEvent(QEvent.Type.Leave))
+    assert not event_filter._popup.isVisible()
+    widget.setToolTip("")
+    assert not event_filter.eventFilter(widget, QEvent(QEvent.Type.ToolTip))
 
-
-ROOT = Path(__file__).resolve().parents[1]
-
-
-class TooltipReadabilityTest(unittest.TestCase):
-    """Regression checks for readable mouse-over explanations."""
-
-    def test_tooltip_filter_handles_all_widgets_not_only_labels(self) -> None:
-        """Input and dropdown tooltips must not fall back to native dark tooltip rendering."""
-        source = (ROOT / "ui_components" / "app_bootstrap_components.py").read_text(encoding="utf-8")
-
-        self.assertIn("from PySide6.QtWidgets import QLabel, QDialog, QSizePolicy, QWidget", source)
-        self.assertIn("event.type() == QEvent.Type.ToolTip and isinstance(obj, QWidget)", source)
-        self.assertNotIn("event.type() == QEvent.Type.ToolTip and isinstance(obj, QLabel)", source)
-        self.assertIn("def _show_tooltip(self, obj: QWidget, event, text: str) -> None:", source)
-
-    def test_tooltip_palette_is_forced_to_light_readable_colors(self) -> None:
-        """The shared tooltip rule must keep a light background and dark readable text."""
-        source = (ROOT / "tooltip_style.py").read_text(encoding="utf-8")
-        constants = (ROOT / "constants.py").read_text(encoding="utf-8")
-
-        self.assertIn('TOOLTIP_BACKGROUND = "#FFFFFF"', constants)
-        self.assertIn('TOOLTIP_TEXT = "#000000"', constants)
-        self.assertIn("QPalette.ColorRole.ToolTipBase", source)
-        self.assertIn("QPalette.ColorRole.ToolTipText", source)
-
-
-if __name__ == "__main__":
-    unittest.main()
-
+def test_tooltip_palette_is_forced_to_light_readable_colors():
+    palette = apply_tooltip_palette(QPalette())
+    for group in (QPalette.Active, QPalette.Inactive, QPalette.Disabled):
+        assert palette.color(group, QPalette.ToolTipBase).name() == "#ffffff"
+        assert palette.color(group, QPalette.ToolTipText).name() == "#000000"
