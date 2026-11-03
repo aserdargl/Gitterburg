@@ -236,8 +236,17 @@ class MainWindowGenerationMixin:
             self._update_gradient_button_state()
 
         @display_step("display_mesh_build_seconds")
-        def _build_pyvista_mesh(self, model) -> None:
+        def _build_pyvista_mesh(self, model, allow_periodic=True) -> None:
             import pyvista as pv
+            from services.periodic_display_policy import periodic_render_allowed, periodic_display_for_model
+
+            display = periodic_display_for_model(model)
+            self._periodic_bounds_only = bool(allow_periodic and display is not None and periodic_render_allowed(self))
+            if self._periodic_bounds_only:
+                self.current_mesh_parts = []
+                self.current_mesh = pv.Box(bounds=display.bounds)
+                self.current_solid_mesh = None
+                return
 
             from services.bounded_mesh_display import iter_display_mesh_parts
 

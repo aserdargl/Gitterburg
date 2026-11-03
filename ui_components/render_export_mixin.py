@@ -282,14 +282,9 @@ class RenderExportMixin:
                     self.current_vedo_mesh.c(render_color)
                 except Exception:
                     logger.warning('Failed to apply mesh render color', exc_info=True)
-            prop = self.current_mesh_actor.GetProperty()
-            try:
-                prop.SetInterpolationToPBR()
-            except Exception:
-                logger.debug('PBR interpolation is unavailable', exc_info=True)
-            prop.SetColor(*rgb)
-            prop.SetRoughness(roughness)
-            prop.SetMetallic(metallic)
+            for actor in self._current_material_surface_actors():
+                self._apply_surface_material_without_color(actor, roughness, metallic)
+                actor.GetProperty().SetColor(*rgb)
             self.plotter.render()
 
         def _render_export_scalar_overlay_enabled(self) -> bool:

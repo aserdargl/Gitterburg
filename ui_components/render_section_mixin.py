@@ -242,6 +242,10 @@ class RenderSectionMixin:
             return (float(lower[0]), float(upper[0]), float(lower[1]), float(upper[1]), float(lower[2]), float(upper[2]))
 
         def _apply_fast_section_plane(self, render: bool = True) -> bool:
+            if (getattr(self, "section_enabled", False)
+                    and getattr(self, "_rendered_display_mesh_id", None) == id(getattr(getattr(self, "current_model", None), "periodic_display", None))):
+                self.apply_render_settings(reset_camera=False)
+                return True
             if getattr(self, "current_solid_mesh", None) is not None:
                 self.apply_render_settings(reset_camera=False)
                 return True

@@ -263,6 +263,9 @@ class RenderCameraSceneMixin:
             """Called when the preview mesh-line toggle button is pressed."""
             self.surface_mesh_edges_enabled = bool(checked)
             self._set_surface_mesh_edge_buttons_state(bool(checked))
+            if getattr(getattr(self, "current_model", None), "periodic_display", None) is not None:
+                self.apply_render_settings(reset_camera=False)
+                return
             self._style_current_surface_mesh_actors()
 
         def _set_surface_mesh_edge_buttons_state(self, checked: bool) -> None:
@@ -507,6 +510,8 @@ class RenderCameraSceneMixin:
             return requested and mode != MULTIPLE_MODE and mode not in TEXTURE_WORKSPACE_MODES
 
         def _on_surface_selection_button_toggled(self, checked: bool) -> None:
+            if getattr(getattr(self, "current_model", None), "periodic_display", None) is not None:
+                self.apply_render_settings(reset_camera=False)
             controller = getattr(self, "surface_interaction_controller", None)
             enabled = bool(checked) and self._surface_interaction_enabled()
             if controller is not None:
@@ -713,6 +718,14 @@ class RenderCameraSceneMixin:
             self._sync_material_color_controls(render_color)
             self.preview_hint.hide()
 
+            from services.periodic_display_policy import periodic_render_allowed, periodic_display_for_model
+            periodic = periodic_display_for_model(self.current_model)
+            if periodic is not None and periodic_render_allowed(self):
+                self._render_periodic_display(periodic, render_color, reset_camera)
+                return
+            if getattr(self, "_periodic_bounds_only", False):
+                self._build_pyvista_mesh(self.current_model, allow_periodic=False)
+
             beam_geometry = getattr(self.current_model, "beam_lattice_geometry", None)
             beam_geometry = beam_geometry or getattr(self.current_model, "beam_preview_geometry", None)
             if beam_geometry is not None:
@@ -732,14 +745,7 @@ class RenderCameraSceneMixin:
             if self._try_update_existing_actor(display_mesh, render_color, reset_camera):
                 return
 
-            self._clear_render_scene()
-            self.plotter.renderer.RemoveAllLights()
-            restore_main_renderer_defaults(self.plotter.renderer)
-            if getattr(self, "designer_render_enabled", False):
-                try:
-                    self._configure_preview_lights()
-                except Exception:
-                    logger.warning('Failed to configure preview lights', exc_info=True)
+            self._prepare_surface_scene()
 
             if display_mesh is None or display_mesh.n_points == 0:
                 self.plotter.render()
@@ -815,6 +821,20 @@ class RenderCameraSceneMixin:
 
             self._sync_texture_selection_target()
 
+        def _render_periodic_display(self, display, render_color, reset_camera):
+            from ui_components.periodic_display_renderer import create_periodic_actors
+
+            self._prepare_chunked_scene()
+            actors = create_periodic_actors(display, render_color, self._style_main_mesh_actor)
+            for actor in actors:
+                self.plotter.renderer.AddActor(actor)
+            self.current_mesh_actor = actors[0]
+            self.current_region_mesh_actors = actors
+            self.current_vedo_mesh = None
+            self.current_axes_actor = None
+            self._rendered_display_mesh_id = id(display)
+            self._finish_render_view(reset_camera, display.bounds)
+
         def _render_beam_preview_geometry(self, geometry, render_color: str, reset_camera: bool) -> None:
             from ui_components.beam_preview_renderer import create_beam_preview_actors
 
@@ -883,13 +903,18 @@ class RenderCameraSceneMixin:
                 static_on()
 
         def _prepare_chunked_scene(self) -> None:
+            self._prepare_surface_scene()
+
+        def _prepare_surface_scene(self) -> None:
+            """Share the normal model's light rig across mesh and glyph actors."""
             self._clear_render_scene()
             self.plotter.renderer.RemoveAllLights()
             restore_main_renderer_defaults(self.plotter.renderer)
-            try:
-                self._configure_preview_lights()
-            except Exception:
-                logger.warning('Failed to configure preview lights', exc_info=True)
+            if getattr(self, "designer_render_enabled", False):
+                try:
+                    self._configure_preview_lights()
+                except Exception:
+                    logger.warning('Failed to configure preview lights', exc_info=True)
 
         def _chunked_bounds(self) -> tuple[float, ...]:
             bounds = np.asarray([part.bounds for part in self.current_mesh_parts], dtype=float)

@@ -33,6 +33,7 @@ class ChunkedGenerationController(QObject):
         self._initial_process_peak = 0
         self.blocks = None
         self.dirty = False
+        self._periodic_display = None
         self.panel = QWidget(window.preview_container)
         self.panel.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
         self.panel.setObjectName("ChunkedGeneration")
@@ -64,6 +65,8 @@ class ChunkedGenerationController(QObject):
     def _toggle(self, enabled):
         set_streamed_generation_enabled(enabled)
         self.window._schedule_left_panel_state_save()
+        if getattr(getattr(self.window, "current_model", None), "periodic_display", None) is not None:
+            self.window.apply_render_settings(reset_camera=False)
 
     def start(self, request):
         """Start measurements and bind progress to an immutable request ID."""
@@ -92,6 +95,18 @@ class ChunkedGenerationController(QObject):
         """Append bounded geometry exclusively on the GUI thread."""
         if generation_id != self.generation_id or self.blocks is None:
             return
+        from services.periodic_display_geometry import PeriodicDisplay
+        from services.periodic_display_policy import periodic_render_allowed
+
+        if isinstance(progress, PeriodicDisplay):
+            if periodic_render_allowed(self.window) and self.window.plotter is not None:
+                self._show_periodic_preview(progress)
+            return
+        self.blocks = (progress.generation_index, progress.generation_total)
+        if self._periodic_display is not None:
+            if periodic_render_allowed(self.window):
+                return
+            self.clear()
         from services.bounded_mesh_display import DISPLAY_FACE_BUDGET, _reduced_chunk
         from ui_components.progressive_mesh_buffer import ProgressiveMeshBuffer
 
@@ -114,6 +129,20 @@ class ChunkedGenerationController(QObject):
         self.faces = self._mesh_buffer.face_count
         self._model_bounds = progress.model_bounds
         self.dirty = True
+
+    def _show_periodic_preview(self, display):
+        from ui_components.periodic_display_renderer import create_periodic_actors
+
+        self.window._prepare_chunked_scene()
+        color = self.window._current_material_render_color()
+        actors = create_periodic_actors(display, color, self.window._style_main_mesh_actor)
+        for actor in actors:
+            self.window.plotter.renderer.AddActor(actor)
+        self.actors.extend(actors)
+        self._periodic_display = display
+        self.faces = display.uploaded_triangles
+        self.window.plotter.renderer.ResetCamera(*display.bounds)
+        self.window.plotter.render()
 
     def flush(self):
         """Render at most five times per second regardless of signal frequency."""
@@ -163,11 +192,15 @@ class ChunkedGenerationController(QObject):
         """Remove progressive actors on completion, failure, or cancellation."""
         if self.window.plotter is not None:
             for actor in self.actors:
-                self.window.plotter.remove(actor)
+                if self._periodic_display is not None:
+                    self.window.plotter.renderer.RemoveActor(actor)
+                else:
+                    self.window.plotter.remove(actor)
             if self.actors:
                 self.window.plotter.render()
         self.actors.clear()
         self._mesh_buffer = None
         self._model_bounds = None
+        self._periodic_display = None
         self.faces = 0
         self.dirty = False

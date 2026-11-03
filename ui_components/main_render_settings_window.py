@@ -115,7 +115,10 @@ class MainRenderSettingsWindow(
         if actor is None or mesh is None:
             return []
         bounds = tuple(float(value) for value in mesh.bounds)
-        return [RenderMeshTarget(actor, bounds)]
+        actors = list(getattr(self._owner, "current_region_mesh_actors", []) or [])
+        if not actors:
+            actors = [actor]
+        return [RenderMeshTarget(item, bounds) for item in actors]
 
     def _sync_mesh_capability_controls(self) -> None:
         for button in (self._cb_axes, self._cb_planes):

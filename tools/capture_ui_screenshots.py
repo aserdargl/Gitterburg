@@ -46,6 +46,7 @@ SCENARIOS = [
     Scenario("lattice_hybrid", "lattice", "Hybrid"),
     Scenario("lattice_advanced", "lattice", "Advanced"),
     Scenario("tpms_custom_field", "tpms", "Custom Field"),
+    Scenario("tpms_periodic", "tpms", "Normal"),
     Scenario("tpms_wall_layers", "tpms", "Wall Layers"),
     Scenario("tpms_solid_phase", "tpms", "Normal", tpms_morphology=TPMS_SOLID),
     Scenario("porous_stochastic_foam", "porous", "Stochastic Foam"),
@@ -354,6 +355,17 @@ def main(argv: list[str] | None = None) -> int:
         if scenario.solid_kind:
             window.feature_workbench.begin_solid(scenario.solid_kind)
         _set_capture_density(window, 30)
+        if scenario.name == "tpms_periodic":
+            window.sticky_mesh_auto_btn.setChecked(False)
+            for suffix in ("sandwich_en", "boundary_layers_en"):
+                toggle = window.inputs.get(f"Normal_{suffix}")
+                if toggle is not None:
+                    toggle.setChecked(False)
+            window.inputs["Normal_z_origin"].setCurrentText("0 to +Z")
+            for key, value in {"lx": 16, "ly": 16, "lz": 16, "cell": 2, "mesh": .1}.items():
+                window.inputs[f"Normal_{key}"].setText(str(value))
+            window.inputs["Normal_type"].setCurrentText("Gyroid")
+            window._set_tpms_morphology("Sheet", TPMS_PHASE_A)
         if scenario.tpms_morphology:
             window._set_tpms_morphology(scenario.tpms_morphology, TPMS_PHASE_A)
         if scenario.texture_operation:
@@ -373,6 +385,11 @@ def main(argv: list[str] | None = None) -> int:
         _settle(app, args.delay)
         if args.generate_preview or args.generate_model:
             _generate_for_capture(app, window, scenario.mode, args.delay, args.generate_model)
+            if scenario.name == "tpms_periodic" and args.parcali_mode:
+                display = getattr(window.current_model, "periodic_display", None)
+                if display is None:
+                    raise SystemExit("Periodic capture did not use instancing.")
+                print(f"Periodic display verified: {display.uploaded_triangles} uploaded triangles", flush=True)
         if args.open_feature_menu:
             _open_feature_menu(window)
             _settle(app, args.delay)

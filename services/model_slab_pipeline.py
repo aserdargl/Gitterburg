@@ -7,6 +7,7 @@ requests can use existing materialized and accelerated generation paths.
 from __future__ import annotations
 
 from services.node_sphere_field import node_spheres_enabled, union_node_spheres
+from services.periodic_display_lifecycle import prepare_periodic_display, finish_periodic_display
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import local
@@ -261,6 +262,7 @@ def generate_model_streamed(
             values[CENTER_GAP_THRESHOLD_KEY] = gap_threshold
 
         threshold_seconds = perf_counter() - stage_started
+        periodic_display = prepare_periodic_display(mode, values, plan, threshold, mesh_chunk_reporter)
         stage_started = perf_counter()
         if bounded or zero_surface:
             mesh = accumulate_bounded_mesh(
@@ -344,6 +346,7 @@ def generate_model_streamed(
             mesh_chunks=mesh.mesh_chunks,
         ))
         model.display_mesh = mesh.display_mesh
+        finish_periodic_display(periodic_display, model, stage_reporter, cancel_check)
         if model.display_mesh is not None:
             vertices = transform_partition_vertices(model.display_mesh.vertices, values, context)
             model.display_mesh = MeshChunk(quantize_vertices_to_fdm_layers(vertices, values), model.display_mesh.faces)
