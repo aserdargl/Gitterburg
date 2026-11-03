@@ -692,21 +692,10 @@ def write_version(version: str, sequence: int | None = None) -> None:
 
 
 def synchronize_version_mirrors(version: str) -> None:
-    """Update source mirrors from the release version selected for version.txt."""
+    """Update project metadata from the release version selected for version.txt."""
     project_path = ROOT / "pyproject.toml"
     project_source = project_path.read_text(encoding="utf-8")
     project_path.write_text(re.sub(r'(?m)^version = "[^"]+"', f'version = "{version}"', project_source), encoding="utf-8")
-    fallback_paths = (
-        "main_ui.py", "version_display.py",
-        "ui_components/main_window_form_mixin.py",
-        "ui_components/main_window_generation_mixin.py",
-        "ui_components/main_window_geometry_project_mixin.py",
-        "ui_components/main_window_language_audio_mixin.py",
-    )
-    for relative_path in fallback_paths:
-        path = ROOT / relative_path
-        source = path.read_text(encoding="utf-8")
-        path.write_text(re.sub(r'APP_VERSION = "[^"]+"', f'APP_VERSION = "{version}"', source), encoding="utf-8")
 
 
 def app_version_source(version: str, sequence: int) -> str:

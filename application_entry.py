@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import sys
 
-from app_version import APP_VERSION
+from app_version_fallback import APP_VERSION
 from branding import active_brand, configure_brand_from_arguments
 
 

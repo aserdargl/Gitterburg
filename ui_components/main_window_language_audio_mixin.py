@@ -54,11 +54,7 @@ from ui_components.render_camera_constants import CAMERA_VIEW_BUTTON_ICONS, CAME
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
-APP_VERSION = "1.1"
-try:
-    from app_version import APP_VERSION
-except ImportError:
-    pass
+from app_version_fallback import APP_VERSION
 
 class MainWindowLanguageAudioMixin:
         def _height_input_key(self, mode: str) -> str:

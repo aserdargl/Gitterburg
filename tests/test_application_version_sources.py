@@ -1,13 +1,18 @@
 from pathlib import Path
+import sys
 import tomllib
 
+import pytest
+
 import app_version
+import app_version_fallback
 import version_display
 
 
 EXPECTED_APP_VERSION = "1.1"
 ROOT_DIR = Path(__file__).resolve().parents[1]
 FALLBACK_FILES = (
+    "application_entry.py",
     "main_ui.py",
     "version_display.py",
     "ui_components/main_window_form_mixin.py",
@@ -24,21 +29,55 @@ def test_application_version_sources_match() -> None:
 
     assert app_version.APP_VERSION == EXPECTED_APP_VERSION
     assert version_display.APP_VERSION == EXPECTED_APP_VERSION
+    assert app_version_fallback.APP_VERSION == EXPECTED_APP_VERSION
     assert version_file == EXPECTED_APP_VERSION
     assert project_data["project"]["version"] == EXPECTED_APP_VERSION
 
 
 def test_application_version_fallbacks_match() -> None:
     """Fallback version constants must not restore an obsolete version."""
-    expected = f'APP_VERSION = "{EXPECTED_APP_VERSION}"'
+    import ast
 
     for relative_path in FALLBACK_FILES:
         source = (ROOT_DIR / relative_path).read_text(encoding="utf-8")
-        assert expected in source
+        tree = ast.parse(source)
+        assert any(
+            isinstance(node, ast.ImportFrom) and node.module == "app_version_fallback"
+            and any(alias.name == "APP_VERSION" for alias in node.names)
+            for node in ast.walk(tree)
+        )
+    assert app_version_fallback.read_app_version() == (
+        app_version.APP_VERSION, app_version.APP_UPDATE_SEQUENCE,
+    )
 
 
-def test_release_version_updates_all_source_mirrors(tmp_path, monkeypatch) -> None:
-    """A future release must update metadata and every fallback with version.txt."""
+@pytest.mark.parametrize("frozen", [False, True])
+def test_missing_generated_version_uses_adjacent_version_file(tmp_path, monkeypatch, frozen) -> None:
+    """Read the source or PyInstaller bundle's version without generated metadata."""
+    bundle = tmp_path / "_internal" if frozen else tmp_path
+    bundle.mkdir(exist_ok=True)
+    (bundle / "version.txt").write_text("2.7\n", encoding="utf-8")
+    monkeypatch.setitem(sys.modules, "app_version", None)
+    monkeypatch.setattr(app_version_fallback, "__file__", str(bundle / "app_version_fallback.py"))
+    monkeypatch.setattr(sys, "frozen", frozen, raising=False)
+    if frozen:
+        monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
+    assert app_version_fallback.read_app_version() == ("2.7", 0)
+
+
+@pytest.mark.parametrize("spec_name", ["Gitterburg.spec", "Kafes.spec"])
+def test_frozen_build_includes_version_file(spec_name) -> None:
+    """Both application bundles must retain the runtime fallback data."""
+    import ast
+
+    tree = ast.parse((ROOT_DIR / spec_name).read_text(encoding="utf-8"))
+    expected = ast.dump(ast.parse('datas.append(("version.txt", "."))').body[0].value)
+    assert any(ast.dump(node) == expected for node in ast.walk(tree))
+
+
+
+def test_release_version_updates_metadata_without_rewriting_consumers(tmp_path, monkeypatch) -> None:
+    """Future releases update generated metadata and leave shared imports intact."""
     import build_setup
 
     for relative_path in (*FALLBACK_FILES, "pyproject.toml"):
@@ -60,7 +99,7 @@ def test_release_version_updates_all_source_mirrors(tmp_path, monkeypatch) -> No
     project = tomllib.loads((tmp_path / "pyproject.toml").read_text())
     assert project["project"]["version"] == "2.3"
     for relative_path in FALLBACK_FILES:
-        assert 'APP_VERSION = "2.3"' in (tmp_path / relative_path).read_text(encoding="utf-8")
+        assert (tmp_path / relative_path).read_text(encoding="utf-8") == (ROOT_DIR / relative_path).read_text(encoding="utf-8")
 
 
 def test_build_tools_are_installed_from_shared_extra(monkeypatch) -> None:

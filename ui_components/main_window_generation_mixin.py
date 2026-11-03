@@ -112,11 +112,7 @@ from services.ui_performance_log import begin_ui_performance, finish_ui_performa
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
-APP_VERSION = "1.1"
-try:
-    from app_version import APP_VERSION
-except ImportError:
-    pass
+from app_version_fallback import APP_VERSION
 
 class MainWindowGenerationMixin:
         def register_live_preview_widget(self, widget, mode: str) -> None:

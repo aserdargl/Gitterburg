@@ -63,12 +63,7 @@ from ui_components.main_window_state import MainWindowInitialState, apply_main_w
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
-APP_VERSION = "1.1"
-APP_UPDATE_SEQUENCE = 0
-try:
-    from app_version import APP_UPDATE_SEQUENCE, APP_VERSION
-except ImportError:
-    pass
+from app_version_fallback import APP_UPDATE_SEQUENCE, APP_VERSION
 
 
 from ui_components.main_window_form_mixin import MainWindowFormMixin
@@ -305,7 +300,7 @@ def _replace_region_in_project_model(*args, **kwargs):
 
 def main() -> None:
     """Run Gitterburg when this legacy entry module is executed directly."""
-    from app_version import APP_VERSION
+    from app_version_fallback import APP_VERSION
     from application_bootstrap import exit_with_application
 
     exit_with_application(sys.argv, build_legacy_main_window, APP_VERSION)

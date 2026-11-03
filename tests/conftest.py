@@ -1,8 +1,22 @@
 """Hermetic diagnostics and native-render requirements for the test suite."""
 
 import os
+from pathlib import Path
 
 import pytest
+
+
+@pytest.fixture(scope="session", autouse=True)
+def qt_application():
+    """Keep Qt alive and supply fonts absent from Windows' offscreen plugin."""
+    from PySide6.QtGui import QFontDatabase
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    if os.name == "nt" and not QFontDatabase.families():
+        font_path = Path(os.environ["WINDIR"]) / "Fonts" / "segoeui.ttf"
+        assert QFontDatabase.addApplicationFont(str(font_path)) >= 0
+    yield app
 
 
 def pytest_sessionstart(session):

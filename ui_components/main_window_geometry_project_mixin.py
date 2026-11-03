@@ -36,11 +36,7 @@ from ui_components.export_notification import show_export_notification
 from ui_components.mesh_export_dialog import select_mesh_export_path
 from ui_components.render_style_constants import SURFACE_MESH_EDGE_OPACITY
 
-APP_VERSION = "1.1"
-try:
-    from app_version import APP_VERSION
-except ImportError:
-    pass
+from app_version_fallback import APP_VERSION
 
 
 class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgroundCallbacksMixin, TexturePreviewAsyncMixin, TextureSelectionMixin, MainWindowProjectStateMixin, MainWindowProjectFileMixin, LeftPanelStateMixin):

@@ -1,7 +1,4 @@
-try:
-    from app_version import APP_VERSION
-except ImportError:
-    APP_VERSION = "1.1"
+from app_version_fallback import APP_VERSION
 
 from branding import active_brand
 

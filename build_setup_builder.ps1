@@ -8,9 +8,9 @@ if (-not (Test-Path $venvPython)) {
     throw "Python virtual environment not found at $venvPython"
 }
 
-& $venvPython -c "from build_setup import ensure_build_dependencies; ensure_build_dependencies()"
+& $venvPython -c "from build_setup import ensure_build_dependencies, read_version, synchronize_version_mirrors, version_file_value; synchronize_version_mirrors(version_file_value(read_version())); ensure_build_dependencies()"
 if ($LASTEXITCODE -ne 0) {
-    throw "Build dependency installation failed with exit code $LASTEXITCODE"
+    throw "Build preparation failed with exit code $LASTEXITCODE"
 }
 
 $buildDir = Join-Path $root "build_setup_builder"
