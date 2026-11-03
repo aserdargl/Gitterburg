@@ -1,3 +1,8 @@
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ui_components.render_host import RenderControlsHost, RenderDisplayHost, RenderViewportHost
+
 
 import logging
 
@@ -69,7 +74,7 @@ class RenderCameraSceneMixin:
                 return vector
             return vector / norm
 
-        def _sync_view_button_states(self, view_name: str) -> None:
+        def _sync_view_button_states(self: "RenderControlsHost", view_name: str) -> None:
             if hasattr(self, "view_buttons"):
                 for name, button in self.view_buttons.items():
                     button.blockSignals(True)
@@ -692,7 +697,7 @@ class RenderCameraSceneMixin:
             self._refresh_embedded_preview()
             return True
 
-        def _ensure_render_viewport(self) -> None:
+        def _ensure_render_viewport(self: "RenderViewportHost") -> None:
             if getattr(self, "plotter", None) is not None:
                 return
             initializer = getattr(self, "_initialize_preview_viewport", None)
@@ -1234,6 +1239,6 @@ class RenderCameraSceneMixin:
             self.plotter.renderer.AddActor2D(scalarbar)
             return scalarbar
 
-        def _scalar_bar_label_format(self, vmin: float, vmax: float) -> str:
+        def _scalar_bar_label_format(self: "RenderDisplayHost", vmin: float, vmax: float) -> str:
             precision = int(getattr(self, "scalar_bar_precision", SCALAR_BAR_DEFAULT_PRECISION))
             return scalar_bar_label_format(precision)

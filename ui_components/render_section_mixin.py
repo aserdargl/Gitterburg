@@ -1,3 +1,8 @@
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ui_components.render_host import RenderModelHost
+
 
 import logging
 
@@ -440,7 +445,7 @@ class RenderSectionMixin:
             c1 = c01 * (1.0 - wy) + c11 * wy
             return (c0 * (1.0 - wz) + c1 * wz).astype(np.float32, copy=False)
 
-        def _section_signed_field(self):
+        def _section_signed_field(self: "RenderModelHost"):
             model = getattr(self, "current_model", None)
             if model is None:
                 return None
