@@ -2,7 +2,7 @@
 
 import subprocess
 import sys
-import tempfile
+from services.work_directory import temporary_work_directory, disk_write_guard, publish_work_file
 import time
 import json
 from collections.abc import Callable
@@ -33,7 +33,7 @@ def export_step_solid(path: Path, vertices: np.ndarray, faces: np.ndarray,
     progress(STEP_STAGE_PREPARING)
     path = Path(path).resolve()
     options = _export_options(allow_open, native_source, vertices, faces, require_native)
-    with tempfile.TemporaryDirectory(prefix=STEP_WORKER_TEMP_PREFIX, dir=path.parent) as temporary:
+    with temporary_work_directory(prefix=STEP_WORKER_TEMP_PREFIX) as temporary:
         directory = Path(temporary)
         record_mesh_diagnostic("step_input", vertices, faces,
                                {"destination": str(path), "operation_id": directory.name})
@@ -45,15 +45,16 @@ def export_step_solid(path: Path, vertices: np.ndarray, faces: np.ndarray,
 
 def _commit_export(directory: Path, path: Path) -> dict:
     report = json.loads((directory / STEP_REPORT_FILE).read_text(encoding="utf-8"))
-    (directory / STEP_WORKER_OUTPUT).replace(path)
+    publish_work_file(directory / STEP_WORKER_OUTPUT, path)
     record_mesh_operation_outcome("step_complete", {"destination": str(path), "report": report,
                                                     "operation_id": directory.name})
     return report
 
 
 def _stage_input(directory, vertices, faces, options):
-    np.save(directory / STEP_WORKER_VERTICES, vertices, allow_pickle=False)
-    np.save(directory / STEP_WORKER_FACES, faces, allow_pickle=False)
+    with disk_write_guard(directory, vertices.nbytes + faces.nbytes + 1024):
+        np.save(directory / STEP_WORKER_VERTICES, vertices, allow_pickle=False)
+        np.save(directory / STEP_WORKER_FACES, faces, allow_pickle=False)
     (directory / STEP_OPTIONS_FILE).write_text(json.dumps(options), encoding="utf-8")
 
 

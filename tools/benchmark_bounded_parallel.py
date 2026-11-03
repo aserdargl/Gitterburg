@@ -44,7 +44,15 @@ def main():
                         help="0 uses the automatic CPU/RAM policy")
     parser.add_argument("--length", type=float, default=16.)
     parser.add_argument("--target", type=int, default=250_000)
+    parser.add_argument("--baseline", action="store_true", help="Measure original NPZ storage from db03f14")
     args = parser.parse_args()
+    if args.baseline:
+        import subprocess
+        import services.disk_mesh_chunks as storage
+        import services.bounded_mesh_accumulator as accumulator
+        source = subprocess.check_output(["git", "show", "db03f14:services/disk_mesh_chunks.py"], text=True)
+        exec(compile(source, storage.__file__, "exec"), storage.__dict__)
+        accumulator.DiskMeshChunks = storage.DiskMeshChunks
     configure_runtime("Max")
     values = dict(length=args.length, width=args.length, height=args.length,
                   mesh=.1, boundary="Cuboid", radius=0., cell=2., density=30.,

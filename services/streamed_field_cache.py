@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 import os
 import logging
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from services.work_directory import temporary_work_directory, disk_write_guard
 
 from services.streamed_field_cache_constants import STREAMED_FIELD_CACHE_RAM_CAP_BYTES
 from threading import RLock
@@ -113,9 +113,10 @@ class StreamedFieldCache:
     def _spill(self, index: int, cached: CachedStreamedField) -> bool:
         try:
             if self._temporary is None:
-                self._temporary = TemporaryDirectory(prefix="gitterburg-fields-")
+                self._temporary = temporary_work_directory(prefix="gitterburg-fields-")
             path = Path(self._temporary.name) / f"{index}.npy"
-            np.save(path, cached.values, allow_pickle=False)
+            with disk_write_guard(path.parent, cached.values.nbytes + 512):
+                np.save(path, cached.values, allow_pickle=False)
         except OSError:
             if self._temporary is not None:
                 try:
@@ -136,13 +137,13 @@ class StreamedFieldCache:
         path, accelerated = entry
         try:
             values = np.load(path, mmap_mode="r", allow_pickle=False)
+            if os.name == "nt":
+                mapped = values
+                values = mapped.copy()
+                mapped._mmap.close()
             if consume:
                 # Windows cannot unlink an open mapped file. Release the mapping
                 # after a partition-sized copy; consumers own that transient field.
-                if os.name == "nt":
-                    mapped = values
-                    values = mapped.copy()
-                    mapped._mmap.close()
                 path.unlink()
                 self._spills.pop(int(index))
             return CachedStreamedField(values, accelerated, None)

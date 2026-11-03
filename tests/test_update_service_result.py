@@ -139,8 +139,8 @@ class UpdateServiceResultTest(unittest.TestCase):
 
     def test_download_installer_returns_result(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
-            original_gettempdir = update_installer_writer.tempfile.gettempdir
-            update_installer_writer.tempfile.gettempdir = lambda: temp_dir
+            original_work_directory = update_installer_writer.work_directory
+            update_installer_writer.work_directory = lambda: Path(temp_dir)
             try:
                 payload = update_service.UpdateInfo(
                     version="2.0",
@@ -160,12 +160,12 @@ class UpdateServiceResultTest(unittest.TestCase):
                 self.assertTrue(path.exists())
                 self.assertTrue(client.download_binary_to_path_called)
             finally:
-                update_installer_writer.tempfile.gettempdir = original_gettempdir
+                update_installer_writer.work_directory = original_work_directory
 
     def test_download_installer_removes_previous_setup_files(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
-            original_gettempdir = update_installer_writer.tempfile.gettempdir
-            update_installer_writer.tempfile.gettempdir = lambda: temp_dir
+            original_work_directory = update_installer_writer.work_directory
+            update_installer_writer.work_directory = lambda: Path(temp_dir)
             try:
                 old_path = Path(temp_dir) / "GitterburgUpdates" / "V1.0 SetUp_Gitterburg.exe"
                 old_path.parent.mkdir(parents=True, exist_ok=True)
@@ -183,7 +183,7 @@ class UpdateServiceResultTest(unittest.TestCase):
                 self.assertFalse(old_path.exists())
                 self.assertTrue(cast(Path, result.value).exists())
             finally:
-                update_installer_writer.tempfile.gettempdir = original_gettempdir
+                update_installer_writer.work_directory = original_work_directory
 
     def test_old_full_binary_download_path_is_removed(self) -> None:
         self.assertNotIn("fetch_binary", Path("services/update_service.py").read_text(encoding="utf-8"))
@@ -209,14 +209,15 @@ class UpdateServiceResultTest(unittest.TestCase):
 
     def test_update_helper_path_uses_temp_update_folder(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
-            original_gettempdir = update_installer_launcher.tempfile.gettempdir
-            update_installer_launcher.tempfile.gettempdir = lambda: temp_dir
+            original_work_directory = update_installer_launcher.work_directory
+            update_installer_launcher.work_directory = lambda: Path(temp_dir)
             try:
                 helper_path = update_installer_launcher.update_helper_script_path()
                 self.assertEqual(UPDATE_HELPER_SCRIPT_NAME, helper_path.name)
                 self.assertTrue(helper_path.parent.exists())
+                self.assertEqual(Path(temp_dir) / "GitterburgUpdates", helper_path.parent)
             finally:
-                update_installer_launcher.tempfile.gettempdir = original_gettempdir
+                update_installer_launcher.work_directory = original_work_directory
 
 
 if __name__ == "__main__":

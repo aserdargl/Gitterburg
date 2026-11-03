@@ -24,6 +24,8 @@ class ChunkedGenerationController(QObject):
         self.window = window
         self.generation_id = None
         self.actors = []
+        self._mesh_buffer = None
+        self._model_bounds = None
         self.faces = 0
         self.started = None
         self.elapsed = 0.0
@@ -91,36 +93,45 @@ class ChunkedGenerationController(QObject):
         if generation_id != self.generation_id or self.blocks is None:
             return
         from services.bounded_mesh_display import DISPLAY_FACE_BUDGET, _reduced_chunk
-        from constants import MODEL_COLOR
-        import vedo
+        from ui_components.progressive_mesh_buffer import ProgressiveMeshBuffer
 
         self.blocks = (progress.generation_index, progress.generation_total)
         plotter = self.window.plotter
         if plotter is None:
             return
-        # Reserve an equal share per spatial block, bounding the complete scene.
-        allowance = min(DISPLAY_FACE_BUDGET - self.faces, DISPLAY_FACE_BUDGET // max(1, progress.generation_total))
+        # Unused shares from empty/skipped/tiny blocks flow to later blocks.
+        remaining = DISPLAY_FACE_BUDGET - self.faces
+        blocks_left = max(1, progress.generation_total - progress.generation_index + 1)
+        allowance = min(remaining, max(1, remaining // blocks_left))
         if allowance <= 0:
             return
-        if not self.actors:
-            clear_scene = getattr(self.window, "_clear_render_scene", None)
-            if callable(clear_scene):
-                clear_scene()
         part = _reduced_chunk(progress.chunk, allowance)
         if not len(part.faces):
             return
-        actor = vedo.Mesh([part.vertices, part.faces]).c(MODEL_COLOR)
-        plotter.add(actor)
-        self.actors.append(actor)
-        self.faces += len(part.faces)
-        if len(self.actors) == 1:
-            plotter.renderer.ResetCamera(*progress.model_bounds)
+        if self._mesh_buffer is None:
+            self._mesh_buffer = ProgressiveMeshBuffer(DISPLAY_FACE_BUDGET)
+        self._mesh_buffer.append(part)
+        self.faces = self._mesh_buffer.face_count
+        self._model_bounds = progress.model_bounds
         self.dirty = True
 
     def flush(self):
         """Render at most five times per second regardless of signal frequency."""
         if self.dirty and self.window.plotter is not None:
-            self.window.plotter.render()
+            from constants import MODEL_COLOR
+            import vedo
+
+            self._mesh_buffer.publish()
+            plotter = self.window.plotter
+            if not self.actors:
+                clear_scene = getattr(self.window, "_clear_render_scene", None)
+                if callable(clear_scene):
+                    clear_scene()
+                actor = vedo.Mesh(self._mesh_buffer.data).c(MODEL_COLOR)
+                plotter.add(actor)
+                self.actors.append(actor)
+                plotter.renderer.ResetCamera(*self._model_bounds)
+            plotter.render()
         self.dirty = False
 
     def update_measurements(self):
@@ -156,5 +167,7 @@ class ChunkedGenerationController(QObject):
             if self.actors:
                 self.window.plotter.render()
         self.actors.clear()
+        self._mesh_buffer = None
+        self._model_bounds = None
         self.faces = 0
         self.dirty = False

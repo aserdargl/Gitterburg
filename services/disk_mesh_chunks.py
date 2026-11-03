@@ -2,27 +2,37 @@
 
 from collections.abc import Sequence
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from weakref import WeakValueDictionary, finalize
 
 import numpy as np
 
 from services.mesh_chunk import MeshChunk
+from services.work_directory import temporary_work_directory, disk_write_guard
 
 
 class DiskMeshChunks(Sequence[MeshChunk]):
     """Keep exact mesh blocks on disk for the lifetime of the model."""
 
     def __init__(self):
-        self._directory = TemporaryDirectory(prefix="gitterburg-mesh-")
+        self._directory = temporary_work_directory(prefix="gitterburg-mesh-")
         self._count = 0
         self.face_count = 0
+        self._mappings = WeakValueDictionary()
+        self._cleanup = finalize(self, _close_storage, self._directory, self._mappings)
 
     def __len__(self):
         return self._count
 
     def append(self, chunk: MeshChunk) -> None:
         """Persist a block without retaining its arrays in memory."""
-        np.savez(self._path(self._count), vertices=chunk.vertices, faces=chunk.faces)
+        try:
+            size = chunk.vertices.nbytes + chunk.faces.nbytes + 1024
+            with disk_write_guard(Path(self._directory.name), size):
+                for name in ("vertices", "faces"):
+                    np.save(self._path(self._count, name), getattr(chunk, name), allow_pickle=False)
+        except OSError:
+            self.close()
+            raise
         self._count += 1
         self.face_count += len(chunk.faces)
 
@@ -33,12 +43,25 @@ class DiskMeshChunks(Sequence[MeshChunk]):
             index += self._count
         if not 0 <= index < self._count:
             raise IndexError(index)
-        with np.load(self._path(index), allow_pickle=False) as arrays:
-            return MeshChunk(arrays["vertices"], arrays["faces"])
+        return MeshChunk(self._load(index, "vertices"), self._load(index, "faces"))
 
-    def _path(self, index):
-        return Path(self._directory.name) / f"{index}.npz"
+    def _path(self, index, name):
+        return Path(self._directory.name) / f"{index}-{name}.npy"
+
+    def _load(self, index, name):
+        array = np.load(self._path(index, name), mmap_mode="r", allow_pickle=False)
+        # Track live mappings only, including mappings retained by array views.
+        # Windows cannot unlink a file while its mapping is still open.
+        self._mappings[id(array._mmap)] = array._mmap
+        return array
 
     def close(self) -> None:
-        """Release temporary files after a failed or cancelled generation."""
-        self._directory.cleanup()
+        """Invalidate borrowed arrays and release all temporary files."""
+        self._cleanup()
+
+
+def _close_storage(directory, mappings):
+    for mapping in list(mappings.values()):
+        mapping.close()
+    mappings.clear()
+    directory.cleanup()

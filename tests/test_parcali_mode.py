@@ -27,7 +27,7 @@ def test_spill_readback_and_cleanup(tmp_path):
     assert cache.spilled_bytes == values.nbytes
     assert cache.peek(1).grid is None
     np.testing.assert_array_equal(cache.take(1).values, values)
-    assert not list(directory.iterdir())
+    assert not list(directory.glob("*.npy"))
     assert cache.hits == 1
     cache.close()
     assert not directory.exists()
@@ -204,15 +204,20 @@ def test_live_geometry_stays_inside_display_budget(qt_application, monkeypatch):
     for index in range(4):
         controller.receive_chunk(1, MeshChunkProgress(index+1, 4, chunk, tuple(mesh.bounds)))
         assert controller.faces <= 100
-    assert len(controller.actors) == 4
-    window._clear_render_scene.assert_called_once()
+    assert not controller.actors
     assert window.plotter.render.call_count == 0
     controller.flush()
+    assert len(controller.actors) == 1
+    assert controller.actors[0].dataset is controller._mesh_buffer.data
+    assert controller._mesh_buffer.data.GetNumberOfCells() == controller.faces
+    window._clear_render_scene.assert_called_once()
     controller.flush()
     assert window.plotter.render.call_count == 1
     controller.finish()
     assert not controller.actors
-    assert window.plotter.remove.call_count == 4
+    assert window.plotter.remove.call_count == 1
+    assert controller._mesh_buffer is None
+    assert controller.faces == 0
     window.close()
 
 
@@ -222,3 +227,61 @@ def test_spill_directory_is_removed_at_interpreter_exit():
     script = "from services.streamed_field_cache import StreamedFieldCache; import numpy as np; c=StreamedFieldCache(0); c.store(0,np.ones(4,np.float32)); print(c._temporary.name)"
     completed = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
     assert not Path(completed.stdout.strip()).exists()
+
+
+@pytest.mark.parametrize("finish", [False, True])
+def test_single_actor_grows_reclaims_unused_budget_and_clears(qt_application, monkeypatch, finish):
+    from services import bounded_mesh_display
+    from services.mesh_chunk import MeshChunk
+    from services.mesh_chunk_progress import MeshChunkProgress
+
+    monkeypatch.setattr(bounded_mesh_display, "DISPLAY_FACE_BUDGET", 12)
+    window = QWidget()
+    window.preview_container = QWidget(window)
+    window.preview_layout = QGridLayout(window.preview_container)
+    window.plotter = Mock()
+    window._schedule_left_panel_state_save = Mock()
+    controller = ChunkedGenerationController(window)
+    controller.button.setChecked(True)
+    controller.start(SimpleNamespace(generation_id=17))
+    triangle = MeshChunk(np.eye(3, dtype=np.float32), np.array([[0, 1, 2]], np.int32))
+    empty = MeshChunk(np.empty((0, 3), np.float32), np.empty((0, 3), np.int32))
+    bounds = (0., 1., 0., 1., 0., 1.)
+    controller.receive_chunk(17, MeshChunkProgress(1, 4, empty, bounds))
+    controller.receive_chunk(17, MeshChunkProgress(2, 4, triangle, bounds))
+    controller.flush()
+    actor = controller.actors[0]
+    data = actor.dataset
+    controller.receive_chunk(17, MeshChunkProgress(3, 4, triangle, bounds))
+    controller.flush()
+    assert controller.actors == [actor]
+    assert actor.dataset is data
+    assert data.GetNumberOfCells() == 2
+    dense = MeshChunk(triangle.vertices, np.tile(triangle.faces, (20, 1)))
+    # A deterministic reducer isolates the budget-allocation contract.
+    allowances = []
+    def reduce(chunk, budget):
+        allowances.append(budget)
+        return MeshChunk(chunk.vertices, chunk.faces[:budget])
+    monkeypatch.setattr(bounded_mesh_display, "_reduced_chunk", reduce)
+    controller.receive_chunk(17, MeshChunkProgress(4, 4, dense, bounds))
+    assert allowances == [10]
+    controller.flush()
+    assert data.GetNumberOfCells() == 12
+    assert data.GetNumberOfPoints() <= 36
+    assert window.plotter.add.call_count == 1
+    if finish:
+        controller.finish()
+    else:
+        # Cancellation/failure use finish; clear also releases unpublished data.
+        controller.clear()
+        controller.finish()
+    assert not controller.actors
+    assert controller._mesh_buffer is None
+    assert not controller.dirty
+    assert controller.faces == 0
+    controller.receive_chunk(17, MeshChunkProgress(4, 4, dense, bounds))
+    controller.flush()
+    assert not controller.actors
+    controller.button.setChecked(False)
+    window.close()

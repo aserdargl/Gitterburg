@@ -11,6 +11,7 @@ from typing import Protocol
 from branding import active_brand
 from services.update_service_constants import INSTALLER_DOWNLOAD_CHUNK_SIZE
 from services.update_service_constants import PARTIAL_DOWNLOAD_SUFFIX
+from services.work_directory import disk_write_guard
 
 
 class UpdateClientError(RuntimeError):
@@ -54,10 +55,15 @@ class UrllibReleaseFeedClient(ReleaseFeedClientProtocol):
     def _stream_to_path(self, url: str, target_path: Path, timeout: float) -> Path:
         partial_path = target_path.with_name(f"{target_path.name}{PARTIAL_DOWNLOAD_SUFFIX}")
         request = self._request_factory(url, headers=self._request_headers())
-        with self._urlopen(request, timeout=timeout) as response:
-            with partial_path.open("wb") as output:
-                while chunk := response.read(INSTALLER_DOWNLOAD_CHUNK_SIZE):
-                    output.write(chunk)
+        try:
+            with self._urlopen(request, timeout=timeout) as response:
+                with partial_path.open("wb") as output:
+                    while chunk := response.read(INSTALLER_DOWNLOAD_CHUNK_SIZE):
+                        with disk_write_guard(partial_path.parent, len(chunk)):
+                            output.write(chunk)
+        except OSError:
+            partial_path.unlink(missing_ok=True)
+            raise
         partial_path.replace(target_path)
         return target_path
 

@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import tempfile
+from services.work_directory import installation_transaction_directory, disk_write_guard
 
 UPDATE_TASK_NAME = "Gitterburg Automatic Update"
 UPDATE_SCRIPT_NAME = "gitterburg_auto_update.ps1"
@@ -20,11 +20,13 @@ def replace_application(source: Path, target: Path) -> None:
         raise ValueError("The update payload is incomplete.")
     if not (target / APPLICATION_FILES[0]).is_file():
         raise ValueError("An existing Gitterburg installation is required.")
-    workspace = Path(tempfile.mkdtemp(prefix="GitterburgUpdate_", dir=target.parent))
+    workspace = installation_transaction_directory(target.parent)
     backup = workspace / "backup"
     try:
         staged = workspace / "staged"
-        shutil.copytree(source, staged)
+        required_bytes = sum(path.stat().st_size for path in source.rglob("*") if path.is_file())
+        with disk_write_guard(workspace, required_bytes):
+            shutil.copytree(source, staged)
         backup.mkdir()
         _replace_files(staged, target, backup)
     except OSError:

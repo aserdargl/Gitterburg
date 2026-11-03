@@ -165,6 +165,9 @@ class AppearanceThemeMixin:
             if hasattr(self, "_apply_update_alert_styles"):
                 self._apply_update_alert_styles()
 
+            from ui_components.work_directory_settings import build_work_directory_settings
+            left_column.addWidget(build_work_directory_settings(self.theme_dialog))
+
             ui_group = QGroupBox("Interface")
             left_column.addWidget(ui_group)
             ui_layout = QGridLayout(ui_group)

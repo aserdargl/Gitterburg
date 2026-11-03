@@ -4,7 +4,7 @@ import json
 import logging
 import subprocess
 import sys
-import tempfile
+from services.work_directory import temporary_work_directory
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +15,7 @@ from services.region_project_domain import STRUCTURED_INTERPHASE_WORKER_TIMEOUT_
 
 INTERPHASE_INPUT_FILENAME = "input.json"
 INTERPHASE_OUTPUT_FILENAME = "output.npz"
-INTERPHASE_TEMP_PREFIX = "ald_interphase_"
+INTERPHASE_TEMP_PREFIX = "gitterburg-interphase-"
 INTERPHASE_WORKER_FLAG = "--interphase-worker"
 INTERPHASE_WORKER_MODULE = "services.region_project_interphase_worker"
 
@@ -30,7 +30,7 @@ def run_structured_interphase_worker(
 ) -> GeneratedModel | None:
     """Run the isolated structured-interphase worker and load its model output."""
     try:
-        with tempfile.TemporaryDirectory(prefix=INTERPHASE_TEMP_PREFIX) as tmp:
+        with temporary_work_directory(prefix=INTERPHASE_TEMP_PREFIX) as tmp:
             return _run_worker_in_directory(Path(tmp), _payload(mode, values, mesh, point_budget))
     except Exception as exc:
         _log.warning("Structured interphase worker could not run: %s", exc)
@@ -76,4 +76,3 @@ def _worker_failed(result: subprocess.CompletedProcess[str], output_path: Path) 
 
 def _project_root() -> Path:
     return Path(__file__).resolve().parents[1]
-

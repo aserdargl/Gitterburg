@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import os
-import tempfile
-from pathlib import Path
+from services.work_directory import work_directory
 from uuid import uuid4
 
 from .disk_history_repository import DiskTextureHistoryRepository
@@ -22,7 +21,7 @@ from .process_status import is_process_running
 
 def build_texture_geometry_history() -> TextureGeometryHistory:
     """Build an isolated disk-backed Texture Studio history service."""
-    root = Path(tempfile.gettempdir()) / TEXTURE_HISTORY_DIRECTORY_NAME
+    root = work_directory() / TEXTURE_HISTORY_DIRECTORY_NAME
     session_path = root / f"{TEXTURE_HISTORY_SESSION_PREFIX}{uuid4().hex}"
     session = TextureHistorySession(root, session_path, os.getpid(), is_process_running)
     session.start()
@@ -32,4 +31,3 @@ def build_texture_geometry_history() -> TextureGeometryHistory:
 
 def _new_identifier() -> str:
     return uuid4().hex
-

@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import subprocess
-import tempfile
+from services.work_directory import work_directory
 
 from services.result import Result
 from services.update_service_constants import UPDATE_DOWNLOAD_DIR
@@ -53,7 +53,7 @@ def update_helper_script(installer_path: Path, process_id: int) -> str:
 
 def update_helper_script_path() -> Path:
     """Return the temporary helper script path."""
-    target_dir = Path(tempfile.gettempdir()) / UPDATE_DOWNLOAD_DIR
+    target_dir = work_directory() / UPDATE_DOWNLOAD_DIR
     target_dir.mkdir(parents=True, exist_ok=True)
     return target_dir / UPDATE_HELPER_SCRIPT_NAME
 
@@ -79,4 +79,3 @@ def powershell_literal(value: str) -> str:
 
 def _creation_flags() -> int:
     return getattr(subprocess, "CREATE_NO_WINDOW", 0)
-

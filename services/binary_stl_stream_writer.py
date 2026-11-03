@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+from services.work_directory import disk_write_guard
 
 from services.binary_stl_constants import (
     BINARY_STL_COUNT_BYTES,
@@ -29,7 +30,8 @@ class BinaryStlStreamWriter:
     def append(self, vertices: np.ndarray, faces: np.ndarray) -> None:
         """Append one independently generated triangle-mesh chunk."""
         triangles = _triangle_records(vertices, faces)
-        self._file.write(triangles.tobytes())
+        with disk_write_guard(self._path.parent, triangles.nbytes):
+            self._file.write(triangles.tobytes())
         self._face_count += len(triangles)
 
     def finish(self) -> None:

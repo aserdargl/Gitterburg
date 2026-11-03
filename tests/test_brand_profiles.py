@@ -51,12 +51,13 @@ class BrandProfileTests(unittest.TestCase):
     def test_kafes_settings_never_fall_back_to_gitterburg_directory(self) -> None:
         """Switching brands must keep writable settings paths isolated."""
         with TemporaryDirectory() as temporary_directory:
-            environment = {"KAFES_APP_DATA_DIR": temporary_directory}
+            environment = {"KAFES_APP_DATA_DIR": temporary_directory,
+                           "GITTERBURG_APP_DATA_DIR": str(Path(temporary_directory) / "other-brand")}
             with patch.dict(os.environ, environment, clear=True):
                 select_brand("kafes")
                 target = app_data_dir(create=False)
         self.assertEqual(Path(temporary_directory), target)
-        self.assertNotIn("Gitterburg", str(target))
+        self.assertNotEqual(Path(environment["GITTERBURG_APP_DATA_DIR"]), target)
 
     def test_title_follows_active_brand_without_code_copy(self) -> None:
         """The public window title must be computed from the active profile."""
@@ -76,4 +77,3 @@ class BrandProfileTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

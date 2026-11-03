@@ -46,6 +46,8 @@ def run_application(arguments: Sequence[str], main_window_factory: Callable[[], 
     if worker_exit_code is not None:
         finish_startup_performance("worker_command_completed")
         return worker_exit_code
+    from services.work_directory import cleanup_orphaned_work_directories
+    cleanup_orphaned_work_directories()
     app = build_application(arguments)
     record_startup_step("qt_application_created")
     region_project_path = find_option_value(arguments, REGION_PROJECT_FLAG)

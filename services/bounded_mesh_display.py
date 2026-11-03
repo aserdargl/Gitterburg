@@ -15,8 +15,14 @@ TRIANGLE_WIDTH = 3
 def iter_display_mesh_parts(model):
     """Reduce only disk-backed viewport geometry, preserving production blocks."""
     chunks = getattr(model, "mesh_chunks", ())
-    if not isinstance(chunks, DiskMeshChunks) or chunks.face_count <= DISPLAY_FACE_BUDGET:
+    if not isinstance(chunks, DiskMeshChunks):
         yield from iter_model_mesh_parts(model)
+        return
+    if chunks.face_count <= DISPLAY_FACE_BUDGET:
+        for chunk in chunks:
+            # PyVista borrows display arrays. Its actors may survive explicit
+            # mesh materialization/close, so bounded viewport data must own RAM.
+            yield MeshChunk(np.array(chunk.vertices), np.array(chunk.faces))
         return
     preview = getattr(model, "display_mesh", None)
     if preview is not None and len(preview.faces):
@@ -40,6 +46,10 @@ def iter_display_mesh_parts(model):
 
 
 def _reduced_chunk(chunk, face_budget):
+    if face_budget <= 0:
+        return MeshChunk(np.empty((0, 3), np.float32), np.empty((0, 3), np.int32))
+    if len(chunk.faces) <= face_budget:
+        return chunk
     data = vtk.vtkPolyData()
     points = vtk.vtkPoints()
     points.SetData(numpy_to_vtk(chunk.vertices, deep=True))
@@ -56,4 +66,4 @@ def _reduced_chunk(chunk, face_budget):
         return MeshChunk(np.empty((0, 3), np.float32), np.empty((0, 3), np.int32))
     vertices = vtk_to_numpy(output.GetPoints().GetData()).copy()
     faces = vtk_to_numpy(output.GetPolys().GetConnectivityArray()).reshape(-1, 3).astype(np.int32)
-    return MeshChunk(vertices, faces)
+    return MeshChunk(vertices, faces[:face_budget])

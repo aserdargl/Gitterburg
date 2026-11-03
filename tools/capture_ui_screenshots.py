@@ -276,6 +276,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--generate-model", action="store_true", help="Generate a full model before capture.")
     parser.add_argument("--generate-preview", action="store_true", help="Generate the selected scenario before capture.")
     parser.add_argument("--parcali-mode", action="store_true", help="Capture with Parcali Mod enabled.")
+    parser.add_argument("--settings", action="store_true", help="Also capture the Settings dialog.")
+    parser.add_argument("--no-viewport", action="store_true", help="Capture Qt controls without a native VTK window.")
     args = parser.parse_args(argv)
 
     output_dir = (ROOT / args.output).resolve() if not Path(args.output).is_absolute() else Path(args.output)
@@ -285,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     components = _parse_components(args.components)
 
     from PySide6.QtCore import Qt
-    from PySide6.QtGui import QSurfaceFormat
+    from PySide6.QtGui import QFontDatabase, QSurfaceFormat
     from PySide6.QtWidgets import QApplication, QScrollArea
 
     fmt = QSurfaceFormat()
@@ -298,6 +300,8 @@ def main(argv: list[str] | None = None) -> int:
     os.environ.setdefault("QT_SCALE_FACTOR", "1")
 
     app = QApplication.instance() or QApplication([sys.argv[0], "--ui-screenshot"])
+    if os.name == "nt" and not QFontDatabase.families():
+        QFontDatabase.addApplicationFont(str(Path(os.environ["WINDIR"]) / "Fonts" / "segoeui.ttf"))
 
     import main_ui
     from application_composition import build_default_main_window_dependencies
@@ -309,6 +313,8 @@ def main(argv: list[str] | None = None) -> int:
     from ui_components.main_window_state import MainWindowInitialState
 
     main_ui.GitterburgApp.check_for_updates_silent = lambda self: None
+    if args.no_viewport:
+        main_ui.GitterburgApp._initialize_preview_viewport = lambda self: None
     main_ui.GitterburgApp._schedule_left_panel_state_save = lambda self: None
     main_ui.GitterburgApp._save_left_panel_state = lambda self: None
     window = main_ui.GitterburgApp(
@@ -384,9 +390,19 @@ def main(argv: list[str] | None = None) -> int:
         if args.open_feature_menu:
             window.feature_workbench.add_button.menu().close()
 
+    if args.settings:
+        window.open_theme_dialog()
+        _settle(app, args.delay)
+        name = "settings__full.png"
+        if not window.theme_dialog.grab().save(str(output_dir / name), "PNG"):
+            raise SystemExit("Failed to capture Settings")
+        written.append(name)
+        window.theme_dialog.close()
+
     manifest = {
         "window_size": [window.width(), window.height()],
         "minimum_size": [window.minimumWidth(), window.minimumHeight()],
+        "native_viewport": not args.no_viewport,
         "scenarios": [scenario.__dict__ for scenario in scenarios],
         "components": components,
         "written": written,
