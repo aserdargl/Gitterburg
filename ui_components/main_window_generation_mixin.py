@@ -3,7 +3,7 @@ from time import perf_counter
 from services.generation_display_timing import current_display_timing, display_step, observe_display_render
 from ui_components.generation_display_profiling import profile_generation_display
 from collections.abc import Callable
-from PySide6.QtCore import QThread, QTimer
+from PySide6.QtCore import QThread, QTimer, Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QApplication
 
@@ -884,6 +884,9 @@ class MainWindowGenerationMixin:
 
             thread, worker = self._create_generation_thread_pair(request)
             self._connect_generation_thread(thread, worker)
+            controller = getattr(self, "chunked_generation", None)
+            if controller is not None:
+                controller.start(request)
             thread.start()
 
         @profile_generation_display(cached=True)
@@ -915,6 +918,12 @@ class MainWindowGenerationMixin:
             thread.started.connect(worker.run)
             worker.finished.connect(self._handle_generation_finished)
             worker.failed.connect(self._handle_generation_failed)
+            controller = getattr(self, "chunked_generation", None)
+            if controller is not None and hasattr(worker, "mesh_chunk_ready"):
+                worker.mesh_chunk_ready.connect(controller.receive_chunk, Qt.ConnectionType.QueuedConnection)
+                if hasattr(worker, "enable_chunk_backpressure"):
+                    worker.enable_chunk_backpressure()
+                    controller.chunk_consumed.connect(worker.acknowledge_chunk, Qt.ConnectionType.DirectConnection)
             worker.finished.connect(thread.quit)
             worker.failed.connect(thread.quit)
             thread.finished.connect(worker.deleteLater)
@@ -925,10 +934,15 @@ class MainWindowGenerationMixin:
         def _handle_generation_finished(self, generation_id: int, mode: str, preview: bool, cache_key: str, model) -> None:
             if self.generation_lifecycle.should_ignore_result(generation_id):
                 return
+            controller = getattr(self, "chunked_generation", None)
+            if controller is not None:
+                controller.clear()
             request = self.generation_lifecycle.active_request
             direct_geometry = bool(request and request.direct_geometry)
             self._store_generated_model(cache_key, model, preview)
             if preview and self.generation_lifecycle.has_pending_request():
+                if controller is not None:
+                    controller.finish(model)
                 return
             if preview:
                 self.live_input_validation_controller.clear(mode)
@@ -963,6 +977,8 @@ class MainWindowGenerationMixin:
                 assembly_active[key] = False
                 self.assembly_source_active = assembly_active
             self._render_current_model(mode, preview)
+            if controller is not None:
+                controller.finish(model)
             if not preview and not direct_geometry:
                 self.record_last_generated_product(mode)
                 self._complete_product_action(cache_key)
@@ -1000,6 +1016,9 @@ class MainWindowGenerationMixin:
                 request.display_timing.finish(request, None, False, error)
             if self.generation_lifecycle.should_ignore_result(generation_id):
                 return
+            controller = getattr(self, "chunked_generation", None)
+            if controller is not None:
+                controller.finish()
             reason, _details = self._split_error_message(error)
             if self._handle_cancelled_generation(reason):
                 return
@@ -1062,6 +1081,9 @@ class MainWindowGenerationMixin:
                         )
 
         def cancel_active_generation(self, clear_pending: bool = True) -> bool:
+            controller = getattr(self, "chunked_generation", None)
+            if controller is not None:
+                controller.finish()
             cancellation = self.generation_lifecycle.cancel(clear_pending)
             if cancellation is None:
                 return False

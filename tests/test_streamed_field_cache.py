@@ -55,10 +55,11 @@ class StreamedFieldCacheTest(unittest.TestCase):
         self.assertIsNone(persistent.grid)
         self.assertEqual(values.nbytes, PERSISTENT_STREAMED_FIELD_STORE.stored_bytes)
         reference = weakref.ref(grid.coordinates)
-        self.assertIs(cache.take(0).grid, grid)
+        self.assertEqual(values.nbytes, cache.ram_bytes)
         del grid
         gc.collect()
         self.assertIsNone(reference())
+        self.assertIsNone(cache.take(0).grid)
         reused = StreamedFieldCache(1024, namespace="field-only").take(0)
         self.assertIs(reused.values, values)
 
@@ -70,18 +71,23 @@ class StreamedFieldCacheTest(unittest.TestCase):
         cache = StreamedFieldCache(values.nbytes)
         with ThreadPoolExecutor(max_workers=8) as executor:
             stored = list(executor.map(lambda index: cache.store(index, values), range(32)))
-        self.assertEqual(1, sum(stored))
-        self.assertEqual(values.nbytes, cache.stored_bytes)
+        self.assertEqual(32, sum(stored))
+        self.assertEqual(31, cache.spilled_count)
+        self.assertEqual(values.nbytes, cache.ram_bytes)
+        self.assertEqual(32 * values.nbytes, cache.stored_bytes)
+        cache.close()
 
     def test_cache_records_hits_and_respects_the_byte_limit(self) -> None:
         cache = StreamedFieldCache(16)
         values = np.ones(4, dtype=np.float32)
 
         self.assertTrue(cache.store(0, values))
-        self.assertFalse(cache.store(1, values))
+        self.assertTrue(cache.store(1, values))
         self.assertIsNotNone(cache.take(0))
-        self.assertIsNone(cache.take(1))
-        self.assertEqual((1, 1), (cache.hits, cache.misses))
+        self.assertIsNotNone(cache.take(1))
+        self.assertIsNone(cache.take(2))
+        self.assertEqual((2, 1), (cache.hits, cache.misses))
+        cache.close()
 
     def test_generation_reuses_each_threshold_field_once(self) -> None:
         values, context, resolution = _generation_input()

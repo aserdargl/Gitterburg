@@ -50,7 +50,7 @@ def test_fake_ninety_five_percent_timer_cannot_return():
     host.status.setText.assert_called_with("field...")
 
 
-def test_partial_mesh_rendering_cannot_return():
+def test_mode_off_does_not_request_partial_mesh_rendering():
     from unittest.mock import Mock
     from services.generation_worker import ModelGenerationWorker
     from services.result import Result
@@ -66,7 +66,7 @@ def test_partial_mesh_rendering_cannot_return():
     worker.run()
     assert len(finished) == 1 and finished[0][-1] is model
     assert generator.generate.call_args.args[-1] is None, (
-        "Partial mesh callback must not feed viewport geometry"
+        "Mode off must preserve the existing generation callback"
     )
     signals = [
         worker.metaObject().method(i).name().data().decode()
@@ -74,6 +74,6 @@ def test_partial_mesh_rendering_cannot_return():
             worker.metaObject().methodOffset(), worker.metaObject().methodCount()
         )
     ]
-    assert "mesh_chunk_ready" not in signals
+    assert "mesh_chunk_ready" in signals
     worker.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

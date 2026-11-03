@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from threading import RLock
 from typing import Any
 
+from services.streamed_field_cache_constants import STREAMED_FIELD_CACHE_RAM_CAP_BYTES
+
 
 @dataclass(frozen=True)
 class PersistentFieldEntry:
@@ -34,7 +36,7 @@ class PersistentStreamedFieldStore:
     def configure(self, limit_bytes: int) -> None:
         """Apply a new memory limit and evict least-recently-used entries."""
         with self._lock:
-            self._limit_bytes = max(int(limit_bytes), 0)
+            self._limit_bytes = min(max(int(limit_bytes), 0), STREAMED_FIELD_CACHE_RAM_CAP_BYTES)
             self._evict_to_limit()
 
     def get(self, namespace: str, partition_index: int) -> Any | None:

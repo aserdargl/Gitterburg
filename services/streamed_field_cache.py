@@ -3,10 +3,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import os
+import logging
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from services.streamed_field_cache_constants import STREAMED_FIELD_CACHE_RAM_CAP_BYTES
 from threading import RLock
 from typing import Any
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 from services.object_memory import retained_array_bytes
 from services.persistent_streamed_field_store import (
@@ -35,6 +43,12 @@ class StreamedFieldCache:
     misses: int = 0
     persistent_hits: int = 0
     persistent_misses: int = 0
+    ram_bytes: int = 0
+    peak_ram_bytes: int = 0
+    spilled_count: int = 0
+    spilled_bytes: int = 0
+    _spills: dict = field(default_factory=dict)
+    _temporary: Any = None
     _lock: RLock = field(default_factory=RLock)
 
     def __post_init__(self) -> None:
@@ -49,17 +63,19 @@ class StreamedFieldCache:
     ) -> bool:
         """Store one field when it fits without evicting earlier partitions."""
         field_values = np.asarray(values, dtype=np.float32)
-        retained_bytes = retained_array_bytes((field_values, grid))
+        retained_bytes = retained_array_bytes(field_values)
         cached = CachedStreamedField(
             field_values,
             bool(used_accelerator),
-            grid,
+            None,
         )
         with self._lock:
             if not self._fits(retained_bytes):
-                return False
+                return self._spill(partition_index, cached)
             self._fields[int(partition_index)] = cached
             self.stored_bytes += retained_bytes
+            self.ram_bytes += retained_bytes
+            self.peak_ram_bytes = max(self.peak_ram_bytes, self.ram_bytes)
         self._persist(partition_index, cached)
         return True
 
@@ -67,6 +83,10 @@ class StreamedFieldCache:
         """Remove and return one cached field while recording reuse statistics."""
         with self._lock:
             values = self._fields.pop(int(partition_index), None)
+            if values is not None:
+                self.ram_bytes -= retained_array_bytes(values.values)
+            else:
+                values = self._read_spill(partition_index, consume=True)
         if values is None:
             return self._persistent_value(partition_index)
         with self._lock:
@@ -77,6 +97,8 @@ class StreamedFieldCache:
         """Return a cached partition without consuming it or changing metrics."""
         with self._lock:
             local = self._fields.get(int(partition_index))
+            if local is None:
+                local = self._read_spill(partition_index, consume=False)
         if local is not None or self.namespace is None:
             return local
         return PERSISTENT_STREAMED_FIELD_STORE.get(
@@ -86,7 +108,56 @@ class StreamedFieldCache:
     def _fits(self, byte_count: int) -> bool:
         if byte_count <= 0:
             return False
-        return self.stored_bytes + int(byte_count) <= max(int(self.limit_bytes), 0)
+        return self.ram_bytes + int(byte_count) <= min(max(int(self.limit_bytes), 0), STREAMED_FIELD_CACHE_RAM_CAP_BYTES)
+
+    def _spill(self, index: int, cached: CachedStreamedField) -> bool:
+        try:
+            if self._temporary is None:
+                self._temporary = TemporaryDirectory(prefix="gitterburg-fields-")
+            path = Path(self._temporary.name) / f"{index}.npy"
+            np.save(path, cached.values, allow_pickle=False)
+        except OSError:
+            if self._temporary is not None:
+                try:
+                    (Path(self._temporary.name) / f"{index}.npy").unlink(missing_ok=True)
+                except OSError:
+                    logger.debug("Spill cleanup deferred to generation teardown", exc_info=True)
+            return False
+        self._spills[int(index)] = (path, cached.used_accelerator)
+        self.spilled_count += 1
+        self.spilled_bytes += cached.values.nbytes
+        self.stored_bytes += cached.values.nbytes
+        return True
+
+    def _read_spill(self, index: int, *, consume: bool):
+        entry = self._spills.get(int(index))
+        if entry is None:
+            return None
+        path, accelerated = entry
+        try:
+            values = np.load(path, mmap_mode="r", allow_pickle=False)
+            if consume:
+                # Windows cannot unlink an open mapped file. Release the mapping
+                # after a partition-sized copy; consumers own that transient field.
+                if os.name == "nt":
+                    mapped = values
+                    values = mapped.copy()
+                    mapped._mmap.close()
+                path.unlink()
+                self._spills.pop(int(index))
+            return CachedStreamedField(values, accelerated, None)
+        except (OSError, ValueError):
+            return None
+
+    def close(self) -> None:
+        """Release run-local RAM and spill files, including after cancellation."""
+        with self._lock:
+            self._fields.clear()
+            self._spills.clear()
+            self.ram_bytes = 0
+            if self._temporary is not None:
+                self._temporary.cleanup()
+                self._temporary = None
 
     def _persist(
         self,

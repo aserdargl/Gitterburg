@@ -245,107 +245,114 @@ def generate_model_streamed(
         compute_backend = None
     field_cache = _generation_field_cache(mode, values, plan)
 
-    stage_started = perf_counter()
-    density_pct = float(values.get("density", 0.0) or 0.0)
-    threshold = _streamed_outer_threshold(
-        mode, values, lattice_family, lattice_eval, context, plan, density_pct,
-        cancel_check, stage_reporter, compute_backend, field_cache, profiler,
-    )
-    physical_thickness = _streamed_outer_thickness(
-        mode, values, lattice_family, lattice_eval, context, plan, threshold,
-        cancel_check, stage_reporter, compute_backend, field_cache, profiler,
-    )
-    gap_threshold = _streamed_gap_threshold(values, threshold, physical_thickness)
-    if gap_threshold is not None:
-        values[CENTER_GAP_THRESHOLD_KEY] = gap_threshold
-
-    threshold_seconds = perf_counter() - stage_started
-    stage_started = perf_counter()
-    if bounded or zero_surface:
-        mesh = accumulate_bounded_mesh(
-            plan,
-            lambda partition: _chunked_partition(
-                mode, values, lattice_family, lattice_eval, context, plan,
-                threshold, gap_threshold, None, partition, field_cache, profiler,
-            ),
-            stage_reporter, cancel_check, not is_preview, zero_surface, mesh_chunk_reporter,
-            block_point_target=slab_target_voxels, profiler=profiler,
+    try:
+        stage_started = perf_counter()
+        density_pct = float(values.get("density", 0.0) or 0.0)
+        threshold = _streamed_outer_threshold(
+            mode, values, lattice_family, lattice_eval, context, plan, density_pct,
+            cancel_check, stage_reporter, compute_backend, field_cache, profiler,
         )
-        mesh = replace(mesh, field_view=_final_field_view(
-            mesh.field_view, threshold, values, plan, context, profiler,
+        physical_thickness = _streamed_outer_thickness(
+            mode, values, lattice_family, lattice_eval, context, plan, threshold,
+            cancel_check, stage_reporter, compute_backend, field_cache, profiler,
+        )
+        gap_threshold = _streamed_gap_threshold(values, threshold, physical_thickness)
+        if gap_threshold is not None:
+            values[CENTER_GAP_THRESHOLD_KEY] = gap_threshold
+
+        threshold_seconds = perf_counter() - stage_started
+        stage_started = perf_counter()
+        if bounded or zero_surface:
+            mesh = accumulate_bounded_mesh(
+                plan,
+                lambda partition: _chunked_partition(
+                    mode, values, lattice_family, lattice_eval, context, plan,
+                    threshold, gap_threshold, None, partition, field_cache, profiler,
+                ),
+                stage_reporter, cancel_check, not is_preview, zero_surface, mesh_chunk_reporter,
+                block_point_target=slab_target_voxels, profiler=profiler,
+            )
+            mesh = replace(mesh, field_view=_final_field_view(
+                mesh.field_view, threshold, values, plan, context, profiler,
+            ))
+        elif _retain_mesh_chunks(values):
+            mesh = _stream_chunked_mesh(
+                mode, values, lattice_family, lattice_eval, context, plan, threshold,
+                gap_threshold, cancel_check, stage_reporter, compute_backend,
+                mesh_chunk_reporter, include_surface_area=not is_preview,
+                field_cache=field_cache, profiler=profiler,
+            )
+        else:
+            mesh = _stream_mesh(
+                mode, values, lattice_family, lattice_eval, context, plan, threshold,
+                gap_threshold, cancel_check, stage_reporter, compute_backend,
+                field_cache, profiler,
+            )
+        if zero_surface:
+            mesh = replace(mesh, stats=MeshStats(0.0, 1.0, 0.0, mesh.stats.surface_area))
+        mesh_seconds = perf_counter() - stage_started
+        _report_stage(stage_reporter, "stream finalization")
+        finalization_started = perf_counter()
+        timings = {
+            STREAM_TOTAL_SECONDS_KEY: perf_counter() - t_total,
+            STREAM_PLAN_SECONDS_KEY: plan_seconds,
+            STREAM_THRESHOLD_SECONDS_KEY: threshold_seconds,
+            STREAM_MESH_SECONDS_KEY: mesh_seconds,
+            STREAM_FIELD_CACHE_BYTES_KEY: field_cache.stored_bytes,
+            "stream_field_cache_spilled_count": field_cache.spilled_count,
+            "stream_field_cache_spilled_bytes": field_cache.spilled_bytes,
+            "stream_field_cache_ram_bytes": field_cache.peak_ram_bytes,
+            STREAM_FIELD_CACHE_HITS_KEY: field_cache.hits,
+            STREAM_FIELD_CACHE_MISSES_KEY: field_cache.misses,
+            STREAM_PERSISTENT_CACHE_HITS_KEY: field_cache.persistent_hits,
+            STREAM_PERSISTENT_CACHE_MISSES_KEY: field_cache.persistent_misses,
+            STREAM_PERSISTENT_CACHE_BYTES_KEY: PERSISTENT_STREAMED_FIELD_STORE.stored_bytes,
+            "field_backend": mesh.compute_backend,
+            "generation_blocks": len(plan.partitions),
+            "generation_grid_points": prod(int(n) for n in plan.point_counts),
+            "generation_block_point_target": int(slab_target_voxels),
+            "generation_disk_backed": bounded,
+            PHYSICAL_THICKNESS_PROFILE_KEY: physical_thickness,
+            PHYSICAL_THICKNESS_APPROXIMATE_PROFILE_KEY: True,
+        }
+        timings.update(profiler.snapshot())
+
+        model = assemble_generated_model(ModelAssemblyInput(
+            mode=mode,
+            values=values,
+            vertices=mesh.vertices,
+            faces=mesh.faces,
+            stats=mesh.stats,
+            thickness_field=_assembled_thickness_field(threshold, mesh.field_view),
+            visualization_field=mesh.field_view,
+            visualization_label="Density Gradient",
+            description=_streamed_description(values, density_pct, threshold, lattice_family),
+            timings=timings,
+            sandwich_enabled=context.sandwich_enabled,
+            sandwich_thickness=context.sandwich_thickness,
+            sandwich_panel_visual_scalar=None,
+            wall_layer_parts=None,
+            mesh_points=resolution.mesh_points,
+            mesh_spacing_mm=resolution.mesh_spacing_mm,
+            dims=plan.dims,
+            point_counts=plan.point_counts,
+            point_budget=resolution.point_budget,
+            real_x=plan.x_mm,
+            real_y=plan.y_mm,
+            real_z=plan.z_mm,
+            field_values=mesh.field_view,
+            mesh_chunks=mesh.mesh_chunks,
         ))
-    elif _retain_mesh_chunks(values):
-        mesh = _stream_chunked_mesh(
-            mode, values, lattice_family, lattice_eval, context, plan, threshold,
-            gap_threshold, cancel_check, stage_reporter, compute_backend,
-            mesh_chunk_reporter, include_surface_area=not is_preview,
-            field_cache=field_cache, profiler=profiler,
-        )
-    else:
-        mesh = _stream_mesh(
-            mode, values, lattice_family, lattice_eval, context, plan, threshold,
-            gap_threshold, cancel_check, stage_reporter, compute_backend,
-            field_cache, profiler,
-        )
-    if zero_surface:
-        mesh = replace(mesh, stats=MeshStats(0.0, 1.0, 0.0, mesh.stats.surface_area))
-    mesh_seconds = perf_counter() - stage_started
-    _report_stage(stage_reporter, "stream finalization")
-    finalization_started = perf_counter()
-    timings = {
-        STREAM_TOTAL_SECONDS_KEY: perf_counter() - t_total,
-        STREAM_PLAN_SECONDS_KEY: plan_seconds,
-        STREAM_THRESHOLD_SECONDS_KEY: threshold_seconds,
-        STREAM_MESH_SECONDS_KEY: mesh_seconds,
-        STREAM_FIELD_CACHE_BYTES_KEY: field_cache.stored_bytes,
-        STREAM_FIELD_CACHE_HITS_KEY: field_cache.hits,
-        STREAM_FIELD_CACHE_MISSES_KEY: field_cache.misses,
-        STREAM_PERSISTENT_CACHE_HITS_KEY: field_cache.persistent_hits,
-        STREAM_PERSISTENT_CACHE_MISSES_KEY: field_cache.persistent_misses,
-        STREAM_PERSISTENT_CACHE_BYTES_KEY: PERSISTENT_STREAMED_FIELD_STORE.stored_bytes,
-        "field_backend": mesh.compute_backend,
-        "generation_blocks": len(plan.partitions),
-        "generation_grid_points": prod(int(n) for n in plan.point_counts),
-        "generation_block_point_target": int(slab_target_voxels),
-        "generation_disk_backed": bounded,
-        PHYSICAL_THICKNESS_PROFILE_KEY: physical_thickness,
-        PHYSICAL_THICKNESS_APPROXIMATE_PROFILE_KEY: True,
-    }
-    timings.update(profiler.snapshot())
+        model.display_mesh = mesh.display_mesh
+        if model.display_mesh is not None:
+            vertices = transform_partition_vertices(model.display_mesh.vertices, values, context)
+            model.display_mesh = MeshChunk(quantize_vertices_to_fdm_layers(vertices, values), model.display_mesh.faces)
+        _finalize_stream_profile(model, t_total, finalization_started)
+        _report_stage(stage_reporter, "completed")
+        return model
+    finally:
+        field_cache.close()
 
-    model = assemble_generated_model(ModelAssemblyInput(
-        mode=mode,
-        values=values,
-        vertices=mesh.vertices,
-        faces=mesh.faces,
-        stats=mesh.stats,
-        thickness_field=_assembled_thickness_field(threshold, mesh.field_view),
-        visualization_field=mesh.field_view,
-        visualization_label="Density Gradient",
-        description=_streamed_description(values, density_pct, threshold, lattice_family),
-        timings=timings,
-        sandwich_enabled=context.sandwich_enabled,
-        sandwich_thickness=context.sandwich_thickness,
-        sandwich_panel_visual_scalar=None,
-        wall_layer_parts=None,
-        mesh_points=resolution.mesh_points,
-        mesh_spacing_mm=resolution.mesh_spacing_mm,
-        dims=plan.dims,
-        point_counts=plan.point_counts,
-        point_budget=resolution.point_budget,
-        real_x=plan.x_mm,
-        real_y=plan.y_mm,
-        real_z=plan.z_mm,
-        field_values=mesh.field_view,
-        mesh_chunks=mesh.mesh_chunks,
-    ))
-    model.display_mesh = mesh.display_mesh
-    if model.display_mesh is not None:
-        vertices = transform_partition_vertices(model.display_mesh.vertices, values, context)
-        model.display_mesh = MeshChunk(quantize_vertices_to_fdm_layers(vertices, values), model.display_mesh.faces)
-    _finalize_stream_profile(model, t_total, finalization_started)
-    _report_stage(stage_reporter, "completed")
-    return model
 
 
 def _finalize_stream_profile(model, total_started, finalization_started) -> None:

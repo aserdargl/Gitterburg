@@ -211,7 +211,10 @@ def test_invalid_settings_fail_before_allocating(settings):
 def test_testplate_default_grid_adapts_to_its_thickness():
     from pathlib import Path
 
-    source = load_imported_geometry(str(Path(__file__).resolve().parents[1] / "TestPlate_1.STL")).mesh
+    import os
+
+    asset_root = Path(os.environ.get("GITTERBURG_TEST_ASSET_ROOT", Path(__file__).resolve().parents[1]))
+    source = load_imported_geometry(str(asset_root / "TestPlate_1.STL")).mesh
     settings = TopologySettings()
     events = []
     regions = (TopologyRegion("Fixed", (0, 1, 0, 0.01, 0, 1)),

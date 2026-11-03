@@ -173,6 +173,9 @@ class MainWindowLayoutMixin:
 
             self.preview_vtk_widget.lower()
             self.preview_image_label.raise_()
+            controller = getattr(self, "chunked_generation", None)
+            if controller is not None:
+                controller.panel.raise_()
             self.preview_loading_label.hide()
         except Exception as exc:
             self._clear_failed_preview_viewport()
@@ -465,6 +468,9 @@ class MainWindowLayoutMixin:
         self.preview_image_label.hide()
         self.preview_layout.addWidget(self.preview_image_label, 0, 0)
 
+        from ui_components.chunked_generation_controller import ChunkedGenerationController
+
+        self.chunked_generation = ChunkedGenerationController(self)
         self.viewport_view_buttons = {}
 
         self.gradient_button = make_view_tool_button(UI_LABELS["EN"]["gradient_button"], width=75)

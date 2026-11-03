@@ -175,6 +175,9 @@ def _grab_application_widget(window, widget):
     painter = QPainter(pixmap)
     origin = window.preview_vtk_widget.mapTo(widget, QPoint())
     painter.drawImage(origin.x(), origin.y(), rendered.scaled(window.preview_vtk_widget.size()))
+    overlay = getattr(getattr(window, "chunked_generation", None), "panel", None)
+    if overlay is not None and overlay.isVisible():
+        painter.drawPixmap(overlay.mapTo(widget, QPoint()), overlay.grab())
     painter.end()
     return pixmap
 
@@ -272,6 +275,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--expand-advanced", action="store_true", help="Expand the selected mode's Advanced section.")
     parser.add_argument("--generate-model", action="store_true", help="Generate a full model before capture.")
     parser.add_argument("--generate-preview", action="store_true", help="Generate the selected scenario before capture.")
+    parser.add_argument("--parcali-mode", action="store_true", help="Capture with Parcali Mod enabled.")
     args = parser.parse_args(argv)
 
     output_dir = (ROOT / args.output).resolve() if not Path(args.output).is_absolute() else Path(args.output)
@@ -315,6 +319,7 @@ def main(argv: list[str] | None = None) -> int:
         ),
         MainWindowInitialState(),
     )
+    window.chunked_generation.button.setChecked(args.parcali_mode)
     window.current_language = args.language
     window.apply_language()
     if args.minimum_size:

@@ -33,7 +33,12 @@ class _ProcessMemoryCounters(ctypes.Structure):
 def process_memory_snapshot() -> ProcessMemorySnapshot | None:
     """Return Windows process RSS counters, or None when unavailable."""
     if os.name != "nt":
-        return None
+        try:
+            import psutil
+            info = psutil.Process().memory_info()
+            return ProcessMemorySnapshot(info.rss, getattr(info, "peak_wset", info.rss))
+        except (ImportError, OSError):
+            return None
     counters = _ProcessMemoryCounters()
     counters.cb = ctypes.sizeof(counters)
     process = _current_process_handle()
@@ -62,3 +67,20 @@ def _read_process_memory(process: int, counters: _ProcessMemoryCounters) -> bool
 def memory_mib(value: int) -> float:
     """Convert a byte count to mebibytes."""
     return float(value) / _BYTES_PER_MIB
+
+
+def process_memory_bytes():
+    """Return current and lifetime-peak RSS as a tuple when supported."""
+    value = process_memory_snapshot()
+    return (value.resident_bytes, value.peak_resident_bytes) if value else None
+
+
+def format_generation_measurements(current, peak, elapsed, blocks=None):
+    """Format compact measurements, omitting unavailable RAM fields."""
+    lines = []
+    if current is not None:
+        lines.append(f"RAM {current / _BYTES_PER_MIB:.0f} MiB | Peak {peak / _BYTES_PER_MIB:.0f} MiB")
+    if blocks is not None:
+        lines.append(f"Blocks {blocks[0]}/{blocks[1]}")
+    lines.append(f"Elapsed {elapsed:.1f} s")
+    return "\n".join(lines)

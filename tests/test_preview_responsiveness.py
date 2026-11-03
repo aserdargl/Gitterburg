@@ -55,7 +55,7 @@ def test_active_preview_is_replaced_instead_of_queued():
     assert not host._replace_active_preview_request(_request(4))
 
 
-def test_partial_meshes_never_cross_into_the_viewport(qt_application):
+def test_mode_off_preserves_complete_model_delivery(qt_application):
     from services.generation_worker import ModelGenerationWorker
     from services.result import Result
 
@@ -66,9 +66,10 @@ def test_partial_meshes_never_cross_into_the_viewport(qt_application):
     results = []
     worker.finished.connect(lambda *args: results.append(args[-1]))
     try:
-        assert not hasattr(worker, "mesh_chunk_ready")
+        assert hasattr(worker, "mesh_chunk_ready")
         worker.run()
         assert results == [expected]
+        assert generator.generate.call_args.args[-1] is None
     finally:
         worker.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

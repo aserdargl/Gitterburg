@@ -1,4 +1,5 @@
 from __future__ import annotations
+from threading import BoundedSemaphore
 from services.result import Result
 from PySide6.QtCore import QObject, Signal
 
@@ -13,6 +14,7 @@ from services.generation_display_timing import display_step, use_display_timing
 class ModelGenerationWorker(QObject):
     finished = Signal(int, str, bool, str, object)
     failed = Signal(int, str, bool, str)
+    mesh_chunk_ready = Signal(int, object)
 
     def __init__(
         self,
@@ -24,7 +26,11 @@ class ModelGenerationWorker(QObject):
         self.request = request
         self.model_generator = model_generator
         self.runtime_configurator = runtime_configurator
+        self._chunk_slots = None
         self.cancel_requested = False
+        from services.streamed_generation_settings import streamed_generation_enabled
+
+        self.chunked_enabled = streamed_generation_enabled()
 
     def cancel(self) -> None:
         """Request cancellation of the active generation."""
@@ -71,8 +77,24 @@ class ModelGenerationWorker(QObject):
             self.request.point_budget,
             lambda: self.cancel_requested,
             bool(self.request.preview),
-            None,
+            self._report_mesh_chunk if self.chunked_enabled else None,
         )
+
+    def enable_chunk_backpressure(self) -> None:
+        """Bound queued geometry when a GUI receiver is connected."""
+        self._chunk_slots = BoundedSemaphore(2)
+
+    def acknowledge_chunk(self, generation_id) -> None:
+        """Release one queue slot from the GUI thread."""
+        if self._chunk_slots is not None and generation_id == self.request.generation_id:
+            self._chunk_slots.release()
+
+    def _report_mesh_chunk(self, progress) -> None:
+        if self._chunk_slots is not None:
+            while not self._chunk_slots.acquire(timeout=0.1):
+                if self.cancel_requested:
+                    return
+        self.mesh_chunk_ready.emit(self.request.generation_id, progress)
 
     def _emit_finished(self, model: object) -> None:
         self.request.display_timing.mark("worker_finished_seconds")

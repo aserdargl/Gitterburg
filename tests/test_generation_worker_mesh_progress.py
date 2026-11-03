@@ -21,15 +21,15 @@ class _RuntimeConfigurator:
         return None
 
 
-def test_worker_keeps_chunk_progress_out_of_the_ui() -> None:
-    """Background chunking must not emit partial viewport geometry."""
+def test_worker_keeps_chunk_progress_disabled_when_mode_is_off() -> None:
+    """Automatic generation remains free of progressive UI callbacks."""
     generator = _Generator()
     worker = ModelGenerationWorker(_request(), generator, _RuntimeConfigurator())
 
     worker.run()
 
     assert generator.reporter is None
-    assert not hasattr(worker, "mesh_chunk_ready")
+    assert hasattr(worker, "mesh_chunk_ready")
 
 
 def _request() -> GenerationRequest:

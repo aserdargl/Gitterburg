@@ -431,3 +431,9 @@ MULTIPLE_VARIANT_BUTTON_WIDTHS = {
     "Anisotropic": 94,
     "Hierarchic": 82,
 }
+
+# Compact chunked-generation viewport controls.
+PARCALI_BUTTON_LABEL = "Parcali Mod"
+PARCALI_BUTTON_TOOLTIP = "Nesneleri bloklar halinde uretir, RAM kullanimini sinirlar ve bloklari bittikce gosterir."
+PARCALI_RENDER_INTERVAL_MS = 200
+GENERATION_MEASUREMENT_INTERVAL_MS = 500

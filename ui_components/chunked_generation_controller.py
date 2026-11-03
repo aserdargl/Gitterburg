@@ -1,0 +1,160 @@
+"""GUI-thread ownership of progressive blocks and generation measurements."""
+
+from time import perf_counter
+
+from PySide6.QtCore import QObject, QTimer, Qt, Signal, Slot
+from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
+
+from constants import (
+    GENERATION_MEASUREMENT_INTERVAL_MS, PARCALI_BUTTON_LABEL,
+    PARCALI_BUTTON_TOOLTIP, PARCALI_RENDER_INTERVAL_MS,
+)
+from services.process_memory import process_memory_bytes, format_generation_measurements
+from services.streamed_generation_settings import set_streamed_generation_enabled
+from styles import chunked_generation_stylesheet
+
+
+class ChunkedGenerationController(QObject):
+    """Keep all VTK mutations on the GUI thread and batch render requests."""
+
+    chunk_consumed = Signal(int)
+
+    def __init__(self, window):
+        super().__init__(window)
+        self.window = window
+        self.generation_id = None
+        self.actors = []
+        self.faces = 0
+        self.started = None
+        self.elapsed = 0.0
+        self.peak = 0
+        self._initial_process_peak = 0
+        self.blocks = None
+        self.dirty = False
+        self.panel = QWidget(window.preview_container)
+        self.panel.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
+        self.panel.setObjectName("ChunkedGeneration")
+        self.panel.setFixedWidth(218)
+        self.panel.setStyleSheet(chunked_generation_stylesheet())
+        layout = QVBoxLayout(self.panel)
+        layout.setContentsMargins(6, 5, 6, 5)
+        layout.setSpacing(4)
+        self.measurements = QLabel(self.panel)
+        self.measurements.setMinimumHeight(44)
+        self.button = QPushButton(PARCALI_BUTTON_LABEL, self.panel)
+        self.button.setCheckable(True)
+        self.button.setFixedHeight(26)
+        self.button.toggled.connect(self._toggle)
+        layout.addWidget(self.measurements)
+        layout.addWidget(self.button)
+        self.button.setToolTip(PARCALI_BUTTON_TOOLTIP)
+        self.button.setChecked(False)
+        set_streamed_generation_enabled(False)
+        window.preview_layout.addWidget(self.panel, 0, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignRight)
+        self.timer = QTimer(self)
+        self.timer.setInterval(GENERATION_MEASUREMENT_INTERVAL_MS)
+        self.timer.timeout.connect(self.update_measurements)
+        self.render_timer = QTimer(self)
+        self.render_timer.setInterval(PARCALI_RENDER_INTERVAL_MS)
+        self.render_timer.timeout.connect(self.flush)
+        self.update_measurements()
+
+    def _toggle(self, enabled):
+        set_streamed_generation_enabled(enabled)
+        self.window._schedule_left_panel_state_save()
+
+    def start(self, request):
+        """Start measurements and bind progress to an immutable request ID."""
+        self.clear()
+        self.generation_id = request.generation_id
+        self.started = perf_counter()
+        self.elapsed = 0.0
+        memory = process_memory_bytes()
+        self.peak = memory[0] if memory else 0
+        self._initial_process_peak = memory[1] if memory else 0
+        self.blocks = (0, 0) if self.button.isChecked() else None
+        self.button.setEnabled(False)
+        self.timer.start()
+        self.render_timer.start()
+        self.update_measurements()
+
+    @Slot(int, object)
+    def receive_chunk(self, generation_id, progress):
+        """Acknowledge even discarded chunks so cancellation cannot block workers."""
+        try:
+            self._append_chunk(generation_id, progress)
+        finally:
+            self.chunk_consumed.emit(generation_id)
+
+    def _append_chunk(self, generation_id, progress):
+        """Append bounded geometry exclusively on the GUI thread."""
+        if generation_id != self.generation_id or self.blocks is None:
+            return
+        from services.bounded_mesh_display import DISPLAY_FACE_BUDGET, _reduced_chunk
+        from constants import MODEL_COLOR
+        import vedo
+
+        self.blocks = (progress.generation_index, progress.generation_total)
+        plotter = self.window.plotter
+        if plotter is None:
+            return
+        # Reserve an equal share per spatial block, bounding the complete scene.
+        allowance = min(DISPLAY_FACE_BUDGET - self.faces, DISPLAY_FACE_BUDGET // max(1, progress.generation_total))
+        if allowance <= 0:
+            return
+        if not self.actors:
+            clear_scene = getattr(self.window, "_clear_render_scene", None)
+            if callable(clear_scene):
+                clear_scene()
+        part = _reduced_chunk(progress.chunk, allowance)
+        if not len(part.faces):
+            return
+        actor = vedo.Mesh([part.vertices, part.faces]).c(MODEL_COLOR)
+        plotter.add(actor)
+        self.actors.append(actor)
+        self.faces += len(part.faces)
+        if len(self.actors) == 1:
+            plotter.renderer.ResetCamera(*progress.model_bounds)
+        self.dirty = True
+
+    def flush(self):
+        """Render at most five times per second regardless of signal frequency."""
+        if self.dirty and self.window.plotter is not None:
+            self.window.plotter.render()
+        self.dirty = False
+
+    def update_measurements(self):
+        """Sample current working set and generation-local sampled peak."""
+        memory = process_memory_bytes()
+        current = memory[0] if memory else None
+        if self.started is not None:
+            self.elapsed = perf_counter() - self.started
+            if current is not None:
+                self.peak = max(self.peak, current)
+                if memory[1] > self._initial_process_peak:
+                    self.peak = max(self.peak, memory[1])
+        self.measurements.setText(format_generation_measurements(current, self.peak, self.elapsed, self.blocks))
+
+    def finish(self, model=None):
+        """Freeze final values and remove temporary actors before the final scene."""
+        if model is not None and self.blocks is not None:
+            total = int(getattr(model, "profile", {}).get("generation_blocks", self.blocks[1]))
+            self.blocks = (total, total)
+        self.update_measurements()
+        self.started = None
+        self.generation_id = None
+        self.timer.stop()
+        self.render_timer.stop()
+        self.button.setEnabled(True)
+        self.clear()
+
+    def clear(self):
+        """Remove progressive actors on completion, failure, or cancellation."""
+        if self.window.plotter is not None:
+            for actor in self.actors:
+                self.window.plotter.remove(actor)
+            if self.actors:
+                self.window.plotter.render()
+        self.actors.clear()
+        self.faces = 0
+        self.dirty = False

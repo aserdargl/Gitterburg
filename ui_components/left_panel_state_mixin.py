@@ -1,4 +1,5 @@
 from __future__ import annotations
+from constants import STREAMED_GENERATION_STATE_KEY
 
 from .command_bar_constants import INSPECTOR_DEFAULT_WIDTH, INSPECTOR_WIDTH_STATE_KEY
 
@@ -219,6 +220,7 @@ class LeftPanelStateMixin:
                 GENERATION_FORMAT_KEY: normalized_generation_format(getattr(self, GENERATION_FORMAT_KEY, None)),
                 CAD_SURFACE_TOLERANCE_KEY: getattr(self, CAD_SURFACE_TOLERANCE_KEY, None),
             },
+            STREAMED_GENERATION_STATE_KEY: bool(getattr(getattr(self, "chunked_generation", None), "button", None) and self.chunked_generation.button.isChecked()),
             "version": LEFT_PANEL_STATE_VERSION,
             "inputs": self._collect_left_panel_inputs(),
             FEATURE_ROUTES_STATE_KEY: self._collect_feature_workbench_routes(),
@@ -386,6 +388,9 @@ class LeftPanelStateMixin:
         from ui_components.production_model_button import restore_generation_settings
 
         restore_generation_settings(self, state)
+        controller = getattr(self, "chunked_generation", None)
+        if controller is not None:
+            controller.button.setChecked(bool(state.get(STREAMED_GENERATION_STATE_KEY, False)))
         version = int(state.get("version", 1) or 1)
         self._apply_left_panel_mode_options()
         self._apply_left_panel_saved_values(state, version)
