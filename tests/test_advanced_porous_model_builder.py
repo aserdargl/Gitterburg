@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -20,17 +19,28 @@ class AdvancedPorousModelBuilderTests(unittest.TestCase):
     """Regression tests for the extracted advanced porous model builder."""
 
     def test_generator_delegates_binary_model_building_to_service(self) -> None:
-        """Generator module must not reintroduce the old binary mesh-building path."""
-        source = Path("services/advanced_porous_generators.py").read_text(encoding="utf-8")
+        """The generator forwards all geometry and metadata to the shared builder."""
+        import services.advanced_porous_generators as generators
 
+        input_data = _input_data()
+        result = object()
+        with patch.object(generators, "build_advanced_porous_model_from_binary", return_value=result) as build:
+            actual = generators._build_model_from_binary(
+                input_data.binary, input_data.values, input_data.title, input_data.description,
+                input_data.visualization_field, input_data.visualization_label, input_data.profile,
+            )
+        self.assertIs(actual, result)
         self.assertIs(GeneratorAdvancedPorousModel, AdvancedPorousModel)
-        self.assertIn("build_advanced_porous_model_from_binary(", source)
-        self.assertNotIn("from core.analysis import MeshStats, extract_solid_mesh", source)
-        self.assertNotIn("extract_solid_mesh(", source)
-        self.assertNotIn("signed_field = np.where(binary", source)
-        self.assertNotIn('profile["mesh_extract"] = perf_counter() - t_mesh', source)
-        self.assertNotIn("def _build_model_from_trimesh", source)
-        self.assertNotIn("mesh.vertices", source)
+        forwarded, dependencies = build.call_args.args
+        self.assertEqual(build.call_count, 1)
+        self.assertIs(forwarded.binary, input_data.binary)
+        self.assertIs(forwarded.values, input_data.values)
+        self.assertEqual(forwarded.title, input_data.title)
+        self.assertEqual(forwarded.description, input_data.description)
+        self.assertIs(forwarded.visualization_field, input_data.visualization_field)
+        self.assertEqual(forwarded.visualization_label, input_data.visualization_label)
+        self.assertIs(forwarded.profile, input_data.profile)
+        self.assertIsInstance(dependencies, BinaryModelBuildDependencies)
 
     def test_builder_uses_injected_profile_and_geometry_dependencies(self) -> None:
         """Builder must build model payload through injected geometry helpers."""

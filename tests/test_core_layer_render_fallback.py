@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import importlib
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -33,12 +32,31 @@ class CoreLayerRenderFallbackTest(unittest.TestCase):
     """Regression checks for Core Layers render fallback coloring."""
 
     def test_physical_core_material_overlay_blocks_scalar_actor_bypass(self) -> None:
-        """Physical Core Layers must render material colors before scalar overlays."""
-        source = Path("ui_components/render_camera_scene_mixin.py").read_text(encoding="utf-8")
+        """Physical material colors take priority even when a model has mesh chunks."""
+        from ui_components.render_mixin import RenderMixin
 
-        self.assertIn("and not self._physical_core_material_overlay_active()", source)
-        self.assertIn("if self._physical_core_material_overlay_active():\n                return False", source)
-        self.assertIn("_apply_physical_core_material_colors(layer_mesh, mesh_data)", source)
+        renderer = RenderMixin()
+        renderer.current_model = SimpleNamespace(
+            overlay_info={"mode": "Core Layers", "axis": CORE_LAYER_BOX_SHELL,
+                          "structures": [_outer_structure(), _inner_structure()]},
+            wall_layer_parts={"outer": object()}, mesh_chunks=(),
+        )
+        renderer.current_mesh_parts = []
+        renderer.field_view_enabled = True
+        self.assertTrue(renderer._physical_core_material_overlay_active())
+        self.assertFalse(renderer._add_wall_layer_actor_meshes())
+        self.assertFalse(renderer._chunked_scalar_render_required())
+
+        mesh_data = _two_face_mesh_data()
+        import vedo
+        mesh = vedo.Mesh(mesh_data)
+        self.assertTrue(renderer._apply_sequential_structure_cell_colors(mesh, mesh_data))
+        np.testing.assert_array_equal(_cell_rgba(mesh)[:, :3], [[255, 128, 0], [0, 0, 255]])
+
+        renderer.current_model.mesh_chunks = (object(), object())
+        renderer.current_mesh_parts = [mesh_data, mesh_data.copy()]
+        self.assertFalse(renderer._chunked_scalar_render_required(),
+                         "Chunked scalar rendering bypasses physical Core Layers material colors")
 
     def test_wall_layer_mesh_uses_physical_core_material_colors(self) -> None:
         """Wall-layer coating actors must not keep the hard-coded outer color."""

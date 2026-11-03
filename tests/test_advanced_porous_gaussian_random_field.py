@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 import numpy as np
@@ -15,13 +14,25 @@ class AdvancedPorousGaussianRandomFieldTests(unittest.TestCase):
     """Regression tests for the extracted Gaussian random-field service."""
 
     def test_generator_delegates_gaussian_random_field_generation(self) -> None:
-        """Generator must not own the Gaussian random-field construction."""
-        section = _gaussian_generator_source()
+        """Pass the service payload unchanged into the shared model builder."""
+        from unittest.mock import ANY, patch
+        from types import SimpleNamespace
+        import services.advanced_porous_generators as generators
 
-        self.assertIn("generate_gaussian_random_field(", section)
-        self.assertNotIn("rng.standard_normal", section)
-        self.assertNotIn("values.get(\"correlation_length\"", section)
-        self.assertNotIn("gaussian_filter", section)
+        values = {**_values(), "grid_size": 8, "_preview": True}
+        field = SimpleNamespace(binary=object(), description="field description",
+                                visualization_field=object(), visualization_label="field label",
+                                profile={"field": 0.25})
+        model = object()
+        with patch.object(generators, "generate_gaussian_random_field", return_value=field) as generate, patch.object(
+            generators, "_build_model_from_binary", return_value=model
+        ) as build:
+            generator = generators.GaussianRandomFieldGenerator()
+            self.assertIs(generator.generate(values), model)
+        generate.assert_called_once_with(values, 8, ANY)
+        build.assert_called_once_with(field.binary, values, generator.display_name, field.description,
+                                      visualization_field=field.visualization_field,
+                                      visualization_label=field.visualization_label, profile=field.profile)
 
     def test_service_returns_binary_field_payload(self) -> None:
         """Field service must return the payload needed by the mesh builder."""
@@ -34,9 +45,6 @@ class AdvancedPorousGaussianRandomFieldTests(unittest.TestCase):
         self.assertEqual({"field": 0.0, "total": 0.0}, result.profile)
 
 
-def _gaussian_generator_source() -> str:
-    source = Path("services/advanced_porous_generators.py").read_text(encoding="utf-8")
-    return source.split("class GaussianRandomFieldGenerator", 1)[1].split("class ReactionDiffusionGenerator", 1)[0]
 
 
 def _values() -> dict[str, float]:

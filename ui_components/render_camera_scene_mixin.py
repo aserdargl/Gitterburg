@@ -844,7 +844,13 @@ class RenderCameraSceneMixin:
         def _chunked_scalar_render_required(self) -> bool:
             parts = getattr(self, "current_mesh_parts", ())
             model = getattr(self, "current_model", None)
-            return bool(parts and getattr(model, "mesh_chunks", ()) and self._scalar_overlay_enabled())
+            # Physical Core Layers keep material colors; same guard as the non-chunked path.
+            return bool(
+                parts
+                and getattr(model, "mesh_chunks", ())
+                and self._scalar_overlay_enabled()
+                and not self._physical_core_material_overlay_active()
+            )
 
         def _materialize_chunks_for_advanced_render(self) -> None:
             model = getattr(self, "current_model", None)

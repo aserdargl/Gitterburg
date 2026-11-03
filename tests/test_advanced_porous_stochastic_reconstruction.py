@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 import numpy as np
@@ -15,13 +14,25 @@ class AdvancedPorousStochasticReconstructionTests(unittest.TestCase):
     """Regression tests for the extracted stochastic reconstruction service."""
 
     def test_generator_delegates_stochastic_reconstruction_field_generation(self) -> None:
-        """Generator must not own stochastic reconstruction optimization loops."""
-        section = _stochastic_reconstruction_generator_source()
+        """Pass the service payload unchanged into the shared model builder."""
+        from unittest.mock import ANY, patch
+        from types import SimpleNamespace
+        import services.advanced_porous_generators as generators
 
-        self.assertIn("generate_stochastic_reconstruction_field(", section)
-        self.assertNotIn("_reconstruction_objective", section)
-        self.assertNotIn("proposal[idx[:, 0], idx[:, 1], idx[:, 2]]", section)
-        self.assertNotIn("distance_transform_edt", section)
+        values = {**_values(), "grid_size": 8, "_preview": True}
+        field = SimpleNamespace(binary=object(), description="field description",
+                                visualization_field=object(), visualization_label="field label",
+                                profile={"field": 0.25})
+        model = object()
+        with patch.object(generators, "generate_stochastic_reconstruction_field", return_value=field) as generate, patch.object(
+            generators, "_build_model_from_binary", return_value=model
+        ) as build:
+            generator = generators.StochasticReconstructionGenerator()
+            self.assertIs(generator.generate(values), model)
+        generate.assert_called_once_with(values, True, 8, ANY)
+        build.assert_called_once_with(field.binary, values, generator.display_name, field.description,
+                                      visualization_field=field.visualization_field,
+                                      visualization_label=field.visualization_label, profile=field.profile)
 
     def test_service_returns_binary_field_payload(self) -> None:
         """Field service must return the payload needed by the mesh builder."""
@@ -34,9 +45,6 @@ class AdvancedPorousStochasticReconstructionTests(unittest.TestCase):
         self.assertEqual(result.profile["field"], result.profile["total"])
 
 
-def _stochastic_reconstruction_generator_source() -> str:
-    source = Path("services/advanced_porous_generators.py").read_text(encoding="utf-8")
-    return source.split("class StochasticReconstructionGenerator", 1)[1].split("class SpinodalCahnHilliardGenerator", 1)[0]
 
 
 def _values() -> dict[str, float]:

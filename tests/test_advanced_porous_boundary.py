@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 import numpy as np
@@ -17,14 +16,18 @@ class AdvancedPorousBoundaryTests(unittest.TestCase):
     """Regression tests for extracted advanced porous boundary helpers."""
 
     def test_generator_delegates_boundary_helpers_to_service(self) -> None:
-        """Generator module must not reintroduce boundary helper internals."""
-        source = Path("services/advanced_porous_generators.py").read_text(encoding="utf-8")
+        """The binary-model dependencies use the shared boundary implementations."""
+        from services.advanced_porous_generators import _binary_model_dependencies
 
-        self.assertIn("from services.advanced_porous_boundary import", source)
-        self.assertNotIn("def _boundary_layer_mask", source)
-        self.assertNotIn("def _boundary_layer_pad_voxels", source)
-        self.assertNotIn("def _normalized_boundary_layer_sides", source)
-        self.assertNotIn("def _sandwich_mask", source)
+        dependencies = _binary_model_dependencies()
+        self.assertIs(dependencies.boundary_layer_mask, boundary_layer_mask)
+        self.assertIs(dependencies.boundary_layer_pad_voxels, boundary_layer_pad_voxels)
+        self.assertIs(dependencies.boundary_mask, boundary_mask)
+        coordinates = _coordinates()
+        np.testing.assert_array_equal(
+            dependencies.boundary_mask(*coordinates, (2.0, 2.0, 2.0), "Spherical", 1.0),
+            boundary_mask(*coordinates, (2.0, 2.0, 2.0), "Spherical", 1.0),
+        )
 
     def test_default_cuboid_boundary_layer_pads_z_sides(self) -> None:
         """Default cuboid boundary layers must keep the old z-side behavior."""

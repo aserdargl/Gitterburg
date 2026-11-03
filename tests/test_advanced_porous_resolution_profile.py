@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 from services.advanced_porous_resolution_profile import build_advanced_porous_resolution_profile
@@ -10,12 +9,13 @@ class AdvancedPorousResolutionProfileTests(unittest.TestCase):
     """Regression tests for advanced porous resolution profile extraction."""
 
     def test_generator_delegates_resolution_profile_to_service(self) -> None:
-        """Generator must not rebuild advanced porous resolution profile locally."""
-        source = Path("services/advanced_porous_generators.py").read_text(encoding="utf-8")
+        """Model dependencies expose the shared profile's full result."""
+        from services.advanced_porous_generators import _binary_model_dependencies
 
-        self.assertIn("build_advanced_porous_resolution_profile as _resolution_profile", source)
-        self.assertNotIn("def _resolution_profile", source)
-        self.assertNotIn('"resolution_requested_mesh": requested', source)
+        dependency = _binary_model_dependencies().resolution_profile
+        self.assertIs(dependency, build_advanced_porous_resolution_profile)
+        self.assertEqual(dependency({"grid_size": 40}, (20, 30, 50), None),
+                         build_advanced_porous_resolution_profile({"grid_size": 40}, (20, 30, 50), None))
 
     def test_profile_reports_shape_and_requested_mesh(self) -> None:
         """Profile must keep the existing advanced porous resolution fields."""
