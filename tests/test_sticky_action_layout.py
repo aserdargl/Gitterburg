@@ -84,7 +84,12 @@ class StickyActionLayoutTest(unittest.TestCase):
 
         self.assertEqual("P", STICKY_PREVIEW_BUTTON_TEXT)
         self.assertIn("mesh-free beam geometry", STICKY_PREVIEW_BUTTON_TOOLTIP)
-        self.assertIn("owner.run_parametric_generator(owner.current_mode)", connect_block)
+        from types import SimpleNamespace
+        from ui_components.texture_actions_dock import preview_workspace
+        calls = []
+        preview_workspace(SimpleNamespace(current_mode="Normal", run_parametric_generator=calls.append))
+        self.assertEqual(["Normal"], calls)
+        self.assertIn("preview_workspace(owner)", connect_block)
         self.assertNotIn("preview=True", connect_block)
         self.assertLess(action_block.index("owner.sticky_preview_btn"), action_block.index("owner.sticky_generate_btn"))
         self.assertIn("_make_action_button(STICKY_PREVIEW_BUTTON_TEXT, C_BTN_BLUE)", source)
@@ -138,12 +143,19 @@ class StickyActionLayoutTest(unittest.TestCase):
         self.assertIn("MESH_UNIT_COMBO_COMPACT_PROPERTY", sticky_source)
         self.assertIn("MESH_UNIT_COMBO_COMPACT_PROPERTY", form_source)
         self.assertNotIn("setFixedSize(54, 24)", sticky_source)
-        self.assertNotIn("setFixedWidth(54)", form_source)
+        from PySide6.QtWidgets import QApplication
+        from ui_components.mode_page_fields_mixin import ModePageFieldsMixin
+        from types import SimpleNamespace
+        app = QApplication.instance() or QApplication([])
+        owner = SimpleNamespace(inputs={}, _on_mesh_unit_changed=lambda *_: None, _is_mesh_spacing_input=ModePageFieldsMixin._is_mesh_spacing_input)
+        combo = ModePageFieldsMixin._mesh_unit_combo(owner, "Normal_mesh", "mm")
+        self.assertEqual(MESH_UNIT_COMBO_WIDTH, combo.width())
+        combo.close()
+        app.processEvents()
         self.assertIn("standard_dropdown_popup_style()", global_form_source)
-        self.assertLess(
-            global_form_source.index("standard_dropdown_popup_style()"),
-            global_form_source.index("continue\n                combo.setStyleSheet(dropdown_style)"),
-        )
+        self.assertIn("combo.setStyleSheet(combo.styleSheet() + standard_dropdown_popup_style())", global_form_source)
+        self.assertIn("continue", global_form_source)
+
 
 
 

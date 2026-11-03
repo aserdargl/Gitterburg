@@ -1,19 +1,14 @@
-from __future__ import annotations
-
-from pathlib import Path
-import unittest
+"""Exercise the current header and retained Science action."""
+from test_bottom_workbench_layout import window as window
 
 
-class HeaderButtonOrderTest(unittest.TestCase):
-    """Regression tests for header button ordering."""
-
-    def test_about_button_is_before_science_button(self) -> None:
-        """About must stay directly before Science in the header layout."""
-        source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
-        about_add = source.index("layout.addWidget(self.btn_about)")
-        science_add = source.index("layout.addWidget(self.btn_academics)")
-        self.assertLess(about_add, science_add)
-
-
-if __name__ == "__main__":
-    unittest.main()
+def test_about_button_is_before_science_button(window):
+    """About precedes Settings; Science stays available without a header slot."""
+    layout = window.header_frame.layout()
+    assert layout.indexOf(window.btn_about) < layout.indexOf(window.btn_settings)
+    assert window.btn_academics.isHidden()
+    assert window.btn_academics.receivers("2clicked(bool)") > 0
+    actions = window.menuBar().actions()
+    help_action = next(action for action in actions if action.text() == "Help")
+    help_menu = help_action.menu()
+    assert [action.text() for action in help_menu.actions()] == ["Science", "About"]

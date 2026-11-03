@@ -64,7 +64,7 @@ def test_nonmanifold_input_is_diagnosed_before_cad_construction(tmp_path):
 
 def test_unresolved_generated_nonmanifold_mesh_is_reported(tmp_path):
     """A singular coarse FCC boundary needs a topology report, not invented solids."""
-    with patch("core.analysis._needs_precise_contour", return_value=False):
+    with patch("core.analysis._requires_precise_contour", return_value=False):
         model = generate_model("Normal", _values("FCC", .4, 2.), is_preview=False)
     output = tmp_path / "existing.step"
     output.write_bytes(b"original")

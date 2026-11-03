@@ -43,6 +43,7 @@ class LanguageUpdateHelpersTest(unittest.TestCase):
         """Mode language updates must allow pages without subtitle metadata."""
         page_builder = _PageBuilder()
         app = SimpleNamespace(
+            current_language="EN",
             all_modes=["Weierstrass"],
             page_meta={"Weierstrass": {"title": object(), "groups": []}},
             page_builder=page_builder,

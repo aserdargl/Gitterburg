@@ -66,7 +66,12 @@ class CoreLayerRangeControlsTest(unittest.TestCase):
         labels = row.findChildren(QLabel)
 
         self.assertIsInstance(grid, QGridLayout)
-        self.assertEqual(1, grid.horizontalSpacing())
+        from ui_components.fusion_layout_constants import FUSION_CARD_SPACING, FUSION_SIZE_FIELD_WIDTH
+        self.assertEqual(FUSION_CARD_SPACING, grid.horizontalSpacing())
+        self.assertLessEqual(grid.horizontalSpacing(), 8)
+        from ui_components.fusion_structure_size_controls import fusion_structure_size_widget_keys
+        for key in fusion_structure_size_widget_keys():
+            self.assertEqual(FUSION_SIZE_FIELD_WIDTH, structures[0][key].width())
         self.assertTrue(grid.alignment() & Qt.AlignLeft)
         self.assertTrue(all(label.alignment() & Qt.AlignLeft for label in labels))
 

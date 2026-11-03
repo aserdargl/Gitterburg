@@ -29,10 +29,27 @@ def test_advanced_pattern_owns_one_central_color_control() -> None:
     actions = (ROOT / "ui_components" / "main_window_geometry_project_mixin.py").read_text(encoding="utf-8")
     render = (ROOT / "ui_components" / "render_camera_scene_mixin.py").read_text(encoding="utf-8")
 
-    assert 'self._add_advanced_brick_row(layout, "Brick Color", controls["color_btn"])' in page
+    from PySide6.QtWidgets import QApplication
+    from types import SimpleNamespace
+    from ui_components.texture_studio_mixin import TextureStudioPageMixin
+    app = QApplication.instance() or QApplication([])
+    calls = []
+    builder = SimpleNamespace(app=SimpleNamespace(advanced_brick_color="#123456", choose_advanced_brick_color=lambda: calls.append("color")))
+    button = TextureStudioPageMixin._advanced_brick_color_button(builder)
+    button.click()
+    assert calls == ["color"]
+    assert "#123456" in button.styleSheet()
+    button.close()
+    app.processEvents()
     assert "def _register_pattern_inputs" in page
-    assert "def choose_advanced_brick_color" in actions
-    assert "build_advanced_brick_visual_texture" in actions
+    from ui_components.main_window_geometry_project_mixin import MainWindowGeometryProjectMixin
+    from unittest.mock import patch
+    pattern = object()
+    host = SimpleNamespace(_advanced_brick_definition=lambda: pattern, _brick_preview_color=lambda: "#123456")
+    with patch("services.texture.advanced_brick_visual_texture.build_advanced_brick_visual_texture", return_value="image") as build:
+        assert MainWindowGeometryProjectMixin._advanced_brick_preview_texture(host) == "image"
+    build.assert_called_once_with(pattern, "#123456", None)
+    assert callable(MainWindowGeometryProjectMixin.choose_advanced_brick_color)
     assert "self.current_mesh.cell_data[ADVANCED_BRICK_REGION_ARRAY] = regions" in actions
     assert "self._apply_texture_brick_colors" in render
 

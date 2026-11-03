@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -17,6 +16,7 @@ from services.model_service_constants import (
     CORE_LAYER_CENTER_Z_KEY,
     CORE_LAYER_COORDINATES_ENABLED_KEY,
     CORE_LAYER_HEIGHT_KEY,
+    CORE_LAYER_ENABLED_KEY,
     CORE_LAYER_LENGTH_X_KEY,
     CORE_LAYER_VOLUME_CYLINDER,
     CORE_LAYER_VOLUME_SHAPE_KEY,
@@ -130,11 +130,25 @@ class CoreLayerZStackTest(unittest.TestCase):
 
     def test_model_service_cannot_restore_the_old_overlap_path(self) -> None:
         """Every core-enabled generation must apply stacking before dimensions."""
-        source = Path("services/model_service.py").read_text(encoding="utf-8")
-
-        stack_call = source.index("values = apply_core_layer_z_stack(values)")
-        dimension_call = source.index("values = apply_core_layer_dimensions(values)")
-        self.assertLess(stack_call, dimension_call)
+        from services import model_service
+        calls = []
+        values = _selected_structures()
+        values[CORE_LAYER_ENABLED_KEY] = True
+        stop = RuntimeError("context boundary")
+        def stacked(data):
+            calls.append("stack")
+            return apply_core_layer_z_stack(data)
+        def dimensions(data):
+            self.assertEqual([2.0, 7.0], _centers(data, CORE_LAYER_CENTER_Z_KEY))
+            calls.append("dimensions")
+            return data
+        with patch.object(model_service, "apply_core_layer_z_stack", side_effect=stacked), \
+                patch.object(model_service, "apply_core_layer_dimensions", side_effect=dimensions), \
+                patch.object(model_service, "_validate_values"), \
+                patch.object(model_service, "build_model_generation_context", side_effect=stop):
+            with self.assertRaisesRegex(RuntimeError, "context boundary"):
+                model_service.generate_model("Fusion", values)
+        self.assertEqual(["stack", "dimensions"], calls)
 
     def test_coordinate_off_uses_each_selected_tpms_only_inside_its_z_volume(self) -> None:
         """Stacked Fusion must assign each selected TPMS field to its own Z interval."""

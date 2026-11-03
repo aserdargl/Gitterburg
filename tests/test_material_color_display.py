@@ -125,8 +125,10 @@ class MaterialColorDisplayTest(unittest.TestCase):
         tones = (-DISPLAY_TONE_SLIDER_ABS_MAX, -150, 150, DISPLAY_TONE_SLIDER_ABS_MAX)
         for tone in tones:
             red, green, blue = _rgb_tuple(_compute_display_color(MODEL_COLOR, tone))
-            self.assertGreater(green, red)
-            self.assertGreater(green, blue)
+            base = _rgb_tuple(MODEL_COLOR)
+            channels = (red, green, blue)
+            for low, high in zip(sorted(range(3), key=base.__getitem__), sorted(range(3), key=base.__getitem__)[1:]):
+                self.assertGreater(channels[high], channels[low])
 
     def test_invalid_tone_value_falls_back_to_selected_color(self) -> None:
         """Invalid tone state must not crash or alter the selected color."""

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import time
+from threading import Event
 
 from PySide6.QtCore import QCoreApplication, QEventLoop, QObject, QTimer
 
@@ -56,7 +57,13 @@ def test_viewport_does_not_restore_removed_lod_generation() -> None:
 
     assert "prepare_model_viewport_proxy" not in generation
     assert "prepare_model_viewport_proxy" not in result
-    assert "iter_model_mesh_parts(model)" in generation
+    from types import SimpleNamespace
+    import numpy as np
+    from services.mesh_chunk import MeshChunk
+    from services.bounded_mesh_display import iter_display_mesh_parts
+    part = MeshChunk(np.zeros((3, 3)), np.array([[0, 1, 2]]))
+    model = SimpleNamespace(mesh_chunks=(part,))
+    assert tuple(iter_display_mesh_parts(model)) == (part,)
 
 
 def test_qt_event_loop_keeps_ticking_while_heavy_task_runs() -> None:
@@ -68,17 +75,26 @@ def test_qt_event_loop_keeps_ticking_while_heavy_task_runs() -> None:
     results: list[str] = []
     heartbeat = QTimer()
     heartbeat.setInterval(10)
-    heartbeat.timeout.connect(lambda: ticks.append(len(ticks)))
+    release = Event()
+    def tick():
+        ticks.append(len(ticks))
+        if len(ticks) >= 5:
+            release.set()
+    heartbeat.timeout.connect(tick)
     heartbeat.start()
     host._start_background_task(
         "responsiveness-probe",
         "Working...",
-        _slow_worker_result,
+        lambda: "done" if release.wait(5) else "heartbeat timed out",
         lambda result: (results.append(result), event_loop.quit()),
     )
-    QTimer.singleShot(2000, event_loop.quit)
+    timeout = QTimer(event_loop)
+    timeout.setSingleShot(True)
+    timeout.timeout.connect(event_loop.quit)
+    timeout.start(10000)
     event_loop.exec()
     heartbeat.stop()
+    timeout.stop()
     app.processEvents()
     assert results == ["done"]
     assert len(ticks) >= 5

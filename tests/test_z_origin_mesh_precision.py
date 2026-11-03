@@ -19,7 +19,7 @@ from core.rust_backend import _call_weld, _call_tolerance_weld
 @pytest.mark.parametrize("structure,family", [("BCC", "lattice"), ("Gyroid", "tpms")])
 def test_centering_does_not_restore_extraction_degeneracies(structure, family):
     """Reproduce the old float32 collapse through real normal generation."""
-    with patch("core.analysis._needs_precise_contour", return_value=False):
+    with patch("core.analysis._requires_precise_contour", return_value=False):
         model = generate_model("Normal", _values(structure, family), is_preview=False)
     legacy = model.vertices.copy()
     legacy[:, 2] -= np.float32(2.)

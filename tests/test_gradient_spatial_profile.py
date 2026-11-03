@@ -11,6 +11,7 @@ from services.gradient_density_field import (
 from services.gradient_spatial_profile import validate_spatial_profile
 from services.model_generation_context import build_model_generation_context
 from services.model_generation_settings import resolve_generation_resolution
+from services.model_mesh_parts import materialize_model_mesh
 from services.model_service import generate_model
 from services.model_service_shape_fields import _boundary_layer_padding
 from services.model_slab_pipeline import generate_model_streamed
@@ -60,6 +61,8 @@ def test_advanced_profile_matches_full_and_streamed_density() -> None:
         "Gradient", dict(values), context, resolution, None, False,
         slab_target_voxels=400,
     )
+    materialize_model_mesh(full)
+    materialize_model_mesh(streamed)
     assert full.faces.size > 0 and streamed.faces.size > 0
     assert abs(full.stats.relative_density - streamed.stats.relative_density) < 1.0e-9
 
@@ -91,6 +94,8 @@ def test_xyz_profile_matches_full_and_streamed_density() -> None:
         "Gradient", dict(values), context, resolution, None, False,
         slab_target_voxels=400,
     )
+    materialize_model_mesh(full)
+    materialize_model_mesh(streamed)
     assert full.faces.size > 0 and streamed.faces.size > 0
     assert abs(full.stats.relative_density - streamed.stats.relative_density) < 1.0e-9
 

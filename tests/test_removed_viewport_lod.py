@@ -28,6 +28,17 @@ def test_generation_and_renderer_use_exact_mesh_parts() -> None:
     texture = (ROOT / "ui_components/main_window_geometry_project_mixin.py").read_text()
     assert "prepare_model_viewport_proxy" not in generation
     assert "prepare_model_viewport_proxy" not in renderer
-    assert "tuple(iter_model_mesh_parts(model))" in renderer
+    import numpy as np
+    from types import SimpleNamespace
+    from services.mesh_chunk import MeshChunk
+    from ui_components.main_window_generation_mixin import MainWindowGenerationMixin
+    vertices = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]], dtype=np.float32)
+    faces = np.array([[0, 1, 2]], dtype=np.int32)
+    model = SimpleNamespace(mesh_chunks=(MeshChunk(vertices, faces),), volume_mesh=None)
+    host = MainWindowGenerationMixin()
+    host._build_pyvista_mesh(model)
+    np.testing.assert_array_equal(host.current_mesh.points, vertices)
+    np.testing.assert_array_equal(host.current_mesh.regular_faces, faces)
+    assert model.mesh_chunks[0].faces is faces
     assert "_reduce_texture_result" not in texture
     assert "safe_qem_decimate" not in texture

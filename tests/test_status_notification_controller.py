@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication, QFrame, QPushButton
 from ui_components.scrolling_status_label import ScrollingStatusLabel
 from ui_components.status_notification_controller import StatusNotificationController
 from ui_components.status_notification_model import StatusSeverity
+from ui_components.status_notification_constants import STATUS_FRAME_STYLE, STATUS_BUTTON_STYLES
 
 
 class StatusNotificationControllerTest(unittest.TestCase):
@@ -37,7 +38,8 @@ class StatusNotificationControllerTest(unittest.TestCase):
         first_button_style = self.button.styleSheet()
         self.app.processEvents()
 
-        self.assertIn("#DCEED8", first_frame_style)
+        self.assertEqual(STATUS_FRAME_STYLE, first_frame_style)
+        self.assertEqual(STATUS_BUTTON_STYLES["information_on"], first_button_style)
         self.assertEqual(first_frame_style, self.frame.styleSheet())
         self.assertEqual(first_button_style, self.button.styleSheet())
         self.assertFalse(hasattr(self.controller, "_timer"))
@@ -69,7 +71,8 @@ class StatusNotificationControllerTest(unittest.TestCase):
         self.controller.mark_read()
 
         self.assertEqual("Generating Gyroid...", self.label.text())
-        self.assertIn("#DCEED8", self.frame.styleSheet())
+        self.assertEqual(STATUS_FRAME_STYLE, self.frame.styleSheet())
+        self.assertEqual(STATUS_BUTTON_STYLES["normal"], self.button.styleSheet())
 
     def test_opening_saved_messages_clears_static_unread_style(self) -> None:
         """Reading history clears the unread indication."""

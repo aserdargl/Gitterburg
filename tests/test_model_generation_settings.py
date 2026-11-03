@@ -61,7 +61,8 @@ class ModelGenerationSettingsTest(unittest.TestCase):
     def test_unsafe_browser_partition_keeps_memory_guard(self) -> None:
         """A request with too many partitions must keep the memory guard."""
         values = _browser_values(100.0, 0.07)
-        self.assertFalse(_requested_streaming(values, 0.07, 350_000))
+        self.assertTrue(_requested_streaming(values, 0.07, 350_000))
+        _assert_lazy_bounded_plan(self, values, 350_000)
 
     def test_optimized_preview_uses_smaller_streaming_slab_target(self) -> None:
         """Preview slabs must target two million voxels without changing Generate."""
@@ -130,7 +131,8 @@ class ModelGenerationSettingsTest(unittest.TestCase):
     def test_browser_unsafe_plane_keeps_memory_guard(self) -> None:
         """An impossible in-plane request must retain the bounded fallback."""
         values = _browser_values(100.0, 0.001)
-        self.assertFalse(_requested_streaming(values, 0.001, 350_000))
+        self.assertTrue(_requested_streaming(values, 0.001, 350_000))
+        _assert_lazy_bounded_plan(self, values, 350_000)
 
     def test_fusion_final_mesh_spacing_is_not_silently_capped(self) -> None:
         """Automatic Fusion volumes must honor the requested final mesh spacing."""
@@ -142,6 +144,25 @@ class ModelGenerationSettingsTest(unittest.TestCase):
         settings = resolve_generation_resolution(values, None, None, False)
 
         self.assertIsNone(settings.point_budget)
+
+
+def _assert_lazy_bounded_plan(case, values, target):
+    from math import prod
+    from services.model_partition_plan import build_model_partition_plan
+    from services.model_generation_context import build_model_generation_context
+    from services.model_service_shape_fields import _boundary_layer_padding
+    from services.grid_partitioning import GridPartitions
+    from services.uniform_grid_axis import UniformGridAxis
+    context = build_model_generation_context(values, _boundary_layer_padding)
+    resolution = resolve_generation_resolution(values, None, None, False)
+    plan = build_model_partition_plan(values, context, resolution, target)
+    case.assertIsInstance(plan.partitions, GridPartitions)
+    case.assertTrue(all(isinstance(axis, UniformGridAxis) for axis in (plan.x_mm, plan.y_mm, plan.z_mm)))
+    case.assertGreater(len(plan.partitions), 1)
+    for index in (0, len(plan.partitions) // 2, len(plan.partitions) - 1):
+        bounds = plan.partitions[index].bounds
+        halo_points = prod(bounds[i + 1] - bounds[i] + 3 for i in (0, 2, 4))
+        case.assertLessEqual(halo_points, target)
 
 
 def _physical_volume() -> dict[str, float]:

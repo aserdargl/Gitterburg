@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QPoint, QTimer
-from PySide6.QtWidgets import QFileDialog
+from services.file_dialog_history import get_open_file_name, get_save_file_name
 
 from services.import_geometry import load_imported_geometry
 from services.import_geometry_constants import IMPORT_GEOMETRY_FILTER
@@ -48,7 +48,7 @@ class TopologyWorkspace(QObject):
 
     def import_model(self):
         """Import CAD/mesh files through the application's existing reader."""
-        path, _ = QFileDialog.getOpenFileName(self.app, "Import topology solid", "", IMPORT_GEOMETRY_FILTER)
+        path = get_open_file_name(self.app, "Import topology solid", "", IMPORT_GEOMETRY_FILTER)
         if path:
             self.import_path(path)
 
@@ -333,7 +333,7 @@ class TopologyWorkspace(QObject):
         """Export only the current, connected and reanalyzed topology solid."""
         if self.busy or self.output is None or self.output.surface is None:
             return
-        path, _ = QFileDialog.getSaveFileName(self.app, "Export topology solid", "topology.stl", "STL (*.stl)")
+        path = get_save_file_name(self.app, "Export topology solid", "topology.stl", "STL (*.stl)")
         if not path:
             return
         if Path(path).suffix.lower() != ".stl":

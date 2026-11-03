@@ -85,8 +85,11 @@ class FeatureWorkbenchNavigationTest(unittest.TestCase):
         """Selection and theme refresh must preserve framed colors and geometry."""
         app = _NavigationProbe()
         bar = app.navigation_builder.build_main_tabs()
-        bar.resize(bar.sizeHint())
+        bar.resize(1120, bar.height())
         self.addCleanup(bar.close)
+        bar.ensurePolished()
+        bar.resize(1120, bar.height())
+        bar.grab()  # Polish the stylesheet before recording native tab geometry.
         original_rects = [bar.tabRect(index) for index in range(bar.count())]
         for selected in (0, 1, 0):
             bar.setCurrentIndex(selected)

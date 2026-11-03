@@ -4,6 +4,8 @@ import numpy as np
 
 from services.model_generation_context import build_model_generation_context
 from services.model_generation_settings import resolve_generation_resolution
+from services.model_mesh_parts import materialize_model_mesh
+from services.workspace_objects import WorkspaceObjectLibrary
 from services.model_service import generate_model
 from services.model_service_shape_fields import _boundary_layer_padding
 from services.model_slab_pipeline import generate_model_streamed
@@ -53,6 +55,8 @@ class TestCoordinateSystemCompatibility:
     def test_native_gradient_directions_match_streamed_generation(self) -> None:
         for system, boundary in _native_coordinate_cases():
             full, streamed = _native_gradient_models(system, boundary)
+            materialize_model_mesh(full)
+            materialize_model_mesh(streamed)
             assert full.vertices.shape == streamed.vertices.shape
             assert full.faces.shape == streamed.faces.shape
             assert abs(full.stats.relative_density - streamed.stats.relative_density) < 1.0e-9
@@ -69,6 +73,7 @@ class _ProjectStateHost(MainWindowProjectStateMixin):
         self.coordinate_systems = {}
         self._gradient_coord_system = "spherical"
         self.imported_geometry = None
+        self.workspace_objects = WorkspaceObjectLibrary()
 
     def _collect_mesh_unit_state(self) -> dict:
         return {}

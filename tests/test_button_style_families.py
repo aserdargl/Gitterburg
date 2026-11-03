@@ -225,14 +225,20 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
 
     def test_texture_controls_use_compact_shared_dimensions(self) -> None:
         """Texture Studio controls must keep the compact layout contract."""
-        source = (ROOT / "ui_components" / "texture_studio_mixin.py").read_text(encoding="utf-8")
-        constants = (ROOT / "ui_components" / "texture_studio_constants.py").read_text(encoding="utf-8")
-        self.assertIn("TEXTURE_SLIDER_WIDTH", source)
-        self.assertIn("TEXTURE_SELECTION_BUTTON_WIDTH", source)
-        self.assertIn("TEXTURE_SLIDER_WIDTH = 156", constants)
-        self.assertIn("TEXTURE_SELECTION_BUTTON_WIDTH = 70", constants)
-        self.assertIn("button.setFixedSize(TEXTURE_SELECTION_BUTTON_WIDTH, TEXTURE_SELECTION_BUTTON_HEIGHT)", source)
-        self.assertIn('button.setProperty("_gitterburg_keep_button_size", True)', source)
+        from PySide6.QtWidgets import QApplication, QSizePolicy
+        from ui_components.texture_studio_mixin import TextureStudioPageMixin
+        from ui_components.texture_studio_constants import TEXTURE_SELECTION_BUTTON_HEIGHT, TEXTURE_SLIDER_WIDTH
+        app = QApplication.instance() or QApplication([])
+        buttons = TextureStudioPageMixin._texture_selection_buttons(object())
+        self.assertEqual({"brush", "surface", "object", "clear"}, set(buttons))
+        self.assertEqual(156, TEXTURE_SLIDER_WIDTH)
+        for button in buttons.values():
+            self.assertEqual(TEXTURE_SELECTION_BUTTON_HEIGHT, button.height())
+            self.assertEqual(QSizePolicy.Expanding, button.sizePolicy().horizontalPolicy())
+            self.assertTrue(button.isCheckable())
+            button.close()
+        self.assertTrue(buttons["brush"].isChecked())
+        app.processEvents()
 
     def test_texture_actions_match_the_shared_action_contract(self) -> None:
         """Texture actions must use the fixed dock and keep the manual preview path."""

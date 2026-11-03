@@ -64,7 +64,7 @@ class CollapsibleModeGroupsTest(unittest.TestCase):
 
         self.assertIn("params = None if is_fusion else builder._make_group", page_block)
         self.assertIn("mesh_state_host = QWidget() if is_fusion else None", page_block)
-        self.assertIn("if params is not None:", page_block)
+        self.assertIn("if params is not None and mode != ADVANCED_ASSEMBLY_MODE:", page_block)
 
     def test_make_group_has_no_legacy_fixed_layout_path(self) -> None:
         """The old plain QGroupBox layout path must not return."""

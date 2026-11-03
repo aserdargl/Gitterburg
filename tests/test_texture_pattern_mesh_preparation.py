@@ -1,6 +1,7 @@
 """Regression coverage for Texture Pattern mesh preparation."""
 
 from pathlib import Path
+from test_bottom_workbench_layout import window as window
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,12 +48,18 @@ def test_adaptive_mesh_generation_runs_in_the_shared_background_runner() -> None
     assert '_show_generated_adaptive_mesh' not in ACTION_SOURCE
 
 
-def test_advanced_pattern_separates_visual_preview_from_stl_apply() -> None:
+def test_advanced_pattern_separates_visual_preview_from_stl_apply(window, monkeypatch) -> None:
     """Preview must avoid brick topology while Apply uses the worker path."""
-    assert '"preview": ("Visual Preview", C_BTN_BLUE)' in PAGE_SOURCE
+    window.switch_main_tab("texture")
+    window.switch_sub_tab("Pattern")
+    from PySide6.QtWidgets import QApplication
+    QApplication.processEvents()
+    assert window.inputs["Pattern_preview_btn"] is window.sticky_preview_btn
+    assert window.inputs["Pattern_apply_btn"] is window.sticky_generate_btn
+    assert window.sticky_preview_btn is not window.sticky_generate_btn
     assert '"Bake Solid"' not in PAGE_SOURCE
-    assert '"apply": ("Apply", C_BTN_GREEN)' in PAGE_SOURCE
-    assert '"2. Local Pattern Direction"' in PAGE_SOURCE
+    assert window.sticky_generate_btn.receivers("2clicked(bool)") > 0
+    assert window.pattern_alignment_group.accessibleName() == "Pattern Direction"
     assert '"Global axis"' not in PAGE_SOURCE
     assert "GLOBAL_REFERENCE_AXIS_OPTIONS" not in PAGE_SOURCE
     assert '"Local angle"' in PAGE_SOURCE
@@ -68,13 +75,41 @@ def test_advanced_pattern_separates_visual_preview_from_stl_apply() -> None:
     assert 'control.valueChanged.connect(self.app.preview_advanced_brick_pattern)' not in PAGE_SOURCE
     assert 'build_advanced_brick_visual_patches' in CALLBACK_SOURCE
     assert 'build_advanced_brick_proxy' not in ACTION_SOURCE
-    assert '"Applying bricks to STL mesh..."' in ACTION_SOURCE
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    import pyvista as pv
+    from ui_components.main_window_geometry_project_mixin import MainWindowGeometryProjectMixin
+    monkeypatch.setattr("ui_components.texture_coating_controls.pattern_uses_coating", lambda _: False)
+    task = Mock(return_value=True)
+    worker = Mock(return_value="applied")
+    host = SimpleNamespace(
+        selection_controller=SimpleNamespace(selected_face_indices={0}), current_mesh=pv.Plane().triangulate(),
+        inputs={}, _advanced_brick_definition=lambda: "pattern", _advanced_brick_alignment_definition=lambda: "alignment",
+        _texture_mesh_payload=lambda _: "payload", _start_background_task=task,
+        _apply_advanced_brick_payload=worker, _commit_advanced_brick_pattern=Mock(), _handle_advanced_brick_apply_failed=Mock(),
+    )
+    MainWindowGeometryProjectMixin.apply_advanced_brick_pattern(host)
+    assert task.call_args.args[0] == "advanced-brick-apply"
+    assert task.call_args.kwargs["cancellable"] is True
+    def cancel():
+        return False
+    assert task.call_args.args[2](cancel) == "applied"
+    worker.assert_called_once_with("payload", {0}, "pattern", cancel, "alignment")
 
 
 def test_visual_preview_textures_existing_surface_triangles() -> None:
     """Preview must texture selected triangles instead of generated brick cells."""
-    assert 'overlay.texture(texture, tcoords=patch.texture_coordinates, repeat=patch.texture_bounds is None)' in ACTION_SOURCE
-    assert 'preview_surface = selected.extract_surface' not in ACTION_SOURCE
+    import numpy as np
+    import pyvista as pv
+    from types import SimpleNamespace
+    from ui_components.main_window_geometry_project_mixin import MainWindowGeometryProjectMixin
+    surface = pv.Plane(i_resolution=1, j_resolution=1).triangulate()
+    patch = SimpleNamespace(surface=surface, texture_coordinates=surface.points[:, :2], texture_bounds=None)
+    overlay = MainWindowGeometryProjectMixin._create_brick_texture_overlay(patch, np.zeros((4, 4, 3), dtype=np.uint8))
+    assert overlay.ncells == surface.n_cells
+    np.testing.assert_allclose(overlay.vertices, surface.points)
+    assert overlay.actor.GetPickable() == 0
+    assert overlay.actor.GetTexture() is not None
 
 
 def test_obsolete_brick_proxy_module_cannot_return() -> None:

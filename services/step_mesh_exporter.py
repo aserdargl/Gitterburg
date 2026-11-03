@@ -21,6 +21,9 @@ from services.task_cancellation import raise_if_task_cancelled
 from services.step_geometry_constants import STEP_OPTIONS_FILE, STEP_REPORT_FILE, STEP_ALLOW_OPEN_KEY, STEP_REQUIRE_NATIVE_KEY
 
 
+WORKER_LOG_RELEASE_ATTEMPTS = 20
+
+
 def export_step_solid(path: Path, vertices: np.ndarray, faces: np.ndarray,
                       cancel_check: Callable | None = None,
                       progress: Callable = ignore_step_progress, *, allow_open=False, native_source=None,
@@ -84,6 +87,25 @@ def _worker_command(directory: Path) -> list[str]:
 
 
 def _run_worker(directory: Path, cancel_check: Callable | None, progress: Callable) -> None:
+    try:
+        _run_worker_process(directory, cancel_check, progress)
+    finally:
+        _release_worker_log(directory / STEP_WORKER_LOG)
+
+
+def _release_worker_log(path: Path) -> None:
+    """Allow Windows to finish releasing redirected handles after termination."""
+    for attempt in range(WORKER_LOG_RELEASE_ATTEMPTS):
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except PermissionError as error:
+            if error.winerror not in (32, 33) or attempt == WORKER_LOG_RELEASE_ATTEMPTS - 1:
+                raise
+            time.sleep(STEP_WORKER_POLL_SECONDS)
+
+
+def _run_worker_process(directory: Path, cancel_check: Callable | None, progress: Callable) -> None:
     raise_if_task_cancelled(cancel_check)
     with (directory / STEP_WORKER_LOG).open("wb") as log:
         process = subprocess.Popen(

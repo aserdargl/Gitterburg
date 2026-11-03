@@ -66,7 +66,11 @@ class SignedFieldVolumeMesherTest(unittest.TestCase):
     def test_parallel_slabs_match_direct_volume_mesh(self) -> None:
         """Merged worker slabs must retain the exact direct volume result."""
         direct = tetrahedralize_signed_field(_torus_input(), worker_count=1)
-        parallel = tetrahedralize_signed_field(_torus_input(), worker_count=2)
+        from concurrent.futures import ThreadPoolExecutor
+        # Keep real slab clipping and merging while isolating unavailable
+        # process-pool named pipes in restricted Windows test sessions.
+        with patch("services.parallel_volume_mesher.ProcessPoolExecutor", ThreadPoolExecutor):
+            parallel = tetrahedralize_signed_field(_torus_input(), worker_count=2)
 
         self.assertTrue(direct.is_success, direct.error)
         self.assertTrue(parallel.is_success, parallel.error)

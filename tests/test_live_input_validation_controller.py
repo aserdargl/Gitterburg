@@ -127,7 +127,10 @@ class _ClearSpy:
 
 
 class _LifecycleStub:
-    active_request = SimpleNamespace(direct_geometry=False)
+    @property
+    def active_request(self):
+        from services.generation_display_timing import GenerationDisplayTiming
+        return SimpleNamespace(direct_geometry=False, generation_id=1, display_timing=GenerationDisplayTiming())
 
     def should_ignore_result(self, _generation_id: int) -> bool:
         """Accept the simulated worker result."""

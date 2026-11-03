@@ -38,9 +38,12 @@ def prepare_repository(root: Path, remote: Path) -> None:
 
 
 @pytest.mark.parametrize("locked", [False, True])
-def test_export_from_other_directory_with_dirty_branch(tmp_path: Path, locked: bool) -> None:
+def test_export_from_other_directory_with_dirty_branch(tmp_path: Path, locked: bool, monkeypatch) -> None:
     root, remote = tmp_path / "project with spaces", tmp_path / "remote.git"
     root.mkdir()
+    monkeypatch.setenv("EXPORT_TEST_LOCKED", "1" if locked else "0")
+    monkeypatch.setenv("EXPORT_TEST_REMOTE", str(remote))
+    monkeypatch.setenv("EXPORT_TEST_ROOT", str(root))
     prepare_repository(root, remote)
     if locked:
         (remote / "hooks" / "pre-receive").write_text(
@@ -51,6 +54,22 @@ def test_export_from_other_directory_with_dirty_branch(tmp_path: Path, locked: b
     tools = root / "tools"
     tools.mkdir()
     script = SCRIPT_PATH.read_text().replace(REMOTE_URL, remote.as_posix())
+    # Exercise the real export script against a local transport without MSYS
+    # sh.exe, whose named mappings are denied in restricted Windows sessions.
+    transport = r'''function git {
+    if ($args[0] -ne "push") { & git.exe @args; return }
+    $reference = $args[2].Split(":")[1]
+    if ($env:EXPORT_TEST_LOCKED -eq "1" -and $reference -eq "refs/heads/main") {
+        Write-Output "Cannot change this locked branch"
+        $global:LASTEXITCODE = 1
+        return
+    }
+    $head = & git.exe rev-parse HEAD
+    Copy-Item -Path (Join-Path $env:EXPORT_TEST_ROOT ".git/objects/*") -Destination (Join-Path $env:EXPORT_TEST_REMOTE "objects") -Recurse -Force
+    & git.exe --git-dir $env:EXPORT_TEST_REMOTE update-ref $reference $head
+}
+'''
+    script = script.replace('$ErrorActionPreference = "Stop"', transport + '\n$ErrorActionPreference = "Stop"', 1)
     (tools / SCRIPT_PATH.name).write_text(script)
     (root / BAT_PATH.name).write_bytes(BAT_PATH.read_bytes())
     run_command("cmd.exe", "/c", str(root / BAT_PATH.name), "-NonInteractive", "-SkipTests", cwd=tmp_path)

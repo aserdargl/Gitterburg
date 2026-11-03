@@ -6,10 +6,12 @@ from services.texture.surface_style_catalog import PATTERN_MODE, TEXTURE_STUDIO_
 def sync_workspace_preview_label(owner) -> None:
     """Expose Architecture preview with a readable label in its existing slot."""
     from ui_components.command_bar import command_button_width
+    from ui_components.command_bar_constants import COMMAND_TEXT_OPTIONS_PROPERTY
     from ui_components.sticky_actions_bar_constants import STICKY_PREVIEW_BUTTON_TEXT
 
     button = owner.sticky_preview_btn
     label = "Onizleme" if owner.current_language == "TR" else "Preview"
+    button.setProperty(COMMAND_TEXT_OPTIONS_PROPERTY, (STICKY_PREVIEW_BUTTON_TEXT, "Preview", "Onizleme"))
     button.setText(label if owner.current_mode == PATTERN_MODE else STICKY_PREVIEW_BUTTON_TEXT)
     button.setAccessibleName(label)
     button.setFixedWidth(command_button_width(button, bool(button.property("commandCompact"))))
