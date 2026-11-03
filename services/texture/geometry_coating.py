@@ -5,7 +5,8 @@ import pyvista as pv
 import trimesh
 
 from services.result import Result
-from services.texture.coating_constants import BASIC_COATING_SHAPES, COATING_SHAPES, MAX_COATING_TRIANGLES
+from services.texture.coating_constants import BASIC_COATING_SHAPES as BASIC_COATING_SHAPES
+from services.texture.coating_constants import COATING_SHAPES, MAX_COATING_TRIANGLES
 from services.texture.coating_placement import coating_frames
 from services.texture.face_selection import selected_surface_mesh
 

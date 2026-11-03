@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from services.advanced_porous_mode_constants import ADVANCED_POROUS_MODES
+from services.advanced_porous_mode_constants import ADVANCED_POROUS_MODES as ADVANCED_POROUS_MODES
 
 if TYPE_CHECKING:
     from services.advanced_porous_generators import AdvancedPorousGenerator

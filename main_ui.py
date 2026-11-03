@@ -63,7 +63,7 @@ from ui_components.main_window_state import MainWindowInitialState, apply_main_w
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
-APP_VERSION = "1.0"
+APP_VERSION = "1.1"
 APP_UPDATE_SEQUENCE = 0
 try:
     from app_version import APP_UPDATE_SEQUENCE, APP_VERSION

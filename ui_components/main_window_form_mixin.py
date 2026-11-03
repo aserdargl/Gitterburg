@@ -33,7 +33,7 @@ from ui_components.status_notification_model import StatusSeverity
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
-APP_VERSION = "1.0"
+APP_VERSION = "1.1"
 try:
     from app_version import APP_VERSION
 except ImportError:

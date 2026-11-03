@@ -11,7 +11,10 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_progress_task_receives_cancellation_and_emits_progress() -> None:
     """STEP progress and Stop must share the existing task lifecycle."""
     messages = []
-    task = lambda check, report: (report("joining"), check())[1]
+    def task(check, report):
+        report("joining")
+        return check()
+
     worker = BackgroundTaskWorker("step", task, cancellable=True, reports_progress=True)
     worker.progress.connect(lambda task_id, message: messages.append((task_id, message)))
     worker.request_cancel()

@@ -73,7 +73,9 @@ def test_cancel_during_native_face_build_kills_worker_and_cleans_up(tmp_path):
     stages = []
     start = time.monotonic()
     face_stage = STEP_STAGE_FACES.partition("{")[0]
-    cancel = lambda: any(stage.startswith(face_stage) for stage in stages) or time.monotonic() - start > 30
+    def cancel():
+        return any(stage.startswith(face_stage) for stage in stages) or time.monotonic() - start > 30
+
     with pytest.raises(TaskCancelledError):
         export_step_solid(output, mesh.vertices, mesh.faces, cancel, stages.append)
     assert any(stage.startswith(face_stage) for stage in stages)

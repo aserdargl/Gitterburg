@@ -51,7 +51,9 @@ def _assembly_gradient_state(state, structure, real_axes, mask, config):
     """Apply the shared Gradient density definition to one Hybrid structure."""
     lengths = [float(np.nanmax(axis) - np.nanmin(axis)) for axis in real_axes]
     config = {**dict(zip(("length", "width", "height"), lengths)), **config}
-    threshold_for_density = lambda density: _density_threshold(state, structure, mask, density)
+    def threshold_for_density(density):
+        return _density_threshold(state, structure, mask, density)
+
     if config["gradient_mode"] == "cell_pitch":
         threshold = np.full_like(state.raw_field, threshold_for_density(config["cp_density"]))
     else:

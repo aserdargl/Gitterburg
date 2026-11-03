@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from build_setup import ensure_build_dependencies
+
 
 ROOT = Path(__file__).resolve().parent
 DIST_DIRECTORY = ROOT / "dist_branded"
@@ -33,6 +35,7 @@ def _pyinstaller_command(spec_filename: str) -> list[str]:
 
 def main() -> None:
     """Build Gitterburg and Kafes executables from the same source."""
+    ensure_build_dependencies()
     for spec_filename in BRAND_SPECS:
         build_brand(spec_filename)
 

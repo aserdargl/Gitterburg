@@ -8,6 +8,11 @@ if (-not (Test-Path $venvPython)) {
     throw "Python virtual environment not found at $venvPython"
 }
 
+& $venvPython -c "from build_setup import ensure_build_dependencies; ensure_build_dependencies()"
+if ($LASTEXITCODE -ne 0) {
+    throw "Build dependency installation failed with exit code $LASTEXITCODE"
+}
+
 $buildDir = Join-Path $root "build_setup_builder"
 $distDir = Join-Path $root "dist_setup_builder"
 foreach ($path in @($buildDir, $distDir)) {

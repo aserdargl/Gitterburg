@@ -11,6 +11,7 @@ import subprocess
 import sys
 import msvcrt
 import zipfile
+import tomllib
 from pathlib import Path
 
 from setup_build_status import pyinstaller_stage
@@ -636,10 +637,11 @@ def load_publish_config() -> dict:
     return json.loads(PUBLISH_CONFIG_FILE.read_text(encoding="utf-8"))
 
 
-def normalize_version(version: str, default: str = "V1.0") -> str:
+def normalize_version(version: str, default: str | None = None) -> str:
     match = VERSION_PATTERN.search(str(version or ""))
     if not match:
-        return normalize_version(default, "V1")
+        fallback = VERSION_FILE.read_text(encoding="utf-8") if default is None else default
+        return normalize_version(fallback, "V1")
     major = int(match.group(1))
     minor = int(match.group(2) or 0)
     major += minor // 10
@@ -686,6 +688,25 @@ def write_version(version: str, sequence: int | None = None) -> None:
     update_sequence = read_build_sequence() if sequence is None else sequence
     VERSION_FILE.write_text(version_file_value(version), encoding="utf-8")
     APP_VERSION_FILE.write_text(app_version_source(version, update_sequence), encoding="utf-8")
+    synchronize_version_mirrors(version_file_value(version))
+
+
+def synchronize_version_mirrors(version: str) -> None:
+    """Update source mirrors from the release version selected for version.txt."""
+    project_path = ROOT / "pyproject.toml"
+    project_source = project_path.read_text(encoding="utf-8")
+    project_path.write_text(re.sub(r'(?m)^version = "[^"]+"', f'version = "{version}"', project_source), encoding="utf-8")
+    fallback_paths = (
+        "main_ui.py", "version_display.py",
+        "ui_components/main_window_form_mixin.py",
+        "ui_components/main_window_generation_mixin.py",
+        "ui_components/main_window_geometry_project_mixin.py",
+        "ui_components/main_window_language_audio_mixin.py",
+    )
+    for relative_path in fallback_paths:
+        path = ROOT / relative_path
+        source = path.read_text(encoding="utf-8")
+        path.write_text(re.sub(r'APP_VERSION = "[^"]+"', f'APP_VERSION = "{version}"', source), encoding="utf-8")
 
 
 def app_version_source(version: str, sequence: int) -> str:
@@ -741,6 +762,7 @@ def clean_outputs() -> None:
 
 
 def build_app() -> None:
+    ensure_build_dependencies()
     progress(12, "Building shared Rust calculation core...")
     build_rust_acceleration()
     progress(18, "Building Gitterburg app with PyInstaller...")
@@ -960,6 +982,12 @@ def delete_github_release(gh: str, repo: str, tag: str) -> None:
     output = f"{result.stdout}\n{result.stderr}".lower()
     if result.returncode != 0 and GITHUB_RELEASE_NOT_FOUND_TEXT not in output:
         result.check_returncode()
+
+
+def ensure_build_dependencies() -> None:
+    """Install packaging tools from the shared build extra for this interpreter."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    subprocess.run([sys.executable, "-m", "pip", "install", *project["optional-dependencies"]["build"]], check=True)
 
 
 def run_build_steps(version: str, sequence: int, publish_github: bool, delete_old_releases: bool) -> None:

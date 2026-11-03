@@ -267,11 +267,13 @@ def _config(scope: str) -> dict:
 
 
 def _generation_values(config: dict) -> dict:
-    structure = lambda name, tpms: {
-        "name": name, "family": "tpms", "tpms": tpms, "density": 30.0,
-        "thickness_control_mode": "density", "field_thickness": 1.0,
-        ADVANCED_GRADIENT_CONFIG_KEY: dict(config),
-    }
+    def structure(name, tpms):
+        return {
+            "name": name, "family": "tpms", "tpms": tpms, "density": 30.0,
+            "thickness_control_mode": "density", "field_thickness": 1.0,
+            ADVANCED_GRADIENT_CONFIG_KEY: dict(config),
+        }
+
     return {
         "length": 4.0, "width": 4.0, "height": 4.0, "mesh": 1.0,
         "cell": 2.0, "density": 30.0, "boundary": "Cuboid", "radius": 0.0,
