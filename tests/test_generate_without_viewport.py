@@ -1,25 +1,23 @@
-from pathlib import Path
-import unittest
+from unittest.mock import Mock
+from types import SimpleNamespace
+
+from constants import GENERATION_VIEWPORT_UNAVAILABLE_MESSAGE
+from ui_components.main_window_generation_mixin import MainWindowGenerationMixin
 
 
-ROOT = Path(__file__).resolve().parents[1]
-
-
-class GenerateWithoutViewportTests(unittest.TestCase):
-    def test_model_mesh_is_built_before_viewport_guard(self):
-        source = (ROOT / "ui_components" / "main_window_generation_mixin.py").read_text(encoding="utf-8")
-        start = source.index("    def _render_current_model(self, mode: str, preview: bool) -> None:")
-        end = source.index("    def _set_generation_status_text", start)
-        body = source[start:end]
-
-        self.assertLess(
-            body.index("mesh_result = self._prepare_render_mesh_with_progress()"),
-            body.index('if getattr(self, "plotter", None) is None:'),
-        )
-        self.assertIn("self._build_pyvista_mesh(self.current_model)", body)
-        self.assertIn("RenderResult.unavailable(GENERATION_VIEWPORT_UNAVAILABLE_MESSAGE)", body)
-        self.assertNotIn('self.status.setText("Viewport is not available.")', body)
-
-
-if __name__ == "__main__":
-    unittest.main()
+def test_model_mesh_is_built_before_viewport_guard():
+    host = MainWindowGenerationMixin()
+    host.current_mesh = None
+    host.current_model = SimpleNamespace()
+    host.plotter = None
+    calls = []
+    host._build_pyvista_mesh = lambda model: calls.append(("mesh", model))
+    host._set_generation_ui_progress = Mock()
+    host._update_gradient_button_state = Mock()
+    host._ensure_preview_viewport = lambda: calls.append(
+        ("viewport", host.current_model)
+    )
+    result = host._try_render_current_model("Normal", False)
+    assert calls == [("mesh", host.current_model), ("viewport", host.current_model)]
+    assert not result.viewport_available
+    assert result.error == GENERATION_VIEWPORT_UNAVAILABLE_MESSAGE

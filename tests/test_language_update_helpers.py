@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
-from services.texture.surface_style_catalog import TEXTURE_RELIEF_OPTIONS, TEXTURE_ROUGHNESS_OPTIONS
+from services.texture.surface_style_catalog import (
+    TEXTURE_RELIEF_OPTIONS,
+    TEXTURE_ROUGHNESS_OPTIONS,
+)
 from ui_components.language_update_helpers import apply_mode_page_language
 
 
@@ -21,18 +23,33 @@ class _PageBuilder:
         self.twist_calls.append(mode)
 
 
+import pytest
+from source_behavior_fixtures import behavior_window  # noqa: F401
+
+
 class LanguageUpdateHelpersTest(unittest.TestCase):
     """Regression tests for language update helper extraction."""
 
-    def test_main_ui_delegates_repeated_language_sections(self) -> None:
-        """Main UI must not own the extracted language update blocks."""
-        source = Path("ui_components/main_window_language_audio_mixin.py").read_text(encoding="utf-8")
-        self.assertIn("apply_sequential_region_language", source)
-        self.assertIn("apply_texture_studio_language", source)
-        self.assertIn("apply_mode_page_language", source)
-        self.assertNotIn("Texture Studio specific translation", source)
-        self.assertNotIn('tex_mode = "Texture Studio"', source)
-        self.assertNotIn("sequential_groups = [", source)
+    @pytest.fixture(autouse=True)
+    def _behavior_host(self, window):
+        self.window = window
+
+    def test_main_ui_delegates_repeated_language_sections(self):
+        from unittest.mock import patch
+        from localization import UI_LABELS
+
+        w = self.window
+        module = "ui_components.main_window_language_audio_mixin"
+        with (
+            patch(module + ".apply_sequential_region_language") as sequential,
+            patch(module + ".apply_texture_studio_language") as texture,
+            patch(module + ".apply_mode_page_language") as pages,
+        ):
+            w.set_language("EN")
+        sequential.assert_called_once_with(w, UI_LABELS["EN"], False)
+        texture.assert_called_once_with(w, False)
+        self.assertIs(w, pages.call_args.args[0])
+        self.assertEqual(UI_LABELS["EN"], pages.call_args.args[1])
 
     def test_texture_pattern_labels_are_single_source(self) -> None:
         """Relief and Roughness labels must remain purpose-specific."""

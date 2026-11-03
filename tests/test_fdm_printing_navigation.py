@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from source_behavior_fixtures import select_mode
+
 import unittest
 import tempfile
 from pathlib import Path
@@ -9,7 +11,13 @@ import numpy as np
 
 from constants import MESH_AUTO_TARGET_POINTS
 from core.analysis import MeshStats
-from mode_catalog import MAIN_TABS, MODE_TITLES, NON_GENERATIVE_MODES, PLACEHOLDER_MODES, SUB_TABS
+from mode_catalog import (
+    MAIN_TABS,
+    MODE_TITLES,
+    NON_GENERATIVE_MODES,
+    PLACEHOLDER_MODES,
+    SUB_TABS,
+)
 from services.model_entities import GeneratedModel
 from ui_components.main_window_mode_state_mixin import MainWindowModeStateMixin
 
@@ -19,8 +27,16 @@ FDM_PAGE_PATH = ROOT / "ui_components" / "fdm_printing_page.py"
 MODE_STATE_PATH = ROOT / "ui_components" / "main_window_mode_state_mixin.py"
 
 
+import pytest
+from source_behavior_fixtures import behavior_window  # noqa: F401
+
+
 class FdmPrintingNavigationTest(unittest.TestCase):
     """Regression coverage for the dedicated 3D Printing / FDM area."""
+
+    @pytest.fixture(autouse=True)
+    def _behavior_host(self, window):
+        self.window = window
 
     def test_3d_printing_tab_sits_after_texture(self) -> None:
         """3D Printing must be a main tab beside Texture."""
@@ -35,10 +51,22 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         self.assertIn("FDM", PLACEHOLDER_MODES)
         self.assertIn("FDM", NON_GENERATIVE_MODES)
 
-    def test_fdm_page_contains_detailed_printing_groups(self) -> None:
-        """The FDM page must expose the minimum meaningful FDM profile."""
-        source = FDM_PAGE_PATH.read_text(encoding="utf-8")
-        for label in [
+    def test_fdm_page_contains_detailed_printing_groups(self):
+        from PySide6.QtWidgets import QLabel, QPushButton, QGroupBox
+
+        w = self.window
+        select_mode(w, "printing", "FDM")
+        page = w.stacked_widget.currentWidget()
+        texts = (
+            [x.text() for x in page.findChildren(QLabel)]
+            + [x.text() for x in page.findChildren(QPushButton)]
+            + [
+                x.title().removeprefix("v  ").removeprefix(">  ")
+                for x in page.findChildren(QGroupBox)
+            ]
+        )
+        texts += [b.text() for b in w.fdm_actions_group.findChildren(QPushButton)]
+        for text in (
             "Target Model",
             "Import",
             "Generate",
@@ -48,117 +76,137 @@ class FdmPrintingNavigationTest(unittest.TestCase):
             "Auto Mesh",
             "Export",
             "Stop",
-        ]:
-            self.assertIn(label, source)
-        for removed_group in ["Layer Slicing", "Mesh Settings"]:
-            self.assertNotIn(removed_group, source)
-        for removed in ["Apply", "Export STL", "Solidify Layers", "Complete Solid", "Wall / Perimeter Count", "Infill", "Wall Lines", "Print Speed", "Temperature"]:
-            self.assertNotIn(removed, source)
+        ):
+            self.assertIn(text, texts)
+        for text in (
+            "Layer Slicing",
+            "Mesh Settings",
+            "Apply",
+            "Export STL",
+            "Solidify Layers",
+            "Complete Solid",
+            "Wall / Perimeter Count",
+            "Infill",
+            "Wall Lines",
+            "Print Speed",
+            "Temperature",
+        ):
+            self.assertNotIn(text, texts)
 
-    def test_fdm_page_hides_generation_action_bar(self) -> None:
-        """FDM settings must not expose the geometry Generate bar."""
-        source = MODE_STATE_PATH.read_text(encoding="utf-8")
-        self.assertIn("self.current_mode in NON_GENERATIVE_MODES", source)
-        self.assertIn("hidden = self.current_mode in NON_GENERATIVE_MODES", source)
-        self.assertIn("self.sticky_actions_group.setVisible(not hidden)", source)
+    def test_fdm_page_hides_generation_action_bar(self):
+        w = self.window
+        select_mode(w, "printing", "FDM")
+        self.assertTrue(w.sticky_actions_group.isHidden())
+        select_mode(w, "lattice", "Normal")
+        self.assertFalse(w.sticky_actions_group.isHidden())
 
-    def test_fdm_page_keeps_upper_content_compact_above_actions(self) -> None:
-        """FDM content must stay at the top while actions sit at the bottom."""
-        source = FDM_PAGE_PATH.read_text(encoding="utf-8")
+    def test_fdm_page_keeps_upper_content_compact_above_actions(self):
+        from PySide6.QtWidgets import QSizePolicy
 
-        self.assertNotIn("FDM_ACTIONS_TOP_STRETCH", source)
-        self.assertNotIn("layout.addStretch(FDM_ACTIONS_TOP_STRETCH)", source)
-        self.assertIn("QSizePolicy.Policy.Fixed", source)
-        self.assertIn("def _keep_fdm_widget_compact", source)
-        self.assertIn("self._keep_fdm_widget_compact(title)", source)
-        self.assertIn("self._keep_fdm_widget_compact(subtitle)", source)
-        self.assertIn("scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)", source)
-        self.assertLess(
-            source.index("layout.addWidget(self._create_fdm_parameters_group())"),
-            source.index("layout.addStretch()"),
+        w = self.window
+        select_mode(w, "printing", "FDM")
+        page = w.stacked_widget.currentWidget()
+        layout = page.widget().layout()
+        self.assertEqual(
+            QSizePolicy.Policy.Expanding, page.sizePolicy().verticalPolicy()
         )
+        for key in ("title", "subtitle"):
+            self.assertEqual(
+                QSizePolicy.Policy.Fixed,
+                w.page_meta["FDM"][key].sizePolicy().verticalPolicy(),
+            )
+        self.assertTrue(layout.itemAt(layout.count() - 1).spacerItem())
+        self.assertGreater(
+            layout.indexOf(w.page_meta["FDM"]["groups"][1]),
+            layout.indexOf(w.page_meta["FDM"]["title"]),
+        )
+        command = w.feature_workbench.command_bar.layout()
+        self.assertEqual(command.count() - 2, command.indexOf(w.fdm_actions_group))
+
+    def test_fdm_sticky_hide_does_not_force_old_blank_page_height(self):
+        w = self.window
+        select_mode(w, "printing", "FDM")
+        self.assertTrue(w.sticky_actions_group.isHidden())
         self.assertLess(
-            source.index("layout.addStretch()"),
-            source.index("command_layout.insertWidget(command_layout.count() - 1, self.app.fdm_actions_group)"),
+            w.stacked_widget.currentWidget().minimumHeight(), w.stacked_widget.height()
         )
 
-    def test_fdm_sticky_hide_does_not_force_old_blank_page_height(self) -> None:
-        """Hidden sticky actions must not force the FDM page into the old blank area."""
-        source = MODE_STATE_PATH.read_text(encoding="utf-8")
-        block = source.split("def _sync_sticky_mesh_control", 1)[1].split("def _refresh_fdm_target_summary", 1)[0]
+    def test_fdm_actions_are_not_wrapped_in_inner_group(self):
+        from PySide6.QtWidgets import QWidget, QGroupBox
 
-        self.assertIn("hidden = self.current_mode in NON_GENERATIVE_MODES", block)
-        self.assertIn("self.sticky_actions_group.setVisible(not hidden)", block)
-        self.assertNotIn("page.setMinimumHeight(self.stacked_widget.height() if hidden else 0)", block)
+        w = self.window
+        select_mode(w, "printing", "FDM")
+        self.assertIs(type(w.fdm_actions_group), QWidget)
+        self.assertEqual([], w.fdm_actions_group.findChildren(QGroupBox))
 
-    def test_fdm_actions_are_not_wrapped_in_inner_group(self) -> None:
-        """FDM action buttons must not be boxed inside another Actions group."""
-        source = FDM_PAGE_PATH.read_text(encoding="utf-8")
-        action_block = source.split("def _create_fdm_actions_group", 1)[1].split("def _add_fdm_layer_thickness", 1)[0]
+    def test_fdm_actions_match_sticky_button_row(self):
+        from PySide6.QtWidgets import QHBoxLayout
+        from ui_components.command_bar_constants import COMMAND_BUTTON_HEIGHT
 
-        self.assertIn("group = QWidget()", action_block)
-        self.assertNotIn('self._make_group("Actions")', action_block)
+        w = self.window
+        select_mode(w, "printing", "FDM")
+        layout = w.fdm_actions_group.layout()
+        self.assertIsInstance(layout, QHBoxLayout)
+        buttons = [layout.itemAt(i).widget() for i in range(3)]
+        self.assertEqual(["Generate", "Export", "Stop"], [b.text() for b in buttons])
+        self.assertTrue(all(b.height() == COMMAND_BUTTON_HEIGHT for b in buttons))
+        self.assertEqual(1, len({b.width() for b in buttons}))
 
-    def test_fdm_actions_match_sticky_button_row(self) -> None:
-        """FDM action buttons must use the same row sizing as other tabs."""
-        source = FDM_PAGE_PATH.read_text(encoding="utf-8")
-        action_block = source.split("def _create_fdm_actions_group", 1)[1].split("def _make_fdm_action_button", 1)[0]
+    def test_fdm_import_uses_the_shared_header_trailing_slot(self):
+        w = self.window
+        select_mode(w, "printing", "FDM")
+        title = w.page_meta["FDM"]["title"]
+        button = w.printing_import_gcode_button
+        self.assertIs(title.parentWidget(), button.parentWidget())
+        from source_behavior_fixtures import containing_layout
 
-        self.assertIn("QHBoxLayout(group)", action_block)
-        self.assertIn("FDM_ACTION_BUTTON_WIDTH = STICKY_ACTION_BUTTON_WIDTH", source)
-        self.assertIn("FDM_ACTION_BUTTON_HEIGHT = ACTION_BUTTON_HEIGHT", source)
-        self.assertNotIn('"Import"', action_block)
-        self.assertLess(action_block.index('"Generate"'), action_block.index('"Export"'))
-        self.assertLess(action_block.index('"Export"'), action_block.index('"Stop"'))
+        layout = containing_layout(title.parentWidget().layout(), title)
+        self.assertGreater(layout.indexOf(button), layout.indexOf(title))
 
-    def test_fdm_import_uses_the_shared_header_trailing_slot(self) -> None:
-        """FDM Import must sit beside the FDM title, like Texture Import."""
-        source = FDM_PAGE_PATH.read_text(encoding="utf-8")
-
-        header_block = source.split("def _add_fdm_header", 1)[1].split("def _create_fdm_target_group", 1)[0]
-        self.assertIn("import_button = self._make_fdm_import_button()", header_block)
-        self.assertIn("trailing_title_widgets=(import_button,)", header_block)
-        self.assertIn("self.app.printing_import_gcode_button = import_button", header_block)
-
-    def test_send_3d_button_path_is_removed(self) -> None:
-        """Mode pages must not expose the old Send 3D path."""
-        mode_source = MODE_STATE_PATH.read_text(encoding="utf-8")
+    def test_send_3d_button_path_is_removed(self):
         self.assertFalse((ROOT / "ui_components" / "fdm_printing_panel.py").exists())
-        self.assertNotIn("send_current_model_to_3d_printing", mode_source)
-        self.assertNotIn('"Send 3D"', mode_source)
+        from PySide6.QtWidgets import QPushButton
 
-    def test_fdm_apply_button_uses_target_profile_path(self) -> None:
-        """FDM Generate must store selected settings on the printing target path."""
-        page_source = FDM_PAGE_PATH.read_text(encoding="utf-8")
-        mode_source = MODE_STATE_PATH.read_text(encoding="utf-8")
-        background_source = (ROOT / "ui_components" / "fdm_background_operations_mixin.py").read_text(encoding="utf-8")
-        self.assertIn('"Generate"', page_source)
-        self.assertIn('"Import"', page_source)
-        self.assertIn('"Export"', page_source)
-        self.assertNotIn('"Apply"', page_source)
-        self.assertNotIn('"Solidify Layers"', page_source)
-        self.assertNotIn('"Complete Solid"', page_source)
-        self.assertIn("save_current_surface_mesh", page_source)
-        self.assertIn("apply_fdm_printing_settings", page_source)
-        self.assertIn("import_gcode_for_fdm", page_source)
-        self.assertNotIn("self.app.solidify_gcode_layers_for_fdm", page_source)
-        self.assertIn("stop_fdm_printing_operation", page_source)
-        self.assertNotIn("complete_solidify_gcode_layers_for_fdm", page_source)
-        self.assertIn("def apply_fdm_printing_settings", mode_source)
-        self.assertIn("def import_gcode_for_fdm", mode_source)
-        self.assertIn("def _solidify_gcode_layers_for_fdm", mode_source)
-        self.assertNotIn("def solidify_gcode_layers_for_fdm", mode_source)
-        self.assertIn("def stop_fdm_printing_operation", mode_source)
-        self.assertNotIn("def complete_solidify_gcode_layers_for_fdm", mode_source)
-        self.assertIn("import_gcode_as_fdm_model", background_source)
-        self.assertIn("solidify_gcode_layers", background_source)
-        self.assertNotIn("complete_solidify_gcode_layers", mode_source)
-        self.assertIn("printing_target_fdm_profile", mode_source)
-        self.assertIn("_collect_fdm_printing_profile", mode_source)
-        self.assertIn("apply_fdm_surface_effect", background_source)
-        self.assertIn('self._render_current_model("FDM", preview=True)', background_source)
-        self.assertIn("_begin_fdm_apply_feedback", mode_source)
-        self.assertIn("_finish_fdm_apply_feedback", mode_source)
+        w = self.window
+        self.assertFalse(hasattr(w, "send_current_model_to_3d_printing"))
+        self.assertNotIn("Send 3D", [b.text() for b in w.findChildren(QPushButton)])
+
+    def test_fdm_apply_button_uses_target_profile_path(self):
+        from unittest.mock import Mock
+        from ui_components.fdm_printing_page import FdmPrintingPageMixin
+        from PySide6.QtWidgets import QPushButton
+
+        host = FdmPrintingPageMixin()
+        host.app = SimpleNamespace(
+            **{
+                name: Mock()
+                for name in (
+                    "apply_fdm_printing_settings",
+                    "save_current_surface_mesh",
+                    "stop_fdm_printing_operation",
+                    "import_gcode_for_fdm",
+                )
+            }
+        )
+        host._make_action_button = lambda text, color: QPushButton(text)
+        host._register_fdm_group = lambda group: group
+        host._header_button_style = lambda *args, **kwargs: ""
+        group = host._create_fdm_actions_group()
+        for button, callback in (
+            (host.app.printing_generate_button, host.app.apply_fdm_printing_settings),
+            (host.app.printing_export_stl_button, host.app.save_current_surface_mesh),
+            (host.app.printing_stop_button, host.app.stop_fdm_printing_operation),
+            (host._make_fdm_import_button(), host.app.import_gcode_for_fdm),
+        ):
+            button.click()
+            callback.assert_called_once()
+            button.close()
+            button.deleteLater()
+        group.close()
+        group.deleteLater()
+        from PySide6.QtCore import QCoreApplication, QEvent
+
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
     def test_fdm_apply_creates_surface_layer_geometry(self) -> None:
         """FDM Apply must create FDM surface-layer geometry without changing target."""
@@ -167,8 +215,12 @@ class FdmPrintingNavigationTest(unittest.TestCase):
 
         self.assertTrue(window.apply_fdm_printing_settings())
 
-        np.testing.assert_allclose(original_vertices, window.printing_target_model.vertices, atol=1e-6)
-        self.assertFalse(np.allclose(original_vertices, window.current_model.vertices, atol=1e-6))
+        np.testing.assert_allclose(
+            original_vertices, window.printing_target_model.vertices, atol=1e-6
+        )
+        self.assertFalse(
+            np.allclose(original_vertices, window.current_model.vertices, atol=1e-6)
+        )
         self.assertEqual(("FDM", True), window.render_call)
         self.assertIn("fdm_printing", window.current_model.profile)
         self.assertIn("fdm_layer_metrics", window.current_model.profile)
@@ -177,8 +229,12 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         self.assertNotIn("wall_perimeter_count", profile)
         self.assertNotIn("infill_density", profile)
         self.assertNotIn("infill_pattern", profile)
-        self.assertGreater(window.current_model.profile["fdm_layer_metrics"]["layer_count"], 0)
-        self.assertGreater(window.current_model.profile["fdm_layer_metrics"]["max_xy_shift"], 0.0)
+        self.assertGreater(
+            window.current_model.profile["fdm_layer_metrics"]["layer_count"], 0
+        )
+        self.assertGreater(
+            window.current_model.profile["fdm_layer_metrics"]["max_xy_shift"], 0.0
+        )
         self.assertIn("nozzle 0.4 mm", window.status_text)
         self.assertNotIn("walls", window.status_text)
         self.assertNotIn("infill", window.status_text)
@@ -196,8 +252,13 @@ class FdmPrintingNavigationTest(unittest.TestCase):
 
         profile = window.current_model.profile["fdm_printing"]
         self.assertNotEqual(0.5, profile["mesh_size"])
-        self.assertAlmostEqual((1.0 / MESH_AUTO_TARGET_POINTS) ** (1.0 / 3.0), profile["mesh_size"])
-        self.assertEqual(f"{profile['mesh_size']:.4g}", window.inputs["printing_fdm_mesh_size"].text())
+        self.assertAlmostEqual(
+            (1.0 / MESH_AUTO_TARGET_POINTS) ** (1.0 / 3.0), profile["mesh_size"]
+        )
+        self.assertEqual(
+            f"{profile['mesh_size']:.4g}",
+            window.inputs["printing_fdm_mesh_size"].text(),
+        )
 
     def test_fdm_stop_preserves_current_model(self) -> None:
         """FDM Stop must cancel work without clearing the current model."""
@@ -232,8 +293,12 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         window.apply_fdm_printing_settings()
 
         self.assertIs(window.printing_target_model, original)
-        np.testing.assert_allclose(original_vertices, window.printing_target_model.vertices, atol=1e-6)
-        self.assertFalse(np.allclose(original_vertices, window.current_model.vertices, atol=1e-6))
+        np.testing.assert_allclose(
+            original_vertices, window.printing_target_model.vertices, atol=1e-6
+        )
+        self.assertFalse(
+            np.allclose(original_vertices, window.current_model.vertices, atol=1e-6)
+        )
 
     def test_repeated_fdm_apply_updates_nozzle_geometry(self) -> None:
         """Changing nozzle diameter and applying again must update visible geometry."""
@@ -247,8 +312,13 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         window.inputs["printing_fdm_nozzle_diameter"] = _Text("0.8")
         window.apply_fdm_printing_settings()
 
-        self.assertFalse(np.allclose(narrow_vertices, window.current_model.vertices, atol=1e-6))
-        self.assertGreater(window.current_model.profile["fdm_layer_metrics"]["max_xy_shift"], narrow_shift)
+        self.assertFalse(
+            np.allclose(narrow_vertices, window.current_model.vertices, atol=1e-6)
+        )
+        self.assertGreater(
+            window.current_model.profile["fdm_layer_metrics"]["max_xy_shift"],
+            narrow_shift,
+        )
 
     def test_gcode_import_auto_shows_solid_mesh_result(self) -> None:
         """Imported G-code must immediately generate the solid mesh path."""
@@ -280,7 +350,10 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         profile = window.current_model.profile["fdm_printing"]
         self.assertNotEqual(0.5, profile["mesh_size"])
         self.assertGreater(profile["mesh_size"], fallback)
-        self.assertEqual(f"{profile['mesh_size']:.4g}", window.inputs["printing_fdm_mesh_size"].text())
+        self.assertEqual(
+            f"{profile['mesh_size']:.4g}",
+            window.inputs["printing_fdm_mesh_size"].text(),
+        )
 
     def test_fdm_auto_mesh_off_preserves_visible_manual_mesh_size(self) -> None:
         """Manual Mesh Size must stay visible when Auto Mesh is off."""
@@ -328,8 +401,12 @@ class FdmPrintingNavigationTest(unittest.TestCase):
 
         self.assertTrue(window.inputs["printing_fdm_layer_thickness"].read_only)
         self.assertTrue(window.inputs["printing_fdm_nozzle_diameter"].read_only)
-        self.assertTrue(window.input_meta["printing_fdm_layer_thickness"]["override"].visible)
-        self.assertTrue(window.input_meta["printing_fdm_nozzle_diameter"]["override"].visible)
+        self.assertTrue(
+            window.input_meta["printing_fdm_layer_thickness"]["override"].visible
+        )
+        self.assertTrue(
+            window.input_meta["printing_fdm_nozzle_diameter"]["override"].visible
+        )
 
     def test_override_button_reactivates_locked_input(self) -> None:
         """Clicking the Edit override must unlock the input and hide the button."""
@@ -339,7 +416,9 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         window._on_fdm_override_clicked("layer_thickness")
 
         self.assertFalse(window.inputs["printing_fdm_layer_thickness"].read_only)
-        self.assertFalse(window.input_meta["printing_fdm_layer_thickness"]["override"].visible)
+        self.assertFalse(
+            window.input_meta["printing_fdm_layer_thickness"]["override"].visible
+        )
         self.assertTrue(window.inputs["printing_fdm_layer_thickness"].focused)
 
     def test_gcode_without_metadata_keeps_inputs_editable(self) -> None:
@@ -352,7 +431,9 @@ class FdmPrintingNavigationTest(unittest.TestCase):
             self.assertTrue(window._import_gcode_for_fdm_path(str(path)))
 
         self.assertFalse(window.inputs["printing_fdm_layer_thickness"].read_only)
-        self.assertFalse(window.input_meta["printing_fdm_nozzle_diameter"]["override"].visible)
+        self.assertFalse(
+            window.input_meta["printing_fdm_nozzle_diameter"]["override"].visible
+        )
 
     def test_gcode_solidify_sets_current_model_for_stl_export(self) -> None:
         """Solidified G-code layers must become the current STL-ready mesh."""
@@ -389,8 +470,12 @@ class _FdmApplyWindow(MainWindowModeStateMixin):
             "printing_fdm_mesh_size": _Text("0.5"),
         }
         self.mode_titles = {"FDM": "FDM", "Normal": "Normal"}
-        self.status = SimpleNamespace(setText=lambda text: setattr(self, "status_text", text))
-        self.printing_target_summary_label = SimpleNamespace(setText=lambda text: setattr(self, "summary_text", text))
+        self.status = SimpleNamespace(
+            setText=lambda text: setattr(self, "status_text", text)
+        )
+        self.printing_target_summary_label = SimpleNamespace(
+            setText=lambda text: setattr(self, "summary_text", text)
+        )
         self.spinner = _Spinner()
         self.input_meta = {
             "printing_fdm_mesh_size": {"auto": _Toggle(False)},
@@ -406,7 +491,9 @@ class _FdmApplyWindow(MainWindowModeStateMixin):
     def _render_current_model(self, mode: str, preview: bool) -> None:
         self.render_call = (mode, preview)
 
-    def _start_background_task(self, _task_id, _status, task, on_success, on_failure, **_kwargs) -> bool:
+    def _start_background_task(
+        self, _task_id, _status, task, on_success, on_failure, **_kwargs
+    ) -> bool:
         """Run worker payloads immediately in this focused unit-test host."""
         try:
             on_success(task())
@@ -477,7 +564,9 @@ class _Spinner:
 
 def _model() -> GeneratedModel:
     return GeneratedModel(
-        vertices=np.asarray([[0.0, 0.0, 0.05], [1.0, 0.0, 0.21], [0.0, 1.0, 0.49]], dtype=np.float32),
+        vertices=np.asarray(
+            [[0.0, 0.0, 0.05], [1.0, 0.0, 0.21], [0.0, 1.0, 0.49]], dtype=np.float32
+        ),
         faces=np.asarray([[0, 1, 2]], dtype=np.int32),
         stats=MeshStats(0.0, 0.0, 0.0, 0.0),
         thickness_field=0.0,

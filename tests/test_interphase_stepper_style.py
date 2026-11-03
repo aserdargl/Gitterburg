@@ -1,4 +1,4 @@
-from pathlib import Path
+from source_behavior_fixtures import select_mode
 import unittest
 
 from PySide6.QtWidgets import QApplication
@@ -6,8 +6,22 @@ from PySide6.QtWidgets import QApplication
 from ui_components.numeric_stepper import NumericStepper, numeric_stepper_style
 
 
+import pytest
+from source_behavior_fixtures import clean_widgets  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("clean_widgets")
+
+
+import pytest
+from source_behavior_fixtures import behavior_window  # noqa: F401
+
+
 class InterphaseStepperStyleTest(unittest.TestCase):
     """Regression checks for shared Hybrid Interphase numeric controls."""
+
+    @pytest.fixture(autouse=True)
+    def _behavior_host(self, window):
+        self.window = window
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -30,40 +44,71 @@ class InterphaseStepperStyleTest(unittest.TestCase):
         stepper = NumericStepper(0.0, 10.0, 2, 0.1)
         self.assertEqual(stepper.ButtonSymbols.UpDownArrows, stepper.buttonSymbols())
 
-    def test_interphase_has_no_legacy_local_numeric_styles(self) -> None:
-        """Hybrid Interphase must not restore old line-edit or local spin styles."""
-        source = Path("ui_components/fusion_card_builders.py").read_text(encoding="utf-8")
-        self.assertIn("NumericStepper(0.001, 9999.0, 3, 0.1)", source)
-        self.assertIn("make_display_toggle_button(\"Interphase\"", source)
-        self.assertNotIn("def _interphase_style", source)
-        self.assertNotIn("class _NoScrollDoubleSpinBox", source)
+    def test_interphase_has_no_legacy_local_numeric_styles(self):
+        w = self.window
+        select_mode(w, "lattice", "Hybrid")
+        merge = w.hybrid_merge_widgets[0]
+        cell = merge["interphase_cell"]
+        self.assertIsInstance(cell, NumericStepper)
+        self.assertEqual(
+            (0.001, 9999.0, 3, 0.1),
+            (cell.minimum(), cell.maximum(), cell.decimals(), cell.singleStep()),
+        )
+        self.assertEqual("Interphase", merge["interphase_enabled"].text())
+        self.assertIn("spin-up-blue.svg", cell.styleSheet())
 
-    def test_interphase_button_stays_below_hybrid_merge_title(self) -> None:
-        """Hybrid Interphase must stay under the merge title, not beside the method."""
-        source = Path("ui_components/fusion_card_builders.py").read_text(encoding="utf-8")
-        self.assertIn("title_column.addWidget(interphase_btn, 0, Qt.AlignLeft)", source)
-        self.assertNotIn("title_row.addWidget(interphase_btn)", source)
+    def test_interphase_button_stays_below_hybrid_merge_title(self):
+        from source_behavior_fixtures import containing_layout
 
-    def test_interphase_button_uses_merge_button_font(self) -> None:
-        """Hybrid Interphase must follow compact merge button font sizing."""
-        source = Path("ui_components/fusion_card_builders.py").read_text(encoding="utf-8")
-        self.assertIn("HYBRID_MERGE_BUTTON_FONT_FALLBACK = 11", source)
-        self.assertIn("_merge_button_font_px(builder)", source)
-        self.assertNotIn("builder._input_button_font_px()}px", source)
+        w = self.window
+        select_mode(w, "lattice", "Hybrid")
+        merge = w.hybrid_merge_widgets[0]
+        column = containing_layout(merge["frame"].layout(), merge["title"])
+        self.assertGreaterEqual(column.indexOf(merge["title"]), 0)
+        self.assertGreater(
+            column.indexOf(merge["interphase_enabled"]), column.indexOf(merge["title"])
+        )
+        self.assertLess(column.indexOf(merge["method"]), 0)
 
-    def test_hybrid_merge_title_uses_button_font(self) -> None:
-        """Hybrid merge title must match the Interphase button font size."""
-        source = Path("ui_components/fusion_card_builders.py").read_text(encoding="utf-8")
-        self.assertIn("def _merge_title_font_px(builder, mode: str) -> int:", source)
-        self.assertIn("return _merge_button_font_px(builder)", source)
-        self.assertIn("font-size: {_merge_title_font_px(builder, mode)}px", source)
+    def test_interphase_button_uses_merge_button_font(self):
+        from ui_components.fusion_card_builders import _merge_button_font_px
+        from types import SimpleNamespace
 
-    def test_merge_font_setting_allows_compact_button_text(self) -> None:
-        """Merge button font setting must allow 10-11 px values."""
-        source = Path("ui_components/appearance_theme_mixin.py").read_text(encoding="utf-8")
-        self.assertIn("merge_font_spin.setRange(10, 16)", source)
-        self.assertIn("self.merge_button_font_size = max(10, int(value))", source)
-        self.assertNotIn("merge_font_spin.setRange(12, 16)", source)
+        self.assertEqual(
+            11, _merge_button_font_px(SimpleNamespace(app=SimpleNamespace()))
+        )
+        w = self.window
+        select_mode(w, "lattice", "Hybrid")
+        button = w.hybrid_merge_widgets[0]["interphase_enabled"]
+        button.ensurePolished()
+        self.assertLessEqual(button.font().pointSizeF(), 11)
+
+    def test_hybrid_merge_title_uses_button_font(self):
+        from ui_components.fusion_card_builders import (
+            _merge_title_font_px,
+            _merge_button_font_px,
+        )
+
+        w = self.window
+        select_mode(w, "lattice", "Hybrid")
+        self.assertEqual(
+            _merge_button_font_px(w.page_builder),
+            _merge_title_font_px(w.page_builder, "Hybrid"),
+        )
+        self.assertIn(
+            f"font-size: {_merge_button_font_px(w.page_builder)}px",
+            w.hybrid_merge_widgets[0]["title"].styleSheet(),
+        )
+
+    def test_merge_font_setting_allows_compact_button_text(self):
+        w = self.window
+        if w.theme_dialog is None:
+            w._build_theme_dialog()
+        spin = w.merge_font_spin
+        self.assertEqual((10, 16), (spin.minimum(), spin.maximum()))
+        for value in (10, 11):
+            spin.setValue(value)
+            self.assertEqual(value, w.merge_button_font_size)
 
 
 if __name__ == "__main__":

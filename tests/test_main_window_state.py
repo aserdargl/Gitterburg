@@ -5,7 +5,10 @@ import unittest
 
 from constants import MODEL_PREVIEW_POINT_BUDGET
 from services.mesh_representation import DEFAULT_MESH_REPRESENTATION
-from ui_components.main_window_state import MainWindowInitialState, apply_main_window_initial_state
+from ui_components.main_window_state import (
+    MainWindowInitialState,
+    apply_main_window_initial_state,
+)
 
 
 class DummyWindow:
@@ -40,21 +43,59 @@ class MainWindowStateTest(unittest.TestCase):
         first.inputs["mode"] = object()
         self.assertEqual({}, second.inputs)
 
-    def test_main_ui_does_not_own_preview_default_assignments(self) -> None:
-        """Preview default assignments must stay outside the main UI class."""
-        source = Path("main_ui.py").read_text(encoding="utf-8")
+    def test_main_ui_does_not_own_preview_default_assignments(self):
+        import ast
 
-        self.assertIn("apply_main_window_initial_state", source)
-        self.assertNotIn("self.preview_point_budget = MODEL_PREVIEW_POINT_BUDGET", source)
-        self.assertNotIn("self.mesh_quality_mid_points = 30", source)
+        tree = ast.parse(Path("main_ui.py").read_text(encoding="utf-8"))
+        assigned = {
+            node.attr
+            for item in ast.walk(tree)
+            if isinstance(item, ast.Assign)
+            for target in item.targets
+            for node in ast.walk(target)
+            if isinstance(node, ast.Attribute)
+        }
+        self.assertTrue(
+            {"preview_point_budget", "mesh_quality_mid_points"}.isdisjoint(assigned)
+        )
+        calls = {
+            n.func.id
+            for n in ast.walk(tree)
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+        }
+        self.assertIn("apply_main_window_initial_state", calls)
 
-    def test_main_ui_constructor_is_orchestration_only(self) -> None:
-        """The main window constructor must delegate startup work to helpers."""
-        source = Path("main_ui.py").read_text(encoding="utf-8")
+    def test_main_ui_constructor_is_orchestration_only(self):
+        from main_ui import GitterburgApp
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
 
-        self.assertIn("self._initialize_main_window_state(initial_state)", source)
-        self.assertIn("self._configure_window_shell()", source)
-        self.assertNotIn("self.resize(1360, 880)", source)
+        names = (
+            "_initialize_main_window_state",
+            "_initialize_theme_state",
+            "_initialize_builders",
+            "_initialize_mode_catalog",
+            "_configure_preview_timers",
+            "_configure_window_shell",
+            "_build_main_layout",
+            "_build_main_content",
+            "_install_application_filters",
+            "_finish_startup",
+        )
+        calls = []
+        host = SimpleNamespace(
+            **{
+                name: Mock(
+                    side_effect=lambda *args, name=name: calls.append((name, args))
+                )
+                for name in names
+            }
+        )
+        initial = MainWindowInitialState()
+        with patch("main_ui.install_text_selection"):
+            GitterburgApp._initialize_application(host, initial)
+        self.assertEqual(list(names), [name for name, args in calls])
+        self.assertEqual((initial,), calls[0][1])
 
 
 if __name__ == "__main__":

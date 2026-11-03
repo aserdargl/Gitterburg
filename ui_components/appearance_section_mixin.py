@@ -158,10 +158,22 @@ class _SettingsWheelBlocker(QObject):
 
 class AppearanceSectionMixin:
         def _apply_widget_font_px(self, widget, font_px: int) -> None:
+            """Apply the input text size to widgets styled with bare declarations.
+
+            Widgets whose stylesheet is a selector block (``QCheckBox { ... }``), such as
+            mode-page titles and the Negative toggle, own a fixed font and are left
+            untouched; appending a declaration after the block used to make their whole
+            stylesheet invalid and drop their font size.
+            """
             style = widget.styleSheet() or ""
-            if "font-size:" in style:
-                style = re.sub(r"font-size:\s*\d+px;", "", style)
-            widget.setStyleSheet(f"{style} font-size: {font_px}px;".strip())
+            if "{" in style:
+                return
+            declaration = f"font-size: {font_px}px;"
+            if re.search(r"font-size:\s*\d+px;", style):
+                style = re.sub(r"font-size:\s*\d+px;", declaration, style)
+            else:
+                style = f"{style} {declaration}"
+            widget.setStyleSheet(style.strip())
 
         def _build_appearance_dialog(self) -> None:
             self.appearance_dialog = QDialog(self)

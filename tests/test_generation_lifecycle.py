@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 from services.generation_lifecycle import GenerationLifecycle
@@ -110,13 +109,18 @@ class GenerationLifecycleTest(unittest.TestCase):
         """Stop must report the operation as stopped by the user."""
         self.assertEqual("Generation stopped by user.", GENERATION_CANCELLED_MESSAGE)
 
-    def test_main_window_no_longer_owns_generation_state_fields(self) -> None:
-        """The old UI-owned lifecycle fields must not return."""
-        source = Path("main_ui.py").read_text(encoding="utf-8")
+    def test_main_window_no_longer_owns_generation_state_fields(self):
+        from main_ui import GitterburgApp
+        from types import SimpleNamespace
+        from unittest.mock import Mock
 
-        self.assertNotIn("self._generation_thread = None", source)
-        self.assertNotIn("self._pending_generation_request = None", source)
-        self.assertIn("self.generation_lifecycle = dependencies.generation_lifecycle", source)
+        host = SimpleNamespace()
+        dependencies = Mock()
+        dependencies.generation_lifecycle = GenerationLifecycle()
+        GitterburgApp._bind_generation_dependencies(host, dependencies)
+        self.assertIs(dependencies.generation_lifecycle, host.generation_lifecycle)
+        self.assertFalse(hasattr(host, "_generation_thread"))
+        self.assertFalse(hasattr(host, "_pending_generation_request"))
 
 
 if __name__ == "__main__":

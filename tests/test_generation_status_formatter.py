@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 import unittest
 
 from services.multiple_design_constants import (
@@ -13,7 +12,10 @@ from services.multiple_design_constants import (
     MULTIPLE_SAMPLE_STRUCTURE_KEY,
     MULTIPLE_SAMPLE_SURFACE_AREA_KEY,
 )
-from ui_components.generation_status_formatter import GenerationStatusFormatter, GenerationStatusInput
+from ui_components.generation_status_formatter import (
+    GenerationStatusFormatter,
+    GenerationStatusInput,
+)
 
 
 MODEL_PROFILE = {
@@ -83,9 +85,13 @@ class GenerationStatusFormatterTest(unittest.TestCase):
 
     def test_final_status_uses_stats_format_and_timing(self) -> None:
         """Final status must preserve localized stats format input."""
-        stats_format = "Model: {title} | Description: {description} | Density: {density:.2f}%"
+        stats_format = (
+            "Model: {title} | Description: {description} | Density: {density:.2f}%"
+        )
         text = GenerationStatusFormatter().status_text(
-            GenerationStatusInput(make_model(), stats_format, "Custom equation", False, True)
+            GenerationStatusInput(
+                make_model(), stats_format, "Custom equation", False, True
+            )
         )
 
         self.assertIn("Description: Custom equation", text)
@@ -98,14 +104,16 @@ class GenerationStatusFormatterTest(unittest.TestCase):
     def test_streamed_status_exposes_backend_and_field_reuse(self) -> None:
         """Streamed generation must report the optimization that was applied."""
         model = make_model()
-        model.profile.update({
-            "field_backend": "CPU streamed",
-            "stream_threshold_seconds": 0.3,
-            "stream_mesh_seconds": 0.7,
-            "stream_field_cache_hits": 7,
-            "stream_field_cache_misses": 1,
-            "stream_field_cache_bytes": 32 * 1024 ** 2,
-        })
+        model.profile.update(
+            {
+                "field_backend": "CPU streamed",
+                "stream_threshold_seconds": 0.3,
+                "stream_mesh_seconds": 0.7,
+                "stream_field_cache_hits": 7,
+                "stream_field_cache_misses": 1,
+                "stream_field_cache_bytes": 32 * 1024**2,
+            }
+        )
         text = GenerationStatusFormatter().status_text(
             GenerationStatusInput(model, "Model: {title}", "Normal", False, True)
         )
@@ -129,14 +137,21 @@ class GenerationStatusFormatterTest(unittest.TestCase):
         text = GenerationStatusFormatter().status_text(status_input)
 
         self.assertIn("Academic record: Operation=Normal", text)
-        self.assertIn("Applied method/model=Density threshold and iso-surface extraction", text)
+        self.assertIn(
+            "Applied method/model=Density threshold and iso-surface extraction", text
+        )
         self.assertIn("Equations and method definitions: Gyroid F(X,Y,Z) = 0", text)
 
     def test_preview_status_does_not_claim_a_completed_academic_record(self) -> None:
         """Preview feedback must remain compact and distinct from final results."""
         status_input = GenerationStatusInput(
-            make_model(), "", "Normal", True, True,
-            operation="Normal", academic_details="F(X,Y,Z) = 0",
+            make_model(),
+            "",
+            "Normal",
+            True,
+            True,
+            operation="Normal",
+            academic_details="F(X,Y,Z) = 0",
         )
 
         text = GenerationStatusFormatter().status_text(status_input)
@@ -158,13 +173,29 @@ class GenerationStatusFormatterTest(unittest.TestCase):
         self.assertIn("Samples: S1: tpms/Gyroid D 25.00% P 75.00% A 1.2 V 0.4", text)
         self.assertIn("S2: lattice/BCC D 30.00% P 70.00% A 2.3 V 0.8", text)
 
-    def test_main_window_delegates_generation_status_formatting(self) -> None:
-        """The main window mixin must not own the status formatting details."""
-        source = Path("ui_components/main_window_generation_mixin.py").read_text(encoding="utf-8")
+    def test_main_window_delegates_generation_status_formatting(self):
+        from unittest.mock import Mock
+        from localization import UI_LABELS
+        from ui_components.main_window_generation_mixin import MainWindowGenerationMixin
 
-        self.assertIn("self.generation_status_formatter.status_text", source)
-        self.assertNotIn("resolution_applied_x", source)
-        self.assertNotIn("Viewport unavailable; model generated", source)
+        host = MainWindowGenerationMixin()
+        host.current_model = make_model()
+        host.current_language = "EN"
+        host._generation_status_descriptor = Mock(return_value="Normal descriptor")
+        host._generation_academic_details = Mock(return_value="equation")
+        host.status = Mock()
+        host.generation_status_formatter = Mock()
+        host.generation_status_formatter.status_text.return_value = "formatted result"
+        host._set_generation_status_text("Normal", False, False)
+        value = host.generation_status_formatter.status_text.call_args.args[0]
+        self.assertIs(host.current_model, value.model)
+        self.assertEqual("Normal descriptor", value.descriptor)
+        self.assertEqual("equation", value.academic_details)
+        self.assertFalse(value.preview)
+        self.assertFalse(value.viewport_available)
+        self.assertEqual(UI_LABELS["EN"], value.labels)
+        host.status.setText.assert_called_once_with("formatted result")
+
 
 def _multiple_sample(
     name: str,

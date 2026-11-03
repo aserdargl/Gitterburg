@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from source_behavior_fixtures import select_mode
+
 import json
 import tempfile
 import unittest
@@ -32,7 +34,21 @@ from services.multiple_design_constants import (
 )
 
 
+import pytest
+from source_behavior_fixtures import clean_widgets  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("clean_widgets")
+
+
+import pytest
+from source_behavior_fixtures import behavior_window  # noqa: F401
+
+
 class LeftPanelStatePersistenceTests(unittest.TestCase):
+    @pytest.fixture(autouse=True)
+    def _behavior_host(self, window):
+        self.window = window
+
     @staticmethod
     def _qapp() -> QApplication:
         app = QApplication.instance()
@@ -58,13 +74,23 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         events: dict[str, Any] = {"tabs": {"main": "", "sub": ""}}
         app.input_events = events
         app._serialize_widget_value = lambda widget: widget["value"]
-        app._apply_widget_value = lambda widget, value: widget.__setitem__("value", str(value))
-        app.get_val = lambda key: float(app.inputs[key].text()) if hasattr(app.inputs[key], "text") else float(app.inputs[key]["value"])
+        app._apply_widget_value = lambda widget, value: widget.__setitem__(
+            "value", str(value)
+        )
+        app.get_val = lambda key: (
+            float(app.inputs[key].text())
+            if hasattr(app.inputs[key], "text")
+            else float(app.inputs[key]["value"])
+        )
         app._mesh_percent_to_points_v2 = lambda percent: int(percent)
         app._mesh_percent_to_points = lambda percent: int(percent)
-        app.switch_main_tab = lambda main_tab_id: events["tabs"].__setitem__("main", main_tab_id)
+        app.switch_main_tab = lambda main_tab_id: events["tabs"].__setitem__(
+            "main", main_tab_id
+        )
         app.switch_sub_tab = lambda mode: events["tabs"].__setitem__("sub", mode)
-        app.update_radius_state = lambda mode: app.input_events.setdefault("radius_modes", []).append(mode)
+        app.update_radius_state = lambda mode: app.input_events.setdefault(
+            "radius_modes", []
+        ).append(mode)
         app._is_mesh_input_key = lambda key: key.endswith("_mesh")
         app._clamp_input_panel_width = lambda width: max(320, min(720, int(width)))
         app._left_panel_state_path = lambda: Path("")
@@ -151,23 +177,25 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         self.assertNotIn("main_tab_id", state)
         self.assertNotIn("sub_tab_id", state)
 
-    def test_dropdown_selection_does_not_return_to_old_default_after_restart(self) -> None:
+    def test_dropdown_selection_does_not_return_to_old_default_after_restart(
+        self,
+    ) -> None:
         self._qapp()
         with tempfile.TemporaryDirectory() as tmpdir:
             path = Path(tmpdir) / LEFT_PANEL_STATE_FILE
             first_app, _ = self._stub_app()
             first_app._left_panel_state_path = lambda: path
             first_app.inputs["Normal_type"] = self._structure_combo("BCC")
-            first_app._serialize_widget_value = (
-                lambda widget: GitterburgApp._serialize_widget_value(first_app, widget)
+            first_app._serialize_widget_value = lambda widget: (
+                GitterburgApp._serialize_widget_value(first_app, widget)
             )
             first_app._save_left_panel_state()
 
             restarted_app, _ = self._stub_app()
             restarted_app._left_panel_state_path = lambda: path
             restarted_app.inputs["Normal_type"] = self._structure_combo("Gyroid")
-            restarted_app._apply_widget_value = (
-                lambda widget, value: GitterburgApp._apply_widget_value(
+            restarted_app._apply_widget_value = lambda widget, value: (
+                GitterburgApp._apply_widget_value(
                     restarted_app,
                     widget,
                     value,
@@ -199,11 +227,11 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
 
     @staticmethod
     def _use_real_widget_state(app) -> None:
-        app._serialize_widget_value = (
-            lambda widget: GitterburgApp._serialize_widget_value(app, widget)
+        app._serialize_widget_value = lambda widget: (
+            GitterburgApp._serialize_widget_value(app, widget)
         )
-        app._apply_widget_value = (
-            lambda widget, value: GitterburgApp._apply_widget_value(app, widget, value)
+        app._apply_widget_value = lambda widget, value: (
+            GitterburgApp._apply_widget_value(app, widget, value)
         )
 
     @staticmethod
@@ -225,7 +253,9 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
             "Y",
             inputs["Spinodal / Cahn-Hilliard_build_direction"].currentText(),
         )
-        self.assertTrue(inputs["Spinodal / Cahn-Hilliard_boundary_layers_en"].isChecked())
+        self.assertTrue(
+            inputs["Spinodal / Cahn-Hilliard_boundary_layers_en"].isChecked()
+        )
 
     @staticmethod
     def _structure_combo(selection: str) -> QComboBox:
@@ -255,12 +285,14 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
 
     def test_unopened_sub_tab_values_survive_later_save(self) -> None:
         app, _ = self._stub_app()
-        app._remember_left_panel_state({
-            "version": 5,
-            "main_tab_id": "lattice",
-            "sub_tab_id": "Gradient",
-            "inputs": {"g_cell": "2.5"},
-        })
+        app._remember_left_panel_state(
+            {
+                "version": 5,
+                "main_tab_id": "lattice",
+                "sub_tab_id": "Gradient",
+                "inputs": {"g_cell": "2.5"},
+            }
+        )
         app.inputs["Normal_lx"]["value"] = "44"
 
         state = app._collect_left_panel_state()
@@ -268,7 +300,9 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         self.assertEqual(state["inputs"]["g_cell"], "2.5")
         self.assertEqual(state["inputs"]["Normal_lx"], "44")
 
-    def test_legacy_spinodal_solver_state_is_reset_without_threshold_fallback(self) -> None:
+    def test_legacy_spinodal_solver_state_is_reset_without_threshold_fallback(
+        self,
+    ) -> None:
         app, _ = self._stub_app()
         epsilon_key = f"{SPINODAL_INPUT_PREFIX}epsilon"
         threshold_key = f"{SPINODAL_INPUT_PREFIX}threshold"
@@ -295,13 +329,17 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
 
     def test_unopened_sequential_state_survives_later_save(self) -> None:
         app, _ = self._stub_app()
-        app._remember_left_panel_state({
-            "version": 5,
-            "main_tab_id": "lattice",
-            "sub_tab_id": "Hybrid",
-            "inputs": {},
-            "sequential_states": {"Hybrid": {"region_count": 4, "regions": [], "merge_regions": []}},
-        })
+        app._remember_left_panel_state(
+            {
+                "version": 5,
+                "main_tab_id": "lattice",
+                "sub_tab_id": "Hybrid",
+                "inputs": {},
+                "sequential_states": {
+                    "Hybrid": {"region_count": 4, "regions": [], "merge_regions": []}
+                },
+            }
+        )
 
         state = app._collect_left_panel_state()
 
@@ -329,22 +367,29 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
 
     def test_last_generated_product_survives_restart(self) -> None:
         app, _ = self._stub_app()
-        app._remember_left_panel_state({
-            "last_generated_product": {
-                "main_tab_id": "porous",
-                "mode_id": "Stochastic",
-            },
-        })
+        app._remember_left_panel_state(
+            {
+                "last_generated_product": {
+                    "main_tab_id": "porous",
+                    "mode_id": "Stochastic",
+                },
+            }
+        )
 
         self.assertEqual(
             {"main_tab_id": "porous", "mode_id": "Stochastic"},
             app._collect_left_panel_state()["last_generated_product"],
         )
 
-    def test_sub_tab_switch_uses_shared_state_save_path(self) -> None:
-        source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
+    def test_sub_tab_switch_uses_shared_state_save_path(self):
+        from unittest.mock import patch
 
-        self.assertIn('self._schedule_left_panel_state_save()', source)
+        w = self.window
+        select_mode(w, "lattice", "Normal")
+        with patch.object(w, "_schedule_left_panel_state_save") as save:
+            w.switch_sub_tab("Gradient")
+        save.assert_called()
+        self.assertEqual("Gradient", w.current_mode)
 
     def test_legacy_rust_false_state_cannot_disable_native_backend(self) -> None:
         app, _ = self._stub_app()
@@ -365,13 +410,19 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
             app._collect_left_panel_state(),
         )
 
-    def test_settings_ui_cannot_restore_rust_disable_toggle(self) -> None:
-        source = Path("ui_components/appearance_theme_mixin.py").read_text(
-            encoding="utf-8",
-        )
+    def test_settings_ui_cannot_restore_rust_disable_toggle(self):
+        from PySide6.QtWidgets import QCheckBox
 
-        self.assertNotIn("rust_acceleration_checkbox", source)
-        self.assertNotIn("_on_rust_acceleration_toggled", source)
+        w = self.window
+        if w.theme_dialog is None:
+            w._build_theme_dialog()
+        self.assertFalse(hasattr(w, "rust_acceleration_checkbox"))
+        self.assertFalse(
+            any(
+                "rust" in c.text().lower()
+                for c in w.theme_dialog.findChildren(QCheckBox)
+            )
+        )
 
     def test_removed_sub_tab_behavior_is_not_persisted_or_restored(self) -> None:
         app, _ = self._stub_app()
@@ -439,9 +490,13 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         app, _ = self._stub_app()
         input_widget = QLineEdit("11")
         app.inputs = {"Normal_lx": input_widget}
-        app._serialize_widget_value = lambda widget: GitterburgApp._serialize_widget_value(app, widget)
+        app._serialize_widget_value = lambda widget: (
+            GitterburgApp._serialize_widget_value(app, widget)
+        )
         app._schedule_events = []
-        app._schedule_left_panel_state_save = lambda: app._schedule_events.append("save")
+        app._schedule_left_panel_state_save = lambda: app._schedule_events.append(
+            "save"
+        )
 
         app._bind_left_panel_state_save_for_inputs({"Normal_lx"})
         input_widget.setText("42")
@@ -519,16 +574,21 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         app.multiple_grid_z_spin = _FakeSpin()
         app.inputs[MULTIPLE_SPACING_INPUT_KEY] = _FakeLineEdit()
         app.page_builder = _FakeMultipleStatePage(app)
-        app._remember_left_panel_state({
-            "multiple_state": {
-                MULTIPLE_GRID_X_KEY: 2,
-                MULTIPLE_GRID_Y_KEY: 2,
-                MULTIPLE_GRID_Z_KEY: 3,
-                MULTIPLE_SELECTED_INDEX_KEY: 1,
-                MULTIPLE_SAMPLE_SPACING_KEY: 3.5,
-                MULTIPLE_SAMPLE_VALUES_KEY: [{"name": "A"}, {"name": "B", "density": 55}],
-            },
-        })
+        app._remember_left_panel_state(
+            {
+                "multiple_state": {
+                    MULTIPLE_GRID_X_KEY: 2,
+                    MULTIPLE_GRID_Y_KEY: 2,
+                    MULTIPLE_GRID_Z_KEY: 3,
+                    MULTIPLE_SELECTED_INDEX_KEY: 1,
+                    MULTIPLE_SAMPLE_SPACING_KEY: 3.5,
+                    MULTIPLE_SAMPLE_VALUES_KEY: [
+                        {"name": "A"},
+                        {"name": "B", "density": 55},
+                    ],
+                },
+            }
+        )
 
         app._apply_pending_left_panel_state_for_mode(MULTIPLE_MODE, set())
 

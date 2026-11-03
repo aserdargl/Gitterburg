@@ -1,21 +1,32 @@
 from __future__ import annotations
 
-from pathlib import Path
+from source_behavior_fixtures import select_mode
+
 import unittest
 
 from mode_catalog import FUSION_METHOD_DEFAULTS, SUB_TABS
 from services.fusion_mode_constants import (
     FUSION_NESTED_DEFAULT_MERGE_DISPLAY,
-    FUSION_NESTED_MERGE_AXIS,
     FUSION_NESTED_MODE,
     FUSION_STANDARD_MODE,
     nested_volume_default_size,
 )
-from services.model_service_constants import FUSION_RESULT_MODES, FUSION_SEQUENTIAL_MODES
+from services.model_service_constants import (
+    FUSION_RESULT_MODES,
+    FUSION_SEQUENTIAL_MODES,
+)
+
+
+import pytest
+from source_behavior_fixtures import behavior_window  # noqa: F401
 
 
 class FusionNavigationLayoutTest(unittest.TestCase):
     """Regression checks for the single Fusion workspace."""
+
+    @pytest.fixture(autouse=True)
+    def _behavior_host(self, window):
+        self.window = window
 
     def test_fusion_has_standard_and_nested_workspace_modes(self) -> None:
         """Fusion must not restore method names as visible sub-tabs."""
@@ -23,13 +34,15 @@ class FusionNavigationLayoutTest(unittest.TestCase):
         for mode in FUSION_METHOD_DEFAULTS:
             self.assertNotIn(mode, SUB_TABS["fusion"])
 
-    def test_fusion_navigation_does_not_restore_method_tab_builders(self) -> None:
-        """Fusion method buttons belong in merge cards, not the navigation row."""
-        source = Path("ui_components/navigation.py").read_text(encoding="utf-8")
-        self.assertNotIn("_build_fusion_group", source)
-        self.assertNotIn("_build_fusion_tab_button", source)
-        self.assertNotIn("FUSION_GROUP_TAB_WIDTHS", source)
-        self.assertNotIn('current_main_tab == "fusion"', source)
+    def test_fusion_navigation_does_not_restore_method_tab_builders(self):
+        w = self.window
+        w.switch_main_tab("fusion")
+        bar = w.sub_tab_bar
+        self.assertEqual(
+            ["Fusion", "Nested"], [bar.tabData(i) for i in range(bar.count())]
+        )
+        self.assertFalse(bar.expanding())
+        self.assertTrue(bar.usesScrollButtons())
 
     def test_fusion_sub_tab_budget_stays_compact(self) -> None:
         """Fusion workspaces must not recreate the old wide method-tab budget."""
@@ -44,28 +57,45 @@ class FusionNavigationLayoutTest(unittest.TestCase):
         """Nested defaults must represent one core and repeated outer layer increments."""
         sizes = [nested_volume_default_size(index) for index in range(3)]
         self.assertEqual([10.0, 5.0, 5.0], sizes)
-        self.assertEqual("Masking / Spatial Partitioning", FUSION_NESTED_DEFAULT_MERGE_DISPLAY)
+        self.assertEqual(
+            "Masking / Spatial Partitioning", FUSION_NESTED_DEFAULT_MERGE_DISPLAY
+        )
 
-    def test_nested_labels_describe_xy_growth_not_z_layers(self) -> None:
-        """Nested UI text must not restore cumulative Z growth."""
-        localization = Path("localization.py").read_text(encoding="utf-8")
-        page_source = Path("ui_components/fusion_pages.py").read_text(encoding="utf-8")
-        collector_source = Path("ui_components/main_window_mode_value_mixin.py").read_text(encoding="utf-8")
-        controls_source = Path("ui_components/core_layer_volume_controls.py").read_text(encoding="utf-8")
+    def test_nested_labels_describe_xy_growth_not_z_layers(self):
+        from ui_components.fusion_pages import _sequential_axis_debug_label
 
-        self.assertIn("each nested object has its own Z height", localization)
-        self.assertNotIn("final X, Y, and Z dimensions are the sums", localization)
-        self.assertIn('return f"{prefix}={FUSION_NESTED_MERGE_AXIS}"', page_source)
-        self.assertIn("return FUSION_NESTED_MERGE_AXIS", collector_source)
-        self.assertNotIn("shared_height", controls_source)
-        self.assertEqual("XY", FUSION_NESTED_MERGE_AXIS)
+        w = self.window
+        select_mode(w, "fusion", "Nested")
+        self.assertIn(
+            "each nested object has its own Z height",
+            w.page_meta["Nested"]["subtitle"].text(),
+        )
+        self.assertEqual("XY", w._fusion_merge_axis("Nested"))
+        self.assertIn("XY", _sequential_axis_debug_label(w.page_builder, "Nested", "Z"))
+        from services.model_service_constants import CORE_LAYER_HEIGHT_KEY
 
-    def test_legacy_fusion_sub_tabs_load_into_workspace(self) -> None:
-        """Old saved Fusion method tab ids must not restore visible method tabs."""
-        source = Path("ui_components/main_window_project_restore_mixin.py").read_text(encoding="utf-8")
-        self.assertIn("sub_tab in FUSION_METHOD_DEFAULTS", source)
-        self.assertIn('sub_tab = "Fusion"', source)
-        self.assertNotIn('sub_tab = "Sigmoid"', source)
+        first, second = w.fusion_nested_region_widgets[:2]
+        first[CORE_LAYER_HEIGHT_KEY].setText("12")
+        second[CORE_LAYER_HEIGHT_KEY].setText("7")
+        self.assertEqual("12", first[CORE_LAYER_HEIGHT_KEY].text())
+        self.assertEqual("7", second[CORE_LAYER_HEIGHT_KEY].text())
+
+    def test_legacy_fusion_sub_tabs_load_into_workspace(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from ui_components.main_window_project_restore_mixin import (
+            MainWindowProjectRestoreMixin,
+        )
+
+        for old in (*FUSION_METHOD_DEFAULTS, "Fusion Studio"):
+            host = SimpleNamespace(
+                sub_tabs_by_main=SUB_TABS, switch_main_tab=Mock(), switch_sub_tab=Mock()
+            )
+            MainWindowProjectRestoreMixin._restore_project_navigation(
+                host, {"main_tab_id": "fusion", "sub_tab_id": old}
+            )
+            host.switch_main_tab.assert_called_once_with("fusion")
+            host.switch_sub_tab.assert_called_once_with("Fusion")
 
 
 if __name__ == "__main__":

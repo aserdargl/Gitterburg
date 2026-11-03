@@ -7,9 +7,14 @@ import unittest
 import numpy as np
 
 from core.analysis import MeshStats
-from services.generated_model_npz import load_generated_model_npz, save_generated_model_npz
+from services.generated_model_npz import (
+    load_generated_model_npz,
+    save_generated_model_npz,
+)
 from services.model_entities import GeneratedModel
-from services.region_project_generation import save_generated_model_npz as legacy_save_generated_model_npz
+from services.region_project_generation import (
+    save_generated_model_npz as legacy_save_generated_model_npz,
+)
 
 
 class GeneratedModelNpzTests(unittest.TestCase):
@@ -43,24 +48,46 @@ class GeneratedModelNpzTests(unittest.TestCase):
 
         model = _model()
         model.step_native_source = StepNativeSource(
-            "brep", snapshot_brep(BRepPrimAPI_MakeBox(1., 1., 1.).Shape()),
-            mesh_fingerprint(model.vertices, model.faces), {"representation": "faceted"},
+            "brep",
+            snapshot_brep(BRepPrimAPI_MakeBox(1.0, 1.0, 1.0).Shape()),
+            mesh_fingerprint(model.vertices, model.faces),
+            {"representation": "faceted"},
         )
         with tempfile.TemporaryDirectory() as temp_dir:
             path = Path(temp_dir) / "brep-model.npz"
             save_generated_model_npz(model, path)
             loaded = load_generated_model_npz(path)
-        self.assertTrue(loaded.step_native_source.matches(loaded.vertices, loaded.faces))
-        self.assertEqual("faceted", loaded.step_native_source.export_metadata["representation"])
+        self.assertTrue(
+            loaded.step_native_source.matches(loaded.vertices, loaded.faces)
+        )
+        self.assertEqual(
+            "faceted", loaded.step_native_source.export_metadata["representation"]
+        )
 
-    def test_old_inline_persistence_paths_do_not_return(self) -> None:
-        """Region generation and worker modules must delegate NPZ persistence."""
-        generation_source = Path("services/region_project_generation.py").read_text(encoding="utf-8")
-        worker_source = Path("services/region_project_interphase_worker.py").read_text(encoding="utf-8")
-        self.assertNotIn("def save_generated_model_npz", generation_source)
-        self.assertNotIn("np.savez_compressed", generation_source)
-        self.assertNotIn("np.savez_compressed", worker_source)
-        self.assertNotIn("def _field_payload", worker_source)
+    def test_old_inline_persistence_paths_do_not_return(self):
+        import services.region_project_generation as generation
+        import services.region_project_interphase_worker as worker
+        from unittest.mock import patch
+
+        self.assertIs(save_generated_model_npz, generation.save_generated_model_npz)
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "request.json"
+            target = Path(tmp) / "output.npz"
+            source.write_text("{}")
+            model = _model()
+            with (
+                patch.object(
+                    worker, "_generate_model_from_payload", return_value=model
+                ),
+                patch.object(
+                    worker, "save_generated_model_npz", wraps=save_generated_model_npz
+                ) as save,
+            ):
+                self.assertEqual(0, worker.main(["worker", str(source), str(target)]))
+            save.assert_called_once_with(model, target)
+            loaded = load_generated_model_npz(target)
+            np.testing.assert_array_equal(loaded.vertices, model.vertices)
+            np.testing.assert_array_equal(loaded.faces, model.faces)
 
 
 def _model() -> GeneratedModel:
@@ -94,7 +121,11 @@ def _solid_field() -> np.ndarray:
 
 
 def _solid_transform() -> dict:
-    return {"lengths": [1.0, 1.0, 1.0], "system": "cartesian", "components": {"z": 45.0}}
+    return {
+        "lengths": [1.0, 1.0, 1.0],
+        "system": "cartesian",
+        "components": {"z": 45.0},
+    }
 
 
 if __name__ == "__main__":

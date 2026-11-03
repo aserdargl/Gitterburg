@@ -6,7 +6,11 @@ from types import SimpleNamespace
 
 from constants import DISPLAY_TONE_SLIDER_ABS_MAX, MATERIAL_COLOR_SWATCHES, MODEL_COLOR
 from ui_components.appearance_section_mixin import AppearanceSectionMixin
-from ui_components.custom_widgets import _azimuth_to_slider, _compute_display_color, _elevation_to_slider
+from ui_components.custom_widgets import (
+    _azimuth_to_slider,
+    _compute_display_color,
+    _elevation_to_slider,
+)
 from ui_components.main_window_state_constants import (
     DEFAULT_CURRENT_LIGHTING,
     DEFAULT_CURRENT_TONE,
@@ -17,7 +21,10 @@ from ui_components.main_window_state_constants import (
     DEFAULT_MATERIAL_ROUGHNESS,
     DEFAULT_SECTION_AXIS,
 )
-from ui_components.render_style_constants import SURFACE_MESH_EDGE_COLOR, SURFACE_MESH_EDGE_OPACITY
+from ui_components.render_style_constants import (
+    SURFACE_MESH_EDGE_COLOR,
+    SURFACE_MESH_EDGE_OPACITY,
+)
 from ui_components.render_export_mixin import RenderExportMixin
 
 
@@ -26,34 +33,66 @@ LAYOUT_PATH = ROOT / "ui_components" / "main_window_layout.py"
 APPEARANCE_PATH = ROOT / "ui_components" / "appearance_section_mixin.py"
 
 
+import pytest
+from source_behavior_fixtures import behavior_window  # noqa: F401
+
+
 class MaterialColorDisplayTest(unittest.TestCase):
     """Regression checks for material color controls in the Display panel."""
 
-    def test_display_panel_exposes_material_color_button(self) -> None:
-        """Material color must be available directly under the Display group."""
-        source = LAYOUT_PATH.read_text(encoding="utf-8")
-        display_block = source.split("self.display_group = ClickableGroupBox", maxsplit=1)[1]
-        self.assertIn("self.material_color_button.clicked.connect(self.open_appearance_dialog)", source)
-        self.assertNotIn("appearance_button", source)
-        self.assertIn("material_color_group_layout.addWidget(self.material_color_button", display_block)
-        self.assertNotIn("material_color_default_button", display_block)
-        self.assertLess(display_block.index("material_color_group"), display_block.index("self.gradient_button"))
-        self.assertLess(display_block.index("material_color_group"), display_block.index("self.field_view_button"))
-        self.assertLess(display_block.index("material_color_group"), display_block.index("self.section_button"))
+    @pytest.fixture(autouse=True)
+    def _behavior_host(self, window):
+        self.window = window
 
-    def test_display_dialog_owns_color_pick_and_default_controls(self) -> None:
-        """Display dialog must own the color picker after the header Display button removal."""
-        source = APPEARANCE_PATH.read_text(encoding="utf-8")
-        constants_source = (ROOT / "constants.py").read_text(encoding="utf-8")
-        render_source = (ROOT / "ui_components" / "render_export_mixin.py").read_text(encoding="utf-8")
-        self.assertIn("self.color_pick_button.clicked.connect(self.select_color)", source)
-        self.assertIn("self.color_default_button.clicked.connect(self.reset_material_color_to_default)", source)
-        self.assertIn("-DISPLAY_TONE_SLIDER_ABS_MAX, DISPLAY_TONE_SLIDER_ABS_MAX", source)
-        self.assertIn("AppearanceControlsGroup", source)
-        self.assertIn("appearance_layout.addWidget(color_widget", source)
-        self.assertNotIn("self.color_preview = QPushButton()", source)
-        self.assertNotIn("MATERIAL_COLOR_PICK_BUTTON_TEXT", constants_source)
-        self.assertNotIn("_sync_color_preview", render_source)
+    def test_display_panel_exposes_material_color_button(self):
+        from source_behavior_fixtures import containing_layout
+        from unittest.mock import patch
+
+        w = self.window
+        self.assertTrue(w.display_group.isAncestorOf(w.material_color_button))
+        self.assertFalse(hasattr(w, "material_color_default_button"))
+        group = w.material_color_button.parentWidget()
+        layout = containing_layout(w.display_group.layout(), group)
+        self.assertIsNotNone(layout)
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QApplication
+
+        QApplication.processEvents()
+        color_y = w.material_color_button.mapTo(w.display_group, QPoint()).y()
+        for button in (w.gradient_button, w.field_view_button, w.section_button):
+            self.assertLess(color_y, button.mapTo(w.display_group, QPoint()).y())
+        with patch.object(
+            w, "_build_appearance_dialog", wraps=w._build_appearance_dialog
+        ) as build:
+            needs_build = w.appearance_dialog is None
+            w.material_color_button.click()
+        self.assertIsNotNone(w.appearance_dialog)
+        self.assertEqual(int(needs_build), build.call_count)
+        self.assertTrue(w.appearance_dialog.isVisible())
+        w.appearance_dialog.hide()
+
+    def test_display_dialog_owns_color_pick_and_default_controls(self):
+        from PySide6.QtWidgets import QGroupBox
+        from PySide6.QtGui import QColor
+        from unittest.mock import patch
+
+        w = self.window
+        if w.appearance_dialog is None:
+            w._build_appearance_dialog()
+        controls = w.appearance_dialog.findChild(QGroupBox, "AppearanceControlsGroup")
+        self.assertTrue(controls.isAncestorOf(w.color_pick_button))
+        self.assertTrue(controls.isAncestorOf(w.color_default_button))
+        self.assertEqual(
+            (-DISPLAY_TONE_SLIDER_ABS_MAX, DISPLAY_TONE_SLIDER_ABS_MAX),
+            (w.tone_slider.minimum(), w.tone_slider.maximum()),
+        )
+        with patch(
+            "PySide6.QtWidgets.QColorDialog.getColor", return_value=QColor("#123456")
+        ):
+            w.color_pick_button.click()
+        self.assertEqual("#123456", w.current_color)
+        w.color_default_button.click()
+        self.assertEqual(MODEL_COLOR, w.current_color)
 
     def test_basic_material_colors_use_the_canonical_render_path(self) -> None:
         """Basic swatches must not restore a separate legacy color path."""
@@ -68,15 +107,17 @@ class MaterialColorDisplayTest(unittest.TestCase):
         self.assertEqual(colors["Blue"], probe.current_color)
         self.assertEqual([False], probe.update_surface_material_values)
 
-    def test_display_dialog_field_labels_are_not_bold(self) -> None:
-        """Display dialog field labels must not return to the old bold style."""
-        source = APPEARANCE_PATH.read_text(encoding="utf-8")
-        constants_source = (ROOT / "constants.py").read_text(encoding="utf-8")
-        label_block = source.split("QLabel#AppearanceFieldLabel", maxsplit=1)[1]
-        label_block = label_block.split("bind_window_size_state", maxsplit=1)[0]
-        self.assertIn("APPEARANCE_FIELD_LABEL_FONT_WEIGHT = 400", constants_source)
-        self.assertIn("font-weight: {APPEARANCE_FIELD_LABEL_FONT_WEIGHT}", label_block)
-        self.assertNotIn("font-weight: 700", label_block)
+    def test_display_dialog_field_labels_are_not_bold(self):
+        from PySide6.QtWidgets import QLabel
+
+        w = self.window
+        if w.appearance_dialog is None:
+            w._build_appearance_dialog()
+        labels = w.appearance_dialog.findChildren(QLabel, "AppearanceFieldLabel")
+        self.assertTrue(labels)
+        for label in labels:
+            label.ensurePolished()
+            self.assertFalse(label.font().bold(), label.text())
 
     def test_material_color_controls_share_sync_path(self) -> None:
         """Display and dialog color controls must update from the same render color."""
@@ -107,8 +148,14 @@ class MaterialColorDisplayTest(unittest.TestCase):
         self.assertEqual(SURFACE_MESH_EDGE_OPACITY, probe.surface_mesh_edge_opacity)
         self.assertEqual(DEFAULT_MATERIAL_ROUGHNESS, probe.roughness_slider.value)
         self.assertEqual(DEFAULT_MATERIAL_METALLIC, probe.metallic_slider.value)
-        self.assertEqual(_azimuth_to_slider(DEFAULT_LIGHT_AZIMUTH_DEGREES), probe.light_az_slider.value)
-        self.assertEqual(_elevation_to_slider(DEFAULT_LIGHT_ELEVATION_DEGREES), probe.light_el_slider.value)
+        self.assertEqual(
+            _azimuth_to_slider(DEFAULT_LIGHT_AZIMUTH_DEGREES),
+            probe.light_az_slider.value,
+        )
+        self.assertEqual(
+            _elevation_to_slider(DEFAULT_LIGHT_ELEVATION_DEGREES),
+            probe.light_el_slider.value,
+        )
         self.assertIn(f"background: {MODEL_COLOR}", probe.material_color_button.style)
 
     def test_tone_zero_restores_exact_material_color(self) -> None:
@@ -127,7 +174,10 @@ class MaterialColorDisplayTest(unittest.TestCase):
             red, green, blue = _rgb_tuple(_compute_display_color(MODEL_COLOR, tone))
             base = _rgb_tuple(MODEL_COLOR)
             channels = (red, green, blue)
-            for low, high in zip(sorted(range(3), key=base.__getitem__), sorted(range(3), key=base.__getitem__)[1:]):
+            for low, high in zip(
+                sorted(range(3), key=base.__getitem__),
+                sorted(range(3), key=base.__getitem__)[1:],
+            ):
                 self.assertGreater(channels[high], channels[low])
 
     def test_invalid_tone_value_falls_back_to_selected_color(self) -> None:
@@ -162,13 +212,16 @@ class MaterialColorDisplayTest(unittest.TestCase):
         self.assertAlmostEqual(0.6, prop.metallic)
         self.assertEqual(1, probe.plotter.render_count)
 
-    def test_tone_does_not_restore_old_hsv_value_path(self) -> None:
-        """Tone must stay off the old HSV value-only adjustment path."""
-        source = (ROOT / "ui_components" / "custom_widgets.py").read_text(encoding="utf-8")
-        block = source.split("def _compute_display_color", maxsplit=1)[1]
-        block = block.split("def _slider_to_azimuth", maxsplit=1)[0]
-        self.assertNotIn("rgb_to_hsv", block)
-        self.assertNotIn("hsv_to_rgb", block)
+    def test_tone_does_not_restore_old_hsv_value_path(self):
+        from PySide6.QtGui import QColor
+
+        for color in ("#000000", "#FFFFFF", "#808080"):
+            for tone in (-200, 0, 200):
+                adjusted = QColor(_compute_display_color(color, tone))
+                self.assertEqual(adjusted.red(), adjusted.green())
+                self.assertEqual(adjusted.green(), adjusted.blue())
+        self.assertNotEqual("#000000", _compute_display_color("#000000", 200))
+        self.assertNotEqual("#FFFFFF", _compute_display_color("#FFFFFF", -200))
 
 
 class _PaletteProbe:
@@ -294,10 +347,15 @@ class _FakeActorProperty:
         self.metallic = value
 
 
-def _prepare_hybrid_material_probe(probe: "_ProbeRender", prop: "_FakeActorProperty") -> None:
+def _prepare_hybrid_material_probe(
+    probe: "_ProbeRender", prop: "_FakeActorProperty"
+) -> None:
     probe.current_mesh = object()
     probe.current_model = SimpleNamespace(
-        overlay_info={"mode": "Hybrid", "structures": [{"color": "#E53935"}, {"color": "#1E88E5"}]}
+        overlay_info={
+            "mode": "Hybrid",
+            "structures": [{"color": "#E53935"}, {"color": "#1E88E5"}],
+        }
     )
     probe.gradient_enabled = False
     probe.field_view_enabled = False
@@ -310,7 +368,7 @@ def _prepare_hybrid_material_probe(probe: "_ProbeRender", prop: "_FakeActorPrope
 
 def _rgb_tuple(color: str) -> tuple[int, int, int]:
     raw = color.lstrip("#")
-    return tuple(int(raw[index:index + 2], 16) for index in (0, 2, 4))
+    return tuple(int(raw[index : index + 2], 16) for index in (0, 2, 4))
 
 
 if __name__ == "__main__":

@@ -1,17 +1,15 @@
-import inspect
-import unittest
-
-from ui_components import fusion_pages
+from source_behavior_fixtures import select_mode
+from source_behavior_fixtures import behavior_window  # noqa: F401
 
 
-class FusionRegionOrderTests(unittest.TestCase):
-    def test_fusion_sequence_adds_structure_before_merge(self):
-        source = inspect.getsource(fusion_pages.rebuild_sequential_regions)
-
-        frame_add = source.index("layout.addWidget(frame)")
-        merge_add = source.index("layout.addWidget(merge_frame)")
-        self.assertLess(frame_add, merge_add)
-
-
-if __name__ == "__main__":
-    unittest.main()
+def test_fusion_sequence_adds_structure_before_merge(window):
+    select_mode(window, "fusion", "Fusion")
+    layout = window.fusion_sequence_layout
+    regions = window.fusion_region_widgets
+    merges = window.fusion_merge_widgets
+    assert len(regions) >= 2 and len(merges) == len(regions) - 1
+    for index, merge in enumerate(merges):
+        assert layout.indexOf(regions[index]["frame"]) < layout.indexOf(merge["frame"])
+        assert layout.indexOf(merge["frame"]) < layout.indexOf(
+            regions[index + 1]["frame"]
+        )

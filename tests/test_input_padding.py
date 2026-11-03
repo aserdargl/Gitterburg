@@ -1,55 +1,70 @@
-from __future__ import annotations
+from source_behavior_fixtures import clean_widgets  # noqa: F401
+import re
 
-from pathlib import Path
-import unittest
-
-
-class InputPaddingTest(unittest.TestCase):
-    """Regression checks for compact input box padding."""
-
-    def test_global_line_edit_padding_is_zero(self) -> None:
-        """Global QLineEdit inputs must keep zero internal padding."""
-        source = Path("ui_components/main_window_form_mixin.py").read_text(encoding="utf-8")
-        block = source[source.index("def _global_line_edit_style"):source.index("def _global_spinbox_style")]
-
-        self.assertIn("border-radius: 4px; padding: 0px; font-size: 10pt;", block)
-        self.assertNotIn("border-radius: 4px; padding: 0px 10px; font-size: 10pt;", block)
-
-    def test_app_stylesheet_line_edit_padding_is_zero(self) -> None:
-        """App-level QLineEdit stylesheet must not restore old padding."""
-        source = Path("styles.py").read_text(encoding="utf-8")
-        line_edit_block = source[source.index("QLineEdit {{"):source.index("QLineEdit:focus {{")]
-
-        self.assertIn("padding: 0px;", line_edit_block)
-
-    def test_dropdown_right_padding_is_zero_in_shared_styles(self) -> None:
-        """Shared QComboBox styles must keep left padding and zero right padding."""
-        styles_source = Path("styles.py").read_text(encoding="utf-8")
-        form_source = Path("ui_components/main_window_form_mixin.py").read_text(encoding="utf-8")
-        fields_source = Path("ui_components/mode_page_fields_mixin.py").read_text(encoding="utf-8")
-        sticky_bar_source = Path("ui_components/sticky_actions_bar_constants.py").read_text(encoding="utf-8")
-        ui_edit_source = Path("ui_components/ui_edit_mixin.py").read_text(encoding="utf-8")
-        global_combo_block = styles_source[styles_source.index("QComboBox {{"):styles_source.index("QComboBox::item {{")]
-        section_combo_block = styles_source[
-            styles_source.rindex("QComboBox {{", 0, styles_source.index("QDoubleSpinBox {{")):
-            styles_source.index("QDoubleSpinBox {{")
-        ]
-        form_combo_block = form_source[
-            form_source.index("def _global_dropdown_style"):
-            form_source.index("def _global_line_edit_style")
-        ]
-
-        self.assertIn("padding: 2px 0px 2px 6px;", global_combo_block)
-        self.assertIn("padding: 4px 0px 4px 10px;", section_combo_block)
-        self.assertIn("padding: 2px 0px 2px 6px;", form_combo_block)
-        self.assertIn("padding: 0px 0px 0px 2px;", fields_source)
-        self.assertIn("padding: 0px 0px 0px 2px;", sticky_bar_source)
-        self.assertIn("padding-right: 0px;", ui_edit_source)
-        self.assertNotIn("QLineEdit, QComboBox, QPlainTextEdit", styles_source)
-        self.assertNotIn("padding: 2px 20px 2px 6px;", styles_source + form_source)
-        self.assertNotIn("padding: 0px 2px;", fields_source + sticky_bar_source)
-        self.assertNotIn("padding: 2px 24px 2px 6px;", ui_edit_source)
+from styles import get_global_stylesheet, get_section_control_stylesheet
+from ui_components.main_window_form_mixin import MainWindowFormMixin
 
 
-if __name__ == "__main__":
-    unittest.main()
+def declarations(style, selector):
+    block = re.search(re.escape(selector) + r"\s*\{([^}]+)\}", style)
+    assert block, selector
+    return dict(
+        item.strip().split(":", 1) for item in block[1].split(";") if ":" in item
+    )
+
+
+def test_global_line_edit_padding_is_zero():
+    values = declarations(MainWindowFormMixin()._global_line_edit_style(), "QLineEdit")
+    assert values["padding"].strip() == "0px"
+    assert values["border-radius"].strip() == "4px"
+    assert values["font-size"].strip() == "10pt"
+
+
+def test_app_stylesheet_line_edit_padding_is_zero():
+    assert (
+        declarations(get_global_stylesheet(), "QLineEdit")["padding"].strip() == "0px"
+    )
+
+
+@__import__("pytest").mark.usefixtures("clean_widgets")
+def test_dropdown_right_padding_is_zero_in_shared_styles():
+    assert (
+        declarations(get_global_stylesheet(), "QComboBox")["padding"].strip()
+        == "2px 0px 2px 6px"
+    )
+    assert (
+        declarations(get_section_control_stylesheet(), "QComboBox")["padding"].strip()
+        == "4px 0px 4px 10px"
+    )
+    assert (
+        declarations(MainWindowFormMixin()._global_dropdown_style(), "QComboBox")[
+            "padding"
+        ].strip()
+        == "2px 0px 2px 6px"
+    )
+    from ui_components.sticky_actions_bar_constants import STICKY_MESH_UNIT_COMBO_STYLE
+
+    assert (
+        declarations(STICKY_MESH_UNIT_COMBO_STYLE, "QComboBox")["padding"].strip()
+        == "0px 0px 0px 2px"
+    )
+
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QComboBox
+    from ui_components.mode_page_fields_mixin import ModePageFieldsMixin
+    from ui_components.ui_edit_mixin import UiEditMixin
+
+    fields = ModePageFieldsMixin()
+    fields.app = SimpleNamespace(inputs={})
+    combo = fields._mesh_unit_combo("Normal_mesh", "mm")
+    assert (
+        declarations(combo.styleSheet(), "QComboBox")["padding"].strip()
+        == "0px 0px 0px 2px"
+    )
+    editor = UiEditMixin()
+    editor._ui_edit_qss_selector = lambda widget: "QComboBox"
+    style = editor._style_from_ui_layout_overrides(
+        QComboBox(), {"padding_x": 6, "padding_y": 2}
+    )
+    assert declarations(style, "QComboBox")["padding-right"].strip() == "0px"
+    assert declarations(style, "QComboBox")["padding-left"].strip() == "6px"

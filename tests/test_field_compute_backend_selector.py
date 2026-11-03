@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
 
 import numpy as np
 
@@ -101,18 +100,29 @@ class FieldComputeBackendSelectorTest(unittest.TestCase):
         self.assertEqual(1, first.warmup_calls)
         self.assertEqual(1, second.warmup_calls)
 
-    def test_old_cuda_request_path_cannot_return(self) -> None:
-        root = Path(__file__).resolve().parents[1]
-        source_roots = (root / "services", root / "browser")
-        sources = "\n".join(
-            path.read_text(encoding="utf-8")
-            for source_root in source_roots
-            for path in source_root.rglob("*.py")
-        )
+    def test_old_cuda_request_path_cannot_return(self):
+        for legacy in (False, True):
+            cuda = _BackendStub("cuda", "CUDA", True)
+            selector = FieldComputeBackendSelector((cuda,))
+            selection = selector.select(
+                "Normal",
+                {
+                    COMPUTE_BACKEND_PREFERENCE_KEY: COMPUTE_BACKEND_CPU,
+                    "cuda_generation_requested": legacy,
+                },
+                "tpms",
+            )
+            self.assertIsNone(selection.backend)
+            self.assertEqual(0, cuda.warmup_calls)
 
-        self.assertNotIn("CUDA_GENERATION_REQUESTED_KEY", sources)
-        self.assertNotIn('"cuda_generation_requested"', sources)
-        self.assertNotIn("warm_cuda_tpms_backend", sources)
+        # A stale false flag must not suppress centrally selected acceleration.
+        for legacy in (False, True):
+            cuda = _BackendStub("cuda", "CUDA", True)
+            selection = FieldComputeBackendSelector((cuda,)).select(
+                "Normal", {"cuda_generation_requested": legacy}, "tpms"
+            )
+            self.assertIs(cuda, selection.backend)
+            self.assertEqual(1, cuda.warmup_calls)
 
     def test_mixed_fusion_backend_is_recognized_as_accelerated(self) -> None:
         self.assertTrue(

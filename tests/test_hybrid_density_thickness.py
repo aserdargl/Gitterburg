@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from source_behavior_fixtures import select_mode
+
 import unittest
-from pathlib import Path
 
 import numpy as np
 
@@ -10,7 +11,10 @@ from services.model_physical_thickness import (
     threshold_for_physical_thickness,
 )
 from services.reported_physical_thickness import reported_physical_thickness
-from services.model_service_constants import FIELD_THICKNESS_KEY, THICKNESS_CONTROL_MODE_KEY
+from services.model_service_constants import (
+    FIELD_THICKNESS_KEY,
+    THICKNESS_CONTROL_MODE_KEY,
+)
 from services.model_service_fields import _build_sequential_merge
 from services.model_value_validator import validate_model_values
 from ui_components.mode_value_collectors import (
@@ -20,8 +24,16 @@ from ui_components.mode_value_collectors import (
 )
 
 
+import pytest
+from source_behavior_fixtures import behavior_window  # noqa: F401
+
+
 class HybridDensityThicknessTest(unittest.TestCase):
     """Regression checks for Hybrid density and thickness control."""
+
+    @pytest.fixture(autouse=True)
+    def _behavior_host(self, window):
+        self.window = window
 
     def test_physical_thickness_conversion_round_trips(self) -> None:
         """The shared density/thickness conversion must use one gradient model."""
@@ -58,7 +70,12 @@ class HybridDensityThicknessTest(unittest.TestCase):
     def test_hybrid_card_values_include_thickness_without_cell_control(self) -> None:
         """Hybrid cards must carry thickness mode even without per-card Cell input."""
         region = _hybrid_region()
-        values = collect_structure_values([region], lambda _region: "tpms", lambda *_args: "#fff", structure_density_value)
+        values = collect_structure_values(
+            [region],
+            lambda _region: "tpms",
+            lambda *_args: "#fff",
+            structure_density_value,
+        )
         self.assertEqual("thickness", values[0][THICKNESS_CONTROL_MODE_KEY])
         self.assertEqual(0.6, values[0][FIELD_THICKNESS_KEY])
         self.assertNotIn("cell", values[0])
@@ -77,50 +94,102 @@ class HybridDensityThicknessTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Structure 1 thickness"):
             validate_model_values("Hybrid", values)
 
-    def test_hybrid_card_renders_shared_mode_control(self) -> None:
-        """Hybrid UI must render the shared density/thickness button."""
-        source = Path("ui_components/fusion_card_builders.py").read_text(encoding="utf-8")
-        self.assertIn("mode == HYBRID_MODE or _core_structure_controls_enabled", source)
-        self.assertIn("hybrid_row.addWidget(density_mode)", source)
+    def test_hybrid_card_renders_shared_mode_control(self):
+        w = self.window
+        select_mode(w, "lattice", "Hybrid")
+        region = w.hybrid_region_widgets[0]
+        button = region["density_mode"]
+        self.assertTrue(button.isCheckable())
+        button.setChecked(False)
+        self.assertEqual("Thickness", button.text())
+        self.assertEqual("Thick.", region["density_label"].text())
+        button.setChecked(True)
+        self.assertEqual("Density", button.text())
 
-    def test_fusion_structure_rows_identify_density_and_cell_controls(self) -> None:
-        """Fusion must place density by its title and Equation after its selectors."""
-        source = Path("ui_components/fusion_card_builders.py").read_text(encoding="utf-8")
-        block = source.split("def _add_fusion_structure_header_controls", 1)[1].split("def make_structure_card", 1)[0]
+    def test_fusion_structure_rows_identify_density_and_cell_controls(self):
+        from PySide6.QtWidgets import QLabel, QCheckBox
 
-        self.assertLess(block.index("header_row.addWidget(density_mode)"), block.index("header_row.addWidget(density_input)"))
-        self.assertLess(block.index('header_row.addWidget(cell_label'), block.index("header_row.addWidget(cell_input)"))
-        self.assertNotIn("equation", block)
-        self.assertNotIn("custom_check", source)
+        w = self.window
+        select_mode(w, "fusion", "Fusion")
+        region = w.fusion_region_widgets[0]
+        density = region["density"]
+        cell = region["cell"]
+        from source_behavior_fixtures import containing_layout
 
-    def test_fusion_equation_choice_uses_structure_dropdown(self) -> None:
-        """Sequential structures must expose Equation as the final dropdown choice."""
-        source = Path("ui_components/fusion_card_builders.py").read_text(encoding="utf-8")
+        row = containing_layout(density.parentWidget().layout(), density)
+        self.assertLess(row.indexOf(region["density_mode"]), row.indexOf(density))
+        labels = [
+            x for x in cell.parentWidget().findChildren(QLabel) if x.text() == "Cell"
+        ]
+        self.assertEqual(1, len(labels))
+        self.assertLess(row.indexOf(labels[0]), row.indexOf(cell))
+        self.assertFalse(
+            any(
+                "equation" in c.text().lower()
+                for c in region["frame"].findChildren(QCheckBox)
+            )
+        )
 
-        self.assertIn("items_with_equation_choice(", source)
-        self.assertIn("type_combo.currentTextChanged.connect(_sync_equation_editor)", source)
-        self.assertNotIn("make_equation_toggle_button", source)
-        self.assertNotIn("custom_check", source)
+    def test_fusion_equation_choice_uses_structure_dropdown(self):
+        w = self.window
+        select_mode(w, "fusion", "Fusion")
+        region = w.fusion_region_widgets[0]
+        combo = region["tpms"]
+        editor = region["eq"]
+        self.assertEqual("Equation", combo.itemText(combo.count() - 1))
+        combo.setCurrentIndex(0)
+        self.assertTrue(editor.isHidden())
+        combo.setCurrentIndex(combo.count() - 1)
+        self.assertFalse(editor.isHidden())
+        combo.setCurrentIndex(0)
+        self.assertTrue(editor.isHidden())
 
-    def test_standard_mode_equation_choice_uses_structure_dropdown(self) -> None:
-        """Normal mode pages must use the shared final Equation choice."""
-        pages_source = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
-
-        self.assertIn("items_with_equation_choice(self._items_for_mode(mode))", pages_source)
-        self.assertNotIn("_attach_mode_equation_toggle", pages_source)
+    def test_standard_mode_equation_choice_uses_structure_dropdown(self):
+        w = self.window
+        select_mode(w, "lattice", "Normal")
+        combo = w.inputs["Normal_type"]
+        editor = w.inputs["Normal_custom_eq"]
+        self.assertEqual("Equation", combo.itemText(combo.count() - 1))
+        combo.setCurrentIndex(combo.count() - 1)
+        self.assertFalse(editor.isHidden())
+        combo.setCurrentIndex(0)
+        self.assertTrue(editor.isHidden())
 
     def test_fusion_ignores_removed_contact_tolerance_value(self) -> None:
         """Old Fusion contact_tolerance data must not change generated fields."""
         x_grid, y_grid, z_grid = _regular_grids()
         mask = np.ones(x_grid.shape, dtype=bool)
-        structures = [_structure("S1", "density", 35.0, 1.0), _structure("S2", "density", 55.0, 1.0)]
+        structures = [
+            _structure("S1", "density", 35.0, 1.0),
+            _structure("S2", "density", 55.0, 1.0),
+        ]
         base = _build_sequential_merge(
-            "Fusion", structures, [{"method": "smoothstep"}], "Z",
-            x_grid, y_grid, z_grid, x_grid, y_grid, z_grid, [2.0, 2.0, 2.0], mask
+            "Fusion",
+            structures,
+            [{"method": "smoothstep"}],
+            "Z",
+            x_grid,
+            y_grid,
+            z_grid,
+            x_grid,
+            y_grid,
+            z_grid,
+            [2.0, 2.0, 2.0],
+            mask,
         )
         stale = _build_sequential_merge(
-            "Fusion", structures, [{"method": "smoothstep", "contact_tolerance": 0.9}], "Z",
-            x_grid, y_grid, z_grid, x_grid, y_grid, z_grid, [2.0, 2.0, 2.0], mask
+            "Fusion",
+            structures,
+            [{"method": "smoothstep", "contact_tolerance": 0.9}],
+            "Z",
+            x_grid,
+            y_grid,
+            z_grid,
+            x_grid,
+            y_grid,
+            z_grid,
+            [2.0, 2.0, 2.0],
+            mask,
         )
 
         np.testing.assert_allclose(stale[0], base[0])
@@ -160,7 +229,9 @@ class _EquationControl:
 
 
 def _hybrid_region() -> dict[str, object]:
-    density = _TextControl("0.6", {STRUCTURE_DENSITY_PROPERTY: "35", FIELD_THICKNESS_KEY: "0.6"})
+    density = _TextControl(
+        "0.6", {STRUCTURE_DENSITY_PROPERTY: "35", FIELD_THICKNESS_KEY: "0.6"}
+    )
     return {
         "name": _TextControl("S1"),
         "tpms": _ComboControl(),
@@ -178,12 +249,30 @@ def _regular_grids() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 def _hybrid_description() -> str:
     x_grid, y_grid, z_grid = _regular_grids()
-    structures = [_structure("S1", "density", 50.0, 1.0), _structure("S2", "thickness", 0.0, 0.4)]
-    result = _build_sequential_merge("Hybrid", structures, [{"method": "smoothstep"}], "Z", x_grid, y_grid, z_grid, x_grid, y_grid, z_grid, [2.0, 2.0, 2.0], np.ones(x_grid.shape, dtype=bool))
+    structures = [
+        _structure("S1", "density", 50.0, 1.0),
+        _structure("S2", "thickness", 0.0, 0.4),
+    ]
+    result = _build_sequential_merge(
+        "Hybrid",
+        structures,
+        [{"method": "smoothstep"}],
+        "Z",
+        x_grid,
+        y_grid,
+        z_grid,
+        x_grid,
+        y_grid,
+        z_grid,
+        [2.0, 2.0, 2.0],
+        np.ones(x_grid.shape, dtype=bool),
+    )
     return result[3]
 
 
-def _structure(name: str, mode: str, density: float, thickness: float) -> dict[str, object]:
+def _structure(
+    name: str, mode: str, density: float, thickness: float
+) -> dict[str, object]:
     return {
         "name": name,
         "family": "tpms",
@@ -195,7 +284,10 @@ def _structure(name: str, mode: str, density: float, thickness: float) -> dict[s
 
 
 def _hybrid_values() -> dict[str, object]:
-    structures = [_structure("S1", "thickness", 0.0, 0.6), _structure("S2", "density", 35.0, 1.0)]
+    structures = [
+        _structure("S1", "thickness", 0.0, 0.6),
+        _structure("S2", "density", 35.0, 1.0),
+    ]
     return {
         "length": 10.0,
         "width": 10.0,

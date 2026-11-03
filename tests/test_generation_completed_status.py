@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
 
 from services.model_service_constants import GENERATION_COMPLETED_STAGE
 from services.generation_progress import GenerationProgress
@@ -20,11 +19,17 @@ class GenerationCompletedStatusTest(unittest.TestCase):
         MainWindowLayoutMixin._update_generation_progress(host)
         self.assertEqual("Hybrid metrics", host.status.text)
 
-    def test_render_stops_progress_before_writing_final_status(self) -> None:
-        """Rendering a completed model must stop progress updates first."""
-        source = Path("ui_components/main_window_generation_mixin.py").read_text(encoding="utf-8")
-        body = source.split("def _render_current_model", 1)[1].split("def _stop_generation_progress_updates", 1)[0]
-        self.assertLess(body.index("_stop_generation_progress_updates"), body.index("_set_generation_status_text"))
+    def test_render_stops_progress_before_writing_final_status(self):
+        from unittest.mock import Mock
+        from services.render_result import RenderResult
+
+        host = MainWindowGenerationMixin()
+        calls = []
+        host._try_render_current_model = Mock(return_value=RenderResult.available())
+        host._stop_generation_progress_updates = lambda: calls.append("stop")
+        host._set_generation_status_text = lambda *args: calls.append(("status", args))
+        host._render_current_model("Normal", False)
+        self.assertEqual(["stop", ("status", ("Normal", False, True))], calls)
 
     def test_cancelled_progress_is_hidden_and_reset(self) -> None:
         """A cancelled percentage must not return when the bar is shown again."""

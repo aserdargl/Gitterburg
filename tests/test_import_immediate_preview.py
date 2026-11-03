@@ -6,9 +6,14 @@ from types import SimpleNamespace
 import pyvista as pv
 import vedo
 
-from services.import_preview_mesh import load_import_preview_mesh, load_region_import_preview
+from services.import_preview_mesh import (
+    load_import_preview_mesh,
+    load_region_import_preview,
+)
 from services.region_project_domain import RegionRecipe
-from ui_components.geometry_background_callbacks_mixin import GeometryBackgroundCallbacksMixin
+from ui_components.geometry_background_callbacks_mixin import (
+    GeometryBackgroundCallbacksMixin,
+)
 from ui_components.region_designer_preview_mixin import RegionDesignerPreviewMixin
 from ui_components.render_scalar_mixin import RenderScalarMixin
 
@@ -41,7 +46,9 @@ class _ImportHost(GeometryBackgroundCallbacksMixin):
         self.csa_enabled = True
         self.field_view_enabled = True
 
-    def _sync_imported_geometry_boundary_options(self, auto_select: bool = False) -> None:
+    def _sync_imported_geometry_boundary_options(
+        self, auto_select: bool = False
+    ) -> None:
         self.auto_select = auto_select
 
     def _update_gradient_button_state(self) -> None:
@@ -76,18 +83,60 @@ def test_boundary_import_renders_raw_mesh_immediately() -> None:
     assert not host.gradient_enabled
 
 
-def test_all_geometry_import_surfaces_use_immediate_preview_route() -> None:
-    """Texture and both Region import screens must keep the shared preview path."""
-    texture = (ROOT / "ui_components" / "texture_selection_mixin.py").read_text(encoding="utf-8")
-    studio = (ROOT / "ui_components" / "region_studio_contacts_mixin.py").read_text(encoding="utf-8")
-    designer = (ROOT / "ui_components" / "region_designer_table_mixin.py").read_text(encoding="utf-8")
+def test_all_geometry_import_surfaces_use_immediate_preview_route(
+    tmp_path, monkeypatch
+):
+    from unittest.mock import Mock
+    from ui_components import texture_selection_mixin as texture
+    from ui_components import region_studio_contacts_mixin as studio
+    from ui_components import region_designer_table_mixin as designer
 
-    assert "self._show_imported_mesh(geometry.mesh, reset_camera=True, native_source=" in texture
-    assert "self._show_region_import_preview()" in studio
-    assert "self._show_imported_regions()" in designer
+    path = tmp_path / "part.stl"
+    pv.Cube().triangulate().save(path)
+    host = texture.TextureSelectionMixin()
+    for name in (
+        "_reset_texture_history",
+        "_clear_texture_preview_cache",
+        "_bind_imported_texture_selection",
+        "_update_texture_history_controls",
+        "_show_imported_mesh",
+    ):
+        setattr(host, name, Mock())
+    host.status = Mock()
+    geometry = SimpleNamespace(
+        mesh=object(), path=str(path), step_native_source=object()
+    )
+    host._commit_texture_geometry(geometry)
+    host._show_imported_mesh.assert_called_once_with(
+        geometry.mesh, reset_camera=True, native_source=geometry.step_native_source
+    )
+    region = studio.RegionStudioContactsMixin()
+    region.app = SimpleNamespace(
+        region_studio_project=SimpleNamespace(regions=[]),
+        region_studio_status=Mock(),
+        status=Mock(),
+    )
+    region._region_studio_refresh_table = Mock()
+    region._region_contacts_refresh = Mock()
+    region._show_region_import_preview = Mock()
+    monkeypatch.setattr(studio, "get_open_file_names", lambda *args: [str(path)])
+    region._region_studio_import()
+    assert len(region.app.region_studio_project.regions) == 1
+    region._show_region_import_preview.assert_called_once_with()
+    host = designer.RegionDesignerTableMixin()
+    host.project = SimpleNamespace(regions=[], transitions=[])
+    host._populate_table = Mock()
+    host._show_imported_regions = Mock()
+    host._set_host_status = Mock()
+    monkeypatch.setattr(designer, "get_open_file_names", lambda *args: [str(path)])
+    host.add_stl_regions()
+    assert len(host.project.regions) == 1
+    host._show_imported_regions.assert_called_once_with()
 
 
-def test_multiple_imports_are_combined_for_one_immediate_preview(tmp_path: Path) -> None:
+def test_multiple_imports_are_combined_for_one_immediate_preview(
+    tmp_path: Path,
+) -> None:
     """Every selected file must be visible in the combined import preview."""
     first_path = tmp_path / "first.stl"
     second_path = tmp_path / "second.stl"
@@ -101,12 +150,16 @@ def test_multiple_imports_are_combined_for_one_immediate_preview(tmp_path: Path)
     assert mesh.bounds[1] > 2.0
 
 
-def test_region_designer_keeps_colored_import_preview_as_current_model(tmp_path: Path) -> None:
+def test_region_designer_keeps_colored_import_preview_as_current_model(
+    tmp_path: Path,
+) -> None:
     """Region Designer must retain colored import metadata for immediate redraws."""
     host = _DesignerPreviewHost()
     path = tmp_path / "region.stl"
     pv.Cube().triangulate().save(path)
-    preview = load_region_import_preview((RegionRecipe("R1", str(path), color="#E53935"),))
+    preview = load_region_import_preview(
+        (RegionRecipe("R1", str(path), color="#E53935"),)
+    )
 
     host._render_imported_preview(preview)
 
@@ -114,7 +167,9 @@ def test_region_designer_keeps_colored_import_preview_as_current_model(tmp_path:
     assert host.rendered_model.overlay_info["regions"][0]["color"] == "#E53935"
 
 
-def test_region_import_preview_preserves_r1_r2_colors_and_face_ranges(tmp_path: Path) -> None:
+def test_region_import_preview_preserves_r1_r2_colors_and_face_ranges(
+    tmp_path: Path,
+) -> None:
     """Separated imported objects must reach the renderer with their recipe colors."""
     paths = (tmp_path / "r1.stl", tmp_path / "r2.stl")
     pv.Cube(center=(-2.0, 0.0, 0.0)).triangulate().save(paths[0])
@@ -148,10 +203,12 @@ def test_imported_r1_r2_actor_uses_exact_assigned_colors(tmp_path: Path) -> None
     paths = (tmp_path / "red.stl", tmp_path / "blue.stl")
     pv.Cube(center=(-2.0, 0.0, 0.0)).triangulate().save(paths[0])
     pv.Cube(center=(2.0, 0.0, 0.0)).triangulate().save(paths[1])
-    preview = load_region_import_preview((
-        RegionRecipe("R1", str(paths[0]), color="#E53935"),
-        RegionRecipe("R2", str(paths[1]), color="#1E88E5"),
-    ))
+    preview = load_region_import_preview(
+        (
+            RegionRecipe("R1", str(paths[0]), color="#E53935"),
+            RegionRecipe("R2", str(paths[1]), color="#1E88E5"),
+        )
+    )
     actor = vedo.Mesh(preview.mesh)
 
     assert _RegionColorHost(preview.overlay_info)._apply_region_cell_colors(actor)

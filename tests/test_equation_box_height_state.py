@@ -6,7 +6,11 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
-from constants import EQUATION_BOX_HEIGHT_KEY, EQUATION_TEXT_MIN_HEIGHT, EQUATION_TEXT_USER_MAX_HEIGHT
+from constants import (
+    EQUATION_BOX_HEIGHT_KEY,
+    EQUATION_TEXT_MIN_HEIGHT,
+    EQUATION_TEXT_USER_MAX_HEIGHT,
+)
 from services.equation_box_height_state import (
     load_custom_equation_editor_height,
     load_equation_box_height,
@@ -15,6 +19,12 @@ from services.equation_box_height_state import (
 )
 from ui_components.custom_widgets import _ResizableDragScrollPlainTextEdit
 from ui_components.mode_page_equation_mixin import ModePageEquationMixin
+
+
+import pytest
+from source_behavior_fixtures import clean_widgets  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("clean_widgets")
 
 
 class EquationBoxHeightStateTests(unittest.TestCase):
@@ -31,7 +41,12 @@ class EquationBoxHeightStateTests(unittest.TestCase):
             save_equation_box_height(180, state_file)
 
             self.assertEqual(load_equation_box_height(state_file), 180)
-            self.assertEqual(json.loads(state_file.read_text(encoding="utf-8"))[EQUATION_BOX_HEIGHT_KEY], 180)
+            self.assertEqual(
+                json.loads(state_file.read_text(encoding="utf-8"))[
+                    EQUATION_BOX_HEIGHT_KEY
+                ],
+                180,
+            )
 
     def test_old_or_invalid_height_path_does_not_restore(self) -> None:
         """Legacy or invalid state must not bring the removed auto path back."""

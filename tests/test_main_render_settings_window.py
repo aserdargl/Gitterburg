@@ -20,51 +20,71 @@ EXPORT_MIXIN_PATH = ROOT / "ui_components" / "render_export_mixin.py"
 PLACEMENT_PATH = ROOT / "ui_components" / "window_screen_placement.py"
 
 
+import pytest
+from source_behavior_fixtures import behavior_window  # noqa: F401
+
+
 class MainRenderSettingsWindowTest(unittest.TestCase):
     """Protect the single-viewport Render settings path."""
 
-    def test_settings_window_uses_the_main_plotter(self) -> None:
-        """Render settings must target the existing viewport renderer."""
-        source = SETTINGS_PATH.read_text(encoding="utf-8")
+    @pytest.fixture(autouse=True)
+    def _behavior_host(self, window):
+        self.window = window
 
-        self.assertIn("class MainRenderSettingsWindow", source)
-        self.assertIn("self._plotter = self._owner.plotter", source)
-        self.assertNotIn("class _VedoCompareWindow", source)
-        self.assertNotIn("QVTKRenderWindowInteractor", source)
-        self.assertNotIn("vedo_module().Plotter", source)
+    def settings(self):
+        w = self.window
+        if getattr(w, "main_render_settings_window", None) is None:
+            w.main_render_settings_window = MainRenderSettingsWindow(
+                w, w.render_preset_repository
+            )
+        return w.main_render_settings_window
 
-    def test_render_button_cannot_restore_the_old_preview(self) -> None:
-        """The Render action must open settings without copying model geometry."""
-        source = EXPORT_MIXIN_PATH.read_text(encoding="utf-8")
+    def test_settings_window_uses_the_main_plotter(self):
+        settings = self.settings()
+        self.assertIs(self.window.plotter, settings._plotter)
+        self.assertIs(self.window, settings.parentWidget())
+        self.assertFalse(any("QVTK" in type(c).__name__ for c in settings.children()))
 
-        show_block = source.split("def show_render_settings", maxsplit=1)[1]
-        show_block = show_block.split("def _show_main_render_settings", maxsplit=1)[0]
-        self.assertIn("self._show_main_render_settings()", show_block)
-        self.assertNotIn("_VedoCompareWindow", source)
-        self.assertNotIn("_open_single_renderer", source)
-        self.assertNotIn("compare_renderers", source)
+    def test_render_button_cannot_restore_the_old_preview(self):
+        from unittest.mock import Mock
 
-    def test_render_exposes_material_color_without_duplicate_view_controls(self) -> None:
-        """Render exposes a compact material picker and shares the owner color."""
-        source = SETTINGS_PATH.read_text(encoding="utf-8")
+        host = RenderExportMixin()
+        host.current_model = object()
+        host._show_main_render_settings = Mock()
+        host.show_render_settings()
+        host._show_main_render_settings.assert_called_once_with()
 
-        self.assertNotIn('QGroupBox("View")', source)
-        self.assertNotIn('QGroupBox("Color")', source)
-        self.assertIn("QColorDialog.getColor", source)
-        self.assertIn("self._owner.current_color = selected.name()", source)
-        self.assertNotIn("set_color_picker_purpose", source)
+    def test_render_exposes_material_color_without_duplicate_view_controls(self):
+        from unittest.mock import patch
+        from PySide6.QtGui import QColor
+        from PySide6.QtWidgets import QGroupBox
 
-    def test_material_refresh_cannot_restore_the_opening_color(self) -> None:
-        """Lighting and material refreshes must read the latest owner color."""
-        probe = _RenderColorSyncProbe("#123456", "#ABCDEF")
+        settings = self.settings()
+        self.assertTrue(
+            {"View", "Color"}.isdisjoint(
+                {g.title() for g in settings.findChildren(QGroupBox)}
+            )
+        )
+        with (
+            patch(
+                "ui_components.main_render_settings_window.QColorDialog.getColor",
+                return_value=QColor("#123456"),
+            ),
+            patch.object(settings, "_on_material") as update,
+            patch.object(self.window, "_sync_material_color_controls") as sync,
+        ):
+            settings._render_color_button.click()
+        self.assertEqual("#123456", self.window.current_color)
+        sync.assert_called_once_with()
+        update.assert_called_once_with()
 
-        MainRenderSettingsWindow._sync_material_color_from_owner(probe)
-
-        self.assertEqual("#123456", probe._color)
-        source = SETTINGS_PATH.read_text(encoding="utf-8")
-        material_block = source.split("def _apply_material(self)", 1)[1]
-        material_block = material_block.split("def _sync_material_color_from_owner", 1)[0]
-        self.assertIn("self._sync_material_color_from_owner()", material_block)
+    def test_material_refresh_cannot_restore_the_opening_color(self):
+        settings = self.settings()
+        settings._color = "#ABCDEF"
+        self.window.current_color = "#123456"
+        self.window.current_tone = 0
+        settings._apply_material()
+        self.assertEqual("#123456", settings._color)
 
     def test_render_opens_before_lazy_appearance_controls_exist(self) -> None:
         """Render defaults must not require the Appearance section widgets."""
@@ -107,16 +127,18 @@ class MainRenderSettingsWindowTest(unittest.TestCase):
 
         self.assertFalse(probe.render_button.checked)
 
-    def test_settings_window_is_right_aligned_on_every_show(self) -> None:
-        """Showing an existing settings window must restore right-edge placement."""
-        settings_source = SETTINGS_PATH.read_text(encoding="utf-8")
-        placement_source = PLACEMENT_PATH.read_text(encoding="utf-8")
-        export_source = EXPORT_MIXIN_PATH.read_text(encoding="utf-8")
+    def test_settings_window_is_right_aligned_on_every_show(self):
+        from unittest.mock import patch
 
-        self.assertIn("def showEvent(self, event)", settings_source)
-        self.assertIn("move_window_to_screen_right(self, self._owner)", settings_source)
-        self.assertIn("available.x() + available.width() - frame.width()", placement_source)
-        self.assertNotIn("window.move(self.x() + 80, self.y() + 80)", export_source)
+        settings = self.settings()
+        with patch(
+            "ui_components.main_render_settings_window.move_window_to_screen_right"
+        ) as move:
+            for _ in range(2):
+                settings.show()
+                settings.hide()
+        self.assertEqual(2, move.call_count)
+        move.assert_called_with(settings, self.window)
 
     def test_right_edge_placement_uses_screen_geometry(self) -> None:
         """Placement must use the anchor screen instead of a fixed offset."""
@@ -130,32 +152,54 @@ class MainRenderSettingsWindowTest(unittest.TestCase):
 
         self.assertEqual((1000, 120), window.position)
 
-    def test_render_preview_is_active_only_while_window_is_open(self) -> None:
-        """Hidden settings must not reapply Render styling after restoration."""
-        source = SETTINGS_PATH.read_text(encoding="utf-8")
+    def test_render_preview_is_active_only_while_window_is_open(self):
+        from unittest.mock import Mock, patch
 
-        self.assertIn("self._preview_state = MainRenderPreviewState.capture", source)
-        self.assertIn("self._preview_state.restore(self._owner)", source)
-        self.assertIn("if self._preview_state is not None:", source)
-        self.assertNotIn("self._build_settings_window()\n        self._full_refresh()", source)
+        settings = self.settings()
+        state = Mock()
+        with (
+            patch(
+                "ui_components.main_render_settings_window.MainRenderPreviewState.capture",
+                return_value=state,
+            ),
+            patch.object(settings, "_full_refresh") as refresh,
+        ):
+            settings._preview_state = None
+            settings._start_preview_session()
+            settings._start_preview_session()
+            self.assertIs(state, settings._preview_state)
+            refresh.assert_called_once_with()
+            settings._restore_preview_session()
+            state.restore.assert_called_once_with(self.window)
+            self.assertIsNone(settings._preview_state)
+            settings.refresh_target()
+            self.assertEqual(1, refresh.call_count)
 
-    def test_settings_window_is_owned_and_closed_with_the_application(self) -> None:
-        """The Render window must not outlive its main application window."""
-        settings_source = SETTINGS_PATH.read_text(encoding="utf-8")
-        main_source = (ROOT / "ui_components" / "main_window_geometry_project_mixin.py").read_text(encoding="utf-8")
+    def test_settings_window_is_owned_and_closed_with_the_application(self):
+        from PySide6.QtCore import QCoreApplication, QEvent
+        from shiboken6 import isValid
 
-        self.assertIn("super().__init__(owner, Qt.WindowType.Window)", settings_source)
-        close_block = main_source.split("def closeEvent(self, event)", 1)[1]
-        self.assertIn("self._close_main_render_settings()", close_block)
-        self.assertIn("window.deleteLater()", EXPORT_MIXIN_PATH.read_text(encoding="utf-8"))
+        settings = self.settings()
+        self.assertIs(self.window, settings.parentWidget())
+        self.window._close_main_render_settings()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.assertFalse(isValid(settings))
+        self.assertIsNone(self.window.main_render_settings_window)
 
-    def test_axes_toggle_controls_only_the_large_scene_axes(self) -> None:
-        """The Render Axes toggle must leave the corner orientation widget alone."""
-        source = SETTINGS_PATH.read_text(encoding="utf-8")
+    def test_axes_toggle_controls_only_the_large_scene_axes(self):
+        from unittest.mock import Mock
+        from types import SimpleNamespace
 
-        self.assertIn('getattr(self._owner, "current_axes_actor", None)', source)
-        self.assertNotIn('getattr(self._owner, "orientation_widget", None)', source)
-        self.assertNotIn("widget.SetEnabled", source)
+        settings = self.settings()
+        old = object()
+        self.window.current_axes_actor = old
+        self.window.orientation_widget = Mock()
+        settings._plotter = SimpleNamespace(remove=Mock())
+        settings._remove_axes_actor()
+        settings._plotter.remove.assert_called_once_with(old)
+        self.window.orientation_widget.SetEnabled.assert_not_called()
+        self.assertIsNone(self.window.current_axes_actor)
+        settings._plotter = self.window.plotter
 
     def test_axes_toggle_never_updates_the_corner_orientation_widget(self) -> None:
         """Both Axes states must operate without touching the mini axes."""
@@ -167,24 +211,26 @@ class MainRenderSettingsWindowTest(unittest.TestCase):
         self.assertEqual(["replace", "remove"], probe.axis_actions)
         self.assertEqual(2, probe._plotter.render_count)
 
-    def test_duplicate_display_controls_are_absent_from_render(self) -> None:
-        """Removed Render controls and their fallback handlers must stay absent."""
-        paths = (
-            SETTINGS_PATH,
-            ROOT / "ui_components" / "compare_render_controls_mixin.py",
-            ROOT / "ui_components" / "compare_camera_export_mixin.py",
-        )
-        render_source = "\n".join(path.read_text(encoding="utf-8") for path in paths)
-        for identifier in ("_cb_edges", "_cb_gradient", "_cb_field", "_toggle_edges", "_toggle_gradient", "_toggle_field"):
-            self.assertNotIn(identifier, render_source)
+    def test_duplicate_display_controls_are_absent_from_render(self):
+        settings = self.settings()
+        for name in (
+            "_cb_edges",
+            "_cb_gradient",
+            "_cb_field",
+            "_toggle_edges",
+            "_toggle_gradient",
+            "_toggle_field",
+        ):
+            self.assertFalse(hasattr(settings, name), name)
 
-    def test_display_remains_the_canonical_control_source(self) -> None:
-        """Gradient, Field, and Edges must remain available under Display."""
-        source = (ROOT / "ui_components" / "main_window_layout.py").read_text(encoding="utf-8")
+    def test_display_remains_the_canonical_control_source(self):
+        from PySide6.QtWidgets import QPushButton
 
-        self.assertIn("self.gradient_button", source)
-        self.assertIn("self.field_view_button", source)
-        self.assertIn("def _make_display_mesh_edges_button", source)
+        w = self.window
+        for button in (w.gradient_button, w.field_view_button):
+            self.assertIsInstance(button, QPushButton)
+            self.assertTrue(button.isCheckable())
+        self.assertIsInstance(w._make_display_mesh_edges_button(), QPushButton)
 
 
 class _FakeRect:

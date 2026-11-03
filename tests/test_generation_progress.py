@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 
 from services.generation_progress import GenerationProgressReporter
 
@@ -33,21 +32,48 @@ def test_finalization_stages_explain_work_after_mesh_generation() -> None:
         assert reporter.current_progress().percent == percent
 
 
-def test_fake_ninety_five_percent_timer_cannot_return() -> None:
-    """The old timer-driven 95 percent plateau must remain deleted."""
-    source = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
+def test_fake_ninety_five_percent_timer_cannot_return():
+    from unittest.mock import Mock
+    from services.generation_progress import GenerationProgress
+    from ui_components.main_window_layout import MainWindowLayoutMixin
 
-    assert "_simulate_progress" not in source
-    assert "if val < 95" not in source
-    assert "_update_generation_progress" in source
-
-
-def test_partial_mesh_rendering_cannot_return() -> None:
-    """Chunk progress may update text but must never feed viewport geometry."""
-    worker = Path("services/generation_worker.py").read_text(encoding="utf-8")
-    render = Path("ui_components/render_camera_scene_mixin.py").read_text(
-        encoding="utf-8",
+    host = MainWindowLayoutMixin()
+    host.spinner = Mock()
+    host.status = Mock()
+    host._active_generation_progress = Mock(
+        return_value=GenerationProgress("field", 42)
     )
+    for _ in range(5):
+        host._update_generation_progress()
+    assert host.spinner.setValue.call_count == 5
+    assert all(call.args == (42,) for call in host.spinner.setValue.call_args_list)
+    host.status.setText.assert_called_with("field...")
 
-    assert "mesh_chunk_ready" not in worker
-    assert "append_live_mesh_chunk" not in render
+
+def test_partial_mesh_rendering_cannot_return():
+    from unittest.mock import Mock
+    from services.generation_worker import ModelGenerationWorker
+    from services.result import Result
+    from test_generation_dispatcher import make_request
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    generator = Mock()
+    model = object()
+    generator.generate.return_value = Result.ok(model)
+    worker = ModelGenerationWorker(make_request(), generator, Mock())
+    finished = []
+    worker.finished.connect(lambda *args: finished.append(args))
+    worker.run()
+    assert len(finished) == 1 and finished[0][-1] is model
+    assert generator.generate.call_args.args[-1] is None, (
+        "Partial mesh callback must not feed viewport geometry"
+    )
+    signals = [
+        worker.metaObject().method(i).name().data().decode()
+        for i in range(
+            worker.metaObject().methodOffset(), worker.metaObject().methodCount()
+        )
+    ]
+    assert "mesh_chunk_ready" not in signals
+    worker.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

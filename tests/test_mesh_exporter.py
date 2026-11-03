@@ -67,8 +67,13 @@ class MeshExporterTest(unittest.TestCase):
             export_mesh(str(path), self.vertices, self.faces, MESH_EXPORT_FORMAT_3MF)
             with ZipFile(path) as package:
                 root = ElementTree.fromstring(package.read("[Content_Types].xml"))
-        declarations = {(item.attrib.get("Extension"), item.attrib["ContentType"]) for item in root}
-        self.assertIn(("rels", "application/vnd.openxmlformats-package.relationships+xml"), declarations)
+        declarations = {
+            (item.attrib.get("Extension"), item.attrib["ContentType"]) for item in root
+        }
+        self.assertIn(
+            ("rels", "application/vnd.openxmlformats-package.relationships+xml"),
+            declarations,
+        )
 
     def test_abaqus_solid_export_uses_c3d4_tetrahedra(self) -> None:
         """Abaqus solid export must write volume tetra elements."""
@@ -117,7 +122,9 @@ class MeshExporterTest(unittest.TestCase):
         """STEP solid export must round-trip as a closed Open CASCADE solid."""
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "mesh.step"
-            faces = np.array([[0, 1, 2], [0, 1, 3], [1, 2, 3], [2, 0, 3]], dtype=np.int32)
+            faces = np.array(
+                [[0, 1, 2], [0, 1, 3], [1, 2, 3], [2, 0, 3]], dtype=np.int32
+            )
             export_step_solid(path, self.vertices, faces)
             reader = STEPControl_Reader()
             self.assertEqual(reader.ReadFile(str(path)), IFSelect_RetDone)
@@ -135,17 +142,53 @@ class MeshExporterTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "closed"):
                 export_step_solid(path, self.vertices, self.faces)
 
-    def test_export_buttons_use_shared_mesh_export_dialog(self) -> None:
-        """Main and region export paths should use one shared format picker."""
-        paths = (
-            ROOT / "ui_components" / "main_window_geometry_project_mixin.py",
-            ROOT / "ui_components" / "region_studio_visual_sync_mixin.py",
-            ROOT / "ui_components" / "region_designer_preview_mixin.py",
+    def test_export_buttons_use_shared_mesh_export_dialog(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from ui_components import main_window_geometry_project_mixin as main
+        from ui_components import region_studio_visual_sync_mixin as studio
+        from ui_components import region_designer_preview_mixin as designer
+
+        host = main.MainWindowGeometryProjectMixin()
+        host.current_mode = "Normal"
+        host._lattice_export_filename = Mock(return_value="part.stl")
+        host.ensure_product_for_action = Mock(side_effect=lambda action: action())
+        host._start_surface_mesh_export = Mock()
+        with patch.object(
+            main, "select_mesh_export_path", return_value=("obj", "chosen.obj")
+        ) as picker:
+            host.save_current_surface_mesh()
+        picker.assert_called_once_with(host, "part.stl", mesh_format=None)
+        host._start_surface_mesh_export.assert_called_once_with("chosen.obj", "obj")
+        region = studio.RegionStudioVisualSyncMixin()
+        region.app = SimpleNamespace(
+            region_studio_project=SimpleNamespace(regions=[object()])
         )
-        for path in paths:
-            source = path.read_text(encoding="utf-8")
-            self.assertIn("select_mesh_export_path", source, str(path))
-            self.assertNotIn("STL files (*.stl)", source, str(path))
+        region._region_studio_sync_project = Mock()
+        region._start_region_studio_mesh_export = Mock()
+        with patch.object(
+            studio, "select_mesh_export_path", return_value=("ply", "chosen.ply")
+        ) as picker:
+            region._region_studio_export()
+        picker.assert_called_once_with(
+            region.app, "region_studio_output.stl", mesh_format=None
+        )
+        region._start_region_studio_mesh_export.assert_called_once_with(
+            "chosen.ply", "ply"
+        )
+        window = designer.RegionDesignerPreviewMixin()
+        window.project = SimpleNamespace(output="part.stl")
+        window._sync_project_from_table = Mock()
+        window.app_window = SimpleNamespace(_start_background_task=Mock())
+        window._start_region_export = Mock()
+        with patch.object(
+            designer, "select_mesh_export_path", return_value=("vtp", "chosen.vtp")
+        ) as picker:
+            window.export_stl()
+        picker.assert_called_once_with(window, "part.stl")
+        self.assertEqual(
+            ("chosen.vtp", "vtp"), window._start_region_export.call_args.args[1:]
+        )
 
     @staticmethod
     def _supported_formats() -> tuple[str, ...]:
@@ -182,7 +225,16 @@ class _FakeHexMesh:
     """Minimal VTK-like hexahedral mesh for solid FEA export tests."""
 
     points = np.array(
-        [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]],
+        [
+            [0, 0, 0],
+            [1, 0, 0],
+            [1, 1, 0],
+            [0, 1, 0],
+            [0, 0, 1],
+            [1, 0, 1],
+            [1, 1, 1],
+            [0, 1, 1],
+        ],
         dtype=np.float64,
     )
     cells = np.array([8, 0, 1, 2, 3, 4, 5, 6, 7], dtype=np.int64)

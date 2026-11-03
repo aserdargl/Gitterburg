@@ -1,47 +1,64 @@
-import unittest
+from unittest.mock import Mock
 
-import ast
-from pathlib import Path
-
-
-class GenerationRenderBoundaryTests(unittest.TestCase):
-    """Regression tests for generation success when the viewport cannot render."""
-
-    def test_render_current_model_uses_viewport_result_boundary(self) -> None:
-        """Generation rendering must report viewport availability separately."""
-        source = Path("ui_components/main_window_generation_mixin.py").read_text(encoding="utf-8")
-
-        self.assertIn("def _try_render_current_model", source)
-        self.assertIn("RenderResult.unavailable", source)
-        self.assertIn("self._set_generation_status_text(mode, preview, result.viewport_available)", source)
-
-    def test_render_failure_does_not_report_generation_error(self) -> None:
-        """Viewport failures must not call the generation error reporter."""
-        source = Path("ui_components/main_window_generation_mixin.py").read_text(encoding="utf-8")
-        render_start = source.index("    def _render_current_model")
-        status_start = source.index("    def _set_generation_status_text", render_start)
-        render_body = source[render_start:status_start]
-
-        self.assertNotIn("_report_error", render_body)
-        self.assertIn("RenderResult.unavailable", source)
-
-    def test_try_render_current_model_stays_small(self) -> None:
-        """Current model render orchestration must stay split into helpers."""
-        source = Path("ui_components/main_window_generation_mixin.py").read_text(encoding="utf-8")
-        segment = _function_source(source, "_try_render_current_model")
-
-        self.assertLessEqual(len(segment.splitlines()), 15)
-        self.assertIn("_prepare_viewport_with_progress", segment)
-        self.assertIn("_apply_current_model_render", segment)
+import pytest
+from services.render_result import RenderResult
+from ui_components.main_window_generation_mixin import MainWindowGenerationMixin
 
 
-def _function_source(source: str, function_name: str) -> str:
-    tree = ast.parse(source)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == function_name:
-            return ast.get_source_segment(source, node) or ""
-    return ""
+@pytest.mark.parametrize("available", [True, False])
+def test_render_current_model_uses_viewport_result_boundary(available):
+    host = MainWindowGenerationMixin()
+    host.status = Mock()
+    host._try_render_current_model = Mock(
+        return_value=RenderResult.available()
+        if available
+        else RenderResult.unavailable("viewport failed")
+    )
+    calls = []
+    host._stop_generation_progress_updates = lambda: calls.append("stop")
+    host._set_generation_status_text = lambda *args: calls.append(args)
+    host._report_error = Mock()
+    host._render_current_model("Normal", False)
+    assert calls == ["stop", ("Normal", False, available)]
+    host._report_error.assert_not_called()
+    if not available:
+        host.status.setToolTip.assert_called_once_with("viewport failed")
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_render_failure_does_not_report_generation_error():
+    host = MainWindowGenerationMixin()
+    host.apply_render_settings = Mock(side_effect=RuntimeError("bad viewport"))
+    host._report_error = Mock()
+    result = host._apply_current_render_settings(False)
+    assert not result.viewport_available
+    assert "bad viewport" in result.error
+    host._report_error.assert_not_called()
+
+
+@pytest.mark.parametrize("failed_stage", ["mesh", "viewport", None])
+def test_try_render_current_model_short_circuits_failed_preparation(failed_stage):
+    host = MainWindowGenerationMixin()
+    host.current_mesh = object()
+    calls = []
+
+    def prepare(stage):
+        calls.append(stage)
+        return (
+            RenderResult.unavailable(stage)
+            if failed_stage == stage
+            else RenderResult.available()
+        )
+
+    host._prepare_render_mesh_with_progress = lambda: prepare("mesh")
+    host._prepare_viewport_with_progress = lambda mode: prepare("viewport")
+    host._set_generation_ui_progress = Mock()
+    host._apply_current_model_render = lambda *args: prepare("render")
+    result = host._try_render_current_model("Normal", False)
+    assert calls == (
+        ["mesh"]
+        if failed_stage == "mesh"
+        else ["mesh", "viewport"]
+        if failed_stage
+        else ["mesh", "viewport", "render"]
+    )
+    assert result.viewport_available == (failed_stage is None)
