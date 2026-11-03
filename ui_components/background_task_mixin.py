@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QThread, Slot
 
 from services.advanced_brick_apply_log import log_advanced_brick_apply
 from services.background_task_worker import BackgroundTaskWorker
 from ui_components.background_task_progress_relay import BackgroundTaskProgressRelay
+
+
+if TYPE_CHECKING:
+    from ui_components.background_task_host import BackgroundTaskHost
 
 
 class BackgroundTaskMixin:
@@ -62,7 +67,7 @@ class BackgroundTaskMixin:
         thread.finished.connect(self._finish_background_task)
 
     @Slot(str, str)
-    def _handle_background_progress(self, task_id: str, message: str) -> None:
+    def _handle_background_progress(self: BackgroundTaskHost, task_id: str, message: str) -> None:
         """Display worker progress on the UI thread while its task is active."""
         state = self._background_tasks.get(task_id)
         if state is not None and not state[1].is_cancel_requested():
@@ -104,7 +109,7 @@ class BackgroundTaskMixin:
         if task_id == "advanced-brick-apply":
             log_advanced_brick_apply("GUI received completed worker outcome: %s", outcome is not None)
 
-    def cancel_active_background_tasks(self) -> bool:
+    def cancel_active_background_tasks(self: BackgroundTaskHost) -> bool:
         """Request cancellation of every cooperative background task."""
         workers = tuple(state[1] for state in self._background_tasks.values())
         if not workers:
@@ -120,14 +125,14 @@ class BackgroundTaskMixin:
             if widget is not None:
                 widget.setEnabled(enabled)
 
-    def _show_background_task_progress(self) -> None:
+    def _show_background_task_progress(self: BackgroundTaskHost) -> None:
         """Show indeterminate task feedback without blocking input."""
         lifecycle = getattr(self, "generation_lifecycle", None)
         if hasattr(self, "spinner") and (lifecycle is None or not lifecycle.has_active_thread()):
             self.spinner.setRange(0, 0)
             self.spinner.show()
 
-    def _hide_background_task_progress(self) -> None:
+    def _hide_background_task_progress(self: BackgroundTaskHost) -> None:
         """Hide task feedback after the final background task finishes."""
         if self._background_tasks or not hasattr(self, "spinner"):
             return
