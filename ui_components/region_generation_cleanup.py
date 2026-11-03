@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from collections.abc import Callable
 
 from PySide6.QtWidgets import QApplication
@@ -9,6 +11,9 @@ from ui_components.region_generation_state_constants import (
     REGION_GENERATION_TEMP_DIR_ATTR,
     REGION_GENERATION_WATCHDOG_ATTR,
 )
+
+
+logger = logging.getLogger(__name__)
 
 QObjectValidator = Callable[[object], bool]
 RestoreCursor = Callable[[], None]
@@ -38,7 +43,7 @@ class RegionGenerationCleanup:
         try:
             self._restore_cursor()
         except Exception:
-            pass
+            logger.debug('Cursor cleanup failed', exc_info=True)
 
     def _stop_watchdog(self, watchdog: object | None, qobject_is_valid: QObjectValidator) -> None:
         if watchdog is not None and qobject_is_valid(watchdog):

@@ -1,3 +1,5 @@
+
+import logging
 import importlib
 
 
@@ -38,6 +40,9 @@ from ui_components.render_scalar_settings_mixin import RenderScalarSettingsMixin
 from ui_components.render_style_constants import (
     REGION_RENDER_COLORS,
 )
+
+
+logger = logging.getLogger(__name__)
 
 OPAQUE_ALPHA = 255
 CORE_LAYER_RENDER_BOX_TOLERANCE_RATIO = 1.0e-4
@@ -269,7 +274,7 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
                 mapper.Modified()
                 actor.Modified()
             except Exception:
-                pass
+                logger.warning('Failed to configure direct RGBA scalar mapping', exc_info=True)
 
         @staticmethod
         def _set_direct_rgba_colors(mesh, colors: np.ndarray, *, point_data: bool) -> None:
@@ -303,7 +308,7 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
                 prop = mesh.actor.GetProperty()
                 prop.SetOpacity(self._actor_material_opacity_ratio(mesh.actor))
             except Exception:
-                pass
+                logger.warning('Failed to apply scalar mesh opacity', exc_info=True)
 
         def _apply_scalar_overlay_colors(self, mesh, display_mesh) -> bool:
             try:
@@ -428,7 +433,7 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
                 try:
                     self.plotter.clear()
                 except Exception:
-                    pass
+                    logger.debug('Failed scalar render cleanup failed', exc_info=True)
                 return False
 
         def _apply_region_cell_colors(self, mesh) -> bool:
@@ -553,7 +558,7 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
                 try:
                     self.plotter.add_mesh(guide, color=color, opacity=0.12, lighting=False, pickable=False, show_edges=True, edge_color=color, line_width=1.5)
                 except Exception:
-                    pass
+                    logger.warning('Failed to add layer boundary guide', exc_info=True)
 
         def _add_core_layer_boundary_guides(self, pv, bounds, axis: str, boundaries: list, palette: list[str]) -> None:
             for index, boundary in enumerate(boundaries):
@@ -564,7 +569,7 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
                 try:
                     self.plotter.add_mesh(guide, color=color, opacity=0.12, lighting=False, pickable=False, style="wireframe", line_width=1.5)
                 except Exception:
-                    pass
+                    logger.warning('Failed to add core layer boundary guide', exc_info=True)
 
         def _core_layer_boundary_guide(self, pv, bounds, axis: str, boundary: float):
             center = ((bounds[0] + bounds[1]) * 0.5, (bounds[2] + bounds[3]) * 0.5, (bounds[4] + bounds[5]) * 0.5)
@@ -585,7 +590,7 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
                 try:
                     self.plotter.add_mesh(guide, color=color, opacity=0.12, lighting=False, pickable=False, style="wireframe", line_width=1.5)
                 except Exception:
-                    pass
+                    logger.warning('Failed to add physical core layer guide', exc_info=True)
 
         def _physical_core_layer_guide(self, pv, center, bounds, structure: dict):
             if CORE_LAYER_CENTER_X_KEY in structure:
@@ -601,8 +606,10 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
                 return
             try:
                 widget.update()
+            except RuntimeError:
+                logger.debug('Preview widget was deleted before update', exc_info=True)
             except Exception:
-                pass
+                logger.warning('Unexpected preview update failure', exc_info=True)
 
         def _gradient_data_available(self, mode: str | None = None) -> bool:
             if self.current_model is None:

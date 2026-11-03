@@ -1,4 +1,6 @@
 
+import logging
+
 import importlib
 
 from PySide6.QtCore import QPoint, Qt
@@ -38,6 +40,9 @@ def _is_qt_object_deleted(obj: object) -> bool:
 
 
 from .ui_edit_inspector_mixin import UiEditInspectorMixin
+
+
+logger = logging.getLogger(__name__)
 
 class UiEditMixin(UiEditInspectorMixin):
     def _init_ui_edit_mode(self) -> None:
@@ -84,7 +89,7 @@ class UiEditMixin(UiEditInspectorMixin):
                 widget_id = self._widget_edit_id(widget)
                 widget.setStyleSheet(self._ui_edit_selected_styles.get(widget_id, ""))
             except Exception:
-                pass
+                logger.debug('Selection styling cleanup failed', exc_info=True)
         self.ui_edit_selected_widget = None
         self.ui_edit_selected_widgets = []
         self._ui_edit_drag_widget = None
@@ -362,8 +367,10 @@ class UiEditMixin(UiEditInspectorMixin):
         if widget is not None and widget not in getattr(self, "ui_edit_selected_widgets", []):
             try:
                 widget.setStyleSheet(self._ui_edit_hover_style)
+            except RuntimeError:
+                logger.debug('Hover widget was deleted before style restoration', exc_info=True)
             except Exception:
-                pass
+                logger.warning('Unexpected hover style restoration failure', exc_info=True)
         self._ui_edit_hover_widget = None
         self._ui_edit_hover_style = ""
 
@@ -540,8 +547,10 @@ class UiEditMixin(UiEditInspectorMixin):
         if isinstance(widget, (QLineEdit, QComboBox)):
             try:
                 widget.setAlignment(flag)
+            except (AttributeError, RuntimeError):
+                logger.debug('Widget does not support text alignment', exc_info=True)
             except Exception:
-                pass
+                logger.warning('Unexpected widget alignment failure', exc_info=True)
 
     def _apply_ui_edit_style_preset(self, preset_name: str) -> None:
         widget = getattr(self, "ui_edit_selected_widget", None)

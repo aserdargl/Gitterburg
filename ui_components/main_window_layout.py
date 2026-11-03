@@ -1,3 +1,5 @@
+
+import logging
 from PySide6.QtWidgets import QGroupBox, QScrollArea
 from .button_styles import axis_button_style
 from .compact_button_tooltips import set_axis_view_purpose
@@ -91,6 +93,9 @@ from .feature_workbench import FeatureWorkbench
 from .operation_progress_bar import OperationProgressBar
 from .origin_reference_scene import OriginReferenceScene
 from .preview_empty_state import preview_empty_state_text
+
+
+logger = logging.getLogger(__name__)
 
 
 class MainWindowLayoutMixin:
@@ -197,8 +202,10 @@ class MainWindowLayoutMixin:
                 f"{type(exc).__name__}: {exc}\n\n{traceback.format_exc()}",
                 encoding="utf-8",
             )
+        except OSError:
+            logger.warning('Failed to persist viewport initialization diagnostics', exc_info=True)
         except Exception:
-            pass
+            logger.warning('Unexpected viewport diagnostics failure', exc_info=True)
 
     def _clear_failed_preview_viewport(self) -> None:
         widget = getattr(self, "preview_vtk_widget", None)

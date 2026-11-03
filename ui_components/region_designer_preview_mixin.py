@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from pathlib import Path
 from copy import deepcopy
 
@@ -33,6 +35,9 @@ from ui_components.button_styles import (
     axis_button_style,
     menu_popup_style,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 REGION_COLORS = [
@@ -148,7 +153,7 @@ class _LightPopupComboBox(QComboBox):
                 palette.setColor(QPalette.ColorRole.HighlightedText, QColor(ALD_TEXT_HEADING))
                 widget.setPalette(palette)
             except Exception:
-                pass
+                logger.warning('Failed to style region preview popup', exc_info=True)
 
 
 FAMILY_LABELS = {
@@ -307,7 +312,7 @@ class RegionDesignerPreviewMixin:
                 interactor.SetInteractorStyle(vtk.vtkInteractorStyleTrackballCamera())
                 interactor.Initialize()
             except Exception:
-                pass
+                logger.warning('Failed to initialize preview interactor', exc_info=True)
 
         def _sync_region_view_buttons(self, view_name: str) -> None:
             self.current_preview_view = view_name
@@ -542,7 +547,7 @@ class RegionDesignerPreviewMixin:
                     self.preview_plotter.renderer.ResetCameraClippingRange()
                     self.preview_plotter.render()
                 except Exception:
-                    pass
+                    logger.warning('Failed to render preview after camera fallback', exc_info=True)
 
         def _render_model(self, model) -> None:
             self._ensure_preview_viewport()
@@ -645,7 +650,7 @@ class RegionDesignerPreviewMixin:
                 prop.SetRoughness(0.58)
                 prop.SetMetallic(0.03)
             except Exception:
-                pass
+                logger.debug('Preview PBR material is unavailable', exc_info=True)
             return mesh
 
         def send_to_ald(self) -> None:
@@ -703,7 +708,7 @@ class RegionDesignerPreviewMixin:
                 if self.preview_plotter is not None:
                     self.preview_plotter.close()
             except Exception:
-                pass
+                logger.debug('Preview plotter cleanup failed', exc_info=True)
             super().closeEvent(event)
 
 

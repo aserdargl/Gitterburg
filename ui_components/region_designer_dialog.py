@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 
 from PySide6.QtCore import QPoint, QLocale, Qt
 from PySide6.QtGui import QBrush, QColor, QPalette
@@ -168,7 +170,7 @@ class _LightPopupComboBox(QComboBox):
                 palette.setColor(QPalette.ColorRole.HighlightedText, QColor(ALD_TEXT_HEADING))
                 widget.setPalette(palette)
             except Exception:
-                pass
+                logger.warning('Failed to style region designer popup', exc_info=True)
 
 
 FAMILY_LABELS = {
@@ -182,6 +184,9 @@ FAMILY_LABELS = {
 from .region_designer_table_mixin import RegionDesignerTableMixin
 from .region_designer_merge_mixin import RegionDesignerMergeMixin
 from .region_designer_preview_mixin import RegionDesignerPreviewMixin
+
+
+logger = logging.getLogger(__name__)
 
 class RegionDesignerDialog(RegionDesignerTableMixin, RegionDesignerMergeMixin, RegionDesignerPreviewMixin, QDialog):
     def __init__(self, app_window, project_path: str | None = None):

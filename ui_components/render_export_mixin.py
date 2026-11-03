@@ -1,4 +1,6 @@
 
+import logging
+
 
 import numpy as np
 from services.model_service_constants import FUSION_RESULT_MODES
@@ -62,6 +64,9 @@ from constants import (
     MATERIAL_COLOR_PICKER_TITLE,
     MODEL_COLOR,
 )
+
+
+logger = logging.getLogger(__name__)
 
 class RenderExportMixin:
         def _current_render_control_values(self) -> tuple[int, int, int, int]:
@@ -276,12 +281,12 @@ class RenderExportMixin:
                 try:
                     self.current_vedo_mesh.c(render_color)
                 except Exception:
-                    pass
+                    logger.warning('Failed to apply mesh render color', exc_info=True)
             prop = self.current_mesh_actor.GetProperty()
             try:
                 prop.SetInterpolationToPBR()
             except Exception:
-                pass
+                logger.debug('PBR interpolation is unavailable', exc_info=True)
             prop.SetColor(*rgb)
             prop.SetRoughness(roughness)
             prop.SetMetallic(metallic)
@@ -318,7 +323,7 @@ class RenderExportMixin:
             try:
                 prop.SetInterpolationToPBR()
             except Exception:
-                pass
+                logger.debug('PBR interpolation is unavailable', exc_info=True)
             prop.SetRoughness(roughness)
             prop.SetMetallic(metallic)
 

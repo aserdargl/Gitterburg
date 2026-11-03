@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainterPath, QPen
 from PySide6.QtWidgets import (
@@ -39,6 +41,9 @@ from .region_feature_controls import RegionFeatureControls
 
 from .region_studio_merge_card_mixin import RegionStudioMergeCardMixin
 from .region_attachment_mixin import RegionAttachmentMixin
+
+
+logger = logging.getLogger(__name__)
 
 class RegionStudioContactsMixin(RegionAttachmentMixin, RegionStudioMergeCardMixin):
         def _region_studio_button(self, text: str, color: str, width: int) -> QPushButton:
@@ -837,7 +842,7 @@ class RegionStudioContactsMixin(RegionAttachmentMixin, RegionStudioMergeCardMixi
                     try:
                         generate_btn.setEnabled(True)
                     except RuntimeError:
-                        pass
+                        logger.debug('Generate button was deleted before delayed re-enable', exc_info=True)
 
                 QTimer.singleShot(1200, reenable_generate_button)
 

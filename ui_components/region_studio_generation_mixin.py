@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 import copy
 import json
 import sys
@@ -31,6 +33,9 @@ from ui_components.region_live_preview_constants import (
     REGION_LOCAL_LIVE_KEY,
 )
 from ui_components.region_studio_generation_constants import REGION_STUDIO_RENDER_BACKGROUND_RGB
+
+
+logger = logging.getLogger(__name__)
 
 
 class RegionStudioGenerationMixin:
@@ -244,7 +249,7 @@ class RegionStudioGenerationMixin:
                 self.app.plotter.renderer.SetBackground(*REGION_STUDIO_RENDER_BACKGROUND_RGB)
                 self.app.plotter.render()
             except Exception:
-                pass
+                logger.warning('Failed to reset scene before generation', exc_info=True)
             self.app.preview_hint.show()
 
         def cancel_region_generation(self) -> bool:
@@ -268,7 +273,7 @@ class RegionStudioGenerationMixin:
             try:
                 process.kill()
             except RuntimeError:
-                pass
+                logger.debug('Worker Qt object was deleted before kill', exc_info=True)
 
         def _region_studio_generation_error(self, process: QProcess, busy_buttons: list[QWidget]) -> None:
             if bool(getattr(self.app, "_region_generation_handled", False)):
@@ -280,7 +285,7 @@ class RegionStudioGenerationMixin:
                 try:
                     reason = str(process.errorString() or reason)
                 except RuntimeError:
-                    pass
+                    logger.debug('Worker Qt object was deleted before reading its error', exc_info=True)
             self._region_studio_generation_cleanup(busy_buttons)
             self._region_studio_set_status(f"Region Studio generate failed: {reason or 'worker could not start'}")
 
@@ -431,8 +436,10 @@ class RegionStudioGenerationMixin:
             finally:
                 try:
                     QApplication.restoreOverrideCursor()
+                except RuntimeError:
+                    logger.debug('Cursor cleanup failed', exc_info=True)
                 except Exception:
-                    pass
+                    logger.warning('Unexpected cursor cleanup failure', exc_info=True)
 
         def _region_studio_set_status(self, text: str) -> None:
             status = getattr(self.app, "status", None)
@@ -441,7 +448,7 @@ class RegionStudioGenerationMixin:
             try:
                 status.setText(text)
             except RuntimeError:
-                pass
+                logger.debug('Status widget was deleted before update', exc_info=True)
 
         def _region_studio_model_status(self, prefix: str, model) -> str:
             return self.app.region_studio_status_formatter.model_status(

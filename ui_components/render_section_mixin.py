@@ -1,4 +1,6 @@
 
+import logging
+
 
 import numpy as np
 
@@ -26,6 +28,9 @@ from constants import (
     SECTION_CROSS_SECTION_NORMAL_SIGN_EPSILON,
     SECTION_POSITION_SCALE,
 )
+
+
+logger = logging.getLogger(__name__)
 
 class RenderSectionMixin:
         def _cached_gradient_values_for_vertices(self, display_mesh) -> tuple[np.ndarray, float, float]:
@@ -259,7 +264,7 @@ class RenderSectionMixin:
                         self.plotter.render()
                         self._refresh_embedded_preview()
                     except Exception:
-                        pass
+                        logger.warning('Failed to refresh render after clearing section planes', exc_info=True)
                 return True
             plane_data = self._section_plane_definition()
             if plane_data is None:

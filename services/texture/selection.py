@@ -2,6 +2,8 @@
 """
 Gitterburg Texture Studio - Yüzey Seçim Kontrolörü (Vedo/VTK Uyumlu)
 """
+
+import logging
 import numpy as np
 import vtk
 import vedo
@@ -28,6 +30,9 @@ from services.texture.selection_constants import (
     VTK_LEFT_BUTTON_RELEASE_EVENT,
     VTK_MOUSE_MOVE_EVENT,
 )
+
+
+logger = logging.getLogger(__name__)
 
 class SelectionController:
     """
@@ -141,7 +146,7 @@ class SelectionController:
             try:
                 self.plotter.remove(self.selection_vedo_mesh)
             except Exception:
-                pass
+                logger.debug('Selection actor cleanup failed', exc_info=True)
             self.selection_vedo_mesh = None
             self.selection_actor = None
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +24,9 @@ from ui_components.render_style_constants import (
 )
 from ui_components.scalar_bar_typography_menu import add_scalar_bar_typography_actions
 from ui_components.scalar_bar_state import request_scalar_bar_state_save
+
+
+logger = logging.getLogger(__name__)
 
 
 class RenderScalarSettingsMixin:
@@ -58,7 +63,7 @@ class RenderScalarSettingsMixin:
                 text_prop.SetFontFile(str(font_file))
                 return
             except Exception:
-                pass
+                logger.debug('Custom scalar-bar font unavailable; using built-in font', exc_info=True)
         if key in {"arial", "calibri", "segoe"}:
             text_prop.SetFontFamilyToArial()
         elif key in {"courier", "consolas"}:

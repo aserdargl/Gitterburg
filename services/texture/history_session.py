@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import json
 import shutil
 from collections.abc import Callable
@@ -10,6 +12,9 @@ from pathlib import Path
 from services.result import Result
 
 from .history_constants import TEXTURE_HISTORY_OWNER_FILENAME
+
+
+logger = logging.getLogger(__name__)
 
 ProcessChecker = Callable[[int], bool]
 
@@ -96,7 +101,7 @@ def _remove_empty_directory(path: Path) -> None:
     try:
         path.rmdir()
     except OSError:
-        pass
+        logger.debug('History directory is absent or still contains files', exc_info=True)
 
 
 def _directory_entries(path: Path) -> Result[list[Path]]:

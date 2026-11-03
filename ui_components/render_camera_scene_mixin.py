@@ -1,4 +1,6 @@
 
+import logging
+
 
 import importlib
 from services.generation_display_timing import current_display_timing, display_step
@@ -47,6 +49,9 @@ from services.surface_interaction_constants import (
     SURFACE_SELECTED_STATUS,
     SURFACE_SELECTION_ERROR_STATUS,
 )
+
+
+logger = logging.getLogger(__name__)
 
 class RenderCameraSceneMixin:
         @staticmethod
@@ -220,7 +225,7 @@ class RenderCameraSceneMixin:
             try:
                 self.plotter.renderer.ResetCameraClippingRange()
             except Exception:
-                pass
+                logger.warning('Failed to reset camera clipping range', exc_info=True)
             self.plotter.render()
             self._refresh_embedded_preview()
 
@@ -280,7 +285,7 @@ class RenderCameraSceneMixin:
                 self.plotter.render()
                 self._refresh_embedded_preview()
             except Exception:
-                pass
+                logger.warning('Failed to render camera update', exc_info=True)
 
         @staticmethod
         def _make_numbered_axes(vedo, mesh):
@@ -353,7 +358,7 @@ class RenderCameraSceneMixin:
                 try:
                     self.plotter.renderer.ResetCamera()
                 except Exception:
-                    pass
+                    logger.warning('Failed to reset camera after bounds fallback', exc_info=True)
 
         def set_camera_view(self, view_name: str) -> None:
             self._sync_view_button_states(view_name)
@@ -406,14 +411,14 @@ class RenderCameraSceneMixin:
                 if not is_orthographic_view:
                     cam.Zoom(0.88)
             except Exception:
-                pass
+                logger.warning('Failed to zoom camera', exc_info=True)
             try:
                 self.plotter.renderer.ResetCameraClippingRange(*b)
             except Exception:
                 try:
                     self.plotter.renderer.ResetCameraClippingRange()
                 except Exception:
-                    pass
+                    logger.warning('Failed to reset camera clipping after bounds fallback', exc_info=True)
             self.plotter.render()
             self._refresh_embedded_preview()
 
@@ -441,26 +446,26 @@ class RenderCameraSceneMixin:
                     try:
                         renderer.RemoveActor(actor)
                     except Exception:
-                        pass
+                        logger.debug('Scene actor cleanup failed', exc_info=True)
                     try:
                         renderer.RemoveActor2D(actor)
                     except Exception:
-                        pass
+                        logger.debug('Scene 2D actor cleanup failed', exc_info=True)
                 setattr(self, actor_name, None)
             if renderer is not None:
                 for actor in list(getattr(self, "current_region_mesh_actors", []) or []):
                     try:
                         renderer.RemoveActor(actor)
                     except Exception:
-                        pass
+                        logger.debug('Region actor cleanup failed', exc_info=True)
                 try:
                     renderer.RemoveAllViewProps()
                 except Exception:
-                    pass
+                    logger.debug('Scene props cleanup failed', exc_info=True)
             try:
                 self.plotter.clear()
             except Exception:
-                pass
+                logger.debug('Plotter cleanup failed', exc_info=True)
             self._show_origin_reference()
             self.current_vedo_mesh = None
             self.current_region_vedo_meshes = []
@@ -734,7 +739,7 @@ class RenderCameraSceneMixin:
                 try:
                     self._configure_preview_lights()
                 except Exception:
-                    pass
+                    logger.warning('Failed to configure preview lights', exc_info=True)
 
             if display_mesh is None or display_mesh.n_points == 0:
                 self.plotter.render()
@@ -797,7 +802,7 @@ class RenderCameraSceneMixin:
             try:
                 self._style_main_mesh_actor(self.current_vedo_mesh.actor)
             except Exception:
-                pass
+                logger.warning('Failed to style main mesh actor', exc_info=True)
             self.plotter.add(self.current_vedo_mesh)
             self.current_mesh_actor = self.current_vedo_mesh.actor
             self._rendered_display_mesh_id = id(display_mesh)
@@ -878,7 +883,7 @@ class RenderCameraSceneMixin:
             try:
                 self._configure_preview_lights()
             except Exception:
-                pass
+                logger.warning('Failed to configure preview lights', exc_info=True)
 
         def _chunked_bounds(self) -> tuple[float, ...]:
             bounds = np.asarray([part.bounds for part in self.current_mesh_parts], dtype=float)
@@ -1006,7 +1011,7 @@ class RenderCameraSceneMixin:
                     prop.SetRoughness(0.58)
                     prop.SetMetallic(0.03)
                 except Exception:
-                    pass
+                    logger.debug('PBR material is unavailable', exc_info=True)
                 return
             prop.SetInterpolationToFlat()
             lighting = main_material_lighting(getattr(self, "current_lighting", None))
@@ -1027,7 +1032,7 @@ class RenderCameraSceneMixin:
                 prop.SetEdgeOpacity(self._surface_mesh_edge_opacity_ratio())
                 prop.SetLineWidth(float(SURFACE_MESH_EDGE_LINE_WIDTH))
             except Exception:
-                pass
+                logger.warning('Failed to apply surface mesh edges', exc_info=True)
 
         def _surface_mesh_edge_render_color(self, pv) -> tuple[float, float, float]:
             return pv.Color(str(getattr(self, "surface_mesh_edge_color", SURFACE_MESH_EDGE_COLOR) or SURFACE_MESH_EDGE_COLOR)).float_rgb
@@ -1086,7 +1091,7 @@ class RenderCameraSceneMixin:
                 try:
                     self.plotter.clear()
                 except Exception:
-                    pass
+                    logger.debug('Failed region render cleanup failed', exc_info=True)
                 return False
 
         def _add_designer_axes_if_enabled(self) -> None:
@@ -1127,7 +1132,7 @@ class RenderCameraSceneMixin:
                         mesh.clear_point_data()
                         mesh.clear_cell_data()
                     except Exception:
-                        pass
+                        logger.warning('Failed to clear mesh scalar data after fallback', exc_info=True)
                 values = np.nan_to_num(
                     scalar_values.astype(np.float32, copy=False),
                     nan=vmin,
@@ -1172,7 +1177,7 @@ class RenderCameraSceneMixin:
                 lut.SetAlphaRange(1.0, 1.0)
                 lut.SetNanColor(0.72, 0.72, 0.72, 1.0)
             except Exception:
-                pass
+                logger.debug('Optional lookup-table styling is unavailable', exc_info=True)
             for index, color in enumerate(palette_hex):
                 raw = str(color).strip().lstrip("#")
                 try:
@@ -1196,7 +1201,7 @@ class RenderCameraSceneMixin:
             try:
                 scalarbar.SetMaximumNumberOfColors(max(int(lut.GetNumberOfTableValues()), 2))
             except Exception:
-                pass
+                logger.debug('Optional scalar-bar color limit is unavailable', exc_info=True)
             scalarbar.SetMaximumWidthInPixels(85)
             scalarbar.SetMaximumHeightInPixels(260)
             scalarbar.SetPosition(*scalar_bar_position(self))
@@ -1205,11 +1210,11 @@ class RenderCameraSceneMixin:
             try:
                 scalarbar.DrawFrameOff()
             except Exception:
-                pass
+                logger.debug('Optional scalar-bar frame setting is unavailable', exc_info=True)
             try:
                 scalarbar.UnconstrainedFontSizeOn()
             except Exception:
-                pass
+                logger.debug('Optional scalar-bar font sizing is unavailable', exc_info=True)
             for method_name, value in (
                 ("SetBarRatio", 0.34),
                 ("SetTitleRatio", 0.12),
@@ -1218,7 +1223,7 @@ class RenderCameraSceneMixin:
                 try:
                     getattr(scalarbar, method_name)(value)
                 except Exception:
-                    pass
+                    logger.debug('Optional scalar-bar layout setting is unavailable', exc_info=True)
             self._apply_scalar_bar_font_style(scalarbar)
             self.plotter.renderer.AddActor2D(scalarbar)
             return scalarbar

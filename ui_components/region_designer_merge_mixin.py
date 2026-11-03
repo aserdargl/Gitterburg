@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 
 from PySide6.QtCore import QPoint, QLocale, Qt
 from PySide6.QtGui import QColor, QPalette
@@ -37,6 +39,9 @@ from constants import (
 from ui_components.button_styles import (
     menu_popup_style,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 REGION_COLORS = [
@@ -152,7 +157,7 @@ class _LightPopupComboBox(QComboBox):
                 palette.setColor(QPalette.ColorRole.HighlightedText, QColor(ALD_TEXT_HEADING))
                 widget.setPalette(palette)
             except Exception:
-                pass
+                logger.warning('Failed to style region merge popup', exc_info=True)
 
 
 FAMILY_LABELS = {

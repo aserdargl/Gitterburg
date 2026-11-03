@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -14,6 +16,9 @@ from .bound_slider_row_constants import (
     BOUND_SLIDER_VALUE_WIDTH_PX,
 )
 from .custom_widgets import _NoScrollSlider
+
+
+logger = logging.getLogger(__name__)
 
 SliderValueFormatter = Callable[[float, bool], str]
 PreviewScheduler = Callable[[], None]
@@ -180,4 +185,4 @@ def _safe_disconnect(signal: object, slot: object) -> None:
     try:
         signal.disconnect(slot)
     except (RuntimeError, TypeError):
-        pass
+        logger.debug('Slider signal was disconnected or its Qt object was deleted', exc_info=True)

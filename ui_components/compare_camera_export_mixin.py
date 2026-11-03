@@ -1,3 +1,5 @@
+
+import logging
 from services.file_dialog_history import get_save_file_name
 from constants import (
     COMPARE_AXIS_LABEL_SIZE,
@@ -9,6 +11,9 @@ from constants import (
 
 # â”€â”€ Lazy rendering imports â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 from .compare_rendering_dependencies import vedo_module
+
+
+logger = logging.getLogger(__name__)
 
 
 # â”€â”€ Background gradient presets â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -111,5 +116,5 @@ class CompareCameraExportMixin:
                 if self._plotter is not None:
                     self._plotter.close()
             except Exception:
-                pass
+                logger.debug('Comparison plotter cleanup failed', exc_info=True)
             super().closeEvent(event)

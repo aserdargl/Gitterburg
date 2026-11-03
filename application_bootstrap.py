@@ -14,6 +14,7 @@ from branding import active_brand
 from resources import brand_asset_path
 from services.application_edition_constants import PUBLIC_RELEASE_CAD_MAIN_TAB_ID
 from services.application_edition_policy import is_main_tab_available
+from services.application_logging import configure_application_logging
 from services.step_solid_export_constants import STEP_WORKER_FLAG
 from services.startup_performance_log import (
     begin_startup_performance,
@@ -37,6 +38,7 @@ INVALID_WORKER_ARGUMENT_EXIT_CODE = 2
 
 def run_application(arguments: Sequence[str], main_window_factory: Callable[[], QMainWindow], app_version: str) -> int:
     """Run the application entrypoint and return the process exit code."""
+    configure_application_logging()
     begin_startup_performance()
     freeze_support()
     record_startup_step("freeze_support_completed")

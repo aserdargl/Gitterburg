@@ -1,5 +1,7 @@
 """Live render controls for the existing main viewport."""
 
+import logging
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -45,6 +47,9 @@ from .compare_render_controls_mixin import CompareRenderControlsMixin
 from .compare_camera_export_mixin import CompareCameraExportMixin
 from .render_preset_controls_mixin import RenderPresetControlsMixin
 from services.render_preset_repository import RenderPresetRepository
+
+
+logger = logging.getLogger(__name__)
 
 class MainRenderSettingsWindow(
     RenderPresetControlsMixin,
@@ -215,7 +220,7 @@ class MainRenderSettingsWindow(
         try:
             self._plotter.remove(actor)
         except Exception:
-            pass
+            logger.debug('Previous axes cleanup failed', exc_info=True)
 
     def _toggle_axes(self, state: bool) -> None:
         if state:

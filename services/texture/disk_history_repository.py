@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -16,6 +18,9 @@ from .history_constants import (
 )
 from .history_mesh_serializer import TextureHistoryMeshSerializer
 from .history_state import TextureGeometryState, TextureHistoryReference
+
+
+logger = logging.getLogger(__name__)
 
 IdentifierFactory = Callable[[], str]
 
@@ -100,4 +105,4 @@ def _delete_if_present(path: Path) -> None:
     try:
         path.unlink(missing_ok=True)
     except OSError:
-        pass
+        logger.debug('Best-effort rollback file cleanup failed', exc_info=True)

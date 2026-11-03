@@ -1,3 +1,5 @@
+
+import logging
 import numpy as np
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -5,6 +7,9 @@ from PySide6.QtWidgets import (
 )
 
 from .camera_view_orientation import camera_direction
+
+
+logger = logging.getLogger(__name__)
 
 
 # â”€â”€ Lazy rendering imports â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -93,7 +98,7 @@ class CompareRenderControlsMixin:
                 try:
                     prop.SetColor(*self._hex_to_rgb(self._color))
                 except Exception:
-                    pass
+                    logger.warning('Failed to apply comparison material color', exc_info=True)
 
         def _scalar_overlay_enabled(self) -> bool:
             owner = getattr(self, "_owner", None)
@@ -134,7 +139,7 @@ class CompareRenderControlsMixin:
                 try:
                     self._vedo_mesh.actor.GetProperty().SetColor(*self._hex_to_rgb(self._color))
                 except Exception:
-                    pass
+                    logger.warning('Failed to apply selected comparison color', exc_info=True)
                 self._plotter.render()
 
         def _toggle_axes(self, state: bool) -> None:
@@ -158,7 +163,7 @@ class CompareRenderControlsMixin:
                 try:
                     self._plotter.remove(self._axes_actor)
                 except Exception:
-                    pass
+                    logger.debug('Previous comparison axes cleanup failed', exc_info=True)
             self._axes_actor = self._make_numbered_axes(self._vedo_mesh, self._cb_planes.isChecked())
             self._plotter.add(self._axes_actor)
             self._plotter.render()
@@ -207,5 +212,5 @@ class CompareRenderControlsMixin:
                 if not ortho:
                     cam.Zoom(0.90)
             except Exception:
-                pass
+                logger.warning('Failed to zoom comparison camera', exc_info=True)
             self._plotter.render()

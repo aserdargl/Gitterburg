@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from typing import Sequence, Union
 
 import numpy as np
@@ -7,6 +9,9 @@ from scipy.integrate import cumulative_trapezoid
 
 from core.rust_backend import RustGridBackend
 from core.acceleration_settings import current_acceleration_settings
+
+
+logger = logging.getLogger(__name__)
 
 # ── Grid result cache ──────────────────────────────────────────────────────────
 # Grid construction is pure (same inputs → same outputs) and can be expensive
@@ -41,7 +46,7 @@ def _evict_if_full(cache: dict) -> None:
         try:
             del cache[next(iter(cache))]
         except StopIteration:
-            pass
+            logger.debug('Cache may already be empty during eviction', exc_info=True)
 
 
 def _uniform_key(
