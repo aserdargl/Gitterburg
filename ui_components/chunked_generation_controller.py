@@ -44,12 +44,12 @@ class ChunkedGenerationController(QObject):
         layout.setSpacing(4)
         self.measurements = QLabel(self.panel)
         self.measurements.setMinimumHeight(44)
-        self.button = QPushButton(PARCALI_BUTTON_LABEL, self.panel)
+        # The toggle lives in the bottom command bar (attach_to_command_bar).
+        self.button = QPushButton(PARCALI_BUTTON_LABEL)
+        self.button.setObjectName("ParcaliModeButton")
         self.button.setCheckable(True)
-        self.button.setFixedHeight(26)
         self.button.toggled.connect(self._toggle)
         layout.addWidget(self.measurements)
-        layout.addWidget(self.button)
         self.button.setToolTip(PARCALI_BUTTON_TOOLTIP)
         self.button.setChecked(False)
         set_streamed_generation_enabled(False)
@@ -61,6 +61,14 @@ class ChunkedGenerationController(QObject):
         self.render_timer.setInterval(PARCALI_RENDER_INTERVAL_MS)
         self.render_timer.timeout.connect(self.flush)
         self.update_measurements()
+
+    def attach_to_command_bar(self, layout):
+        """Place the toggle at the right end of the bottom command bar."""
+        from ui_components.command_bar_constants import COMMAND_BUTTON_PRIMARY_WIDTH
+        from ui_components.command_button import configure_command_button
+
+        configure_command_button(self.button, COMMAND_BUTTON_PRIMARY_WIDTH)
+        layout.addWidget(self.button, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
     def _toggle(self, enabled):
         set_streamed_generation_enabled(enabled)

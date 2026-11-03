@@ -321,6 +321,9 @@ class MainWindowLayoutMixin:
         self.content_layout.addWidget(self.content_splitter)
         self.main_layout.addLayout(self.content_layout, stretch=1)
         self.main_layout.addWidget(self.feature_workbench.command_bar)
+        controller = getattr(self, "chunked_generation", None)
+        if controller is not None:
+            controller.attach_to_command_bar(self.feature_workbench.command_bar.layout())
 
     def build_left_panel(self) -> None:
         panel = QFrame()
