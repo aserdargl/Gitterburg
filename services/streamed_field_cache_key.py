@@ -7,6 +7,7 @@ import json
 from typing import Any, Iterable
 
 import numpy as np
+from services.uniform_grid_axis import UniformGridAxis
 
 
 _SHARED_LATTICE_MODES = frozenset({"Normal", "TPMS", "Lattice", "Gradient"})
@@ -17,10 +18,10 @@ _EXCLUDED_KEYS = frozenset({
     "compute_backend",
     "retain_mesh_chunks",
 })
-_GRADIENT_ENDPOINT_KEYS = frozenset({
+_GRADIENT_CONTROL_POINT_KEYS = frozenset({
     f"{axis}_{endpoint}"
     for axis in ("x", "y", "z")
-    for endpoint in ("start", "end")
+    for endpoint in ("start", "middle", "end")
 })
 
 
@@ -56,7 +57,7 @@ def _field_values(values: dict[str, Any]) -> dict[str, Any]:
 def _excluded_key(key: str) -> bool:
     return (
         key in _EXCLUDED_KEYS
-        or key in _GRADIENT_ENDPOINT_KEYS
+        or key in _GRADIENT_CONTROL_POINT_KEYS
         or key.startswith("gradient_")
         or key.startswith("grad_")
     )
@@ -75,7 +76,8 @@ def _stable_value(value: Any) -> Any:
 
 
 def _array_token(values: np.ndarray) -> tuple[Any, ...]:
+    if isinstance(values, UniformGridAxis):
+        return ("uniform-float32", values.length, values.count)
     array = np.ascontiguousarray(values)
     digest = hashlib.blake2b(array.view(np.uint8), digest_size=16).hexdigest()
     return tuple(array.shape), str(array.dtype), digest
-

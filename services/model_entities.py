@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from dataclasses import dataclass
 from typing import Any, Union
 
@@ -33,7 +35,8 @@ class GeneratedModel:
     solid_signed_field: np.ndarray | None = None
     solid_point_transform: dict[str, Any] | None = None
     volume_mesh: object | None = None
-    mesh_chunks: tuple[MeshChunk, ...] = ()
+    mesh_chunks: Sequence[MeshChunk] = ()
     beam_preview_geometry: object | None = None
     beam_lattice_geometry: object | None = None
     step_native_source: object | None = None
+    display_mesh: MeshChunk | None = None

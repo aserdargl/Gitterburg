@@ -10,6 +10,7 @@ from services.tpms_compute_constants import (
     TPMS_STRUCTURE_KEY,
 )
 from services.tpms_morphology import TPMS_PRESERVED_SHELL_KEY
+from services.gradient_spatial_profile_constants import GRADIENT_PROFILE_ENABLED_KEY
 
 
 def supports_accelerated_tpms(
@@ -25,4 +26,5 @@ def supports_accelerated_tpms(
         and values.get(TPMS_STRUCTURE_KEY) in supported_structures
         and not values.get(NEGATIVE_GEOMETRY_KEY)
         and not values.get(TPMS_PRESERVED_SHELL_KEY)
+        and not values.get(GRADIENT_PROFILE_ENABLED_KEY)
     )

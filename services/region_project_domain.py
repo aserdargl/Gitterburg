@@ -34,6 +34,17 @@ class RegionRecipe:
     structure: str = DEFAULT_TPMS_ITEM
     cell: float = 1.0
     density: float = 30.0
+    feature_mode: str = "Normal"
+    gradient_axis: str = "Z"
+    gradient_start: float = 30.0
+    gradient_middle: float | None = None
+    gradient_end: float = 30.0
+    hybrid_family: str = "tpms"
+    hybrid_structure: str = DEFAULT_TPMS_ITEM
+    hybrid_cell: float = 1.0
+    hybrid_density: float = 30.0
+    hybrid_axis: str = "Z"
+    hybrid_width: float = 0.16
     thickness_control_mode: str = DENSITY_CONTROL_MODE
     field_thickness: float = DEFAULT_FIELD_THICKNESS_MM
     mesh: float = 0.05

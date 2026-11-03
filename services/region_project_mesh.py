@@ -25,6 +25,7 @@ from services.region_project_domain import (
     RegionProject,
     RegionRecipe,
 )
+from services.region_feature_values import region_feature_values
 
 _log = logging.getLogger(__name__)
 
@@ -304,6 +305,8 @@ def generate_region_model(recipe: RegionRecipe, preview: bool = False, force_lar
 
     family = recipe.family.lower()
     structure = recipe.structure or DEFAULT_STRUCTURE_BY_FAMILY.get(family, DEFAULT_TPMS_ITEM)
+    if family not in {"tpms", "lattice"} and recipe.feature_mode != "Normal":
+        raise ValueError(f"{recipe.feature_mode} requires a TPMS or Truss Lattice region.")
     if family == "solid":
         return _solid_region_model(recipe, imported_geometry, mins, maxs)
     mode = POROUS_MODE_BY_STRUCTURE.get(structure, "Normal") if family == "porous" else "Normal"
@@ -339,6 +342,9 @@ def generate_region_model(recipe: RegionRecipe, preview: bool = False, force_lar
         })
         values.update(recipe.parameters or {})
 
+    if family in {"tpms", "lattice"}:
+        mode, values = region_feature_values(recipe, values)
+
     model = _generate_model(
         mode,
         values,
@@ -351,5 +357,5 @@ def generate_region_model(recipe: RegionRecipe, preview: bool = False, force_lar
     model.grid_min = _float3(np.asarray(model.grid_min, dtype=np.float32) + mins)
     model.grid_max = _float3(np.asarray(model.grid_max, dtype=np.float32) + mins)
     model.title = recipe.name
-    model.description = f"{recipe.family}:{structure} | cell {recipe.cell:g} | density {recipe.density:g}%"
+    model.description = f"{recipe.family}:{structure} | {recipe.feature_mode} | cell {recipe.cell:g} | density {recipe.density:g}%"
     return model

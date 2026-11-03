@@ -8,10 +8,16 @@ from services.generation_progress import (
     GenerationProgressReader,
 )
 from services.mesh_chunk_progress import MeshChunkProgress
-from services.model_generation_result import generate_model_result
 from services.result import Result
 
 GenerateHandler = Callable[..., Result[object]]
+
+
+def _generate_model_result(*args, **kwargs) -> Result[object]:
+    """Load calculation dependencies on the generation worker's first request."""
+    from services.model_generation_result import generate_model_result
+
+    return generate_model_result(*args, **kwargs)
 
 
 class ModelGeneratorService:
@@ -19,7 +25,7 @@ class ModelGeneratorService:
 
     def __init__(
         self,
-        generate_handler: GenerateHandler = generate_model_result,
+        generate_handler: GenerateHandler = _generate_model_result,
         progress_reader: GenerationProgressReader = DEFAULT_GENERATION_PROGRESS,
     ):
         self._generate_handler = generate_handler

@@ -17,10 +17,12 @@ from services.model_service_constants import GENERATION_COMPLETED_STAGE, GENERAT
 from services.model_volume_mesh import attach_requested_volume_mesh
 from services.preview_generation_policy import memory_optimized_preview_requested
 from services.process_memory import memory_mib, process_memory_snapshot
+from services.persistent_streamed_field_store import PERSISTENT_STREAMED_FIELD_STORE
 from services.result import Result
 from services.preview_strategy import PreviewStrategy, resolve_preview_strategy
 from services.z_origin import apply_model_z_origin
 from services.cad_production_policy import cad_production_requested
+from services.generation_format import GENERATION_FORMAT_KEY, STEP_GENERATION_FORMAT
 
 
 def generate_model_result(mode: str, values: dict[str, Any], mesh_pts_override: int | None,
@@ -36,8 +38,15 @@ def generate_model_result(mode: str, values: dict[str, Any], mesh_pts_override: 
         mode, values, mesh_pts_override, point_budget, cancel_check,
         is_preview, optimized, start_memory, mesh_chunk_reporter,
     )
+    _clear_failed_streamed_cache(result)
     finish_generation_performance(session, result)
     return result
+
+
+def _clear_failed_streamed_cache(result: Result[object]) -> None:
+    """Release retained partition fields after cancellation or failure."""
+    if not result.is_success:
+        PERSISTENT_STREAMED_FIELD_STORE.clear()
 
 
 def _run_generation(
@@ -65,11 +74,8 @@ def _generated_result(
     mode, values, mesh_override, point_budget, cancel_check,
     is_preview, optimized, start_memory, mesh_chunk_reporter,
 ) -> Result[object]:
-    if cad_production_requested(values):
-        return _cad_generation_result(
-            mode, values, mesh_override, point_budget, cancel_check,
-            is_preview, optimized, start_memory, mesh_chunk_reporter,
-        )
+    if cad_production_requested(values) or values.get(GENERATION_FORMAT_KEY) == STEP_GENERATION_FORMAT:
+        return _cad_generation_result(mode, values, is_preview, cancel_check)
     return _mesh_generation_result(
         mode, values, mesh_override, point_budget, cancel_check,
         is_preview, optimized, start_memory, mesh_chunk_reporter,
@@ -103,45 +109,18 @@ def _generated_mesh_result(mode, values, mesh_override, point_budget, cancel_che
     return _complete_generation_result(model)
 
 
-def _cad_generation_result(
-    mode, values, mesh_override, point_budget, cancel_check,
-    is_preview, optimized, start_memory, mesh_chunk_reporter,
-):
+def _cad_generation_result(mode, values, is_preview, cancel_check):
     from services.cad_production import generate_cad_model
 
     result = generate_cad_model(mode, values, cancel_check)
     if result.is_success:
         return _complete_cad_result(result.value, values, is_preview, cancel_check)
-    mesh = _mesh_generation_result(
-        mode, _mesh_values(values), mesh_override, point_budget, cancel_check,
-        is_preview, optimized, start_memory, mesh_chunk_reporter,
-    )
-    return _attach_fallback_brep(mesh, result.error)
+    return Result.fail(f"Direct STEP generation failed: {result.error} No mesh conversion was performed.")
 
 
 def _complete_cad_result(model, values, is_preview, cancel_check):
     volume = _attach_volume_mesh(model, values, is_preview, cancel_check)
     return _complete_generation_result(volume.value) if volume.is_success else volume
-
-
-def _attach_fallback_brep(mesh, native_reason):
-    if not mesh.is_success or mesh.value is None:
-        return mesh
-    from services.generated_brep import attach_generated_brep
-    from services.generated_brep_constants import GENERATED_BREP_STAGE
-
-    set_generation_stage(GENERATED_BREP_STAGE)
-    result = attach_generated_brep(mesh.value, native_reason)
-    return _complete_generation_result(result.value) if result.is_success else result
-
-
-def _mesh_values(values):
-    from services.generated_brep_constants import GENERATED_BREP_FALLBACK_KEY
-    from services.generation_request_constants import GENERATION_DIRECT_GEOMETRY_VALUE_KEY
-    from services.production_model_constants import MESH_PRODUCTION, PRODUCTION_MODEL_KEY
-
-    return {**values, PRODUCTION_MODEL_KEY: MESH_PRODUCTION,
-            GENERATION_DIRECT_GEOMETRY_VALUE_KEY: False, GENERATED_BREP_FALLBACK_KEY: True}
 
 
 def _direct_geometry_model(mode, values, cancel_check):

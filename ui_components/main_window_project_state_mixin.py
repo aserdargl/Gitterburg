@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtWidgets import QDoubleSpinBox
+from services.workspace_objects import OBJECTS_STATE_KEY
 
 from services.gradient_coordinate_system_constants import (
     GRADIENT_COORDINATE_SYSTEM_KEY,
@@ -101,10 +102,14 @@ class MainWindowProjectStateMixin(MainWindowProjectRestoreMixin):
     def _project_state_payload(self, inputs: dict, hybrid_state: dict, fusion_states: dict) -> dict:
         return {
             "version": 5,
+            OBJECTS_STATE_KEY: self.workspace_objects.state(),
             "language": self.current_language,
             "main_tab_id": self.current_main_tab,
             "sub_tab_id": self.current_mode,
             "inputs": inputs,
+            "gradient_mode": getattr(self, "_gradient_mode", "density"),
+            "texture_operation": getattr(self, "texture_operation", "relief"),
+            "texture_image_path": getattr(self, "custom_img_path", None),
             "mesh_units": self._collect_mesh_unit_state(),
             "coordinate_systems": {str(mode): str(system) for mode, system in getattr(self, "coordinate_systems", {}).items()},
             GRADIENT_COORDINATE_SYSTEM_KEY: str(
@@ -119,6 +124,8 @@ class MainWindowProjectStateMixin(MainWindowProjectRestoreMixin):
         }
 
     def _project_appearance_state(self) -> dict:
+        if not hasattr(self, "roughness_slider"):
+            self._build_appearance_dialog()
         return {
             "color": self.current_color, "tone": self.current_tone, "lighting": self.current_lighting,
             "designer_render_enabled": self.designer_render_enabled, "gradient_enabled": self.gradient_enabled,

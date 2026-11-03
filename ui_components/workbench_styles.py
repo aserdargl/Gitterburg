@@ -19,6 +19,14 @@ def command_button_style(role: str) -> str:
         "QPushButton:pressed { border-color: #3B82F6; }"
         "QPushButton:checked { background: #DFECF8; color: #194E7B; border-color: #83ACD1; }"
         "QPushButton:disabled { background: #F3F4F6; color: #929CAA; border-color: #D8DEE6; }"
+        f"QPushButton#workspaceObjectsPlusButton {{ background: #DFECF8; border-color: {C_BTN_BLUE}; }}"
+        "QPushButton#workspaceObjectsPlusButton:hover { background: #CCE4F7; }"
+        "QPushButton#workspaceObjectsPlusButton:pressed { background: #C8E0F2; }"
+        "QPushButton#workspaceObjectsPlusButton:disabled { background: #F3F4F6; border-color: #D8DEE6; }"
+        f'QPushButton[headerOutput="true"] {{ background: #DFECF8; border-color: {C_BTN_BLUE}; }}'
+        'QPushButton[headerOutput="true"]:hover { background: #CCE4F7; }'
+        'QPushButton[headerOutput="true"]:pressed { background: #C8E0F2; }'
+        'QPushButton[headerOutput="true"]:disabled { background: #F3F4F6; border-color: #D8DEE6; }'
         + command_menu_indicator_style()
     )
 
@@ -31,6 +39,8 @@ def command_menu_indicator_style() -> str:
         f'QPushButton::menu-indicator {{ image: url("{icon}"); '
         f"width: {COMMAND_MENU_ICON_SIZE}px; height: {COMMAND_MENU_ICON_SIZE}px; "
         f"subcontrol-position: right center; right: {COMMAND_MENU_ICON_RIGHT}px; }}"
+        "QPushButton#outputIconButton { padding: 0px 5px; }"
+        "QPushButton#outputIconButton::menu-indicator { image: none; width: 0px; }"
     )
 
 

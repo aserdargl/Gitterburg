@@ -3,14 +3,16 @@ from __future__ import annotations
 import logging
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
-import trimesh
-from trimesh.voxel import ops as voxel_ops
 from scipy.ndimage import gaussian_filter
 from scipy.spatial import cKDTree
 
 from core.advanced_voronoi_field import build_advanced_voronoi_field
+
+if TYPE_CHECKING:
+    import trimesh
 
 _log = logging.getLogger(__name__)
 
@@ -187,6 +189,8 @@ def _create_pore_spheres(
     radii: np.ndarray,
     subdivisions: int = 2,
 ) -> list[trimesh.Trimesh]:
+    import trimesh
+
     spheres: list[trimesh.Trimesh] = []
     for center, radius in zip(centers, radii, strict=True):
         sphere = trimesh.creation.icosphere(subdivisions=subdivisions, radius=float(radius))
@@ -196,6 +200,8 @@ def _create_pore_spheres(
 
 
 def _boolean_engines_available() -> bool:
+    import trimesh
+
     return bool(getattr(trimesh.boolean, "engines_available", set()))
 
 
@@ -220,6 +226,8 @@ def _build_boolean_porous_voxel_fallback(
     centers: np.ndarray,
     radii: np.ndarray,
 ) -> trimesh.Trimesh:
+    from trimesh.voxel import ops as voxel_ops
+
     pitch = _fallback_voxel_pitch(extents=extents, min_radius=float(np.min(radii)), num_pores=len(radii))
     shape = np.maximum(np.ceil(extents / pitch).astype(int), 8)
     solid = np.ones(tuple(int(v) for v in shape), dtype=bool)
@@ -258,6 +266,8 @@ def _build_boolean_result_mesh(
     centers: np.ndarray,
     radii: np.ndarray,
 ) -> trimesh.Trimesh:
+    import trimesh
+
     if not _boolean_engines_available():
         return _build_boolean_porous_voxel_fallback(extents=extents, centers=centers, radii=radii)
 
@@ -298,6 +308,8 @@ def build_boolean_porous_mesh(
     A boundary-biased subset of pores intentionally intersects the box faces so
     the result reads as an open porous body rather than a closed shell.
     """
+    import trimesh
+
     extents, min_radius, max_radius = _validate_boolean_porous_inputs(
         bounding_box=bounding_box,
         num_pores=num_pores,

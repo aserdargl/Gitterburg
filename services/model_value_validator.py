@@ -7,6 +7,11 @@ from math import isfinite, pi, sqrt
 from typing import Any
 
 from services.advanced_porous_registry import ADVANCED_POROUS_MODES
+from services.advanced_assembly_constants import ASSEMBLY_GRADIENT_ENABLED_KEY, ASSEMBLY_HYBRID_ENABLED_KEY, ASSEMBLY_PARTS_KEY
+from services.gradient_spatial_profile import (
+    spatial_profile_enabled,
+    validate_spatial_profile,
+)
 from services.advanced_porous_connectivity_constants import (
     BUILD_DIRECTIONS,
     BUILD_DIRECTION_KEY,
@@ -215,6 +220,10 @@ def _validate_sandwich_values(values: dict[str, Any]) -> None:
     from services.sandwich_axis import axis_value, normalized_sandwich_axis
 
     dimensions = (values.get("length", 0.0), values.get("width", 0.0), values.get("height", 0.0))
+    from services.sandwich_dimensions import panel_dimension_problem
+    problem = panel_dimension_problem(dimensions, values, normalized_sandwich_axis(values))
+    if problem:
+        raise ValueError(problem)
     if thickness > float(axis_value(dimensions, normalized_sandwich_axis(values))):
         raise ValueError("Sandwich panel thickness cannot exceed the selected sample dimension.")
 
@@ -373,6 +382,9 @@ def _validate_cell_pitch_gradient_values(values: dict[str, Any]) -> None:
 
 
 def _validate_density_gradient_values(values: dict[str, Any]) -> None:
+    if spatial_profile_enabled(values):
+        validate_spatial_profile(values)
+        return
     active = _validate_density_gradient_axis_values(values)
     if not active:
         raise ValueError("Enable at least one gradient direction.")
@@ -392,6 +404,9 @@ def _validate_cell_pitch_axis_values(values: dict[str, Any]) -> None:
 
 
 def _validate_cell_pitch_axis_value(values: dict[str, Any], axis_key: str) -> None:
+    middle = values.get(f"{axis_key}_middle")
+    if middle is not None and not 0 < middle < float("inf"):
+        raise ValueError(f"Middle {axis_key.upper()} cell count must be finite and greater than 0.")
     for label, key in _axis_value_keys(axis_key, "cell count"):
         if values.get(key, 0) <= 0:
             raise ValueError(f"{label} must be greater than 0.")
@@ -410,6 +425,9 @@ def _validate_density_axis_value(values: dict[str, Any], axis_key: str) -> None:
     for label, key in _axis_value_keys(axis_key, ""):
         if not 0 < values.get(key, 0) < 100:
             raise ValueError(f"{label} density must be between 0 and 100.")
+    middle = values.get(f"{axis_key}_middle")
+    if middle is not None and not 0 < middle < 100:
+        raise ValueError(f"Middle {axis_key.upper()} density must be between 0 and 100.")
 
 
 def _axis_value_keys(axis_key: str, suffix: str) -> tuple[tuple[str, str], tuple[str, str]]:
@@ -486,6 +504,21 @@ def _validate_hierarchic_values(values: dict[str, Any]) -> None:
 
 
 def _validate_fusion_values(mode: str, values: dict[str, Any]) -> None:
+    if values.get(ASSEMBLY_HYBRID_ENABLED_KEY):
+        _validate_hybrid_values(values)
+        if values.get(ASSEMBLY_GRADIENT_ENABLED_KEY):
+            (_validate_cell_pitch_gradient_values(values) if values.get("gradient_mode") == "cell_pitch"
+             else _validate_density_gradient_values(values))
+        merges = values.get("merge_regions", [])
+        part_count = len(values.get(ASSEMBLY_PARTS_KEY) or [])
+        configured = [region.get("boundary_position") for region in (merges[:-part_count] if part_count else merges)]
+        if any(item is not None for item in configured):
+            boundaries = [float(item) for item in configured if item is not None]
+            if len(boundaries) != len(configured) or any(not 0 < item < 1 for item in boundaries) or any(
+                left >= right for left, right in zip(boundaries, boundaries[1:])
+            ):
+                raise ValueError("Hybrid region boundaries must increase from 0 to 1.")
+        return
     if mode == HYBRID_MODE:
         _validate_hybrid_values(values)
     if mode in FUSION_MODES:

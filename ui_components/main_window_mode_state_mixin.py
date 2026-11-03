@@ -44,7 +44,6 @@ from services.multiple_design_constants import (
     MULTIPLE_MODE,
     MULTIPLE_SAMPLE_MESH_KEY,
 )
-from services.texture.surface_style_catalog import TEXTURE_STUDIO_MODE
 from services.ui_performance_constants import (
     UI_ACTION_SUB_TAB_SWITCH,
     UI_STEP_ACTIVE_PAGE_SELECTED,
@@ -274,12 +273,6 @@ class MainWindowModeStateMixin(
             button.setText(STICKY_AUTO_MESH_BUTTON_TEXT)
             refresh_command_button(button)
 
-        def _sync_sticky_generate_active_button(self) -> None:
-            button = getattr(self, "sticky_generate_active_btn", None)
-            if button is None:
-                return
-            button.setVisible(self.current_mode == MULTIPLE_MODE)
-
         def _sandwich_values(self, mode: str) -> dict:
             toggle = self.inputs.get(f"{mode}_sandwich_en")
             thickness_key = f"{mode}_sandwich_thk"
@@ -295,6 +288,10 @@ class MainWindowModeStateMixin(
 
         def _with_sandwich(self, mode: str, values: dict) -> dict:
             values.update(self._sandwich_values(mode))
+            for axis in ("x", "y", "z"):
+                key = f"sandwich_size_{axis}"
+                if f"{mode}_{key}" in self.inputs:
+                    values[key] = self.get_val(f"{mode}_{key}")
             return values
 
         def _checked_input(self, key: str) -> bool:
@@ -417,8 +414,10 @@ class MainWindowModeStateMixin(
             return is_fusion_mode(mode)
 
         def _sequential_mode_prefix(self, mode: str) -> str:
-            if mode == "Hybrid":
-                return "hybrid"
+            if mode == "Architecture Regions":
+                return "architecture_regions"
+            if mode in {"Hybrid", "Advanced"}:
+                return mode.lower()
             if mode == CORE_LAYERS_MODE:
                 return "core_layers"
             if mode == FUSION_STANDARD_MODE:
@@ -439,6 +438,8 @@ class MainWindowModeStateMixin(
         def switch_main_tab(self, main_tab_id: str) -> None:
             if main_tab_id not in self.sub_tabs_by_main:
                 return
+            if self.current_main_tab == "topology" and main_tab_id != "topology":
+                self.topology_workspace.viewport.leave()
             available_modes = self.sub_tabs_by_main[main_tab_id]
             entering_tpms = main_tab_id == TPMS_MAIN_TAB_ID and self.current_main_tab != main_tab_id
             if entering_tpms:
@@ -507,11 +508,14 @@ class MainWindowModeStateMixin(
             record_ui_performance_step(UI_STEP_NAVIGATION_FINALIZED)
 
         def _leave_current_mode(self, mode: str) -> None:
+            if self.current_mode == "Topology Optimization" and mode != self.current_mode:
+                self.topology_workspace.viewport.leave()
             if self.current_mode == "Texture Studio" and mode != "Texture Studio":
                 self._restore_texture_preview_mesh()
             from services.texture.surface_style_catalog import PATTERN_MODE
             if self.current_mode == PATTERN_MODE and mode != PATTERN_MODE:
                 self._clear_brick_pattern_preview()
+                self._restore_texture_preview_mesh()
             self._cleanup_multiple_viewport_selection_if_needed(mode)
             self._cleanup_texture_selection_if_needed(mode)
             if self.visual_preview_active:
@@ -534,6 +538,8 @@ class MainWindowModeStateMixin(
 
         def _sync_mode_workspace(self, mode: str) -> None:
             self._sync_global_surface_interaction()
+            if mode == "Topology Optimization":
+                self.topology_workspace.viewport.enter()
             if mode == "Region Studio":
                 self.page_builder._region_studio_refresh_table()
             elif mode == "Contacts":
@@ -626,17 +632,28 @@ class MainWindowModeStateMixin(
 
         def _sync_sticky_mesh_control(self) -> None:
             if hasattr(self, "sticky_actions_group"):
-                hidden = self.current_mode in NON_GENERATIVE_MODES
+                from services.texture.surface_style_catalog import TEXTURE_WORKSPACE_MODES
+                surface_workspace = self.current_mode in TEXTURE_WORKSPACE_MODES
+                hidden = self.current_mode in NON_GENERATIVE_MODES and not surface_workspace
                 self.sticky_actions_group.setMaximumHeight(0 if hidden else 16777215)
                 self.sticky_actions_group.setVisible(not hidden)
+                self.sticky_actions_group.setEnabled(not surface_workspace)
+                self.production_model_btn.setEnabled(not surface_workspace)
                 self.sticky_mesh_auto_btn.setVisible(not hidden)
                 set_status_action_buttons_visible(self, not hidden)
                 self.generation_actions_group.setVisible(not hidden)
-                self.texture_actions_group.setVisible(self.current_mode == TEXTURE_STUDIO_MODE)
-                self._sync_sticky_generate_active_button()
+                self.sticky_generate_btn.setText(("Uygula" if self.current_language == "TR" else "Apply") if surface_workspace else UI_LABELS[self.current_language]["generate"])
+                self.sticky_preview_btn.setToolTip("Preview the active workspace" if surface_workspace else "Generate a parametric preview")
+                from ui_components.texture_actions_dock import sync_workspace_preview_label
+                sync_workspace_preview_label(self)
+                if surface_workspace:
+                    self.sticky_cad_mesh_btn.setVisible(False)
                 fdm_actions = getattr(self, "fdm_actions_group", None)
                 if fdm_actions is not None:
                     fdm_actions.setVisible(self.current_mode == "FDM")
+                topology_actions = getattr(self, "topology_actions_group", None)
+                if topology_actions is not None:
+                    topology_actions.setVisible(self.current_mode == "Topology Optimization")
             if self.current_mode in NON_GENERATIVE_MODES:
                 return
             if hasattr(self, "sticky_cad_mesh_btn"):
@@ -959,13 +976,3 @@ class MainWindowModeStateMixin(
             store = getattr(getattr(self, "page_builder", None), "_store_selected_multiple_sample", None)
             if store is not None:
                 store()
-
-        def generate_active_multiple_sample(self) -> None:
-            """Generate only the selected Multiple sample."""
-            if self.current_mode != MULTIPLE_MODE:
-                return
-            self._generate_active_multiple_sample_only = True
-            try:
-                self.run_generator(MULTIPLE_MODE)
-            finally:
-                self._generate_active_multiple_sample_only = False

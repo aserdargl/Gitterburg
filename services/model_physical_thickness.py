@@ -6,6 +6,9 @@ import weakref
 import numpy as np
 
 from core.rust_backend import GRADIENT_UNAVAILABLE, RustGridBackend
+from services.model_physical_thickness_constants import (
+    PHYSICAL_THICKNESS_SAMPLE_BUDGET,
+)
 
 
 _log = logging.getLogger(__name__)
@@ -98,14 +101,57 @@ def _robust_surface_gradient(
     axes = tuple(_regular_axis_values(grid, axis) for axis, grid in enumerate((real_x, real_y, real_z)))
     if any(axis is None for axis in axes):
         return None
-    rust = _RUST_BACKEND.surface_gradient_median(field_values, mask, axes[0], axes[1], axes[2])
-    if rust is not GRADIENT_UNAVAILABLE:
-        return rust  # type: ignore[return-value]
     field_crop, mask_crop, axes_crop = _crop_to_mask(field_values, mask, axes)
     if field_crop is None:
         return None
-    gradient = _gradient_magnitude(field_crop, axes_crop)
-    return _median_surface_gradient(field_crop, mask_crop, gradient)
+    inputs = _bounded_gradient_inputs(
+        field_crop, mask_crop, axes_crop,
+    )
+    return _surface_gradient_from_inputs(*inputs)
+
+
+def _surface_gradient_from_inputs(field, mask, axes) -> float | None:
+    """Resolve the robust gradient through Rust or the NumPy fallback."""
+    rust = _RUST_BACKEND.surface_gradient_median(
+        field, mask, axes[0], axes[1], axes[2],
+    )
+    if rust is not GRADIENT_UNAVAILABLE:
+        return rust  # type: ignore[return-value]
+    gradient = _gradient_magnitude(field, axes)
+    return _median_surface_gradient(field, mask, gradient)
+
+
+def _bounded_gradient_inputs(
+    field: np.ndarray,
+    mask: np.ndarray,
+    axes: tuple[np.ndarray, ...],
+) -> tuple[np.ndarray, np.ndarray, tuple[np.ndarray, ...]]:
+    """Return regular spatial samples within the reporting budget."""
+    stride = _gradient_sample_stride(field.shape)
+    if stride == 1:
+        return field, mask, axes
+    slices = tuple(slice(None, None, stride) for _axis in field.shape)
+    sampled_axes = tuple(
+        np.ascontiguousarray(axis[part], dtype=np.float32)
+        for axis, part in zip(axes, slices)
+    )
+    return field[slices], mask[slices], sampled_axes
+
+
+def _gradient_sample_stride(shape: tuple[int, ...]) -> int:
+    """Return an isotropic stride that bounds sampled voxel count."""
+    voxel_count = int(np.prod(shape, dtype=np.int64))
+    ratio = voxel_count / PHYSICAL_THICKNESS_SAMPLE_BUDGET
+    stride = max(1, int(np.ceil(ratio ** (1.0 / max(len(shape), 1)))))
+    while _sampled_voxel_count(shape, stride) > PHYSICAL_THICKNESS_SAMPLE_BUDGET:
+        stride += 1
+    return stride
+
+
+def _sampled_voxel_count(shape: tuple[int, ...], stride: int) -> int:
+    """Return the voxel count produced by an isotropic slice stride."""
+    counts = ((count + stride - 1) // stride for count in shape)
+    return int(np.prod(tuple(counts), dtype=np.int64))
 
 
 def _crop_to_mask(

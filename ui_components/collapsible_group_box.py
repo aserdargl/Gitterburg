@@ -158,6 +158,24 @@ class CollapsibleGroupBox(QGroupBox):
         self._set_layout_visible(item.layout(), visible)
 
 
+class StaticSectionGroupBox(QGroupBox):
+    """Use the shared inspector heading for an always-visible section."""
+
+    def __init__(self, title: str, parent=None) -> None:
+        super().__init__("", parent)
+        self._section_title = title
+        self.setAccessibleName(title)
+        self.setLayout(create_collapsible_group_layout())
+
+    def setTitle(self, title: str) -> None:
+        self._section_title = title
+        self.setAccessibleName(title)
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        paint_section_header(self, self._section_title, False, show_arrow=False)
+
+
 def create_collapsible_group_box(title: str, parent=None, collapsed: bool = False) -> CollapsibleGroupBox:
     """Create the standard collapsible group container for mode pages."""
     return CollapsibleGroupBox(title, parent, collapsed)

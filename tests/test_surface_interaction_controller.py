@@ -94,6 +94,26 @@ def _selection_actor(controller):
     return next(iter(controller._targets.values())).selection_actor
 
 
+def test_scene_rebuild_can_defer_interaction_renders_until_final_frame():
+    controller, picker, _interactor, overlay, _changes = _controller()
+    renders = []
+    controller._render = lambda: renders.append(True)
+    actor = _actor_for(pv.Cube())
+    controller.set_enabled(True, render=False)
+    controller.set_targets([actor], render=False)
+    assert picker.pick_list
+    assert not renders
+    controller.clear_targets(render=False)
+    assert not picker.pick_list
+    assert not controller._targets
+    assert overlay.GetActors().GetNumberOfItems() == 0
+    assert not renders
+    controller.set_targets([actor])
+    assert len(renders) == 1
+    controller.set_enabled(False)
+    assert len(renders) == 2
+
+
 def test_hover_highlights_one_virtual_bounding_face() -> None:
     """Hover must select a virtual box face, never source-material triangles."""
     controller, picker, interactor, overlay, changes = _enabled_controller()

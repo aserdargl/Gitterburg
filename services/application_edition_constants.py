@@ -10,6 +10,7 @@ PUBLIC_RELEASE_ENABLED_MAIN_TAB_IDS = frozenset(
         "regions",
         "texture",
         "tpms",
+        "topology",
     }
 )
 PUBLIC_RELEASE_CAD_MAIN_TAB_ID = "regions"

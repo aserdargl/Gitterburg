@@ -20,6 +20,7 @@ from ui_components import (
     _fit_combo_popup_width,
 )
 from ui_components.dropdown_styles import standard_dropdown_popup_style
+from ui_components.command_bar_constants import COMMAND_BUTTON_HEIGHT, COMMAND_CONTROL_PROPERTY
 from ui_components.button_layout import (
     apply_standard_button_font,
     should_keep_button_size,
@@ -78,6 +79,7 @@ class MainWindowFormMixin:
                 text=headline,
                 informative_text=reason,
                 details=details,
+                source_error=error,
             )
 
         def _report_error(self, status_message: str, window_title: str, headline: str, error: object) -> None:
@@ -88,13 +90,13 @@ class MainWindowFormMixin:
             )
             self._show_error_popup(window_title, headline, error)
 
-        def _global_dropdown_style(self) -> str:
+        def _global_dropdown_style(self, control_height: int = 28) -> str:
             arrow_path = image_asset_path("dropdown_chevron.xpm").as_posix()
             return (
                 "QComboBox { background: #FFFFFF; color: #18212F; "
                 "border: 1px solid #B8C3D1; border-radius: 4px; "
                 "padding: 2px 0px 2px 6px; font-size: 10pt; "
-                "min-height: 22px; max-height: 22px; }"
+                f"min-height: {control_height - 6}px; max-height: {control_height - 6}px; }}"
                 "QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; "
                 "width: 18px; border: none; background: transparent; }"
                 f"QComboBox::down-arrow {{ image: url(\"{arrow_path}\"); border: 0px; "
@@ -135,11 +137,11 @@ class MainWindowFormMixin:
                     combo.setStyleSheet(combo.styleSheet() + standard_dropdown_popup_style())
                     _fit_combo_popup_width(combo)
                     continue
-                combo.setStyleSheet(dropdown_style)
+                is_command = combo.property(COMMAND_CONTROL_PROPERTY) is True
+                combo.setStyleSheet(self._global_dropdown_style(COMMAND_BUTTON_HEIGHT) if is_command else dropdown_style)
                 _fit_combo_popup_width(combo)
-                combo.setMinimumSize(108, 28)
-                combo.setMaximumSize(108, 28)
-                combo.setFixedSize(108, 28)
+                height = COMMAND_BUTTON_HEIGHT if is_command else 28
+                combo.setFixedSize(108, height)
                 combo.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             navigation_buttons = set()
             for button in self.findChildren(QPushButton):

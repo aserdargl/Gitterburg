@@ -120,6 +120,7 @@ class RustGridBackend:
         self,
         normalized_axes: tuple[np.ndarray, np.ndarray, np.ndarray],
         start_thresholds: np.ndarray,
+        middle_thresholds: np.ndarray,
         end_thresholds: np.ndarray,
         active_axes: np.ndarray,
     ) -> np.ndarray | None:
@@ -132,6 +133,7 @@ class RustGridBackend:
             result = function(
                 *tuple(np.ascontiguousarray(axis, dtype=np.float32) for axis in normalized_axes),
                 np.ascontiguousarray(start_thresholds, dtype=np.float32),
+                np.ascontiguousarray(middle_thresholds, dtype=np.float32),
                 np.ascontiguousarray(end_thresholds, dtype=np.float32),
                 np.ascontiguousarray(active_axes, dtype=bool),
             )
@@ -146,6 +148,7 @@ class RustGridBackend:
         boundary_field: np.ndarray,
         normalized_axes: tuple[np.ndarray, np.ndarray, np.ndarray],
         start_thresholds: np.ndarray,
+        middle_thresholds: np.ndarray,
         end_thresholds: np.ndarray,
         active_axes: np.ndarray,
         morphology: str,
@@ -160,7 +163,8 @@ class RustGridBackend:
             return None
         return _call_gradient_signed(
             function, field_values, boundary_field, normalized_axes,
-            start_thresholds, end_thresholds, active_axes, morphology, phase,
+            start_thresholds, middle_thresholds, end_thresholds,
+            active_axes, morphology, phase,
         )
 
     def weld_vertices(
@@ -398,6 +402,7 @@ def _call_gradient_signed(
     boundary_field: np.ndarray,
     normalized_axes: tuple[np.ndarray, np.ndarray, np.ndarray],
     start_thresholds: np.ndarray,
+    middle_thresholds: np.ndarray,
     end_thresholds: np.ndarray,
     active_axes: np.ndarray,
     morphology: str,
@@ -409,6 +414,7 @@ def _call_gradient_signed(
             np.ascontiguousarray(boundary_field, dtype=np.float32),
             *tuple(np.ascontiguousarray(axis, dtype=np.float32) for axis in normalized_axes),
             np.ascontiguousarray(start_thresholds, dtype=np.float32),
+            np.ascontiguousarray(middle_thresholds, dtype=np.float32),
             np.ascontiguousarray(end_thresholds, dtype=np.float32),
             np.ascontiguousarray(active_axes, dtype=bool),
             str(morphology),

@@ -176,7 +176,8 @@ def generate_model(
     specialized = route_registry.resolve(command)
     if specialized.matched and specialized.model is not None:
         return specialized.model
-    values = apply_core_layer_z_stack(values)
+    from services.advanced_assembly_geometry import apply_assembly_stack, apply_attached_assembly_parts
+    values = apply_core_layer_z_stack(apply_attached_assembly_parts(apply_assembly_stack(values)))
     if mode == CORE_LAYERS_MODE or values.get(CORE_LAYER_ENABLED_KEY):
         values = apply_core_layer_dimensions(values)
     set_generation_stage("initialization")
@@ -298,6 +299,7 @@ def generate_model(
             real_z=real_z,
             lengths=lengths,
             mask=mask,
+            assembly_object_axes=(object_real_x, object_real_y, object_real_z),
         )
     )
     timings["field_backend"] = field_result.backend

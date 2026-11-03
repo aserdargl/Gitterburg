@@ -60,7 +60,11 @@ class ModePageVariantMixin:
                     "Twist Azimuth": "Azimut Twist",
                 },
             }
-            controls["group"].setTitle("Twist Parametreleri" if is_tr else "Twist Parameters")
+            title = "Twist Parametreleri" if is_tr else "Twist Parameters"
+            stack = getattr(self.app, "assembly_feature_stack", None) if mode == "Advanced" else None
+            if stack is not None and "Twist" in stack.order():
+                title = f"{stack.order().index('Twist') + 1}. {title}"
+            controls["group"].setTitle(title)
             controls["toggle"].setText("Twist")
             if "after_toggle" in controls:
                 controls["after_toggle"].setText("Generated Twist" if not is_tr else "Generated Twist")

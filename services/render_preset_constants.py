@@ -10,21 +10,21 @@ RENDER_PRESET_MENU_RENAME = "Rename..."
 
 BUILT_IN_RENDER_BACKGROUNDS = {
     "Studio": ((0.820, 0.835, 0.860), (0.955, 0.960, 0.968)),
-    "White": ((0.960, 0.960, 0.960), (1.000, 1.000, 1.000)),
+    "White": ((1.000, 1.000, 1.000), (1.000, 1.000, 1.000)),
     "Slate": ((0.110, 0.125, 0.150), (0.240, 0.255, 0.285)),
     "Dark": ((0.045, 0.045, 0.055), (0.100, 0.105, 0.120)),
 }
-DEFAULT_RENDER_BACKGROUND = "Studio"
+DEFAULT_RENDER_BACKGROUND = "White"
 
 RENDER_CONTROL_SLIDER_DEFAULTS = {
-    "shadow": 18,
-    "ambient": 115,
-    "diffuse": 110,
-    "specular": 35,
-    "specular_power": 55,
-    "key_intensity": 180,
-    "fill_intensity": 155,
-    "rim_intensity": 80,
+    "shadow": 35,
+    "ambient": 20,
+    "diffuse": 75,
+    "specular": 22,
+    "specular_power": 38,
+    "key_intensity": 90,
+    "fill_intensity": 45,
+    "rim_intensity": 30,
     "key_azimuth": -40,
     "key_elevation": 50,
 }

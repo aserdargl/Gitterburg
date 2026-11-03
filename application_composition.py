@@ -152,6 +152,8 @@ def _region_builder(
 
 
 def _state_dependencies() -> WorkspaceStateDependencies:
+    from services.workspace_objects import WorkspaceObjectLibrary
+
     return WorkspaceStateDependencies(
         left_panel_state_repository=LeftPanelStateRepository(),
         render_preset_repository=JsonRenderPresetRepository(
@@ -159,4 +161,5 @@ def _state_dependencies() -> WorkspaceStateDependencies:
         ),
         texture_history=build_texture_geometry_history(),
         texture_operation_tree=build_texture_operation_tree(),
+        workspace_objects=WorkspaceObjectLibrary(),
     )

@@ -1,4 +1,7 @@
 from ui_components.sandwich_rounding_controls import create_sandwich_rounding_row
+from ui_components.sandwich_layout_constants import (
+    SANDWICH_AXIS_BUTTON_WIDTH, SANDWICH_ROW_SPACING, SANDWICH_TOGGLE_WIDTH,
+)
 from PySide6.QtCore import QLocale, Qt
 from PySide6.QtGui import QDoubleValidator, QFont
 from PySide6.QtWidgets import (
@@ -30,6 +33,7 @@ from services.merge_method_labels import short_merge_method_label
 from services.sandwich_axis import DEFAULT_SANDWICH_AXIS, SANDWICH_AXES
 from services.structure_item_catalog import lattice_items, structure_items_for_family
 from services.z_origin import z_origin_input_key
+from ui_components.mode_value_collection_constants import FAMILY_MODES
 from .compact_button_tooltips import set_axis_selection_purpose
 from .custom_widgets import (
     _DragScrollArea,
@@ -102,8 +106,10 @@ class ModePageCoreMixin:
             return is_fusion_mode(mode)
 
         def _sequential_mode_prefix(self, mode: str) -> str:
-            if mode == "Hybrid":
-                return "hybrid"
+            if mode == "Architecture Regions":
+                return "architecture_regions"
+            if mode in {"Hybrid", "Advanced"}:
+                return mode.lower()
             if mode == CORE_LAYERS_MODE:
                 return "core_layers"
             if mode == FUSION_STANDARD_MODE:
@@ -151,11 +157,11 @@ class ModePageCoreMixin:
             row_widget = QWidget()
             row = QHBoxLayout(row_widget)
             row.setContentsMargins(0, 0, 0, 0)
-            row.setSpacing(4)
+            row.setSpacing(SANDWICH_ROW_SPACING)
 
             toggle = QPushButton("Sandwich")
             toggle.setCheckable(True)
-            toggle.setFixedSize(82, 24)
+            toggle.setFixedSize(SANDWICH_TOGGLE_WIDTH, SANDWICH_AXIS_BUTTON_WIDTH)
             toggle.setStyleSheet(self._sandwich_toggle_button_style(False))
 
             axis_group = QButtonGroup(row_widget)
@@ -165,7 +171,7 @@ class ModePageCoreMixin:
                 button = QPushButton(axis.upper())
                 set_axis_selection_purpose(button, axis.upper())
                 button.setCheckable(True)
-                button.setFixedSize(24, 24)
+                button.setFixedSize(SANDWICH_AXIS_BUTTON_WIDTH, SANDWICH_AXIS_BUTTON_WIDTH)
                 button.setChecked(axis == DEFAULT_SANDWICH_AXIS)
                 button.setStyleSheet(self._merge_method_button_style(button.isChecked()))
                 button.toggled.connect(lambda checked, item=button: item.setStyleSheet(self._merge_method_button_style(checked)))
@@ -198,7 +204,7 @@ class ModePageCoreMixin:
             row.addWidget(toggle)
             for _axis, button in axis_buttons:
                 row.addWidget(button)
-            row.addSpacing(4)
+            row.addSpacing(SANDWICH_ROW_SPACING)
             row.addWidget(field)
             row.addWidget(unit)
             row.addStretch()
@@ -227,6 +233,8 @@ class ModePageCoreMixin:
             layout = QVBoxLayout(container)
             layout.setContentsMargins(0, 0, 0, 0)
             layout.addWidget(row_widget)
+            from ui_components.sandwich_dimension_controls import create_sandwich_dimension_row
+            layout.addWidget(create_sandwich_dimension_row(self, mode, toggle))
             layout.addWidget(create_sandwich_rounding_row(self, mode, toggle))
             return container
 
@@ -464,7 +472,7 @@ class ModePageCoreMixin:
             self.app.inline_live_slider_controller.bind(label, binding)
 
         def _family_for_mode(self, mode):
-            if self.app.current_main_tab == "lattice" and mode in {"Normal", "Gradient", "Hybrid", "Anisotropic", "Graded", "Shift", "Hierarchic"}:
+            if self.app.current_main_tab == "lattice" and mode in FAMILY_MODES:
                 return "lattice"
             return "tpms"
 

@@ -11,7 +11,7 @@ def build_texture_apply_descriptor(
     settings: dict,
 ) -> TextureOperationDescriptor:
     """Build editable metadata for one full-quality Texture Apply."""
-    effect = options.get("texture_type", "surface")
+    effect = options.get("texture_type", options.get("shape", "surface"))
     detail = "Equation" if operation == "equation" else str(effect).replace("_", " ").title()
     title = f"{operation.title()} · {detail}"
     return TextureOperationDescriptor("texture", title, operation, dict(options), dict(settings))

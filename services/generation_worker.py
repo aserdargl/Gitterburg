@@ -7,6 +7,7 @@ from services.model_generator_protocol import ModelGeneratorProtocol
 from services.performance_constants import DEFAULT_PERFORMANCE_PROFILE
 from services.runtime_configurator_protocol import RuntimeConfiguratorProtocol
 from services.worker_messages import GENERATION_CANCELLED_MESSAGE
+from services.generation_display_timing import display_step, use_display_timing
 
 
 class ModelGenerationWorker(QObject):
@@ -31,6 +32,11 @@ class ModelGenerationWorker(QObject):
 
     def run(self) -> None:
         """Run model generation and emit success or failure."""
+        with use_display_timing(self.request.display_timing):
+            self.request.display_timing.mark("worker_started_seconds")
+            self._run_generation()
+
+    def _run_generation(self) -> None:
         self._configure_runtime()
         if self._stop_if_cancelled():
             return
@@ -45,6 +51,7 @@ class ModelGenerationWorker(QObject):
             return
         self._emit_failure(str(result.error))
 
+    @display_step("runtime_configuration_seconds")
     def _configure_runtime(self) -> None:
         profile = self.request.performance_profile or DEFAULT_PERFORMANCE_PROFILE
         self.runtime_configurator.configure(profile)
@@ -55,6 +62,7 @@ class ModelGenerationWorker(QObject):
         self._emit_cancelled()
         return True
 
+    @display_step("worker_generation_seconds")
     def _generate_model(self) -> Result[object]:
         return self.model_generator.generate(
             self.request.mode,
@@ -67,6 +75,7 @@ class ModelGenerationWorker(QObject):
         )
 
     def _emit_finished(self, model: object) -> None:
+        self.request.display_timing.mark("worker_finished_seconds")
         self.finished.emit(
             self.request.generation_id,
             self.request.mode,

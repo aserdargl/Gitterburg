@@ -2,6 +2,7 @@
 from PySide6.QtCore import QLocale, Qt
 from PySide6.QtGui import QDoubleValidator
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QWidget
+from ui_components.sandwich_layout_constants import SANDWICH_FIRST_LABEL_WIDTH, SANDWICH_ROW_SPACING
 
 from services.sandwich_rounding_constants import (
     DEFAULT_SANDWICH_ROUNDING_MM, MAX_SANDWICH_ROUNDING_MM,
@@ -14,8 +15,10 @@ def create_sandwich_rounding_row(builder, mode: str, toggle) -> QWidget:
     row = QWidget()
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(SANDWICH_ROW_SPACING)
     field = _radius_field(builder)
     label, unit = QLabel(ROUNDING_LABEL), QLabel("mm")
+    label.setFixedWidth(SANDWICH_FIRST_LABEL_WIDTH)
     _register_radius_field(builder, mode, row, field, label, unit)
     for widget in (label, field, unit):
         layout.addWidget(widget)

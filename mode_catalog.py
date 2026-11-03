@@ -47,11 +47,13 @@ MAIN_TABS = [
     ("fusion", "Fusion"),
     ("advanced", "Advanced"),
     ("regions", "CAD"),
+    ("topology", "Topology"),
     ("texture", "Texture"),
     ("printing", "3D Printing"),
 ]
 
 SUB_TABS = {
+    "topology": ["Topology Optimization"],
     "advanced": [
         "Equation",
         "Weierstrass Parametric",
@@ -77,6 +79,8 @@ SUB_TABS = {
         "Shift",
         "Hierarchic",
         "Wall Layers",
+        "Architecture Regions",
+        "Advanced",
     ],
     TPMS_MAIN_TAB_ID: [
         "Normal",
@@ -89,6 +93,8 @@ SUB_TABS = {
         "Wall Layers",
         "Core Layers",
         "Custom Field",
+        "Architecture Regions",
+        "Advanced",
     ],
     "porous": [
         "Stochastic Foam",
@@ -117,14 +123,16 @@ PLACEHOLDER_MODES = {
 }
 
 NON_GENERATIVE_MODES = {
+    "Topology Optimization",
     "FDM",
     TEXTURE_STUDIO_MODE,
     PATTERN_MODE,
 }
 
 MODE_TITLES = {
+    "Topology Optimization": "Topology",
     TEXTURE_STUDIO_MODE: "Texture",
-    PATTERN_MODE: PATTERN_MODE,
+    PATTERN_MODE: "Architecture",
     "FDM": "FDM",
     "Region Studio": "Studio",
     "Contacts": "Contacts",
@@ -159,6 +167,8 @@ MODE_TITLES = {
     "Threshold Grading": "Threshold Grading",
     "R-Function": "R-Function",
     "Core Layers": "Core Layers",
+    "Architecture Regions": "Regions",
+    "Advanced": "Assembly",
     "Union": "Union",
     "Intersection": "Intersection",
     "Difference": "Difference",

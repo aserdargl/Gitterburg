@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QDialog, QMessageBox
+from PySide6.QtWidgets import QDialog
 
 from services.region_attachment import attach_region
 from services.region_geometry_loader import region_geometry_bounds
@@ -10,6 +10,7 @@ from ui_components.region_attachment_dialog import (
     attachment_request,
     create_region_attachment_dialog,
 )
+from ui_components.message_dialogs import show_warning_box
 
 
 class RegionAttachmentMixin:
@@ -37,7 +38,7 @@ class RegionAttachmentMixin:
     def _region_studio_commit_attachment(self, parent_index: int, handle) -> None:
         result = attach_region(self.app.region_studio_project, parent_index, attachment_request(handle))
         if not result.is_success or result.value is None:
-            QMessageBox.warning(self.app, "Add Region", result.error or "Region could not be added.")
+            show_warning_box(self.app, "Add Region", result.error or "Region could not be added.")
             return
         self._region_studio_attachment_added(result.value)
 

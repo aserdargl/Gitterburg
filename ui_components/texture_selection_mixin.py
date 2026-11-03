@@ -33,7 +33,10 @@ class TextureSelectionMixin:
     def _selected_texture_operation(self) -> str:
         """Return the active purpose-first Texture operation."""
         from services.texture.surface_style_catalog import TEXTURE_OPERATION_RELIEF
+        from ui_components.texture_coating_controls import pattern_uses_coating
 
+        if getattr(self, "current_mode", None) == "Pattern" and pattern_uses_coating(self):
+            return "coating"
         return str(getattr(self, "texture_operation", TEXTURE_OPERATION_RELIEF))
 
     def _texture_displacement_parameters(self) -> tuple[float, float]:
@@ -49,7 +52,7 @@ class TextureSelectionMixin:
     def set_selection_mode(self, mode: str) -> None:
         controller = getattr(self, "selection_controller", None)
         if controller is not None:
-            controller.selection_mode = mode
+            controller.set_selection_mode(mode)
 
     def on_brush_radius_changed(self, value: int) -> None:
         controller = getattr(self, "selection_controller", None)
@@ -193,16 +196,14 @@ class TextureSelectionMixin:
         self._update_texture_history_controls()
 
     def _update_texture_history_controls(self) -> None:
-        for key, enabled in (
-            ("Texture Studio_undo_btn", self.texture_history.can_undo()),
-            ("Texture Studio_redo_btn", self.texture_history.can_redo()),
-        ):
-            button = self.inputs.get(key)
-            if button is not None:
-                button.setEnabled(enabled)
-        tree = self.inputs.get("Texture Studio_operation_tree")
-        if tree is not None:
-            tree.set_operations(self.texture_operation_tree.nodes, self.texture_operation_tree.cursor)
+        for mode in ("Texture Studio", "Pattern"):
+            for action, enabled in (("undo", self.texture_history.can_undo()), ("redo", self.texture_history.can_redo())):
+                button = self.inputs.get(f"{mode}_{action}_btn")
+                if button is not None:
+                    button.setEnabled(enabled)
+            tree = self.inputs.get(f"{mode}_operation_tree")
+            if tree is not None:
+                tree.set_operations(self.texture_operation_tree.nodes, self.texture_operation_tree.cursor)
 
     def undo_texture_operation_node(self, identifier: str) -> None:
         """Restore the state immediately before the selected tree node."""

@@ -1,50 +1,23 @@
 from __future__ import annotations
 
+import traceback
+
 from PySide6.QtWidgets import (
-    QDialog,
-    QDialogButtonBox,
     QLabel,
     QMessageBox,
     QTextEdit,
-    QVBoxLayout,
     QWidget,
 )
 
-
+from ui_components.detailed_error_dialog import DetailedErrorDialog
 from ui_components.text_selection import enable_text_selection
-from ui_components.text_selection_constants import SELECTABLE_TEXT_FLAGS as SELECTABLE_DIALOG_TEXT_FLAGS
 
-
-ERROR_DIALOG_WIDTH = 680
-ERROR_DIALOG_HEIGHT = 360
-
-
-def _combined_message_text(
-    text: str,
-    informative_text: str | None,
-    details: str | None,
-) -> str:
-    return "\n\n".join(part for part in (text, informative_text, details) if part)
-
-
-def _create_selectable_error_dialog(
-    parent: QWidget | None,
-    title: str,
-    message: str,
-) -> tuple[QDialog, QTextEdit]:
-    dialog = QDialog(parent)
-    dialog.setWindowTitle(title)
-    layout = QVBoxLayout(dialog)
-    message_text = QTextEdit(dialog)
-    message_text.setPlainText(message)
-    message_text.setReadOnly(True)
-    message_text.setTextInteractionFlags(SELECTABLE_DIALOG_TEXT_FLAGS)
-    layout.addWidget(message_text)
-    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok, dialog)
-    buttons.accepted.connect(dialog.accept)
-    layout.addWidget(buttons)
-    dialog.resize(ERROR_DIALOG_WIDTH, ERROR_DIALOG_HEIGHT)
-    return dialog, message_text
+def _exception_details(error: object, details: str | None) -> str:
+    if details:
+        return details
+    if isinstance(error, BaseException) and error.__traceback__ is not None:
+        return "".join(traceback.format_exception(error)).strip()
+    return ""
 
 
 def _show_selectable_error_dialog(
@@ -53,10 +26,10 @@ def _show_selectable_error_dialog(
     text: str,
     informative_text: str | None,
     details: str | None,
+    source_error: object | None,
 ) -> QMessageBox.StandardButton:
-    message = _combined_message_text(text, informative_text, details)
-    dialog, message_text = _create_selectable_error_dialog(parent, title, message)
-    message_text.selectAll()
+    reason = informative_text or ""
+    dialog = DetailedErrorDialog(parent, title, text, reason, _exception_details(source_error, details))
     dialog.exec()
     return QMessageBox.StandardButton.Ok
 
@@ -77,9 +50,10 @@ def show_message_box(
     details: str | None = None,
     buttons: QMessageBox.StandardButtons = QMessageBox.StandardButton.Ok,
     default_button: QMessageBox.StandardButton = QMessageBox.StandardButton.Ok,
+    source_error: object | None = None,
 ) -> QMessageBox.StandardButton:
     if icon == QMessageBox.Icon.Critical and buttons == QMessageBox.StandardButton.Ok:
-        return _show_selectable_error_dialog(parent, title, text, informative_text, details)
+        return _show_selectable_error_dialog(parent, title, text, informative_text, details, source_error)
     box = QMessageBox(parent)
     box.setIcon(icon)
     box.setWindowTitle(title)
@@ -136,6 +110,7 @@ def show_error_box(
     text: str,
     informative_text: str | None = None,
     details: str | None = None,
+    source_error: object | None = None,
 ) -> QMessageBox.StandardButton:
     return show_message_box(
         parent=parent,
@@ -144,6 +119,7 @@ def show_error_box(
         text=text,
         informative_text=informative_text,
         details=details,
+        source_error=source_error,
     )
 
 

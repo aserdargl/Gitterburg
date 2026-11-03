@@ -24,7 +24,7 @@ from services.tpms_morphology import TPMS_SHEET, normalized_tpms_morphology
 
 GradientCoordinates = Callable[[str, np.ndarray, np.ndarray, np.ndarray, list[float]], dict[str, tuple[str, np.ndarray]]]
 PhysicalThickness = Callable[[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, float], float]
-SandwichField = Callable[[np.ndarray, np.ndarray, np.ndarray, list[float], str, Any, float, str], np.ndarray]
+SandwichField = Callable[[np.ndarray, np.ndarray, np.ndarray, list[float], str, Any, float, str, dict], np.ndarray]
 SandwichDensity = Callable[[str, dict[str, Any]], float]
 BoundarySides = Callable[[dict[str, Any], str], dict[str, bool]]
 ThresholdForDensity = Callable[[float], float]
@@ -133,7 +133,10 @@ def _apply_sandwich_panel(input_data: ThicknessInput, dependencies: ThicknessDep
     from services.sandwich_axis import normalized_sandwich_axis
 
     axis = normalized_sandwich_axis(input_data.values)
-    panel_mask = dependencies.outward_sandwich_signed_field(input_data.real_x, input_data.real_y, input_data.real_z, input_data.lengths, boundary_type, input_data.radius_value, input_data.sandwich_thickness, axis) < 0.0
+    from services.sandwich_dimensions import panel_grid_padding
+    pad = panel_grid_padding(input_data.lengths, input_data.values, axis, boundary_type, input_data.radius_value)
+    coordinates = [coordinate - pad[index] for index, coordinate in enumerate((input_data.real_x, input_data.real_y, input_data.real_z))]
+    panel_mask = dependencies.outward_sandwich_signed_field(*coordinates, input_data.lengths, boundary_type, input_data.radius_value, input_data.sandwich_thickness, axis, input_data.values) < 0.0
     panel_threshold = dependencies.threshold_for_density(dependencies.sandwich_panel_density_pct(input_data.mode, input_data.values))
     return np.where(panel_mask, panel_threshold, thickness_field), description, float(panel_threshold)
 

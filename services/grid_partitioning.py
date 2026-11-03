@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from itertools import product
-from math import ceil, prod
+from math import prod
 from typing import Sequence
+from collections.abc import Sequence as IndexedSequence
 
 from services.streaming_safety_constants import MIN_TILE_AXIS_POINTS, MIN_TILE_POINTS
 
@@ -57,23 +57,58 @@ def build_grid_partitions(
     x_cuts: Sequence[int],
     y_cuts: Sequence[int],
     z_cuts: Sequence[int],
-) -> tuple[GridPartition, ...]:
+) -> IndexedSequence[GridPartition]:
     """Build partitions ordered by Z band, then Y row, then X tile."""
-    cut_sets = (tuple(x_cuts), tuple(y_cuts), tuple(z_cuts))
-    counts = tuple(len(cuts) - 1 for cuts in cut_sets)
-    positions = product(range(counts[2]), range(counts[1]), range(counts[0]))
-    bounds = (_partition_bounds(cut_sets, position) for position in positions)
-    return _indexed_partitions(bounds, counts)
+    return GridPartitions((x_cuts, y_cuts, z_cuts))
 
 
-def shared_plane_cuts(points: int, tile_points: int) -> list[int]:
-    """Return cut indices whose adjacent regions share one boundary plane."""
-    if points <= tile_points:
-        return [0, points - 1]
-    cuts = list(range(0, points - 1, tile_points - 1))
-    if cuts[-1] != points - 1:
-        cuts.append(points - 1)
-    return cuts
+class GridPartitions(IndexedSequence[GridPartition]):
+    """Index partitions on demand without storing one object per block."""
+
+    def __init__(self, cuts):
+        self.cuts = cuts
+        self.counts = tuple(len(axis) - 1 for axis in cuts)
+        self.total = prod(self.counts)
+
+    def __len__(self):
+        return self.total
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return tuple(self[i] for i in range(*index.indices(self.total)))
+        if index < 0:
+            index += self.total
+        if not 0 <= index < self.total:
+            raise IndexError(index)
+        position = _position(index, self.counts)
+        bounds = _partition_bounds(self.cuts, position[::-1])
+        return GridPartition(bounds, position, self.counts, index, self.total)
+
+
+class SharedPlaneCuts(IndexedSequence[int]):
+    """Represent regular cuts without allocating a list per axis."""
+
+    def __init__(self, points, tile_points):
+        self.last = points - 1
+        self.step = max(tile_points - 1, 1)
+        self.count = _axis_partition_count(points, tile_points) + 1
+
+    def __len__(self):
+        return self.count
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return tuple(self[i] for i in range(*index.indices(self.count)))
+        if index < 0:
+            index += self.count
+        if not 0 <= index < self.count:
+            raise IndexError(index)
+        return min(index * self.step, self.last)
+
+
+def shared_plane_cuts(points: int, tile_points: int) -> IndexedSequence[int]:
+    """Return lazy cut indices sharing adjacent boundary planes."""
+    return SharedPlaneCuts(points, tile_points)
 
 
 def _bounded_xy_shape(nx: int, ny: int, target: int) -> tuple[int, int]:
@@ -87,7 +122,9 @@ def _bounded_xy_shape(nx: int, ny: int, target: int) -> tuple[int, int]:
 
 
 def _axis_partition_count(points: int, tile_points: int) -> int:
-    return max(1, int(ceil((int(points) - 1) / max(int(tile_points) - 1, 1))))
+    cells = int(points) - 1
+    step = max(int(tile_points) - 1, 1)
+    return max(1, (cells + step - 1) // step)
 
 
 def _partition_bounds(cuts, position) -> tuple[int, int, int, int, int, int]:
@@ -96,14 +133,6 @@ def _partition_bounds(cuts, position) -> tuple[int, int, int, int, int, int]:
         cuts[0][x_index], cuts[0][x_index + 1],
         cuts[1][y_index], cuts[1][y_index + 1],
         cuts[2][z_index], cuts[2][z_index + 1],
-    )
-
-
-def _indexed_partitions(bounds, counts) -> tuple[GridPartition, ...]:
-    values = tuple(bounds)
-    return tuple(
-        GridPartition(bound, _position(index, counts), counts, index, len(values))
-        for index, bound in enumerate(values)
     )
 
 

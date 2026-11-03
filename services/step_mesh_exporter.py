@@ -18,21 +18,23 @@ from services.step_solid_export_constants import (
     STEP_WORKER_FACES, STEP_WORKER_OUTPUT, STEP_WORKER_LOG, STEP_WORKER_FAILURE, STEP_WORKER_LOG_TAIL_BYTES,
 )
 from services.task_cancellation import raise_if_task_cancelled
-from services.step_geometry_constants import STEP_OPTIONS_FILE, STEP_REPORT_FILE, STEP_ALLOW_OPEN_KEY
+from services.step_geometry_constants import STEP_OPTIONS_FILE, STEP_REPORT_FILE, STEP_ALLOW_OPEN_KEY, STEP_REQUIRE_NATIVE_KEY
 
 
 def export_step_solid(path: Path, vertices: np.ndarray, faces: np.ndarray,
                       cancel_check: Callable | None = None,
-                      progress: Callable = ignore_step_progress, *, allow_open=False, native_source=None) -> dict:
+                      progress: Callable = ignore_step_progress, *, allow_open=False, native_source=None,
+                      require_native=False) -> dict:
     """Export atomically; preserve the destination on cancellation or failure."""
     raise_if_task_cancelled(cancel_check)
     progress(STEP_STAGE_PREPARING)
     path = Path(path).resolve()
+    options = _export_options(allow_open, native_source, vertices, faces, require_native)
     with tempfile.TemporaryDirectory(prefix=STEP_WORKER_TEMP_PREFIX, dir=path.parent) as temporary:
         directory = Path(temporary)
         record_mesh_diagnostic("step_input", vertices, faces,
                                {"destination": str(path), "operation_id": directory.name})
-        _stage_input(directory, vertices, faces, _export_options(allow_open, native_source, vertices, faces))
+        _stage_input(directory, vertices, faces, options)
         _run_worker(directory, cancel_check, progress)
         raise_if_task_cancelled(cancel_check)
         return _commit_export(directory, path)
@@ -54,14 +56,19 @@ def _stage_input(directory, vertices, faces, options):
 
 def export_step_geometry(path: Path, vertices: np.ndarray, faces: np.ndarray,
                          cancel_check: Callable | None = None,
-                         progress: Callable = ignore_step_progress, native_source=None) -> dict:
+                         progress: Callable = ignore_step_progress, native_source=None, *, require_native=False) -> dict:
     """Export closed solids and open surfaces with explicit topology reporting."""
     return export_step_solid(path, vertices, faces, cancel_check, progress,
-                             allow_open=True, native_source=native_source)
+                             allow_open=True, native_source=native_source, require_native=require_native)
 
 
-def _export_options(allow_open, source, vertices, faces):
+def _export_options(allow_open, source, vertices, faces, require_native=False):
     options = {STEP_ALLOW_OPEN_KEY: allow_open}
+    if require_native:
+        metadata = getattr(source, "export_metadata", None) or {}
+        if source is None or metadata.get("representation", "native") != "native" or not source.matches(vertices, faces):
+            raise ValueError("Direct STEP requires unchanged native CAD geometry. Generate again with STEP selected.")
+        options[STEP_REQUIRE_NATIVE_KEY] = True
     if source is not None and source.matches(vertices, faces):
         options.update(native_kind=source.kind, native_payload=source.payload)
         if source.export_metadata:

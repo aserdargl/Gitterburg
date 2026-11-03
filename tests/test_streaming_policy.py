@@ -28,10 +28,10 @@ class StreamingPolicyTest(unittest.TestCase):
         values = {"length": 100.0, "width": 100.0, "height": 1.0, "mesh": 0.05}
         self.assertTrue(streamed_partition_fits(values, 0.05, 2_000_000))
 
-    def test_impractical_partition_count_retains_work_guard(self) -> None:
-        """RAM partitioning must not start a computationally unbounded request."""
+    def test_large_partition_count_remains_allowed(self) -> None:
+        """Large finite requests stay eligible for bounded generation."""
         values = {"length": 100.0, "width": 100.0, "height": 100.0, "mesh": 0.001}
-        self.assertFalse(streamed_partition_fits(values, 0.001, 2_000_000))
+        self.assertTrue(streamed_partition_fits(values, 0.001, 2_000_000))
 
 
 if __name__ == "__main__":

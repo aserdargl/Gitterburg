@@ -15,4 +15,3 @@ def _default_family(builder, mode: str, index: int) -> str:
     if builder._is_fusion_mode(mode):
         return VISIBLE_STRUCTURE_FAMILIES[index % len(VISIBLE_STRUCTURE_FAMILIES)]
     return builder._family_for_mode(HYBRID_MODE)
-

@@ -34,12 +34,17 @@ class Scenario:
     tpms_morphology: str | None = None
     scroll_y: int = 0
     solid_kind: str | None = None
+    gradient_mode: str | None = None
 
 
 SCENARIOS = [
+    Scenario("topology", "topology", "Topology Optimization"),
     Scenario("lattice_normal", "lattice", "Normal"),
+    Scenario("lattice_gradient", "lattice", "Gradient", scroll_y=120),
+    Scenario("cell_pitch_gradient", "lattice", "Gradient", scroll_y=280, gradient_mode="cell_pitch"),
     Scenario("solid_properties", "lattice", "Normal", solid_kind="box"),
     Scenario("lattice_hybrid", "lattice", "Hybrid"),
+    Scenario("lattice_advanced", "lattice", "Advanced"),
     Scenario("tpms_custom_field", "tpms", "Custom Field"),
     Scenario("tpms_wall_layers", "tpms", "Wall Layers"),
     Scenario("tpms_solid_phase", "tpms", "Normal", tpms_morphology=TPMS_SOLID),
@@ -50,6 +55,7 @@ SCENARIOS = [
     Scenario("texture_relief", "texture", "Texture Studio", "relief"),
     Scenario("texture_roughness", "texture", "Texture Studio", "roughness"),
     Scenario("texture_equation", "texture", "Texture Studio", "equation"),
+    Scenario("texture_coating", "texture", "Texture Studio", "coating"),
     Scenario("fusion", "fusion", FUSION_STANDARD_MODE),
     Scenario("fusion_stack", "fusion", FUSION_STANDARD_MODE, scroll_y=280),
     Scenario("fusion_nested", "fusion", FUSION_NESTED_MODE),
@@ -125,6 +131,14 @@ def _grab_component(window, component: str, include_popups: bool = False):
     component = component.strip().lower()
     if component == "full":
         return _grab_window_with_popups(window, include_popups)
+    if component == "feature_tree":
+        dialog = window.feature_workbench.history_dialog
+        dialog.open_window()
+        from PySide6.QtWidgets import QApplication
+        QApplication.processEvents()
+        pixmap = dialog.grab()
+        dialog.close()
+        return pixmap
     if component == "navigation":
         rect = _union_rect_for_widgets(
             window,
@@ -233,6 +247,7 @@ def _parse_components(value: str) -> list[str]:
         "left_panel",
         "right_panel",
         "sticky_actions",
+        "feature_tree",
         "main_tabs",
         "sub_tabs",
     }
@@ -254,6 +269,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--minimum-size", action="store_true", help="Capture at the app minimum size instead.")
     parser.add_argument("--language", choices=("EN", "TR"), default="EN")
     parser.add_argument("--open-feature-menu", action="store_true", help="Show Add Feature during full capture.")
+    parser.add_argument("--expand-advanced", action="store_true", help="Expand the selected mode's Advanced section.")
     parser.add_argument("--generate-model", action="store_true", help="Generate a full model before capture.")
     parser.add_argument("--generate-preview", action="store_true", help="Generate the selected scenario before capture.")
     args = parser.parse_args(argv)
@@ -321,6 +337,9 @@ def main(argv: list[str] | None = None) -> int:
         window.switch_sub_tab(scenario.mode)
         _reset_feature_tree(window)
         _disable_capture_live_updates(window)
+        if scenario.gradient_mode:
+            window._set_gradient_mode(scenario.gradient_mode)
+            window.inputs["g_z_m"].setText("6")
         if scenario.solid_kind:
             window.feature_workbench.begin_solid(scenario.solid_kind)
         _set_capture_density(window, 30)
@@ -332,6 +351,10 @@ def main(argv: list[str] | None = None) -> int:
                 window.texture_operation_buttons,
                 window.texture_operation_groups,
             )
+        if args.expand_advanced:
+            advanced = window.page_meta.get(scenario.mode, {}).get("advanced_group")
+            if advanced is not None:
+                advanced.setChecked(True)
         if scenario.scroll_y:
             for area in window.left_panel.findChildren(QScrollArea):
                 if area.isVisible():

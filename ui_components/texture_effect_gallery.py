@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QButtonGroup, QGridLayout, QToolButton, QWidget
 from services.texture.effect_thumbnail import build_effect_thumbnail
 from ui_components.button_styles import texture_effect_button_style
 from ui_components.texture_studio_constants import (
+    TEXTURE_BUTTON_FONT_PX,
     TEXTURE_EFFECT_BUTTON_SIZE,
     TEXTURE_EFFECT_COLUMNS,
     TEXTURE_EFFECT_ICON_HEIGHT,
@@ -42,12 +43,29 @@ class TextureEffectGallery(QWidget):
         self._labels, self._types = tuple(labels), tuple(texture_types)
         for index, (label, texture_type) in enumerate(zip(self._labels, self._types)):
             self._add_button(index, label, texture_type)
+        display_order = sorted(range(len(self._types)), key=lambda index: self._types[index] == "custom")
+        for button in self._buttons:
+            self._layout.removeWidget(button)
+        for position, index in enumerate(display_order):
+            self._layout.addWidget(self._buttons[index], position // TEXTURE_EFFECT_COLUMNS, position % TEXTURE_EFFECT_COLUMNS)
         self.setCurrentIndex(0)
 
     def selected_type(self) -> str:
         """Return the canonical texture type owned by the active thumbnail."""
         index = self.currentIndex()
         return self._types[index] if 0 <= index < len(self._types) else ""
+
+    def set_enabled_types(self, allowed: frozenset[str] | None) -> None:
+        """Mute incompatible effects while preserving the gallery layout."""
+        for label, kind, button in zip(self._labels, self._types, self._buttons):
+            enabled = allowed is None or kind in allowed
+            button.setEnabled(enabled)
+            button.setToolTip(label if enabled else f"{label}: unavailable in Volume 3D")
+        if allowed is not None and self.selected_type() not in allowed:
+            index = next((i for i, kind in enumerate(self._types) if kind in allowed), None)
+            if index is not None:
+                self.setCurrentIndex(index)
+                self.currentIndexChanged.emit(index)
 
     def currentIndex(self) -> int:
         """Return the selected thumbnail index for combo-compatible callers."""
@@ -88,7 +106,11 @@ class TextureEffectGallery(QWidget):
         button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         button.setFixedSize(TEXTURE_EFFECT_BUTTON_SIZE, TEXTURE_EFFECT_BUTTON_SIZE)
         button.setIconSize(QSize(TEXTURE_EFFECT_ICON_WIDTH, TEXTURE_EFFECT_ICON_HEIGHT))
-        button.setIcon(_thumbnail_icon(texture_type))
+        if texture_type == "custom":
+            button.setText("STL")
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        else:
+            button.setIcon(_thumbnail_icon(texture_type))
         self._group.addButton(button, index)
         self._buttons.append(button)
         self._layout.addWidget(button, index // TEXTURE_EFFECT_COLUMNS, index % TEXTURE_EFFECT_COLUMNS)
@@ -100,7 +122,13 @@ class TextureEffectGallery(QWidget):
     def _sync_styles(self) -> None:
         selected = self.currentIndex()
         for index, button in enumerate(self._buttons):
-            button.setStyleSheet(texture_effect_button_style(index == selected))
+            button.setStyleSheet(
+                texture_effect_button_style(
+                    index == selected,
+                    TEXTURE_BUTTON_FONT_PX,
+                    custom=self._types[index] == "custom",
+                )
+            )
 
     def _clear_buttons(self) -> None:
         for button in self._buttons:

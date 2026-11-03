@@ -58,16 +58,27 @@ class GeometryBackgroundCallbacksMixin:
 
     def _export_current_mesh_files(self, filename: str, model, mesh, mesh_format: str) -> list[str]:
         """Materialize and write a surface entirely in the worker."""
+        from services.disk_mesh_chunks import DiskMeshChunks
+        from services.export_stl import export_model_stl
+        from services.mesh_export_constants import MESH_EXPORT_FORMAT_STL
+        from services.mesh_exporter import export_mesh_path
+
+        if mesh_format == MESH_EXPORT_FORMAT_STL and isinstance(getattr(model, "mesh_chunks", None), DiskMeshChunks):
+            path = export_mesh_path(filename, mesh_format)
+            export_model_stl(path, model)
+            return [path]
         vertices, faces = self._export_mesh_arrays(model, mesh)
         wall_parts = getattr(model, "wall_layer_parts", None) or {}
         return self._export_mesh_files(filename, vertices, faces, wall_parts, mesh_format)
 
     @classmethod
-    def _export_current_step_solid(cls, filename: str, model, mesh, cancel_check=None, progress=ignore_step_progress, native_source=None):
+    def _export_current_step_solid(cls, filename: str, model, mesh, cancel_check=None, progress=ignore_step_progress, native_source=None, require_native=False):
         """Materialize and write STEP geometry entirely in the worker."""
         raise_if_task_cancelled(cancel_check)
         vertices, faces = cls._export_mesh_arrays(model, mesh)
         source = getattr(model, "step_native_source", None) if model is not None else native_source
+        if require_native:
+            return cls._export_step_solid_file(filename, vertices, faces, cancel_check, progress, source, require_native=True)
         return cls._export_step_solid_file(filename, vertices, faces, cancel_check, progress, source)
 
     @staticmethod

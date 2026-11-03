@@ -6,7 +6,7 @@ from .command_bar import CommandBar
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QMenu, QPushButton, QStyle,
+    QFrame, QHeaderView, QHBoxLayout, QMenu, QPushButton, QStyle,
     QSizePolicy, QTreeWidget, QTreeWidgetItem,
 )
 
@@ -18,7 +18,7 @@ from .feature_workbench_constants import (
     FEATURE_ADD_LABEL, FEATURE_FROM_CURRENT_MODEL_LABEL,
     FEATURE_REMOVE_FEATURE_LABEL, FEATURE_REMOVE_FOLDER_LABEL,
     FEATURE_REMOVE_LABEL, FEATURE_ROOT_LABEL, FEATURE_TREE_LABEL,
-    PROPERTIES_LABEL, PROPERTIES_MIN_WIDTH,
+    PROPERTIES_LABEL, PROPERTIES_MIN_WIDTH, FEATURE_STATE_COLUMN_WIDTH,
     SEQUENTIAL_FEATURE_MODES, SOLID_GROUP_LABEL,
 )
 from .sticky_actions_bar import build_command_bar_controls
@@ -33,7 +33,8 @@ from .command_bar_constants import (
 )
 from services.existing_hybrid_source import ExistingHybridSource
 from services.solid_primitive_constants import (
-    SOLID_KINDS, SOLID_SURFACE_REQUIRED_MESSAGE, SOLID_SURFACE_SELECTED, SOLID_SURFACE_XY,
+    SOLID_KINDS, SOLID_SURFACE_LABELS, SOLID_SURFACE_REQUIRED_MESSAGE,
+    SOLID_SURFACE_SELECTED, SOLID_SURFACE_XY,
 )
 from services.solid_primitive_model import build_solid_primitive_mesh, build_solid_primitive_model
 from services.solid_primitive_spec import SolidPrimitiveSpec
@@ -70,9 +71,10 @@ class FeatureWorkbench:
 
     def _build_panel(self) -> QFrame:
         self.history_dialog = FeatureHistoryDialog(
-            self.app, self._build_tree(), self.undo_selected_operation,
+            self.app, self._build_tree(), self.remove_selected_feature, self.select_active_feature,
         )
         self.command_bar = self._build_command_bar()
+        self.history_dialog.add_button.setMenu(self._build_add_menu())
         panel = self._prepare_properties_panel()
         panel.setStyleSheet(workbench_stylesheet())
         return panel
@@ -94,7 +96,12 @@ class FeatureWorkbench:
     def _build_tree(self) -> QTreeWidget:
         self.tree = QTreeWidget()
         self.tree.setObjectName("FeatureTree")
-        self.tree.setHeaderHidden(True)
+        self.tree.setColumnCount(3)
+        self.tree.setHeaderLabels(["Model", "State", "Source"])
+        self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
+        self.tree.setColumnWidth(1, FEATURE_STATE_COLUMN_WIDTH)
+        self.tree.header().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.tree.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._show_tree_context_menu)
@@ -344,6 +351,7 @@ class FeatureWorkbench:
         self.solid_properties.load(spec)
         self.solid_properties.show()
         self._set_auto_mesh_visible(False)
+        self._refresh_tree_details()
 
     def _render_solid(self, spec: SolidPrimitiveSpec, reset_camera: bool) -> None:
         result = build_solid_primitive_model(spec)
@@ -409,7 +417,20 @@ class FeatureWorkbench:
         self.feature_sources[route.key] = source
         self._add_route(route, source)
 
+    def add_feature_from_current(self, mode: str) -> bool:
+        """Continue the current generated feature through a central mode route."""
+        route = next((item for item in self.routes if self._is_current_route(item, mode)), None)
+        if route is None:
+            self._set_status(f"{mode} is unavailable for the current structure family.")
+            return False
+        self.add_feature_new_way(route)
+        return self.active_route_key == route.key and route.key in self.feature_sources
+
+    def _is_current_route(self, route: FeatureRoute, mode: str) -> bool:
+        return route.main_tab_id == self.app.current_main_tab and route.mode == mode
+
     def _add_route(self, route: FeatureRoute, source=None) -> None:
+        self.history_dialog.search.clear()
         self._allow_route_autocreate = True
         item = self.items.get(route.key) or self._create_feature_item(route)
         self._select_item(item)
@@ -428,10 +449,12 @@ class FeatureWorkbench:
     def _build_hybrid_source(self, model: object) -> ExistingHybridSource | None:
         try:
             values = self.app._collect_mode_values(self.app.current_mode)
+            if values.get("twist_after_generated"):
+                raise ValueError("Use field-space Twist before continuing to Gradient or Hybrid.")
             fingerprint = str(getattr(self.app, "current_product_cache_key", "") or id(model))
             return ExistingHybridSource.from_model(model, values, fingerprint)
         except (AttributeError, TypeError, ValueError) as exc:
-            self._set_status(f"Hybrid conversion unavailable: {exc}")
+            self._set_status(f"Sequential feature unavailable: {exc}")
             return None
 
     def _set_status(self, message: str) -> None:
@@ -549,11 +572,34 @@ class FeatureWorkbench:
         removable = folder_selected or self._selected_route() is not None or self._selected_solid_id() is not None
         self.remove_button.setText(FEATURE_REMOVE_FOLDER_LABEL if folder_selected else FEATURE_REMOVE_LABEL)
         self.remove_button.setEnabled(removable)
-        self.history_dialog.set_undo_enabled(removable)
+        self.history_dialog.set_remove_enabled(removable, self.remove_button.text())
 
-    def undo_selected_operation(self) -> None:
-        """Undo the operation selected in the Feature Tree window."""
-        self.remove_selected_feature()
+    def select_active_feature(self) -> None:
+        """Reveal the active model even when a search or collapsed group hides it."""
+        item = self.solid_items.get(self.active_solid_id) or self.items.get(self.active_route_key)
+        if item is None:
+            return
+        self.history_dialog.search.clear()
+        item.parent().setExpanded(True)
+        self._select_item(item)
+        self.tree.scrollToItem(item)
+
+    def _refresh_tree_details(self) -> None:
+        active = self.active_solid_id or self.active_route_key
+        entries = {**self.items, **self.solid_items}
+        for key, item in entries.items():
+            item.setText(1, "Active" if key == active else "")
+            font = item.font(0)
+            font.setBold(key == active)
+            item.setFont(0, font)
+            source = self.feature_sources.get(key)
+            description = source.name if source is not None else "Independent"
+            if key in self.solid_specs:
+                description = SOLID_SURFACE_LABELS[self.solid_specs[key].surface]
+            item.setText(2, description)
+            item.setToolTip(2, f"Captured source: {description}" if source else description)
+        self.history_dialog.refresh(len(entries), active in entries)
+        self._sync_remove_button()
 
     def _selected_route(self) -> FeatureRoute | None:
         item = self.tree.currentItem()
@@ -605,6 +651,7 @@ class FeatureWorkbench:
         self._switch_route_controls(route)
         self.app.left_panel.setAccessibleName(f"{PROPERTIES_LABEL} - {route.display_label}")
         self._restore_route(route, previous_key)
+        self._refresh_tree_details()
 
     def _show_route_properties(self) -> None:
         self.solid_properties.hide()
@@ -619,6 +666,8 @@ class FeatureWorkbench:
             button.setVisible(visible)
 
     def _switch_route_controls(self, route: FeatureRoute) -> None:
+        if self._is_current(route) and route.mode in getattr(self.app, "_created_mode_pages", ()):
+            return
         self._activating_route = True
         try:
             self.app.switch_main_tab(route.main_tab_id)
@@ -651,6 +700,8 @@ class FeatureWorkbench:
             self._remove_route(route)
         elif solid_id is not None:
             self._remove_solid(solid_id)
+            if self.active_solid_id is None and self.solid_specs:
+                self.active_solid_id = next(iter(self.solid_specs))
         elif self._solid_group_selected():
             self._remove_all_solids()
         elif group_id is not None:
@@ -701,6 +752,11 @@ class FeatureWorkbench:
         self.groups.pop(main_tab_id, None)
 
     def _activate_available_route(self) -> None:
+        if self.active_solid_id in self.solid_specs:
+            identifier = self.active_solid_id
+            self._select_item(self.solid_items[identifier])
+            self._activate_solid(identifier, reset_camera=False)
+            return
         route = self._route_by_key(self.active_route_key)
         route = route if route and route.key in self.items else self._first_added_route()
         if route is not None:
@@ -713,6 +769,7 @@ class FeatureWorkbench:
             self._activate_solid(identifier, reset_camera=False)
             return
         self._show_empty_tree_state()
+        self._refresh_tree_details()
 
     def _first_added_route(self) -> FeatureRoute | None:
         first_key = next(iter(self.items), None)
@@ -750,8 +807,7 @@ class FeatureWorkbench:
             route = self._route_by_key(route_key)
             if route is not None:
                 self._create_feature_item(route)
-        if self.items:
-            self._activate_available_route()
+        self._activate_available_route()
 
     def _clear_features(self) -> None:
         while self.root.childCount():
@@ -773,6 +829,23 @@ class FeatureWorkbench:
 
     def refresh_selection(self) -> None:
         """Synchronize the current family and feature selection."""
+        topology_active = self.app.current_mode == "Topology Optimization"
+        for button in (getattr(self, name, None) for name in ("history_button", "add_button", "remove_button")):
+            if button is not None:
+                button.setVisible(not topology_active)
+        surface = getattr(self.app, "surface_select_button", None)
+        if surface is not None:
+            surface.setVisible(not topology_active)
+        if topology_active:
+            if not hasattr(self, "_topology_solid_panel_visible"):
+                self._topology_solid_panel_visible = self.solid_properties.isVisible()
+            self.solid_properties.hide()
+            self.app.stacked_widget.show()
+            return
+        if hasattr(self, "_topology_solid_panel_visible"):
+            self.solid_properties.setVisible(self._topology_solid_panel_visible)
+            self.app.stacked_widget.setVisible(not self._topology_solid_panel_visible)
+            del self._topology_solid_panel_visible
         if self._activating_route:
             return
         if self.active_solid_id is not None:

@@ -26,7 +26,11 @@ def apply_bricks_to_stl_mesh(mesh, selected_ids: set[int], pattern: AdvancedBric
     _validate_source_selection(base_regions, selected_ids)
     selected = selected_surface_mesh(base, selected_ids)
     raise_if_task_cancelled(cancel_check)
-    bricks = _relief_shell_mesh(selected, pattern, alignment)
+    if pattern.kind == "brick":
+        bricks = _relief_shell_mesh(selected, pattern, alignment)
+    else:
+        from services.texture.architectural_surface import build_architectural_shells
+        bricks = build_architectural_shells(selected, pattern, alignment, cancel_check)
     if not bricks.n_cells:
         raise ValueError("No bricks intersect the selected surface.")
     base.cell_data[ADVANCED_BRICK_REGION_ARRAY] = base_regions

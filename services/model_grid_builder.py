@@ -5,8 +5,9 @@ from typing import Any
 
 import numpy as np
 
-from core.grid import build_graded_grid, build_grid
+from core.grid import build_graded_grid, build_grid, interpolate_cell_size
 from services.core_layer_cell_size import core_layer_grid_cell_size
+from services.advanced_assembly_constants import ASSEMBLY_HYBRID_ENABLED_KEY
 from services.core_layer_geometry import core_layer_structures_have_volumes, core_layer_volume_bounds
 from services.existing_hybrid_grid import build_existing_hybrid_grid
 from services.existing_hybrid_source import ExistingHybridSource
@@ -53,7 +54,7 @@ def build_model_grid(
     expanded_boundary_grid = context.sandwich_enabled or any(float(v) > 0.0 for v in context.boundary_layer_pad)
     boundary_type = GRID_BOUNDARY_CUBOID if expanded_boundary_grid else context.boundary_type
     source = values.get(EXISTING_HYBRID_SOURCE_KEY)
-    if isinstance(source, ExistingHybridSource):
+    if isinstance(source, ExistingHybridSource) and not values.get(CORE_LAYER_ENABLED_KEY):
         return _existing_hybrid_grid(values, source, context, boundary_type)
     if mode == "Anisotropic":
         return _anisotropic_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
@@ -61,7 +62,7 @@ def build_model_grid(
         return _porous_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
     if mode == "Graded":
         return _graded_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
-    if mode == "Gradient" and values.get("gradient_mode") == CELL_PITCH_MODE:
+    if (mode == "Gradient" or values.get(ASSEMBLY_HYBRID_ENABLED_KEY)) and values.get("gradient_mode") == CELL_PITCH_MODE:
         return _cell_pitch_gradient_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
     if mode == CORE_LAYERS_MODE or values.get(CORE_LAYER_ENABLED_KEY):
         return _core_layers_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
@@ -144,7 +145,11 @@ def _cell_pitch_gradient_grid(
     mesh_spacing_mm: float | None,
 ) -> ModelGrid:
     start_cell, end_cell = _cell_pitch_cells(values, context.lengths)
-    return _build_variable_cell_grid(values, context, start_cell, end_cell, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
+    grid = _build_variable_cell_grid(values, context, start_cell, end_cell, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
+    structures = values.get("structures", [])
+    if values.get(CORE_LAYER_ENABLED_KEY) and isinstance(structures, list) and core_layer_structures_have_volumes(structures):
+        return _shift_core_layer_volume_grid(grid, structures)
+    return grid
 
 
 def _uniform_grid(
@@ -198,9 +203,12 @@ def _build_variable_cell_grid(
     boundary_type: str,
     mesh_spacing_mm: float | None,
 ) -> ModelGrid:
+    middle_cell = _cell_pitch_middle(values, context.lengths, start_cell, end_cell)
     avg_cell = (start_cell + end_cell) / 2.0
+    if middle_cell is not None:
+        avg_cell = (start_cell + 2.0 * middle_cell + end_cell) / 4.0
     dims = _dims_for_cell(context.grid_lengths, np.maximum(avg_cell, GRID_EPSILON)).tolist()
-    result = build_graded_grid(start_cell, end_cell, context.grid_lengths, mesh_points, boundary_type, context.radius_value, max_total_points=point_budget, target_spacing_mm=mesh_spacing_mm)
+    result = build_graded_grid(start_cell, end_cell, context.grid_lengths, mesh_points, boundary_type, context.radius_value, max_total_points=point_budget, target_spacing_mm=mesh_spacing_mm, cell_middle=middle_cell)
     visualization_field = _local_cell_size_field(result[3], result[4], result[5], start_cell, end_cell, context, values)
     return ModelGrid(*result, cell_size=avg_cell, dims=dims, visualization_field=visualization_field, visualization_label=LOCAL_CELL_SIZE_LABEL)
 
@@ -222,6 +230,19 @@ def _cell_pitch_cells(values: dict[str, Any], lengths: list[float]) -> tuple[np.
     return np.array(starts), np.array(ends)
 
 
+def _cell_pitch_middle(values, lengths, starts, ends) -> np.ndarray | None:
+    if values.get("gradient_mode") != CELL_PITCH_MODE:
+        return None
+    middle = (starts + ends) / 2.0
+    explicit = False
+    for index, axis in enumerate(("x", "y", "z")):
+        count = values.get(f"{axis}_middle")
+        if values.get(f"grad_{axis}") and count is not None:
+            middle[index] = lengths[index] / count
+            explicit = True
+    return middle if explicit else None
+
+
 def _count_cells(values: dict[str, Any], lengths: list[float], x_key: str, y_key: str, z_key: str) -> np.ndarray:
     return np.array([lengths[0] / values[x_key], lengths[1] / values[y_key], lengths[2] / values[z_key]])
 
@@ -238,11 +259,13 @@ def _local_cell_size_field(
     lx, ly, lz = [max(float(length), GRID_EPSILON) for length in context.lengths]
     coordinates = [real_x, real_y, real_z]
     if context.sandwich_enabled:
-        from services.sandwich_axis import sandwich_axis_index
-
-        index = sandwich_axis_index(context.sandwich_axis)
-        coordinates[index] = coordinates[index] - context.sandwich_thickness
-    local_cx = start_cell[0] + (end_cell[0] - start_cell[0]) * (coordinates[0] / lx)
-    local_cy = start_cell[1] + (end_cell[1] - start_cell[1]) * (coordinates[1] / ly)
-    local_cz = start_cell[2] + (end_cell[2] - start_cell[2]) * (np.clip(coordinates[2], 0.0, values["height"]) / lz)
+        coordinates = [coordinate - context.object_offset[index] for index, coordinate in enumerate(coordinates)]
+    middle = _cell_pitch_middle(values, context.lengths, start_cell, end_cell)
+    normalized = (coordinates[0] / lx, coordinates[1] / ly,
+                  np.clip(coordinates[2], 0.0, values["height"]) / lz)
+    local_cx, local_cy, local_cz = (
+        interpolate_cell_size(coordinate, start_cell[index], end_cell[index],
+                              None if middle is None else middle[index])
+        for index, coordinate in enumerate(normalized)
+    )
     return np.cbrt(np.maximum(local_cx * local_cy * local_cz, 1e-12))

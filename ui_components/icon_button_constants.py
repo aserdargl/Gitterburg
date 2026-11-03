@@ -12,6 +12,8 @@ class IconName(str, Enum):
     OPEN_PROJECT = "project_open.svg"
     SAVE_PROJECT = "project_save.svg"
     UPLOAD_GEOMETRY = "geometry_upload.svg"
+    OUTPUT = "geometry_output.svg"
+    OBJECTS = "objects_add.svg"
     NEW_PROJECT = "project_new.svg"
     SETTINGS = "settings.svg"
 

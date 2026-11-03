@@ -36,6 +36,20 @@ from services.multiple_design_constants import (
 from services.tpms_morphology import TPMS_MORPHOLOGY_KEY, TPMS_SOLID_PHASE_KEY
 from services.z_origin import normalized_z_origin, z_origin_input_key
 from services.z_origin_constants import Z_ORIGIN_MODE_KEY
+from services.gradient_spatial_profile_constants import (
+    GRADIENT_PROFILE_AXIS_KEY,
+    GRADIENT_PROFILE_ENABLED_KEY,
+    GRADIENT_PROFILE_POINTS_KEY,
+)
+from services.advanced_assembly_constants import (
+    ADVANCED_GRADIENT_CONFIG_KEY,
+    ASSEMBLY_GRADIENT_ENABLED_KEY,
+    ASSEMBLY_FEATURE_ORDER_KEY,
+    ASSEMBLY_HYBRID_ENABLED_KEY,
+    ASSEMBLY_PARTS_KEY,
+)
+from services.advanced_assembly_geometry import apply_attached_assembly_parts
+from services.core_layer_geometry import apply_core_layer_dimensions
 from ui_components.mode_value_collectors import (
     collect_boundary_base_values,
     collect_core_layer_boundary_base_values,
@@ -55,6 +69,7 @@ from ui_components.mode_value_collection_constants import (
 )
 from ui_components.unit_cell_geometry_controls import collect_unit_cell_metric
 from services.production_model_constants import MESH_PRODUCTION, PRODUCTION_MODEL_KEY
+from services.generation_format import GENERATION_FORMAT_KEY, generation_backend, normalized_generation_format
 from services.cad_surface_constants import CAD_SURFACE_TOLERANCE_KEY
 
 
@@ -64,6 +79,9 @@ class MainWindowModeValueMixin:
     def _collect_mode_values(self, mode: str) -> dict:
         values = self._mode_values_before_z_origin(mode)
         values[PRODUCTION_MODEL_KEY] = getattr(self, PRODUCTION_MODEL_KEY, MESH_PRODUCTION)
+        if hasattr(self, GENERATION_FORMAT_KEY):
+            values[GENERATION_FORMAT_KEY] = normalized_generation_format(self.generation_format)
+            values[PRODUCTION_MODEL_KEY] = generation_backend(self.generation_format)
         values[CAD_SURFACE_TOLERANCE_KEY] = getattr(self, CAD_SURFACE_TOLERANCE_KEY, None)
         return self._with_z_origin(mode, values)
 
@@ -84,6 +102,8 @@ class MainWindowModeValueMixin:
         """Attach the selected Z range to every supported generation path."""
         inputs = getattr(self, "inputs", {})
         widget = inputs.get(z_origin_input_key(mode))
+        if mode == "Architecture Regions" and widget is None and Z_ORIGIN_MODE_KEY in values:
+            return values
         selected = widget.currentText() if widget is not None else None
         values[Z_ORIGIN_MODE_KEY] = normalized_z_origin(selected)
         return values
@@ -190,13 +210,13 @@ class MainWindowModeValueMixin:
 
     def _collect_wall_layer_values(self, mode: str) -> dict:
         values = collect_boundary_base_values(mode, self.get_val, self.inputs)
+        family = self._family_for_mode(mode)
         values.update({
             "cell": self.get_val("Wall Layers_cell"), "density": self.get_val("Wall Layers_dens"),
-            "tpms": self.inputs["Wall Layers_type"].currentText(),
-            "lattice_family": "lattice" if self.current_main_tab == "lattice" else "tpms",
-            "custom_enabled": bool(self.inputs["Wall Layers_custom_enabled"].isChecked()),
-            "custom_equation": self.inputs["Wall Layers_custom_eq"].toPlainText().strip(),
+            "lattice_family": family,
         })
+        self._add_family_type_values(values, mode, family)
+        self._add_custom_equation_values(values, mode)
         values = self._with_sandwich(mode, self._with_density_thickness_control(mode, values, "Wall Layers_dens"))
         values.update({CENTER_GAP_ENABLED_KEY: True, CENTER_GAP_MM_KEY: self.get_val(f"{mode}{CENTER_GAP_INPUT_SUFFIX}"), "wall_layers_enabled": False})
         return self._apply_boundary_dimensions(self._with_boundary_layers(mode, values))
@@ -385,7 +405,18 @@ class MainWindowModeValueMixin:
             "cp_density": self.get_val("g_cp_dens") if gradient_mode == "cell_pitch" else 30.0,
         }
         values.update(self._gradient_axis_values(active))
+        values.update(self._gradient_profile_values(active, gradient_mode))
         return values
+
+    def _gradient_profile_values(self, active: bool, gradient_mode: str) -> dict:
+        editor = getattr(self, "_gradient_profile_editor", None)
+        enabled = bool(editor and editor.enabled.isChecked())
+        applicable = active and gradient_mode == "density"
+        return {
+            GRADIENT_PROFILE_ENABLED_KEY: enabled and applicable,
+            GRADIENT_PROFILE_AXIS_KEY: editor.axis.currentData() if editor else "z",
+            GRADIENT_PROFILE_POINTS_KEY: editor.profile_points() if editor else [],
+        }
 
     def _gradient_axis_values(self, active: bool) -> dict:
         values = {}
@@ -393,6 +424,10 @@ class MainWindowModeValueMixin:
             values[f"grad_{axis}"] = active and self.inputs[f"g_{axis}_en"].isChecked()
             values[f"{axis}_start"] = self.get_val(f"g_{axis}_s")
             values[f"{axis}_end"] = self.get_val(f"g_{axis}_e")
+            middle_widget = self.inputs.get(f"g_{axis}_m")
+            middle = middle_widget.text().strip() if middle_widget is not None else ""
+            if middle:
+                values[f"{axis}_middle"] = float(middle)
         return values
 
     def _collect_graded_values(self, _mode: str) -> dict:
@@ -413,6 +448,72 @@ class MainWindowModeValueMixin:
             getattr(self, "hybrid_merge_widgets", []), self._collect_merge_parameter_value,
         )
         return {"cell": self.get_val("hy_cell"), "merge_axis": self.inputs["hy_axis"].currentText(), "structures": structures, "merge_regions": merges}
+
+    def _collect_advanced_assembly_values(self, mode: str) -> dict:
+        """Collect one fixed sample with optional gradient and hybrid regions."""
+        cards = getattr(self, "advanced_region_widgets", [])
+        hybrid = self.inputs["Advanced_hybrid_enabled"].isChecked()
+        gradient = self.inputs["Advanced_gradient_enabled"].isChecked()
+        parts = self.assembly_part_controls.values()
+        feature_order = self.assembly_feature_stack.order()
+        structures = collect_structure_values(
+            cards if hybrid else cards[:1],
+            lambda _region: family_from_main_tab(self.current_main_tab),
+            self._sequential_structure_color, structure_density_value,
+        )
+        base = structures[0]
+        values = collect_boundary_base_values(mode, self.get_val, self.inputs)
+        values.update({
+            "cell": self.get_val(f"{mode}_cell"), "density": base["density"],
+            "tpms": base["tpms"], "lattice_family": base["family"],
+            "custom_equation": base.get("custom_equation", ""),
+            "custom_enabled": is_equation_structure(base["tpms"]),
+            "thickness_control_mode": base.get("thickness_control_mode", "density"),
+            "field_thickness": base.get("field_thickness", 1.0),
+            ASSEMBLY_HYBRID_ENABLED_KEY: hybrid or bool(parts), ASSEMBLY_GRADIENT_ENABLED_KEY: gradient,
+            ASSEMBLY_FEATURE_ORDER_KEY: feature_order,
+        })
+        self._add_twist_values(values, mode)
+        if self.current_main_tab == "lattice":
+            values[LATTICE_VARIANT_KEY] = base.get(LATTICE_VARIANT_KEY, "Strut")
+        if gradient:
+            values.update(self.assembly_gradient_controls.values())
+        if hybrid or parts:
+            values["structures"] = structures
+            values["merge_regions"] = collect_merge_region_values(
+                getattr(self, "advanced_merge_widgets", []), self._collect_merge_parameter_value,
+            ) if hybrid else []
+            values["merge_axis"] = self.inputs[f"{mode}_axis"].currentText()
+            if gradient:
+                config = {**self.assembly_gradient_controls.values(), **{
+                    key: values[key] for key in ("length", "width", "height")
+                }}
+                targets = structures if hybrid and feature_order.index("Hybrid") < feature_order.index("Gradient") else structures[:1]
+                for structure in targets:
+                    structure[ADVANCED_GRADIENT_CONFIG_KEY] = dict(config)
+        if parts:
+            values[ASSEMBLY_PARTS_KEY] = parts
+            values = apply_core_layer_dimensions(apply_attached_assembly_parts(values))
+        return values
+
+    def _collect_architecture_regions_values(self, mode: str) -> dict:
+        """Partition the last generated Normal sample without editing its envelope."""
+        family = self.current_main_tab
+        source = getattr(self, "architecture_regions_sources", {}).get(family)
+        active = getattr(self, "architecture_regions_active", {}).get(family, False)
+        if source is None or not active:
+            raise ValueError("Generate a Normal sample, then choose Divide Generated Sample.")
+        structures = collect_structure_values(
+            getattr(self, "architecture_regions_region_widgets", []),
+            lambda _region: family_from_main_tab(family),
+            self._sequential_structure_color, structure_density_value,
+        )
+        merges = collect_merge_region_values(
+            getattr(self, "architecture_regions_merge_widgets", []),
+            self._collect_merge_parameter_value,
+        )
+        return {**source, "structures": structures, "merge_regions": merges,
+                "merge_axis": self.inputs[f"{mode}_axis"].currentText()}
 
     def _collect_hierarchic_values(self, _mode: str) -> dict:
         family = self.inputs["hi_family2"].currentText().strip().lower()
@@ -450,14 +551,8 @@ class MainWindowModeValueMixin:
         }
 
     def _multiple_samples_for_generation(self) -> list[dict]:
-        """Return all samples or only the active A.Generate sample."""
-        samples = list(getattr(self, "multiple_samples", []) or [])
-        if not getattr(self, "_generate_active_multiple_sample_only", False):
-            return samples
-        if not samples:
-            return []
-        selected = int(getattr(self, "multiple_selected_index", 0))
-        return [samples[min(max(selected, 0), len(samples) - 1)]]
+        """Return every sample in workspace order for sequential generation."""
+        return list(getattr(self, "multiple_samples", []) or [])
 
 def _normalized_secondary_family(family: str) -> str:
     return family if family in {"porous", "lattice"} else "tpms"

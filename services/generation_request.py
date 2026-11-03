@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
+from services.generation_display_timing import GenerationDisplayTiming
 
 
 @dataclass(frozen=True)
@@ -17,3 +18,6 @@ class GenerationRequest:
     performance_profile: str
     cache_key: str
     direct_geometry: bool = False
+    display_timing: GenerationDisplayTiming = field(
+        default_factory=GenerationDisplayTiming, compare=False, repr=False,
+    )

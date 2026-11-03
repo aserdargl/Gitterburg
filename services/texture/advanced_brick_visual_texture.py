@@ -14,9 +14,16 @@ from services.texture.advanced_brick_visual_constants import (
 )
 
 
-def build_advanced_brick_visual_texture(pattern, color: str) -> np.ndarray:
+def build_advanced_brick_visual_texture(pattern, color: str, bounds=None) -> np.ndarray:
     """Return a repeating shaded brick image without geometric displacement."""
-    x_values, y_values = _physical_texture_grid(pattern)
+    x_values, y_values = _physical_texture_grid(pattern, bounds)
+    if pattern.kind != "brick":
+        from services.texture.architectural_patterns import architectural_preview_heights
+        heights = architectural_preview_heights(x_values, y_values, pattern)
+        slope_y, slope_x = np.gradient(heights)
+        light = np.clip(0.65 + heights * 0.35 - slope_x * 3 - slope_y * 3, 0.25, 1.2)
+        light[heights == 0] = ADVANCED_BRICK_MORTAR_DARKENING
+        return np.clip(_hex_rgb(color) * light[..., None], 0, 255).astype(np.uint8)
     local_x, local_y = _brick_local_coordinates(x_values, y_values, pattern)
     brick_mask = (local_x <= pattern.width_mm) & (local_y <= pattern.height_mm)
     image = np.empty((*brick_mask.shape, 3), dtype=np.uint8)
@@ -26,10 +33,14 @@ def build_advanced_brick_visual_texture(pattern, color: str) -> np.ndarray:
     return image
 
 
-def _physical_texture_grid(pattern) -> tuple[np.ndarray, np.ndarray]:
+def _physical_texture_grid(pattern, bounds=None) -> tuple[np.ndarray, np.ndarray]:
     """Return physical coordinates for one two-row repeating image tile."""
-    width = pattern.horizontal_period_mm()
-    height = pattern.vertical_period_mm() * 2.0
+    from services.texture.architectural_patterns import texture_periods
+    width, height = texture_periods(pattern)
+    if bounds is not None:
+        left, right, bottom, top = bounds
+        return np.meshgrid(np.linspace(left, right, ADVANCED_BRICK_TEXTURE_WIDTH),
+                           np.linspace(bottom, top, ADVANCED_BRICK_TEXTURE_HEIGHT))
     x_axis = np.linspace(0.0, width, ADVANCED_BRICK_TEXTURE_WIDTH, endpoint=False)
     y_axis = np.linspace(0.0, height, ADVANCED_BRICK_TEXTURE_HEIGHT, endpoint=False)
     return np.meshgrid(x_axis, y_axis)

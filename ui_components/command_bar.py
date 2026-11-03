@@ -2,12 +2,13 @@
 
 from PySide6.QtCore import QEvent
 from PySide6.QtGui import QFont, QFontMetrics
-from PySide6.QtWidgets import QFrame, QPushButton
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton
 
 from .command_bar_constants import (
     COMMAND_BAR_NAME, COMMAND_BUTTON_PROPERTY, COMMAND_COMPACT_BREAKPOINT, COMMAND_FONT_PX, COMMAND_FONT_FAMILY,
     COMMAND_COMPACT_WIDTH_REDUCTION, COMMAND_MENU_PADDING, COMMAND_MINIMUM_WIDTH,
     COMMAND_TEXT_PADDING, COMMAND_WIDTH_PROPERTY,
+    COMMAND_BAR_COMPACT_SPACING,
 )
 
 
@@ -26,10 +27,21 @@ class CommandBar(QFrame):
 
     def _fit_commands(self):
         compact = self.width() < COMMAND_COMPACT_BREAKPOINT
+        for layout in self.findChildren(QHBoxLayout):
+            spacing = layout.property("commandNormalSpacing")
+            if spacing is None:
+                spacing = layout.spacing()
+                layout.setProperty("commandNormalSpacing", spacing)
+            target = min(spacing, COMMAND_BAR_COMPACT_SPACING) if compact else spacing
+            if layout.spacing() != target:
+                layout.setSpacing(target)
         for button in self.findChildren(QPushButton):
             if button.property(COMMAND_BUTTON_PROPERTY):
-                button.setProperty("commandCompact", compact)
-                button.setFixedWidth(command_button_width(button, compact))
+                if button.property("commandCompact") != compact:
+                    button.setProperty("commandCompact", compact)
+                target = command_button_width(button, compact)
+                if button.minimumWidth() != target or button.maximumWidth() != target:
+                    button.setFixedWidth(target)
 
 
 def command_button_width(button, compact):

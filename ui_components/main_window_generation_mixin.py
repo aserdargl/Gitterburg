@@ -1,4 +1,7 @@
 import numpy as np
+from time import perf_counter
+from services.generation_display_timing import current_display_timing, display_step, observe_display_render
+from ui_components.generation_display_profiling import profile_generation_display
 from collections.abc import Callable
 from PySide6.QtCore import QThread, QTimer
 from PySide6.QtGui import QPixmap
@@ -236,10 +239,13 @@ class MainWindowGenerationMixin:
             self.preview_hint.show()
             self._update_gradient_button_state()
 
+        @display_step("display_mesh_build_seconds")
         def _build_pyvista_mesh(self, model) -> None:
             import pyvista as pv
 
-            display_parts = tuple(iter_model_mesh_parts(model))
+            from services.bounded_mesh_display import iter_display_mesh_parts
+
+            display_parts = iter_display_mesh_parts(model)
             self.current_mesh_parts = [
                 self._pyvista_mesh_part(part, pv)
                 for part in display_parts
@@ -249,9 +255,7 @@ class MainWindowGenerationMixin:
 
         @staticmethod
         def _pyvista_mesh_part(part, pyvista):
-            padding = np.full((len(part.faces), 1), 3, dtype=np.int32)
-            faces = np.hstack((padding, part.faces)).ravel()
-            return pyvista.PolyData(part.vertices, faces, deep=False)
+            return pyvista.PolyData.from_regular_faces(part.vertices, part.faces, deep=False)
 
         def _materialize_current_model_mesh(
             self,
@@ -488,8 +492,15 @@ class MainWindowGenerationMixin:
             except Exception:
                 self.status.setText(self.tr("ready"))
 
+        @display_step("viewport_pipeline_seconds")
         def _render_current_model(self, mode: str, preview: bool) -> None:
+            timing = current_display_timing()
+            if timing is not None:
+                timing.phases.set("ui_result_preparation_seconds", perf_counter() - timing.ui_received_at)
             result = self._try_render_current_model(mode, preview)
+            if timing is not None:
+                timing.viewport_available = result.viewport_available
+                timing.error = result.error or ""
             self._stop_generation_progress_updates()
             self._set_generation_status_text(mode, preview, result.viewport_available)
             if not result.viewport_available and result.error:
@@ -590,6 +601,7 @@ class MainWindowGenerationMixin:
             self.status.setText(stage + "...")
             QApplication.processEvents()
 
+        @display_step("viewport_prepare_seconds")
         def _prepare_viewport_for_current_model(self, mode: str) -> RenderResult:
             self._update_gradient_button_state()
             self._ensure_preview_viewport()
@@ -662,7 +674,8 @@ class MainWindowGenerationMixin:
 
         def _apply_current_render_settings(self, reset_camera: bool) -> RenderResult:
             try:
-                self.apply_render_settings(reset_camera=reset_camera)
+                with observe_display_render(getattr(self, "plotter", None)):
+                    self.apply_render_settings(reset_camera=reset_camera)
                 return RenderResult.available()
             except Exception as exc:
                 return RenderResult.unavailable(f"{GENERATION_VIEWPORT_RENDER_FAILURE_PREFIX}: {exc}")
@@ -734,11 +747,19 @@ class MainWindowGenerationMixin:
             self._validate_live_preview_values(mode, preview, values)
             if not native_cad:
                 self._remember_expensive_mesh_warning(values, preview or direct_geometry)
+            from services.advanced_assembly_constants import generation_mode
             return self.generation_request_builder.build(
-                self._generation_request_build_input(mode, preview, values, direct_geometry)
+                self._generation_request_build_input(generation_mode(mode, values), preview, values, direct_geometry)
             )
 
         def _apply_new_way_source(self, mode: str, values: dict) -> dict:
+            if mode == "Architecture Regions":
+                source = getattr(self, "assembly_sources", {}).get(self.current_main_tab)
+                if source is not None and self._source_matches_first_region(source, values):
+                    return self._with_existing_hybrid_source(values, source)
+                return values
+            if mode == "Advanced":
+                return values
             if mode not in {"Gradient", "Hybrid"}:
                 return values
             workbench = getattr(self, "feature_workbench", None)
@@ -752,6 +773,33 @@ class MainWindowGenerationMixin:
             result[EXISTING_HYBRID_SOURCE_FINGERPRINT_KEY] = source.fingerprint
             result["structures"][0].update({"name": source.name, "family": "existing"})
             return result
+
+        @staticmethod
+        def _with_existing_hybrid_source(values: dict, source) -> dict:
+            result = source.apply_geometry_to(values)
+            result[EXISTING_HYBRID_SOURCE_KEY] = source
+            result[EXISTING_HYBRID_SOURCE_FINGERPRINT_KEY] = source.fingerprint
+            from services.advanced_assembly_constants import ADVANCED_ASSEMBLY_SOURCE_INDEX_KEY
+            index = int(result.get(ADVANCED_ASSEMBLY_SOURCE_INDEX_KEY, 0))
+            result["structures"][index].update({"name": source.name, "family": "existing"})
+            return result
+
+        @staticmethod
+        def _source_matches_first_region(source, values: dict) -> bool:
+            structures = values.get("structures", ())
+            if not structures:
+                return False
+            first = structures[0]
+            base = source.base_values
+            for key in ("tpms", "lattice_variant", "thickness_control_mode"):
+                if key in base and first.get(key) != base[key]:
+                    return False
+            if base.get("custom_enabled") and first.get("custom_equation") != base.get("custom_equation"):
+                return False
+            for key in ("cell", "density", "field_thickness"):
+                if key in base and abs(float(first.get(key, 0.0)) - float(base[key])) > 1e-6:
+                    return False
+            return True
 
         @staticmethod
         def _apply_new_way_gradient(values: dict, source) -> dict:
@@ -842,6 +890,7 @@ class MainWindowGenerationMixin:
             self._connect_generation_thread(thread, worker)
             thread.start()
 
+        @profile_generation_display(cached=True)
         def _start_cached_generation_request(self, request: GenerationRequest) -> bool:
             cached_model = self.model_cache.get(request.cache_key)
             if cached_model is None:
@@ -876,6 +925,7 @@ class MainWindowGenerationMixin:
             thread.finished.connect(thread.deleteLater)
             thread.finished.connect(self._handle_generation_thread_finished)
 
+        @profile_generation_display()
         def _handle_generation_finished(self, generation_id: int, mode: str, preview: bool, cache_key: str, model) -> None:
             if self.generation_lifecycle.should_ignore_result(generation_id):
                 return
@@ -889,6 +939,33 @@ class MainWindowGenerationMixin:
             self.current_model = model
             self.current_solid_mesh = None
             self._mark_current_model_kind(preview, cache_key, direct_geometry)
+            if mode == "Normal" and not preview and not direct_geometry and request is not None:
+                family = str(request.values.get("lattice_family", "tpms"))
+                key = "lattice" if family == "lattice" else "tpms"
+                sources = getattr(self, "architecture_regions_sources", {})
+                sources[key] = dict(request.values)
+                self.architecture_regions_sources = sources
+                active = getattr(self, "architecture_regions_active", {})
+                active[key] = False
+                self.architecture_regions_active = active
+                if self.current_main_tab == key:
+                    group = self.page_meta.get("Architecture Regions", {}).get("section_titles", {}).get("regions")
+                    if group is not None:
+                        group.hide()
+                    label = getattr(self, "architecture_regions_source_label", None)
+                    if label is not None:
+                        label.setText("Normal sample updated. Choose Divide Generated Sample.")
+                from services.existing_hybrid_source import ExistingHybridSource
+                try:
+                    source = ExistingHybridSource.from_model(model, request.values, cache_key)
+                except (TypeError, ValueError):
+                    source = None
+                assembly_sources = getattr(self, "assembly_sources", {})
+                assembly_sources[key] = source
+                self.assembly_sources = assembly_sources
+                assembly_active = getattr(self, "assembly_source_active", {})
+                assembly_active[key] = False
+                self.assembly_source_active = assembly_active
             self._render_current_model(mode, preview)
             if not preview and not direct_geometry:
                 self.record_last_generated_product(mode)
@@ -907,6 +984,7 @@ class MainWindowGenerationMixin:
             if callback is not None:
                 callback()
 
+        @display_step("cache_store_seconds")
         def _store_generated_model(self, cache_key: str, model, preview: bool) -> None:
             if preview:
                 self.model_cache.store_preview(cache_key, model, PREVIEW_MODEL_CACHE_LIMIT_BYTES)
@@ -921,6 +999,9 @@ class MainWindowGenerationMixin:
             self.publish_status_notification(message, StatusSeverity.ERROR)
 
         def _handle_generation_failed(self, generation_id: int, mode: str, preview: bool, error: str) -> None:
+            request = self.generation_lifecycle.active_request
+            if request is not None and request.generation_id == generation_id:
+                request.display_timing.finish(request, None, False, error)
             if self.generation_lifecycle.should_ignore_result(generation_id):
                 return
             reason, _details = self._split_error_message(error)
@@ -937,6 +1018,7 @@ class MainWindowGenerationMixin:
         def _handle_cancelled_generation(self, reason: str) -> bool:
             if reason != GENERATION_CANCELLED_MESSAGE:
                 return False
+            self._reset_generation_progress()
             self.status.setText(reason)
             return True
 
@@ -969,7 +1051,7 @@ class MainWindowGenerationMixin:
                     self._progress_timer.stop()
                 if hasattr(self, 'spinner'):
                     if completion.was_cancelling:
-                        self.spinner.hide()
+                        self._reset_generation_progress()
                     else:
                         self.spinner.setValue(GENERATION_PROGRESS_COMPLETE_PERCENT)
                         self.spinner.setFormat(
@@ -992,13 +1074,24 @@ class MainWindowGenerationMixin:
 
             label = self.mode_titles.get(cancellation.mode, cancellation.mode)
             self.status.setText(GENERATION_STATUS_CANCELLING_TEMPLATE.format(title=label))
-            if hasattr(self, "_progress_timer"):
-                self._progress_timer.stop()
-            if hasattr(self, "spinner"):
-                self.spinner.hide()
+            self._reset_generation_progress()
             return True
 
+        def _reset_generation_progress(self) -> None:
+            """Hide and reset progress so a cancelled percentage cannot return."""
+            if hasattr(self, "_progress_timer"):
+                self._progress_timer.stop()
+            if not hasattr(self, "spinner"):
+                return
+            self.spinner.setValue(GENERATION_PROGRESS_START_PERCENT)
+            self.spinner.setFormat(GENERATION_PROGRESS_FORMAT.format(
+                percent=GENERATION_PROGRESS_START_PERCENT,
+                stage=GENERATION_PROGRESS_START_TEXT,
+            ))
+            self.spinner.hide()
+
         def run_generator(self, mode: str, preview: bool = False, negative: bool | None = None) -> None:
+            submitted_at = perf_counter()
             if negative is None:
                 negative = self._negative_generation_enabled(mode)
             if self._try_run_region_generation(mode, preview, negative):
@@ -1013,6 +1106,8 @@ class MainWindowGenerationMixin:
                 request = self._prepare_generation_request(mode, preview, negative)
                 if not request:
                     return
+                request.display_timing.started_at = submitted_at
+                request.display_timing.mark("request_preparation_seconds")
                 self._begin_generation_request_feedback(request)
                 self._dispatch_generation_request(request)
                 self._publish_pending_auto_mesh_warning()
@@ -1048,6 +1143,9 @@ class MainWindowGenerationMixin:
 
         def ensure_product_for_action(self, action: Callable[[], None]) -> bool:
             """Run an action now or after an exact current product is generated."""
+            if self.current_mode == "Topology Optimization":
+                self.status.setText("Use Topology > Export STL for the optimized result.")
+                return False
             if self.current_mode in REGION_GENERATION_MODES:
                 return self._generate_region_product_for_action(action)
             if self.current_mode in NON_GENERATIVE_MODES:

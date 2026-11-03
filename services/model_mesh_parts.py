@@ -8,16 +8,20 @@ import numpy as np
 from core.analysis import weld_vertices
 from core.mesh_extraction_constants import STREAMED_VERTEX_WELD_DECIMALS
 from services.mesh_chunk import MeshChunk
+from services.disk_mesh_chunks import DiskMeshChunks
 from services.mesh_chunk_constants import (
     MESH_CHUNK_DEFAULT_SPACING_MM,
     MESH_CHUNK_VECTOR_SIZE,
 )
 from services.streamed_mesh_stitcher import stitch_streamed_mesh
 
+PRECISE_VERTEX_WELD_DECIMALS = 12
+PRECISE_VERTEX_WELD_TOLERANCE_MM = 1e-12
+
 
 def iter_model_mesh_parts(model: Any) -> Iterator[MeshChunk]:
     """Yield stored mesh chunks, or the model's conventional single mesh."""
-    chunks = tuple(getattr(model, "mesh_chunks", ()) or ())
+    chunks = getattr(model, "mesh_chunks", ()) or ()
     if chunks:
         yield from chunks
         return
@@ -29,11 +33,12 @@ def iter_model_mesh_parts(model: Any) -> Iterator[MeshChunk]:
 
 def model_uses_mesh_chunks(model: Any) -> bool:
     """Return whether a model retains independently renderable mesh parts."""
-    return bool(tuple(getattr(model, "mesh_chunks", ()) or ()))
+    return bool(getattr(model, "mesh_chunks", ()))
 
 
 def materialize_model_mesh(model: Any) -> tuple[np.ndarray, np.ndarray]:
     """Consolidate model chunks only when an operation requires one mesh."""
+    precise = isinstance(getattr(model, "mesh_chunks", None), DiskMeshChunks)
     chunks = tuple(iter_model_mesh_parts(model))
     if not model_uses_mesh_chunks(model):
         return _stored_arrays(model)
@@ -41,8 +46,10 @@ def materialize_model_mesh(model: Any) -> tuple[np.ndarray, np.ndarray]:
     faces = _offset_faces(chunks)
     setattr(model, "mesh_chunks", ())
     del chunks
-    vertices, faces = weld_vertices(vertices, faces, STREAMED_VERTEX_WELD_DECIMALS)
-    vertices, faces = stitch_streamed_mesh(vertices, faces, _mesh_spacing(model))
+    decimals = PRECISE_VERTEX_WELD_DECIMALS if precise else STREAMED_VERTEX_WELD_DECIMALS
+    vertices, faces = weld_vertices(vertices, faces, decimals)
+    tolerance = PRECISE_VERTEX_WELD_TOLERANCE_MM if precise else None
+    vertices, faces = stitch_streamed_mesh(vertices, faces, _mesh_spacing(model), tolerance_mm=tolerance)
     setattr(model, "vertices", vertices)
     setattr(model, "faces", faces)
     return vertices, faces

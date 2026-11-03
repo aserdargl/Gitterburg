@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from dataclasses import dataclass
 
 import numpy as np
@@ -18,7 +20,8 @@ class MeshAccumulation:
     stats: MeshStats
     field_view: np.ndarray
     compute_backend: str
-    mesh_chunks: tuple[MeshChunk, ...]
+    mesh_chunks: Sequence[MeshChunk]
+    display_mesh: MeshChunk | None = None
 
 
 @dataclass(frozen=True)
@@ -88,4 +91,6 @@ class ChunkedPartition:
     solid_count: int
     total_valid: int
     used_accelerator: bool
+    signed_sample: np.ndarray | None = None
+    boundary_sample: np.ndarray | None = None
 

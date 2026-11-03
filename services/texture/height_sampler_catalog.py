@@ -1,6 +1,8 @@
 """Single-source catalog of procedural Texture height samplers."""
 
 from services.texture.procedural_height import brick_height, fur_height, noise_height, stone_height, striped_height
+from functools import partial
+from services.texture.geometric_height import GEOMETRIC_TYPES, geometric_height
 from services.texture.procedural_patterns import (
     carbon_height,
     diamond_height,
@@ -18,6 +20,7 @@ from services.texture.procedural_patterns import (
 
 
 HEIGHT_SAMPLERS = {
+    **{kind: partial(geometric_height, shape=kind) for kind in GEOMETRIC_TYPES},
     "stripes": striped_height,
     "bricks": brick_height,
     "hexagons": hexagon_height,
@@ -36,4 +39,3 @@ HEIGHT_SAMPLERS = {
     "carbon": carbon_height,
     "ripples": ripple_height,
 }
-

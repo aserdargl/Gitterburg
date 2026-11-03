@@ -10,6 +10,33 @@ from resources import image_asset_path
 from tooltip_style import tooltip_stylesheet_rule
 
 
+def get_topology_inspector_stylesheet() -> str:
+    """Style the topology inspector without changing other workbench pages."""
+    return f"""
+        QWidget#TopologyInspector {{ background: transparent; }}
+        QWidget#TopologyInspector QLabel {{ background: transparent; }}
+        QWidget#TopologyInspector QDoubleSpinBox,
+        QWidget#TopologyInspector QComboBox {{
+            background: {C_BG_PANEL}; border: 1px solid {C_BORDER};
+            border-radius: 5px; padding-left: 7px;
+        }}
+        QWidget#TopologyInspector QDoubleSpinBox:focus,
+        QWidget#TopologyInspector QComboBox:focus {{ border-color: {C_BTN_BLUE}; }}
+        QWidget#TopologyInspector QDoubleSpinBox:disabled {{ background: {C_BG_SOFT}; }}
+        QWidget#TopologyInspector QListWidget {{
+            background: {C_BG_PANEL}; border: 1px solid {C_BORDER};
+            border-radius: 5px; padding: 3px;
+        }}
+        QWidget#TopologyInspector QLabel#TopologyMeshSummary {{ color: {C_TEXT_BLUE}; }}
+        QWidget#TopologyInspector QLabel#TopologyMeshSummary[invalid="true"] {{ color: {C_ERROR_TEXT}; }}
+        QWidget#TopologyInspector QProgressBar {{
+            border: 1px solid {C_BORDER}; border-radius: 5px;
+            background: {C_BG_SOFT}; text-align: center;
+        }}
+        QWidget#TopologyInspector QProgressBar::chunk {{ background: {C_BTN_GREEN}; border-radius: 4px; }}
+    """
+
+
 def get_global_stylesheet(theme: dict | None = None) -> str:
     theme = theme or {}
     c_bg_main = theme.get("bg_main", "#EEF2F7")

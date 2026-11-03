@@ -15,6 +15,7 @@ from services.model_generation_context import build_model_generation_context
 from services.model_generation_settings import resolve_generation_resolution
 from services.model_slab_pipeline import stream_model_mesh_chunks, streaming_supported
 from services.result import Result
+from services.model_service_shape_fields import _boundary_layer_padding
 
 
 StageReporter = Callable[[str], None]
@@ -50,7 +51,7 @@ def _write_stream(
     stage_reporter: StageReporter,
 ) -> Result[int]:
     try:
-        context = build_model_generation_context(values, _no_boundary_padding)
+        context = build_model_generation_context(values, _boundary_layer_padding)
         resolution = resolve_generation_resolution(values, None, None, False)
         count = stream_model_mesh_chunks(
             mode, values, context, resolution, writer.append, None,

@@ -5,6 +5,7 @@ import pyvista as pv
 
 from services.texture.selection import SelectionController
 from services.texture.selection_constants import (
+    SELECTION_MODE_CLEAR,
     SELECTION_MODE_OBJECT,
     SELECTION_MODE_PAINT,
     SELECTION_MODE_SURFACE,
@@ -134,7 +135,7 @@ class TextureSelectionControllerTest(unittest.TestCase):
 
         self.assertEqual(set(), controller.selected_face_indices)
         self.assertFalse(controller.is_painting)
-        self.assertEqual(["CTRL: Add to selection | SHIFT: Remove from selection"], messages)
+        self.assertEqual(["CTRL+Click"], messages)
 
     def test_paint_mode_ctrl_click_starts_brush_selection(self) -> None:
         """Paint Brush must select immediately when Ctrl is held."""
@@ -166,10 +167,11 @@ class TextureSelectionControllerTest(unittest.TestCase):
         self.assertEqual({1}, controller.selected_face_indices)
         self.assertTrue(controller.is_painting)
 
-    def test_paint_mode_shift_click_removes_brush_faces(self) -> None:
-        """Shift brush input must remove the faces within the brush radius."""
+    def test_paint_mode_ctrl_shift_click_removes_brush_faces(self) -> None:
+        """Ctrl+Shift brush input must remove faces while preserving the Ctrl guard."""
         controller = _controller_for_pick(SELECTION_MODE_PAINT)
         controller.selected_face_indices = {1}
+        controller.interactor.control_key = True
         controller.interactor.shift_key = True
 
         controller.on_left_button_press(None, None)
@@ -188,7 +190,7 @@ class TextureSelectionControllerTest(unittest.TestCase):
 
     def test_all_selection_modes_require_ctrl_before_modifying_faces(self) -> None:
         """Every Texture Studio face-selection mode must require Ctrl input."""
-        for mode in (SELECTION_MODE_PAINT, SELECTION_MODE_SURFACE):
+        for mode in (SELECTION_MODE_PAINT, SELECTION_MODE_SURFACE, SELECTION_MODE_OBJECT):
             with self.subTest(mode=mode):
                 controller = _controller_for_pick(mode)
                 controller.selected_face_indices = {1}
@@ -199,7 +201,7 @@ class TextureSelectionControllerTest(unittest.TestCase):
 
                 self.assertEqual({1}, controller.selected_face_indices)
                 self.assertFalse(controller.is_painting)
-                self.assertEqual(["CTRL: Add to selection | SHIFT: Remove from selection"], messages)
+                self.assertEqual(["CTRL+Click"], messages)
 
     def test_surface_mode_ctrl_click_forwards_the_picked_face(self) -> None:
         """Surface selection must run when its pick is Ctrl-modified."""
@@ -213,10 +215,11 @@ class TextureSelectionControllerTest(unittest.TestCase):
         self.assertEqual([(2, False)], selected_cells)
 
     def test_surface_mode_shift_click_forwards_remove_intent(self) -> None:
-        """Surface selection must receive the Shift removal intent."""
+        """Surface selection must receive Ctrl+Shift removal intent."""
         controller = _controller_for_pick(SELECTION_MODE_SURFACE)
         selected_cells = []
         controller.select_surface = lambda cell, remove: selected_cells.append((cell, remove))
+        controller.interactor.control_key = True
         controller.interactor.shift_key = True
 
         controller.on_left_button_press(None, None)
@@ -231,15 +234,15 @@ class TextureSelectionControllerTest(unittest.TestCase):
 
         self.assertEqual(set(), controller.selected_face_indices)
 
-    def test_object_mode_plain_click_selects_the_picked_object(self) -> None:
-        """Object mode must accept a real click without selecting on activation."""
+    def test_object_mode_plain_click_does_not_select_the_picked_object(self) -> None:
+        """Object selection must remain passive unless Ctrl is held."""
         controller = _controller_for_pick(SELECTION_MODE_OBJECT)
         selected_objects = []
         controller.select_object = lambda cell, additive, remove: selected_objects.append((cell, additive, remove))
 
         controller.on_left_button_press(None, None)
 
-        self.assertEqual([(2, False, False)], selected_objects)
+        self.assertEqual([], selected_objects)
 
     def test_object_mode_ctrl_click_forwards_multi_select_intent(self) -> None:
         """Ctrl-click must preserve existing objects while selecting another."""
@@ -251,6 +254,27 @@ class TextureSelectionControllerTest(unittest.TestCase):
         controller.on_left_button_press(None, None)
 
         self.assertEqual([(2, True, False)], selected_objects)
+
+    def test_clear_mode_keeps_viewport_clicks_passive(self) -> None:
+        """Clear must remain active without selecting material during camera input."""
+        controller = _controller_for_pick(SELECTION_MODE_CLEAR)
+        controller.interactor.control_key = True
+
+        controller.on_left_button_press(None, None)
+
+        self.assertEqual(set(), controller.selected_face_indices)
+        self.assertFalse(controller.is_painting)
+
+    def test_selection_mode_updates_the_persistent_ctrl_instruction(self) -> None:
+        """Selection modes show the Ctrl hint while Clear hides it."""
+        controller = _controller_for_pick(SELECTION_MODE_CLEAR)
+        messages = []
+        controller.on_selection_instruction_cb = messages.append
+
+        controller.set_selection_mode(SELECTION_MODE_OBJECT)
+        controller.set_selection_mode(SELECTION_MODE_CLEAR)
+
+        self.assertEqual(["CTRL+Click", ""], messages)
 
     def test_object_mode_click_selects_only_the_clicked_object(self) -> None:
         """A normal click must replace selection with one connected object."""
@@ -352,12 +376,13 @@ class TextureSelectionControllerTest(unittest.TestCase):
         self.assertNotIn('"Feature"', builder)
 
     def test_local_clear_routes_to_the_shared_selection_command(self) -> None:
-        """The Surface Selection Clear button must use the central clear method."""
+        """The Surface Selection Clear button must use the persistent Clear mode."""
         source = open("ui_components/texture_studio_mixin.py", encoding="utf-8").read()
         connection = source.split("def _connect_texture_selection", 1)[1].split("def _set_texture_selection", 1)[0]
         clear = source.split("def _clear_texture_selection", 1)[1].split("def _register_texture_selection_controls", 1)[0]
 
         self.assertIn('buttons["clear"].clicked.connect(self._clear_texture_selection)', connection)
+        self.assertIn("synchronizer(SELECTION_MODE_CLEAR)", clear)
         self.assertIn("self.app.clear_faces()", clear)
 
     def test_object_button_activates_the_shared_object_selection_mode(self) -> None:

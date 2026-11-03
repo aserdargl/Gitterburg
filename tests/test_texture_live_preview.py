@@ -54,6 +54,11 @@ class _TexturePreviewHost(MainWindowGeometryProjectMixin):
         self.status = type("Status", (), {"setText": lambda owner, text: setattr(owner, "text", text)})()
         self.current_mesh_actor = self._mesh_actor()
         self.plotter = _Plotter()
+        self._background_tasks = {}
+
+    def _start_background_task(self, task_id, message, task, on_success, *args):
+        """Execute the worker deterministically while preserving its result callback."""
+        on_success(task())
 
     def _inputs(self) -> dict:
         return {
@@ -278,3 +283,35 @@ def test_texture_workspaces_render_the_editable_source_mesh() -> None:
     host.current_mesh = source
     host.current_mode = "Texture Studio"
     assert host._mesh_for_display() is source
+
+
+def test_projection_order_survives_language_changes_and_collects_correct_modes():
+    from PySide6.QtWidgets import QApplication, QComboBox
+    from ui_components.language_update_helpers import TEXTURE_STUDIO_PROJECTION_ITEMS, _replace_combo_items
+    from ui_components.texture_operation_editor import PROJECTION_INDEX
+
+    app = QApplication.instance() or QApplication([])
+    host = _TexturePreviewHost()
+    combo = QComboBox()
+    combo.addItems(TEXTURE_STUDIO_PROJECTION_ITEMS[False])
+    host.inputs["Texture Studio_projection"] = combo
+    expected = ("3d_procedural", "x", "y", "z", "triplanar", "cubic", "cylindrical", "spherical")
+    for index, mode in enumerate(expected):
+        combo.setCurrentIndex(PROJECTION_INDEX[mode])
+        assert combo.currentIndex() == index
+        for is_tr in (True, False):
+            _replace_combo_items(combo, TEXTURE_STUDIO_PROJECTION_ITEMS[is_tr])
+            assert combo.count() == len(expected)
+            assert host._texture_displacement_options()["proj_mode"] == mode
+    combo.close()
+    app.processEvents()
+
+
+def test_volume_preview_accepts_relief_and_requires_custom_image():
+    host = _TexturePreviewHost()
+    assert host._texture_displacement_options()["texture_type"] == "stripes"
+    assert host._texture_preview_is_valid()
+    host._selected_texture_type = lambda: "custom"
+    assert not host._texture_preview_is_valid()
+    host.custom_img_path = "height.png"
+    assert host._texture_preview_is_valid()

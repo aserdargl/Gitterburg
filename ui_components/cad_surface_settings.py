@@ -43,3 +43,6 @@ def _tolerance_editor(owner, parent):
 def _store_tolerance(owner, text):
     value, valid = QLocale.c().toDouble(text)
     setattr(owner, CAD_SURFACE_TOLERANCE_KEY, value if valid else None)
+    schedule = getattr(owner, "_schedule_left_panel_state_save", None)
+    if schedule is not None:
+        schedule()

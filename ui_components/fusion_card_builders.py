@@ -46,6 +46,7 @@ from services.model_service_constants import (
     THICKNESS_CONTROL_MODE_KEY,
 )
 from services.fusion_mode_constants import is_fusion_mode
+from services.advanced_assembly_constants import ADVANCED_ASSEMBLY_MODE, ARCHITECTURE_REGIONS_MODE
 from ui_components.custom_widgets import _EditableLabel
 from ui_components.numeric_stepper import NumericStepper
 from ui_components.button_styles import (
@@ -81,6 +82,10 @@ FUSION_HEADER_DENSITY_WIDTH = 42
 FUSION_HEADER_CELL_WIDTH = 42
 FUSION_HEADER_FIELD_SPACING = 4
 
+
+def _is_hybrid_composer(mode: str) -> bool:
+    return mode in {HYBRID_MODE, ADVANCED_ASSEMBLY_MODE, ARCHITECTURE_REGIONS_MODE}
+
 class _InterphaseThicknessEdit(NumericStepper):
     def __init__(self, value: float, unit_label: QLabel):
         super().__init__(0.0, 9999.0, 3, 0.1)
@@ -99,7 +104,10 @@ def _core_structure_controls_enabled(mode: str, preserved: dict | None) -> bool:
 
 
 def _structure_thickness_control_enabled(mode: str, preserved: dict | None) -> bool:
-    return mode == HYBRID_MODE or _core_structure_controls_enabled(mode, preserved) or is_fusion_mode(mode)
+    return (
+        mode == HYBRID_MODE or _core_structure_controls_enabled(mode, preserved)
+        or mode in {ADVANCED_ASSEMBLY_MODE, ARCHITECTURE_REGIONS_MODE} or is_fusion_mode(mode)
+    )
 
 
 def _compact_line_edit(text: object, width: int, minimum: float, maximum: float, decimals: int) -> QLineEdit:
@@ -215,7 +223,7 @@ def _add_fusion_structure_header_controls(
 def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     frame = QFrame()
     core_controls_enabled = _core_structure_controls_enabled(mode, preserved)
-    if mode == "Hybrid" or is_fusion_mode(mode):
+    if _is_hybrid_composer(mode) or is_fusion_mode(mode):
         frame.setObjectName("HybridStructureCard")
     else:
         frame.setStyleSheet(
@@ -230,10 +238,10 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     header_row.setSpacing(8)
     # Editable label: double-click to rename the structure inline.
     # widget_info["name"] points here — API-compatible with QLineEdit.
-    default_name = f"S{index + 1}" if mode == "Hybrid" else f"Structure {index + 1}"
+    default_name = f"S{index + 1}" if _is_hybrid_composer(mode) else f"Structure {index + 1}"
     header = _EditableLabel((preserved or {}).get("name") or default_name)
     structure_color = str((preserved or {}).get("color") or HYBRID_STRUCTURE_COLORS[index % len(HYBRID_STRUCTURE_COLORS)])
-    if mode == "Hybrid" or is_fusion_mode(mode):
+    if _is_hybrid_composer(mode) or is_fusion_mode(mode):
         frame.setStyleSheet(_hybrid_card_style(builder, structure_color))
     color_chip = QPushButton("")
     color_chip.setFixedSize(20, 20)
@@ -253,7 +261,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     header_row.addWidget(header)
 
     family_key, structure_name = sequential_structure_defaults(builder, mode, index)
-    if mode == "Hybrid":
+    if _is_hybrid_composer(mode):
         family_key = builder._family_for_mode("Hybrid")
     else:
         family_key = (preserved or {}).get("family", family_key)
@@ -309,7 +317,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     density_mode = _make_structure_density_mode_button(builder, preserved, dens_input, dens_lbl) if _structure_thickness_control_enabled(mode, preserved) else None
     variant_label = None
 
-    if mode == "Hybrid":
+    if _is_hybrid_composer(mode):
         header.setFixedWidth(44)
         type_combo.setFixedWidth(116)
         header_row.insertWidget(0, color_chip)
@@ -419,7 +427,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         structure_color = str(value)
         color_chip.setProperty("structure_color", structure_color)
         color_chip.setStyleSheet(_color_chip_style(structure_color))
-        if mode == "Hybrid" or is_fusion_mode(mode):
+        if _is_hybrid_composer(mode) or is_fusion_mode(mode):
             frame.setStyleSheet(_hybrid_card_style(builder, structure_color))
         builder._refresh_sequential_ui(mode)
 
@@ -441,7 +449,7 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
 
     def _sync_variant_visibility() -> None:
         family = builder._family_key_from_text(family_combo.currentText())
-        if mode == "Hybrid":
+        if _is_hybrid_composer(mode):
             family = builder._family_for_mode("Hybrid")
         visible = family == "lattice"
         variant_combo.setVisible(visible)
@@ -522,7 +530,7 @@ def _merge_button_font_px(builder) -> int:
 
 
 def _merge_title_font_px(builder, mode: str) -> int:
-    if mode == "Hybrid":
+    if _is_hybrid_composer(mode):
         return _merge_button_font_px(builder)
     return builder._input_text_font_px()
 
@@ -534,7 +542,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         "QLabel { background: transparent; }"
     )
     default_style = f"QFrame {{ background: #FCFBF5; border: 1px solid {C_BORDER}; border-radius: 6px; }}"
-    frame.setStyleSheet(hybrid_style if mode == "Hybrid" else default_style)
+    frame.setStyleSheet(hybrid_style if _is_hybrid_composer(mode) else default_style)
     fl = QVBoxLayout(frame)
     fl.setContentsMargins(8, 5, 8, 5)
     fl.setSpacing(2)
@@ -548,7 +556,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
     title_row.setContentsMargins(0, 0, 0, 0)
     title_row.setSpacing(6)
     title_column = None
-    if mode == "Hybrid":
+    if _is_hybrid_composer(mode):
         title_column = QVBoxLayout()
         title_column.setContentsMargins(0, 0, 0, 0)
         title_column.setSpacing(2)
@@ -567,7 +575,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
     group_buttons = {}
     group_rows = {}
     method_combo.setToolTip("Merge Method")
-    if mode == "Hybrid":
+    if _is_hybrid_composer(mode):
         title_row.addWidget(method_combo, 0, Qt.AlignTop)
     else:
         title_row.addWidget(method_combo)
@@ -579,7 +587,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
     interphase_cell = None
     interphase_density = None
     interphase_panel = None
-    if mode == "Hybrid":
+    if _is_hybrid_composer(mode):
         interphase_btn = make_display_toggle_button("Interphase", width=85, height=25)
         interphase_btn.setCheckable(True)
         interphase_btn.setToolTip("Add a controlled transition band between these two hybrid structures.")
@@ -596,7 +604,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
     desc.setStyleSheet("font-size: 11px; color: #5A5240; border: none; background: transparent;")
     fl.addWidget(desc)
 
-    if mode == "Hybrid":
+    if _is_hybrid_composer(mode):
         interphase_panel = QFrame()
         interphase_panel.setObjectName("HybridInterphasePanel")
         interphase_panel.setToolTip(

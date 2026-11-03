@@ -16,14 +16,14 @@ from services.step_roundtrip_validation import shape_metrics
 from services.step_face_compound import build_independent_face_product, independent_face_metadata
 
 
-def test_cad_request_uses_mesh_without_changing_mesh_backend(monkeypatch):
-    """CAD fallback must attach B-Rep while the ordinary Mesh result stays untouched."""
+def test_cad_rejection_stops_without_changing_mesh_backend(monkeypatch):
+    """Unsupported CAD must fail while the ordinary Mesh result stays untouched."""
     mesh_model, cad_model = _box_model(), _box_model()
     monkeypatch.setattr("services.model_generation_result.generate_model", lambda *args, **kwargs: cad_model)
     cad = generate_model_result("Normal", {"production_model": "cad"}, None, None, None, False)
     monkeypatch.setattr("services.model_generation_result.generate_model", lambda *args, **kwargs: mesh_model)
     mesh = generate_model_result("Normal", {"production_model": "mesh"}, None, None, None, False)
-    assert cad.is_success and cad.value.step_native_source is not None
+    assert not cad.is_success and "No mesh conversion" in cad.error
     assert mesh.is_success and mesh.value.step_native_source is None
 
 

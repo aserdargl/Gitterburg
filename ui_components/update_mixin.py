@@ -4,6 +4,7 @@ from PySide6.QtCore import QThread, QTimer, Slot
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from services.update_installer_launcher import launch_installer_after_current_process_exits
+from services.automatic_update_task import request_automatic_update
 from services.update_service import UpdateInfo
 from ui_components.button_styles import settings_alert_button_style, settings_update_button_style
 from ui_components.navigation_styles import main_tab_action_style
@@ -26,6 +27,7 @@ SETUP_LAUNCH_TITLE = "Setup Launch"
 UNKNOWN_ERROR_MESSAGE = "Unknown error."
 INVALID_UPDATE_PAYLOAD_MESSAGE = "Invalid update payload returned by check service."
 UPDATE_ALERT_FLASH_MS = 650
+UPDATE_RECHECK_INTERVAL_MS = 60 * 60 * 1000
 
 
 class UpdateMixin:
@@ -50,6 +52,11 @@ class UpdateMixin:
         self.update_alert_timer = QTimer(self)
         self.update_alert_timer.setInterval(UPDATE_ALERT_FLASH_MS)
         self.update_alert_timer.timeout.connect(self._toggle_update_alert_flash)
+        self.automatic_update_timer = QTimer(self)
+        self.automatic_update_timer.setInterval(UPDATE_RECHECK_INTERVAL_MS)
+        self.automatic_update_timer.timeout.connect(self.check_for_updates_silent)
+        self.automatic_update_timer.start()
+        self._automatic_update_requested = None
 
     @Slot()
     def check_for_updates_silent(self) -> None:
@@ -137,6 +144,18 @@ class UpdateMixin:
         self.status.setText(UPDATE_AVAILABLE_MESSAGE.format(version=update.version))
         if self._update_check_show_no_update:
             self._prompt_update_download(update)
+        elif self.brand.display_name == "Gitterburg":
+            self._request_automatic_update(update)
+
+    def _request_automatic_update(self, update: UpdateInfo) -> None:
+        """Wake setup's privileged task once per discovered release."""
+        identity = (update.tag_name, update.update_sequence)
+        if self._automatic_update_requested == identity:
+            return
+        result = request_automatic_update()
+        if result.is_success:
+            self._automatic_update_requested = identity
+            self.status.setText("Update will download in the background and install after closing Gitterburg.")
 
     def _prompt_update_download(self, update: UpdateInfo) -> None:
         """Ask whether the available installer should be downloaded."""

@@ -174,6 +174,9 @@ class MainWindowLanguageAudioMixin:
             self.apply_language()
 
         def _refresh_header_icon_purposes(self) -> None:
+            for button in self.findChildren(QPushButton, "outputIconButton"):
+                label = "Cikti" if self.current_language == "TR" else "Output"
+                set_button_purpose(button, label)
             actions = {
                 IconName.OPEN_PROJECT: self.btn_open_project,
                 IconName.SAVE_PROJECT: self.btn_save_project,
@@ -185,6 +188,7 @@ class MainWindowLanguageAudioMixin:
                 set_button_purpose(button, header_icon_purpose(icon, self.current_language))
 
         def apply_language(self) -> None:
+            self.refresh_workspace_object_labels()
             ui = UI_LABELS[self.current_language]
             section_titles = PAGE_TITLES[self.current_language]
             field_labels = FIELD_LABELS.get(self.current_language, {})

@@ -8,6 +8,7 @@ from services.advanced_porous_registry import ADVANCED_POROUS_MODES
 from services.model_service_constants import CORE_LAYERS_MODE
 from services.multiple_design_constants import MULTIPLE_MODE
 from services.texture.surface_style_catalog import PATTERN_MODE
+from services.advanced_assembly_constants import ADVANCED_ASSEMBLY_MODE, ARCHITECTURE_REGIONS_MODE
 
 
 PLATE_MODES = frozenset({
@@ -93,6 +94,7 @@ def family_route(modes: frozenset[str], method_name: str) -> ModePageRoute:
 
 
 DEFAULT_MODE_PAGE_REGISTRY = ModePageRegistry((
+    exact_route("Topology Optimization", "_create_topology_page"),
     exact_route("Texture Studio", "_create_texture_studio_page"),
     exact_route(PATTERN_MODE, "_create_pattern_page"),
     exact_route("FDM", "_create_fdm_printing_page"),
@@ -117,5 +119,7 @@ DEFAULT_MODE_PAGE_REGISTRY = ModePageRegistry((
         lambda owner, mode: owner._create_placeholder_page(mode),
     ),
     exact_route("Custom Field", "_create_custom_field_page"),
+    exact_route(ADVANCED_ASSEMBLY_MODE, "_create_advanced_assembly_page"),
+    exact_route(ARCHITECTURE_REGIONS_MODE, "_create_architecture_regions_page"),
     exact_route("Hybrid", "_create_hybrid_page"),
 ))

@@ -44,36 +44,43 @@ pub fn clean_generated_mesh(
 }
 
 fn clean_degenerate_faces(vertices: &[f32], faces: &[i32]) -> (Vec<f32>, Vec<i32>) {
-    let (indexed_vertices, remap) = index_exact_vertices(vertices);
+    let remap = exact_vertex_representatives(vertices);
     let valid_faces = faces
         .par_chunks_exact(AXIS_COUNT)
         .filter(|face| !face_has_zero_area(vertices, face))
         .flat_map_iter(|face| face.iter().map(|index| remap[*index as usize]))
         .collect::<Vec<_>>();
-    compact_mesh(&indexed_vertices, &valid_faces)
+    compact_mesh(vertices, &valid_faces)
 }
 
-fn index_exact_vertices(vertices: &[f32]) -> (Vec<f32>, Vec<i32>) {
-    let mut lookup = HashMap::with_capacity(vertices.len() / AXIS_COUNT);
-    let mut indexed = Vec::with_capacity(vertices.len());
-    let remap = vertices
-        .chunks_exact(AXIS_COUNT)
-        .map(|point| exact_vertex_index(point, &mut lookup, &mut indexed))
+fn exact_vertex_representatives(vertices: &[f32]) -> Vec<i32> {
+    // Sort exact coordinate bits with the original index as a tie breaker.
+    // This retains the first vertex (including signed zero) and original order
+    // after compaction, without a serial hash table or an intermediate mesh.
+    let mut keys: Vec<u128> = vertices
+        .par_chunks_exact(AXIS_COUNT)
+        .enumerate()
+        .map(|(index, point)| {
+            point.iter().fold(0_u128, |key, value| {
+                (key << u32::BITS) | u128::from(normalized_float_bits(*value))
+            }) << u32::BITS
+                | index as u128
+        })
         .collect();
-    (indexed, remap)
-}
-
-fn exact_vertex_index(
-    point: &[f32],
-    lookup: &mut HashMap<[u32; AXIS_COUNT], i32>,
-    output: &mut Vec<f32>,
-) -> i32 {
-    let key = [point[0], point[1], point[2]].map(normalized_float_bits);
-    *lookup.entry(key).or_insert_with(|| {
-        let mapped = (output.len() / AXIS_COUNT) as i32;
-        output.extend_from_slice(point);
-        mapped
-    })
+    keys.par_sort_unstable();
+    let mut remap = vec![0; keys.len()];
+    let mut previous = None;
+    let mut representative = 0;
+    for key in keys {
+        let coordinate = key >> u32::BITS;
+        let index = key as u32 as usize;
+        if previous != Some(coordinate) {
+            representative = index as i32;
+            previous = Some(coordinate);
+        }
+        remap[index] = representative;
+    }
+    remap
 }
 
 fn normalized_float_bits(value: f32) -> u32 {

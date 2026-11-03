@@ -53,8 +53,10 @@ function Read-BuildSequence {
 }
 
 function Release-Notes {
-    param([string]$VersionValue, [int]$SequenceValue)
-    return "Gitterburg V$VersionValue setup release.`n`nupdateSequence: $SequenceValue"
+    param([string]$VersionValue, [int]$SequenceValue, [bool]$SilentUpdate)
+    $text = "Gitterburg V$VersionValue setup release.`n`nupdateSequence: $SequenceValue"
+    if ($SilentUpdate) { $text += "`nsilentUpdate: 1" }
+    return $text
 }
 
 function Read-ReleaseSourceBranch {
@@ -112,7 +114,17 @@ Assert-ReleaseSourceBranch
 $gh = Find-GitHubCli
 $repoFullName = "$Owner/$Repo"
 $tag = "V$Version"
-$notes = Release-Notes $Version $UpdateSequence
+$manifestPath = [IO.Path]::ChangeExtension($installer.FullName, '.update.json')
+$silentUpdate = $false
+if (Test-Path -LiteralPath $manifestPath) {
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $stream = [IO.File]::OpenRead($installer.FullName)
+    $algorithm = [Security.Cryptography.SHA256]::Create()
+    try { $hash = [BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace('-', '') }
+    finally { $algorithm.Dispose(); $stream.Dispose() }
+    $silentUpdate = $manifest.silentUpdate -eq 1 -and $manifest.sequence -eq $UpdateSequence -and $manifest.sha256 -eq $hash
+}
+$notes = Release-Notes $Version $UpdateSequence $silentUpdate
 
 if (-not (Test-GhSuccess @("auth", "status"))) {
     throw "GitHub CLI is not authenticated. Run: gh auth login"

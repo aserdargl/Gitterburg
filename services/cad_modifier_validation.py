@@ -35,7 +35,8 @@ def _sandwich_problem(values, dimensions):
         return CAD_SANDWICH_PARAMETER_NOTICE
     if not isfinite(rounding) or rounding < 0:
         return CAD_SANDWICH_PARAMETER_NOTICE
-    return None
+    from services.sandwich_dimensions import panel_dimension_problem
+    return panel_dimension_problem(dimensions, values, normalized_sandwich_axis(values))
 
 
 def _layer_problem(values):
@@ -47,4 +48,3 @@ def _layer_problem(values):
     if not isfinite(thickness) or thickness <= 0 or not any(sides.values()) or direction not in ("inward", "outward"):
         return CAD_LAYER_PARAMETER_NOTICE
     return None
-

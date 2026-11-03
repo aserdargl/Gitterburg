@@ -9,7 +9,9 @@ from services.generation_progress_constants import (
     STREAM_FINALIZATION_PERCENT,
     STREAM_GRADIENT_PROGRESS_RANGE,
     STREAM_MESH_PROGRESS_RANGE,
+    STREAM_THRESHOLD_REDUCTION_PERCENT,
     STREAM_THRESHOLD_PROGRESS_RANGE,
+    STREAM_THICKNESS_ESTIMATE_PERCENT,
 )
 
 _PARTITION_STAGE_PATTERN = re.compile(r"^(.*) (\d+)/(\d+)$")
@@ -20,6 +22,10 @@ def generation_stage_percent(stage: str) -> int:
     normalized = str(stage or "").strip().lower()
     if normalized == "stream finalization":
         return STREAM_FINALIZATION_PERCENT
+    if normalized == "stream threshold reduction":
+        return STREAM_THRESHOLD_REDUCTION_PERCENT
+    if normalized == "stream thickness estimate":
+        return STREAM_THICKNESS_ESTIMATE_PERCENT
     partition = _partition_progress(normalized)
     return partition if partition is not None else GENERATION_STAGE_PERCENTAGES.get(
         normalized, GENERATION_PROGRESS_START_PERCENT,
@@ -56,4 +62,3 @@ def _scaled_partition_percent(
     ratio = min(max(completed / max(total, 1), 0.0), 1.0)
     start, end = progress_range
     return int(round(start + ratio * (end - start)))
-

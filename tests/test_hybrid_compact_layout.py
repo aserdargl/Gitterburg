@@ -15,7 +15,7 @@ class HybridCompactLayoutTest(unittest.TestCase):
         source = _source("ui_components/fusion_pages.py")
         self.assertIn("opacity_row = QHBoxLayout()", source)
         self.assertIn("opacity_row.setContentsMargins(0, HYBRID_OPACITY_ROW_TOP_GAP, 0, 0)", source)
-        self.assertIn("rl.addLayout(opacity_row)", source)
+        self.assertIn("region_layout.addLayout(opacity_row)", source)
         self.assertNotIn("opacity_wrap.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)", source)
         self.assertIn("opacity_wrap.setFixedWidth(HYBRID_OPACITY_PANEL_WIDTH)", source)
         self.assertIn("opacity_wrap = make_opacity_wrap(opacity_btn, opacity_panel)", source)

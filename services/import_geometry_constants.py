@@ -8,6 +8,7 @@ IMPORT_GEOMETRY_FILTER = (
     "All files (*.*)"
 )
 IMPORT_GEOMETRY_3MF_EXTENSION = ".3mf"
+IMPORTED_CAD_FACE_ID_ARRAY = "imported_cad_face_id"
 IMPORT_GEOMETRY_STEP_EXTENSIONS = (".step", ".stp")
 IMPORT_GEOMETRY_IGES_EXTENSIONS = (".iges", ".igs")
 

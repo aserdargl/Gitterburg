@@ -66,23 +66,27 @@ class SurfaceInteractionController:
         self._picked_targets: dict[int, SurfacePickTarget] = {}
         self._enabled = False
 
-    def set_targets(self, actors: Iterable[object]) -> None:
+    def set_targets(self, actors: Iterable[object], *, render: bool = True) -> None:
         """Replace the pickable actors while preserving stable target bindings."""
         targets = self._build_targets(actors)
         self._clear_mode_actors()
-        self._clear_selection(notify=False)
+        self._clear_selection(notify=False, render=False)
         self._targets = targets
         self._sync_picker_targets()
         self._apply_target_edges()
+        if render:
+            self._render()
 
-    def clear_targets(self) -> None:
+    def clear_targets(self, *, render: bool = True) -> None:
         """Remove every pick target and selection overlay."""
         self._clear_mode_actors()
-        self._clear_selection(notify=False)
+        self._clear_selection(notify=False, render=False)
         self._targets = {}
         self._sync_picker_targets()
+        if render:
+            self._render()
 
-    def set_enabled(self, enabled: bool) -> None:
+    def set_enabled(self, enabled: bool, *, render: bool = True) -> None:
         """Enable global surface interaction without disturbing other tools."""
         enabled = bool(enabled)
         if enabled == self._enabled:
@@ -92,8 +96,9 @@ class SurfaceInteractionController:
             self._apply_target_edges()
         else:
             self._clear_mode_actors()
-            self._clear_selection()
-        self._render()
+            self._clear_selection(render=False)
+        if render:
+            self._render()
 
     def cleanup(self) -> None:
         """Detach observers and remove owned overlay actors."""
@@ -239,18 +244,19 @@ class SurfaceInteractionController:
         self._set_hover(None)
         self._on_selection_changed(hit)
 
-    def _clear_selection(self, notify: bool = True) -> None:
+    def _clear_selection(self, notify: bool = True, *, render: bool = True) -> None:
         had_selection = self._selected_hit is not None
         self._remove_actor(self._selected_actor)
         self._selected_actor = self._selected_hit = None
-        self._clear_hover()
+        self._clear_hover(render=render)
         if had_selection and notify:
             self._on_selection_changed(None)
 
-    def _clear_hover(self) -> None:
+    def _clear_hover(self, *, render: bool = True) -> None:
         self._remove_actor(self._hover_actor)
         self._hover_actor = self._hover_hit = None
-        self._render()
+        if render:
+            self._render()
 
     def _overlay_actor(self, hit: SurfaceHit, color, opacity: float):
         cells = hit.target.mesh.extract_cells(list(hit.face_ids))

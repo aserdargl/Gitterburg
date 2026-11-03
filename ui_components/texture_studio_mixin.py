@@ -2,10 +2,9 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QCheckBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QStackedLayout, QVBoxLayout, QWidget
 
-from constants import ACTION_BUTTON_HEIGHT, C_BTN_BEIGE, C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED, STICKY_ACTION_BUTTON_WIDTH
-from localization import PAGE_TITLES
+from constants import ACTION_BUTTON_HEIGHT, C_BTN_BEIGE, C_BTN_BLUE, C_BTN_RED, COLLAPSIBLE_GROUP_INDICATOR_STYLE, STICKY_ACTION_BUTTON_WIDTH
 from resources import image_asset_path
 from services.texture.selection_constants import (
     DEFAULT_SURFACE_ANGLE_DEGREES,
@@ -43,12 +42,15 @@ from .button_styles import (
     set_button_family,
     texture_history_button_style,
     texture_selection_button_style,
+    surface_selection_style,
     material_color_button_style,
 )
 from .custom_widgets import _NoScrollSlider
 from .compact_decimal_stepper import CompactDecimalStepper
+from .collapsible_group_box import StaticSectionGroupBox
 from .texture_effect_gallery import TextureEffectGallery
 from .texture_operation_tree_widget import TextureOperationTreeWidget
+from .language_update_helpers import apply_texture_workflow_titles
 from .texture_studio_constants import (
     TEXTURE_COMMAND_BUTTON_HEIGHT,
     TEXTURE_COMPACT_ROW_SPACING,
@@ -64,7 +66,9 @@ from .texture_studio_constants import (
     TEXTURE_STL_EXPORT_BUTTON_TEXT,
     TEXTURE_STL_EXPORT_BUTTON_TOOLTIP,
     TEXTURE_SELECTION_BUTTON_HEIGHT,
-    TEXTURE_SELECTION_BUTTON_WIDTH,
+    TEXTURE_BUTTON_FONT_PX,
+    TEXTURE_SELECTION_LABEL_WIDTH,
+    TEXTURE_SELECTION_VALUE_WIDTH,
     TEXTURE_SLIDER_HEIGHT,
     TEXTURE_SLIDER_WIDTH,
     TEXTURE_STEPPER_DECIMALS,
@@ -97,6 +101,7 @@ from .texture_studio_constants import (
     ADVANCED_BRICK_ROTATE_RIGHT_DIRECTION,
     ADVANCED_BRICK_ROTATE_BUTTON_WIDTH,
     TEXTURE_SUBDIVIDE_BUTTON_WIDTH,
+    TEXTURE_REMESH_BUTTON_WIDTH,
 )
 
 
@@ -126,13 +131,17 @@ class TextureStudioPageMixin:
         if subtitle is not None:
             subtitle.setMinimumWidth(0)
 
-        # 2. Surface Selection Area Group
-        selection_group = self._make_group("1. Surface Selection Area")
+        selection_group, _ = self._make_texture_selection_section()
         selection_layout = selection_group.layout()
 
         def _set_detail_visibility(selection_mode: str) -> None:
-            brush_container_widget.setVisible(selection_mode == SELECTION_MODE_PAINT)
-            surface_container_widget.setVisible(selection_mode == SELECTION_MODE_SURFACE)
+            detail_index = {
+                SELECTION_MODE_PAINT: 0,
+                SELECTION_MODE_SURFACE: 1,
+                SELECTION_MODE_OBJECT: 2,
+            }.get(selection_mode)
+            if detail_index is not None:
+                detail_stack.setCurrentIndex(detail_index)
 
         selection_controls = self._add_texture_selection_controls(
             selection_layout,
@@ -151,14 +160,17 @@ class TextureStudioPageMixin:
 
         brush_header = QHBoxLayout()
         brush_lbl = QLabel("Brush Radius")
+        brush_lbl.setMinimumWidth(TEXTURE_SELECTION_LABEL_WIDTH)
         brush_val_lbl = QLabel("10 px")
+        brush_val_lbl.setFixedWidth(TEXTURE_SELECTION_VALUE_WIDTH)
+        brush_val_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         brush_val_lbl.setStyleSheet("font-weight: 700; color: #3A3424;")
         brush_header.addWidget(brush_lbl)
         brush_header.addWidget(brush_val_lbl)
         brush_slider_layout.addLayout(brush_header)
 
         brush_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
-        brush_slider.setFixedSize(TEXTURE_SLIDER_WIDTH, TEXTURE_SLIDER_HEIGHT)
+        brush_slider.setFixedHeight(TEXTURE_SLIDER_HEIGHT)
         brush_slider.setRange(1, 50)
         brush_slider.setValue(10)
 
@@ -168,9 +180,7 @@ class TextureStudioPageMixin:
                 self.app.on_brush_radius_changed(val)
 
         brush_slider.valueChanged.connect(_on_brush_radius_changed)
-        brush_slider_layout.addWidget(brush_slider)
-        selection_layout.addWidget(brush_container_widget)
-        brush_container_widget.setVisible(True)
+        brush_header.insertWidget(1, brush_slider, 1)
 
         surface_container_widget = QWidget()
         surface_layout = QVBoxLayout(surface_container_widget)
@@ -178,20 +188,29 @@ class TextureStudioPageMixin:
         surface_layout.setSpacing(TEXTURE_COMPACT_ROW_SPACING)
         surface_header = QHBoxLayout()
         surface_label = QLabel("Edge Angle")
+        surface_label.setMinimumWidth(TEXTURE_SELECTION_LABEL_WIDTH)
         surface_value_label = QLabel(f"{DEFAULT_SURFACE_ANGLE_DEGREES}°")
+        surface_value_label.setFixedWidth(TEXTURE_SELECTION_VALUE_WIDTH)
+        surface_value_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         surface_header.addWidget(surface_label)
         surface_header.addWidget(surface_value_label)
         surface_layout.addLayout(surface_header)
         surface_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
-        surface_slider.setFixedSize(TEXTURE_SLIDER_WIDTH, TEXTURE_SLIDER_HEIGHT)
+        surface_slider.setFixedHeight(TEXTURE_SLIDER_HEIGHT)
         surface_slider.setRange(SURFACE_ANGLE_MIN_DEGREES, SURFACE_ANGLE_MAX_DEGREES)
         surface_slider.setValue(DEFAULT_SURFACE_ANGLE_DEGREES)
         surface_slider.valueChanged.connect(lambda value: self._on_surface_angle_changed(surface_value_label, value))
-        surface_layout.addWidget(surface_slider)
-        selection_layout.addWidget(surface_container_widget)
-        surface_container_widget.setVisible(False)
+        surface_header.insertWidget(1, surface_slider, 1)
+        detail_stack = QStackedLayout()
+        detail_stack.addWidget(brush_container_widget)
+        detail_stack.addWidget(surface_container_widget)
+        detail_stack.addWidget(QWidget())
+        selection_layout.addLayout(detail_stack)
 
         layout.addWidget(selection_group)
+
+        resolution_group, subd_btn, mesh_size = self._make_texture_resolution_group(mode, "Surface Quality")
+        layout.addWidget(resolution_group)
 
         operation_group, operation_buttons = self._make_texture_operation_group()
         self.app.inputs.update({f"{mode}_operation_{name}": button for name, button in operation_buttons.items()})
@@ -204,18 +223,17 @@ class TextureStudioPageMixin:
             self.app.undo_texture_operation_node,
         )
         operation_tree_group.layout().addWidget(operation_tree)
-        layout.addWidget(operation_tree_group)
-
-        resolution_group, subd_btn, mesh_size = self._make_texture_resolution_group(mode, "3. Surface Quality")
-        layout.addWidget(resolution_group)
 
         # 4. Displacement Parameters Group
-        disp_group = self._make_group("4. Surface Effect")
+        disp_group = self._make_group("Surface Effect")
         disp_layout = disp_group.layout()
 
-        disp_layout.addWidget(QLabel("Effect"))
         effect_gallery = TextureEffectGallery(TEXTURE_RELIEF_OPTIONS, TEXTURE_RELIEF_TYPES)
         disp_layout.addWidget(effect_gallery)
+        effect_name = QLabel(effect_gallery.currentText())
+        effect_name.setProperty("role", "subtle")
+        disp_layout.addWidget(effect_name)
+        self.app.texture_effect_name = effect_name
 
         load_image_btn = QPushButton("Load Image")
         load_image_btn.setFixedSize(TEXTURE_LOAD_IMAGE_BUTTON_WIDTH, TEXTURE_COMMAND_BUTTON_HEIGHT)
@@ -226,14 +244,17 @@ class TextureStudioPageMixin:
         disp_layout.addWidget(load_image_btn)
 
         def _on_pattern_changed(index):
+            effect_name.setText(effect_gallery.itemText(index))
             load_image_btn.setVisible(effect_gallery.itemText(index) == "Custom Image...")
+            from services.texture.geometric_height import GEOMETRIC_TYPES
+            gap_control.setEnabled(effect_gallery.selected_type() in GEOMETRIC_TYPES)
 
         effect_gallery.currentIndexChanged.connect(_on_pattern_changed)
 
-        disp_layout.addWidget(QLabel("Projection"))
-        projections = ["Triplanar", "Cubic", "Cylindrical", "Spherical", "Z Axis", "Y Axis", "X Axis", "Volume 3D"]
-        projection_combo = self._make_combo(projections)
-        disp_layout.addWidget(projection_combo)
+        from services.texture.surface_style_catalog import TEXTURE_PROJECTION_LABELS
+
+        projection_combo = self._make_combo(list(TEXTURE_PROJECTION_LABELS))
+        self._add_advanced_brick_row(disp_layout, "Projection", projection_combo)
 
         scale_control = CompactDecimalStepper(0.1, 100.0, 3.0, 0.1, TEXTURE_STEPPER_DECIMALS)
         depth_control = self._equation_stepper(TEXTURE_EQUATION_DEFAULT_AMPLITUDE_MM)
@@ -241,19 +262,29 @@ class TextureStudioPageMixin:
         scale_control.setSuffix(" mm")
         scale_control.setFixedSize(TEXTURE_STEPPER_WIDTH, TEXTURE_STEPPER_HEIGHT)
         self._add_advanced_brick_row(disp_layout, "Feature Size", scale_control)
+        gap_control = self._mapping_stepper(0.0, 100.0, 1.0, 0.1, " mm")
+        gap_control.setToolTip("Gap between Circle, Square, Hexagon and Triangle footprints")
+        gap_control.setEnabled(False)
+        self._add_advanced_brick_row(disp_layout, "Shape Gap", gap_control)
+        self.app.inputs[f"{mode}_gap_mm"] = gap_control
+        gap_control.valueChanged.connect(self.app.schedule_texture_preview)
         self._add_advanced_brick_row(disp_layout, "Depth", depth_control)
         self._add_advanced_brick_row(disp_layout, "Direction", direction_combo)
         history_controls, undo_btn, redo_btn = self._make_texture_history_controls()
-        disp_layout.addWidget(history_controls, alignment=Qt.AlignmentFlag.AlignLeft)
+        operation_tree_group.layout().insertWidget(0, history_controls, alignment=Qt.AlignmentFlag.AlignLeft)
 
         layout.addWidget(disp_group)
 
-        mapping_group = self._make_group("5. Mapping & Blend")
+        mapping_group = self._make_group("Mapping & Blend")
         mapping_controls = self._add_texture_mapping_controls(mapping_group.layout())
         layout.addWidget(mapping_group)
 
         equation_group = self._make_texture_equation_group()
         layout.addWidget(equation_group)
+        from .texture_coating_controls import build_coating_group
+        self.app.texture_coating_group = build_coating_group(self)
+        layout.addWidget(self.app.texture_coating_group)
+        layout.addWidget(operation_tree_group)
         self.app.inputs[f"{mode}_mode_brush"] = brush_btn
         self.app.inputs[f"{mode}_mode_surface"] = surface_btn
         self.app.inputs[f"{mode}_mode_object"] = object_btn
@@ -271,6 +302,7 @@ class TextureStudioPageMixin:
         self.app.inputs[f"{mode}_direction"] = direction_combo
         self.app.inputs[TEXTURE_LIVE_INPUT_KEY] = live_toggle
         self.app.inputs.update({f"{mode}_{name}": control for name, control in mapping_controls.items()})
+        projection_combo.currentIndexChanged.connect(self._sync_texture_projection_effects)
         live_toggle.toggled.connect(self.app.set_texture_live_preview_enabled)
         self._connect_texture_preview_controls(effect_gallery, projection_combo, scale_control, depth_control, direction_combo, mapping_controls)
 
@@ -306,9 +338,8 @@ class TextureStudioPageMixin:
                 "operation_tree": operation_tree_group,
             },
             "groups": [
-                selection_group,
-                operation_group,
                 resolution_group,
+                operation_group,
                 disp_group,
                 mapping_group,
                 equation_group,
@@ -316,6 +347,7 @@ class TextureStudioPageMixin:
             ],
         }
         self.app.inputs[f"{mode}_undo_btn"] = undo_btn
+        apply_texture_workflow_titles(self.app, self.app.page_meta[mode])
         self.app.inputs[f"{mode}_redo_btn"] = redo_btn
         self.app.inputs[f"{mode}_operation_tree"] = operation_tree
         self.app._update_texture_history_controls()
@@ -337,7 +369,7 @@ class TextureStudioPageMixin:
         return toggle
 
     def _make_texture_history_controls(self) -> tuple[QWidget, QPushButton, QPushButton]:
-        """Create compact icon-only history controls below Surface Effect."""
+        """Create compact icon-only controls for the operation history."""
         container = QWidget()
         layout = QHBoxLayout(container)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -373,10 +405,11 @@ class TextureStudioPageMixin:
     def _add_texture_mapping_row(self, layout, label: str, name: str, control) -> None:
         """Add one mapping stepper with a synchronized slider."""
         row = QHBoxLayout()
+        row.setSpacing(TEXTURE_COMPACT_ROW_SPACING)
         slider = self._make_texture_mapping_slider(name, control)
         row.addWidget(QLabel(label))
         row.addStretch()
-        row.addWidget(slider)
+        row.addWidget(slider, 1)
         row.addWidget(control)
         layout.addLayout(row)
 
@@ -385,7 +418,9 @@ class TextureStudioPageMixin:
         """Create a slider that uses the mapping stepper as its value source."""
         slider = _NoScrollSlider(Qt.Orientation.Horizontal)
         slider.setObjectName(f"texture_{name}_slider")
-        slider.setFixedSize(TEXTURE_SLIDER_WIDTH, TEXTURE_SLIDER_HEIGHT)
+        slider.setFixedHeight(TEXTURE_SLIDER_HEIGHT)
+        slider.setMinimumWidth(60)
+        slider.setMaximumWidth(TEXTURE_SLIDER_WIDTH)
         slider.setRange(round(control.minimum() * TEXTURE_MAPPING_SLIDER_SCALE), round(control.maximum() * TEXTURE_MAPPING_SLIDER_SCALE))
         slider.setValue(round(control.value() * TEXTURE_MAPPING_SLIDER_SCALE))
         slider.valueChanged.connect(lambda value: control.setValue(value / TEXTURE_MAPPING_SLIDER_SCALE))
@@ -442,55 +477,68 @@ class TextureStudioPageMixin:
             trailing_title_widgets=(self._texture_header_import_container(import_btn),),
         )
         groups = self._make_pattern_page_groups()
-        actions, buttons = self._make_pattern_actions_group()
-        for group in (*groups, actions):
+        from .texture_coating_controls import build_coating_group
+        self.app.pattern_brick_group = groups[1]
+        self.app.pattern_alignment_group = groups[2]
+        self.app.pattern_coating_group = build_coating_group(self, PATTERN_MODE)
+        buttons = self._make_pattern_action_buttons()
+        for group in (self.app.pattern_coating_group, *groups[1:]):
+            group.setStyleSheet(COLLAPSIBLE_GROUP_INDICATOR_STYLE)
+            group.setContentsMargins(0, 0, 0, 0)
+        for group in (groups[0], self.app.pattern_coating_group, *groups[1:]):
             layout.addWidget(group)
-        self._register_pattern_page(title, subtitle, groups, actions, buttons)
+        history = StaticSectionGroupBox("Operation History")
+        history.setStyleSheet(COLLAPSIBLE_GROUP_INDICATOR_STYLE)
+        history.setContentsMargins(0, 0, 0, 0)
+        history_row = QHBoxLayout()
+        for name in ("edit", "undo", "redo"):
+            history_row.addWidget(buttons[name])
+        history.layout().addLayout(history_row)
+        operation_tree = TextureOperationTreeWidget(
+            self.app.edit_texture_operation_node,
+            self.app.delete_texture_operation_nodes,
+            self.app.undo_texture_operation_node,
+            show_actions=False,
+            numbered_steps=True,
+        )
+        history.layout().addWidget(operation_tree)
+        self.app.inputs[f"{PATTERN_MODE}_operation_tree"] = operation_tree
+        layout.addWidget(history)
+        self._register_pattern_page(title, subtitle, groups, buttons)
+        self.app.page_meta[PATTERN_MODE]["section_titles"]["operation_tree"] = history
+        self.app.page_meta[PATTERN_MODE]["groups"].append(history)
+        apply_texture_workflow_titles(self.app, self.app.page_meta[PATTERN_MODE])
         layout.addStretch()
         return scroll
 
     def _make_pattern_page_groups(self) -> tuple[QWidget, QWidget, QWidget]:
         """Create selection, alignment, and geometry groups for Pattern."""
-        selection = self._make_group("1. Surface Selection Area")
+        selection, _title = self._make_texture_selection_section()
         self._add_texture_selection_controls(selection.layout())
         alignment, pattern = self._make_pattern_groups()
-        return selection, alignment, pattern
-
-    def _make_pattern_actions_group(self) -> tuple[QWidget, dict[str, QPushButton]]:
-        """Create the Pattern actions without sharing Texture operation state."""
-        group = self._make_group(PAGE_TITLES["EN"]["actions"])
-        buttons = self._make_pattern_action_buttons()
-        grid = QGridLayout()
-        grid.setSpacing(6)
-        for index, name in enumerate(("preview", "apply", "edit", "export", "undo", "redo")):
-            grid.addWidget(buttons[name], index // 2, index % 2)
-        group.layout().addLayout(grid)
-        return group, buttons
+        return selection, pattern, alignment
 
     def _make_pattern_action_buttons(self) -> dict[str, QPushButton]:
         """Create and connect the independent Pattern command buttons."""
-        specs = {"preview": ("Visual Preview", C_BTN_BLUE), "apply": ("Apply", C_BTN_GREEN), "edit": ("Edit", C_BTN_BEIGE), "undo": ("Undo", C_BTN_BEIGE), "redo": ("Redo", C_BTN_BEIGE)}
+        specs = {"edit": ("Edit", C_BTN_BEIGE), "undo": ("Undo", C_BTN_BEIGE), "redo": ("Redo", C_BTN_BEIGE)}
         buttons = {name: self._make_action_button(label, color) for name, (label, color) in specs.items()}
-        buttons["export"] = self._make_texture_stl_export_button()
         for button in buttons.values():
             button.setFixedSize(STICKY_ACTION_BUTTON_WIDTH, ACTION_BUTTON_HEIGHT)
-        buttons["preview"].clicked.connect(self.app.preview_advanced_brick_pattern)
-        buttons["apply"].clicked.connect(self.app.apply_advanced_brick_pattern)
         buttons["edit"].clicked.connect(self.app.edit_applied_advanced_brick_pattern)
         buttons["undo"].clicked.connect(self.app.undo_texture_geometry)
         buttons["redo"].clicked.connect(self.app.redo_texture_geometry)
         buttons["edit"].setEnabled(False)
         return buttons
 
-    def _register_pattern_page(self, title, subtitle, groups, actions, buttons) -> None:
+    def _register_pattern_page(self, title, subtitle, groups, buttons) -> None:
         """Register Pattern metadata and actions under its own mode key."""
-        selection, alignment, pattern = groups
-        sections = {"selection": selection, "alignment": alignment, "pattern": pattern, "actions": actions}
+        selection, pattern, alignment = groups
+        sections = {"selection": selection, "alignment": alignment, "pattern": pattern}
         self.app.page_meta[PATTERN_MODE] = {
             "title": title,
             "subtitle": subtitle,
             "section_titles": sections,
-            "groups": [*groups, actions],
+            "groups": [pattern, alignment],
         }
         for name, button in buttons.items():
             self.app.inputs[f"{PATTERN_MODE}_{name}_btn"] = button
@@ -498,8 +546,10 @@ class TextureStudioPageMixin:
 
     def _make_texture_operation_group(self):
         """Create the purpose-first Texture operation buttons."""
-        group = self._make_group("2. Choose Operation")
+        group = self._make_group("Operation")
         grid = QGridLayout()
+        grid.setSpacing(TEXTURE_COMPACT_ROW_SPACING)
+        grid.setAlignment(Qt.AlignmentFlag.AlignLeft)
         buttons = {}
         for index, (operation, label) in enumerate(zip(TEXTURE_OPERATIONS, TEXTURE_OPERATION_LABELS)):
             button = QPushButton(label)
@@ -507,13 +557,13 @@ class TextureStudioPageMixin:
             button.setFixedSize(104, TEXTURE_SELECTION_BUTTON_HEIGHT)
             set_button_family(button, ButtonFamily.TEXTURE_SELECTION)
             buttons[operation] = button
-            grid.addWidget(button, index // 2, index % 2)
+            grid.addWidget(button, index // 3, index % 3)
         group.layout().addLayout(grid)
         return group, buttons
 
     def _make_texture_equation_group(self):
         """Create safe equation-based normal-displacement controls."""
-        group = self._make_group("4. Mathematical Displacement")
+        group = self._make_group("Mathematical Displacement")
         equation = QLineEdit(TEXTURE_EQUATION_DEFAULT)
         amplitude = self._equation_stepper(TEXTURE_EQUATION_DEFAULT_AMPLITUDE_MM)
         wavelength = self._equation_stepper(TEXTURE_EQUATION_DEFAULT_WAVELENGTH_MM)
@@ -540,19 +590,26 @@ class TextureStudioPageMixin:
     def _make_pattern_groups(self):
         """Create the solid brick controls for the independent Pattern page."""
         alignment, angle, minus, plus = self._make_advanced_pattern_alignment_group()
-        pattern = self._make_group("3. Solid Brick Pattern")
+        pattern = StaticSectionGroupBox("Architectural Pattern")
         controls = self._make_pattern_parameter_controls(pattern.layout())
         self._register_pattern_inputs(angle, minus, plus, controls)
         return alignment, pattern
 
     def _make_pattern_parameter_controls(self, layout) -> dict:
         """Create measurable brick geometry controls."""
-        specs = (("brick_width", "Brick Width", ADVANCED_BRICK_WIDTH_DEFAULT), ("brick_height", "Brick Height", ADVANCED_BRICK_HEIGHT_DEFAULT), ("joint_width", "Joint Width", ADVANCED_BRICK_JOINT_DEFAULT), ("relief_depth", "Relief Depth", ADVANCED_BRICK_RELIEF_DEPTH_DEFAULT))
+        specs = (("brick_width", "Element Width", ADVANCED_BRICK_WIDTH_DEFAULT), ("brick_height", "Element Height", ADVANCED_BRICK_HEIGHT_DEFAULT), ("joint_width", "Joint Width", ADVANCED_BRICK_JOINT_DEFAULT), ("relief_depth", "Relief Depth", ADVANCED_BRICK_RELIEF_DEPTH_DEFAULT))
         controls = {name: self._advanced_pattern_stepper(value) for name, _label, value in specs}
+        joint_enabled = QCheckBox("Enable gaps")
+        joint_enabled.setChecked(True)
+        joint_enabled.setToolTip("Turn off to cover the surface without joints between elements.")
+        joint_enabled.toggled.connect(controls["joint_width"].setEnabled)
+        joint_enabled.toggled.connect(self.app._clear_brick_pattern_preview)
+        self._add_advanced_brick_row(layout, "Gaps", joint_enabled)
+        controls["joint_enabled"] = joint_enabled
         for name, label, _value in specs:
             self._add_advanced_brick_row(layout, label, controls[name])
         controls["color_btn"] = self._advanced_brick_color_button()
-        self._add_advanced_brick_row(layout, "Brick Color", controls["color_btn"])
+        self._add_advanced_brick_row(layout, "Pattern Color", controls["color_btn"])
         return controls
 
     def _register_pattern_inputs(self, angle, minus, plus, controls) -> None:
@@ -575,13 +632,17 @@ class TextureStudioPageMixin:
         displacement.setVisible(operation in {TEXTURE_OPERATION_RELIEF, TEXTURE_OPERATION_ROUGHNESS})
         mapping.setVisible(operation in {TEXTURE_OPERATION_RELIEF, TEXTURE_OPERATION_ROUGHNESS})
         equation.setVisible(operation == TEXTURE_OPERATION_EQUATION)
+        coating_group = getattr(self.app, "texture_coating_group", None)
+        if coating_group is not None:
+            coating_group.setVisible(operation == "coating")
+        resolution.setEnabled(operation != "coating")
         self._sync_texture_operation_buttons(buttons, operation)
         self._sync_texture_effect_items(operation)
         self.app.schedule_texture_preview()
 
     def _sync_texture_operation_buttons(self, buttons, active) -> None:
         """Render the operation controls as one exclusive button family."""
-        font_px = self._input_button_font_px()
+        font_px = max(TEXTURE_BUTTON_FONT_PX, self._input_button_font_px())
         for operation, button in buttons.items():
             button.setChecked(operation == active)
             button.setStyleSheet(texture_selection_button_style(operation == active, font_px))
@@ -596,7 +657,21 @@ class TextureStudioPageMixin:
         gallery.blockSignals(True)
         gallery.set_effects(labels, types)
         gallery.blockSignals(False)
+        self._sync_texture_projection_effects()
+        self.app.texture_effect_name.setText(gallery.currentText())
         self._sync_texture_image_button(gallery)
+        from services.texture.geometric_height import GEOMETRIC_TYPES
+        self.app.inputs["Texture Studio_gap_mm"].setEnabled(gallery.selected_type() in GEOMETRIC_TYPES)
+
+    def _sync_texture_projection_effects(self, *_args) -> None:
+        """Keep every texture selectable for all projection modes."""
+        projection = self.app.inputs["Texture Studio_projection"]
+        volume_index = projection.findText("Volume 3D")
+        if volume_index >= 0:
+            projection.model().item(volume_index).setEnabled(True)
+        gallery = self.app.inputs["Texture Studio_effect"]
+        gallery.set_enabled_types(None)
+        self.app.texture_effect_name.setText(gallery.currentText())
 
     def _sync_texture_image_button(self, combo) -> None:
         """Show image loading only for the custom height-map effect."""
@@ -617,7 +692,7 @@ class TextureStudioPageMixin:
 
     def _make_advanced_pattern_alignment_group(self):
         """Create optional rotation controls for patch-local brick grids."""
-        group = self._make_group("2. Local Pattern Direction")
+        group = StaticSectionGroupBox("Local Pattern Direction")
         layout = group.layout()
         angle_controls, angle, rotate_minus_button, rotate_plus_button = self._make_advanced_pattern_angle_controls()
         self._add_advanced_brick_row(layout, "Local angle", angle_controls)
@@ -698,7 +773,7 @@ class TextureStudioPageMixin:
         """Create the shared selected-face subdivision action."""
         button = QPushButton("Subdivide")
         button.setFixedSize(TEXTURE_SUBDIVIDE_BUTTON_WIDTH, TEXTURE_COMMAND_BUTTON_HEIGHT)
-        button.setStyleSheet(self._header_button_style(C_BTN_BLUE, font_size=11, font_weight=700))
+        button.setStyleSheet(self._header_button_style(C_BTN_BLUE, font_size=TEXTURE_BUTTON_FONT_PX, font_weight=700))
         button.clicked.connect(lambda: self.app.apply_subdivision() if hasattr(self.app, "apply_subdivision") else None)
         return button
 
@@ -729,7 +804,7 @@ class TextureStudioPageMixin:
     def _make_texture_resolution_button(self, label: str, action, mode: str) -> QPushButton:
         """Create a mesh-preparation action bound to its owning Texture page."""
         button = QPushButton(label)
-        button.setFixedSize(TEXTURE_SUBDIVIDE_BUTTON_WIDTH, TEXTURE_COMMAND_BUTTON_HEIGHT)
+        button.setFixedSize(TEXTURE_REMESH_BUTTON_WIDTH, TEXTURE_COMMAND_BUTTON_HEIGHT)
         button.clicked.connect(lambda: action(mode))
         return button
 
@@ -754,17 +829,29 @@ class TextureStudioPageMixin:
         button.setFixedSize(TEXTURE_IMPORT_BUTTON_WIDTH, TEXTURE_COMMAND_BUTTON_HEIGHT)
         button.setProperty("_gitterburg_keep_button_size", True)
         set_button_family(button, ButtonFamily.DANGER_ACTION)
-        button.setStyleSheet(self._header_button_style(C_BTN_RED, font_size=9, font_weight=700))
+        button.setStyleSheet(self._header_button_style(C_BTN_RED, font_size=TEXTURE_BUTTON_FONT_PX, font_weight=700))
         button.clicked.connect(self.app.import_texture_stl)
         return button
 
     @staticmethod
-    def _texture_header_import_container(button: QPushButton) -> QWidget:
+    def _make_texture_selection_section() -> tuple[StaticSectionGroupBox, StaticSectionGroupBox]:
+        """Use the shared section heading without collapse behavior."""
+        section = StaticSectionGroupBox("Surface Selection")
+        section.setObjectName("textureSurfaceSelectionSection")
+        return section, section
+
+    def _texture_header_import_container(self, button: QPushButton) -> QWidget:
         """Inset the Texture import action from the panel scrollbar."""
         container = QWidget()
         layout = QHBoxLayout(container)
         layout.setContentsMargins(0, 0, TEXTURE_HEADER_RIGHT_INSET, 0)
-        layout.setSpacing(0)
+        layout.setSpacing(TEXTURE_COMPACT_ROW_SPACING)
+        objects = QPushButton("Nesneler" if self.app.current_language == "TR" else "Objects")
+        objects.setObjectName("workspaceObjectsButton")
+        objects.setFixedSize(TEXTURE_IMPORT_BUTTON_WIDTH, TEXTURE_COMMAND_BUTTON_HEIGHT)
+        objects.setToolTip("Kayitli nesneyi Texture'da ac" if self.app.current_language == "TR" else "Open a saved object in Texture")
+        objects.clicked.connect(self.app.choose_workspace_object)
+        layout.addWidget(objects)
         layout.addWidget(button)
         return container
 
@@ -778,8 +865,7 @@ class TextureStudioPageMixin:
     def _add_texture_selection_controls(self, layout, on_mode_changed=None) -> dict[str, QPushButton]:
         """Add the shared face-selection controls to a Texture workspace page."""
         controls = self._texture_selection_buttons()
-        self._add_selection_button_row(layout, controls, ("brush", "surface"))
-        self._add_selection_button_row(layout, controls, ("object", "clear"))
+        self._add_selection_button_row(layout, controls, ("brush", "surface", "object", "clear"))
         self._style_texture_selection(controls, "brush")
         self._connect_texture_selection(controls, on_mode_changed)
         self._register_texture_selection_controls(
@@ -787,15 +873,20 @@ class TextureStudioPageMixin:
         )
         return controls
 
-    @staticmethod
-    def _add_selection_button_row(layout, controls: dict[str, QPushButton], names: tuple[str, ...]) -> None:
-        """Add a compact selection-button row without overflowing the panel."""
+    def _add_selection_button_row(self, layout, controls: dict[str, QPushButton], names: tuple[str, ...]) -> None:
+        """Keep all four selection actions inside one compact control."""
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(TEXTURE_COMPACT_ROW_SPACING)
+        switch = QFrame()
+        switch.setObjectName("surfaceScopeSwitch")
+        switch.setStyleSheet(surface_selection_style(TEXTURE_BUTTON_FONT_PX))
+        segments = QHBoxLayout(switch)
+        segments.setContentsMargins(3, 3, 3, 3)
+        segments.setSpacing(2)
         for name in names:
-            row.addWidget(controls[name])
-        row.addStretch()
+            segments.addWidget(controls[name], 1)
+        row.addWidget(switch, 1)
         layout.addLayout(row)
 
     def _texture_selection_buttons(self) -> dict[str, QPushButton]:
@@ -804,19 +895,24 @@ class TextureStudioPageMixin:
         buttons = {name: QPushButton(label) for name, label in labels.items()}
         for button in buttons.values():
             button.setCheckable(True)
-            button.setFixedSize(TEXTURE_SELECTION_BUTTON_WIDTH, TEXTURE_SELECTION_BUTTON_HEIGHT)
+            button.setFixedHeight(TEXTURE_SELECTION_BUTTON_HEIGHT)
+            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             set_button_family(button, ButtonFamily.TEXTURE_SELECTION)
-        buttons["clear"].setCheckable(False)
+        buttons["clear"].setObjectName("surfaceSelectionClear")
         buttons["brush"].setChecked(True)
         buttons["surface"].setToolTip("Select the surface bounded by sharp edges")
         return buttons
 
     def _connect_texture_selection(self, buttons: dict[str, QPushButton], on_mode_changed=None) -> None:
         """Wire the selected finish-tab scope to the shared controller."""
+        from services.texture.selection_constants import SELECTION_MODE_CLEAR
+
         modes = {
             "brush": SELECTION_MODE_PAINT,
             "surface": SELECTION_MODE_SURFACE,
             "object": SELECTION_MODE_OBJECT,
+            "clear": SELECTION_MODE_CLEAR,
         }
         for name, selection_mode in modes.items():
             buttons[name].clicked.connect(
@@ -826,10 +922,13 @@ class TextureStudioPageMixin:
 
     def _set_texture_selection(self, buttons: dict[str, QPushButton], selection_mode: str, on_mode_changed=None) -> None:
         """Activate a face scope and forward it to the shared selection controller."""
+        from services.texture.selection_constants import SELECTION_MODE_CLEAR
+
         active = {
             SELECTION_MODE_PAINT: "brush",
             SELECTION_MODE_SURFACE: "surface",
             SELECTION_MODE_OBJECT: "object",
+            SELECTION_MODE_CLEAR: "clear",
         }[selection_mode]
         self._style_texture_selection(buttons, active)
         if on_mode_changed is not None:
@@ -837,8 +936,12 @@ class TextureStudioPageMixin:
         if hasattr(self.app, "set_selection_mode"):
             self.app.set_selection_mode(selection_mode)
 
-    def _clear_texture_selection(self) -> None:
-        """Clear every selected face through the shared selection command."""
+    def _clear_texture_selection(self, _checked: bool = False) -> None:
+        """Clear selected faces and keep selection input inactive."""
+        from services.texture.selection_constants import SELECTION_MODE_CLEAR
+
+        for synchronizer in getattr(self, "_texture_selection_synchronizers", []):
+            synchronizer(SELECTION_MODE_CLEAR)
         if hasattr(self.app, "clear_faces"):
             self.app.clear_faces()
 
@@ -858,7 +961,7 @@ class TextureStudioPageMixin:
 
     def _style_texture_selection(self, buttons: dict[str, QPushButton], active: str) -> None:
         """Keep finish-tab selection buttons visually exclusive."""
-        font_px = self._input_button_font_px()
+        font_px = max(TEXTURE_BUTTON_FONT_PX, self._input_button_font_px())
         for name, button in buttons.items():
             button.setChecked(name == active)
-            button.setStyleSheet(texture_selection_button_style(name == active, font_px))
+            button.setStyleSheet(surface_selection_style(font_px))

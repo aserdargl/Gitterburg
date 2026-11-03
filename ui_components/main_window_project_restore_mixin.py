@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+from services.workspace_objects import OBJECTS_STATE_KEY
 from PySide6.QtGui import QColor
 
 from constants import SECTION_POSITION_MAX, SECTION_POSITION_MIN
@@ -36,6 +37,9 @@ class MainWindowProjectRestoreMixin:
     def apply_project_state(self, state: dict) -> list[str]:
         """Apply a serialized project and return non-fatal restore warnings."""
         warnings: list[str] = []
+        result = self.workspace_objects.restore(state.get(OBJECTS_STATE_KEY, []))
+        if not result.is_success:
+            warnings.append(result.error)
         self._reset_texture_history()
         version = int(state.get("version", 1) or 1)
         self._restore_project_values(state, version, warnings)
@@ -45,6 +49,9 @@ class MainWindowProjectRestoreMixin:
     def _restore_project_values(self, state: dict, version: int, warnings: list[str]) -> None:
         self._restore_project_language(state)
         self._restore_hybrid_state(state)
+        self._ensure_mode_page("Gradient")
+        gradient_mode = state.get("gradient_mode", "density")
+        self._set_gradient_mode(gradient_mode if gradient_mode in {"density", "cell_pitch"} else "density")
         self._restore_project_inputs(state, version)
         self._restore_coordinate_systems(state)
         self._restore_imported_geometry(state, warnings)
@@ -59,6 +66,7 @@ class MainWindowProjectRestoreMixin:
             self.set_language(language)
 
     def _restore_hybrid_state(self, state: dict) -> None:
+        self._ensure_mode_page("Hybrid")
         regions = state.get("hybrid_regions", [])
         merges = state.get("hybrid_merge_regions", [])
         count = max(2, state.get("hybrid_region_count", len(regions) or 3))
@@ -69,12 +77,31 @@ class MainWindowProjectRestoreMixin:
         self._restore_merge_states(getattr(self, "hybrid_merge_widgets", []), merges)
 
     def _restore_project_inputs(self, state: dict, version: int) -> None:
+        self._restore_texture_operation_state(state)
         values = migrate_density_thickness_inputs(state.get("inputs", {}))
         self._apply_mesh_unit_state(state.get("mesh_units", {}))
         for key, value in values.items():
+            if any(key.startswith(f"{mode}_coating_") for mode in ("Pattern", "Texture Studio")):
+                continue
             widget = self.inputs.get(key)
             if widget is not None:
                 self._apply_widget_value(widget, self._restored_input_value(key, value, version))
+        from ui_components.texture_coating_controls import restore_coating_inputs
+        restore_coating_inputs(self, values)
+        from ui_components.sandwich_dimension_controls import restore_sandwich_dimensions
+        restore_sandwich_dimensions(self, values)
+
+    def _restore_texture_operation_state(self, state: dict) -> None:
+        """Select the correct effect catalog before restoring saved controls."""
+        if "texture_operation" not in state:
+            return
+        from services.texture.surface_style_catalog import TEXTURE_OPERATIONS
+        operation = state["texture_operation"]
+        if operation not in TEXTURE_OPERATIONS:
+            return
+        self._ensure_mode_page("Texture Studio")
+        self.custom_img_path = state.get("texture_image_path")
+        self.page_builder._activate_texture_operation(operation, self.texture_operation_buttons, self.texture_operation_groups)
 
     def _restored_input_value(self, key: str, value, version: int):
         if not self._is_mesh_input_key(key):
@@ -214,6 +241,8 @@ class MainWindowProjectRestoreMixin:
         appearance = state.get("appearance", {})
         if not appearance:
             return
+        if not hasattr(self, "roughness_slider"):
+            self._build_appearance_dialog()
         self._restore_material_appearance(appearance)
         self._restore_visualization_modes(appearance)
         self._restore_section_appearance(appearance, version)

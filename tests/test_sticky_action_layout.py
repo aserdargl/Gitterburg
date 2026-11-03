@@ -149,9 +149,9 @@ class StickyActionLayoutTest(unittest.TestCase):
 
 
 
-    def test_multiple_page_does_not_own_active_generate_button(self) -> None:
-        """A.Generate must not return as a local Multiple page patch."""
-        multiple_source = _source("ui_components/multiple_page.py")
+    def test_active_generate_button_is_removed(self) -> None:
+        """The removed active-sample command must not return on either surface."""
+        multiple_source = _source("ui_components/multiple_page.py") + _source("ui_components/sticky_actions_bar.py")
 
         self.assertNotIn("A.Generate", multiple_source)
         self.assertNotIn("sticky_generate_active_btn", multiple_source)

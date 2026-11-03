@@ -102,20 +102,10 @@ def _extract_solid_mesh_vtk(
     real_y = real_y[xs, ys, zs]
     real_z = real_z[xs, ys, zs]
 
-    padded = np.pad(signed_field.astype(np.float32, copy=False), pad_width=1, mode="constant", constant_values=1.0)
-    dx = float(real_x[1, 0, 0] - real_x[0, 0, 0]) if real_x.shape[0] > 1 else 1.0
-    dy = float(real_y[0, 1, 0] - real_y[0, 0, 0]) if real_y.shape[1] > 1 else 1.0
-    dz = float(real_z[0, 0, 1] - real_z[0, 0, 0]) if real_z.shape[2] > 1 else 1.0
-
-    image = vtk.vtkImageData()
-    image.SetDimensions(*padded.shape)
-    image.SetSpacing(dx, dy, dz)
-    image.SetOrigin(float(real_x[0, 0, 0] - dx), float(real_y[0, 0, 0] - dy), float(real_z[0, 0, 0] - dz))
-
-    vtk_array = numpy_to_vtk(padded.ravel(order="F"), deep=True)
-    vtk_array.SetName("signed_field")
-    image.GetPointData().SetScalars(vtk_array)
-
+    coordinates = (real_x, real_y, real_z)
+    padding = ((1, 1),) * signed_field.ndim
+    padded = _contour_buffer(signed_field, padding)
+    image = _partition_image(padded, coordinates, padding, _grid_spacing(coordinates))
     return _flying_edges_mesh(image)
 
 
@@ -156,10 +146,7 @@ def _extract_sealable_mesh_region(
     coordinates = (real_x, real_y, real_z)
     padding = _seal_padding(seal_flags)
     spacing = _grid_spacing(coordinates)
-    padded = np.pad(
-        signed_field.astype(np.float32, copy=False),
-        padding, mode="constant", constant_values=1.0,
-    )
+    padded = _contour_buffer(signed_field, padding)
     image = _partition_image(padded, coordinates, padding, spacing)
     return _flying_edges_mesh(image)
 
@@ -193,6 +180,22 @@ def _partition_image(padded, coordinates, padding, spacing):
     vtk_array.SetName(_SIGNED_FIELD_ARRAY_NAME)
     image.GetPointData().SetScalars(vtk_array)
     return image
+
+
+def _contour_buffer(signed_field, padding):
+    """Copy once into VTK point order, sealing only requested outer planes."""
+    shape = tuple(size + low + high for size, (low, high) in zip(signed_field.shape, padding))
+    padded = np.empty(shape, dtype=np.float32, order="F")
+    interior = tuple(slice(low, low + size) for size, (low, _) in zip(signed_field.shape, padding))
+    padded[interior] = signed_field
+    for axis, (low, high) in enumerate(padding):
+        for start, stop in ((0, low), (shape[axis] - high, shape[axis])):
+            if start == stop:
+                continue
+            region = [slice(None)] * len(shape)
+            region[axis] = slice(start, stop)
+            padded[tuple(region)] = 1.0
+    return padded
 
 
 def _partition_origin(coordinates, padding, spacing):

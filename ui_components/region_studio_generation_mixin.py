@@ -69,6 +69,9 @@ class RegionStudioGenerationMixin:
                 control.get("hidden"),
                 control.get("invisibility"),
             ]
+            feature = control.get("feature")
+            if feature is not None:
+                widgets.extend(feature.input_widgets())
             for widget in widgets:
                 self._region_studio_connect_region_live_widget(widget, control)
 

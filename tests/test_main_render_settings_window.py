@@ -44,13 +44,14 @@ class MainRenderSettingsWindowTest(unittest.TestCase):
         self.assertNotIn("_open_single_renderer", source)
         self.assertNotIn("compare_renderers", source)
 
-    def test_redundant_view_and_color_controls_cannot_return(self) -> None:
-        """Render settings must defer camera and mesh color to the main screen."""
+    def test_render_exposes_material_color_without_duplicate_view_controls(self) -> None:
+        """Render exposes a compact material picker and shares the owner color."""
         source = SETTINGS_PATH.read_text(encoding="utf-8")
 
         self.assertNotIn('QGroupBox("View")', source)
         self.assertNotIn('QGroupBox("Color")', source)
-        self.assertNotIn("QColorDialog", source)
+        self.assertIn("QColorDialog.getColor", source)
+        self.assertIn("self._owner.current_color = selected.name()", source)
         self.assertNotIn("set_color_picker_purpose", source)
 
     def test_material_refresh_cannot_restore_the_opening_color(self) -> None:

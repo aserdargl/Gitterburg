@@ -6,6 +6,9 @@ import numpy as np
 
 from core.analysis import extract_solid_mesh_partition, extract_solid_mesh_region
 from core.rust_backend import RustGridBackend
+from core.analysis import _seal_padding, _contour_buffer, _partition_image
+from core.precise_surface_contour import precise_contour_mesh
+from core.generated_mesh_cleanup import clean_generated_mesh
 from services.grid_partitioning import GridPartition
 from services.model_grid_builder import ModelGrid
 
@@ -18,14 +21,22 @@ def extract_partition_surface(
     grid: ModelGrid,
     axes: GridAxes,
     partition: GridPartition,
+    precise: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Extract and crop one halo-backed partition to its owned cell bounds."""
-    vertices, faces = _raw_partition_surface(signed, grid, partition)
+    if precise:
+        coordinates = _global_extraction_coordinates(grid, axes)
+        padding = _seal_padding(partition.seal_flags())
+        spacing = tuple(float(axis[1] - axis[0]) for axis in axes)
+        image = _partition_image(_contour_buffer(signed, padding), coordinates, padding, spacing)
+        vertices, faces = clean_generated_mesh(*precise_contour_mesh(image))
+    else:
+        vertices, faces = _raw_partition_surface(signed, grid, partition, axes)
     return crop_partition_surface(vertices, faces, axes, partition)
 
 
-def _raw_partition_surface(signed, grid, partition):
-    coordinates = (grid.real_x, grid.real_y, grid.real_z)
+def _raw_partition_surface(signed, grid, partition, axes):
+    coordinates = _global_extraction_coordinates(grid, axes)
     if partition.counts[:2] != (1, 1):
         return extract_solid_mesh_partition(
             signed, *coordinates, partition.seal_flags(),
@@ -36,10 +47,26 @@ def _raw_partition_surface(signed, grid, partition):
     )
 
 
+def _global_extraction_coordinates(grid, axes):
+    """Use the full-grid origin and spacing consistently across every block."""
+    coordinates = []
+    shape = grid.real_x.shape
+    for index, (real, axis) in enumerate(zip((grid.real_x, grid.real_y, grid.real_z), axes)):
+        step = float(axis[1] - axis[0])
+        start = int(round((float(real.flat[0]) - float(axis[0])) / step))
+        values = float(axis[0]) + np.arange(start, start + shape[index], dtype=np.float64) * step
+        local_shape = [1, 1, 1]
+        local_shape[index] = shape[index]
+        coordinates.append(np.broadcast_to(values.reshape(local_shape), shape))
+    return tuple(coordinates)
+
+
 def crop_partition_surface(vertices, faces, axes, partition):
     """Crop a pre-extracted mesh to the partition's owned cell bounds."""
     if len(faces) == 0 or partition.total == 1:
         return vertices, faces
+    if vertices.dtype != np.dtype(np.float32):
+        return _numpy_crop_partition_surface(vertices, faces, axes, partition)
     bounds = _crop_bounds(axes, partition)
     result = _RUST_MESH_BACKEND.crop_partition_surface(
         vertices, faces, *bounds,

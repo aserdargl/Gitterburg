@@ -48,14 +48,9 @@ def _grid_spacing(coordinates: tuple | list) -> tuple[float, ...]:
 def sandwich_footprint(
     coordinates: tuple | list, lengths: tuple | list, boundary_type: str,
     radius_value: float, axis: str,
+    values: dict | None = None,
 ) -> np.ndarray:
     """Return the lateral boundary that fillets must not cross."""
-    from services.model_service_fields import _footprint_boundary_field
-    from services.sandwich_axis import sandwich_axis_index
+    from services.sandwich_dimensions import panel_footprint
 
-    lateral = [index for index in range(3) if index != sandwich_axis_index(axis)]
-    return _footprint_boundary_field(
-        coordinates[lateral[0]], coordinates[lateral[1]],
-        [lengths[lateral[0]], lengths[lateral[1]], lengths[sandwich_axis_index(axis)]],
-        boundary_type, radius_value,
-    )
+    return panel_footprint(coordinates, lengths, boundary_type, radius_value, axis, values or {})

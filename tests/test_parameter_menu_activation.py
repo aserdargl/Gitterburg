@@ -100,6 +100,28 @@ class ParameterMenuActivationTests(unittest.TestCase):
         self.assertFalse(values["grad_y"])
         self.assertFalse(values["grad_z"])
 
+    def test_wall_layers_collects_lattice_without_removed_custom_toggle(self) -> None:
+        app = self._app_with_wall_layer_inputs("Octet Truss")
+
+        values = app._collect_mode_values("Wall Layers")
+
+        self.assertEqual("lattice", values["lattice_family"])
+        self.assertEqual("Octet Truss", values["tpms"])
+        self.assertFalse(values["custom_enabled"])
+
+    def test_wall_layers_collects_equation_from_shared_selector(self) -> None:
+        app = self._app_with_wall_layer_inputs("Equation")
+        app.current_main_tab = "tpms"
+        app.tpms_morphology = "sheet"
+        app.tpms_solid_phase = "negative"
+        app.inputs["Wall Layers_custom_eq"] = _PlainText("cos(x) + cos(y)")
+
+        values = app._collect_mode_values("Wall Layers")
+
+        self.assertEqual("tpms", values["lattice_family"])
+        self.assertTrue(values["custom_enabled"])
+        self.assertEqual("cos(x) + cos(y)", values["custom_equation"])
+
     @staticmethod
     def _app_base() -> Any:
         app = cast(Any, GitterburgApp.__new__(GitterburgApp))
@@ -139,6 +161,19 @@ class ParameterMenuActivationTests(unittest.TestCase):
             app.inputs[f"g_{axis}_en"] = _Check(True)
             app.inputs[f"g_{axis}_s"] = _Text("80")
             app.inputs[f"g_{axis}_e"] = _Text("15")
+        return app
+
+    @classmethod
+    def _app_with_wall_layer_inputs(cls, structure: str) -> Any:
+        app = cls._app_base()
+        app.inputs.update(cls._base_inputs("Wall Layers"))
+        app.inputs.update({
+            "Wall Layers_type": _Combo(structure),
+            "Wall Layers_cell": _Text("1"),
+            "Wall Layers_dens": _Text("30"),
+            "Wall Layers_custom_eq": _PlainText(""),
+            "Wall Layers_center_gap": _Text("0.2"),
+        })
         return app
 
     @staticmethod

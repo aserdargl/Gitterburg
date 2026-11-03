@@ -156,12 +156,15 @@ class BrowserPreviewTest(unittest.TestCase):
         """Gradient must never fall back to the Normal generation path."""
         generator = _GeneratorStub()
         payload = _payload()
-        payload.update({"mode": "Gradient", "modeParameters": {"grad_z": True, "z_start": 75, "z_end": 20}})
+        payload.update({"mode": "Gradient", "modeParameters": {
+            "grad_z": True, "z_start": 75, "z_middle": 90, "z_end": 20,
+        }})
         request = parse_preview_request(payload, _catalog()).value
         result = _preview_service(generator).generate(request)
         self.assertTrue(result.is_success)
         self.assertEqual("Gradient", generator.calls[0][0])
         self.assertEqual(75.0, generator.calls[0][1]["z_start"])
+        self.assertEqual(90.0, generator.calls[0][1]["z_middle"])
 
     def test_invalid_accelerated_mesh_retries_with_cpu_field(self) -> None:
         """An invalid GPU result must not bypass the shared CPU fallback."""

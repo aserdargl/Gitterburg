@@ -4,7 +4,8 @@ MODE_EQUATION_NOTES = {
     "Gradient": (
         "Gradient (Density / Cell-Pitch Grading)\n"
         "Normalized position: s = (q - q_min) / (q_max - q_min).\n"
-        "Density mode: T(s) = T(rho_start) + [T(rho_end) - T(rho_start)] s; "
+        "Density mode: T(s) uses Start-Middle-End piecewise interpolation at s=0.5; "
+        "an automatic Middle preserves legacy Start-End interpolation; "
         "multiple active directions are averaged.\n"
         "Cell-pitch mode: a(s) = a_start + (a_end - a_start)s, where a = L / N "
         "when the input is a unit-cell count."

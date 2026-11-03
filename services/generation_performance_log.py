@@ -172,10 +172,14 @@ def _write_event(
 
 
 def _base_payload(event: str, session: GenerationPerformanceSession) -> dict[str, Any]:
+    from services.generation_display_timing import current_display_timing
+
+    display = current_display_timing()
     return {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "event": event,
         "session_id": session.session_id,
+        "display_session_id": display.session_id if display is not None else None,
         "mode": session.mode,
         "preview": session.preview,
         "rust_acceleration_enabled": (
@@ -189,6 +193,15 @@ def _performance_logger() -> logging.Logger | None:
     if logger.handlers:
         return logger
     return _configure_logger(logger)
+
+
+def record_display_performance(payload: dict[str, Any]) -> None:
+    """Write an end-to-end request record beside the existing worker timings."""
+    logger = _performance_logger()
+    if logger is not None:
+        details = dict(payload, event="generation_display_completed",
+                       timestamp=datetime.now(timezone.utc).isoformat())
+        logger.info(json.dumps(details, sort_keys=True, default=diagnostic_json_default))
 
 
 def _configure_logger(logger: logging.Logger) -> logging.Logger | None:

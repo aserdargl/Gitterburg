@@ -125,10 +125,10 @@ class ChunkedPreviewMeshTest(unittest.TestCase):
         indices = [item.generation_index for item in progress]
         self.assertEqual(indices, sorted(indices))
         self.assertTrue(all(item.generation_total >= indices[-1] for item in progress))
-        self.assertGreater(len(progress), len(model.mesh_chunks))
+        self.assertEqual(len(progress), len(model.mesh_chunks))
         self.assertTrue(all(item.model_bounds[4] < item.model_bounds[5] for item in progress))
 
-    def test_xy_partitions_are_row_batched_and_materialize_watertight(self) -> None:
+    def test_xy_disk_partitions_report_progress_and_materialize_watertight(self) -> None:
         values = {**_base_values(), RETAIN_MESH_CHUNKS_KEY: True}
         context = build_model_generation_context(values, _boundary_layer_padding)
         resolution = resolve_generation_resolution(values, None, None, False)

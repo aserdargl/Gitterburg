@@ -6,6 +6,7 @@ import numpy as np
 
 from branding import active_brand
 from services.binary_stl_stream_writer import BinaryStlStreamWriter
+from services.model_mesh_parts import iter_model_mesh_parts
 
 
 def export_binary_stl(
@@ -26,3 +27,17 @@ def export_binary_stl(
         writer.abort()
         raise ValueError("No valid (non-degenerate) faces to export.")
     writer.finish()
+
+
+def export_model_stl(filename: str, model) -> None:
+    """Export exact stored blocks without materializing the complete mesh."""
+    writer = BinaryStlStreamWriter(Path(filename), active_brand().display_name)
+    try:
+        for chunk in iter_model_mesh_parts(model):
+            writer.append(chunk.vertices, chunk.faces)
+        if writer.face_count == 0:
+            raise ValueError("No valid faces to export.")
+        writer.finish()
+    except BaseException:
+        writer.abort()
+        raise

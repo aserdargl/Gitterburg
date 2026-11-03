@@ -94,6 +94,7 @@ CORE_LAYER_VOLUME_STATE_KEYS = (
     CORE_LAYER_SUBTRACT_HEIGHT_KEY,
 )
 HYBRID_LOCAL_ONLY_INPUT_KEYS = frozenset({"Hybrid_type", "Hybrid_custom_eq"})
+ASSEMBLY_SESSION_FEATURES = ("Hybrid", "Gradient")
 
 
 def _set_combo_value(widget, text: str) -> None:
@@ -210,7 +211,14 @@ class LeftPanelStateMixin:
         return app_data_file(LEFT_PANEL_STATE_FILE)
 
     def _collect_left_panel_state(self) -> dict:
+        from services.generation_format import GENERATION_SETTINGS_KEY, GENERATION_FORMAT_KEY, normalized_generation_format
+        from services.cad_surface_constants import CAD_SURFACE_TOLERANCE_KEY
+
         return {
+            GENERATION_SETTINGS_KEY: {
+                GENERATION_FORMAT_KEY: normalized_generation_format(getattr(self, GENERATION_FORMAT_KEY, None)),
+                CAD_SURFACE_TOLERANCE_KEY: getattr(self, CAD_SURFACE_TOLERANCE_KEY, None),
+            },
             "version": LEFT_PANEL_STATE_VERSION,
             "inputs": self._collect_left_panel_inputs(),
             FEATURE_ROUTES_STATE_KEY: self._collect_feature_workbench_routes(),
@@ -337,7 +345,7 @@ class LeftPanelStateMixin:
         }
 
     def _is_left_panel_sequential_mode(self, mode: str) -> bool:
-        return mode == "Hybrid" or mode == CORE_LAYERS_MODE or self._is_fusion_mode(mode)
+        return mode in {"Hybrid", "Advanced", "Architecture Regions"} or mode == CORE_LAYERS_MODE or self._is_fusion_mode(mode)
 
     def _is_left_panel_mode_created(self, mode: str) -> bool:
         created = getattr(self, "_created_mode_pages", None)
@@ -375,6 +383,9 @@ class LeftPanelStateMixin:
         self._last_generated_product = dict(last_generated) if isinstance(last_generated, dict) else {}
 
     def _apply_left_panel_state_values(self, state: dict) -> None:
+        from ui_components.production_model_button import restore_generation_settings
+
+        restore_generation_settings(self, state)
         version = int(state.get("version", 1) or 1)
         self._apply_left_panel_mode_options()
         self._apply_left_panel_saved_values(state, version)
@@ -418,7 +429,13 @@ class LeftPanelStateMixin:
                 continue
             if _should_skip_left_panel_input_key(str(key)):
                 continue
+            if any(str(key).startswith(f"{mode}_coating_") for mode in ("Pattern", "Texture Studio")):
+                continue
             self._apply_regular_input_value(str(key), value, version)
+        from ui_components.texture_coating_controls import restore_coating_inputs
+        restore_coating_inputs(self, input_values, allowed_keys)
+        from ui_components.sandwich_dimension_controls import restore_sandwich_dimensions
+        restore_sandwich_dimensions(self, input_values, allowed_keys)
 
     def _apply_regular_input_value(self, key: str, value: object, version: int) -> None:
         widget = self.inputs.get(key)
@@ -593,7 +610,8 @@ class LeftPanelStateMixin:
 
     def _rebuild_left_panel_sequential_mode(self, mode: str, mode_state: dict) -> None:
         regions = mode_state.get("regions", [])
-        region_count = max(2, int(mode_state.get("region_count", len(regions) or 3)))
+        minimum = 1 if mode == "Advanced" else 2
+        region_count = max(minimum, int(mode_state.get("region_count", len(regions) or 3)))
         self.page_builder._rebuild_sequential_regions(mode, region_count)
         state = self._sequential_mode_state(mode)
         count_input = getattr(self, state["count_input_attr"], None)
@@ -761,6 +779,15 @@ class LeftPanelStateMixin:
         state = self._load_left_panel_state()
         if state is None:
             return
+        # Startup preferences retain parameters; features require an explicit addition.
+        inputs = dict(state.get("inputs", {}))
+        for feature in ASSEMBLY_SESSION_FEATURES:
+            inputs[f"Advanced_{feature.lower()}_enabled"] = False
+        inputs["Advanced_feature_order"] = ",".join(
+            name for name in str(inputs.get("Advanced_feature_order", "")).split(",")
+            if name and name not in ASSEMBLY_SESSION_FEATURES
+        )
+        state = {**state, "inputs": inputs}
         self._apply_left_panel_state(state)
 
     def _load_left_panel_state(self) -> dict | None:
@@ -777,5 +804,3 @@ class LeftPanelStateMixin:
         )
         if not result.is_success:
             self._last_left_panel_state_error = result.error
-
-

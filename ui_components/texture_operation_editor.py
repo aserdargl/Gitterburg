@@ -6,16 +6,10 @@ from services.texture.operation_descriptor import TextureOperationDescriptor
 from services.texture.surface_style_catalog import TEXTURE_OPERATION_RELIEF, TEXTURE_RELIEF_TYPES, TEXTURE_ROUGHNESS_TYPES
 
 
-PROJECTION_INDEX = {
-    "triplanar": 0,
-    "cubic": 1,
-    "cylindrical": 2,
-    "spherical": 3,
-    "z": 4,
-    "y": 5,
-    "x": 6,
-    "3d_procedural": 7,
-}
+from services.texture.surface_style_catalog import TEXTURE_PROJECTION_MODES
+
+
+PROJECTION_INDEX = {mode: index for index, mode in enumerate(TEXTURE_PROJECTION_MODES)}
 
 
 def restore_texture_operation_controls(owner, descriptor: TextureOperationDescriptor) -> None:
@@ -23,12 +17,18 @@ def restore_texture_operation_controls(owner, descriptor: TextureOperationDescri
     if descriptor.kind == "remesh":
         _restore_settings(owner, descriptor.settings)
         return
+    if descriptor.operation == "coating" and descriptor.settings.get("workspace") == "Pattern":
+        from ui_components.texture_coating_controls import restore_coating_options
+        owner.switch_sub_tab("Pattern")
+        restore_coating_options(owner, descriptor.options, "Pattern")
+        return
     _activate_operation(owner, descriptor.operation)
     controls = _editable_controls(owner)
     for control in controls:
         control.blockSignals(True)
     _restore_options(owner, descriptor)
     _restore_settings(owner, descriptor.settings)
+    owner.page_builder._sync_texture_projection_effects()
     for control in controls:
         control.blockSignals(False)
 
@@ -51,18 +51,29 @@ def _editable_controls(owner) -> list:
         "equation", "equation_amplitude", "equation_wavelength",
         "equation_direction", "adaptive_apply", "mesh_size",
     )
-    return [owner.inputs[f"Texture Studio_{name}"] for name in names if f"Texture Studio_{name}" in owner.inputs]
+    controls = [owner.inputs[f"Texture Studio_{name}"] for name in (*names, "gap_mm") if f"Texture Studio_{name}" in owner.inputs]
+    return controls + [control for key, control in owner.inputs.items() if key.startswith("Texture Studio_coating_")]
 
 
 def _restore_options(owner, descriptor: TextureOperationDescriptor) -> None:
     options = descriptor.options
+    if descriptor.operation == "coating":
+        from ui_components.texture_coating_controls import restore_coating_options
+        restore_coating_options(owner, options)
+        return
     if descriptor.operation == "equation":
         _restore_equation(owner, options)
         return
     _restore_effect(owner, descriptor.operation, options.get("texture_type"))
-    _set_index(owner, "projection", PROJECTION_INDEX.get(options.get("proj_mode"), 0))
+    _set_index(owner, "projection", PROJECTION_INDEX.get(options.get("proj_mode"), PROJECTION_INDEX["triplanar"]))
     _set_text(owner, "direction", options.get("direction", "Raised"))
     _restore_numeric_options(owner, options)
+    _set_value(owner, "feature_size", options.get("feature_size_mm", options.get("scale")))
+    _set_value(owner, "gap_mm", options.get("gap_mm", 1.0))
+    from services.texture.geometric_height import GEOMETRIC_TYPES
+    gap = owner.inputs.get("Texture Studio_gap_mm")
+    if gap is not None:
+        gap.setEnabled(options.get("texture_type") in GEOMETRIC_TYPES)
     owner.custom_img_path = options.get("custom_img_path")
 
 

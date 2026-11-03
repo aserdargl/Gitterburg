@@ -50,17 +50,17 @@ class StreamedFieldCache:
         """Store one field when it fits without evicting earlier partitions."""
         field_values = np.asarray(values, dtype=np.float32)
         retained_bytes = retained_array_bytes((field_values, grid))
-        if not self._fits(retained_bytes):
-            return False
         cached = CachedStreamedField(
             field_values,
             bool(used_accelerator),
             grid,
         )
         with self._lock:
+            if not self._fits(retained_bytes):
+                return False
             self._fields[int(partition_index)] = cached
             self.stored_bytes += retained_bytes
-        self._persist(partition_index, cached, retained_bytes)
+        self._persist(partition_index, cached)
         return True
 
     def take(self, partition_index: int) -> CachedStreamedField | None:
@@ -92,11 +92,13 @@ class StreamedFieldCache:
         self,
         partition_index: int,
         value: CachedStreamedField,
-        byte_count: int,
     ) -> None:
         if self.namespace is not None:
+            # Coordinate grids are deterministic and can be rebuilt from the
+            # request; retain the costly scalar evaluation across requests.
+            persistent = CachedStreamedField(value.values, value.used_accelerator, None)
             PERSISTENT_STREAMED_FIELD_STORE.put(
-                self.namespace, partition_index, value, byte_count,
+                self.namespace, partition_index, persistent, retained_array_bytes(value.values),
             )
 
     def _persistent_value(

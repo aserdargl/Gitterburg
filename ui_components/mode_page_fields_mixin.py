@@ -67,6 +67,7 @@ from .density_thickness_pair_constants import (
     DENSITY_THICKNESS_SOURCE_PROPERTY,
     THICKNESS_SOURCE,
 )
+from .gradient_spatial_profile_editor import add_gradient_spatial_profile_editor
 
 from ui_components.node_sphere_controls import refresh_node_sphere_control
 from .collapsible_group_box import create_collapsible_group_box
@@ -114,19 +115,40 @@ class ModePageFieldsMixin:
                 gradient_layout = gradient_host.layout()
                 self.app._gradient_parameter_button = gradient_host
 
-                # ── Cell Pitch extra input (Relative Density) — hidden by default ──
+                # Cell Pitch density stays visible and is enabled with its mode.
                 cp_wrap = QWidget()
-                cp_wrap_lay = QVBoxLayout(cp_wrap)
+                cp_wrap_lay = QHBoxLayout(cp_wrap)
                 cp_wrap_lay.setContentsMargins(0, 0, 0, 0)
-                cp_wrap_lay.setSpacing(0)
-                self.add_input(cp_wrap_lay, "g_cp_dens", "Relative Density", 30, "%")
-                cp_wrap.hide()
+                cp_wrap_lay.setSpacing(4)
+                cp_label = QLabel("R.Density")
+                cp_input = QLineEdit("30")
+                cp_input.setValidator(self._numeric_input_validator("g_cp_dens", "%"))
+                cp_input.setFixedSize(52, 20)
+                cp_input.setStyleSheet(self.app._global_line_edit_style())
+                cp_unit = QLabel("%")
+                cp_wrap_lay.addWidget(cp_label)
+                cp_wrap_lay.addWidget(cp_input)
+                cp_wrap_lay.addWidget(cp_unit)
+                cp_wrap.setEnabled(False)
+                self.app.inputs["g_cp_dens"] = cp_input
+                self.app.input_meta["g_cp_dens"] = {
+                    "label": cp_label, "unit": cp_unit,
+                    "base_text": "Relative Density", "row": cp_wrap,
+                }
                 self.app._gradient_cp_widget = cp_wrap
-                gradient_layout.addWidget(cp_wrap)
 
                 # ── Unit Cell Size (always visible) ──────────────────────────
                 self.add_input(layout, "g_cell", "Unit Cell Size", 1, "mm")
                 self.app._gradient_parameter_host = gradient_host
+
+                mode_layout = QHBoxLayout()
+                mode_layout.setContentsMargins(0, 0, 0, 0)
+                mode_layout.setSpacing(4)
+                mode_layout.addWidget(btn_dens)
+                mode_layout.addWidget(btn_cell)
+                mode_layout.addWidget(cp_wrap)
+                mode_layout.addStretch()
+                gradient_layout.addLayout(mode_layout)
 
                 helical_layout = QHBoxLayout()
                 helical_layout.setContentsMargins(0, 0, 0, 0)
@@ -151,10 +173,6 @@ class ModePageFieldsMixin:
                 helical_layout.addWidget(turns_label)
                 helical_layout.addWidget(turns_field)
                 helical_layout.addStretch()
-                helical_layout.addWidget(btn_dens)
-                helical_layout.addWidget(btn_cell)
-                helical_layout.addStretch()
-                gradient_layout.addLayout(helical_layout)
 
                 soft_row = QHBoxLayout()
                 soft_row.setContentsMargins(0, 0, 0, 0)
@@ -183,7 +201,6 @@ class ModePageFieldsMixin:
                 self.app.input_meta["g_helical_softness"] = {"label": softness_label, "unit": None, "base_text": "Softness", "row": gradient_host}
                 soft_row.addWidget(softness_field)
                 soft_row.addStretch()
-                gradient_layout.addLayout(soft_row)
                 self.app._gradient_helical_button = helical_toggle
                 self.app._gradient_soft_button = soft_toggle
 
@@ -207,10 +224,10 @@ class ModePageFieldsMixin:
                 hdr.setSpacing(4)
                 hdr.addSpacing(86)
                 self.app._gradient_hdr = []
-                for lbl in ["Start (%)", "End (%)"]:
+                for lbl in ["Start (%)", "Middle (%)", "End (%)"]:
                     h = QLabel(lbl)
                     h.setStyleSheet("font-size: 9px; color: #2F2414; font-weight: 600;")
-                    h.setFixedWidth(46)
+                    h.setFixedWidth(54)
                     h.setAlignment(Qt.AlignCenter)
                     hdr.addWidget(h)
                     self.app._gradient_hdr.append(h)
@@ -243,44 +260,67 @@ class ModePageFieldsMixin:
                     self.app._gradient_axis_labels[axis_key] = axis_label
                     row.addWidget(axis_label)
                     s_field = QLineEdit("80")
+                    m_field = QLineEdit()
+                    m_field.setPlaceholderText("Auto")
                     e_field = QLineEdit("15")
-                    for field, key in [(s_field, f"g_{axis_key}_s"), (e_field, f"g_{axis_key}_e")]:
+                    fields = (
+                        (s_field, f"g_{axis_key}_s"),
+                        (m_field, f"g_{axis_key}_m"),
+                        (e_field, f"g_{axis_key}_e"),
+                    )
+                    for field, key in fields:
                         field.setAlignment(Qt.AlignCenter)
                         v = QDoubleValidator()
                         v.setLocale(QLocale(QLocale.C))
                         field.setValidator(v)
-                        field.setFixedSize(46, 22)
+                        field.setFixedSize(54, 22)
                         self.app.inputs[key] = field
                         self.app.input_meta[key] = {"label": None, "unit": None, "base_text": key}
                         row.addWidget(field)
                     row.addStretch()
-                    self.app._gradient_axis_fields.append((s_field, e_field))
+                    self.app._gradient_axis_fields.append((s_field, m_field, e_field))
                     self.app._gradient_axis_rows[axis_key] = row_widget
                     gradient_layout.addWidget(row_widget)
+
+                gradient_layout.addLayout(helical_layout)
+                gradient_layout.addLayout(soft_row)
+                add_gradient_spatial_profile_editor(self.app, gradient_layout)
+                profile_editor = self.app._gradient_profile_editor
 
                 # ── Toggle logic ──────────────────────────────────────────────
                 def _set_gradient_mode(new_mode,
                                        _btn_dens=btn_dens, _btn_cell=btn_cell,
                                        _cp_wrap=cp_wrap,
                                        _sa=_style_active, _si=_style_idle):
+                    changed = self.app._gradient_mode != new_mode
                     self.app._gradient_mode = new_mode
                     if new_mode == "density":
                         _btn_dens.setStyleSheet(_sa)
                         _btn_cell.setStyleSheet(_si)
-                        _cp_wrap.hide()
+                        _cp_wrap.setEnabled(False)
                         self.app._gradient_hdr[0].setText("Start (%)")
-                        self.app._gradient_hdr[1].setText("End (%)")
+                        self.app._gradient_hdr[1].setText("Middle (%)")
+                        self.app._gradient_hdr[2].setText("End (%)")
                         defaults = [(80, 15), (80, 15), (80, 15)]
                     else:
                         _btn_dens.setStyleSheet(_si)
                         _btn_cell.setStyleSheet(_sa)
-                        _cp_wrap.show()
+                        _cp_wrap.setEnabled(True)
                         self.app._gradient_hdr[0].setText("Start (n)")
-                        self.app._gradient_hdr[1].setText("End (n)")
+                        self.app._gradient_hdr[1].setText("Middle (n)")
+                        self.app._gradient_hdr[2].setText("End (n)")
                         defaults = [(3, 9), (3, 9), (3, 9)]
-                    for (sf, ef), (ds, de) in zip(self.app._gradient_axis_fields, defaults):
-                        sf.setText(str(ds))
-                        ef.setText(str(de))
+                    self.app._gradient_hdr[1].setVisible(True)
+                    profile_editor.set_available(
+                        new_mode == "density"
+                        and getattr(self.app, "_gradient_coord_system", "cartesian") == "cartesian"
+                    )
+                    for (sf, mf, ef), (ds, de) in zip(self.app._gradient_axis_fields, defaults):
+                        if changed:
+                            sf.setText(str(ds))
+                            mf.clear()
+                            ef.setText(str(de))
+                        mf.setVisible(True)
 
                 self.app._set_gradient_mode = _set_gradient_mode
                 btn_dens.clicked.connect(lambda: _set_gradient_mode("density"))
@@ -917,7 +957,7 @@ class ModePageFieldsMixin:
 
         def refresh_lattice_family_ui(self):
             """Refresh controls while preserving valid explicit selections."""
-            for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic"]:
+            for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic", "Wall Layers"]:
                 self._refresh_family_specific_controls(mode)
                 self._replace_mode_structure_items(mode)
             secondary = self.app.inputs.get("hi_type2")
@@ -934,7 +974,7 @@ class ModePageFieldsMixin:
                     else:
                         family = self._family_key_from_text(region["family"].currentText())
                     self._replace_region_structure_items(region, family)
-            for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic"]:
+            for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic", "Wall Layers"]:
                 box = self.app.page_meta.get(mode, {}).get("equation_box")
                 if box is not None:
                     self._set_equation_text(box, self._mode_equation_text(mode))
@@ -989,7 +1029,10 @@ class ModePageFieldsMixin:
             group = create_unit_cell_geometry_group(self, mode)
             group.hide()
             layout = geometry["layout"]
-            layout.insertWidget(layout.indexOf(geometry["before"]), group)
+            anchor = geometry["before"]
+            sample = self.app.page_meta[mode].get("section_titles", {}).get("sample")
+            index = layout.indexOf(anchor) + (1 if anchor is sample else 0)
+            layout.insertWidget(index, group)
             geometry["group"] = group
             group.show()
             layout.activate()

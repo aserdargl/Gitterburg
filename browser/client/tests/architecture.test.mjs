@@ -117,6 +117,8 @@ test("Gradient coordinates keep browser controls aligned with engine semantics",
   assert.match(fields, /gradientControlModes\(system\)/);
   assert.match(fields, /updateCoordinates\(props, value\)/);
   assert.match(fields, /gradientAxisLabel\(system, axis\)/);
+  assert.match(fields, /OptionalNumericField label="Middle"/);
+  assert.match(fields, /placeholder="Auto"/);
   assert.match(coordinates, /cylindrical:\s*\{\s*x:\s*"Radial",\s*y:\s*"Axial",\s*z:\s*"Angular"/);
   assert.match(coordinates, /spherical:\s*\{\s*x:\s*"Radial",\s*y:\s*"Polar",\s*z:\s*"Azimuth"/);
   assert.match(coordinates, /system === "cartesian" \? \["density", "cell_pitch"\] : \["density"\]/);

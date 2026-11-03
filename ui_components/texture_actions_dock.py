@@ -1,114 +1,43 @@
-"""Fixed Texture Studio actions dock."""
+"""Route Texture workspaces through the standard bottom command slots."""
 
-from __future__ import annotations
-
-from .command_button import configure_command_button
-from .command_bar_constants import COMMAND_NEUTRAL, COMMAND_PRIMARY, COMMAND_PREVIEW
-
-from typing import Any, Protocol
-
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
-
-from constants import (
-    ACTION_BUTTON_HEIGHT,
-    C_BTN_BEIGE,
-    C_BTN_BLUE,
-    C_BTN_GREEN,
-    STICKY_ACTIONS_BACKGROUND,
-    STICKY_ACTIONS_BORDER,
-)
-from services.texture.surface_style_catalog import TEXTURE_STUDIO_MODE
-from ui_components.sticky_actions_bar_constants import STICKY_ACTION_ROW_SPACING
-from ui_components.texture_studio_constants import (
-    TEXTURE_APPLY_BUTTON_TEXT,
-    TEXTURE_PREVIEW_BUTTON_TEXT,
-    TEXTURE_STL_EXPORT_BUTTON_TEXT,
-    TEXTURE_STL_EXPORT_BUTTON_TOOLTIP,
-    TEXTURE_VISUAL_PREVIEW_BUTTON_WIDTH,
-)
-
-TEXTURE_ACTION_DOCK_OBJECT_NAME = "TextureActionsDock"
+from services.texture.surface_style_catalog import PATTERN_MODE, TEXTURE_STUDIO_MODE, TEXTURE_WORKSPACE_MODES
 
 
-class TextureActionOwner(Protocol):
-    """Methods and attributes required by the Texture action dock."""
+def sync_workspace_preview_label(owner) -> None:
+    """Expose Architecture preview with a readable label in its existing slot."""
+    from ui_components.command_bar import command_button_width
+    from ui_components.sticky_actions_bar_constants import STICKY_PREVIEW_BUTTON_TEXT
 
-    inputs: dict[str, Any]
-    page_builder: Any
-
-    def preview_texture_operation(self) -> None:
-        """Preview the active Texture operation."""
-
-    def apply_texture_operation(self) -> None:
-        """Commit the active Texture operation."""
-
-    def save_current_surface_mesh(self) -> None:
-        """Export the current Texture surface."""
-
-def build_texture_actions_dock(owner: TextureActionOwner, layout: QVBoxLayout) -> None:
-    """Build the fixed Texture Studio command row."""
-    dock = _make_dock()
-    owner.texture_actions_group = dock
-    row = _make_row(dock)
-    buttons = _make_buttons(owner)
-    _append_buttons(row, buttons)
-    _register_buttons(owner, buttons)
-    layout.insertWidget(layout.count() - 1, dock, 0)
-    dock.hide()
+    button = owner.sticky_preview_btn
+    label = "Onizleme" if owner.current_language == "TR" else "Preview"
+    button.setText(label if owner.current_mode == PATTERN_MODE else STICKY_PREVIEW_BUTTON_TEXT)
+    button.setAccessibleName(label)
+    button.setFixedWidth(command_button_width(button, bool(button.property("commandCompact"))))
 
 
-def _make_dock() -> QWidget:
-    dock = QWidget()
-    dock.setObjectName(TEXTURE_ACTION_DOCK_OBJECT_NAME)
-    dock.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-    dock.setFixedHeight(ACTION_BUTTON_HEIGHT)
-    dock.setStyleSheet(_dock_style())
-    return dock
+def register_texture_action_buttons(owner) -> None:
+    """Register shared controls without adding a second command row."""
+    for mode in TEXTURE_WORKSPACE_MODES:
+        owner.inputs[f"{mode}_preview_btn"] = owner.sticky_preview_btn
+        owner.inputs[f"{mode}_apply_btn"] = owner.sticky_generate_btn
+        owner.inputs[f"{mode}_export_btn"] = owner.sticky_output_btn
 
 
-def _dock_style() -> str:
-    return (
-        f"QWidget#{TEXTURE_ACTION_DOCK_OBJECT_NAME} {{ "
-        f"background: {STICKY_ACTIONS_BACKGROUND}; "
-        f"border-top: 1px solid {STICKY_ACTIONS_BORDER}; }}"
-    )
+def preview_workspace(owner) -> None:
+    """Dispatch the fixed Preview slot to the active workspace."""
+    if owner.current_mode == TEXTURE_STUDIO_MODE:
+        owner.preview_texture_operation()
+    elif owner.current_mode == PATTERN_MODE:
+        owner.preview_advanced_brick_pattern()
+    else:
+        owner.run_parametric_generator(owner.current_mode)
 
 
-def _make_row(dock: QWidget) -> QHBoxLayout:
-    outer = QVBoxLayout(dock)
-    outer.setContentsMargins(0, 0, 0, 0)
-    row = QHBoxLayout()
-    row.setSpacing(STICKY_ACTION_ROW_SPACING)
-    outer.addLayout(row)
-    return row
-
-
-def _make_buttons(owner: TextureActionOwner) -> dict[str, Any]:
-    buttons = {
-        "preview": owner.page_builder._make_action_button(TEXTURE_PREVIEW_BUTTON_TEXT, C_BTN_BLUE),
-        "apply": owner.page_builder._make_action_button(TEXTURE_APPLY_BUTTON_TEXT, C_BTN_GREEN),
-        "export": owner.page_builder._make_action_button(TEXTURE_STL_EXPORT_BUTTON_TEXT, C_BTN_BEIGE),
-    }
-    _configure_buttons(owner, buttons)
-    return buttons
-
-
-def _configure_buttons(owner: TextureActionOwner, buttons: dict[str, Any]) -> None:
-    configure_command_button(buttons["preview"], TEXTURE_VISUAL_PREVIEW_BUTTON_WIDTH, COMMAND_PREVIEW)
-    configure_command_button(buttons["apply"], role=COMMAND_PRIMARY)
-    configure_command_button(buttons["export"], role=COMMAND_NEUTRAL)
-    buttons["export"].setToolTip(TEXTURE_STL_EXPORT_BUTTON_TOOLTIP)
-    buttons["preview"].clicked.connect(owner.preview_texture_operation)
-    buttons["apply"].clicked.connect(owner.apply_texture_operation)
-    buttons["export"].clicked.connect(owner.save_current_surface_mesh)
-
-
-def _append_buttons(row: QHBoxLayout, buttons: dict[str, Any]) -> None:
-    for name in ("preview", "apply", "export"):
-        row.addWidget(buttons[name])
-    row.addStretch(1)
-
-
-def _register_buttons(owner: TextureActionOwner, buttons: dict[str, Any]) -> None:
-    for name, button in buttons.items():
-        owner.inputs[f"{TEXTURE_STUDIO_MODE}_{name}_btn"] = button
+def apply_workspace(owner) -> None:
+    """Dispatch the fixed Generate/Apply slot to the active workspace."""
+    if owner.current_mode == TEXTURE_STUDIO_MODE:
+        owner.apply_texture_operation()
+    elif owner.current_mode == PATTERN_MODE:
+        owner.apply_advanced_brick_pattern()
+    else:
+        owner.run_generator(owner.current_mode)

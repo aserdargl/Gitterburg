@@ -128,11 +128,7 @@ def _build_plate_field(
     stage_setter("scalar field evaluation")
     started_at = perf_counter()
     coordinates = [grid.real_x, grid.real_y, grid.real_z]
-    if context.sandwich_enabled:
-        from services.sandwich_axis import sandwich_axis_index
-
-        index = sandwich_axis_index(context.sandwich_axis)
-        coordinates[index] = coordinates[index] - context.sandwich_thickness
+    coordinates = [coordinate - context.object_offset[index] for index, coordinate in enumerate(coordinates)]
     field = _plate_field_for_mode(mode, values, *coordinates)
     signed_field = _with_sandwich_field(field.signed_field, context, grid, values)
     return ProfiledPlateField(
@@ -173,10 +169,13 @@ def _shell_field(values: dict[str, Any], real_x: np.ndarray, real_y: np.ndarray,
 def _with_sandwich_field(field: np.ndarray, context: ModelGenerationContext, grid: PlateGrid, values: dict | None = None) -> np.ndarray:
     if not context.sandwich_enabled:
         return field
-    sandwich_field = _outward_sandwich_signed_field(grid.real_x, grid.real_y, grid.real_z, context.lengths, PLATE_BOUNDARY_TYPE, PLATE_RADIUS_VALUE, context.sandwich_thickness, context.sandwich_axis)
-    coordinates = (grid.real_x, grid.real_y, grid.real_z)
+    coordinates = [coordinate - context.object_offset[index] for index, coordinate in enumerate((grid.real_x, grid.real_y, grid.real_z))]
+    from services.sandwich_axis import sandwich_axis_index
+    normal = sandwich_axis_index(context.sandwich_axis)
+    coordinates[normal] = coordinates[normal] + context.sandwich_thickness
+    sandwich_field = _outward_sandwich_signed_field(*coordinates, context.lengths, PLATE_BOUNDARY_TYPE, PLATE_RADIUS_VALUE, context.sandwich_thickness, context.sandwich_axis, values)
     radius = float((values or {}).get(SANDWICH_ROUNDING_KEY, 0.0))
-    footprint = sandwich_footprint(coordinates, context.lengths, PLATE_BOUNDARY_TYPE, PLATE_RADIUS_VALUE, context.sandwich_axis) if radius > 0 else None
+    footprint = sandwich_footprint(coordinates, context.lengths, PLATE_BOUNDARY_TYPE, PLATE_RADIUS_VALUE, context.sandwich_axis, values) if radius > 0 else None
     return rounded_sandwich_union(field, sandwich_field, coordinates, radius, footprint)
 
 

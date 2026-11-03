@@ -187,12 +187,12 @@ def _outward_sandwich_signed_field(
     radius_value: float,
     panel_thickness: float,
     sandwich_axis: str = "z",
+    panel_values: dict | None = None,
 ) -> np.ndarray:
     from services.sandwich_axis import sandwich_axis_index
 
     coordinates = (real_x, real_y, real_z)
     axis_index = sandwich_axis_index(sandwich_axis)
-    lateral_indices = [index for index in range(3) if index != axis_index]
     axis_coordinate = coordinates[axis_index]
     axis_length = float(lengths[axis_index])
     thickness = min(max(float(panel_thickness), 0.0), max(axis_length, 1e-9))
@@ -201,15 +201,9 @@ def _outward_sandwich_signed_field(
     bottom_panel = np.maximum(-axis_coordinate, axis_coordinate - thickness)
     top_start = axis_length + thickness
     top_panel = np.maximum(top_start - axis_coordinate, axis_coordinate - top_start - thickness)
-    from services.model_service_fields import _footprint_boundary_field
+    from services.sandwich_dimensions import panel_footprint
 
-    footprint = _footprint_boundary_field(
-        coordinates[lateral_indices[0]],
-        coordinates[lateral_indices[1]],
-        [lengths[lateral_indices[0]], lengths[lateral_indices[1]], axis_length],
-        boundary_type,
-        radius_value,
-    )
+    footprint = panel_footprint(coordinates, lengths, boundary_type, radius_value, sandwich_axis, panel_values or {})
     return np.minimum(
         np.maximum(bottom_panel, footprint),
         np.maximum(top_panel, footprint),

@@ -2,6 +2,7 @@
 
 import os
 from types import SimpleNamespace
+import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -15,17 +16,42 @@ def test_menu_switches_shared_generation_values_and_restores_mesh():
     app = QApplication.instance() or QApplication([])
     owner = SimpleNamespace(_mode_values_before_z_origin=lambda mode: {}, _with_z_origin=lambda mode, values: values)
     button = build_production_model_button(owner)
-    assert button.text() == "Model: Mesh"
+    assert button.text() == "Format: STL"
     mesh, cad = button.menu().actions()[:2]
-    assert cad.text() == "CAD (B-Rep)"
+    assert cad.text() == "STEP"
     assert mesh.isChecked() and not cad.isChecked()
     cad.trigger()
-    assert button.text() == "Model: CAD"
+    assert button.text() == "Format: STEP"
     assert MainWindowModeValueMixin._collect_mode_values(owner, "Normal")["production_model"] == "cad"
     assert cad.isChecked() and not mesh.isChecked()
     mesh.trigger()
-    assert button.text() == "Model: Mesh"
+    assert button.text() == "Format: STL"
     assert MainWindowModeValueMixin._collect_mode_values(owner, "Normal")["production_model"] == "mesh"
+    button.deleteLater()
+    app.processEvents()
+
+
+@pytest.mark.parametrize("selected", ["STL", "STEP", "3MF", "OBJ", "PLY", "VTP"])
+def test_format_action_controls_request_and_selected_export(selected):
+    """Every displayed choice must reach both generation and output dispatch."""
+    from ui_components.main_window_geometry_project_mixin import MainWindowGeometryProjectMixin
+
+    app = QApplication.instance() or QApplication([])
+    calls = []
+    owner = SimpleNamespace(
+        _mode_values_before_z_origin=lambda mode: {}, _with_z_origin=lambda mode, values: values,
+        _save_current_surface_mesh=lambda value: calls.append(value),
+        save_current_step_solid=lambda: calls.append("STEP"),
+        _save_left_panel_state=lambda: calls.append("saved"),
+    )
+    button = build_production_model_button(owner)
+    next(action for action in button.menu().actions() if action.data() == selected).trigger()
+    assert calls == ["saved"]
+    request = MainWindowModeValueMixin._collect_mode_values(owner, "Normal")
+    assert request["generation_format"] == selected
+    assert request["production_model"] == ("cad" if selected == "STEP" else "mesh")
+    MainWindowGeometryProjectMixin.save_selected_generation_format(owner)
+    assert calls[-1] == selected
     button.deleteLater()
     app.processEvents()
 
@@ -53,10 +79,10 @@ def test_selected_label_and_chevron_survive_style_refresh():
     from services.production_model_constants import PRODUCTION_BUTTON_WIDTH
 
     app = QApplication.instance() or QApplication([])
-    button = build_production_model_button(SimpleNamespace(production_model="cad"))
+    button = build_production_model_button(SimpleNamespace(generation_format="STEP"))
     configure_command_button(button, PRODUCTION_BUTTON_WIDTH)
     refresh_command_button(button)
-    assert button.text() == "Model: CAD"
+    assert button.text() == "Format: STEP"
     assert button.menu().actions()[1].isChecked()
     assert button.property("commandMenu") is True
     assert "dropdown_chevron.svg" in button.styleSheet()

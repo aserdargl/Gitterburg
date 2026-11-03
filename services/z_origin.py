@@ -7,6 +7,7 @@ import numpy as np
 
 from services.beam_preview_geometry import BeamPreviewGeometry
 from services.mesh_chunk import MeshChunk
+from services.disk_mesh_chunks import DiskMeshChunks
 from services.z_origin_constants import (
     Z_ORIGIN_CENTERED,
     Z_ORIGIN_CENTERED_LABEL,
@@ -66,6 +67,7 @@ def _centered_model(model: Any, shift: float) -> Any:
         description=_origin_description(model.description),
         wall_layer_parts=_shift_wall_parts(model.wall_layer_parts, shift),
         mesh_chunks=_shift_chunks(model.mesh_chunks, shift),
+        display_mesh=_shift_display_mesh(getattr(model, "display_mesh", None), shift),
         beam_preview_geometry=_shift_beam_geometry(model.beam_preview_geometry, shift),
         beam_lattice_geometry=_shift_beam_geometry(model.beam_lattice_geometry, shift),
     )
@@ -93,6 +95,11 @@ def _origin_description(description: str) -> str:
 
 
 def _shift_chunks(chunks: tuple[MeshChunk, ...], shift: float) -> tuple[MeshChunk, ...]:
+    if isinstance(chunks, DiskMeshChunks):
+        shifted = DiskMeshChunks()
+        for chunk in chunks:
+            shifted.append(MeshChunk(_shift_vertices(chunk.vertices, shift), chunk.faces))
+        return shifted
     return tuple(MeshChunk(_shift_vertices(chunk.vertices, shift), chunk.faces) for chunk in chunks)
 
 
@@ -125,3 +132,9 @@ def _shift_beam_bounds(bounds: tuple[float, ...], shift: float) -> tuple[float, 
     values[BEAM_Z_MIN_INDEX] -= shift
     values[BEAM_Z_MAX_INDEX] -= shift
     return tuple(values)
+
+
+def _shift_display_mesh(chunk, shift):
+    if chunk is None:
+        return None
+    return MeshChunk(_shift_vertices(chunk.vertices, shift), chunk.faces)

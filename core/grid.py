@@ -313,8 +313,9 @@ def build_graded_grid(
     radius_value: float = 1,
     max_total_points: int | None = None,
     target_spacing_mm: float | None = None,
+    cell_middle: np.ndarray | None = None,
 ) -> GridResult:
-    """Build a graded-cell grid where cell size varies linearly from *cell_start* to *cell_end*.
+    """Build a graded-cell grid with an optional cell size at the axis midpoint.
 
     Phase accumulation is computed via cumulative trapezoidal integration so
     that the spatial frequency matches the local cell size at every point.
@@ -325,22 +326,27 @@ def build_graded_grid(
     cell_end = _coerce_cell_size(cell_end)
 
     key = _graded_key(cell_start, cell_end, lengths, mesh_pts, boundary_type, radius_value, max_total_points, target_spacing_mm)
+    if cell_middle is not None:
+        cell_middle = _coerce_cell_size(cell_middle)
+        key += (tuple(float(v) for v in cell_middle),)
     if key in _GRADED_GRID_CACHE:
         return _GRADED_GRID_CACHE[key]
     avg_cell = (cell_start + cell_end) / 2.0
+    if cell_middle is not None:
+        avg_cell = (cell_start + 2.0 * cell_middle + cell_end) / 4.0
     dims = lengths / np.maximum(avg_cell, 1e-9)
     point_counts = _graded_point_counts(lengths, dims, mesh_pts, target_spacing_mm)
     point_counts = _limit_point_counts(point_counts, max_total_points)
 
-    def _calc_phase(start: float, end: float, length: float, points: int) -> tuple[np.ndarray, np.ndarray]:
+    def _calc_phase(start: float, end: float, length: float, points: int, middle: float | None) -> tuple[np.ndarray, np.ndarray]:
         axis_mm = np.linspace(0, length, points, dtype=np.float32)
-        local_size = start + (end - start) * (axis_mm / max(length, 1e-9))
+        local_size = interpolate_cell_size(axis_mm / max(length, 1e-9), start, end, middle)
         phase = cumulative_trapezoid(2 * np.pi / local_size, x=axis_mm, initial=0).astype(np.float32)
         return phase, axis_mm
 
-    x_phase, x_mm = _calc_phase(cell_start[0], cell_end[0], lengths[0], point_counts[0])
-    y_phase, y_mm = _calc_phase(cell_start[1], cell_end[1], lengths[1], point_counts[1])
-    z_phase, z_mm = _calc_phase(cell_start[2], cell_end[2], lengths[2], point_counts[2])
+    x_phase, x_mm = _calc_phase(cell_start[0], cell_end[0], lengths[0], point_counts[0], None if cell_middle is None else cell_middle[0])
+    y_phase, y_mm = _calc_phase(cell_start[1], cell_end[1], lengths[1], point_counts[1], None if cell_middle is None else cell_middle[1])
+    z_phase, z_mm = _calc_phase(cell_start[2], cell_end[2], lengths[2], point_counts[2], None if cell_middle is None else cell_middle[2])
 
     x_grid, y_grid, z_grid = np.meshgrid(x_phase, y_phase, z_phase, indexing="ij")
     real_x, real_y, real_z = np.meshgrid(x_mm, y_mm, z_mm, indexing="ij")
@@ -352,3 +358,14 @@ def build_graded_grid(
     _evict_if_full(_GRADED_GRID_CACHE)
     _GRADED_GRID_CACHE[key] = result
     return result
+
+
+def interpolate_cell_size(coordinate, start: float, end: float, middle: float | None = None):
+    """Interpolate pitch, preserving the legacy linear profile when middle is absent."""
+    if middle is None:
+        return start + (end - start) * coordinate
+    return np.where(
+        coordinate <= 0.5,
+        start + (middle - start) * coordinate * 2.0,
+        middle + (end - middle) * (coordinate - 0.5) * 2.0,
+    )

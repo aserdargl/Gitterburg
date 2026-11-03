@@ -245,6 +245,9 @@ class CustomPageMixin:
         ]:
             self.app.register_live_preview_widget(widget, mode)
 
+        for axis in ("x", "y", "z"):
+            self.app.register_live_preview_widget(self.app.inputs[f"{mode}_sandwich_size_{axis}"], mode)
+
         self._activate_inline_live_sliders(
             mode,
             [
@@ -327,3 +330,11 @@ class CustomPageMixin:
 
     def _create_hybrid_page(self):
         return self._create_sequential_merge_page("Hybrid")
+
+    def _create_advanced_assembly_page(self):
+        """Create the fixed-size Assembly composition page."""
+        return self._create_sequential_merge_page("Advanced")
+
+    def _create_architecture_regions_page(self):
+        """Partition a previously generated Normal sample."""
+        return self._create_sequential_merge_page("Architecture Regions")

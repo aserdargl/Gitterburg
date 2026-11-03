@@ -12,11 +12,8 @@ from services.mesh_exporter import export_mesh
 from services.region_project_domain import CAD_BOUNDARY_PADDING_MM, TransitionRecipe
 from services.mesh_spacing import normalized_mesh_spacing
 from services.model_service_constants import (
-    DEFAULT_FIELD_THICKNESS_MM,
     DENSITY_CONTROL_MODE,
-    FIELD_THICKNESS_KEY,
     THICKNESS_CONTROL_MODE,
-    THICKNESS_CONTROL_MODE_KEY,
 )
 from services.cad_region_mapping import normalized_preserved_shell_thickness
 from services.structure_item_catalog import structure_items_for_family
@@ -269,6 +266,9 @@ class RegionStudioVisualSyncMixin:
                     recipe.hidden = bool(control.get("hidden").isChecked()) if control.get("hidden") is not None else bool(getattr(recipe, "hidden", False))
                     recipe.invisibility = int(control.get("invisibility").value()) if control.get("invisibility") is not None else self._region_studio_recipe_invisibility(recipe)
                     recipe.parameters = self._region_studio_collect_region_parameters(control)
+                    feature = control.get("feature")
+                    if feature is not None:
+                        feature.apply_to(recipe)
 
             @staticmethod
             def _region_studio_control_preserved_shell_thickness(control: dict) -> float:
@@ -279,21 +279,16 @@ class RegionStudioVisualSyncMixin:
 
             @staticmethod
             def _region_studio_control_thickness_mode(control: dict) -> str:
-                widget = control.get("density_mode")
-                mode = widget.property(THICKNESS_CONTROL_MODE_KEY) if widget is not None else DENSITY_CONTROL_MODE
+                mode = control.get("density_source", DENSITY_CONTROL_MODE)
                 return THICKNESS_CONTROL_MODE if str(mode) == THICKNESS_CONTROL_MODE else DENSITY_CONTROL_MODE
 
             @staticmethod
             def _region_studio_control_density(control: dict) -> float:
-                if RegionStudioVisualSyncMixin._region_studio_control_thickness_mode(control) == DENSITY_CONTROL_MODE:
-                    return float(control["density"].value())
-                return float(control.get("density_control", {}).get("density_value", 30.0))
+                return float(control["density"].value())
 
             @staticmethod
             def _region_studio_control_field_thickness(control: dict) -> float:
-                if RegionStudioVisualSyncMixin._region_studio_control_thickness_mode(control) == THICKNESS_CONTROL_MODE:
-                    return float(control["density"].value())
-                return float(control.get("density_control", {}).get(FIELD_THICKNESS_KEY, DEFAULT_FIELD_THICKNESS_MM))
+                return float(control["field_thickness"].value())
 
             def _region_studio_apply_merge_control_to_transition(self, control: dict, transition: TransitionRecipe) -> None:
                 left_widget = control.get("left")

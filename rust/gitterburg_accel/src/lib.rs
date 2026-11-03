@@ -12,6 +12,7 @@ mod mesh;
 mod research_lattice;
 mod surface_stats;
 mod tpms;
+mod topology;
 
 use surface_stats::{surface_area_value, MeshVertices};
 
@@ -149,6 +150,7 @@ fn build_cartesian_gradient_field<'py>(
     y_normalized: PyReadonlyArray1<'py, f32>,
     z_normalized: PyReadonlyArray1<'py, f32>,
     start_thresholds: PyReadonlyArray1<'py, f32>,
+    middle_thresholds: PyReadonlyArray1<'py, f32>,
     end_thresholds: PyReadonlyArray1<'py, f32>,
     active_axes: PyReadonlyArray1<'py, bool>,
 ) -> PyResult<&'py PyArray3<f32>> {
@@ -158,10 +160,11 @@ fn build_cartesian_gradient_field<'py>(
         z_normalized.as_slice()?,
     ];
     let starts = read_axis_f32(start_thresholds.as_slice()?)?;
+    let middles = read_axis_f32(middle_thresholds.as_slice()?)?;
     let ends = read_axis_f32(end_thresholds.as_slice()?)?;
     let active = read_axis_bool(active_axes.as_slice()?)?;
     let shape = (axes[0].len(), axes[1].len(), axes[2].len());
-    let values = cartesian_gradient_values(axes, starts, ends, active);
+    let values = cartesian_gradient_values(axes, starts, middles, ends, active);
     Ok(Array3::from_shape_vec(shape, values)
         .map_err(|_| value_error("Gradient field shape is invalid."))?
         .into_pyarray(py))
@@ -177,6 +180,7 @@ fn build_cartesian_gradient_signed_field<'py>(
     y_normalized: PyReadonlyArray1<'py, f32>,
     z_normalized: PyReadonlyArray1<'py, f32>,
     start_thresholds: PyReadonlyArray1<'py, f32>,
+    middle_thresholds: PyReadonlyArray1<'py, f32>,
     end_thresholds: PyReadonlyArray1<'py, f32>,
     active_axes: PyReadonlyArray1<'py, bool>,
     morphology: &str,
@@ -191,13 +195,14 @@ fn build_cartesian_gradient_signed_field<'py>(
     ];
     validate_gradient_axes(shape, axes)?;
     let starts = read_axis_f32(start_thresholds.as_slice()?)?;
+    let middles = read_axis_f32(middle_thresholds.as_slice()?)?;
     let ends = read_axis_f32(end_thresholds.as_slice()?)?;
     let active = read_axis_bool(active_axes.as_slice()?)?;
     let field = field_values.as_slice()?;
     let boundary = boundary_field.as_slice()?;
     let values = py.allow_threads(|| {
         cartesian_gradient_signed_values(
-            field, boundary, axes, starts, ends, active, morphology, phase,
+            field, boundary, axes, starts, middles, ends, active, morphology, phase,
         )
     });
     Ok(Array3::from_shape_vec(shape, values)
@@ -270,6 +275,7 @@ fn crop_partition_surface<'py>(
 fn cartesian_gradient_values(
     axes: [&[f32]; AXIS_COUNT],
     starts: [f32; AXIS_COUNT],
+    middles: [f32; AXIS_COUNT],
     ends: [f32; AXIS_COUNT],
     active: [bool; AXIS_COUNT],
 ) -> Vec<f32> {
@@ -279,7 +285,19 @@ fn cartesian_gradient_values(
     let active_count = active.iter().filter(|enabled| **enabled).count();
     (0..count)
         .into_par_iter()
-        .map(|index| gradient_value(index, ny, nz, axes, starts, ends, active, active_count))
+        .map(|index| {
+            gradient_value(
+                index,
+                ny,
+                nz,
+                axes,
+                starts,
+                middles,
+                ends,
+                active,
+                active_count,
+            )
+        })
         .collect()
 }
 
@@ -289,6 +307,7 @@ fn gradient_value(
     nz: usize,
     axes: [&[f32]; AXIS_COUNT],
     starts: [f32; AXIS_COUNT],
+    middles: [f32; AXIS_COUNT],
     ends: [f32; AXIS_COUNT],
     active: [bool; AXIS_COUNT],
     active_count: usize,
@@ -299,9 +318,24 @@ fn gradient_value(
     let coordinates = [index / (ny * nz), (index / nz) % ny, index % nz];
     let total: f32 = (0..AXIS_COUNT)
         .filter(|axis| active[*axis])
-        .map(|axis| starts[axis] + (ends[axis] - starts[axis]) * axes[axis][coordinates[axis]])
+        .map(|axis| {
+            piecewise_gradient(
+                axes[axis][coordinates[axis]],
+                starts[axis],
+                middles[axis],
+                ends[axis],
+            )
+        })
         .sum();
     total / active_count as f32
+}
+
+fn piecewise_gradient(position: f32, start: f32, middle: f32, end: f32) -> f32 {
+    if position <= 0.5 {
+        start + (middle - start) * position * 2.0
+    } else {
+        middle + (end - middle) * (position - 0.5) * 2.0
+    }
 }
 
 fn cartesian_gradient_signed_values(
@@ -309,6 +343,7 @@ fn cartesian_gradient_signed_values(
     boundary: &[f32],
     axes: [&[f32]; AXIS_COUNT],
     starts: [f32; AXIS_COUNT],
+    middles: [f32; AXIS_COUNT],
     ends: [f32; AXIS_COUNT],
     active: [bool; AXIS_COUNT],
     morphology: &str,
@@ -322,7 +357,17 @@ fn cartesian_gradient_signed_values(
         .zip(boundary.par_iter())
         .enumerate()
         .map(|(index, (value, limit))| {
-            let threshold = gradient_value(index, ny, nz, axes, starts, ends, active, active_count);
+            let threshold = gradient_value(
+                index,
+                ny,
+                nz,
+                axes,
+                starts,
+                middles,
+                ends,
+                active,
+                active_count,
+            );
             signed_gradient_value(*value, threshold, *limit, morphology, phase)
         })
         .collect()
@@ -721,6 +766,9 @@ fn percentile_linear(sorted: &[f32], q: f64) -> f64 {
 #[pymodule]
 fn gitterburg_accel(_py: Python<'_>, module: &PyModule) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(build_uniform_grid, module)?)?;
+    module.add_function(wrap_pyfunction!(topology::topology_hex_stiffness, module)?)?;
+    module.add_function(wrap_pyfunction!(topology::topology_analyze, module)?)?;
+    module.add_function(wrap_pyfunction!(topology::topology_update, module)?)?;
     module.add_function(wrap_pyfunction!(build_boundary_field, module)?)?;
     module.add_function(wrap_pyfunction!(evaluate_tpms_field, module)?)?;
     module.add_function(wrap_pyfunction!(evaluate_lattice_field, module)?)?;

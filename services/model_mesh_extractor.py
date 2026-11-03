@@ -28,7 +28,7 @@ from services.tpms_morphology import (
 
 
 BoundaryLayersField = Callable[[np.ndarray, np.ndarray, np.ndarray, list[float], str, Any, dict[str, Any]], np.ndarray | None]
-SandwichField = Callable[[np.ndarray, np.ndarray, np.ndarray, list[float], str, Any, float, str], np.ndarray]
+SandwichField = Callable[[np.ndarray, np.ndarray, np.ndarray, list[float], str, Any, float, str, dict], np.ndarray]
 WallLayerSplitter = Callable[[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict[str, Any], Any], tuple[np.ndarray, dict | None]]
 VertexTwister = Callable[[np.ndarray, list[float], str, dict], np.ndarray]
 SolidMeshExtractor = Callable[[np.ndarray, np.ndarray, np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]]
@@ -124,7 +124,6 @@ def _base_signed_field(input_data: MeshExtractionInput) -> np.ndarray:
     if input_data.signed_field_override is not None:
         signed = np.asarray(input_data.signed_field_override, dtype=np.float32)
     else:
-        absolute = np.abs(input_data.field_values).astype(np.float32, copy=False)
         signed = morphology_signed_field(
             input_data.field_values,
             input_data.thickness_field,
@@ -132,6 +131,7 @@ def _base_signed_field(input_data: MeshExtractionInput) -> np.ndarray:
             normalized_tpms_solid_phase(input_data.values),
         )
         if input_data.values.get(CENTER_GAP_ENABLED_KEY) and normalized_tpms_morphology(input_data.values) == TPMS_SHEET:
+            absolute = np.abs(input_data.field_values).astype(np.float32, copy=False)
             inner = float(input_data.values.get(CENTER_GAP_THRESHOLD_KEY, 0.0) or 0.0) - absolute
             np.maximum(signed, inner, out=signed)
     if input_data.lattice_phase_coordinates is not None:
@@ -169,9 +169,9 @@ def _apply_sandwich(
     axis = normalized_sandwich_axis(input_data.values)
     index = sandwich_axis_index(axis)
     coordinates[index] = coordinates[index] + input_data.sandwich_thickness
-    sandwich_field = dependencies.outward_sandwich_signed_field(*coordinates, input_data.lengths, _effective_boundary_type(input_data), input_data.radius_value, input_data.sandwich_thickness, axis)
+    sandwich_field = dependencies.outward_sandwich_signed_field(*coordinates, input_data.lengths, _effective_boundary_type(input_data), input_data.radius_value, input_data.sandwich_thickness, axis, input_data.values)
     radius = float(input_data.values.get(SANDWICH_ROUNDING_KEY, 0.0))
-    footprint = sandwich_footprint(coordinates, input_data.lengths, _effective_boundary_type(input_data), input_data.radius_value, axis) if radius > 0 else None
+    footprint = sandwich_footprint(coordinates, input_data.lengths, _effective_boundary_type(input_data), input_data.radius_value, axis, input_data.values) if radius > 0 else None
     return rounded_sandwich_union(signed_field, sandwich_field, coordinates, radius, footprint)
 
 

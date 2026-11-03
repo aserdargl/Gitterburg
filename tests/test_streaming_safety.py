@@ -18,16 +18,20 @@ def _values():
                 tpms="Gyroid", lattice_family="tpms")
 
 
-@pytest.mark.parametrize("blocked", [False, True])
-def test_large_request_never_falls_back_to_full_grid(blocked):
-    """Both unsupported settings and excessive block counts must fail safely."""
-    values = _values()
-    if blocked:
-        values["mesh"] = 0.05
-    with patch("services.model_service.streaming_supported", return_value=not blocked):
+def test_large_request_uses_streaming_without_block_count_limit():
+    """Huge models route to bounded generation before any full-grid allocation."""
+    marker = object()
+    with patch("services.model_service.generate_model_streamed", return_value=marker):
+        with patch("services.model_service.build_model_grid") as grid:
+            assert generate_model("Normal", _values()) is marker
+    grid.assert_not_called()
+
+
+def test_unsupported_settings_do_not_allocate_unbounded_grid():
+    with patch("services.model_service.streaming_supported", return_value=False):
         with patch("services.model_service.build_model_grid") as grid:
             with pytest.raises(ValueError, match="unbounded full-grid fallback"):
-                generate_model("Normal", values)
+                generate_model("Normal", _values())
     grid.assert_not_called()
 
 
@@ -37,12 +41,12 @@ def test_explicit_small_budget_preserves_bounded_fallback():
     assert not validate_full_grid_fallback(_values(), 0.001, None, 2_000_000).is_success
 
 
-def test_direct_partition_plan_rejects_excess_before_axis_allocation():
-    """Direct streamed/export entrypoints share the partition-count guard."""
+def test_direct_partition_plan_has_no_block_count_limit():
+    """Plans above the former cap remain lazy and retain requested spacing."""
     values = {**_values(), "mesh": 0.5}
     context = build_model_generation_context(values, _boundary_layer_padding)
     resolution = resolve_generation_resolution(values, None, None, False)
-    with patch("services.model_partition_plan.uniform_axes_mm") as axes:
-        with pytest.raises(ValueError, match="too many generation blocks"):
-            build_model_partition_plan(values, context, resolution, 100)
-    axes.assert_not_called()
+    plan = build_model_partition_plan(values, context, resolution, 100)
+    assert len(plan.partitions) > 4096
+    assert plan.partitions[-1].index == len(plan.partitions) - 1
+    assert not isinstance(plan.partitions, tuple)

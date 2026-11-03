@@ -15,6 +15,7 @@ from services.texture.selection_constants import (
     CTRL_SELECTION_MODES,
     DEFAULT_BRUSH_RADIUS_PX,
     DEFAULT_SURFACE_ANGLE_DEGREES,
+    SELECTION_MODE_CLEAR,
     SELECTION_MODE_OBJECT,
     SELECTION_MODE_PAINT,
     SELECTION_MODE_SURFACE,
@@ -57,6 +58,15 @@ class SelectionController:
 
         # Picker ilklendirme
         self.setup_picker()
+
+    def set_selection_mode(self, mode: str) -> None:
+        """Activate one selection mode and synchronize its viewport instruction."""
+        self.selection_mode = mode
+        self.is_painting = False
+        if self._requires_ctrl_selection():
+            self._show_ctrl_instruction()
+            return
+        self._clear_selection_instruction()
 
     def setup_picker(self):
         """vtkCellPicker kurar ve plotter'a bağlar."""
@@ -283,10 +293,11 @@ class SelectionController:
         if not self.mesh or not self.plotter or not self.interactor:
             return
 
-        if self._requires_ctrl_selection() and not self._has_selection_modifier():
+        if self.selection_mode == SELECTION_MODE_CLEAR:
+            return
+        if self._requires_ctrl_selection() and not self._is_ctrl_pressed():
             self._show_ctrl_instruction()
             return
-        self._clear_selection_instruction()
         self.is_painting = self.selection_mode == SELECTION_MODE_PAINT
         click_pos = self.interactor.GetEventPosition()
         self.perform_raycast(click_pos, is_drag=False)
@@ -295,7 +306,7 @@ class SelectionController:
         """Ctrl basılıyken Paint Brush seçimini hover ile uygular."""
         if self.selection_mode != SELECTION_MODE_PAINT or not self.is_painting:
             return
-        if not self._has_selection_modifier():
+        if not self._is_ctrl_pressed():
             self.is_painting = False
             self._show_ctrl_instruction()
             return
@@ -312,10 +323,6 @@ class SelectionController:
     def _is_shift_pressed(self) -> bool:
         """Read the current VTK Shift-key state."""
         return bool(self.interactor.GetShiftKey())
-
-    def _has_selection_modifier(self) -> bool:
-        """Return whether the current pointer action adds or removes faces."""
-        return self._is_ctrl_pressed() or self._is_shift_pressed()
 
     def _show_ctrl_instruction(self) -> None:
         """Request Ctrl without placing an overlay above the model."""

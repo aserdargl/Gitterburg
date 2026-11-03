@@ -1,6 +1,7 @@
 from services.mesh_representation import SURFACE_MESH, TETRAHEDRAL_VOLUME
 from services.mesh_export_constants import MESH_EXPORT_FORMAT_3MF, MESH_EXPORT_FORMAT_STL
 from services.tetra_interior_policy import TETRA_INTERIOR_SIZE_FACTOR
+from .command_bar_constants import COMMAND_BUTTON_HEIGHT
 
 STICKY_ACTION_ROW_SPACING = 5
 STICKY_PREVIEW_BUTTON_TEXT = "P"
@@ -19,7 +20,7 @@ STICKY_STEP_SOLID_BUTTON_TOOLTIP = "Export geometry as STEP solids or open surfa
 STICKY_CAD_MESH_BUTTON_TEXT = "Mesh"
 STICKY_CAD_MESH_BUTTON_TOOLTIP = "Apply mesh spacing to every CAD region."
 STICKY_DOCK_OBJECT_NAME = "StickyActionsDock"
-STICKY_HEADER_CONTROL_HEIGHT = 24
+STICKY_HEADER_CONTROL_HEIGHT = COMMAND_BUTTON_HEIGHT
 STICKY_MESH_AUTO_TOOLTIP = "Use size-aware mesh spacing for the active mode."
 STICKY_MESH_DEFAULT_UNIT = "mm"
 STICKY_MESH_INPUT_DECIMALS = 3
@@ -51,6 +52,7 @@ STICKY_MESH_SPINBOX_STYLE = (
 )
 STICKY_MESH_UNIT_COMBO_STYLE = (
     "QComboBox { background: #FFFFFF; color: #18212F; border: 1px solid #D1D9E6; "
-    "border-radius: 8px; padding: 0px 0px 0px 2px; font-size: 9pt; }"
+    "border-radius: 8px; padding: 0px 0px 0px 2px; font-size: 9pt; "
+    f"min-height: {STICKY_HEADER_CONTROL_HEIGHT - 2}px; max-height: {STICKY_HEADER_CONTROL_HEIGHT - 2}px; }}"
     "QComboBox::drop-down { width: 0px; border: none; background: transparent; }"
 )

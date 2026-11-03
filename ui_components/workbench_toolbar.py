@@ -19,6 +19,7 @@ from .icon_button_constants import IconName
 from .navigation_constants import MAIN_MODE_TAB_HEIGHT, MAIN_MODE_TAB_TOTAL_WIDTH
 from .navigation_styles import main_tab_action_style
 from .workbench_styles import workbench_stylesheet
+from .sticky_actions_bar import build_output_button
 
 
 class WorkbenchToolbar:
@@ -64,6 +65,9 @@ class WorkbenchToolbar:
         self.app.btn_open_project = self._project_icon_button(IconName.OPEN_PROJECT, C_BTN_BLUE, self.app.open_project)
         self.app.btn_save_project = self._project_icon_button(IconName.SAVE_PROJECT, C_BTN_BEIGE, self.app.save_project)
         self.app.btn_upload_geometry = self._project_icon_button(IconName.UPLOAD_GEOMETRY, C_BTN_GREEN, self.app.upload_custom_geometry)
+        self.app.header_output_button = build_output_button(self.app, WORKBENCH_PROJECT_ICON_BUTTON_WIDTH)
+        self.app.header_output_button.setProperty("headerOutput", True)
+        self.app.header_objects_plus_button = self.app.build_workspace_objects_plus_button()
         self.app.btn_clear_geometry = self._project_icon_button(IconName.NEW_PROJECT, C_BTN_RED, self.app.clear_active_workspace)
         self._create_secondary_actions()
 
@@ -119,10 +123,17 @@ class WorkbenchToolbar:
             self.app.btn_open_project,
             self.app.btn_save_project,
             self.app.btn_upload_geometry,
+            self.app.header_output_button,
+            self.app.header_objects_plus_button,
         )
 
     def _add_utility_actions(self, layout: QHBoxLayout) -> None:
         layout.addStretch(1)
+        objects = self.app.build_workspace_objects_button()
+        objects.setFixedSize(MAIN_MODE_TAB_TOTAL_WIDTH, MAIN_MODE_TAB_HEIGHT)
+        objects.setProperty("_gitterburg_keep_button_size", True)
+        objects.setStyleSheet(main_tab_action_style())
+        layout.addWidget(objects)
         if self.app.btn_region_designer.isEnabled():
             layout.addWidget(self.app.btn_region_designer)
         layout.addWidget(self.app.btn_about)
@@ -148,6 +159,7 @@ class WorkbenchToolbar:
         self._build_edit_menu(menu_bar.addMenu("Edit"))
         self._build_view_menu(menu_bar.addMenu("View"))
         self._build_tools_menu(menu_bar.addMenu("Tools"))
+        self._build_objects_menu(menu_bar.addMenu("Objects"))
         self._build_help_menu(menu_bar.addMenu("Help"))
 
     def _build_file_menu(self, menu) -> None:
@@ -178,3 +190,9 @@ class WorkbenchToolbar:
     def _build_help_menu(self, menu) -> None:
         menu.addAction("Science", self.app.show_academics)
         menu.addAction("About", self.app.show_about)
+
+    def _build_objects_menu(self, menu) -> None:
+        self.app.workspace_objects_menu = menu
+        menu.addAction("Add current to Objects...", self.app.add_workspace_object)
+        menu.addAction("Send current to Texture...", lambda: self.app.add_workspace_object(True))
+        menu.addAction("Open saved in Texture...", self.app.choose_workspace_object)

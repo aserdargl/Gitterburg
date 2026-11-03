@@ -55,43 +55,24 @@ class CompareRenderControlsMixin:
         def _add_lights(self) -> None:
             import vtk as _vtk
 
-            shadow = self._shadow_amount()
-            kpos   = self._key_pos()
-
-            # Positions relative to key light
-            fill_pos = (-kpos[0] * 0.70, -kpos[1] * 0.55,  kpos[2] * 0.30)
-            rim_pos  = ( kpos[1] * 0.50, -kpos[0] * 0.50,  abs(kpos[2]) * 0.90)
-            top_pos  = ( 0.0,             0.0,              abs(kpos[2]) * 1.60)
-            bounce   = (-kpos[0] * 0.40, -kpos[1] * 0.40, -abs(kpos[2]) * 0.60)
-
-            # Scale intensities by contrast/shadow control
-            key_s  = 0.08 + 2.15 * (shadow ** 1.35)
-            fill_s = 0.05 + 2.20 * ((1.0 - shadow) ** 1.15)
-            rim_s  = 0.10 + 1.80 * shadow
-
-            ki  = self._boosted_slider(self._sl_key_int, 100.0, 1.25) * key_s
-            fi  = self._boosted_slider(self._sl_fill_int, 100.0, 1.18) * fill_s
-            ri  = self._boosted_slider(self._sl_rim_int, 100.0, 1.25) * rim_s
-            top_i   = max(0.0, 0.95 - 0.85 * shadow)
-            bounce_i = max(0.0, 0.35 - 0.32 * shadow)
-
-            lights = [
-                # position,    intensity,   color (RGB 0-1)
-                (kpos,      ki,       (1.00, 0.98, 0.95)),  # warm key
-                (fill_pos,  fi,       (0.96, 0.97, 1.00)),  # cool fill
-                (rim_pos,   ri,       (0.88, 0.93, 1.00)),  # blue rim
-                (top_pos,   top_i,    (1.00, 0.99, 0.96)),  # top fill
-                (bounce,    bounce_i, (1.00, 0.97, 0.90)),  # warm bounce
-            ]
-
-            for position, intensity, color in lights:
+            contrast = self._shadow_amount()
+            key = self._key_pos()
+            # Camera lights keep illumination independent of model units and position.
+            lights = (
+                (key, self._boosted_slider(self._sl_key_int), 1.0),
+                ((-key[0], -key[1], abs(key[2])),
+                 self._boosted_slider(self._sl_fill_int), 1.0 - 0.65 * contrast),
+                ((-key[0], key[1], -abs(key[2])),
+                 self._boosted_slider(self._sl_rim_int), 1.0),
+            )
+            for position, intensity, balance in lights:
                 light = _vtk.vtkLight()
+                light.SetLightTypeToCameraLight()
                 light.SetPosition(*position)
                 light.SetFocalPoint(0, 0, 0)
-                light.SetColor(*color)
-                light.SetIntensity(intensity)
-                light.SetPositional(True)
-                light.SetConeAngle(120.0)
+                light.SetColor(1.0, 1.0, 1.0)
+                light.SetIntensity(intensity * balance)
+                light.SetPositional(False)
                 self._plotter.renderer.AddLight(light)
 
         def _apply_material(self) -> None:
@@ -99,17 +80,14 @@ class CompareRenderControlsMixin:
                 return
             prop = self._vedo_mesh.actor.GetProperty()
             prop.LightingOn()
-            shadow = self._shadow_amount()
-            ambient  = self._boosted_slider(self._sl_ambient, 100.0, 1.10) * max(0.02, 1.60 - 1.45 * shadow)
-            diffuse  = self._boosted_slider(self._sl_diffuse, 100.0, 1.08) * (0.18 + 1.38 * shadow)
-            specular = self._boosted_slider(self._sl_specular, 100.0, 1.18) * (0.04 + 1.85 * shadow)
-            try:
-                prop.SetInterpolationToFlat()
-            except Exception:
-                pass
-            prop.SetAmbient(ambient)
-            prop.SetDiffuse(diffuse)
-            prop.SetSpecular(specular)
+            contrast = self._shadow_amount()
+            ambient = self._boosted_slider(self._sl_ambient) * (1.0 - 0.5 * contrast)
+            diffuse = self._boosted_slider(self._sl_diffuse)
+            specular = self._boosted_slider(self._sl_specular)
+            prop.SetInterpolationToPhong()
+            prop.SetAmbient(min(ambient, 1.0))
+            prop.SetDiffuse(min(diffuse, 1.0))
+            prop.SetSpecular(min(specular, 1.0))
             prop.SetSpecularPower(self._sl_spec_pow.value())
             if not self._scalar_overlay_enabled():
                 try:

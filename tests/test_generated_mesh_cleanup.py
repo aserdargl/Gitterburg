@@ -71,6 +71,38 @@ def test_export_materialization_preserves_double_precision():
     assert result.is_success and not zero_area_triangle_mask(result.value.vertices, result.value.faces).any()
 
 
+@pytest.mark.parametrize("seed", range(5))
+def test_native_cleanup_preserves_first_exact_vertex_and_face_order(seed):
+    """Duplicate coordinates, signed zero and unused points keep stable indexing."""
+    from core.rust_backend import RustGridBackend
+
+    rng = np.random.default_rng(seed)
+    original = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], np.float32)
+    vertices = np.tile(original, (8, 1))[rng.permutation(32)]
+    vertices[vertices == 0] = -0.0
+    vertices[0, vertices[0] == 0] = 0.0
+    faces = rng.integers(0, len(vertices), size=(100, 3), dtype=np.int32)
+    faces = np.vstack((faces, [0, 0, 0])).astype(np.int32)
+    native = RustGridBackend().clean_generated_mesh(vertices, faces)
+    assert native is not None, "Native cleanup must be installed for this regression"
+    lookup, representatives, remap = {}, [], []
+    for index, vertex in enumerate(vertices):
+        key = tuple(vertex)
+        if key not in lookup:
+            lookup[key] = len(representatives)
+            representatives.append(index)
+        remap.append(lookup[key])
+    kept = faces[~zero_area_triangle_mask(vertices, faces)]
+    mapped = np.asarray(remap, np.int32)[kept]
+    used, compact = np.unique(mapped, return_inverse=True)
+    expected_vertices = vertices[np.asarray(representatives)[used]]
+    np.testing.assert_array_equal(native[0].view(np.uint32), expected_vertices.view(np.uint32))
+    np.testing.assert_array_equal(native[1], compact.reshape(-1, 3))
+    edges = np.sort(native[1][:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
+    _, counts = np.unique(edges, axis=0, return_counts=True)
+    assert native[2] == bool(np.any(counts != 2))
+
+
 @pytest.mark.parametrize("native", [False, True])
 def test_stitching_cleans_collinear_faces_on_both_backends(native):
     """Native and NumPy stitching must not restore coordinate-degenerate faces."""

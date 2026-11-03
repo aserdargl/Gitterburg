@@ -38,6 +38,15 @@ def test_effect_gallery_replaces_combo_selection_contract() -> None:
     assert len(gallery.findChildren(type(gallery._buttons[0]))) == 3
 
 
+def test_effect_gallery_uses_readable_text_for_stl_choice() -> None:
+    """The custom STL tile must use the shared Texture control font size."""
+    QApplication.instance() or QApplication([])
+    gallery = TextureEffectGallery(("Custom STL",), ("custom",))
+    button = gallery._buttons[0]
+    assert button.text() == "STL"
+    assert "font-size: 13px" in button.styleSheet()
+
+
 def test_adaptive_preparation_preserves_partial_selection_identity() -> None:
     """Subdivision must inherit the selected-cell mask without opening a patch seam."""
     mesh = pv.Plane(i_resolution=2, j_resolution=2).triangulate()
@@ -121,11 +130,11 @@ def test_texture_page_uses_requested_action_and_history_layout() -> None:
     """History stays in the form while actions live in the fixed dock."""
     source = open("ui_components/texture_studio_mixin.py", encoding="utf-8").read()
     dock = open("ui_components/texture_actions_dock.py", encoding="utf-8").read()
-    assert source.index("disp_layout.addWidget(history_controls") < source.index("layout.addWidget(disp_group)")
+    assert "operation_tree_group.layout().insertWidget(0, history_controls" in source
     assert "_make_texture_actions_group" not in source
-    assert 'for name in ("preview", "apply", "export")' in dock
+    assert "for mode in TEXTURE_WORKSPACE_MODES" in dock
     assert "self.app.inputs[TEXTURE_LIVE_INPUT_KEY] = live_toggle" in source
     assert "Texture Studio_live_btn" not in source + dock
-    assert "build_texture_actions_dock(self, layout)" in open("ui_components/main_window_layout.py", encoding="utf-8").read()
+    assert "register_texture_action_buttons(self)" in open("ui_components/main_window_layout.py", encoding="utf-8").read()
     assert 'self._make_texture_history_button("texture_undo.svg", "Undo")' in source
     assert 'self._make_texture_history_button("texture_redo.svg", "Redo")' in source

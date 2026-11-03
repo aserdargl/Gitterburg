@@ -40,6 +40,39 @@ class StreamedFieldCacheTest(unittest.TestCase):
     def setUp(self) -> None:
         PERSISTENT_STREAMED_FIELD_STORE.clear()
 
+    def test_persistent_reuse_does_not_retain_coordinate_grids(self) -> None:
+        """Keep scalar reuse after the per-request coordinate grid is released."""
+        import gc
+        from types import SimpleNamespace
+        import weakref
+
+        values = np.ones(4, dtype=np.float32)
+        grid = SimpleNamespace(coordinates=np.ones(64, dtype=np.float32))
+        cache = StreamedFieldCache(1024, namespace="field-only")
+        self.assertTrue(cache.store(0, values, grid=grid))
+        persistent = PERSISTENT_STREAMED_FIELD_STORE.get("field-only", 0)
+        self.assertIs(persistent.values, values)
+        self.assertIsNone(persistent.grid)
+        self.assertEqual(values.nbytes, PERSISTENT_STREAMED_FIELD_STORE.stored_bytes)
+        reference = weakref.ref(grid.coordinates)
+        self.assertIs(cache.take(0).grid, grid)
+        del grid
+        gc.collect()
+        self.assertIsNone(reference())
+        reused = StreamedFieldCache(1024, namespace="field-only").take(0)
+        self.assertIs(reused.values, values)
+
+    def test_parallel_stores_respect_one_shared_budget(self) -> None:
+        """Concurrent partition inserts cannot exceed the scalar-field budget."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        values = np.ones(4, dtype=np.float32)
+        cache = StreamedFieldCache(values.nbytes)
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            stored = list(executor.map(lambda index: cache.store(index, values), range(32)))
+        self.assertEqual(1, sum(stored))
+        self.assertEqual(values.nbytes, cache.stored_bytes)
+
     def test_cache_records_hits_and_respects_the_byte_limit(self) -> None:
         cache = StreamedFieldCache(16)
         values = np.ones(4, dtype=np.float32)

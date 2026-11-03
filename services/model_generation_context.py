@@ -36,6 +36,9 @@ def build_model_generation_context(
     sandwich_axis = normalized_sandwich_axis(values)
     boundary_type = str(values["boundary"])
     boundary_layer_pad = boundary_layer_padding(values, boundary_type)
+    from services.sandwich_dimensions import panel_grid_padding
+    lateral_pad = panel_grid_padding(lengths, values, sandwich_axis, boundary_type, values.get("radius", 0)) if sandwich_enabled else (0.0,) * 3
+    grid_pad = tuple(max(float(pad), lateral_pad[index // 2]) for index, pad in enumerate(boundary_layer_pad))
     return ModelGenerationContext(
         lengths=lengths,
         sandwich_enabled=sandwich_enabled,
@@ -43,8 +46,8 @@ def build_model_generation_context(
         boundary_type=boundary_type,
         radius_value=values.get("radius", DEFAULT_RADIUS_VALUE),
         boundary_layer_pad=boundary_layer_pad,
-        grid_lengths=_grid_lengths(lengths, boundary_layer_pad, sandwich_enabled, sandwich_thickness, sandwich_axis),
-        object_offset=_object_offset(boundary_layer_pad, sandwich_enabled, sandwich_thickness, sandwich_axis),
+        grid_lengths=_grid_lengths(lengths, grid_pad, sandwich_enabled, sandwich_thickness, sandwich_axis),
+        object_offset=_object_offset(grid_pad, sandwich_enabled, sandwich_thickness, sandwich_axis),
         sandwich_axis=sandwich_axis,
     )
 

@@ -26,7 +26,7 @@ class TexturePatternCatalogTests(unittest.TestCase):
         self.assertEqual(len(TEXTURE_RELIEF_OPTIONS), len(TEXTURE_RELIEF_TYPES))
         self.assertEqual(len(TEXTURE_ROUGHNESS_OPTIONS), len(TEXTURE_ROUGHNESS_TYPES))
         self.assertEqual(
-            {"stripes", "bricks", "hexagons", "dots", "grid", "knurling", "weave", "diamonds", "custom"},
+            {"stripes", "bricks", "hexagons", "dots", "grid", "knurling", "weave", "diamonds", "custom", "circle", "square", "hexagon", "triangle"},
             set(TEXTURE_RELIEF_TYPES),
         )
         self.assertEqual(
@@ -37,14 +37,14 @@ class TexturePatternCatalogTests(unittest.TestCase):
     def test_texture_and_pattern_remain_separate_active_pages(self) -> None:
         """Pattern must not return as an operation nested inside Texture Studio."""
         self.assertEqual({"Texture Studio", "Pattern"}, TEXTURE_WORKSPACE_MODES)
-        self.assertEqual(("relief", "roughness", "equation"), TEXTURE_OPERATIONS)
+        self.assertEqual(("relief", "roughness", "equation", "coating"), TEXTURE_OPERATIONS)
 
     def test_each_texture_sub_tab_uses_the_shared_stl_export_button(self) -> None:
         """Both Texture sub-tabs must retain the shared STL export action."""
         source = (ROOT / "ui_components" / "texture_studio_mixin.py").read_text(encoding="utf-8")
         dock = (ROOT / "ui_components" / "texture_actions_dock.py").read_text(encoding="utf-8")
-        self.assertEqual(1, source.count("self._make_texture_stl_export_button()"))
-        self.assertIn("TEXTURE_STL_EXPORT_BUTTON_TEXT", dock)
+        self.assertEqual(0, source.count("self._make_texture_stl_export_button()"))
+        self.assertIn('owner.inputs[f"{mode}_export_btn"] = owner.sticky_output_btn', dock)
         self.assertIn("button.clicked.connect(self.app.save_current_surface_mesh)", source)
 
     def test_all_procedural_effects_return_normalized_height_values(self) -> None:

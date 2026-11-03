@@ -37,6 +37,9 @@ class TextureOperationTreeWidget(QWidget):
         delete_callback: DeleteCallback,
         undo_callback: NodeCallback,
         parent=None,
+        *,
+        show_actions: bool = True,
+        numbered_steps: bool = False,
     ) -> None:
         super().__init__(parent)
         self._edit_callback = edit_callback
@@ -45,6 +48,8 @@ class TextureOperationTreeWidget(QWidget):
         self._nodes: dict[str, TextureOperationNode] = {}
         self._cursor = -1
         self._is_tr = False
+        self._show_actions = show_actions
+        self._numbered_steps = numbered_steps
         self._tree = self._build_tree()
         self._buttons = self._build_buttons()
         self._build_layout()
@@ -118,11 +123,15 @@ class TextureOperationTreeWidget(QWidget):
         actions.addStretch()
         layout.addWidget(self._tree)
         layout.addLayout(actions)
+        for button in self._buttons.values():
+            button.setVisible(self._show_actions)
 
     def _append_node(self, root: QTreeWidgetItem, node: TextureOperationNode, index: int) -> None:
         statuses = ("Guncel", "Uygulandi", "Geri Alindi") if self._is_tr else ("Current", "Applied", "Undone")
         status = statuses[0] if index == self._cursor else (statuses[1] if index < self._cursor else statuses[2])
-        item = QTreeWidgetItem(root, [node.descriptor.title, status])
+        title = f"{index + 1}. {node.descriptor.title}" if self._numbered_steps else node.descriptor.title
+        item = QTreeWidgetItem(root, [title, status])
+        item.setToolTip(0, title)
         item.setData(0, Qt.ItemDataRole.UserRole, node.identifier)
         if index > self._cursor:
             item.setForeground(0, Qt.GlobalColor.gray)

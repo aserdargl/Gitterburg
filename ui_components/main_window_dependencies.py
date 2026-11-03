@@ -16,6 +16,7 @@ from services.region_model_cache_loader import RegionModelCacheLoader
 from services.region_single_model_builder import RegionSingleModelBuilder
 from services.texture.history import TextureGeometryHistory
 from services.texture.operation_tree import TextureOperationTree
+from services.workspace_objects import WorkspaceObjectLibrary
 from services.worker_factory_protocol import WorkerFactoryProtocol
 from ui_components.generation_status_formatter_protocol import (
     GenerationStatusFormatterProtocol,
@@ -70,6 +71,7 @@ class WorkspaceStateDependencies:
     render_preset_repository: RenderPresetRepository
     texture_history: TextureGeometryHistory
     texture_operation_tree: TextureOperationTree
+    workspace_objects: WorkspaceObjectLibrary
 
 
 @dataclass(frozen=True)

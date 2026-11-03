@@ -38,7 +38,7 @@ class AdvancedEquationPageTest(unittest.TestCase):
         self.assertIn(("texture", "Texture"), MAIN_TABS)
         self.assertEqual(["Texture Studio", "Pattern"], SUB_TABS["texture"])
         self.assertEqual("Texture", MODE_TITLES["Texture Studio"])
-        self.assertEqual("Pattern", MODE_TITLES["Pattern"])
+        self.assertEqual("Architecture", MODE_TITLES["Pattern"])
         self.assertIn("Texture Studio", NON_GENERATIVE_MODES)
         self.assertIn("Pattern", NON_GENERATIVE_MODES)
 

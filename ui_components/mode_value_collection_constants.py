@@ -12,6 +12,7 @@ SPECIAL_MODE_COLLECTOR_METHODS = {
     "Voronoi Cell": "_collect_voronoi_values",
     "Advanced Voronoi": "_collect_advanced_voronoi_values",
     "Stochastic Foam": "_collect_stochastic_foam_values",
+    "Architecture Regions": "_collect_architecture_regions_values",
 }
 
 FAMILY_MODE_COLLECTOR_METHODS = {
@@ -19,13 +20,14 @@ FAMILY_MODE_COLLECTOR_METHODS = {
     "Gradient": "_collect_gradient_values",
     "Graded": "_collect_graded_values",
     "Hybrid": "_collect_hybrid_values",
+    "Advanced": "_collect_advanced_assembly_values",
     "Hierarchic": "_collect_hierarchic_values",
     "Shift": "_collect_shift_values",
 }
 
 FAMILY_MODES = frozenset({
     "Anisotropic", "Gradient", "Graded",
-    "Hierarchic", "Hybrid", "Normal", "Shift",
+    "Advanced", "Architecture Regions", "Hierarchic", "Hybrid", "Normal", "Shift", "Wall Layers",
 })
 
 WEIERSTRASS_IMPLICIT_MODE = "Weierstrass Implicit"

@@ -1,10 +1,12 @@
 """Layout constants for the compact Texture Studio control surface."""
 
-TEXTURE_SELECTION_BUTTON_HEIGHT = 22
-TEXTURE_SELECTION_BUTTON_WIDTH = 70
+TEXTURE_SELECTION_BUTTON_HEIGHT = 28
+TEXTURE_BUTTON_FONT_PX = 13
+TEXTURE_SELECTION_LABEL_WIDTH = 92
+TEXTURE_SELECTION_VALUE_WIDTH = 44
 TEXTURE_QUICK_ACTION_BUTTON_HEIGHT = 20
 TEXTURE_QUICK_ACTION_BUTTON_WIDTH = 58
-TEXTURE_IMPORT_BUTTON_WIDTH = 58
+TEXTURE_IMPORT_BUTTON_WIDTH = 78
 TEXTURE_HEADER_RIGHT_INSET = 16
 TEXTURE_COMMAND_BUTTON_HEIGHT = 22
 TEXTURE_STL_EXPORT_BUTTON_TEXT = "Export"
@@ -16,11 +18,12 @@ TEXTURE_PREVIEW_BUTTON_TEXT = "Visual Preview"
 TEXTURE_VISUAL_PREVIEW_BUTTON_WIDTH = 112
 TEXTURE_APPLY_BUTTON_TEXT = "Apply"
 TEXTURE_SUBDIVIDE_BUTTON_WIDTH = 86
+TEXTURE_REMESH_BUTTON_WIDTH = 112
 TEXTURE_LOAD_IMAGE_BUTTON_WIDTH = 88
 TEXTURE_EFFECT_BUTTON_SIZE = 56
 TEXTURE_EFFECT_ICON_WIDTH = 48
 TEXTURE_EFFECT_ICON_HEIGHT = 48
-TEXTURE_EFFECT_COLUMNS = 4
+TEXTURE_EFFECT_COLUMNS = 5
 TEXTURE_HISTORY_BUTTON_WIDTH = 28
 TEXTURE_HISTORY_BUTTON_HEIGHT = 24
 TEXTURE_OPERATION_TREE_HEIGHT = 138
@@ -60,3 +63,17 @@ ADVANCED_BRICK_ROTATE_LEFT_DIRECTION = -1
 ADVANCED_BRICK_ROTATE_RIGHT_DIRECTION = 1
 ADVANCED_BRICK_ROTATE_MINUS_BUTTON_TEXT = "←"
 ADVANCED_BRICK_ROTATE_PLUS_BUTTON_TEXT = "→"
+
+TEXTURE_WORKFLOW_SECTION_LABELS = {
+    "model": ("Model Selection", "Model Secimi"),
+    "selection": ("Surface Selection", "Yuzey Secimi"),
+    "operation": ("Texture Type", "Doku Turu"),
+    "displacement": ("Texture & Dimensions", "Doku ve Olculer"),
+    "mapping": ("Mapping & Blend", "Yerlestirme ve Gecis"),
+    "equation": ("Equation & Dimensions", "Denklem ve Olculer"),
+    "resolution": ("Mesh Quality", "Mesh Kalitesi"),
+    "pattern": ("Architectural Pattern & Dimensions", "Mimari Desen ve Olculer"),
+    "alignment": ("Pattern Direction", "Desen Yonu"),
+    "actions": ("Preview / Apply / Export", "Onizleme / Uygula / Disa Aktar"),
+    "operation_tree": ("Operation History", "Islem Gecmisi"),
+}

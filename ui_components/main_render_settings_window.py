@@ -1,7 +1,9 @@
 """Live render controls for the existing main viewport."""
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QColorDialog,
     QGridLayout,
     QGroupBox,
     QLabel,
@@ -11,7 +13,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from services.window_size_state import bind_window_size_state
-from services.render_preset_constants import BUILT_IN_RENDER_BACKGROUNDS
+from services.render_preset_constants import (
+    BUILT_IN_RENDER_BACKGROUNDS,
+    DEFAULT_RENDER_BACKGROUND,
+    RENDER_CONTROL_SLIDER_DEFAULTS,
+)
 from constants import (
     VEDO_COMPARE_ACTION_BUTTON_HEIGHT,
     VEDO_COMPARE_BUTTON_HEIGHT,
@@ -28,9 +34,11 @@ from .main_render_settings_constants import (
 )
 from .main_render_preview_state import MainRenderPreviewState
 from .render_mesh_target import RenderMeshTarget
+from .render_surface_normals import prepare_render_normals, restore_render_normals
 from .window_screen_placement import move_window_to_screen_right
 
 from .custom_widgets import _compute_display_color, _NoScrollSlider
+from .button_styles import material_color_button_style
 
 # â”€â”€ Background gradient presets â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 from .compare_render_controls_mixin import CompareRenderControlsMixin
@@ -63,11 +71,12 @@ class MainRenderSettingsWindow(
 
     def _initialize_render_state(self) -> None:
         self._sync_material_color_from_owner()
-        self._bg_preset = "Studio"
+        self._bg_preset = DEFAULT_RENDER_BACKGROUND
         self._custom_background_colors = None
         self._plotter = self._owner.plotter
         self._sync_render_target()
         self._axes_actor = getattr(self._owner, "render_settings_axes_actor", None)
+        self._normal_bindings = {}
         self._use_pbr = False
         self._current_view = "iso"
         self._bg_buttons: dict[str, QPushButton] = {}
@@ -120,6 +129,7 @@ class MainRenderSettingsWindow(
         self._sync_render_target()
         if self._plotter is None or self._vedo_mesh is None:
             return
+        prepare_render_normals(self._render_meshes, self._normal_bindings)
         self._configure_main_renderer()
         self._apply_material()
         self._sync_axes_actor()
@@ -149,11 +159,26 @@ class MainRenderSettingsWindow(
         color_provider = getattr(self._owner, "_current_material_render_color", None)
         if callable(color_provider):
             self._color = color_provider()
-            return
-        self._color = _compute_display_color(
-            self._owner.current_color,
-            self._owner.current_tone,
+        else:
+            self._color = _compute_display_color(
+                self._owner.current_color,
+                self._owner.current_tone,
+            )
+        button = getattr(self, "_render_color_button", None)
+        if button is not None:
+            button.setStyleSheet(material_color_button_style(self._color))
+
+    def _pick_render_material_color(self) -> None:
+        """Update the shared material color while retaining Render lighting."""
+        selected = QColorDialog.getColor(
+            QColor(self._owner.current_color), self, "Material Color",
         )
+        if not selected.isValid():
+            return
+        self._owner.current_color = selected.name()
+        self._owner._sync_material_color_controls()
+        self._sync_material_color_from_owner()
+        self._on_material()
 
     def _sync_axes_actor(self) -> None:
         if self._cb_axes.isChecked():
@@ -228,6 +253,7 @@ class MainRenderSettingsWindow(
         if self._preview_state is None:
             return
         self._remove_axes_actor()
+        restore_render_normals(self._normal_bindings)
         self._preview_state.restore(self._owner)
         self._preview_state = None
 
@@ -283,11 +309,18 @@ class MainRenderSettingsWindow(
         mat_grid.setContentsMargins(8, 10, 8, 8)
         mat_grid.setHorizontalSpacing(6)
         mat_grid.setVerticalSpacing(4)
-        self._sl_shadow   = self._make_slider(0, 100,  18, self._on_shadow,   mat_grid, 0, "Contrast")
-        self._sl_ambient  = self._make_slider(0, 200, 115, self._on_material, mat_grid, 1, "Ambient")
-        self._sl_diffuse  = self._make_slider(0, 220, 110, self._on_material, mat_grid, 2, "Diffuse")
-        self._sl_specular = self._make_slider(0, 250,  35, self._on_material, mat_grid, 3, "Specular")
-        self._sl_spec_pow = self._make_slider(1, 300,  55, self._on_material, mat_grid, 4, "Sharpness")
+        self._render_color_button = QPushButton("Color")
+        self._render_color_button.setFixedSize(VEDO_COMPARE_BUTTON_WIDTH, VEDO_COMPARE_BUTTON_HEIGHT)
+        self._render_color_button.setToolTip("Choose material color")
+        self._render_color_button.clicked.connect(self._pick_render_material_color)
+        self._render_color_button.setStyleSheet(material_color_button_style(self._color))
+        mat_grid.addWidget(self._render_color_button, 5, 0, 1, 2)
+        defaults = RENDER_CONTROL_SLIDER_DEFAULTS
+        self._sl_shadow   = self._make_slider(0, 100, defaults["shadow"], self._on_shadow,   mat_grid, 0, "Contrast")
+        self._sl_ambient  = self._make_slider(0, 200, defaults["ambient"], self._on_material, mat_grid, 1, "Ambient")
+        self._sl_diffuse  = self._make_slider(0, 220, defaults["diffuse"], self._on_material, mat_grid, 2, "Diffuse")
+        self._sl_specular = self._make_slider(0, 250, defaults["specular"], self._on_material, mat_grid, 3, "Specular")
+        self._sl_spec_pow = self._make_slider(1, 300, defaults["specular_power"], self._on_material, mat_grid, 4, "Sharpness")
         lay.addWidget(mat_box)
 
         # â”€â”€ Lighting â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -297,9 +330,9 @@ class MainRenderSettingsWindow(
         light_grid.setContentsMargins(8, 10, 8, 8)
         light_grid.setHorizontalSpacing(6)
         light_grid.setVerticalSpacing(4)
-        self._sl_key_int  = self._make_slider(0, 500, 180, self._on_lights, light_grid, 0, "Key")
-        self._sl_fill_int = self._make_slider(0, 500, 155, self._on_lights, light_grid, 1, "Fill")
-        self._sl_rim_int  = self._make_slider(0, 500,  80, self._on_lights, light_grid, 2, "Rim")
+        self._sl_key_int  = self._make_slider(0, 500, defaults["key_intensity"], self._on_lights, light_grid, 0, "Key")
+        self._sl_fill_int = self._make_slider(0, 500, defaults["fill_intensity"], self._on_lights, light_grid, 1, "Fill")
+        self._sl_rim_int  = self._make_slider(0, 500, defaults["rim_intensity"], self._on_lights, light_grid, 2, "Rim")
         self._sl_key_az   = self._make_slider(-180, 180, light_azimuth,   self._on_lights, light_grid, 3, "Key Az")
         self._sl_key_el   = self._make_slider(-90,   90, light_elevation, self._on_lights, light_grid, 4, "Key El")
         lay.addWidget(light_box)

@@ -20,11 +20,12 @@ def stitch_streamed_mesh(
     vertices: np.ndarray,
     faces: np.ndarray,
     spacing_mm: float,
+    tolerance_mm: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Merge near-coincident slab seams and return a clean compact mesh."""
     if len(vertices) == 0 or len(faces) == 0:
         return vertices, faces
-    tolerance = _weld_tolerance(spacing_mm)
+    tolerance = _weld_tolerance(spacing_mm) if tolerance_mm is None else tolerance_mm
     rust_mesh = _RUST_MESH_BACKEND.weld_vertices_by_tolerance(
         vertices, faces, tolerance,
     )

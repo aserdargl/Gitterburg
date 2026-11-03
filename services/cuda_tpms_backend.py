@@ -30,6 +30,7 @@ from services.gradient_density_field import (
     CartesianGradientParameters,
     build_cartesian_gradient_field_from_parameters,
     build_cartesian_gradient_signed_field,
+    effective_middle_thresholds,
 )
 from services.model_grid_builder import ModelGrid
 from services.result import Result
@@ -306,6 +307,7 @@ def _gradient_device_inputs(
         *_phase_axes(grid),
         *parameters.normalized_axes,
         parameters.start_thresholds,
+        effective_middle_thresholds(parameters),
         parameters.end_thresholds,
         parameters.active_axes.astype(np.int32),
         grid.boundary_field,
@@ -364,6 +366,7 @@ def _sliced_gradient_parameters(
         parameters.start_thresholds,
         parameters.end_thresholds,
         parameters.active_axes,
+        parameters.middle_thresholds,
     )
 
 

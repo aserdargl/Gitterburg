@@ -6,7 +6,7 @@ extern "C" __global__
 void evaluate_gradient_gyroid(
     const float* x, const float* y, const float* z,
     const float* gx, const float* gy, const float* gz,
-    const float* starts, const float* ends, const int* active,
+    const float* starts, const float* middles, const float* ends, const int* active,
     const float* boundary, float* field_output, float* signed_output,
     const int nx, const int ny, const int nz,
     const int is_sheet, const int is_phase_b
@@ -22,8 +22,10 @@ void evaluate_gradient_gyroid(
     int active_count = 0;
     for (int axis = 0; axis < 3; ++axis) {
         if (active[axis]) {
-            threshold += starts[axis]
-                + (ends[axis] - starts[axis]) * coords[axis];
+            const float position = coords[axis];
+            threshold += position <= 0.5f
+                ? starts[axis] + (middles[axis] - starts[axis]) * position * 2.0f
+                : middles[axis] + (ends[axis] - middles[axis]) * (position - 0.5f) * 2.0f;
             ++active_count;
         }
     }

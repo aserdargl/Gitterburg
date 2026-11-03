@@ -78,7 +78,7 @@ from .render_camera_constants import (
     CURSOR_ZOOM_WHEEL_DELTA,
 )
 from .scalar_bar_interaction_filter import ScalarBarInteractionFilter
-from .texture_actions_dock import build_texture_actions_dock
+from .texture_actions_dock import register_texture_action_buttons
 from .status_message_dialog import show_status_message
 from .status_message_dialog_constants import STATUS_MESSAGE_BUTTON_TOOLTIP
 from .status_notification_controller import StatusNotificationController
@@ -742,7 +742,7 @@ class MainWindowLayoutMixin:
         layout.addWidget(self.spinner)
         layout.addWidget(self.status_message_button)
         layout.addWidget(self.sound_button)
-        build_texture_actions_dock(self, self.feature_workbench.command_bar.layout())
+        register_texture_action_buttons(self)
         layout.addWidget(self.status_stop_button)
         self.main_layout.addWidget(frame)
         self.status_notifications = StatusNotificationController(

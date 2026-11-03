@@ -1,6 +1,7 @@
 
 
 import importlib
+from services.generation_display_timing import current_display_timing, display_step
 
 import numpy as np
 from PySide6.QtWidgets import QMenu
@@ -122,6 +123,9 @@ class RenderCameraSceneMixin:
             return max(spans[0], spans[1]) * 0.62
 
         def _camera_bounds(self) -> tuple[float, ...]:
+            topology = getattr(self, "topology_workspace", None)
+            if self.current_mode == "Topology Optimization" and topology is not None and topology.viewport.mesh is not None:
+                return tuple(float(value) for value in topology.viewport.mesh.bounds)
             chunked_bounds = self._chunked_camera_bounds()
             if chunked_bounds is not None:
                 return chunked_bounds
@@ -209,7 +213,7 @@ class RenderCameraSceneMixin:
                 self._set_custom_camera_default("Side" if view_name == "R-Side" else view_name)
 
         def rotate_camera_roll(self, angle: float) -> None:
-            if self.plotter is None or self.current_mesh is None:
+            if self.plotter is None or (self.current_mesh is None and self.current_mode != "Topology Optimization"):
                 return
             cam = self.plotter.renderer.GetActiveCamera()
             cam.Roll(float(angle))
@@ -239,6 +243,9 @@ class RenderCameraSceneMixin:
         def _finish_render_view(self, reset_camera: bool, bounds: tuple[float, ...]) -> None:
             self._hide_origin_reference()
             self._sync_surface_interaction_targets()
+            timing = current_display_timing()
+            if timing is not None:
+                timing.scene_ready = True
             if reset_camera:
                 self.set_camera_view(ISO_CAMERA_VIEW)
                 return
@@ -350,7 +357,9 @@ class RenderCameraSceneMixin:
 
         def set_camera_view(self, view_name: str) -> None:
             self._sync_view_button_states(view_name)
-            if self.plotter is None or self.current_mesh is None:
+            if self.plotter is None or (self.current_mesh is None and self.current_mode != "Topology Optimization"):
+                return
+            if self.current_mode == "Topology Optimization" and self.topology_workspace.viewport.mesh is None:
                 return
             b = self._camera_bounds()
             center = ((b[0] + b[1]) / 2.0, (b[2] + b[3]) / 2.0, (b[4] + b[5]) / 2.0)
@@ -408,10 +417,11 @@ class RenderCameraSceneMixin:
             self.plotter.render()
             self._refresh_embedded_preview()
 
+        @display_step("scene_clear_seconds")
         def _clear_render_scene(self) -> None:
             surface_controller = getattr(self, "surface_interaction_controller", None)
             if surface_controller is not None:
-                surface_controller.clear_targets()
+                surface_controller.clear_targets(render=False)
             self.selected_surface_reference = None
             self.selected_surface_mesh = None
             self.selected_surface_actor = None
@@ -477,10 +487,12 @@ class RenderCameraSceneMixin:
                 return
             actors = [getattr(self, "current_mesh_actor", None)]
             actors.extend(getattr(self, "current_region_mesh_actors", []) or [])
-            controller.set_enabled(self._surface_interaction_enabled())
-            controller.set_targets(actor for actor in actors if actor is not None)
+            controller.set_enabled(self._surface_interaction_enabled(), render=False)
+            controller.set_targets((actor for actor in actors if actor is not None), render=False)
 
         def _surface_interaction_enabled(self) -> bool:
+            if self.current_mode == "Topology Optimization":
+                return False
             from services.multiple_design_constants import MULTIPLE_MODE
             from services.texture.surface_style_catalog import TEXTURE_WORKSPACE_MODES
 
@@ -684,7 +696,11 @@ class RenderCameraSceneMixin:
             if getattr(self, "plotter", None) is None:
                 raise RuntimeError("3D preview viewport is unavailable.")
 
+        @display_step("scene_and_render_seconds")
         def apply_render_settings(self, reset_camera: bool) -> None:
+            if self.current_mode == "Topology Optimization" and hasattr(self, "topology_workspace"):
+                self.topology_workspace.viewport.show(reset_camera=reset_camera)
+                return
             if self.current_mesh is None:
                 return
             self._ensure_render_viewport()

@@ -121,6 +121,9 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
 
         def stop_active_operations(self) -> bool:
             """Stop any active generation owned by the main window."""
+            topology = getattr(self, "topology_workspace", None)
+            if topology is not None:
+                topology.cancel()
             stopped = self.cancel_active_generation()
             stopped = self.cancel_active_background_tasks() or stopped
             if hasattr(self, "page_builder"):
@@ -154,6 +157,16 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             """Export the current triangle surface in a standard mesh format."""
             self._save_current_surface_mesh(None)
 
+        def save_selected_generation_format(self) -> None:
+            """Save the generated product using the shared selected format."""
+            from services.generation_format import STEP_GENERATION_FORMAT, normalized_generation_format
+
+            selected = normalized_generation_format(getattr(self, "generation_format", None))
+            if selected == STEP_GENERATION_FORMAT:
+                self.save_current_step_solid()
+            else:
+                self._save_current_surface_mesh(selected)
+
         def save_current_stl_mesh(self) -> None:
             """Export committed geometry as STL through the shared surface service."""
             self._save_current_surface_mesh(MESH_EXPORT_FORMAT_STL)
@@ -163,6 +176,9 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             self._save_current_surface_mesh(MESH_EXPORT_FORMAT_3MF)
 
         def _save_current_surface_mesh(self, mesh_format: str | None) -> None:
+            if self.current_mode == "Topology Optimization":
+                self.topology_workspace.export_result()
+                return
             if self.current_mode in {"Region Studio", "Contacts"} and getattr(self, "region_studio_project", None) is not None:
                 self.page_builder._region_studio_export_as(mesh_format)
                 return
@@ -248,10 +264,12 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             """Write the validated STEP solid in the shared background worker."""
             model, mesh = self._current_export_sources()
             source = getattr(self.current_model, "step_native_source", None) or getattr(self, "current_step_native_source", None)
+            from services.generation_format import STEP_GENERATION_FORMAT
+            require_native = getattr(self, "generation_format", None) == STEP_GENERATION_FORMAT
             self._start_background_task(
                 STEP_EXPORT_TASK_ID,
                 STEP_EXPORT_STATUS,
-                lambda cancel, progress: self._export_current_step_solid(filename, model, mesh, cancel, progress, source),
+                lambda cancel, progress: self._export_current_step_solid(filename, model, mesh, cancel, progress, source, require_native=require_native),
                 self._handle_step_solid_exported,
                 self._handle_step_solid_export_failed,
                 (getattr(self, "sticky_step_solid_btn", None),),
@@ -259,7 +277,7 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             )
 
         @staticmethod
-        def _export_step_solid_file(filename: str, vertices, faces, cancel_check=None, progress=None, native_source=None):
+        def _export_step_solid_file(filename: str, vertices, faces, cancel_check=None, progress=None, native_source=None, *, require_native=False):
             """Route desktop exports through the shared isolated STEP exporter."""
             from services.step_mesh_exporter import export_step_geometry
             from services.step_export_outcome import StepExportOutcome
@@ -267,7 +285,8 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
 
             path = Path(filename)
             output = path if path.suffix.lower() in {".step", ".stp"} else path.with_suffix(".step")
-            report = export_step_geometry(output, vertices, faces, cancel_check, progress or ignore_step_progress, native_source)
+            report = export_step_geometry(output, vertices, faces, cancel_check, progress or ignore_step_progress,
+                                          native_source, require_native=require_native)
             return StepExportOutcome(str(output), report)
 
         def _handle_step_solid_exported(self, output: object) -> None:
@@ -328,20 +347,17 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             self.preview_hint.show()
 
         def _start_texture_selection_instruction(self) -> None:
-            """Start the prominent red-yellow Ctrl instruction pulse."""
-            if not hasattr(self, "_texture_selection_hint_timer"):
-                self._texture_selection_hint_phase = False
-                self._texture_selection_hint_timer = QTimer(self)
-                self._texture_selection_hint_timer.setInterval(420)
-                self._texture_selection_hint_timer.timeout.connect(self._toggle_texture_selection_hint)
-            self._texture_selection_hint_timer.start()
+            """Show the persistent red Ctrl instruction at the viewport's lower-left."""
             from services.texture.selection_constants import SELECTION_MODIFIER_INSTRUCTION_WIDTH
             self.preview_hint.setFixedWidth(SELECTION_MODIFIER_INSTRUCTION_WIDTH)
             self.preview_hint.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            self._toggle_texture_selection_hint()
+            self.preview_hint.setStyleSheet(
+                "background: #FEE2E2; border: 2px solid #B91C1C; padding: 9px; "
+                "border-radius: 8px; color: #B91C1C; font-size: 13px; font-weight: 800;"
+            )
 
         def _stop_texture_selection_instruction(self) -> None:
-            """Stop the Ctrl instruction pulse and restore the normal hint style."""
+            """Hide the Ctrl instruction and restore the normal hint style."""
             timer = getattr(self, "_texture_selection_hint_timer", None)
             if timer is not None:
                 timer.stop()
@@ -351,16 +367,6 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             self.preview_hint.setStyleSheet(
                 "background: rgba(245,245,245,0.92); border: 1px dashed #B0BAC8; "
                 "padding: 9px; border-radius: 8px; color: #4A5670;"
-            )
-
-        def _toggle_texture_selection_hint(self) -> None:
-            """Alternate the non-blocking instruction between warning colors."""
-            self._texture_selection_hint_phase = not self._texture_selection_hint_phase
-            color = "#B91C1C" if self._texture_selection_hint_phase else "#92400E"
-            background = "#FEF3C7" if self._texture_selection_hint_phase else "#FEE2E2"
-            self.preview_hint.setStyleSheet(
-                f"background: {background}; border: 2px solid {color}; padding: 9px; "
-                f"border-radius: 8px; color: {color}; font-size: 13px; font-weight: 800;"
             )
 
         def apply_subdivision(self) -> None:
@@ -421,7 +427,8 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
                 self._capture_texture_preview_source(controller.selected_face_indices)
             selected = set(getattr(self, "_texture_apply_selected_faces", controller.selected_face_indices))
             from services.texture.processing_constants import TEXTURE_PREVIEW_BACKGROUND_FACE_THRESHOLD
-            if self.texture_preview_source_mesh.n_cells > TEXTURE_PREVIEW_BACKGROUND_FACE_THRESHOLD:
+            physical_preview = self._selected_texture_operation() != "equation" and "Texture Studio_feature_size" in self.inputs
+            if self._selected_texture_operation() == "coating" or physical_preview or self.texture_preview_source_mesh.n_cells > TEXTURE_PREVIEW_BACKGROUND_FACE_THRESHOLD:
                 self._start_async_texture_preview(selected)
                 return
             mesh, preview_selected = self._build_texture_preview_mesh(selected)
@@ -501,19 +508,26 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
 
         def _texture_preview_is_valid(self) -> bool:
             options = self._texture_displacement_options()
-            texture_type, projection = options["texture_type"], options["proj_mode"]
-            return not ((texture_type == "custom" and not getattr(self, "custom_img_path", None)) or (projection == "3d_procedural" and texture_type != "noise"))
+            return not (options["texture_type"] == "custom" and not getattr(self, "custom_img_path", None))
 
         def _texture_displacement_options(self) -> dict:
+            if self._selected_texture_operation() == "coating":
+                from ui_components.texture_coating_controls import coating_options
+                mode = "Pattern" if self.current_mode == "Pattern" else "Texture Studio"
+                return coating_options(self, mode)
             projection = self.inputs.get("Texture Studio_projection")
             scale = self.inputs.get("Texture Studio_feature_size")
             strength = self.inputs.get("Texture Studio_depth")
             direction = self.inputs.get("Texture Studio_direction")
-            modes = {0: "triplanar", 1: "cubic", 2: "cylindrical", 3: "spherical", 4: "z", 5: "y", 6: "x", 7: "3d_procedural"}
+            from services.texture.surface_style_catalog import TEXTURE_PROJECTION_MODES
+
+            modes = dict(enumerate(TEXTURE_PROJECTION_MODES))
             options = {"texture_type": self._selected_texture_type(), "proj_mode": modes.get(projection.currentIndex() if projection else 0, "triplanar")}
             options.update({"strength": strength.value() if strength else 0.2, "scale": scale.value() if scale else 3.0, "direction": direction.currentText() if direction else "Raised"})
             options.update(self._texture_mapping_options())
             options["custom_img_path"] = getattr(self, "custom_img_path", None)
+            options["feature_size_mm"] = scale.value() if scale else 3.0
+            options["gap_mm"] = self._texture_input_value("gap_mm", 1.0)
             return options
 
         def _texture_mapping_options(self) -> dict:
@@ -636,7 +650,10 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             operation = self._selected_texture_operation()
             options = self._texture_equation_options() if operation == "equation" else self._texture_displacement_options()
             settings = self._texture_apply_settings()
-            button = self.inputs.get("Texture Studio_apply_btn")
+            if self.current_mode == "Pattern":
+                settings["workspace"] = "Pattern"
+            mode = "Pattern" if self.current_mode == "Pattern" else "Texture Studio"
+            button = self.inputs.get(f"{mode}_apply_btn")
             self._start_background_task(
                 "texture-apply",
                 "Applying full-quality texture...",
@@ -656,9 +673,18 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
         def _apply_texture_payload(cls, payload, selected, operation, options, settings):
             """Prepare and displace one worker-owned full-quality mesh."""
             mesh = cls._texture_mesh_from_payload(payload)
-            mesh, selected, refined = cls._prepare_texture_apply_mesh(mesh, selected, settings)
+            before_area = float(mesh.area)
+            refined = False
+            if operation != "coating":
+                effective = dict(settings)
+                if options.get("feature_size_mm") is not None:
+                    from services.texture.processing_constants import TEXTURE_SAMPLES_PER_FEATURE
+                    effective["resolution"] = min(effective["resolution"], options["feature_size_mm"] / TEXTURE_SAMPLES_PER_FEATURE)
+                mesh, selected, refined = cls._prepare_texture_apply_mesh(mesh, selected, effective)
             displaced = cls._apply_full_quality_texture(mesh, selected, operation, options)
-            return cls._texture_mesh_payload(displaced), selected, {"refined": refined}
+            if operation == "coating":
+                selected = set()
+            return cls._texture_mesh_payload(displaced), selected, {"refined": refined, "area_before": before_area, "area_after": float(displaced.area)}
 
         @staticmethod
         def _prepare_texture_apply_mesh(mesh, selected, settings):
@@ -672,6 +698,12 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
 
         @staticmethod
         def _apply_full_quality_texture(mesh, selected, operation, options):
+            if operation == "coating":
+                from services.texture.geometry_coating import apply_geometry_coating
+                result = apply_geometry_coating(mesh, selected, **options)
+                if not result.is_success:
+                    raise ValueError(result.error)
+                return result.value
             if operation != "equation":
                 from services.texture import apply_displacement
                 return apply_displacement(mesh, selected, **options)
@@ -703,6 +735,9 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             stages = ["Full-quality texture applied"]
             if details["refined"]:
                 stages.append("adaptive mesh")
+            if details.get("area_before", 0) > 0:
+                before, after = details["area_before"], details["area_after"]
+                stages.append(f"Area: {before:.3f} -> {after:.3f} mm2 ({100 * (after / before - 1):+.2f}%)")
             return " | ".join(stages)
 
         def _handle_texture_apply_failed(self, reason: str) -> None:
@@ -769,6 +804,10 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
 
         def preview_advanced_brick_pattern(self) -> None:
             """Show a texture-only brick preview without generating brick geometry."""
+            from ui_components.texture_coating_controls import pattern_uses_coating
+            if pattern_uses_coating(self):
+                self.preview_texture_operation()
+                return
             context = self._advanced_brick_preview_context()
             if context is None:
                 return
@@ -781,7 +820,7 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             controller = getattr(self, "selection_controller", None)
             if controller is None or not controller.selected_face_indices or self.current_mesh is None:
                 log_advanced_brick_apply("UI visual preview rejected: no selected surface")
-                self.status.setText("Select surface faces before previewing the brick pattern.")
+                self.status.setText("Select surface faces before previewing the architectural pattern.")
                 return None
             payload = self._texture_mesh_payload(self.current_mesh)
             selected = set(controller.selected_face_indices)
@@ -817,11 +856,15 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
 
         def apply_advanced_brick_pattern(self) -> None:
             """Append closed brick shells to the current STL-compatible mesh."""
+            from ui_components.texture_coating_controls import pattern_uses_coating
+            if pattern_uses_coating(self):
+                self.apply_texture_operation()
+                return
             from services.advanced_brick_apply_log import log_advanced_brick_apply
             controller = getattr(self, "selection_controller", None)
             if controller is None or not controller.selected_face_indices or self.current_mesh is None:
                 log_advanced_brick_apply("UI apply rejected: no selected surface")
-                self.status.setText("Select surface faces before applying the brick pattern.")
+                self.status.setText("Select surface faces before applying the architectural pattern.")
                 return
             source = self.current_mesh.copy(deep=True)
             selected = set(controller.selected_face_indices)
@@ -832,7 +875,7 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             button = self.inputs.get(f"{PATTERN_MODE}_apply_btn")
             log_advanced_brick_apply("UI STL apply requested: cells=%s selected=%s", source.n_cells, len(selected))
             started = self._start_background_task(
-                "advanced-brick-apply", "Applying bricks to STL mesh...",
+                "advanced-brick-apply", "Applying architectural pattern to STL mesh...",
                 lambda cancel_check: self._apply_advanced_brick_payload(payload, selected, pattern, cancel_check, alignment),
                 lambda applied: self._commit_advanced_brick_pattern(applied, source, selected, pattern, alignment),
                 self._handle_advanced_brick_apply_failed, (button,), cancellable=True,
@@ -859,7 +902,9 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             log_advanced_brick_apply("UI commit started")
             from services.texture.operation_descriptor_factory import build_baked_operation_descriptor
 
-            descriptor = build_baked_operation_descriptor("pattern", "Solid Brick Pattern")
+            from services.texture.architectural_patterns import ARCHITECTURAL_LABELS
+            title = "Solid Brick Pattern" if pattern.kind == "brick" else f"{ARCHITECTURAL_LABELS[pattern.kind]} Pattern"
+            descriptor = build_baked_operation_descriptor("pattern", title)
             self._record_texture_history(source_mesh, source_selected, descriptor)
             log_advanced_brick_apply("UI history recorded")
             geometry, regions = baked_payload
@@ -883,17 +928,18 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             """Restore the source and controls of the most recently applied brick pattern."""
             state = getattr(self, "_advanced_brick_edit_state", None)
             if state is None:
-                self.status.setText("No applied brick pattern is available to edit.")
+                self.status.setText("No applied architectural pattern is available to edit.")
                 return
             if not state.matches_applied_mesh(self.current_mesh):
-                self.status.setText("The model changed after the brick operation; use Undo to edit safely.")
+                self.status.setText("The model changed after the pattern operation; use Undo to edit safely.")
                 return
-            self.current_mesh = state.source_mesh.copy(deep=True)
+            if not self._move_texture_history(self.texture_history.undo, self.texture_operation_tree.undo, "Pattern restored for editing."):
+                return
             self._restore_advanced_brick_controls(state)
             self._activate_advanced_brick_source(set(state.selected_ids))
             self._advanced_brick_edit_state = None
             self._set_advanced_brick_edit_enabled(False)
-            self.status.setText("Applied bricks restored for editing. Preview, then Apply to replace them.")
+            self.status.setText("Applied pattern restored for editing. Preview, then Apply to replace it.")
 
         def _create_advanced_brick_edit_state(self, source_mesh, selected_ids: set[int], pattern, alignment):
             """Preserve the source and settings required to revise an applied pattern."""
@@ -905,8 +951,11 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             """Load stored brick parameters into the active advanced pattern controls."""
             from services.texture.surface_style_catalog import TEXTURE_PATTERN_PREFIX
             values = (state.pattern.width_mm, state.pattern.height_mm, state.pattern.joint_mm, state.pattern.relief_mm)
+            from services.texture.architectural_patterns import ARCHITECTURAL_LABELS
+            self.inputs[f"{TEXTURE_PATTERN_PREFIX}_coating_shape"].setCurrentText(ARCHITECTURAL_LABELS[state.pattern.kind])
             for name, value in zip(("brick_width", "brick_height", "joint_width", "relief_depth"), values):
                 self.inputs[f"{TEXTURE_PATTERN_PREFIX}_{name}"].setValue(value)
+            self.inputs[f"{TEXTURE_PATTERN_PREFIX}_joint_enabled"].setChecked(state.pattern.joint_mm > 0)
             self.inputs[f"{TEXTURE_PATTERN_PREFIX}_grid_angle"].setValue(state.alignment.angle_degrees)
             self.advanced_brick_color = state.color
             self._sync_advanced_brick_color_button()
@@ -937,8 +986,15 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             from services.texture.advanced_brick_pattern_definition import AdvancedBrickPattern
             from services.texture.surface_style_catalog import TEXTURE_PATTERN_PREFIX
             names = ("brick_width", "brick_height", "joint_width", "relief_depth")
-            values = (self.inputs[f"{TEXTURE_PATTERN_PREFIX}_{name}"].value() for name in names)
-            return AdvancedBrickPattern(*values)
+            values = [self.inputs[f"{TEXTURE_PATTERN_PREFIX}_{name}"].value() for name in names]
+            joint_enabled = self.inputs.get(f"{TEXTURE_PATTERN_PREFIX}_joint_enabled")
+            if joint_enabled is not None and not joint_enabled.isChecked():
+                values[2] = 0.0
+            from services.texture.architectural_patterns import ARCHITECTURAL_LABELS
+            selector = self.inputs.get(f"{TEXTURE_PATTERN_PREFIX}_coating_shape")
+            label = selector.currentText() if selector is not None else "Brick"
+            kind = next((key for key, value in ARCHITECTURAL_LABELS.items() if value == label), "brick")
+            return AdvancedBrickPattern(*values, kind=kind)
 
         def _advanced_brick_alignment_definition(self):
             """Return the globally anchored direction definition for the brick grid."""
@@ -986,18 +1042,19 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             self._clear_brick_pattern_preview()
             if not patches or self.plotter is None:
                 return
-            texture = self._advanced_brick_preview_texture()
-            overlays = [self._create_brick_texture_overlay(patch, texture) for patch in patches]
+            texture = self._advanced_brick_preview_texture() if patches[0].texture_bounds is None else None
+            overlays = [self._create_brick_texture_overlay(patch, texture if patch.texture_bounds is None
+                        else self._advanced_brick_preview_texture(patch.texture_bounds)) for patch in patches]
             self._brick_pattern_preview = overlays
             for overlay in overlays:
                 self.plotter.add(overlay)
             self.plotter.render()
 
-        def _advanced_brick_preview_texture(self):
+        def _advanced_brick_preview_texture(self, bounds=None):
             """Build the current colorized procedural brick image."""
             from services.texture.advanced_brick_visual_texture import build_advanced_brick_visual_texture
 
-            return build_advanced_brick_visual_texture(self._advanced_brick_definition(), self._brick_preview_color())
+            return build_advanced_brick_visual_texture(self._advanced_brick_definition(), self._brick_preview_color(), bounds)
 
         @staticmethod
         def _create_brick_texture_overlay(patch, texture):
@@ -1006,7 +1063,7 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
 
             from services.texture.advanced_brick_visual_constants import ADVANCED_BRICK_TEXTURE_ALPHA
             overlay = vedo.Mesh(patch.surface)
-            overlay.texture(texture, tcoords=patch.texture_coordinates, repeat=True)
+            overlay.texture(texture, tcoords=patch.texture_coordinates, repeat=patch.texture_bounds is None)
             overlay.alpha(ADVANCED_BRICK_TEXTURE_ALPHA).pickable(False)
             overlay.mapper.SetResolveCoincidentTopologyToPolygonOffset()
             return overlay
@@ -1026,6 +1083,10 @@ class MainWindowGeometryProjectMixin(GeometryBackgroundCallbacksMixin, TexturePr
             self.plotter.render()
 
         def closeEvent(self, event) -> None:
+            topology = getattr(self, "topology_workspace", None)
+            if topology is not None and not topology.prepare_close():
+                event.ignore()
+                return
             self._close_main_render_settings()
             self.stop_active_operations()
             self.generation_lifecycle.stop_thread_for_shutdown()

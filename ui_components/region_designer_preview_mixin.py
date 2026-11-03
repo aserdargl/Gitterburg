@@ -280,7 +280,13 @@ class RegionDesignerPreviewMixin:
                 self._set_host_status(status)
             except Exception as exc:
                 self.preview_hint.setText("Preview failed")
-                show_error_box(self, "Region Designer", str(exc))
+                show_error_box(
+                    self,
+                    "Region Designer",
+                    "Preview could not be updated.",
+                    informative_text=str(exc),
+                    source_error=exc,
+                )
             finally:
                 self.preview_btn.setEnabled(True)
                 self.final_btn.setEnabled(True)

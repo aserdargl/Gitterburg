@@ -90,6 +90,7 @@ class FieldEvaluationInput:
     real_z: np.ndarray
     lengths: list[float]
     mask: np.ndarray
+    assembly_object_axes: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
 
 
 def evaluate_model_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
@@ -322,7 +323,7 @@ def _sequential_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult
     profiler = GenerationPhaseProfiler()
     source = input_data.values.get(EXISTING_HYBRID_SOURCE_KEY)
     source = source if isinstance(source, ExistingHybridSource) else None
-    field, thickness, signed, desc, _merge_equations, structure_thicknesses = _build_sequential_merge(input_data.mode, input_data.values.get("structures", []), input_data.values.get("merge_regions", []), axis, input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid, input_data.eval_real_x, input_data.eval_real_y, input_data.eval_real_z, input_data.lengths, input_data.mask, coordinates_enabled, arrangement, str(input_data.values.get(COMPUTE_BACKEND_PREFERENCE_KEY, COMPUTE_BACKEND_AUTO)), backends.append, profiler, source)
+    field, thickness, signed, desc, _merge_equations, structure_thicknesses = _build_sequential_merge(input_data.mode, input_data.values.get("structures", []), input_data.values.get("merge_regions", []), axis, input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid, input_data.eval_real_x, input_data.eval_real_y, input_data.eval_real_z, input_data.lengths, input_data.mask, coordinates_enabled, arrangement, str(input_data.values.get(COMPUTE_BACKEND_PREFERENCE_KEY, COMPUTE_BACKEND_AUTO)), backends.append, profiler, source, input_data.assembly_object_axes, input_data.values.get("assembly_feature_order", ()))
     label = "Hybrid Merge" if input_data.mode == "Hybrid" else "Fusion Merge"
     return FieldEvaluationResult(field, visualization_field=thickness, visualization_label=label, thickness_field=thickness, signed_field_override=signed, description=desc, backend=_combined_backend(backends), structure_thicknesses=structure_thicknesses, profile=profiler.snapshot())
 

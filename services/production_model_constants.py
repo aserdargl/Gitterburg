@@ -9,8 +9,9 @@ PRODUCTION_BUTTON_WIDTH = 112
 PRODUCTION_MODEL_ITEMS = ((MESH_PRODUCTION, "Mesh (current)"), (CAD_PRODUCTION, "CAD (B-Rep)"))
 PRODUCTION_TOOLTIP = "Production model: {label}"
 CAD_SUPPORT_NOTICE = (
-    "CAD builds native analytic B-Rep where supported and validated mesh-derived "
-    "B-Rep for every other generated surface. Mesh remains the default backend."
+    "STEP constructs native CAD geometry directly. Unsupported settings stop generation. "
+    "TPMS currently supports S. Primitive Solid at 50% density inside a cuboid, "
+    "up to 27 cells, with an explicit surface tolerance."
 )
 CAD_MAX_SEGMENTS = 512
 CAD_LIMIT_NOTICE = "Native CAD currently supports up to 512 source struts per model."
@@ -31,7 +32,7 @@ CAD_SETTING_NOTICE = "Native CAD does not support {label}: {actual}. Supported {
 CAD_IMPORTED_NOTICE = "Native CAD clipping requires an unchanged STEP/IGES solid with a matching CAD snapshot."
 CAD_MODIFIER_NOTICE = (
     "Native CAD does not support these enabled features: {features}. "
-    "The hybrid CAD route will preserve them in mesh-derived B-Rep."
+    "Direct STEP generation requires supported CAD features."
 )
 CAD_BLOCKED_LABELS = {
     "boundary_layers_enabled": "Boundary layers", "center_gap_enabled": "Center gap",

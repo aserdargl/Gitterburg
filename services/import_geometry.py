@@ -12,6 +12,7 @@ import numpy as np
 import pyvista as pv
 
 from services.import_geometry_constants import (
+    IMPORTED_CAD_FACE_ID_ARRAY,
     IMPORT_GEOMETRY_3MF_EXTENSION,
     IMPORT_GEOMETRY_IGES_EXTENSIONS,
     IMPORT_GEOMETRY_STEP_EXTENSIONS,
@@ -50,14 +51,16 @@ def load_imported_geometry(path: str, brep_deflection: float | None = None) -> I
 def _load_native_geometry(source, brep_deflection):
     from services.step_geometry_reader import _load_step_shape
     from services.iges_geometry_reader import _load_iges_shape
-    from services.brep_tessellation import tessellate_shape
+    from services.brep_tessellation import tessellate_shape_with_face_ids
     from services.step_native_kernel import snapshot_brep
     from services.step_native_source import StepNativeSource, mesh_fingerprint
 
     reader = _load_step_shape if source.suffix.lower() in IMPORT_GEOMETRY_STEP_EXTENSIONS else _load_iges_shape
     shape = reader(source)
-    vertices, faces = tessellate_shape(shape, _resolve_brep_deflection(brep_deflection))
-    mesh = _clean_imported_surface(pv.PolyData(vertices, _pyvista_faces(faces)))
+    vertices, faces, identifiers = tessellate_shape_with_face_ids(shape, _resolve_brep_deflection(brep_deflection))
+    mesh = pv.PolyData(vertices, _pyvista_faces(faces))
+    mesh.cell_data[IMPORTED_CAD_FACE_ID_ARRAY] = identifiers
+    mesh = _clean_imported_surface(mesh)
     fingerprint = mesh_fingerprint(mesh.points, mesh.faces.reshape(-1, 4)[:, 1:])
     native = StepNativeSource("brep", snapshot_brep(shape), fingerprint)
     return ImportedGeometry(str(source), source.name, mesh, native)

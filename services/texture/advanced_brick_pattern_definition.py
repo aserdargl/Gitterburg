@@ -22,6 +22,7 @@ class AdvancedBrickPattern:
     height_mm: float
     joint_mm: float
     relief_mm: float
+    kind: str = "brick"
 
     def horizontal_period_mm(self) -> float:
         """Return the repeating width of one brick and its joint."""

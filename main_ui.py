@@ -77,8 +77,10 @@ from ui_components.main_window_generation_mixin import MainWindowGenerationMixin
 from ui_components.main_window_geometry_project_mixin import MainWindowGeometryProjectMixin
 from ui_components.main_window_language_audio_mixin import MainWindowLanguageAudioMixin
 from ui_components.background_task_mixin import BackgroundTaskMixin
+from ui_components.workspace_objects_mixin import WorkspaceObjectsMixin
 
 class GitterburgApp(
+    WorkspaceObjectsMixin,
     MainWindowFormMixin,
     MainWindowModeStateMixin,
     MainWindowGenerationMixin,
@@ -152,6 +154,7 @@ class GitterburgApp(
         self.render_preset_repository = dependencies.render_preset_repository
         self.texture_history = dependencies.texture_history
         self.texture_operation_tree = dependencies.texture_operation_tree
+        self.workspace_objects = dependencies.workspace_objects
 
     def _initialize_main_window_state(self, initial_state: MainWindowInitialState) -> None:
         apply_main_window_initial_state(self, initial_state, APP_VERSION)

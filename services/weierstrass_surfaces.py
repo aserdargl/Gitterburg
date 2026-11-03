@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import numpy as np
-from scipy.spatial import cKDTree
 
 from services.weierstrass_repetition import repeated_surface_points
 
@@ -54,6 +53,8 @@ def parametric_distance_field(
     repeat_counts: tuple[int, int, int] = (1, 1, 1),
 ) -> np.ndarray:
     """Approximate distance from a Cartesian grid to a sampled minimal surface."""
+    from scipy.spatial import cKDTree
+
     points = sample_parametric_surface(surface_name, parameter_min, parameter_max, parameter_samples, scale)
     bounds = tuple((float(np.min(grid)), float(np.max(grid))) for grid in (x_grid, y_grid, z_grid))
     points = repeated_surface_points(points, bounds, repeat_counts)

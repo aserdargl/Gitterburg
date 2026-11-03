@@ -16,6 +16,7 @@ def tpms_values(**overrides):
                   lattice_family="tpms", tpms="S. Primitive", density=50.0,
                   tpms_morphology="Solid", tpms_solid_phase="Phase A",
                   production_model="cad", cad_surface_tolerance_mm=0.001)
+    values["generation_format"] = "STEP"
     return {**values, **overrides}
 
 
@@ -28,7 +29,7 @@ def test_primitive_cad_comes_from_equation_and_survives_step(tmp_path):
     assert model.stats.solid_volume == pytest.approx(4.0, rel=1e-5)
     assert model.profile["cad_tpms_sampled_deviation_mm"] <= 0.001
     report = export_step_geometry(tmp_path / "primitive.step", model.vertices, model.faces,
-                                  native_source=model.step_native_source)
+                                  native_source=model.step_native_source, require_native=True)
     assert report["representation"] == "native"
     assert report["solids"] == 1 and report["faces"] == 54
 

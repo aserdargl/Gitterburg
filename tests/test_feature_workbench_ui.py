@@ -91,6 +91,20 @@ class FeatureWorkbenchUiTest(unittest.TestCase):
         self.assertIn(route.key, self.workbench.route_keys())
         self.assertGreater(self.probe.saved, 0)
 
+    def test_selection_refresh_does_not_reenter_an_initialized_route(self) -> None:
+        """Refreshing the current feature must preserve its controls and values."""
+        from unittest.mock import patch
+
+        self.probe._created_mode_pages = {self.probe.current_mode}
+        with patch.object(self.probe, "switch_main_tab") as main, \
+             patch.object(self.probe, "switch_sub_tab") as sub:
+            self.workbench.refresh_selection()
+            main.assert_not_called()
+            sub.assert_not_called()
+        route = next(route for route in self.workbench.routes if route.key == "lattice:Gradient")
+        self.workbench.add_feature(route)
+        self.assertEqual("Gradient", self.probe.current_mode)
+
     def test_single_add_menu_owns_current_model_transformations(self) -> None:
         """One Add Feature control must own the sequential transformation path."""
         actions = self.workbench.add_button.menu().actions()
@@ -180,21 +194,22 @@ class FeatureWorkbenchUiTest(unittest.TestCase):
         self.assertEqual("Add Feature", self.workbench.add_button.text())
         self.assertEqual("Select Surface", SURFACE_SELECT_BUTTON_LABEL)
 
-    def test_history_window_undo_uses_the_central_remove_path(self) -> None:
-        """Undo Selected must remove the selected operation without a fallback path."""
+    def test_history_window_remove_uses_the_central_remove_path(self) -> None:
+        """Remove must delete the selected model through the shared path."""
         route = next(route for route in self.workbench.routes if route.key == "tpms:Normal")
         self.workbench.add_feature(route)
-        self.workbench.history_dialog.undo_button.click()
+        self.workbench.history_dialog.remove_button.click()
         self.assertEqual(["lattice:Normal"], self.workbench.route_keys())
 
 
-    def test_feature_rail_commands_are_readable_and_equal_width(self) -> None:
-        """Add and Remove must use the shared readable button geometry."""
-        self.workbench.panel.resize(600, 700)
-        self.workbench.panel.show()
+    def test_feature_rail_commands_fit_their_labels(self) -> None:
+        """Commands must retain enough room for their text and menu indicator."""
+        self.workbench.command_bar.resize(900, 50)
+        self.workbench.command_bar.show()
         QApplication.processEvents()
-        width_delta = abs(self.workbench.add_button.width() - self.workbench.remove_button.width())
-        self.assertLessEqual(width_delta, 16)
+        from ui_components.command_bar import command_button_width
+        for button in (self.workbench.add_button, self.workbench.remove_button):
+            self.assertGreaterEqual(button.width(), command_button_width(button, True))
         self.assertGreater(self.workbench.add_button.width(), self.workbench.add_button.height())
 
     def test_family_folder_is_directly_below_model_root(self) -> None:
@@ -328,6 +343,30 @@ class FeatureWorkbenchUiTest(unittest.TestCase):
         self.assertIsNotNone(self.workbench.active_feature_source())
         self.assertEqual("Gradient", self.probe.current_mode)
 
+    def test_post_mesh_twist_cannot_silently_feed_hybrid(self) -> None:
+        """A deformed mesh must not masquerade as its undeformed implicit field."""
+        self._set_generated_model()
+        self.probe._collect_mode_values = lambda _mode: {
+            "length": 2.0, "width": 3.0, "height": 4.0,
+            "mesh": 0.2, "boundary": "Cuboid", "radius": 0.0,
+            "twist_after_generated": True,
+        }
+        self.assertFalse(self.workbench.add_feature_from_current("Hybrid"))
+        self.assertIn("field-space Twist", self.probe.status.text())
+
+    def test_normal_gradient_field_twist_hybrid_chain(self) -> None:
+        """The requested staged field chain must preserve its Twist settings."""
+        self._set_generated_model()
+        self.assertTrue(self.workbench.add_feature_from_current("Gradient"))
+        self._set_generated_model()
+        self.probe._collect_mode_values = lambda _mode: {
+            "length": 2.0, "width": 3.0, "height": 4.0,
+            "mesh": 0.2, "boundary": "Cuboid", "radius": 0.0,
+            "twist_enabled": True, "twist_after_generated": False,
+        }
+        self.assertTrue(self.workbench.add_feature_from_current("Hybrid"))
+        self.assertTrue(self.workbench.active_feature_source().base_values["twist_enabled"])
+
     def test_classic_hybrid_remains_independently_selectable(self) -> None:
         """Classic Add Feature must preserve the original direct Hybrid route."""
         route = next(route for route in self.workbench.routes if route.key == "lattice:Hybrid")
@@ -351,6 +390,59 @@ class FeatureWorkbenchUiTest(unittest.TestCase):
         self.workbench.add_feature_new_way(route)
         self.workbench.add_feature(route)
         self.assertIsNone(self.workbench.active_feature_source())
+
+    def test_search_matches_families_and_preserves_active_model(self) -> None:
+        tpms = next(route for route in self.workbench.routes if route.key == "tpms:Normal")
+        self.workbench.add_feature(tpms)
+        self.workbench.history_dialog.search.setText("truss")
+        self.assertTrue(self.workbench.groups["tpms"].isHidden())
+        self.assertFalse(self.workbench.items["lattice:Normal"].isHidden())
+        self.assertEqual("tpms:Normal", self.workbench.active_route_key)
+        self.assertFalse(self.workbench.history_dialog.remove_button.isEnabled())
+        self.workbench.history_dialog.active_button.click()
+        self.assertEqual("", self.workbench.history_dialog.search.text())
+        self.assertIs(self.workbench.tree.currentItem(), self.workbench.items[tpms.key])
+
+    def test_active_marker_updates_when_a_model_is_selected(self) -> None:
+        route = next(route for route in self.workbench.routes if route.key == "tpms:Normal")
+        self.workbench.add_feature(route)
+        self.workbench.tree.setCurrentItem(self.workbench.items["lattice:Normal"])
+        self.assertEqual("Active", self.workbench.items["lattice:Normal"].text(1))
+        self.assertEqual("", self.workbench.items[route.key].text(1))
+        self.assertEqual("Normal", self.probe.current_mode)
+        self.assertEqual("lattice", self.probe.current_main_tab)
+
+    def test_navigator_shows_captured_source_and_can_search_it(self) -> None:
+        self._set_generated_model()
+        self.workbench.add_feature_from_current("Hybrid")
+        self.assertEqual("Normal Product", self.workbench.items["lattice:Hybrid"].text(2))
+        self.workbench.history_dialog.search.setText("Normal Product")
+        self.assertFalse(self.workbench.items["lattice:Hybrid"].isHidden())
+        self.assertTrue(self.workbench.items["lattice:Normal"].isHidden())
+
+    def test_removing_active_solid_selects_remaining_solid(self) -> None:
+        self.workbench.add_solid(SOLID_BOX, SOLID_SURFACE_XY)
+        first = self.workbench.active_solid_id
+        self.workbench.add_solid(SOLID_BOX, SOLID_SURFACE_XY)
+        self.workbench.history_dialog.remove_button.click()
+        self.assertEqual(first, self.workbench.active_solid_id)
+        self.assertEqual("Active", self.workbench.solid_items[first].text(1))
+
+    def test_empty_restore_clears_stale_actions_and_viewport(self) -> None:
+        self.workbench.restore_route_keys([])
+        self.assertIsNone(self.workbench.active_route_key)
+        self.assertFalse(self.workbench.history_dialog.active_button.isEnabled())
+        self.assertFalse(self.workbench.history_dialog.remove_button.isEnabled())
+        self.assertEqual("Models (0)", self.workbench.history_dialog.summary.text())
+        self.assertGreater(self.probe.cleared, 0)
+
+    def test_navigator_add_uses_existing_generation_route(self) -> None:
+        menu = self.workbench.history_dialog.add_button.menu()
+        actions = menu.actions()
+        family = next(action.menu() for action in actions if action.text() == "TPMS")
+        family.actions()[0].trigger()
+        self.assertEqual("tpms:Normal", self.workbench.active_route_key)
+        self.assertGreater(self.probe.saved, 0)
 
     def _set_generated_model(self) -> None:
         shape = (8, 8, 8)

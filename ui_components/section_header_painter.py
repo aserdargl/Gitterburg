@@ -14,7 +14,7 @@ from .section_header_constants import (
 )
 
 
-def paint_section_header(group, title: str, hovered: bool) -> None:
+def paint_section_header(group, title: str, hovered: bool, *, show_arrow: bool = True) -> None:
     """Draw a stable header with disclosure, elided text, and keyboard focus."""
     painter = QPainter(group)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -24,7 +24,8 @@ def paint_section_header(group, title: str, hovered: bool) -> None:
     inset = HEADER_BORDER_INSET
     painter.drawRoundedRect(rect.adjusted(inset, inset, -inset, -inset), HEADER_RADIUS, HEADER_RADIUS)
     _paint_label(painter, rect, title)
-    _paint_arrow(painter, rect, group.isChecked())
+    if show_arrow:
+        _paint_arrow(painter, rect, group.isChecked())
     if group.hasFocus():
         _paint_focus(painter, rect)
     painter.end()

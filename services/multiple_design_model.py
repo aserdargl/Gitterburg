@@ -11,6 +11,8 @@ from core.analysis import MeshStats
 from services.model_entities import GeneratedModel
 from services.model_service_fields import clear_generation_stage_prefix, set_generation_stage, set_generation_stage_prefix
 from services.model_service_constants import FUSION_RESULT_MODES
+from services.mesh_auto_policy import with_auto_mesh_resolution
+from services.mesh_auto_spacing_constants import AUTO_MESH_ACTIVE_KEY
 from services.merge_coordinate import build_merge_coordinate
 from services.multiple_design_constants import (
     MULTIPLE_DEFAULT_ANISO_CELL_X,
@@ -105,9 +107,12 @@ def generate_multiple_model(
     cancel_check: Any | None = None,
     is_preview: bool = False,
 ) -> GeneratedModel:
-    """Generate side-by-side sample variants as one preview model."""
+    """Generate all samples sequentially at the requested output quality."""
     samples = _sample_values(values)
-    parts = _generate_sample_parts(samples, generator, mesh_pts_override, point_budget, cancel_check, is_preview)
+    parts = _generate_sample_parts(
+        samples, generator, mesh_pts_override, point_budget, cancel_check,
+        is_preview, bool(values.get(AUTO_MESH_ACTIVE_KEY)),
+    )
     spacing = float(values.get(MULTIPLE_SAMPLE_SPACING_KEY, MULTIPLE_DEFAULT_SPACING_MM))
     grid_x = max(int(values.get(MULTIPLE_GRID_X_KEY, len(samples)) or len(samples)), 1)
     grid_y = max(int(values.get(MULTIPLE_GRID_Y_KEY, 1) or 1), 1)
@@ -123,6 +128,7 @@ def _generate_sample_parts(
     point_budget: int | None,
     cancel_check: Any | None,
     is_preview: bool,
+    auto_mesh: bool,
 ) -> list[MultipleSamplePart]:
     parts = []
     for index, sample in enumerate(samples):
@@ -135,6 +141,7 @@ def _generate_sample_parts(
             point_budget,
             cancel_check,
             is_preview,
+            auto_mesh,
         )
         parts.append(part)
     return parts
@@ -149,13 +156,14 @@ def _generate_sample_part(
     point_budget: int | None,
     cancel_check: Any | None,
     is_preview: bool,
+    auto_mesh: bool,
 ) -> MultipleSamplePart:
     _raise_if_cancelled(cancel_check)
     prefix = f"multiple sample {index + 1}/{total}: {_sample_name(sample, index)}"
     set_generation_stage_prefix(prefix)
     try:
         set_generation_stage("starting")
-        model = _generate_sample(sample, generator, mesh_pts_override, point_budget, cancel_check, is_preview)
+        model = _generate_sample(sample, generator, mesh_pts_override, point_budget, cancel_check, is_preview, auto_mesh)
         part = _sample_part(model)
         del model
         return part
@@ -184,8 +192,12 @@ def _generate_sample(
     point_budget: int | None,
     cancel_check: Any | None,
     is_preview: bool,
+    auto_mesh: bool,
 ) -> GeneratedModel:
-    return generator(_mode_for_sample(sample), _values_for_sample(sample), mesh_pts_override, point_budget, cancel_check, is_preview)
+    values = _values_for_sample(sample)
+    if auto_mesh:
+        values = with_auto_mesh_resolution(values)
+    return generator(_mode_for_sample(sample), values, mesh_pts_override, point_budget, cancel_check, is_preview)
 
 
 def _mode_for_sample(sample: dict[str, Any]) -> str:

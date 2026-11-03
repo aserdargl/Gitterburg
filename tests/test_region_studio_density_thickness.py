@@ -1,70 +1,78 @@
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
-from PySide6.QtWidgets import QApplication
+import numpy as np
+from PySide6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox
 
-from services.model_service_constants import FIELD_THICKNESS_KEY
+from services.wall_parameter_solver import FamilyCalibration
 from ui_components.region_studio_controls_mixin import RegionStudioControlsMixin
-
-
-ROOT = Path(__file__).resolve().parents[1]
+from ui_components.region_studio_visual_sync_mixin import RegionStudioVisualSyncMixin
 
 
 class RegionStudioDensityThicknessTest(unittest.TestCase):
-    """Regression checks for CAD region density/thickness controls."""
-
-    def test_region_card_uses_density_thickness_toggle(self) -> None:
-        """CAD region cards must not return to the old density-only control."""
-        source = (ROOT / "ui_components" / "region_studio_contacts_mixin.py").read_text(encoding="utf-8")
-        sync_source = (ROOT / "ui_components" / "region_studio_visual_sync_mixin.py").read_text(encoding="utf-8")
-
-        self.assertIn("_region_studio_density_thickness_control(recipe)", source)
-        self.assertIn('"density_mode": density["mode"]', source)
-        self.assertIn("recipe.thickness_control_mode = self._region_studio_control_thickness_mode(control)", sync_source)
-        self.assertIn("recipe.field_thickness = self._region_studio_control_field_thickness(control)", sync_source)
-        self.assertNotIn('_region_studio_labeled_spin("Density", 0.0, 100.0, recipe.density', source)
-
-    def test_cad_labeled_controls_keep_input_above_range(self) -> None:
-        """CAD labeled boxes must render label, input, then range text."""
-        source = (ROOT / "ui_components" / "region_studio_controls_mixin.py").read_text(encoding="utf-8")
-
-        spin_block = source.split("def _region_studio_labeled_spin", maxsplit=1)[1]
-        spin_block = spin_block.split("def _region_studio_density_thickness_control", maxsplit=1)[0]
-        self.assertLess(spin_block.index("box_layout.addWidget(spin)"), spin_block.index("box_layout.addWidget(range_label)"))
-        self.assertIn("button.setFixedSize(82, 16)", source)
-
-    def test_cad_density_button_stays_after_input_stack(self) -> None:
-        """CAD density/thickness button must not push the spinbox below other inputs."""
-        source = (ROOT / "ui_components" / "region_studio_controls_mixin.py").read_text(encoding="utf-8")
-
-        block = source.split("def _region_studio_density_thickness_control", maxsplit=1)[1]
-        block = block.split("def _region_studio_density_thickness_button", maxsplit=1)[0]
-        self.assertIn('control["box"].layout().addWidget(mode_button)', block)
-        self.assertNotIn('control["box"].layout().insertWidget(0, mode_button)', block)
-        self.assertNotIn('control["box"].layout().removeWidget(control["label"])', block)
-
-    def test_cad_wall_control_stays_on_basic_input_row(self) -> None:
-        """CAD Cell, density/thickness, Mesh, and Wall inputs must share one row."""
-        source = (ROOT / "ui_components" / "region_studio_contacts_mixin.py").read_text(encoding="utf-8")
-
-        self.assertIn('for widget in (cell["box"], density["box"], mesh["box"], wall["box"])', source)
-        self.assertNotIn("mapping_row = QHBoxLayout()", source)
-
-    def test_first_density_to_thickness_switch_uses_one_mm_default(self) -> None:
-        """Switching a 30 percent density region to thickness must show 1 mm."""
+    def setUp(self) -> None:
         QApplication.instance() or QApplication([])
-        host = RegionStudioControlsMixin()
-        recipe = SimpleNamespace(density=30.0)
+        self.host = RegionStudioControlsMixin()
+        recipe = SimpleNamespace(density=30.0, field_thickness=0.3)
+        pair = self.host._region_studio_density_thickness_control(recipe)
+        self.pair = pair
+        family = QComboBox()
+        family.addItem("TPMS", "tpms")
+        structure = QComboBox()
+        structure.addItem("Gyroid")
+        cell = QDoubleSpinBox()
+        cell.setValue(2.0)
+        self.control = {
+            "family": family, "structure": structure, "cell": cell,
+            "density": pair["density"]["input"],
+            "field_thickness": pair["thickness"]["input"],
+            "density_source": pair["source"],
+        }
+        self.calibration = FamilyCalibration(
+            np.array([10.0, 50.0, 90.0]), np.array([0.1, 0.5, 0.9]),
+        )
 
-        control = host._region_studio_density_thickness_control(recipe)
-        host._region_studio_toggle_density_thickness(control, False)
+    @patch("ui_components.region_studio_controls_mixin.build_calibration")
+    def test_density_and_thickness_update_each_other(self, build) -> None:
+        build.return_value = self.calibration
+        self.control["density"].setValue(50.0)
+        self.host._region_studio_recompute_density_thickness(self.control, "density")
+        self.assertEqual(1.0, self.control["field_thickness"].value())
+        self.control["field_thickness"].setValue(0.4)
+        self.host._region_studio_recompute_density_thickness(self.control, "thickness")
+        self.assertEqual(20.0, self.control["density"].value())
+        self.assertEqual("thickness", RegionStudioVisualSyncMixin._region_studio_control_thickness_mode(self.control))
+        self.assertEqual(0.4, RegionStudioVisualSyncMixin._region_studio_control_field_thickness(self.control))
 
-        self.assertEqual(30.0, control["density_value"])
-        self.assertEqual(1.0, control[FIELD_THICKNESS_KEY])
-        self.assertEqual(1.0, control["input"].value())
+    def test_both_inputs_and_ranges_fit_the_shared_column(self) -> None:
+        self.pair["box"].show()
+        QApplication.processEvents()
+        self.assertEqual(82, self.pair["box"].width())
+        for key in ("density", "thickness"):
+            field = self.pair[key]
+            self.assertEqual(18, field["range_label"].height())
+            self.assertEqual(field["label"].width(), field["input"].width())
+
+    @patch("ui_components.region_studio_controls_mixin.build_calibration")
+    def test_cell_change_recomputes_last_edited_value(self, build) -> None:
+        build.return_value = self.calibration
+        self.control["density"].setValue(50.0)
+        self.host._region_studio_recompute_density_thickness(self.control, "density")
+        self.control["cell"].setValue(3.0)
+        self.host._region_studio_recompute_density_thickness(self.control)
+        self.assertEqual(1.5, self.control["field_thickness"].value())
+
+    @patch("ui_components.region_studio_controls_mixin.build_calibration")
+    def test_porous_family_keeps_density_and_disables_conversion(self, build) -> None:
+        self.control["family"].addItem("Porous", "porous")
+        self.control["family"].setCurrentIndex(1)
+        self.host._region_studio_recompute_density_thickness(self.control, "thickness")
+        self.assertFalse(self.control["field_thickness"].isEnabled())
+        self.assertEqual("density", self.control["density_source"])
+        build.assert_not_called()
 
 
 if __name__ == "__main__":

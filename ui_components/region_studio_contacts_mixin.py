@@ -35,6 +35,7 @@ from .region_designer_dialog import (
 )
 
 from .region_studio_widgets import RegionContactNode, RegionMergeLabel
+from .region_feature_controls import RegionFeatureControls
 
 from .region_studio_merge_card_mixin import RegionStudioMergeCardMixin
 from .region_attachment_mixin import RegionAttachmentMixin
@@ -225,6 +226,9 @@ class RegionStudioContactsMixin(RegionAttachmentMixin, RegionStudioMergeCardMixi
             basic_row.addStretch(1)
             layout.addLayout(basic_row)
 
+            feature = RegionFeatureControls(recipe)
+            layout.addWidget(feature)
+
             params_widget = QWidget()
             params_layout = QVBoxLayout(params_widget)
             params_layout.setContentsMargins(0, 0, 0, 0)
@@ -253,9 +257,9 @@ class RegionStudioContactsMixin(RegionAttachmentMixin, RegionStudioMergeCardMixi
                 "family": family,
                 "structure": structure,
                 "cell": cell["input"],
-                "density": density["input"],
-                "density_mode": density["mode"],
-                "density_control": density,
+                "density": density["density"]["input"],
+                "field_thickness": density["thickness"]["input"],
+                "density_source": density["source"],
                 "mesh": mesh["input"],
                 "preserve_shell_thickness": wall["input"],
                 "card": card,
@@ -267,6 +271,7 @@ class RegionStudioContactsMixin(RegionAttachmentMixin, RegionStudioMergeCardMixi
                 "invisibility_value": invisibility_value,
                 "params_layout": params_layout,
                 "params": {},
+                "feature": feature,
                 REGION_LOCAL_LIVE_KEY: local_live_btn,
                 REGION_LOCAL_GENERATE_KEY: local_generate_btn,
             }
@@ -279,7 +284,13 @@ class RegionStudioContactsMixin(RegionAttachmentMixin, RegionStudioMergeCardMixi
             invisibility_slider.valueChanged.connect(lambda value, c=control: self._region_studio_invisibility_changed(c, value))
             local_live_btn.toggled.connect(lambda checked, c=control: self._region_studio_local_live_toggled(c, checked))
             local_generate_btn.clicked.connect(lambda _checked=False, c=control: self._region_studio_generate_single_region(c, preview=False))
-            density["mode"].toggled.connect(lambda checked, c=control: self._region_studio_toggle_density_thickness(c["density_control"], checked))
+            cell["input"].valueChanged.connect(lambda _value, c=control: self._region_studio_recompute_density_thickness(c))
+            density["density"]["input"].valueChanged.connect(
+                lambda _value, c=control: self._region_studio_recompute_density_thickness(c, "density")
+            )
+            density["thickness"]["input"].valueChanged.connect(
+                lambda _value, c=control: self._region_studio_recompute_density_thickness(c, "thickness")
+            )
             self._region_studio_update_region_live_button(local_live_btn, False)
             self._region_studio_set_structure_items(control, recipe.structure)
             self._region_studio_rebuild_region_parameters(control, getattr(recipe, "parameters", {}))
@@ -293,13 +304,14 @@ class RegionStudioContactsMixin(RegionAttachmentMixin, RegionStudioMergeCardMixi
                     family,
                     structure,
                     cell["input"],
-                    density["mode"],
-                    density["input"],
+                    density["density"]["input"],
+                    density["thickness"]["input"],
                     mesh["input"],
                     wall["input"],
                     transparent_btn,
                     invisible_btn,
                     invisibility_slider,
+                    *feature.input_widgets(),
                 ]
             )
             self._region_studio_register_region_live_controls(control)

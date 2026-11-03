@@ -7,6 +7,8 @@ from PySide6.QtWidgets import QPushButton
 from constants import (
     BUTTON_BORDER_RADIUS_PX,
     C_BG_PANEL,
+    C_BG_SOFT,
+    C_BORDER,
     C_BTN_BEIGE,
     C_BTN_BLUE,
     C_BTN_GREEN,
@@ -317,15 +319,33 @@ def texture_selection_button_style(active: bool, font_px: int) -> str:
     return _choice_style("#FFFFFF", "#3A3424", "#CDBE90", font_px, 6, "#F8F3E3")
 
 
-def texture_effect_button_style(active: bool, font_px: int = 9) -> str:
+def surface_selection_style(font_px: int) -> str:
+    """Style the surface scope switch and its separate clear action."""
+    return (
+        f"QFrame#surfaceScopeSwitch {{ background: {C_BG_SOFT}; border: 1px solid {C_BORDER}; border-radius: 6px; }}"
+        f"QPushButton {{ background: transparent; color: {C_BTN_BLUE}; border: 1px solid transparent; "
+        f"border-radius: 4px; padding: 0px 8px; font-size: {font_px}px; font-weight: 500; }}"
+        f"QPushButton:hover {{ background: {C_BG_PANEL}; border-color: {C_BORDER}; }}"
+        f"QPushButton:checked {{ background: {C_BTN_BLUE}; color: white; border-color: {C_BTN_BLUE}; }}"
+        f"QPushButton:focus {{ border-color: {C_BTN_BLUE}; }}"
+        f"QPushButton#surfaceSelectionClear:hover {{ color: {C_BTN_RED}; border-color: {C_BTN_RED}; }}"
+        f"QPushButton:disabled {{ color: {C_BORDER}; background: transparent; }}"
+    )
+
+
+def texture_effect_button_style(active: bool, font_px: int = 9, *, custom: bool = False) -> str:
     """Return the central square Texture effect thumbnail style."""
     border = C_BTN_BLUE if active else "#CDBE90"
     background = "#E8EEF5" if active else "#FFFFFF"
+    if custom:
+        background = "#ECE5D2" if active else "#F7F4E8"
+    hover = "#ECE5D2" if custom else "#F3F6FA"
+    checked = "#ECE5D2" if custom else "#E8EEF5"
     return (
         f"QToolButton {{ background: {background}; color: #26384D; border: 1px solid {border}; "
         f"border-radius: {_button_radius(6)}px; padding: 2px 8px; font-size: {font_px}px; font-weight: 400; }}"
-        "QToolButton:hover { background: #F3F6FA; border-color: #6A7F99; }"
-        f"QToolButton:checked {{ background: #E8EEF5; border-color: {C_BTN_BLUE}; }}"
+        f"QToolButton:hover {{ background: {hover}; border-color: #6A7F99; }}"
+        f"QToolButton:checked {{ background: {checked}; border-color: {C_BTN_BLUE}; }}"
     )
 
 

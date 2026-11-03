@@ -107,10 +107,11 @@ class DefinitionsEquationDynamicTextTests(unittest.TestCase):
         text = _DefinitionsHost()._mode_equation_text("Gradient")
         self.assertIn("Gradient method", text)
         self.assertIn("Mode: Density gradient", text)
-        self.assertIn("rho_i(u_i) = (1-u_i) rho_i,start + u_i rho_i,end", text)
+        self.assertIn("T_i(u_i) is linear start-to-middle", text)
+        self.assertIn("middle=Auto", text)
         self.assertIn("T(x) = mean_i T_i(u_i) across enabled coordinates.", text)
         self.assertIn("Coordinate system: cartesian", text)
-        self.assertIn("- X Axis: on, start=80%, end=15%", text)
+        self.assertIn("- X Axis: on, start=80%, middle=Auto, end=15%", text)
         self.assertIn("Helical modulation: on, turns=2", text)
 
     def test_hybrid_definitions_include_active_merge_settings(self) -> None:

@@ -61,6 +61,7 @@ from services.fusion_structure_executor import (
 )
 from services.generation_phase_profiler import GenerationPhaseProfiler
 from services.existing_hybrid_source import ExistingHybridSource
+from services.existing_hybrid_resampling import resample_existing_fields
 from services.merge_methods import MergeContext, MergeFieldState, get_merge_method
 from services.merge_coordinate import build_merge_coordinate
 from services.model_service_constants import (
@@ -82,6 +83,7 @@ from services.tpms_morphology import (
     normalized_tpms_solid_phase,
 )
 from services.sequential_structure_boundaries import structure_boundaries as _sequential_boundaries
+from services.advanced_assembly_gradient import apply_advanced_gradients
 from typing import Any
 
 lattice_library = _lattice_library
@@ -469,11 +471,18 @@ def _build_sequential_merge(
     backend_reporter: Callable[[str], None] | None = None,
     profiler: GenerationPhaseProfiler | None = None,
     existing_source: ExistingHybridSource | None = None,
+    assembly_object_axes: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
+    assembly_feature_order: tuple[str, ...] | list[str] = (),
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, str, str, tuple[float, ...]]:
     if len(structures) < 2:
         raise ValueError(f"{mode} requires at least 2 structures.")
 
-    evaluated_structures = structures[1:] if existing_source is not None else structures
+    source_index = next((index for index, item in enumerate(structures)
+                         if item.get("family") == "existing"), 0)
+    evaluated_structures = (
+        [item for index, item in enumerate(structures) if index != source_index]
+        if existing_source is not None else structures
+    )
     batch = _evaluate_merge_structure_batch(
         evaluated_structures, eval_x_grid, eval_y_grid, eval_z_grid,
         eval_real_x, eval_real_y, eval_real_z, lengths, mask,
@@ -481,7 +490,23 @@ def _build_sequential_merge(
     )
     structure_states = list(batch.states)
     if existing_source is not None:
-        structure_states.insert(0, _existing_source_state(existing_source, eval_x_grid.shape))
+        structure_states.insert(source_index, _existing_source_state(
+            existing_source, structures[source_index],
+            (eval_real_x, eval_real_y, eval_real_z),
+        ))
+    evaluated_axes = (eval_real_x, eval_real_y, eval_real_z)
+    feature_order = tuple(assembly_feature_order)
+    field_twist = "Twist" in feature_order and feature_order[-1] != "Twist"
+    def axes_after_twist(feature: str):
+        if field_twist and feature in feature_order and feature_order.index("Twist") < feature_order.index(feature):
+            return assembly_object_axes or evaluated_axes
+        return evaluated_axes
+
+    gradient_axes = axes_after_twist("Gradient")
+    merge_axes = axes_after_twist("Hybrid")
+    structure_states = apply_advanced_gradients(
+        structure_states, structures, gradient_axes, mask, axis,
+    )
     _report_batch_backends(batch, backend_reporter)
     _record_fusion_batch(batch, profiler)
     if core_layer_structures_have_volumes(structures):
@@ -495,7 +520,7 @@ def _build_sequential_merge(
         ), ())
     if core_layer_structures_have_physical_ranges(structures):
         return (*_build_physical_core_layers(structure_states, structures, eval_real_x, eval_real_y, eval_real_z, lengths), ())
-    merge_coordinate = build_merge_coordinate(axis, eval_real_x, eval_real_y, eval_real_z, lengths)
+    merge_coordinate = build_merge_coordinate(axis, *merge_axes, lengths)
     coord = merge_coordinate.values.astype(np.float32, copy=False)
     boundaries = _sequential_boundaries(merge_regions, len(structure_states) - 1)
     composite = structure_states[0]
@@ -521,9 +546,9 @@ def _build_sequential_merge(
         base_context = MergeContext(
             axis=merge_coordinate.label,
             coord=coord,
-            real_x=eval_real_x,
-            real_y=eval_real_y,
-            real_z=eval_real_z,
+            real_x=merge_axes[0],
+            real_y=merge_axes[1],
+            real_z=merge_axes[2],
             lengths=_float3(lengths),
             boundary_position=boundary_position,
             region_index=index,
@@ -586,14 +611,18 @@ def _build_sequential_merge(
 
 
 def _existing_source_state(
-    source: ExistingHybridSource, expected_shape: tuple[int, ...]
+    source: ExistingHybridSource, structure: dict[str, Any],
+    coordinates: tuple[np.ndarray, np.ndarray, np.ndarray],
 ) -> MergeFieldState:
-    if source.raw_field.shape != expected_shape:
-        raise ValueError("Existing Hybrid source grid does not match the conversion grid.")
+    if core_layer_structures_have_volumes([structure]):
+        raw, threshold, signed = resample_existing_fields(source, structure, coordinates)
+    else:
+        if source.raw_field.shape != coordinates[0].shape:
+            raise ValueError("Existing Hybrid source grid does not match the conversion grid.")
+        raw, threshold, signed = source.raw_field, source.threshold_field, source.signed_field
     return MergeFieldState(
         name=source.name, family="existing",
-        raw_field=source.raw_field, threshold=source.threshold_field,
-        signed_field=source.signed_field,
+        raw_field=raw, threshold=threshold, signed_field=signed,
     )
 
 

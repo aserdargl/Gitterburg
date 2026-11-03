@@ -116,6 +116,10 @@ def _sandwich_binary(
     sandwich_thickness = _sandwich_thickness(values)
     if sandwich_thickness <= 0.0:
         return binary, object_lengths, (0.0, 0.0, 0.0)
+    from services.sandwich_dimensions import AXES, PANEL_DIMENSION_PREFIX
+    if any(PANEL_DIMENSION_PREFIX + axis in values for axis in AXES):
+        from services.binary_sandwich_dimensions import sized_binary_sandwich
+        return sized_binary_sandwich(binary, values, object_lengths, sandwich_thickness)
     from services.sandwich_axis import normalized_sandwich_axis, sandwich_axis_index
 
     axis = normalized_sandwich_axis(values)
@@ -169,7 +173,7 @@ def _boundary_padded_binary(
     lengths: tuple[float, float, float],
     object_offset: tuple[float, float, float],
 ) -> tuple[np.ndarray, tuple[float, float, float], tuple[float, float, float]]:
-    boundary_pad = dependencies.boundary_layer_pad_voxels(values, object_lengths, dependencies.int3(binary.shape))
+    boundary_pad = dependencies.boundary_layer_pad_voxels(values, lengths, dependencies.int3(binary.shape))
     return (binary, lengths, object_offset) if not any(boundary_pad) else _apply_boundary_padding(binary, boundary_pad, lengths, object_lengths, object_offset)
 
 
@@ -187,8 +191,8 @@ def _apply_boundary_padding(
 
 def _axis_spacing(binary: np.ndarray, lengths: tuple[float, float, float], object_lengths: tuple[float, float, float]) -> tuple[float, float, float]:
     return (
-        object_lengths[0] / max(binary.shape[0] - 1, 1),
-        object_lengths[1] / max(binary.shape[1] - 1, 1),
+        lengths[0] / max(binary.shape[0] - 1, 1),
+        lengths[1] / max(binary.shape[1] - 1, 1),
         lengths[2] / max(binary.shape[2] - 1, 1),
     )
 
@@ -260,6 +264,15 @@ def _combined_mask(
         float(values.get(RADIUS_KEY, DEFAULT_RADIUS)),
     )
     layer = dependencies.boundary_layer_mask(object_real_x, object_real_y, object_real_z, geometry.object_lengths, values)
+    if values.get(SANDWICH_ENABLED_KEY):
+        from services.model_service_shape_fields import _outward_sandwich_signed_field
+        from services.sandwich_axis import normalized_sandwich_axis, sandwich_axis_index
+        coordinates = [object_real_x, object_real_y, object_real_z]
+        axis = normalized_sandwich_axis(values)
+        normal = sandwich_axis_index(axis)
+        coordinates[normal] = coordinates[normal] + float(values[SANDWICH_THICKNESS_KEY])
+        panel = _outward_sandwich_signed_field(*coordinates, geometry.object_lengths, str(values.get(BOUNDARY_KEY, DEFAULT_BOUNDARY)), float(values.get(RADIUS_KEY, DEFAULT_RADIUS)), float(values[SANDWICH_THICKNESS_KEY]), axis, values)
+        boundary = boundary | (panel <= 0) | geometry.binary
     return boundary | layer
 
 

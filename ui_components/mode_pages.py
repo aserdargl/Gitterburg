@@ -1,7 +1,7 @@
-from .inspector_sections import organize_inspector_sections
+from .inspector_sections import organize_inspector_sections, prepend_cell_rows
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QCheckBox, QLabel, QLineEdit,
+    QCheckBox, QGroupBox, QLabel, QLineEdit,
     QHBoxLayout, QPushButton, QVBoxLayout, QWidget,
 )
 
@@ -32,6 +32,7 @@ from .region_studio_mixin import RegionStudioMixin
 from .texture_studio_mixin import TextureStudioPageMixin
 from .fdm_printing_page import FdmPrintingPageMixin
 from .mesh_workspace_page import MeshWorkspacePageMixin
+from .topology_page import TopologyPageMixin
 from .multiple_page import MultiplePageMixin
 from .button_styles import (
     action_button_style,
@@ -40,6 +41,7 @@ from .button_styles import (
 from .equation_editor_factory import create_custom_equation_editor
 from .custom_strut_editor_dialog import show_custom_strut_editor
 from .coordinate_system_selector import CoordinateSystemSelector
+from .gradient_spatial_profile_editor import connect_gradient_spatial_profile_dimensions
 from .structure_equation_selection import sync_structure_equation_editor
 
 _SLIDER_MIN = -500   # → -5.00
@@ -107,6 +109,7 @@ class ModePageBuilder(
     TextureStudioPageMixin,
     FdmPrintingPageMixin,
     MeshWorkspacePageMixin,
+    TopologyPageMixin,
     MultiplePageMixin,
     PorousPageMixin,
     CustomPageMixin,
@@ -125,6 +128,7 @@ class ModePageBuilder(
         """Build a specialized or standard page for the requested mode."""
         resolution = self._registry.resolve(self, mode)
         if resolution.matched:
+            self._place_dimensions_first(resolution.page)
             return resolution.page
         scroll, _, layout = self._make_scroll_page()
         existing_input_keys = set(self.app.inputs)
@@ -193,6 +197,8 @@ class ModePageBuilder(
         self.add_input(sample_layout, f"{mode}_lx", SAMPLE_LENGTH_X_LABEL, 5, "mm")
         self.add_input(sample_layout, f"{mode}_ly", SAMPLE_WIDTH_Y_LABEL, 5, "mm")
         self.add_input(sample_layout, f"{mode}_lz", SAMPLE_HEIGHT_Z_LABEL, 5, "mm")
+        if mode == "Gradient":
+            connect_gradient_spatial_profile_dimensions(self.app)
         self.add_input(sample_layout, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
         sample_layout.addWidget(self._create_sandwich_row(mode, default_thickness=1.0))
         record_ui_performance_step(UI_STEP_DIMENSION_FIELDS_CREATED)
@@ -305,7 +311,46 @@ class ModePageBuilder(
         record_ui_performance_step(UI_STEP_SEQUENTIAL_CONTROLS_CREATED)
         layout.addStretch()
         record_ui_performance_step(UI_STEP_MODE_PAGE_FINALIZED)
+        self._place_dimensions_first(scroll)
         return scroll
+
+    def _place_dimensions_first(self, page):
+        """Keep dimensions before every other settings group on mode pages."""
+        if page is None or not hasattr(page, "widget") or page.widget() is None:
+            return
+        layout = page.widget().layout()
+        groups = [
+            (index, layout.itemAt(index).widget())
+            for index in range(layout.count())
+            if isinstance(layout.itemAt(index).widget(), QGroupBox)
+        ]
+        dimension_titles = {PAGE_TITLES["EN"][key] for key in ("dimensions", "sample")}
+        for _, group in groups:
+            if (group.accessibleName() or group.title()) in dimension_titles:
+                self._merge_unit_cell_into_sample(layout, group)
+                layout.removeWidget(group)
+                layout.insertWidget(groups[0][0], group)
+                break
+
+    def _merge_unit_cell_into_sample(self, layout, sample):
+        """Merge specialized pages' cell parameters into their sample group."""
+        for meta in self.app.page_meta.values():
+            sections = meta.get("section_titles", {})
+            if sections.get("sample") is not sample:
+                continue
+            cell = sections.get("unit_cell")
+            if cell is None:
+                return
+            rows = []
+            while cell.layout().count():
+                rows.append(cell.layout().takeAt(0).widget())
+            prepend_cell_rows(sample, [row for row in rows if row is not None])
+            layout.removeWidget(cell)
+            sections["unit_cell"] = None
+            meta["groups"] = [group for group in meta.get("groups", []) if group is not cell]
+            cell.hide()
+            cell.deleteLater()
+            return
 
     def _add_custom_strut_editor_button(self, layout, mode: str) -> None:
         if self._family_for_mode(mode) != "lattice":
@@ -464,6 +509,12 @@ class ModePageBuilder(
 
     def _set_gradient_coordinate_system(self, system):
         self.app._gradient_coord_system = system
+        profile_editor = getattr(self.app, "_gradient_profile_editor", None)
+        if profile_editor is not None:
+            profile_editor.set_available(
+                system == "cartesian"
+                and getattr(self.app, "_gradient_mode", "density") == "density"
+            )
         selector = getattr(self.app, "_gradient_coord_selector", None)
         if selector is not None:
             selector.set_current_system(system)

@@ -4,14 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from services.adaptive_tetra_mesher import tetrahedralize_surface
 from services.mesh_representation import tetrahedral_volume_requested
-from services.model_mesh_parts import materialize_model_mesh
-from services.model_service_fields import set_generation_progress
 from services.result import Result
-from services.signed_field_volume_mesher import tetrahedralize_signed_field
-from services.solid_volume_source import solid_volume_input_from_model
-from services.solid_volume_transform import apply_solid_volume_transform
 from services.tetra_interior_policy import (
     adaptive_tetra_interior_requested,
     tetra_interior_target_size,
@@ -39,6 +33,10 @@ def _generate_dense_tetrahedral_mesh(
     model: object,
     cancel_check: Callable[[], bool] | None,
 ) -> Result[object]:
+    from services.signed_field_volume_mesher import tetrahedralize_signed_field
+    from services.solid_volume_source import solid_volume_input_from_model
+    from services.solid_volume_transform import apply_solid_volume_transform
+
     source = solid_volume_input_from_model(model)
     if not source.is_success or source.value is None:
         return Result.fail(source.error or "Solid material field is unavailable.")
@@ -56,6 +54,9 @@ def _generate_adaptive_tetrahedral_mesh(
     model: object,
     cancel_check: Callable[[], bool] | None,
 ) -> Result[object]:
+    from services.adaptive_tetra_mesher import tetrahedralize_surface
+    from services.model_mesh_parts import materialize_model_mesh
+
     target = tetra_interior_target_size(model)
     if not target.is_success or target.value is None:
         return Result.fail(target.error or "Interior element size is unavailable.")
@@ -85,6 +86,8 @@ def attach_requested_volume_mesh(
 
 
 def _report_volume_progress(progress: float) -> None:
+    from services.model_service_fields import set_generation_progress
+
     percent = VOLUME_MESH_PROGRESS_START + round(
         max(0.0, min(float(progress), 1.0)) * VOLUME_MESH_PROGRESS_SPAN,
     )

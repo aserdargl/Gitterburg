@@ -91,7 +91,7 @@ class ModePageEquationMixin:
             box.setPlainText(text)
 
         def _mode_equation_text(self, mode):
-            if mode == "Hybrid" or self._is_fusion_mode(mode) or mode == CORE_LAYERS_MODE:
+            if mode in {"Hybrid", "Advanced", "Architecture Regions"} or self._is_fusion_mode(mode) or mode == CORE_LAYERS_MODE:
                 return self._sequential_equation_text(mode)
             family = self._family_for_mode(mode)
             if mode == "Hierarchic":
@@ -128,7 +128,7 @@ class ModePageEquationMixin:
             return custom.equation if custom is not None else get_lattice_equation(name, family)
 
         def _bind_mode_equation(self, mode, box):
-            if mode == "Hybrid" or self._is_fusion_mode(mode) or mode == CORE_LAYERS_MODE:
+            if mode in {"Hybrid", "Advanced", "Architecture Regions"} or self._is_fusion_mode(mode) or mode == CORE_LAYERS_MODE:
                 self._set_equation_text(box, self._sequential_equation_text(mode))
                 return
 
@@ -172,7 +172,8 @@ class ModePageEquationMixin:
             return (
                 "g_cell", "g_cp_dens", "g_helical_en", "g_helical_turns",
                 "g_helical_soft", "g_helical_softness", "g_x_en", "g_x_s",
-                "g_x_e", "g_y_en", "g_y_s", "g_y_e", "g_z_en", "g_z_s", "g_z_e",
+                "g_x_m", "g_x_e", "g_y_en", "g_y_s", "g_y_m", "g_y_e",
+                "g_z_en", "g_z_s", "g_z_m", "g_z_e",
             )
 
         def _gradient_definition_text(self) -> str:
@@ -207,14 +208,15 @@ class ModePageEquationMixin:
             if mode == "cell_pitch":
                 return [
                     *common,
-                    "N_i(u_i) = (1-u_i) N_i,start + u_i N_i,end",
-                    "a_i(u_i) = L_i / N_i(u_i), with density rho fixed by cp_density.",
+                    "a_i,start/middle/end = L_i / N_i,start/middle/end.",
+                    "a_i(u_i) is linear start-to-middle for u_i<=0.5 and middle-to-end after 0.5.",
+                    "A blank middle keeps linear start-to-end cell size; density is fixed by cp_density.",
                     "If multiple coordinates are enabled, their local cell-pitch effects are combined in the sampled field.",
                 ]
             return [
                 *common,
-                "rho_i(u_i) = (1-u_i) rho_i,start + u_i rho_i,end",
-                "T_i(u_i) = T(rho_i(u_i))",
+                "T_i(u_i) is linear start-to-middle for u_i<=0.5 and middle-to-end after 0.5.",
+                "A blank middle uses the legacy straight start-to-end threshold interpolation.",
                 "T(x) = mean_i T_i(u_i) across enabled coordinates.",
             ]
 
@@ -240,8 +242,10 @@ class ModePageEquationMixin:
             label = self._gradient_axis_label(key)
             enabled = "on" if self._input_checked(f"g_{key}_en") else "off"
             start = self._gradient_input_text(f"g_{key}_s", "0")
+            middle = self._gradient_input_text(f"g_{key}_m", "") or "Auto"
             end = self._gradient_input_text(f"g_{key}_e", "0")
-            return f"- {label}: {enabled}, start={start}{unit}, end={end}{unit}"
+            middle_value = middle if middle == "Auto" else f"{middle}{unit}"
+            return f"- {label}: {enabled}, start={start}{unit}, middle={middle_value}, end={end}{unit}"
 
         def _gradient_axis_label(self, key: str) -> str:
             label = getattr(self.app, "_gradient_axis_labels", {}).get(key)
@@ -277,6 +281,8 @@ class ModePageEquationMixin:
                         "Normal": f"Single {TRUSS_LATTICE_LABEL.lower()} architecture with shared density and size control.",
                         "Gradient": f"Directional density transitions for {TRUSS_LATTICE_LABEL.lower()} architectures.",
                         "Hybrid": f"Blend multiple {TRUSS_LATTICE_LABEL.lower()} architectures across the sample volume.",
+                        "Architecture Regions": "Divide a generated Normal sample and assign an architecture to each region.",
+                        "Advanced": "Build one sample with optional Gradient and Hybrid regions.",
                         "Anisotropic": "Independent strut-cell scaling along X, Y and Z axes.",
                         "Graded": "Vary strut cell size from start to end across the model.",
                         "Shift": "Apply phase shifting to a strut-based lattice along a selected axis.",
@@ -286,6 +292,8 @@ class ModePageEquationMixin:
                         "Normal": "Tek bir cubuk-tabanli lattice mimarisini ortak yogunluk ve hucre boyutu ile uretir.",
                         "Gradient": "Cubuk-tabanli lattice yapilar icin yonlu yogunluk gecisleri sunar.",
                         "Hybrid": "Numune hacmi boyunca birden fazla lattice mimarisini harmanlar.",
+                        "Architecture Regions": "Uretilmis Normal numuneyi bolgelere ayirip her bolgeye mimari atar.",
+                        "Advanced": "Tek numunede istege bagli Gradient ve Hybrid bolgeleri olusturur.",
                         "Anisotropic": "Lattice hucrelerini X, Y ve Z eksenlerinde bagimsiz olceklendirir.",
                         "Graded": "Lattice hucre boyutunu model boyunca baslangictan sona degistirir.",
                         "Shift": "Secilen eksende cubuk-tabanli lattice icin faz kaydirma uygular.",

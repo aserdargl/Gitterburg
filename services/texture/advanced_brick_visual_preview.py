@@ -19,6 +19,7 @@ class AdvancedBrickVisualPatch:
 
     surface: Any
     texture_coordinates: np.ndarray
+    texture_bounds: tuple[float, float, float, float] | None = None
 
 
 def build_advanced_brick_visual_patches(
@@ -35,7 +36,14 @@ def _build_visual_patch(mesh, pattern, alignment) -> AdvancedBrickVisualPatch:
     """Map one feature patch into a two-row staggered texture tile."""
     _normal, axis_u, axis_v, origin = surface_frame(mesh, alignment)
     local_points = np.asarray(mesh.points, dtype=float) - origin
-    u_values = local_points @ axis_u / pattern.horizontal_period_mm()
-    v_values = local_points @ axis_v / (pattern.vertical_period_mm() * 2.0)
+    if pattern.kind == "stone_wall":
+        u, v = local_points @ axis_u, local_points @ axis_v
+        bounds = (float(u.min()), float(u.max()), float(v.min()), float(v.max()))
+        coordinates = np.column_stack(((u - bounds[0]) / max(np.ptp(u), 1e-9), (v - bounds[2]) / max(np.ptp(v), 1e-9)))
+        return AdvancedBrickVisualPatch(mesh, coordinates, bounds)
+    from services.texture.architectural_patterns import texture_periods
+    width, height = texture_periods(pattern)
+    u_values = local_points @ axis_u / width
+    v_values = local_points @ axis_v / height
     coordinates = np.column_stack((u_values, v_values))
     return AdvancedBrickVisualPatch(mesh, coordinates)

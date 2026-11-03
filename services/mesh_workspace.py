@@ -2,11 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from services.signed_field_hex_mesher import hexahedralize_signed_field
-from services.model_volume_mesh import generate_tetrahedral_model_mesh
 from services.result import Result
-from services.solid_volume_source import solid_volume_input_from_model
-from services.solid_volume_transform import apply_solid_volume_transform
 from services.solid_volume_constants import VTK_HEXAHEDRON_CELL_TYPE, VTK_TETRA_CELL_TYPE
 
 
@@ -78,6 +74,8 @@ def prepare_surface_mesh(mesh: object | None) -> MeshWorkspaceResult:
 
 def prepare_solid_mesh(mesh: object | None, model: object | None = None) -> SolidMeshResult:
     """Return a tetrahedral volume mesh from the generated signed field."""
+    from services.model_volume_mesh import generate_tetrahedral_model_mesh
+
     surface = prepare_surface_mesh(mesh)
     if not surface.ok:
         return SolidMeshResult(False, surface.message)
@@ -136,10 +134,15 @@ def _prepare_mesh(mesh: object) -> object:
 
 
 def _hex_volume_mesh(model: object | None):
+    from services.signed_field_hex_mesher import hexahedralize_signed_field
+
     return _volume_mesh(model, hexahedralize_signed_field)
 
 
 def _volume_mesh(model: object | None, mesher):
+    from services.solid_volume_source import solid_volume_input_from_model
+    from services.solid_volume_transform import apply_solid_volume_transform
+
     source_result = solid_volume_input_from_model(model)
     if not source_result.is_success or source_result.value is None:
         return source_result

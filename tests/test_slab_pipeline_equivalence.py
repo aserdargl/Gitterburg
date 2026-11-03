@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import numpy as np
 
+from services.model_mesh_parts import materialize_model_mesh
 from services.model_service import generate_model
 from services.model_generation_context import build_model_generation_context
 from services.model_generation_settings import resolve_generation_resolution
@@ -38,10 +39,13 @@ def _gradient_values():
         "grad_y": True,
         "grad_z": True,
         "x_start": 20.0,
+        "x_middle": 85.0,
         "x_end": 80.0,
         "y_start": 25.0,
+        "y_middle": 45.0,
         "y_end": 75.0,
         "z_start": 30.0,
+        "z_middle": 65.0,
         "z_end": 70.0,
     })
     return values
@@ -65,11 +69,13 @@ class SlabPipelineEquivalenceTests(unittest.TestCase):
     def _streamed(self, values, slab_target_voxels, mode="Normal"):
         context = build_model_generation_context(values, _boundary_layer_padding)
         resolution = resolve_generation_resolution(values, None, None, False)
-        return generate_model_streamed(mode, values, context, resolution, None, False, slab_target_voxels=slab_target_voxels)
+        model = generate_model_streamed(mode, values, context, resolution, None, False, slab_target_voxels=slab_target_voxels)
+        materialize_model_mesh(model)
+        return model
 
     def test_streaming_supported_for_plain_lattice(self):
         self.assertTrue(streaming_supported("Normal", _values()))
-        self.assertFalse(streaming_supported("Normal", {**_values(), "sandwich_enabled": True}))
+        self.assertTrue(streaming_supported("Normal", {**_values(), "sandwich_enabled": True}))
         self.assertTrue(streaming_supported("Gradient", _gradient_values()))
         self.assertFalse(streaming_supported("Gradient", {**_gradient_values(), "gradient_mode": "cell_pitch"}))
         self.assertFalse(streaming_supported("Gradient", {**_gradient_values(), "gradient_helical_enabled": True, "gradient_helical_soft": True}))

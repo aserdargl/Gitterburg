@@ -10,7 +10,8 @@ from services.texture.image_height_map import load_height_map, sample_height_map
 from services.texture.mask_falloff import selected_vertex_weights
 from services.texture.height_sampler_catalog import HEIGHT_SAMPLERS
 from services.texture.face_selection import valid_face_indices
-from services.texture.procedural_height import NOISE_ENGINE, brick_height, fur_height, stone_height, striped_height
+from services.texture.procedural_height import brick_height, fur_height, stone_height, striped_height
+from services.texture.volume_height import VOLUME_PROJECTION, sample_volume_height
 from services.texture.projection import TextureTransform, sample_projected_height
 
 
@@ -36,6 +37,8 @@ def apply_displacement(
     texture_smoothing: float = 0.0,
     transition_smoothing: float = 0.5,
     mask_smoothing: int = 1,
+    feature_size_mm: float | None = None,
+    gap_mm: float = 1.0,
 ):
     """Displace selected mesh vertices through the canonical texture pipeline."""
     displaced = mesh.copy()
@@ -46,7 +49,7 @@ def apply_displacement(
     if len(vertex_ids) == 0:
         return displaced
     normals = _surface_normals(displaced, selected_faces)
-    heights = _sample_heights(displaced, vertex_ids, normals, texture_type, proj_mode, scale, custom_img_path, _transform(scale_u, scale_v, offset_u, offset_v, rotation_degrees), texture_smoothing, transition_smoothing)
+    heights = _sample_heights(displaced, vertex_ids, normals, texture_type, proj_mode, scale, custom_img_path, _transform(scale_u, scale_v, offset_u, offset_v, rotation_degrees), texture_smoothing, transition_smoothing, feature_size_mm, gap_mm)
     points = np.asarray(displaced.points).copy()
     points[vertex_ids] += normals[vertex_ids] * (_directed_offsets(heights, strength, direction) * mask_weights)[:, None]
     displaced.points = points
@@ -83,10 +86,13 @@ def _geometry_normals(mesh) -> np.ndarray:
     return np.asarray(normalized.point_normals, dtype=float).copy()
 
 
-def _sample_heights(mesh, vertex_ids, normals, texture_type, mode, scale, image_path, transform, smoothing, transition):
+def _sample_heights(mesh, vertex_ids, normals, texture_type, mode, scale, image_path, transform, smoothing, transition, feature_size_mm=None, gap_mm=1.0):
     points = np.asarray(mesh.points)[vertex_ids]
-    if mode == "3d_procedural":
-        return NOISE_ENGINE.noise(points[:, 0] * scale * 0.5, points[:, 1] * scale * 0.5, points[:, 2] * scale * 0.5)
+    if feature_size_mm is not None:
+        from services.texture.physical_height import sample_physical_height
+        return sample_physical_height(points, normals[vertex_ids], mesh.bounds, texture_type, mode, feature_size_mm, gap_mm, image_path, transform, smoothing, transition)
+    if mode == VOLUME_PROJECTION:
+        return sample_volume_height(points * scale * 0.5, texture_type, image_path, smoothing)
     sampler = _height_sampler(texture_type, scale, image_path, smoothing)
     return sample_projected_height(points, normals[vertex_ids], mesh.bounds, mode, sampler, transform, transition)
 

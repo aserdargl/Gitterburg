@@ -12,6 +12,8 @@ from services.texture.visible_displacement_preparation import ensure_visible_dis
 
 
 TEXTURE_SELECTION_ARRAY = "_gitterburg_texture_selected"
+MAX_REFINEMENT_PASSES = 8
+TRIANGLE_CHILDREN_PER_PASS = 4
 
 
 @dataclass(frozen=True)
@@ -40,7 +42,16 @@ def prepare_adaptive_texture_mesh(mesh, selected_faces, resolution_mm: float, ma
 def _prepare(mesh, selected: set[int], resolution_mm: float, max_faces: int) -> PreparedTextureMesh:
     source = mesh.copy(deep=True)
     source.cell_data[TEXTURE_SELECTION_ARRAY] = _selection_flags(source.n_cells, selected)
-    refined = source.subdivide_adaptive(max_edge_len=float(resolution_mm), max_n_tris=int(max_faces), max_n_passes=8)
+    refined = source
+    for _ in range(MAX_REFINEMENT_PASSES):
+        # VTK's triangle cap can truncate output; only start a complete bounded pass.
+        upper_bound = refined.n_cells * TRIANGLE_CHILDREN_PER_PASS
+        if upper_bound > max_faces:
+            break
+        next_mesh = refined.subdivide_adaptive(max_edge_len=float(resolution_mm), max_n_tris=upper_bound + 1, max_n_passes=1)
+        if next_mesh.n_cells == refined.n_cells:
+            break
+        refined = next_mesh
     inherited = np.asarray(refined.cell_data[TEXTURE_SELECTION_ARRAY]) > 0
     selected_refined = set(np.flatnonzero(inherited).astype(int).tolist())
     del refined.cell_data[TEXTURE_SELECTION_ARRAY]

@@ -7,11 +7,9 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QTextEdit
 
-from ui_components.message_dialogs import (
-    _apply_text_selection,
-    _combined_message_text,
-    _create_selectable_error_dialog,
-)
+from ui_components.detailed_error_dialog import DetailedErrorDialog
+from ui_components.error_dialog_constants import ERROR_DIALOG_MINIMUM_HEIGHT, ERROR_DIALOG_MINIMUM_WIDTH
+from ui_components.message_dialogs import _apply_text_selection, _exception_details
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -42,18 +40,29 @@ class MessageDialogTests(unittest.TestCase):
         self.assertIn("show_warning_box(dialog, CUSTOM_STRUT_INVALID_TITLE, result.message)", source)
         self.assertNotIn("QMessageBox.warning", source)
 
-    def test_error_dialog_combines_all_text_into_one_selection(self) -> None:
-        """Error content must form one contiguous selectable text block."""
-        text = _combined_message_text("Headline", "Reason", "Traceback details")
-        self.assertEqual("Headline\n\nReason\n\nTraceback details", text)
+    def test_region_attachment_uses_shared_warning_box(self) -> None:
+        """Region attachment failures must not bypass the shared dialog route."""
+        source = Path("ui_components/region_attachment_mixin.py").read_text(encoding="utf-8")
+        self.assertIn("show_warning_box(self.app", source)
+        self.assertNotIn("QMessageBox.warning", source)
 
-    def test_error_dialog_uses_one_selectable_text_widget(self) -> None:
-        """Error dialogs must not split text across separate selectable widgets."""
-        dialog, text_widget = _create_selectable_error_dialog(None, "Error", "All error text")
-        text_widget.selectAll()
-        self.assertEqual("All error text", text_widget.toPlainText())
+    def test_error_dialog_uses_one_selectable_details_widget(self) -> None:
+        """Error dialogs must expose all diagnostic text in one copyable field."""
+        dialog = DetailedErrorDialog(None, "Error", "Headline", "Reason", "Traceback details")
+        text_widget = dialog.findChild(QTextEdit, "ErrorDialogDetails")
+        self.assertIsNotNone(text_widget)
+        self.assertEqual("Headline\n\nReason\n\nTraceback details", text_widget.toPlainText())
         self.assertEqual(1, len(dialog.findChildren(QTextEdit)))
-        self.assertEqual("All error text", text_widget.textCursor().selectedText())
+        self.assertGreaterEqual(dialog.minimumWidth(), ERROR_DIALOG_MINIMUM_WIDTH)
+        self.assertGreaterEqual(dialog.minimumHeight(), ERROR_DIALOG_MINIMUM_HEIGHT)
+
+    def test_error_dialog_uses_exception_traceback_when_no_details_are_supplied(self) -> None:
+        """Caught exceptions must retain their traceback in the error dialog."""
+        try:
+            raise ValueError("invalid mesh")
+        except ValueError as error:
+            details = _exception_details(error, None)
+        self.assertIn("ValueError: invalid mesh", details)
 
 
 if __name__ == "__main__":

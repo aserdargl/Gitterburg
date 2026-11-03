@@ -28,10 +28,26 @@ def build_texture_preview_task(
     source_payload, selected_faces, operation, options, max_faces, proxy_payload=None, proxy_selected_faces=None
 ) -> Result[TexturePreviewTaskResult]:
     """Build one bounded preview without touching UI-owned VTK objects."""
+    if operation == "coating":
+        mesh = _mesh_from_payload(source_payload if source_payload is not None else proxy_payload)
+        result = _displace(mesh, selected_faces, operation, options)
+        if not result.is_success:
+            return result
+        return Result.ok(TexturePreviewTaskResult(_mesh_payload(result.value), frozenset(), _mesh_payload(mesh), frozenset(selected_faces)))
     proxy_result = _preview_source(source_payload, selected_faces, max_faces, proxy_payload, proxy_selected_faces)
     if not proxy_result.is_success:
         return Result.fail(proxy_result.error)
     proxy = proxy_result.value
+    if options.get("feature_size_mm") is not None:
+        from services.texture.adaptive_preparation import prepare_adaptive_texture_mesh
+        from services.texture.preview_proxy import TexturePreviewSource
+        from services.texture.processing_constants import TEXTURE_SAMPLES_PER_FEATURE
+        prepared = prepare_adaptive_texture_mesh(proxy.mesh, proxy.selected_faces, options["feature_size_mm"] / TEXTURE_SAMPLES_PER_FEATURE, max_faces)
+        if not prepared.is_success:
+            return prepared
+        proxy = TexturePreviewSource(prepared.value.mesh, prepared.value.selected_faces, prepared.value.refined)
+    # Match the precision of cached payloads before computing displacement normals.
+    proxy.mesh.points = np.asarray(proxy.mesh.points, dtype=np.float64).copy()
     displaced_result = _displace(proxy.mesh, proxy.selected_faces, operation, options)
     if not displaced_result.is_success:
         return Result.fail(displaced_result.error)
@@ -48,6 +64,9 @@ def _preview_source(source_payload, selected_faces, max_faces, proxy_payload, pr
 
 
 def _displace(mesh, selected_faces, operation, options) -> Result:
+    if operation == "coating":
+        from services.texture.geometry_coating import apply_geometry_coating
+        return apply_geometry_coating(mesh, selected_faces, **options)
     if operation == TEXTURE_OPERATION_EQUATION:
         return apply_equation_displacement(mesh, set(selected_faces), **options)
     return Result.ok(apply_displacement(mesh, selected_faces, **options))

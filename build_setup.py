@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -55,6 +56,7 @@ SETUP_WIZARD_SOURCE = r'''from __future__ import annotations
 
 import contextlib
 import ctypes
+import json
 import os
 import shutil
 import subprocess
@@ -66,10 +68,12 @@ import winreg
 import zipfile
 from pathlib import Path
 from tkinter import BooleanVar, StringVar, Tk, filedialog, messagebox, ttk
+from services.update_installation import register_update_task, replace_application
 
 
 APP_NAME = "Gitterburg"
 APP_VERSION = "__APP_VERSION__"
+APP_UPDATE_SEQUENCE = __APP_UPDATE_SEQUENCE__
 SETUP_PAYLOAD_DIR = "GitterburgSetUpFiles"
 SETUP_ZIP_NAME = "Gitterburg_Setup.zip"
 SETUP_MUSIC_FILE = "kadim_bir_nizam.mp3"
@@ -247,6 +251,7 @@ set "CLEANUP=%TEMP%\\Gitterburg_Uninstall_%RANDOM%%RANDOM%.cmd"
 > "%CLEANUP%" echo @echo off
 >> "%CLEANUP%" echo timeout /t 2 /nobreak ^>nul
 >> "%CLEANUP%" echo taskkill /IM Gitterburg.exe /F ^>nul 2^>nul
+>> "%CLEANUP%" echo schtasks /Delete /TN "Gitterburg Automatic Update" /F ^>nul 2^>nul
 >> "%CLEANUP%" echo del /f /q "%DESKTOP_SHORTCUT%" ^>nul 2^>nul
 >> "%CLEANUP%" echo rmdir /s /q "%START_MENU_DIR%" ^>nul 2^>nul
 >> "%CLEANUP%" echo reg delete "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{APP_NAME}" /f ^>nul 2^>nul
@@ -487,6 +492,8 @@ class SetupWizard:
             uninstaller_path = write_uninstaller(target_dir)
             self.update_install_status("Registering uninstaller...")
             register_uninstaller(target_dir, target_exe, uninstaller_path)
+            write_update_state(target_dir)
+            register_update_task(target_dir, bundled_path("gitterburg_auto_update.ps1"))
             self.update_install_status("Creating Start Menu shortcut...")
             create_start_menu_shortcut(target_exe)
             if self.desktop_shortcut.get():
@@ -511,7 +518,40 @@ class SetupWizard:
         self.root.mainloop()
 
 
+def write_update_state(target: Path) -> None:
+    state = {"version": APP_VERSION, "sequence": APP_UPDATE_SEQUENCE}
+    pending = target / "update_state.json.part"
+    pending.write_text(json.dumps(state), encoding="utf-8")
+    pending.replace(target / "update_state.json")
+
+
+def run_silent_update(target: Path) -> int:
+    """Apply the bundled update without creating a window or deleting user files."""
+    try:
+        # Setup normally requests elevation. The SYSTEM task already has it.
+        if not is_running_as_admin():
+            return 1
+        state_path = target / "update_state.json"
+        if state_path.exists():
+            current = json.loads(state_path.read_text(encoding="utf-8"))
+            if int(current.get("sequence", 0)) >= APP_UPDATE_SEQUENCE:
+                return 0
+        with tempfile.TemporaryDirectory(prefix="GitterburgSetupPayload_") as directory:
+            with zipfile.ZipFile(bundled_path(SETUP_ZIP_NAME)) as archive:
+                archive.extractall(directory)
+            replace_application(Path(directory) / APP_NAME, target)
+        uninstaller = target / f"Uninstall_{APP_NAME}.cmd"
+        register_uninstaller(target, target / f"{APP_NAME}.exe", uninstaller)
+        write_update_state(target)
+        return 0
+    except Exception as error:
+        (target / "update_error.log").write_text(str(error), encoding="utf-8")
+        return 1
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--silent-update":
+        sys.exit(run_silent_update(Path(sys.argv[2]).resolve()))
     SetupWizard().run()
 '''
 
@@ -742,7 +782,9 @@ def write_setup_zip(payload_app_dir: Path) -> Path:
 def build_setup_exe(version: str, setup_zip: Path) -> Path:
     SETUP_BUILD_DIR.mkdir(parents=True, exist_ok=True)
     wizard = SETUP_BUILD_DIR / WIZARD_FILE_NAME
-    wizard.write_text(SETUP_WIZARD_SOURCE.replace("__APP_VERSION__", version), encoding="utf-8")
+    source = SETUP_WIZARD_SOURCE.replace("__APP_VERSION__", version)
+    source = source.replace("__APP_UPDATE_SEQUENCE__", str(read_build_sequence()))
+    wizard.write_text(source, encoding="utf-8")
     setup_name = setup_name_for_version(version)
     run_setup_pyinstaller(setup_name, setup_zip, wizard)
     return SETUP_EXE_DIST_DIR / f"{setup_name}.exe"
@@ -753,6 +795,7 @@ def run_setup_pyinstaller(setup_name: str, setup_zip: Path, wizard: Path) -> Non
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
         "--distpath", str(SETUP_EXE_DIST_DIR), "--workpath", str(SETUP_EXE_BUILD_DIR),
         "--uac-admin",
+        "--paths", str(ROOT),
         "--name", setup_name, "--icon", "installer_assets\\gitterburg_icon.ico",
         "--add-data", "installer_assets\\gitterburg_icon.ico;.",
         "--add-data", "installer_assets\\setup_media\\kadim_bir_nizam.mp3;.",
@@ -760,6 +803,7 @@ def run_setup_pyinstaller(setup_name: str, setup_zip: Path, wizard: Path) -> Non
         "--add-data", "installer_assets\\setup_media\\setup_slide_02.bmp;.",
         "--add-data", "installer_assets\\setup_media\\setup_slide_03.bmp;.",
         "--add-data", "installer_assets\\setup_media\\setup_slide_04.bmp;.",
+        "--add-data", "installer_assets\\gitterburg_auto_update.ps1;.",
         "--add-data", "LICENSE.md;.", "--add-data", f"{setup_zip};.", str(wizard),
     ]
     run_pyinstaller(command, SETUP_PACKAGE_PROGRESS_START, SETUP_PACKAGE_PROGRESS_END)
@@ -769,7 +813,30 @@ def copy_setup_to_dist(setup_exe: Path, version: str) -> Path:
     target = INSTALLER_DIST_DIR / f"{setup_name_for_version(version)}.exe"
     remove_path(target)
     shutil.copy2(setup_exe, target)
+    write_installer_update_manifest(target)
     return target
+
+
+def installer_sha256(installer: Path) -> str:
+    """Hash the installer without retaining its contents in memory."""
+    with installer.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def write_installer_update_manifest(installer: Path) -> None:
+    """Record silent setup support for this exact newly built binary."""
+    metadata = {"silentUpdate": 1, "sequence": read_build_sequence(), "sha256": installer_sha256(installer)}
+    installer.with_suffix(".update.json").write_text(json.dumps(metadata), encoding="utf-8")
+
+
+def installer_supports_silent_update(installer: Path, sequence: int) -> bool:
+    """Never advertise silent installation for a legacy or replaced installer."""
+    try:
+        metadata = json.loads(installer.with_suffix(".update.json").read_text(encoding="utf-8"))
+        return (metadata.get("silentUpdate") == 1 and metadata.get("sequence") == sequence
+                and metadata.get("sha256") == installer_sha256(installer))
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def publish_dir() -> Path:
@@ -782,6 +849,9 @@ def copy_installer_to_publish_dir(installer: Path) -> Path:
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / installer.name
     shutil.copy2(installer, target)
+    manifest = installer.with_suffix(".update.json")
+    if manifest.exists():
+        shutil.copy2(manifest, target.with_suffix(".update.json"))
     return target
 
 
@@ -838,9 +908,10 @@ def github_release_exists(gh: str, repo: str, version: str) -> bool:
     return gh_command_succeeds(gh, ["release", "view", version, "--repo", repo])
 
 
-def release_notes(version: str, sequence: int) -> str:
+def release_notes(version: str, sequence: int, silent_update: bool = False) -> str:
     """Build release notes containing updater metadata."""
-    return f"{APP_NAME} {version} setup release.\n\nupdateSequence: {sequence}"
+    notes = f"{APP_NAME} {version} setup release.\n\nupdateSequence: {sequence}"
+    return notes + ("\nsilentUpdate: 1" if silent_update else "")
 
 
 def publish_github_release(installer: Path, version: str, sequence: int, delete_old: bool) -> None:
@@ -850,11 +921,12 @@ def publish_github_release(installer: Path, version: str, sequence: int, delete_
         raise RuntimeError("GitHub CLI was not found. Install gh and run: gh auth login")
     repo = github_repo()
     ensure_github_cli_ready(gh)
+    notes = release_notes(version, sequence, installer_supports_silent_update(installer, sequence))
     if github_release_exists(gh, repo, version):
         run([gh, "release", "upload", version, str(installer), "--repo", repo, "--clobber"])
-        run([gh, "release", "edit", version, "--repo", repo, "--notes", release_notes(version, sequence)])
+        run([gh, "release", "edit", version, "--repo", repo, "--notes", notes])
     else:
-        run([gh, "release", "create", version, str(installer), "--repo", repo, "--title", f"{APP_NAME} {version}", "--notes", release_notes(version, sequence)])
+        run([gh, "release", "create", version, str(installer), "--repo", repo, "--title", f"{APP_NAME} {version}", "--notes", notes])
     if delete_old:
         cleanup_old_releases(gh, repo, version)
 

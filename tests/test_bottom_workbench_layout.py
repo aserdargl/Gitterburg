@@ -47,18 +47,339 @@ def settle():
     QApplication.processEvents()
 
 
-def test_production_selector_is_next_to_output_and_changes_request(window, monkeypatch):
+@pytest.mark.parametrize("size", [(1360, 880), (1120, 700)])
+def test_surface_workspaces_share_fixed_generation_slots(window, monkeypatch, size):
+    """Real shared buttons keep their x positions and dispatch to each workspace."""
+    window.resize(*size)
+    calls = []
+    for method in ("run_parametric_generator", "run_generator", "preview_texture_operation", "apply_texture_operation", "preview_advanced_brick_pattern", "apply_advanced_brick_pattern"):
+        monkeypatch.setattr(window, method, lambda *args, name=method: calls.append(name))
+    controls = (window.sticky_preview_btn, window.sticky_generate_btn, window.generate_objects_plus_button,
+                window.sticky_output_btn, window.production_model_btn, window.sticky_mesh_auto_btn,
+                window.feature_workbench.history_button, window.feature_workbench.add_button)
+    baseline = None
+    for family, mode, expected in (
+        ("lattice", "Normal", ("run_parametric_generator", "run_generator")),
+        ("tpms", "Normal", ("run_parametric_generator", "run_generator")),
+        ("texture", "Texture Studio", ("preview_texture_operation", "apply_texture_operation")),
+        ("texture", "Pattern", ("preview_advanced_brick_pattern", "apply_advanced_brick_pattern")),
+        ("lattice", "Normal", ("run_parametric_generator", "run_generator")),
+    ):
+        window.switch_main_tab(family)
+        window.switch_sub_tab(mode)
+        settle()
+        positions = [(button.mapTo(window, QPoint()).x(), button.width()) for button in controls]
+        if baseline is None:
+            baseline = positions
+        assert positions == baseline, (family, mode, positions, baseline)
+        assert all(button.isVisible() for button in controls)
+        assert window.sticky_actions_group.isEnabled() == (family != "texture")
+        calls.clear()
+        window.sticky_preview_btn.click()
+        window.sticky_generate_btn.click()
+        assert calls == list(expected)
+        if family == "texture":
+            assert window.inputs[f"{mode}_apply_btn"] is window.sticky_generate_btn
+            assert window.inputs[f"{mode}_preview_btn"] is window.sticky_preview_btn
+
+
+def test_assembly_features_start_hidden_until_added(window):
+    """Fresh Assembly pages expose features only after an explicit addition."""
+    window.switch_main_tab("lattice")
+    window.switch_sub_tab("Advanced")
+    settle()
+    stack = window.assembly_feature_stack
+    assert stack.order() == []
+    for name, group in stack.groups.items():
+        assert not stack.toggles[name].isChecked()
+        assert group.isHidden(), name
+    actions = {action.text(): action for action in stack.add_button.menu().actions()}
+    for name in ("Hybrid", "Gradient"):
+        actions[name].trigger()
+        settle()
+        assert stack.groups[name].isVisible()
+        assert stack.toggles[name].isChecked()
+        window.switch_sub_tab("Normal")
+        window.switch_sub_tab("Advanced")
+        settle()
+        assert stack.groups[name].isVisible()
+        stack.groups[name].findChild(QPushButton).click()
+        assert stack.groups[name].isHidden()
+        assert not stack.toggles[name].isChecked()
+    assert stack.order() == []
+
+
+def test_assembly_startup_preferences_do_not_activate_features(window, monkeypatch):
+    """Saved startup preferences keep parameters without adding optional features."""
+    window.switch_main_tab("lattice")
+    window.switch_sub_tab("Advanced")
+    stack = window.assembly_feature_stack
+    stack.set_order(["Hybrid", "Gradient"])
+    saved = window._collect_left_panel_state()
+    monkeypatch.setattr(window, "_load_left_panel_state", lambda: saved)
+    window._restore_left_panel_state()
+    settle()
+    assert stack.order() == []
+    for name in ("Hybrid", "Gradient"):
+        assert stack.groups[name].isHidden()
+        assert not stack.toggles[name].isChecked()
+    values = window._collect_advanced_assembly_values("Advanced")
+    assert not values["assembly_hybrid_enabled"]
+    assert not values["assembly_gradient_enabled"]
+    assert saved["inputs"]["Advanced_feature_order"] == "Hybrid,Gradient"
+    window._apply_left_panel_state(saved)
+    assert stack.order() == ["Hybrid", "Gradient"]
+    stack.set_order([])
+
+
+def test_assembly_adds_independent_face_attached_parts(window):
+    """Part controls persist and place child parts against selected parent faces."""
+    import json
+
+    from services.advanced_assembly_constants import ASSEMBLY_PARTS_KEY, generation_mode
+    from services.model_service import generate_model
+
+    window.switch_main_tab("lattice")
+    window.switch_sub_tab("Advanced")
+    settle()
+    window.assembly_feature_stack.set_order([])
+    controls = window.assembly_part_controls
+    controls.set_parts([])
+    for key, size in (("lx", 8), ("ly", 6), ("lz", 4)):
+        window.inputs[f"Advanced_{key}"].setText(str(size))
+    assert controls.add_button.isVisible()
+    assert controls.add_button.parent() is window.assembly_feature_stack.add_button.parent()
+    controls.add_button.click()
+    first = controls.parts[0]
+    first["direction"].setCurrentText("Left")
+    first["length_x"].setText("2")
+    first["width_y"].setText("3")
+    first["height"].setText("4")
+    first["density"].setText("42")
+    first["cell"].setValue(1.5)
+    controls.add_button.click()
+    second = controls.parts[1]
+    second["attach_to"].setCurrentIndex(1)
+    second["direction"].setCurrentText("Above")
+    second["length_x"].setText("2")
+    second["width_y"].setText("3")
+    second["height"].setText("2")
+    saved = json.loads(window.inputs["Advanced_parts_state"].text())
+    assert len(saved) == 2
+    values = window._collect_advanced_assembly_values("Advanced")
+    assert generation_mode("Advanced", values) == "Hybrid"
+    assert len(values[ASSEMBLY_PARTS_KEY]) == 2
+    assert len(values["structures"]) == 3
+    assert values["structures"][1]["center_x"] == -1.0
+    assert values["structures"][2]["center_z"] == 5.0
+    assert values["structures"][1]["density"] == 42.0
+    assert values["structures"][1]["cell"] == 1.5
+    assert generate_model("Hybrid", values, mesh_pts_override=9).faces.size > 0
+    controls.set_parts([])
+    window.inputs["Advanced_parts_state"].setText(json.dumps(saved))
+    assert len(controls.parts) == 2
+    assert controls.parts[1]["attach_to"].currentData() == 1
+    window.assembly_feature_stack.set_order(["Gradient", "Hybrid"])
+    combined = window._collect_advanced_assembly_values("Advanced")
+    assert len(combined["structures"]) == len(window.advanced_region_widgets) + 2
+    assert generate_model("Hybrid", combined, mesh_pts_override=9).faces.size > 0
+    window.assembly_feature_stack.set_order([])
+    controls.set_parts([])
+
+
+def test_architecture_regions_waits_for_generated_sample(window):
+    """Region cards stay closed and sample dimensions are inherited."""
+    window.switch_main_tab("lattice")
+    window.switch_sub_tab("Architecture Regions")
+    settle()
+    group = window.page_meta["Architecture Regions"]["section_titles"]["regions"]
+    assert not group.isVisible()
+    assert "Architecture Regions_lx" not in window.inputs
+    assert "Architecture Regions_mesh" not in window.inputs
+    window.architecture_regions_sources = {"lattice": {
+        "length": 8.0, "width": 6.0, "height": 4.0, "boundary": "Cuboid",
+        "cell": 2.0, "density": 30.0, "tpms": "BCC", "mesh": 0.5,
+        "lattice_family": "lattice",
+    }}
+    button = next(item for item in window.findChildren(QPushButton)
+                  if item.text() == "Divide Generated Sample" and item.isVisible())
+    button.click()
+    settle()
+    assert group.isVisible()
+    assert window.architecture_regions_active["lattice"]
+    values = window._collect_architecture_regions_values("Architecture Regions")
+    assert (values["length"], values["width"], values["height"]) == (8.0, 6.0, 4.0)
+    assert len(values["structures"]) == 2
+    from services.model_service import generate_model
+    model = generate_model("Hybrid", values, mesh_pts_override=9)
+    assert model.faces.size > 0
+
+
+def test_assembly_keeps_one_envelope_across_normal_gradient_and_hybrid(window):
+    """Optional stages use the dimensions defined once on the Assembly page."""
+    from services.advanced_assembly_constants import generation_mode
+    from services.model_service import generate_model
+    from ui_components.numeric_stepper import NumericStepper
+
+    window.switch_main_tab("lattice")
+    window.switch_sub_tab("Advanced")
+    settle()
+    window.assembly_feature_stack.set_order([])
+    regions = window.page_meta["Advanced"]["section_titles"]["regions"]
+    assert not regions.isVisible()
+    assert window.inputs["Advanced_hybrid_enabled"].parentWidget() is regions
+    assert not window.advanced_hybrid_body.isVisible()
+    for key, size in (("lx", 8), ("ly", 6), ("lz", 4)):
+        window.inputs[f"Advanced_{key}"].setText(str(size))
+    assert window.assembly_gradient_controls.profile.profile_points()[-1]["position"] == 4.0
+    normal = window._collect_advanced_assembly_values("Advanced")
+    assert generation_mode("Advanced", normal) == "Normal"
+    assert (normal["length"], normal["width"], normal["height"]) == (8, 6, 4)
+    assert generate_model("Normal", normal, mesh_pts_override=9).faces.size > 0
+
+    window.inputs["Advanced_gradient_enabled"].setChecked(True)
+    assert window.assembly_feature_stack.order() == ["Gradient"]
+    gradient = window._collect_advanced_assembly_values("Advanced")
+    assert generation_mode("Advanced", gradient) == "Gradient"
+    assert gradient["z_start"] != normal["density"]
+    assert generate_model("Gradient", gradient, mesh_pts_override=9).faces.size > 0
+
+    window.inputs["Advanced_hybrid_enabled"].setChecked(True)
+    assert window.assembly_feature_stack.order() == ["Gradient", "Hybrid"]
+    assert regions.isVisible()
+    assert window.advanced_hybrid_body.isVisible()
+    assert isinstance(window.advanced_count_input, NumericStepper)
+    assert isinstance(window.advanced_merge_widgets[0]["boundary_position"], NumericStepper)
+    hybrid = window._collect_advanced_assembly_values("Advanced")
+    assert generation_mode("Advanced", hybrid) == "Hybrid"
+    assert len(hybrid["structures"]) == 2
+    assert "advanced_assembly_physical" not in hybrid
+    model = generate_model("Hybrid", hybrid, mesh_pts_override=9)
+    assert model.faces.size > 0
+    assert max(model.vertices[:, 0]) <= 8.1
+    assert max(model.vertices[:, 1]) <= 6.1
+    assert max(model.vertices[:, 2]) <= 4.1
+    window.inputs["Advanced_gradient_enabled"].setChecked(False)
+    hybrid_first = window._collect_advanced_assembly_values("Advanced")
+    assert generation_mode("Advanced", hybrid_first) == "Hybrid"
+    window.inputs["Advanced_gradient_enabled"].setChecked(True)
+    combined = window._collect_advanced_assembly_values("Advanced")
+    assert combined["assembly_gradient_enabled"]
+    assert combined["assembly_feature_order"] == ["Hybrid", "Gradient"]
+    assert combined["length"] == hybrid_first["length"]
+    saved = window._collect_left_panel_state()
+    assert saved["inputs"]["Advanced_gradient_enabled"]
+    assert saved["inputs"]["Advanced_hybrid_enabled"]
+    assert saved["inputs"]["Advanced_feature_order"] == "Hybrid,Gradient"
+
+
+def test_assembly_unit_cell_size_belongs_to_sample_group(window):
+    """Moving the control keeps its input key and generation value."""
+    window.switch_main_tab("lattice")
+    window.switch_sub_tab("Advanced")
+    sample = window.page_meta["Advanced"]["section_titles"]["sample"]
+    parameters = window.page_meta["Advanced"]["section_titles"]["parameters"]
+    row = window.input_meta["Advanced_cell"]["row"]
+    assert sample.layout().indexOf(row) >= 0
+    assert parameters.layout().indexOf(row) < 0
+    field = window.inputs["Advanced_cell"]
+    original = field.text()
+    field.setText("1.25")
+    assert window._collect_advanced_assembly_values("Advanced")["cell"] == 1.25
+    field.setText(original)
+
+
+def test_assembly_add_feature_menu_controls_order_and_gradient_scope(window):
+    """The chosen order determines which Hybrid structures receive Gradient."""
+    import numpy as np
+    from ui_components.button_styles import menu_popup_style
+
+    window.switch_main_tab("lattice")
+    window.switch_sub_tab("Advanced")
+    stack = window.assembly_feature_stack
+    stack.set_order([])
+    actions = {action.text(): action for action in stack.add_button.menu().actions()}
+    assert set(actions) == {"Gradient", "Hybrid", "Twist"}
+    assert stack.add_button.menu().styleSheet() == menu_popup_style()
+    actions["Gradient"].trigger()
+    actions["Hybrid"].trigger()
+    assert stack.order() == ["Gradient", "Hybrid"]
+    assert window.assembly_gradient_controls.body.isVisible()
+    values = window._collect_advanced_assembly_values("Advanced")
+    assert "advanced_gradient_config" in values["structures"][0]
+    assert "advanced_gradient_config" not in values["structures"][1]
+    assert window.advanced_region_widgets[1]["density"].isEnabled()
+    gradient_first = values
+    stack.remove("Gradient")
+    actions["Gradient"].trigger()
+    assert stack.order() == ["Hybrid", "Gradient"]
+    values = window._collect_advanced_assembly_values("Advanced")
+    assert all("advanced_gradient_config" in item for item in values["structures"])
+    assert not window.advanced_region_widgets[1]["density"].isEnabled()
+    from services.model_service import generate_model
+    gradient_then_hybrid = generate_model("Hybrid", gradient_first, mesh_pts_override=17)
+    hybrid_then_gradient = generate_model("Hybrid", values, mesh_pts_override=17)
+    assert gradient_then_hybrid.faces.size > 0 and hybrid_then_gradient.faces.size > 0
+    assert not np.array_equal(gradient_then_hybrid.vertices, hybrid_then_gradient.vertices)
+    group = window.advanced_hybrid_group
+    gradient_group = stack.groups["Gradient"]
+    assert stack.layout.indexOf(group) < stack.layout.indexOf(gradient_group)
+    window._apply_widget_value(window.inputs["Advanced_feature_order"], "Gradient,Hybrid")
+    assert stack.order() == ["Gradient", "Hybrid"]
+    assert window.assembly_gradient_controls.body.isVisible()
+
+
+def test_assembly_twist_feature_uses_its_position(window):
+    """Twist runs in field space before later features and on the mesh when last."""
+    import numpy as np
+    from services.model_service import generate_model
+
+    window.switch_main_tab("lattice")
+    window.switch_sub_tab("Advanced")
+    stack = window.assembly_feature_stack
+    stack.set_order(["Twist", "Gradient", "Hybrid"])
+    assert stack.order() == ["Twist", "Gradient", "Hybrid"]
+    assert stack.groups["Twist"].isVisible()
+    assert stack.groups["Twist"].isChecked()
+    window.inputs["Advanced_twist_2"].setText("45")
+    before = window._collect_advanced_assembly_values("Advanced")
+    assert before["twist_enabled"] and not before["twist_after_generated"]
+    assert before["assembly_feature_order"] == ["Twist", "Gradient", "Hybrid"]
+    before_model = generate_model("Hybrid", before, mesh_pts_override=11)
+    assert before_model.faces.size > 0
+
+    stack.set_order(["Gradient", "Hybrid", "Twist"])
+    after = window._collect_advanced_assembly_values("Advanced")
+    assert not after["twist_enabled"] and after["twist_after_generated"]
+    after_model = generate_model("Hybrid", after, mesh_pts_override=11)
+    assert after_model.faces.size > 0
+    stack.set_order(["Hybrid", "Twist", "Gradient"])
+    middle = window._collect_advanced_assembly_values("Advanced")
+    assert middle["twist_enabled"] and not middle["twist_after_generated"]
+    middle_model = generate_model("Hybrid", middle, mesh_pts_override=11)
+    assert middle_model.faces.size > 0
+    assert not np.array_equal(before_model.vertices, after_model.vertices)
+    assert not np.array_equal(middle_model.vertices, after_model.vertices)
+    saved = window._collect_left_panel_state()
+    assert saved["inputs"]["Advanced_feature_order"] == "Hybrid,Twist,Gradient"
+    window._apply_widget_value(window.inputs["Advanced_feature_order"], "Gradient,Hybrid,Twist")
+    assert stack.order() == ["Gradient", "Hybrid", "Twist"]
+    assert window._collect_advanced_assembly_values("Advanced")["twist_after_generated"]
+
+
+def test_production_selector_is_next_to_generate_and_changes_request(window, monkeypatch):
     """The real shared control must feed CAD into the generation request."""
     window.switch_main_tab("lattice")
     window.switch_sub_tab("Normal")
     settle()
     button = window.production_model_btn
     original_width = button.width()
-    assert button.text() == "Model: Mesh"
-    assert button.x() >= window.sticky_output_btn.x() + window.sticky_output_btn.width()
+    assert button.text() == "Format: STL"
+    layout = window.generation_actions_group.layout()
+    assert layout.indexOf(button) == layout.indexOf(window.sticky_generate_btn) + 1
     button.menu().actions()[1].trigger()
     settle()
-    assert button.text() == "Model: CAD"
+    assert button.text() == "Format: STEP"
     assert button.width() == original_width
     assert window._collect_mode_values("Normal")["production_model"] == "cad"
     monkeypatch.setattr(window, "_apply_auto_mesh_resolution", lambda *args: pytest.fail("mesh sizing restored"))
@@ -66,8 +387,43 @@ def test_production_selector_is_next_to_output_and_changes_request(window, monke
     assert request.values["production_model"] == "cad"
     button.menu().actions()[0].trigger()
     settle()
-    assert button.text() == "Model: Mesh"
+    assert button.text() == "Format: STL"
     assert button.width() == original_width
+    assert window._collect_mode_values("Normal")["production_model"] == "mesh"
+
+
+def test_generation_format_survives_real_window_restart(window):
+    """A new application window must read the selection saved by the first one."""
+    from main_ui import GitterburgApp
+    from application_composition import build_default_main_window_dependencies
+    from services.region_project import generate_region_model, generate_region_project, replace_region_in_project_model
+    from ui_components.main_window_state import MainWindowInitialState
+
+    window.production_model_btn.menu().actions()[1].trigger()
+    window.cad_surface_tolerance_input.setText("0.001")
+    window._save_left_panel_state()
+    dependencies = build_default_main_window_dependencies(generate_region_model, generate_region_project, replace_region_in_project_model)
+    reopened = GitterburgApp(dependencies, MainWindowInitialState())
+    try:
+        assert reopened.production_model_btn.text() == "Format: STEP"
+        assert reopened.production_model_btn.menu().actions()[1].isChecked()
+        assert reopened.cad_surface_tolerance_input.text() == "0.001"
+        request = reopened._collect_mode_values("Normal")
+        assert request["generation_format"] == "STEP"
+        assert request["production_model"] == "cad"
+    finally:
+        reopened.close()
+        reopened.deleteLater()
+        QApplication.processEvents()
+        window.production_model_btn.menu().actions()[0].trigger()
+
+
+@pytest.mark.parametrize("settings", [{}, {"generation_settings": {"generation_format": "unknown"}}, {"generation_settings": []}])
+def test_invalid_or_missing_saved_format_defaults_to_stl(window, settings):
+    from ui_components.production_model_button import restore_generation_settings
+
+    restore_generation_settings(window, settings)
+    assert window.production_model_btn.text() == "Format: STL"
     assert window._collect_mode_values("Normal")["production_model"] == "mesh"
 
 
@@ -158,7 +514,7 @@ def test_right_groups_retain_controls_and_export_choices(window):
         assert group.isAncestorOf(child)
         assert group.isVisible()
     assert not hasattr(window, "viewport_toolbar")
-    assert [a.text() for a in window.sticky_output_btn.menu().actions()] == ["Surface", "STL", "3MF", "FEM Mesh", "STEP"]
+    assert [a.text() for a in window.sticky_output_btn.menu().actions() if not a.isSeparator()] == ["Save selected format...", "Surface", "STL", "3MF", "FEM Mesh", "STEP"]
 
 
 def test_output_stl_action_selects_format_and_uses_shared_export(window, tmp_path, monkeypatch):
@@ -196,18 +552,21 @@ def test_feature_history_and_mesh_options_open(window):
     assert window.mesh_options_button.isHidden()
 
 
-def test_advanced_and_equations_start_collapsed_but_expand(window):
-    """Optional parameter sections must be usable, without restoring the old dense default."""
+def test_normal_omits_advanced_but_keeps_equations_collapsible(window):
+    """Normal must not restore Advanced while its Equation section stays usable."""
     window.switch_main_tab("lattice")
     window.switch_sub_tab("Normal")
     meta = window.page_meta["Normal"]
-    for group in (meta["advanced_group"], meta["equation_group"]):
-        assert not group.isChecked()
-        group.setChecked(True)
-        settle()
-        assert group.isChecked()
-        assert group.height() > 40
-        group.setChecked(False)
+    assert "advanced_group" not in meta
+    assert meta["unit_cell_geometry"]["layout"] is not None
+    assert meta["section_titles"]["twist"] is not None
+    group = meta["equation_group"]
+    assert not group.isChecked()
+    group.setChecked(True)
+    settle()
+    assert group.isChecked()
+    assert group.height() > 40
+    group.setChecked(False)
 
 
 def test_removed_command_column_has_no_construction_source():
@@ -234,8 +593,8 @@ def test_collapsing_sample_preserves_conditional_fields(window):
 
 
 def test_section_header_supports_keyboard_toggle(window):
-    """The Advanced section must be usable without a mouse."""
-    group = window.page_meta["Normal"]["advanced_group"]
+    """A remaining collapsible section must be usable without a mouse."""
+    group = window.page_meta["Normal"]["equation_group"]
     group.setChecked(False)
     QTest.keyClick(group, Qt.Key.Key_Space)
     assert group.isChecked()
@@ -257,6 +616,28 @@ def test_inspector_has_no_clipped_horizontal_content(window, family, mode):
             assert scroll.widget().width() <= scroll.viewport().width(), [(w.metaObject().className(), getattr(w, "title", lambda: "")(), w.minimumSizeHint().width()) for w in scroll.widget().findChildren(QWidget) if w.minimumSizeHint().width() > 330]
 
 
+def test_gradient_mode_buttons_and_cell_pitch_density_share_one_row(window):
+    window.switch_main_tab("lattice")
+    window.switch_sub_tab("Gradient")
+    window._gradient_parameter_host.setChecked(True)
+    window._set_gradient_mode("density")
+    settle()
+
+    density_button = window._gradient_btn_density
+    cell_button = window._gradient_btn_cell
+    density_field = window.inputs["g_cp_dens"]
+    assert density_button.y() == cell_button.y() == window._gradient_cp_widget.y()
+    assert density_button.x() < cell_button.x() < window._gradient_cp_widget.x()
+    assert density_field.isVisible() and not density_field.isEnabled()
+
+    cell_button.click()
+    settle()
+    assert density_field.isVisible() and density_field.isEnabled()
+    density_button.click()
+    settle()
+    assert density_field.isVisible() and not density_field.isEnabled()
+
+
 def test_language_refresh_retains_toolbar_and_inspector_geometry(window):
     """Both supported languages must keep the shared controls in place."""
     window.switch_main_tab("lattice")
@@ -266,6 +647,6 @@ def test_language_refresh_retains_toolbar_and_inspector_geometry(window):
     settle()
     assert window.axes_group.isVisible()
     assert window.display_group.isVisible()
-    assert window.page_meta["Normal"]["advanced_group"].title().startswith(">")
+    assert "advanced_group" not in window.page_meta["Normal"]
     window.current_language = "EN"
     window.apply_language()

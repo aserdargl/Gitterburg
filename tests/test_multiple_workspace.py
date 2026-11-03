@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+import weakref
 from pathlib import Path
 
 import numpy as np
@@ -9,6 +10,9 @@ from PySide6.QtWidgets import QApplication, QCheckBox
 
 from core.analysis import MeshStats
 from mode_catalog import MAIN_TABS, MODE_TITLES, NON_GENERATIVE_MODES, PLACEHOLDER_MODES, SUB_TABS
+from services.mesh_auto_policy import with_auto_mesh_resolution
+from services.mesh_auto_spacing_constants import AUTO_MESH_ACTIVE_KEY
+from services.model_generation_settings import resolve_generation_resolution
 from services.model_entities import GeneratedModel
 from services.model_service import GenerationCancelledError
 from services.model_service_constants import (
@@ -644,6 +648,65 @@ class MultipleWorkspaceTest(unittest.TestCase):
         self.assertNotIn("models = [_generate_sample", source)
         self.assertNotIn("_assemble_multiple_model(models", source)
 
+    def test_multiple_releases_sample_fields_before_generating_next(self) -> None:
+        """Each sample's generation fields are freed before the next sample starts."""
+        values = {MULTIPLE_SAMPLE_VALUES_KEY: [_named_sample("A"), _named_sample("B")]}
+        model_refs, field_refs, calls = [], [], []
+
+        def generate(mode, values, mesh_override, point_budget, cancel_check, is_preview):
+            self.assertTrue(all(reference() is None for reference in model_refs + field_refs))
+            calls.append(mode)
+            model = _model()
+            model.solid_signed_field = np.ones((8, 8, 8), dtype=np.float32)
+            model_refs.append(weakref.ref(model))
+            field_refs.append(weakref.ref(model.solid_signed_field))
+            return model
+
+        model = generate_multiple_model(values, generate)
+        self.assertEqual(2, len(calls))
+        self.assertEqual(2, model.profile["multiple_sample_count"])
+        self.assertTrue(all(reference() is None for reference in model_refs + field_refs))
+
+    def test_auto_mesh_generates_every_sample_at_full_resolution(self) -> None:
+        """Unselected samples must receive the same full Auto Mesh policy."""
+        samples = [_named_sample("A"), _named_sample("B"), _named_sample("C")]
+        samples[0]["mesh"] = 0.033
+        samples[1]["mesh"] = samples[2]["mesh"] = 0.15
+        samples[2]["cell"] = 0.5
+        calls = []
+
+        def generate(mode, values, mesh_override, point_budget, cancel_check, is_preview):
+            self.assertFalse(is_preview)
+            self.assertIsNone(point_budget)
+            expected = with_auto_mesh_resolution(values)["mesh"]
+            resolution = resolve_generation_resolution(values, mesh_override, point_budget, is_preview)
+            self.assertAlmostEqual(expected, resolution.mesh_spacing_mm)
+            self.assertTrue(values[AUTO_MESH_ACTIVE_KEY])
+            calls.append(values["mesh"])
+            return _model()
+
+        generate_multiple_model(
+            {MULTIPLE_SAMPLE_VALUES_KEY: samples, AUTO_MESH_ACTIVE_KEY: True}, generate,
+        )
+        self.assertEqual(3, len(calls))
+        self.assertAlmostEqual(calls[0], calls[1])
+        self.assertLess(calls[2], calls[1])
+        self.assertEqual(0.15, samples[1]["mesh"])
+
+    def test_manual_mesh_keeps_each_sample_resolution(self) -> None:
+        """Manual mesh values are honored for every sample during full generation."""
+        samples = [_named_sample("A") | {"mesh": 0.04}, _named_sample("B") | {"mesh": 0.06}]
+        calls = []
+
+        def generate(mode, values, mesh_override, point_budget, cancel_check, is_preview):
+            self.assertFalse(is_preview)
+            self.assertNotIn(AUTO_MESH_ACTIVE_KEY, values)
+            calls.append(values["mesh"])
+            return _model()
+
+        generate_multiple_model({MULTIPLE_SAMPLE_VALUES_KEY: samples}, generate)
+        self.assertEqual([0.04, 0.06], calls)
+
     def test_multiple_generation_reports_current_sample_stage(self) -> None:
         """Sequential Multiple generation should expose the active sample index."""
         values = {MULTIPLE_SAMPLE_VALUES_KEY: [_named_sample("A"), _named_sample("B")]}
@@ -851,15 +914,13 @@ class MultipleWorkspaceTest(unittest.TestCase):
         self.assertIn("if self.current_mode == MULTIPLE_MODE:", sticky_block)
         self.assertIn("self._store_current_multiple_sample()", sticky_block)
 
-    def test_multiple_generate_buttons_keep_distinct_scopes(self) -> None:
-        """Generate must include all samples while A.Generate includes only the active sample."""
+    def test_multiple_generate_includes_all_samples_in_order(self) -> None:
+        """Generate includes all samples regardless of the active selection."""
         app = _MultipleGenerationProbe()
-
-        app.run_generator(MULTIPLE_MODE)
-        app.generate_active_multiple_sample()
-
-        self.assertEqual([(MULTIPLE_MODE, ["S1", "S2"]), (MULTIPLE_MODE, ["S2"])], app.run_generator_calls)
-        self.assertFalse(app._generate_active_multiple_sample_only)
+        for selected in (0, 1):
+            app.multiple_selected_index = selected
+            app.run_generator(MULTIPLE_MODE)
+        self.assertEqual([(MULTIPLE_MODE, ["S1", "S2"])] * 2, app.run_generator_calls)
 
     def test_add_sample_refreshes_multiple_preview(self) -> None:
         """Add must refresh the Multiple preview without requiring Generate."""

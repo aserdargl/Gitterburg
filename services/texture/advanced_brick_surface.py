@@ -68,7 +68,6 @@ def _merge_surfaces(surfaces):
     """Merge detached curved-surface brick skins without joining mortar gaps."""
     if not surfaces:
         return pv.PolyData()
-    merged = surfaces[0]
-    for surface in surfaces[1:]:
-        merged = merged.merge(surface, merge_points=False)
-    return merged
+    if len(surfaces) == 1:
+        return surfaces[0]
+    return surfaces[0].append_polydata(*surfaces[1:])

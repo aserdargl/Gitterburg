@@ -73,7 +73,7 @@ def test_advanced_pattern_separates_visual_preview_from_stl_apply() -> None:
 
 def test_visual_preview_textures_existing_surface_triangles() -> None:
     """Preview must texture selected triangles instead of generated brick cells."""
-    assert 'overlay.texture(texture, tcoords=patch.texture_coordinates, repeat=True)' in ACTION_SOURCE
+    assert 'overlay.texture(texture, tcoords=patch.texture_coordinates, repeat=patch.texture_bounds is None)' in ACTION_SOURCE
     assert 'preview_surface = selected.extract_surface' not in ACTION_SOURCE
 
 

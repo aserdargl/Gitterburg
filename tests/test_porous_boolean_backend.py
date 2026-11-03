@@ -22,7 +22,7 @@ class PorousBooleanBackendTest(unittest.TestCase):
     def test_failed_mesh_union_uses_existing_voxel_fallback(self) -> None:
         """A backend failure must retain the recoverable voxel path."""
         inputs, fallback = _boolean_inputs(), trimesh.creation.box((1.0, 1.0, 1.0))
-        with patch("core.porous.trimesh.boolean.union", return_value=None):
+        with patch("trimesh.boolean.union", return_value=None):
             with patch("core.porous._build_boolean_porous_voxel_fallback", return_value=fallback):
                 result = _build_boolean_result_mesh(*inputs)
         self.assertIs(fallback, result)

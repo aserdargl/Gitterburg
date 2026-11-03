@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from dataclasses import dataclass
 from typing import Any, Union
 
@@ -86,7 +88,7 @@ class ModelAssemblyInput:
     field_values: np.ndarray
     hybrid_structure_metrics: list[dict[str, Any]] | None = None
     solid_signed_field: np.ndarray | None = None
-    mesh_chunks: tuple[MeshChunk, ...] = ()
+    mesh_chunks: Sequence[MeshChunk] = ()
 
 
 def assemble_generated_model(input_data: ModelAssemblyInput) -> GeneratedModel:
