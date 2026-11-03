@@ -9,61 +9,97 @@ from PySide6.QtCore import QCoreApplication, QEventLoop, QObject, QTimer
 from ui_components.background_task_mixin import BackgroundTaskMixin
 
 
-ROOT = Path(__file__).resolve().parents[1]
+def test_geometry_import_and_exact_export_use_background_tasks():
+    from unittest.mock import Mock
+    from ui_components.main_window_geometry_project_mixin import MainWindowGeometryProjectMixin
+
+    host = MainWindowGeometryProjectMixin()
+    host._start_background_task = Mock()
+    host._read_imported_geometry = Mock(return_value="geometry")
+    host._load_imported_geometry_from_path("shape.stl", 0.2)
+    host._read_imported_geometry.assert_not_called()
+    task = host._start_background_task.call_args.args
+    assert task[2]() == "geometry"
+    host._read_imported_geometry.assert_called_once_with("shape.stl", 0.2)
+    assert task[3] == host._commit_imported_geometry
+    assert task[4] == host._handle_imported_geometry_failed
+    model, mesh = object(), object()
+    host._current_export_sources = lambda: (model, mesh)
+    host._export_current_mesh_files = Mock(return_value=["out.stl"])
+    host._start_surface_mesh_export("out.stl", "STL")
+    host._export_current_mesh_files.assert_not_called()
+    task = host._start_background_task.call_args.args
+    assert task[2]() == ["out.stl"]
+    host._export_current_mesh_files.assert_called_once_with("out.stl", model, mesh, "STL")
+    assert task[3] == host._handle_surface_mesh_exported
 
 
-def _source(path: str) -> str:
-    return (ROOT / path).read_text(encoding="utf-8")
+def test_fem_preparation_has_no_direct_ui_execution():
+    from types import SimpleNamespace
+    from unittest.mock import Mock, patch
+    from ui_components import mesh_workspace_page as module
+
+    host = module.MeshWorkspacePageMixin()
+    host.app = SimpleNamespace(current_mesh=object(), current_model=object(), _start_background_task=Mock())
+    with patch.object(module, "prepare_solid_mesh", return_value="solid") as prepare:
+        host._solid_mesh_current_object()
+        prepare.assert_not_called()
+        task = host.app._start_background_task.call_args.args
+        assert task[2]() == "solid"
+        prepare.assert_called_once_with(host.app.current_mesh, host.app.current_model)
+        assert task[3] == host._commit_solid_mesh
 
 
-def _method(source: str, name: str, next_name: str) -> str:
-    return source.split(f"def {name}", 1)[1].split(f"def {next_name}", 1)[0]
+def test_project_fdm_and_texture_imports_keep_shared_worker_boundary():
+    from unittest.mock import Mock, patch
+    from ui_components import main_window_project_file_mixin as project
+    from ui_components.main_window_mode_state_mixin import MainWindowModeStateMixin
+    from ui_components.fdm_background_operations_mixin import FdmBackgroundOperationsMixin
+    from ui_components.texture_selection_mixin import TextureSelectionMixin
+
+    host = project.MainWindowProjectFileMixin()
+    host._start_background_task = Mock()
+    with patch.object(project, "_read_project_state", return_value="state") as read:
+        host._read_project_file("project.json")
+        read.assert_not_called()
+        task = host._start_background_task.call_args.args
+        assert task[2]() == "state"
+        read.assert_called_once_with(Path("project.json"))
+        assert task[3] == host._handle_project_opened
+    fdm = MainWindowModeStateMixin()
+    fdm._begin_fdm_apply_feedback = Mock()
+    fdm._collect_fdm_printing_profile = Mock(return_value={"layer_thickness": 0.2})
+    fdm._start_gcode_import_task = Mock(return_value=True)
+    assert fdm._import_gcode_for_fdm_path("part.gcode")
+    fdm._start_gcode_import_task.assert_called_once_with("part.gcode", {"layer_thickness": 0.2})
+    worker = FdmBackgroundOperationsMixin()
+    worker._start_background_task = Mock()
+    worker._read_gcode_model = Mock(return_value="gcode")
+    worker._start_gcode_import_task("part.gcode", {})
+    worker._read_gcode_model.assert_not_called()
+    assert worker._start_background_task.call_args.args[2]() == "gcode"
+    worker._read_gcode_model.assert_called_once_with("part.gcode", {})
+    texture = TextureSelectionMixin()
+    texture._start_background_task = Mock()
+    texture._read_texture_geometry = Mock(return_value="texture")
+    texture._load_texture_stl("texture.stl")
+    texture._read_texture_geometry.assert_not_called()
+    assert texture._start_background_task.call_args.args[2]() == "texture"
+    texture._read_texture_geometry.assert_called_once_with("texture.stl")
 
 
-def test_geometry_import_and_exact_export_use_background_tasks() -> None:
-    source = _source("ui_components/main_window_geometry_project_mixin.py")
-    imported = _method(source, "_load_imported_geometry_from_path", "_read_imported_geometry")
-    exported = _method(source, "_start_surface_mesh_export", "_export_current_mesh_files")
-
-    assert "_start_background_task" in imported
-    assert "load_imported_geometry(" not in imported
-    assert "_start_background_task" in exported
-    assert "_export_mesh_arrays(" not in exported
-
-
-def test_fem_preparation_has_no_direct_ui_execution() -> None:
-    workspace = _source("ui_components/mesh_workspace_page.py")
-    tetra = _method(workspace, "_solid_mesh_current_object", "_fast_hex_mesh_current_object")
-
-    assert "_start_solid_mesh_task" in tetra
-    assert "prepare_solid_mesh(" not in tetra
-
-
-def test_project_fdm_and_texture_imports_keep_shared_worker_boundary() -> None:
-    project = _source("ui_components/main_window_project_file_mixin.py")
-    fdm = _source("ui_components/main_window_mode_state_mixin.py")
-    fdm_tasks = _source("ui_components/fdm_background_operations_mixin.py")
-    texture = _source("ui_components/texture_selection_mixin.py")
-
-    assert "_start_background_task" in _method(project, "_read_project_file", "_handle_project_saved")
-    assert "_start_gcode_import_task" in _method(fdm, "_import_gcode_for_fdm_path", "_apply_gcode_metadata")
-    assert "_start_background_task" in _method(fdm_tasks, "_start_gcode_import_task", "_read_gcode_model")
-    assert "_start_background_task" in _method(texture, "_load_texture_stl", "_read_texture_geometry")
-
-
-def test_viewport_does_not_restore_removed_lod_generation() -> None:
-    generation = _source("ui_components/main_window_generation_mixin.py")
-    result = _source("services/model_generation_result.py")
-
-    assert "prepare_model_viewport_proxy" not in generation
-    assert "prepare_model_viewport_proxy" not in result
+def test_viewport_does_not_restore_removed_lod_generation():
     from types import SimpleNamespace
     import numpy as np
     from services.mesh_chunk import MeshChunk
     from services.bounded_mesh_display import iter_display_mesh_parts
+
     part = MeshChunk(np.zeros((3, 3)), np.array([[0, 1, 2]]))
     model = SimpleNamespace(mesh_chunks=(part,))
-    assert tuple(iter_display_mesh_parts(model)) == (part,)
+    displayed, = iter_display_mesh_parts(model)
+    assert displayed is part
+    assert displayed.vertices is part.vertices
+    assert displayed.faces is part.faces
 
 
 def test_qt_event_loop_keeps_ticking_while_heavy_task_runs() -> None:

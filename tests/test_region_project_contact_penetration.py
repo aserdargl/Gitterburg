@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 import numpy as np
@@ -37,12 +36,12 @@ class RegionProjectContactPenetrationTests(unittest.TestCase):
         self.assertEqual([0.2, 0.2], [call["tolerance"] for call in calls])
 
     def test_generation_module_does_not_own_contact_or_overlap_logic(self) -> None:
-        """Generation orchestration must not reintroduce contact or dead overlap helpers."""
-        source = Path("services/region_project_generation.py").read_text(encoding="utf-8")
-        self.assertIn("apply_contact_penetrations(", source)
-        self.assertNotIn("def _apply_contact_penetrations", source)
-        self.assertNotIn("def _region_overlap_vertex_field", source)
-        self.assertNotIn("_points_inside_model", source)
+        from source_pipeline_fixtures import region_assembly_call
+
+        project, models = _project(), _region_models()
+        call = region_assembly_call("apply_contact_penetrations", project, models)
+        self.assertIs(project, call.args[0])
+        self.assertIs(models, call.args[1])
 
 
 def _record_penetration(calls: list[dict]) -> object:

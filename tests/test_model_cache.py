@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
@@ -80,23 +79,27 @@ class ModelCacheTest(unittest.TestCase):
         self.assertIsNone(cache.get("preview"))
 
     def test_main_window_does_not_own_cache_key_construction(self) -> None:
-        """The old inline cache builder must not return to the UI mixin."""
-        mixin_source = Path("ui_components/main_window_generation_mixin.py").read_text(encoding="utf-8")
-        composition_source = Path("application_composition.py").read_text(encoding="utf-8")
+        from application_composition import build_default_main_window_dependencies
+        from unittest.mock import Mock
 
-        self.assertNotIn("def _cacheable_values", mixin_source)
-        self.assertNotIn("def _build_model_cache_key", mixin_source)
-        self.assertNotIn("hashlib.sha1", mixin_source)
-        self.assertNotIn("self.model_cache.build_key", mixin_source)
-        self.assertIn("GenerationRequestBuilder(model_cache.build_key)", composition_source)
+        deps = build_default_main_window_dependencies(Mock(), Mock(), Mock())
+        self.assertIs(deps.generation.model_cache, deps.generation.generation_request_builder._build_cache_key.__self__)
 
     def test_generation_request_syncs_cache_limit_from_performance_profile(self) -> None:
-        """Request preparation must keep cache capacity tied to the performance profile."""
-        mixin_source = Path("ui_components/main_window_generation_mixin.py").read_text(encoding="utf-8")
+        from ui_components.main_window_generation_mixin import MainWindowGenerationMixin
+        from services.performance_runtime import settings_for_profile
+        from unittest.mock import Mock
 
-        self.assertIn("settings = settings_for_profile(self.performance_profile)", mixin_source)
-        self.assertIn("cache.set_limit(", mixin_source)
-        self.assertIn("cache.set_byte_limit(settings.cache_byte_limit)", mixin_source)
+        host = MainWindowGenerationMixin()
+        host.model_cache = Mock()
+        host.performance_profile = "balanced"
+        settings = settings_for_profile(host.performance_profile)
+        from unittest.mock import patch
+        with patch("ui_components.main_window_generation_mixin.settings_for_profile", return_value=settings) as resolve:
+            host._sync_model_cache_limit()
+        resolve.assert_called_once_with(host.performance_profile)
+        host.model_cache.set_limit.assert_called_once_with(settings.cache_limit)
+        host.model_cache.set_byte_limit.assert_called_once_with(settings.cache_byte_limit)
 
 
 if __name__ == "__main__":

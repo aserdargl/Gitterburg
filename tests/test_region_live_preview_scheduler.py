@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 from ui_components.region_live_preview_constants import (
@@ -103,10 +102,19 @@ class RegionLivePreviewSchedulerTest(unittest.TestCase):
         self.assertEqual(REGION_LIVE_PREVIEW_INTERVAL_MS, factory.timers[0].interval)
 
     def test_region_mixin_delegates_scheduling(self) -> None:
-        """Region Studio mixin must not own local preview timers."""
-        source = Path("ui_components/region_studio_generation_mixin.py").read_text(encoding="utf-8")
-        self.assertIn("self.app.region_live_preview_scheduler.schedule", source)
-        self.assertNotIn("region_studio_region_live_timers", source)
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from ui_components.region_studio_generation_mixin import RegionStudioGenerationMixin
+
+        host = RegionStudioGenerationMixin()
+        host.app = SimpleNamespace(region_live_preview_scheduler=Mock(), current_mode="Region Studio")
+        host._region_studio_generate_single_region = Mock()
+        control = {}
+        host._region_studio_schedule_single_region(control)
+        call = host.app.region_live_preview_scheduler.schedule.call_args
+        self.assertEqual((host.app, control, "Region Studio"), call.args[:3])
+        call.args[3]()
+        host._region_studio_generate_single_region.assert_called_once_with(control, preview=True)
 
     def test_cancel_all_stops_queued_previews(self) -> None:
         """Stop and Clear must cancel every queued local preview."""

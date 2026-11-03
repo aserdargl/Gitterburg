@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 from services.model_generation_context import build_model_generation_context
@@ -27,10 +26,11 @@ class ModelGenerationContextTest(unittest.TestCase):
         self.assertEqual(4.0, context.radius_value)
 
     def test_model_service_uses_context_builder(self) -> None:
-        """Model service must not rebuild the base context inline."""
-        source = Path("services/model_service.py").read_text(encoding="utf-8")
-        self.assertIn("build_model_generation_context(values, _boundary_layer_padding)", source)
-        self.assertNotIn('radius_value = values.get("radius", 0)', source)
+        from source_pipeline_fixtures import model_stage_call
+
+        model, call = model_stage_call("build_model_generation_context")
+        self.assertEqual("Cuboid", call.args[0]["boundary"])
+        self.assertTrue(callable(call.args[1]))
 
 
 if __name__ == "__main__":

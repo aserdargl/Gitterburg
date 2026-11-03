@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 import numpy as np
@@ -27,10 +26,11 @@ class ModelEvaluationGridTest(unittest.TestCase):
         np.testing.assert_allclose(grid.eval_real_z, np.array([60.0, 60.0]))
 
     def test_model_service_delegates_evaluation_grid(self) -> None:
-        """Model service must not rebuild evaluation coordinates inline."""
-        source = Path("services/model_service.py").read_text(encoding="utf-8")
-        self.assertIn("build_evaluation_grid(values, context, model_grid, _apply_twist)", source)
-        self.assertNotIn("eval_x_grid = x_grid", source)
+        from source_pipeline_fixtures import model_stage_call
+
+        model, call = model_stage_call("build_evaluation_grid")
+        self.assertEqual(4.0, call.args[0]["length"])
+        self.assertEqual((4.0, 4.0, 4.0), tuple(call.args[1].lengths))
 
 
 def _context() -> ModelGenerationContext:

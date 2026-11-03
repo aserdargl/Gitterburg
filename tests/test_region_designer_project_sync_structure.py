@@ -1,34 +1,36 @@
-from __future__ import annotations
+"""Exercise project sync rather than checking whether code is reachable text."""
 
-import ast
-import unittest
-from pathlib import Path
+from unittest.mock import Mock
 
+from PySide6.QtWidgets import QComboBox, QDoubleSpinBox
+from source_behavior_fixtures import clean_widgets as _clean_widgets
 
-SOURCE_PATH = Path("ui_components/region_designer_preview_mixin.py")
-
-
-class RegionDesignerProjectSyncStructureTest(unittest.TestCase):
-    """Protect Region Designer project synchronization from dead-code regressions."""
-
-    def test_transition_sync_stays_in_project_sync_method(self) -> None:
-        """Transition updates must execute before the global mesh helper returns."""
-        tree = ast.parse(SOURCE_PATH.read_text(encoding="utf-8"))
-        project_sync = _method(tree, "_sync_project_from_table")
-        mesh_value = _method(tree, "_global_mesh_value_mm")
-
-        self.assertIn("transition.method", ast.unparse(project_sync))
-        self.assertNotIn("transition.method", ast.unparse(mesh_value))
-        self.assertIsInstance(mesh_value.body[-1], ast.Return)
+clean_widgets = _clean_widgets
+from services.region_project_domain import RegionProject, TransitionRecipe
+from ui_components.region_designer_preview_mixin import RegionDesignerPreviewMixin
 
 
-def _method(tree: ast.Module, name: str) -> ast.FunctionDef:
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == name:
-            return node
-    raise AssertionError(f"{name} was not found in {SOURCE_PATH}.")
-
-
-if __name__ == "__main__":
-    unittest.main()
-
+def test_transition_sync_stays_in_project_sync_method(clean_widgets):
+    host = RegionDesignerPreviewMixin()
+    method = QComboBox()
+    method.addItem("Smooth", "smoothstep")
+    width = QDoubleSpinBox()
+    width.setValue(0.75)
+    mesh = QDoubleSpinBox()
+    mesh.setValue(0.25)
+    transition = TransitionRecipe("A", "B")
+    host.project = RegionProject(transitions=[transition])
+    host.global_mesh_enabled = False
+    host.region_controls = []
+    host.merge_controls = [{"method": method, "params": {"blend_width": width}}]
+    host._update_merge_titles = Mock()
+    host.mesh_value_input = mesh
+    host._global_mesh_unit = lambda: "mm"
+    host._sync_project_from_table()
+    assert transition.method == "smoothstep", "Project sync must apply the selected transition method"
+    assert transition.width == 0.75
+    assert transition.parameters == {"blend_width": 0.75}
+    method.addItem("Other", "other")
+    method.setCurrentIndex(1)
+    assert host._global_mesh_value_mm() == 0.25
+    assert transition.method == "smoothstep", "Reading mesh spacing must not mutate transition settings"

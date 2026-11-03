@@ -40,14 +40,17 @@ class RegionProjectInterphaseRunnerTests(unittest.TestCase):
         self.assertIsNone(model)
 
     def test_generation_delegates_worker_process_boundary(self) -> None:
-        """Region generation must not reintroduce subprocess worker code."""
-        source = Path("services/region_project_generation.py").read_text(encoding="utf-8")
-        builder_source = Path("services/region_project_interphase_builder.py").read_text(encoding="utf-8")
-        self.assertIn("generate_contact_interphases(", source)
-        self.assertIn("run_structured_interphase_worker(", builder_source)
-        self.assertNotIn("subprocess.run", source)
-        self.assertNotIn("TemporaryDirectory", source)
-        self.assertNotIn("--interphase-worker", source)
+        from unittest.mock import patch
+        from services import region_project_interphase_builder as builder
+        from test_region_project_interphase_builder import _project, _region_models
+        from source_pipeline_fixtures import region_assembly_call
+
+        region_assembly_call("generate_contact_interphases", _project(), _region_models())
+        with patch.object(builder, "run_structured_interphase_worker", return_value=_model()) as runner:
+            items = builder.generate_contact_interphases(_project(), _region_models())
+        runner.assert_called_once()
+        self.assertEqual("Normal", runner.call_args.args[0])
+        self.assertEqual(1, len(items))
 
 
 def _successful_worker(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:

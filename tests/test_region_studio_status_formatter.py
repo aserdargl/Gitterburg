@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 import unittest
 
 from ui_components.region_studio_status_formatter import RegionStudioStatusFormatter
@@ -57,12 +56,22 @@ class RegionStudioStatusFormatterTest(unittest.TestCase):
         self.assertIn("grid 32, seed 12, iteration 2", message.body)
 
     def test_mixin_delegates_status_formatting(self) -> None:
-        """Region Studio mixin must not own status or warning templates."""
-        source = Path("ui_components/region_studio_generation_mixin.py").read_text(encoding="utf-8")
-        self.assertIn("self.app.region_studio_status_formatter.model_status", source)
-        self.assertIn("self.app.region_studio_status_formatter.warning_message", source)
-        self.assertNotIn("Surface Area:", source)
-        self.assertNotIn("Interphase otomatik hafifletildi.", source)
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from ui_components import region_studio_generation_mixin as module
+
+        host = module.RegionStudioGenerationMixin()
+        formatter = Mock()
+        host.app = SimpleNamespace(region_studio_status_formatter=formatter, current_language="TR")
+        model = _model_with_stats()
+        formatter.model_status.return_value = "formatted status"
+        self.assertEqual("formatted status", host._region_studio_model_status("Run", model))
+        formatter.model_status.assert_called_once_with("Run", model, "TR", "")
+        formatter.warning_message.return_value = SimpleNamespace(title="Warning", body="Details")
+        with patch.object(module, "show_warning_box") as show:
+            host._region_studio_show_generation_warnings(model)
+        show.assert_called_once_with(host.app, "Warning", "Details")
+        formatter.warning_message.assert_called_once_with(model)
 
 
 def _model_with_stats() -> Model:

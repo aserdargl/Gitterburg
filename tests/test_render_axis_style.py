@@ -34,13 +34,21 @@ class RenderAxisStyleTest(unittest.TestCase):
         self.assertEqual(0, COMPARE_AXIS_TITLE_ITALIC)
 
     def test_axis_factories_use_shared_italic_constants(self) -> None:
-        """Both axis factories must use the central italic-off constants."""
-        main_source = (ROOT / "ui_components" / "render_camera_scene_mixin.py").read_text(encoding="utf-8")
-        compare_source = (ROOT / "ui_components" / "compare_camera_export_mixin.py").read_text(encoding="utf-8")
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from ui_components.render_camera_scene_mixin import RenderCameraSceneMixin
+        from ui_components.compare_camera_export_mixin import CompareCameraExportMixin
 
-        for axis in ("x", "y", "z"):
-            self.assertIn(f"{axis}title_italic=RENDER_AXIS_TITLE_ITALIC", main_source)
-            self.assertIn(f"{axis}title_italic=COMPARE_AXIS_TITLE_ITALIC", compare_source)
+        mesh = object()
+        main_axes, compare_axes = Mock(return_value="main"), Mock(return_value="compare")
+        self.assertEqual("main", RenderCameraSceneMixin._make_numbered_axes(SimpleNamespace(Axes=main_axes), mesh))
+        with patch("ui_components.compare_camera_export_mixin.vedo_module", return_value=SimpleNamespace(Axes=compare_axes)):
+            self.assertEqual("compare", CompareCameraExportMixin._make_numbered_axes(mesh))
+        for axis in "xyz":
+            self.assertEqual(RENDER_AXIS_TITLE_ITALIC, main_axes.call_args.kwargs[f"{axis}title_italic"])
+            self.assertEqual(COMPARE_AXIS_TITLE_ITALIC, compare_axes.call_args.kwargs[f"{axis}title_italic"])
+        self.assertIs(mesh, main_axes.call_args.args[0])
+        self.assertIs(mesh, compare_axes.call_args.args[0])
 
 
 if __name__ == "__main__":

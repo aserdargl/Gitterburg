@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import ast
-from pathlib import Path
 import unittest
 
 from ui_components.region_generation_cleanup import RegionGenerationCleanup
@@ -67,11 +65,15 @@ class RegionGenerationCleanupTest(unittest.TestCase):
         self.assertEqual(_reset_values(), _current_reset_values(app))
 
     def test_region_mixin_delegates_cleanup(self) -> None:
-        """Region Studio mixin must not own generation state reset details."""
-        source = Path("ui_components/region_studio_generation_mixin.py").read_text(encoding="utf-8")
-        segment = _function_source(source, "_region_studio_generation_cleanup")
-        self.assertIn("self.app.region_generation_cleanup.cleanup", segment)
-        self.assertNotIn("_region_generation_process = None", segment)
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from ui_components.region_studio_generation_mixin import RegionStudioGenerationMixin
+
+        host = RegionStudioGenerationMixin()
+        host.app = SimpleNamespace(region_generation_cleanup=Mock())
+        buttons = [Button()]
+        host._region_studio_generation_cleanup(buttons)
+        host.app.region_generation_cleanup.cleanup.assert_called_once_with(host.app, buttons, host._qobject_is_valid)
 
 
 def _dirty_app() -> AppState:
@@ -95,12 +97,6 @@ def _current_reset_values(app: AppState) -> dict:
     return {name: getattr(app, name) for name, _value in REGION_GENERATION_RESET_VALUES}
 
 
-def _function_source(source: str, function_name: str) -> str:
-    tree = ast.parse(source)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == function_name:
-            return ast.get_source_segment(source, node) or ""
-    return ""
 
 
 if __name__ == "__main__":

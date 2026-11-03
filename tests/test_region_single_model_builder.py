@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 import unittest
 
 from services.region_project_domain import RegionProject, RegionRecipe
@@ -78,10 +77,28 @@ class RegionSingleModelBuilderTest(unittest.TestCase):
         self.assertIsNone(deps.replace_call)
 
     def test_region_mixin_delegates_single_model_building(self) -> None:
-        """Region Studio mixin must delegate async model integration."""
-        source = Path("ui_components/region_studio_generation_mixin.py").read_text(encoding="utf-8")
-        self.assertIn("self.app.region_single_model_builder.integrate_generated_model", source)
-        self.assertNotIn("replace_region_in_project_model", source)
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from PySide6.QtCore import QProcess
+        from ui_components import region_studio_generation_mixin as module
+        import tempfile
+
+        host = module.RegionStudioGenerationMixin()
+        raw, integrated, input_data = Model(), Model(), _input(None)
+        with tempfile.NamedTemporaryFile() as output:
+            host.app = SimpleNamespace(_region_generation_output_path=output.name, _region_generation_single_input=input_data, _region_generation_preview=True, region_single_model_builder=Mock(), product_action_queue=Mock(), _gradient_data_available=lambda mode: False, _render_current_model=Mock())
+            host.app.region_single_model_builder.integrate_generated_model.return_value = integrated
+            host._qobject_is_valid = lambda obj: False
+            host._region_studio_set_status = Mock()
+            host._region_studio_model_status = Mock(return_value="done")
+            host._region_studio_show_generation_warnings = Mock()
+            host._region_studio_generation_cleanup = Mock()
+            with patch.object(module, "load_generated_model_npz", return_value=raw):
+                host._region_studio_generation_finished(None, 0, QProcess.ExitStatus.NormalExit, [])
+        host.app.region_single_model_builder.integrate_generated_model.assert_called_once_with(input_data, raw)
+        self.assertIs(integrated, host.app.current_model)
+        host.app._render_current_model.assert_called_once_with("Region Studio", preview=True)
+        host._region_studio_generation_cleanup.assert_called_once_with([])
 
     def test_integrates_worker_model_without_regenerating_on_ui_thread(self) -> None:
         """A worker model must replace the selected region without generation calls."""

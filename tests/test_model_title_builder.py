@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 from services.model_title_builder import build_model_title
@@ -10,12 +9,12 @@ class ModelTitleBuilderTest(unittest.TestCase):
     """Regression tests for generated model title building."""
 
     def test_model_service_delegates_title_building(self) -> None:
-        """Model service must not own title-building mode branches."""
-        service_source = Path("services/model_service.py").read_text(encoding="utf-8")
-        assembly_source = Path("services/model_result_assembler.py").read_text(encoding="utf-8")
-        self.assertIn("assemble_generated_model(", service_source)
-        self.assertIn("build_model_title(", assembly_source)
-        self.assertNotIn("def _build_title", service_source)
+        from source_pipeline_fixtures import model_stage_call
+
+        model, call = model_stage_call("build_model_title", "services.model_result_assembler")
+        self.assertEqual("Normal", call.args[0])
+        self.assertEqual("Gyroid", call.args[1]["tpms"])
+        self.assertEqual(build_model_title(*call.args, **call.kwargs), model.title)
 
     def test_hybrid_title_uses_structure_names(self) -> None:
         """Hybrid title must keep its structure-name display behavior."""

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 from services.model_value_validator import normalized_boundary_layer_sides, validate_model_values
@@ -10,11 +9,11 @@ class ModelValueValidatorExtractionTest(unittest.TestCase):
     """Regression tests for the model value validator extraction."""
 
     def test_model_service_delegates_value_validation(self) -> None:
-        """Model service must not own the full value validation function body."""
-        source = Path("services/model_service.py").read_text(encoding="utf-8")
-        self.assertIn("validate_model_values as _validate_values", source)
-        self.assertNotIn("def _validate_values", source)
-        self.assertNotIn("def _validate_boundary_layer_values", source)
+        from source_pipeline_fixtures import model_stage_call
+
+        model, call = model_stage_call("_validate_values")
+        self.assertEqual("Normal", call.args[0])
+        self.assertEqual(30.0, call.args[1]["density"])
 
     def test_density_thickness_validation_stays_available(self) -> None:
         """Thickness-control mode must still reject missing thickness."""

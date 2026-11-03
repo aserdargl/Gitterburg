@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import inspect
 import unittest
 from unittest.mock import patch
 
@@ -16,27 +15,33 @@ class RegionProjectMeshGenerationTests(unittest.TestCase):
     """Regression tests for Region Studio structured region generation."""
 
     def test_region_model_generation_passes_required_result_arguments(self) -> None:
-        """CAD-to-structured generation must not restore the old short call."""
-        source = inspect.getsource(region_project_mesh.generate_region_model)
-
-        self.assertIn("cancel_check=None", source)
-        self.assertIn("is_preview=preview", source)
+        for preview in (False, True):
+            with patch.object(region_project_mesh, "_load_imported_geometry", return_value=_mesh_with_meter_bounds()):
+                with patch.object(region_project_mesh, "_generate_model", return_value=_minimal_model()) as generate:
+                    region_project_mesh.generate_region_model(RegionRecipe("R1", "part.stl", mesh=1.0), preview=preview)
+            self.assertIsNone(generate.call_args.kwargs["cancel_check"])
+            self.assertIs(preview, generate.call_args.kwargs["is_preview"])
 
     def test_region_model_generation_does_not_pass_removed_cad_mapping_values(self) -> None:
-        """Structured CAD generation must not restore cylindrical mapping values."""
-        source = inspect.getsource(region_project_mesh.generate_region_model)
-
-        self.assertIn('"cad_preserve_shell_thickness"', source)
-        self.assertNotIn('"cad_mapping"', source)
-        self.assertNotIn('"cad_axis"', source)
-        self.assertNotIn('"cad_shell_thickness"', source)
+        recipe = RegionRecipe("R1", "part.stl", mesh=1.0, preserve_shell_thickness=0.35)
+        with patch.object(region_project_mesh, "_load_imported_geometry", return_value=_mesh_with_meter_bounds()):
+            with patch.object(region_project_mesh, "_generate_model", return_value=_minimal_model()) as generate:
+                region_project_mesh.generate_region_model(recipe)
+        values = generate.call_args.args[1]
+        self.assertEqual(0.35, values["cad_preserve_shell_thickness"])
+        for removed in ("cad_mapping", "cad_axis", "cad_shell_thickness"):
+            self.assertNotIn(removed, values)
 
     def test_region_model_generation_passes_density_thickness_values(self) -> None:
-        """Structured CAD generation must not stay density-only."""
-        source = inspect.getsource(region_project_mesh.generate_region_model)
+        from services.model_service_constants import THICKNESS_CONTROL_MODE_KEY, FIELD_THICKNESS_KEY
 
-        self.assertIn("THICKNESS_CONTROL_MODE_KEY", source)
-        self.assertIn("FIELD_THICKNESS_KEY", source)
+        recipe = RegionRecipe("R1", "part.stl", mesh=1.0, thickness_control_mode="thickness", field_thickness=0.7)
+        with patch.object(region_project_mesh, "_load_imported_geometry", return_value=_mesh_with_meter_bounds()):
+            with patch.object(region_project_mesh, "_generate_model", return_value=_minimal_model()) as generate:
+                region_project_mesh.generate_region_model(recipe)
+        values = generate.call_args.args[1]
+        self.assertEqual("thickness", values[THICKNESS_CONTROL_MODE_KEY])
+        self.assertEqual(0.7, values[FIELD_THICKNESS_KEY])
 
     def test_region_model_passes_negative_geometry_value(self) -> None:
         """TPMS region generation must use the shared negative field path."""

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 from core.libraries import lattice_library, tpms_library
@@ -20,9 +19,10 @@ class ModelLatticeEvaluatorTest(unittest.TestCase):
         self.assertIs(tpms_library, resolve_lattice_evaluator("unknown"))
 
     def test_model_service_does_not_own_lattice_selection(self) -> None:
-        """Model service must not reintroduce inline family branching."""
-        source = Path("services/model_service.py").read_text(encoding="utf-8")
-        self.assertIn("resolve_lattice_evaluator(str(lattice_family))", source)
+        from source_pipeline_fixtures import model_stage_call
+
+        model, call = model_stage_call("resolve_lattice_evaluator")
+        self.assertEqual(("tpms",), call.args)
 
 
 if __name__ == "__main__":

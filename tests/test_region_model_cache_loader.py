@@ -47,10 +47,19 @@ class RegionModelCacheLoaderTest(unittest.TestCase):
         self.assertIn("boom", result.error)
 
     def test_region_mixin_delegates_cache_loading(self) -> None:
-        """Region Studio mixin must not own manifest parsing."""
-        source = Path("ui_components/region_studio_generation_mixin.py").read_text(encoding="utf-8")
-        self.assertIn("self.app.region_model_cache_loader.load", source)
-        self.assertNotIn("manifest_path.read_text", source)
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from services.result import Result
+        from ui_components.region_studio_generation_mixin import RegionStudioGenerationMixin
+
+        host = RegionStudioGenerationMixin()
+        loaded = SimpleNamespace(cache={"R1": object()}, signature="sig")
+        host.app = SimpleNamespace(region_model_cache_loader=Mock(), _region_generation_cache_dir="cache", _region_generation_region_signature="sig")
+        host.app.region_model_cache_loader.load.return_value = Result.ok(loaded)
+        host._region_studio_load_region_model_cache()
+        host.app.region_model_cache_loader.load.assert_called_once_with("cache", "sig")
+        self.assertIs(loaded.cache, host.app.region_studio_region_model_cache)
+        self.assertEqual("sig", host.app.region_studio_region_model_cache_signature)
 
 
 def _write_manifest(cache_dir: Path, items: list[dict[str, str]]) -> None:

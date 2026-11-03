@@ -23,11 +23,6 @@ def test_removed_lod_sources_do_not_return() -> None:
 
 def test_generation_and_renderer_use_exact_mesh_parts() -> None:
     """Generation and rendering must not create a reduced display mesh."""
-    generation = (ROOT / "services/model_generation_result.py").read_text()
-    renderer = (ROOT / "ui_components/main_window_generation_mixin.py").read_text()
-    texture = (ROOT / "ui_components/main_window_geometry_project_mixin.py").read_text()
-    assert "prepare_model_viewport_proxy" not in generation
-    assert "prepare_model_viewport_proxy" not in renderer
     import numpy as np
     from types import SimpleNamespace
     from services.mesh_chunk import MeshChunk
@@ -40,5 +35,22 @@ def test_generation_and_renderer_use_exact_mesh_parts() -> None:
     np.testing.assert_array_equal(host.current_mesh.points, vertices)
     np.testing.assert_array_equal(host.current_mesh.regular_faces, faces)
     assert model.mesh_chunks[0].faces is faces
-    assert "_reduce_texture_result" not in texture
-    assert "safe_qem_decimate" not in texture
+    from unittest.mock import patch
+    from services import model_generation_result as result_module
+    from test_region_project_mesh_generation import _minimal_model
+    from services.result import Result
+
+    exact = _minimal_model()
+    exact.vertices, exact.faces = vertices, faces
+    with patch.object(result_module, "generate_model", return_value=exact), patch.object(result_module, "_attach_volume_mesh", return_value=Result.ok(exact)):
+        result = result_module.generate_model_result("Normal", {}, 9, None, None, False)
+    assert result.is_success, result.error
+    np.testing.assert_array_equal(result.value.vertices, vertices)
+    np.testing.assert_array_equal(result.value.faces, faces)
+    from ui_components.main_window_geometry_project_mixin import MainWindowGeometryProjectMixin
+    texture_host = MainWindowGeometryProjectMixin()
+    texture_host._selected_texture_operation = lambda: "equation"
+    texture_host._texture_equation_options = lambda: {}
+    with patch("services.texture.equation_displacement.apply_equation_displacement", return_value=Result.ok(exact)) as displace:
+        assert texture_host._displaced_texture_mesh(model, {0}) is exact
+    displace.assert_called_once_with(model, {0})

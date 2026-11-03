@@ -28,11 +28,11 @@ class ModelFieldEvaluatorTest(unittest.TestCase):
         self.assertIs(result.visualization_field, result.field_values)
 
     def test_model_service_delegates_field_evaluation(self) -> None:
-        """Model service must not reintroduce inline scalar field branches."""
-        source = Path("services/model_service.py").read_text(encoding="utf-8")
-        self.assertIn("evaluate_model_field(", source)
-        self.assertNotIn('if mode == "Custom Field":', source)
-        self.assertNotIn("_build_sequential_merge", source)
+        from source_pipeline_fixtures import model_stage_call
+
+        model, call = model_stage_call("evaluate_model_field")
+        self.assertEqual("Normal", call.args[0].mode)
+        self.assertEqual("Gyroid", call.args[0].values["tpms"])
 
     def test_saved_custom_equation_does_not_fallback_to_builtin_field(self) -> None:
         """Selecting a saved custom name must evaluate the stored equation."""

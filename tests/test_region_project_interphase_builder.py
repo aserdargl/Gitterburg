@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 import numpy as np
@@ -34,28 +33,35 @@ class RegionProjectInterphaseBuilderTests(unittest.TestCase):
         np.testing.assert_allclose(interphases[0]["model"].vertices[0], np.array([0.9, 0.0, 0.0], dtype=np.float32))
 
     def test_generation_module_does_not_own_interphase_logic(self) -> None:
-        """Region generation must not reintroduce interphase builder internals."""
-        source = Path("services/region_project_generation.py").read_text(encoding="utf-8")
-        self.assertIn("generate_contact_interphases(", source)
-        self.assertNotIn("def _generate_contact_interphases", source)
-        self.assertNotIn("def _structured_interphase_spec", source)
-        self.assertNotIn("def _solid_interphase_model", source)
+        from source_pipeline_fixtures import region_assembly_call
+
+        project, models = _project(), _region_models()
+        call = region_assembly_call("generate_contact_interphases", project, models)
+        self.assertIs(project, call.args[0])
+        self.assertIs(models, call.args[1])
 
     def test_builder_does_not_own_solid_interphase_mesh_logic(self) -> None:
-        """Interphase builder must delegate solid mesh construction."""
-        source = Path("services/region_project_interphase_builder.py").read_text(encoding="utf-8")
-        self.assertIn("generate_solid_interphase_model(", source)
-        self.assertNotIn("def _solid_interphase_model", source)
-        self.assertNotIn("def _solid_interphase_mesh", source)
-        self.assertNotIn("def _solid_render_payload", source)
+        from unittest.mock import patch
+
+        project = _project()
+        project.transitions[0].interphase_family = "solid"
+        project.transitions[0].interphase_structure = "Solid"
+        expected = _model([[0, 0, 0], [0.2, 0, 0], [0, 1, 0]], "solid")
+        with patch.object(region_project_interphase_builder, "generate_solid_interphase_model", return_value=expected) as generate:
+            items = region_project_interphase_builder.generate_contact_interphases(project, _region_models())
+        generate.assert_called_once()
+        self.assertIs(expected, items[0]["model"])
+        self.assertEqual("solid", items[0]["family"])
 
     def test_builder_does_not_own_material_metadata_logic(self) -> None:
-        """Interphase builder must delegate material metadata handling."""
-        source = Path("services/region_project_interphase_builder.py").read_text(encoding="utf-8")
-        self.assertIn("apply_interphase_material_metadata(", source)
-        self.assertNotIn("def _apply_interphase_material_metadata", source)
-        self.assertNotIn("def _material_profile", source)
-        self.assertNotIn("def _material_text", source)
+        from unittest.mock import patch
+
+        project = _project()
+        with patch.object(region_project_interphase_builder, "apply_interphase_material_metadata") as apply, patch.object(region_project_interphase_builder, "run_structured_interphase_worker", side_effect=_fake_structured_runner([])):
+            items = region_project_interphase_builder.generate_contact_interphases(project, _region_models())
+        apply.assert_called_once()
+        self.assertIs(items[0]["model"], apply.call_args.args[0])
+        self.assertIs(project.transitions[0], apply.call_args.args[1])
 
 
 def _project() -> RegionProject:

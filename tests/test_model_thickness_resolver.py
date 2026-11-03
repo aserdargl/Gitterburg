@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 import numpy as np
@@ -28,11 +27,11 @@ class ModelThicknessResolverTest(unittest.TestCase):
         np.testing.assert_allclose(result.visualization_field, np.array([0.0, 2.0], dtype=np.float32))
 
     def test_model_service_delegates_thickness_resolution(self) -> None:
-        """Model service must not reintroduce inline thickness branching."""
-        source = Path("services/model_service.py").read_text(encoding="utf-8")
-        self.assertIn("resolve_model_thickness(", source)
-        self.assertNotIn("def thickness_for_values", source)
-        self.assertNotIn('elif mode == "Gradient":', source)
+        from source_pipeline_fixtures import model_stage_call
+
+        model, call = model_stage_call("resolve_model_thickness")
+        self.assertEqual("Normal", call.args[0].mode)
+        self.assertEqual(30.0, call.args[0].values["density"])
 
 
 def _input(values: dict) -> ThicknessInput:

@@ -1,18 +1,34 @@
 import unittest
-from pathlib import Path
 
 
 class RenderExportTests(unittest.TestCase):
     def test_viewport_exports_use_shared_scale_helper(self) -> None:
-        render_source = Path("ui_components/render_export_mixin.py").read_text(encoding="utf-8")
-        compare_source = Path("ui_components/compare_camera_export_mixin.py").read_text(encoding="utf-8")
-        helper_source = Path("services/render_export.py").read_text(encoding="utf-8")
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from ui_components.render_export_mixin import RenderExportMixin
+        from ui_components.compare_camera_export_mixin import CompareCameraExportMixin
+        from services.render_export import export_render_window_image
+        from constants import VIEWPORT_EXPORT_SCALE
+        import vtk
 
-        self.assertIn("export_render_window(", render_source)
-        self.assertIn("export_render_window_image", compare_source)
-        self.assertIn("VIEWPORT_EXPORT_SCALE", helper_source)
-        self.assertNotIn("SetScale(1)", render_source)
-        self.assertNotIn("SetScale(3)", compare_source)
+        window = Mock()
+        window.GetRenderers.return_value = None
+        host = RenderExportMixin()
+        host.plotter = SimpleNamespace(window=window)
+        with patch("services.render_export.export_render_window") as export:
+            host.export_viewport("PNG", "main.png")
+        export.assert_called_once_with(render_window=window, filepath="main.png", fmt="PNG", preserve_camera=True, transparent_background=False)
+        compare = CompareCameraExportMixin()
+        compare._plotter = SimpleNamespace(window=window, render=Mock())
+        with patch("ui_components.compare_camera_export_mixin.get_save_file_name", return_value="compare.png"):
+            with patch("services.render_export.export_render_window_image") as export:
+                compare._save_figure()
+        export.assert_called_once_with(render_window=window, filepath="compare.png", fmt="PNG")
+        image_filter, writer = Mock(), Mock()
+        with patch.object(vtk, "vtkWindowToImageFilter", return_value=image_filter), patch.object(vtk, "vtkPNGWriter", return_value=writer):
+            export_render_window_image(window, "output.png", "PNG")
+        image_filter.SetScale.assert_called_once_with(VIEWPORT_EXPORT_SCALE)
+        writer.Write.assert_called_once()
 
     def test_render_window_camera_state_roundtrip(self) -> None:
         from services.render_export import _restore_camera_state, _capture_camera_state
@@ -149,10 +165,23 @@ class RenderExportTests(unittest.TestCase):
         self.assertEqual((window.alpha_bit_planes, renderer.background_alpha), (0, 1.0))
 
     def test_background_removal_is_not_a_ui_only_option(self) -> None:
-        """Dialog choice must reach the shared render export service."""
-        source = Path("ui_components/render_export_mixin.py").read_text(encoding="utf-8")
-        helper = Path("services/render_export.py").read_text(encoding="utf-8")
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from ui_components.render_export_mixin import RenderExportMixin
+        from services.render_export import export_render_window
+        import vtk
 
-        self.assertIn("transparent_background=remove_background", source)
-        self.assertIn("SetInputBufferTypeToRGBA", helper)
-        self.assertIn("Background removal is supported only for PNG", helper)
+        window = Mock()
+        window.GetRenderers.return_value = None
+        host = RenderExportMixin()
+        host.plotter = SimpleNamespace(window=window)
+        with patch("services.render_export.export_render_window") as export:
+            host.export_viewport("PNG", "transparent.png", remove_background=True)
+        self.assertIs(True, export.call_args.kwargs["transparent_background"])
+        image_filter = Mock()
+        with patch.object(vtk, "vtkWindowToImageFilter", return_value=image_filter), patch.object(vtk, "vtkPNGWriter", return_value=Mock()):
+            export_render_window(window, "transparent.png", "PNG", transparent_background=True)
+        image_filter.SetInputBufferTypeToRGBA.assert_called_once()
+        image_filter.SetInputBufferTypeToRGB.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "Background removal is supported only for PNG"):
+            export_render_window(window, "invalid.jpg", "JPEG", transparent_background=True)

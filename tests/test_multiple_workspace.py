@@ -2,11 +2,210 @@ from __future__ import annotations
 
 import unittest
 import weakref
-from pathlib import Path
+
+import pytest
+from source_behavior_fixtures import behavior_window, containing_layout  # noqa: F401
+
+
+@pytest.fixture(scope="module")
+def multiple_window(window):
+    """Inspect the assembled Multiple workspace with preview dispatch disabled."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(window, "run_generator", lambda *args, **kwargs: None)
+        patch.setattr(window, "schedule_live_preview", lambda *args, **kwargs: None)
+        window.switch_main_tab("multiple")
+        yield window
+
+
+def _page_widgets(window):
+    return window.multiple_variant_button_row.parentWidget().findChildren(QWidget)
+
+
+def _layout_widgets(layout):
+    result = []
+    for index in range(layout.count()):
+        item = layout.itemAt(index)
+        if item.widget() is not None:
+            result.append(item.widget())
+        elif item.layout() is not None:
+            result.extend(_layout_widgets(item.layout()))
+    return result
+
+
+def test_multiple_stays_on_generate_path(multiple_window):
+    assert MULTIPLE_MODE not in NON_GENERATIVE_MODES | PLACEHOLDER_MODES
+    assert multiple_window.multiple_grid_z_spin.parentWidget().objectName() == "MultiplePropertiesGroup"
+    assert multiple_window.page_meta[MULTIPLE_MODE]["equation_box"] is not None
+
+
+def test_multiple_grid_tools_use_shared_compact_stepper(multiple_window):
+    from ui_components.numeric_stepper import NumericStepper
+    from services.multiple_design_constants import MULTIPLE_GRID_STEPPER_WIDTH
+
+    for axis in "xyz":
+        spin = getattr(multiple_window, f"multiple_grid_{axis}_spin")
+        assert isinstance(spin, NumericStepper)
+        assert spin.width() == MULTIPLE_GRID_STEPPER_WIDTH
+        assert spin.value() == getattr(multiple_window, f"multiple_grid_{axis}")
+
+
+def test_multiple_dimensions_live_in_geometry_parameters(multiple_window):
+    keys = ["lx", "ly", "lz", "origin_x", "origin_y", "origin_z", "spacing"]
+    fields = [multiple_window.inputs[f"Multiple_{key}"] for key in keys]
+    group = fields[0].parentWidget().parentWidget()
+    rows = _layout_widgets(group.layout())
+    positions = [rows.index(field.parentWidget()) for field in fields]
+    assert positions == sorted(positions)
+    assert all(group.isAncestorOf(field) for field in fields)
+
+
+def test_multiple_spacing_uses_signed_validator_path(multiple_window):
+    from PySide6.QtGui import QValidator
+
+    field = multiple_window.inputs[MULTIPLE_SPACING_INPUT_KEY]
+    assert field.validator().validate("-0.25", 5)[0] == QValidator.State.Acceptable
+
+
+def test_family_and_cell_definition_only_live_in_multiple(multiple_window):
+    assert "Multiple_family" in multiple_window.inputs
+    assert "Multiple_structure" in multiple_window.inputs
+    for mode in ("Normal", "Gradient", "Custom Field"):
+        assert f"{mode}_family" not in multiple_window.inputs
+        assert f"{mode}_structure" not in multiple_window.inputs
+
+
+def test_multiple_porous_parameters_are_contextual(multiple_window):
+    app = multiple_window
+    family, structure = app.inputs["Multiple_family"], app.inputs["Multiple_structure"]
+    original = family.currentIndex(), structure.currentText()
+    try:
+        family.setCurrentText("Porous")
+        for name, seed_hidden, sigma_hidden in (("Voronoi Cell", False, True), ("Stochastic Foam", True, False)):
+            structure.setCurrentText(name)
+            assert not app.multiple_porous_group.isHidden()
+            assert app.inputs["Multiple_seed_count"].parentWidget().isHidden() == seed_hidden
+            assert app.inputs["Multiple_smoothing_sigma"].parentWidget().isHidden() == sigma_hidden
+        family.setCurrentText("TPMS")
+        assert app.multiple_porous_group.isHidden()
+    finally:
+        family.setCurrentIndex(original[0])
+        structure.setCurrentText(original[1])
+
+
+def test_multiple_variant_controls_precede_equations(multiple_window):
+    from services.multiple_design_constants import MULTIPLE_SAMPLE_VARIANTS
+
+    app = multiple_window
+    layout = app.multiple_variant_button_row.parentWidget().layout()
+    equation = app.page_meta[MULTIPLE_MODE]["equation_group"]
+    assert tuple(app.multiple_variant_buttons) == MULTIPLE_SAMPLE_VARIANTS
+    assert tuple(app.multiple_variant_buttons) == ("Gradient", "Hybrid", "Anisotropic", "Hierarchic")
+    assert layout.indexOf(app.multiple_variant_button_row) < layout.indexOf(equation)
+    assert all(layout.indexOf(group) < layout.indexOf(equation) for group in app.multiple_variant_groups.values())
+
+
+def test_multiple_variant_content_reuses_mode_pages(multiple_window):
+    app = multiple_window
+    app.page_builder._ensure_multiple_variant_loaded("Gradient")
+    context = app.multiple_variant_contexts["Gradient"]
+    assert context["loaded"]
+    assert not app.multiple_variant_panels["Gradient"].isAncestorOf(context["app"].page_meta["Gradient"]["equation_group"])
+    assert "Gradient_bound" in context["app"].inputs
+    assert "Multiple_gradient_axis" not in app.inputs
+    assert "Multiple_hybrid_secondary" not in app.inputs
+
+
+def test_multiple_variant_dialog_path_is_removed(multiple_window, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+
+    def unexpected_dialog(*args):
+        pytest.fail("Variant selection must expand its inline settings without a dialog")
+
+    monkeypatch.setattr(QDialog, "exec", unexpected_dialog)
+    multiple_window.multiple_variant_buttons["Gradient"].click()
+    assert multiple_window.multiple_variant_contexts["Gradient"]["loaded"]
+    multiple_window.page_builder._deactivate_multiple_variant("Gradient")
+
+
+def test_multiple_variant_pages_are_lazy_loaded(multiple_window, monkeypatch):
+    from ui_components.mode_pages import ModePageBuilder
+
+    app = multiple_window
+    # Hierarchic has not been selected by the earlier tests.
+    context = app.multiple_variant_contexts["Hierarchic"]
+    assert context == {"loaded": False}
+    original = ModePageBuilder.create_mode_page
+    calls = []
+
+    def create(builder, mode):
+        calls.append(mode)
+        return original(builder, mode)
+
+    monkeypatch.setattr(ModePageBuilder, "create_mode_page", create)
+    app.page_builder._ensure_multiple_variant_loaded("Hierarchic")
+    app.page_builder._ensure_multiple_variant_loaded("Hierarchic")
+    assert calls == ["Hierarchic"]
+    assert isinstance(app.multiple_variant_pending_inputs, dict)
+
+
+def test_multiple_toolbar_does_not_restore_duplicate_or_clear(multiple_window):
+    labels = {button.text() for button in _page_widgets(multiple_window) if isinstance(button, QPushButton)}
+    assert not labels.intersection({"Duplicate", "Clear"})
+
+
+def test_multiple_toolbar_chain_lives_between_color_and_add(multiple_window):
+    from constants import C_BTN_GREEN
+
+    app = multiple_window
+    group = app.multiple_chain_button.parentWidget()
+    buttons = _layout_widgets(group.layout())
+    add = next(button for button in buttons if isinstance(button, QPushButton) and button.text() == "Add")
+    assert buttons.index(app.multiple_color_button) < buttons.index(app.multiple_chain_button) < buttons.index(add)
+    assert f"background: {C_BTN_GREEN}" in add.styleSheet()
+    assert f"background: {C_BTN_GREEN}" in app.multiple_chain_button.styleSheet()
+
+
+def test_multiple_toolbar_does_not_restore_apply_grid(multiple_window):
+    assert "Apply Grid" not in {widget.text() for widget in _page_widgets(multiple_window) if isinstance(widget, QPushButton)}
+
+
+def test_multiple_generation_keeps_only_mesh_parts_before_assembly():
+    from unittest.mock import patch
+    from services import multiple_design_model as service
+    from services.multiple_design_model import MultipleSamplePart
+
+    original = service._assemble_multiple_model
+    with patch.object(service, "_assemble_multiple_model", wraps=original) as assemble:
+        model = generate_multiple_model({MULTIPLE_SAMPLE_VALUES_KEY: [_sample("tpms", "Gyroid")]}, _fake_generator([]))
+    parts = assemble.call_args.args[0]
+    assert all(isinstance(part, MultipleSamplePart) for part in parts)
+    assert model.faces.size > 0
+
+
+def test_sticky_mesh_change_stores_selected_multiple_sample(multiple_window, monkeypatch):
+    app = multiple_window
+    calls = []
+    monkeypatch.setattr(app, "_store_current_multiple_sample", lambda: calls.append(True))
+    monkeypatch.setattr(app, "_is_auto_mesh_enabled", lambda key: False)
+    app._on_sticky_mesh_changed(0.23)
+    assert calls == [True]
+
+
+def test_multiple_selection_highlight_tool_lives_before_color(multiple_window, monkeypatch):
+    app = multiple_window
+    check = app.multiple_selection_highlight_check
+    row = containing_layout(check.parentWidget().layout(), check)
+    assert row.indexOf(check) < row.indexOf(app.multiple_color_button)
+    assert check.isChecked()
+    monkeypatch.setattr(app, "apply_render_settings", lambda **kwargs: None)
+    check.setChecked(False)
+    assert not app.multiple_selection_highlight_enabled
+    check.setChecked(True)
+    assert app.multiple_selection_highlight_enabled
 
 import numpy as np
 import shiboken6
-from PySide6.QtWidgets import QApplication, QCheckBox
+from PySide6.QtWidgets import QApplication, QCheckBox, QWidget, QPushButton
 
 from core.analysis import MeshStats
 from mode_catalog import MAIN_TABS, MODE_TITLES, NON_GENERATIVE_MODES, PLACEHOLDER_MODES, SUB_TABS
@@ -82,98 +281,13 @@ class MultipleWorkspaceTest(unittest.TestCase):
         self.assertEqual([MULTIPLE_MODE], SUB_TABS[MULTIPLE_MAIN_TAB])
         self.assertEqual(MULTIPLE_MODE, MODE_TITLES[MULTIPLE_MODE])
 
-    def test_multiple_stays_on_generate_path(self) -> None:
-        """Multiple must not fall back to placeholder or diagnostic behavior."""
-        self.assertNotIn(MULTIPLE_MODE, NON_GENERATIVE_MODES)
-        self.assertNotIn(MULTIPLE_MODE, PLACEHOLDER_MODES)
-        source = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
-        registry = Path("ui_components/mode_page_registry.py").read_text(encoding="utf-8")
-        self.assertIn("MultiplePageMixin", source)
-        self.assertIn('exact_route(MULTIPLE_MODE, "_create_multiple_page")', registry)
-        source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
-        self.assertIn("_add_multiple_properties_group(layout)", source)
 
-    def test_multiple_grid_tools_use_shared_compact_stepper(self) -> None:
-        """Multiple Properties X/Y/Z controls must retain the compact stepper."""
-        source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
-        properties = source.split("def _add_multiple_properties_group", 1)[1].split("def _add_grid_tool", 1)[0]
-        grid_block = source.split("def _add_grid_tool", 1)[1].split("def _add_multiple_toolbar_combo", 1)[0]
-        self.assertIn('("Z", "multiple_grid_z")', properties)
-        self.assertIn("from ui_components.numeric_stepper import NumericStepper", source)
-        self.assertIn("NumericStepper(1, maximum", grid_block)
-        self.assertIn("MULTIPLE_GRID_STEPPER_WIDTH", grid_block)
-        self.assertNotIn("QSpinBox()", grid_block)
 
-    def test_multiple_dimensions_live_in_geometry_parameters(self) -> None:
-        """Multiple dimensions must not move back under the sample settings group."""
-        source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
-        geometry_block = source.split("def _add_multiple_sample_group", 1)[0]
-        sample_block = source.split("def _add_multiple_sample_group", 1)[1].split("def _add_multiple_porous_group", 1)[0]
-        expected_order = (
-            '"Multiple_lx", "Length (X)"',
-            '"Multiple_ly", "Width (Y)"',
-            '"Multiple_lz", "Height (Z)"',
-            '"Multiple_origin_x", "Position X"',
-            '"Multiple_origin_y", "Position Y"',
-            '"Multiple_origin_z", "Position Z"',
-            'MULTIPLE_SPACING_INPUT_KEY, "Spacing Between"',
-        )
-        positions = [geometry_block.index(item) for item in expected_order]
-        self.assertEqual(sorted(positions), positions)
-        self.assertNotIn('"Multiple_lx"', sample_block)
-        self.assertNotIn('"Multiple_spacing"', sample_block)
 
-    def test_multiple_spacing_uses_signed_validator_path(self) -> None:
-        """Multiple spacing must not fall back to the positive mesh-spacing validator."""
-        source = Path("ui_components/mode_page_fields_mixin.py").read_text(encoding="utf-8")
-        validator_block = source.split("def _numeric_input_validator", 1)[1].split("def _signed_numeric_validator", 1)[0]
-        self.assertIn("self._is_multiple_spacing_input(key)", validator_block)
-        self.assertLess(validator_block.index("_is_multiple_spacing_input"), validator_block.index("_is_mesh_spacing_input"))
 
-    def test_family_and_cell_definition_only_live_in_multiple(self) -> None:
-        """Structure family and cell definition controls must not return to shared pages."""
-        multiple_source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
-        self.assertIn('"Multiple_family", "Structure Family"', multiple_source)
-        self.assertIn('"Multiple_structure", "Cell Definition"', multiple_source)
 
-        for path in (
-            Path("ui_components/mode_pages.py"),
-            Path("ui_components/custom_pages.py"),
-            Path("ui_components/porous_pages.py"),
-            Path("ui_components/main_window_mode_state_mixin.py"),
-        ):
-            source = path.read_text(encoding="utf-8")
-            self.assertNotIn("add_geometry_parameter_selector", source)
-            self.assertNotIn("sync_geometry_parameter_selector", source)
 
-    def test_multiple_porous_parameters_are_contextual(self) -> None:
-        """Multiple porous-only controls must stay hidden outside porous structures."""
-        source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
-        self.assertIn('self._add_multiple_porous_group(layout)', source)
-        self.assertIn('self.app.multiple_porous_group = group', source)
-        self.assertIn('self._multiple_structure_combo().currentTextChanged.connect', source)
-        self.assertIn('group.setVisible(is_porous)', source)
-        self.assertIn('"Multiple_seed_count", is_porous and structure != "Stochastic Foam"', source)
-        self.assertIn('"Multiple_smoothing_sigma", is_porous and structure == "Stochastic Foam"', source)
 
-    def test_multiple_variant_controls_precede_equations(self) -> None:
-        """Transformation buttons must stay ungrouped before Definitions and Equations."""
-        source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
-        create_block = source.split("def _create_multiple_page", 1)[1].split("def _ensure_multiple_state", 1)[0]
-        self.assertLess(create_block.index("_add_multiple_variant_buttons"), create_block.index("_add_multiple_equation_group"))
-        self.assertLess(create_block.index("_add_multiple_variant_content"), create_block.index("_add_multiple_equation_group"))
-        self.assertNotIn('"Sample Variant"', source)
-        constants = Path("services/multiple_design_constants.py").read_text(encoding="utf-8")
-        self.assertIn('MULTIPLE_SAMPLE_VARIANT_HYBRID = "Hybrid"', constants)
-        self.assertIn('MULTIPLE_SAMPLE_VARIANTS = ("Gradient", MULTIPLE_SAMPLE_VARIANT_HYBRID, "Anisotropic", "Hierarchic")', constants)
-
-    def test_multiple_variant_content_reuses_mode_pages(self) -> None:
-        """Multiple variant settings must come from the real sub-tab builders."""
-        source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
-        self.assertIn("builder.create_mode_page(mode)", source)
-        self.assertIn("meta.get(\"equation_group\")", source)
-        self.assertNotIn('"Multiple_gradient_axis"', source)
-        self.assertNotIn('"Multiple_hybrid_secondary"', source)
 
     def test_multiple_default_samples_keep_normal_generation_path(self) -> None:
         """Old Multiple samples must not silently become transformation modes."""
@@ -323,21 +437,6 @@ class MultipleWorkspaceTest(unittest.TestCase):
         self.assertTrue(page.app.multiple_variant_buttons["Hybrid"].checked)
         self.assertFalse(page.app.multiple_variant_groups["Hybrid"].checked)
 
-    def test_multiple_variant_dialog_path_is_removed(self) -> None:
-        """Variant settings must not restore the separate dialog/window path."""
-        source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
-        constants = Path("services/multiple_design_constants.py").read_text(encoding="utf-8")
-
-        self.assertNotIn("_exec_multiple_variant_dialog", source)
-        self.assertNotIn("_create_multiple_variant_dialog", source)
-        self.assertNotIn("_multiple_variant_dialog_scroll", source)
-        self.assertNotIn("_return_multiple_variant_panel", source)
-        self.assertNotIn("_multiple_variant_dialog_sample_selector", source)
-        self.assertNotIn("_multiple_variant_dialog_sample_combo", source)
-        self.assertNotIn("_on_multiple_variant_dialog_sample_changed", source)
-        self.assertNotIn("_multiple_variant_dialog_allows_sample_selection", source)
-        self.assertNotIn("MULTIPLE_DIALOG_SAMPLE_LABEL", constants)
-        self.assertNotIn("MULTIPLE_DIALOG_SAMPLE_WIDTH", constants)
 
     def test_multiple_variant_inline_group_omits_shared_geometry_groups(self) -> None:
         """Embedded shared geometry groups must not return to Multiple variant editors."""
@@ -389,19 +488,6 @@ class MultipleWorkspaceTest(unittest.TestCase):
 
         self.assertEqual("Gradient Axes", host.title)
 
-    def test_multiple_variant_pages_are_lazy_loaded(self) -> None:
-        """Multiple must not build every embedded variant editor during page open."""
-        source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
-        add_block = source.split("def _add_embedded_variant_page", 1)[1].split(
-            "def _ensure_multiple_variant_loaded", 1
-        )[0]
-        ensure_block = source.split("def _ensure_multiple_variant_loaded", 1)[1].split(
-            "def _variant_settings_widget", 1
-        )[0]
-
-        self.assertNotIn("builder.create_mode_page(mode)", add_block)
-        self.assertIn("builder.create_mode_page(mode)", ensure_block)
-        self.assertIn("multiple_variant_pending_inputs", source)
 
     def test_unloaded_multiple_variant_inputs_are_kept_pending(self) -> None:
         """Stored variant values must survive until the lazy editor is opened."""
@@ -439,22 +525,7 @@ class MultipleWorkspaceTest(unittest.TestCase):
         self.assertFalse(page.app.multiple_variant_groups["Gradient"].checked)
         self.assertEqual(MULTIPLE_SAMPLE_VARIANT_NORMAL, page.app.multiple_samples[0][MULTIPLE_SAMPLE_VARIANT_KEY])
 
-    def test_multiple_toolbar_does_not_restore_duplicate_or_clear(self) -> None:
-        """Multiple controls must not restore removed Duplicate or Clear buttons."""
-        source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
-        self.assertNotIn('"Duplicate"', source)
-        self.assertNotIn('"Clear"', source)
-        self.assertNotIn("_duplicate_multiple_sample", source)
-        self.assertNotIn("_clear_selected_multiple_sample", source)
 
-    def test_multiple_toolbar_chain_lives_between_color_and_add(self) -> None:
-        """Chain must stay in Multiple Properties instead of a local variant patch."""
-        source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
-        properties = source.split("def _add_multiple_properties_group", 1)[1].split("def _add_grid_tool", 1)[0]
-
-        self.assertLess(properties.index("_add_multiple_color_tool"), properties.index("_add_multiple_chain_tool"))
-        self.assertLess(properties.index("_add_multiple_chain_tool"), properties.index("_add_multiple_add_tool"))
-        self.assertIn("material_color_button_style(C_BTN_GREEN)", source)
 
     def test_multiple_grid_values_update_grid_size_and_preview(self) -> None:
         """X/Y/Z grid controls must resize samples without a separate apply button."""
@@ -488,12 +559,6 @@ class MultipleWorkspaceTest(unittest.TestCase):
         self.assertEqual((7.0, 8.0, 9.0), (added["length"], added["width"], added["height"]))
         self.assertEqual(MULTIPLE_SAMPLE_ORIGIN_AUTO, added[MULTIPLE_SAMPLE_ORIGIN_MODE_KEY])
 
-    def test_multiple_toolbar_does_not_restore_apply_grid(self) -> None:
-        """Multiple toolbar must not restore the old Apply Grid button path."""
-        source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
-        constants = Path("services/multiple_design_constants.py").read_text(encoding="utf-8")
-        self.assertNotIn("Apply Grid", source + constants)
-        self.assertNotIn("_apply_multiple_grid_from_tools", source)
 
     def test_multiple_porous_values_match_selected_structure(self) -> None:
         """Multiple generation should only pass porous parameters used by the structure."""
@@ -641,12 +706,6 @@ class MultipleWorkspaceTest(unittest.TestCase):
 
         self.assertEqual(0.25, app._left_panel_multiple_spacing_value())
 
-    def test_multiple_generation_keeps_only_mesh_parts_before_assembly(self) -> None:
-        """Multiple must not keep full GeneratedModel objects until final assembly."""
-        source = Path("services/multiple_design_model.py").read_text(encoding="utf-8")
-        self.assertIn("MultipleSamplePart", source)
-        self.assertNotIn("models = [_generate_sample", source)
-        self.assertNotIn("_assemble_multiple_model(models", source)
 
     def test_multiple_releases_sample_fields_before_generating_next(self) -> None:
         """Each sample's generation fields are freed before the next sample starts."""
@@ -907,12 +966,6 @@ class MultipleWorkspaceTest(unittest.TestCase):
         self.assertEqual("42.0", widget["density"].property(STRUCTURE_DENSITY_PROPERTY))
         self.assertEqual("0.9", widget["density"].property(FIELD_THICKNESS_KEY))
 
-    def test_sticky_mesh_change_stores_selected_multiple_sample(self) -> None:
-        """Sticky mesh edits must update the selected sample before Generate."""
-        source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
-        sticky_block = source.split("def _on_sticky_mesh_changed", 1)[1].split("def _style_sticky_cad_mesh_button", 1)[0]
-        self.assertIn("if self.current_mode == MULTIPLE_MODE:", sticky_block)
-        self.assertIn("self._store_current_multiple_sample()", sticky_block)
 
     def test_multiple_generate_includes_all_samples_in_order(self) -> None:
         """Generate includes all samples regardless of the active selection."""
@@ -970,16 +1023,6 @@ class MultipleWorkspaceTest(unittest.TestCase):
 
         self.assertEqual([], owner.page_builder.selected_indices)
 
-    def test_multiple_selection_highlight_tool_lives_before_color(self) -> None:
-        """Multiple highlight must remain before Color in Multiple Properties."""
-        source = Path("ui_components/multiple_page.py").read_text(encoding="utf-8")
-        properties = source.split("def _add_multiple_properties_group", 1)[1].split("def _add_grid_tool", 1)[0]
-        self.assertLess(
-            properties.index("_add_multiple_selection_highlight_tool"),
-            properties.index("_add_multiple_color_tool"),
-        )
-        self.assertIn("multiple_selection_highlight_enabled = True", source)
-        self.assertIn("check.toggled.connect(self._on_multiple_selection_highlight_toggled)", source)
 
     def test_multiple_selected_region_highlight_is_centralized(self) -> None:
         """Selected Multiple region colors must use the shared highlight helper."""

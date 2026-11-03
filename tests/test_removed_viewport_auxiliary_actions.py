@@ -1,23 +1,10 @@
 """Regression coverage for removed viewport actions."""
 
 from pathlib import Path
+from source_behavior_fixtures import behavior_window  # noqa: F401
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_PATHS = (
-    "constants.py",
-    "ui_components/main_window_layout.py",
-    "ui_components/main_window_project_restore_mixin.py",
-    "ui_components/main_window_project_state_mixin.py",
-    "ui_components/main_window_state.py",
-    "ui_components/navigation.py",
-    "ui_components/render_camera_scene_mixin.py",
-    "ui_components/render_export_mixin.py",
-    "ui_components/render_mixin.py",
-    "ui_components/render_section_mixin.py",
-    "ui_components/render_style_constants.py",
-    "ui_components/right_toolbar_controls.py",
-)
 REMOVED_IDENTIFIERS = (
     "subd_button",
     "subd_enabled",
@@ -27,12 +14,24 @@ REMOVED_IDENTIFIERS = (
 )
 
 
-def test_removed_actions_cannot_return_through_source_or_legacy_state() -> None:
-    """Removed viewport actions must have no widget, fallback, or state path."""
-    source = "\n".join((ROOT / path).read_text(encoding="utf-8") for path in SOURCE_PATHS)
+def test_removed_actions_cannot_return_through_source_or_legacy_state(window):
+    """Assembled controls and saved projects ignore removed appearance options."""
+    from PySide6.QtWidgets import QPushButton
+    from ui_components.render_camera_scene_mixin import RenderCameraSceneMixin
 
-    for identifier in REMOVED_IDENTIFIERS:
-        assert identifier not in source
+    for name in REMOVED_IDENTIFIERS:
+        assert not hasattr(window, name), name
+    labels = {button.text() for button in window.findChildren(QPushButton)}
+    assert not labels.intersection({"SubD", "Visual Mesh", "Visual Refine"})
+    before = window.collect_project_state()
+    legacy = dict(before)
+    legacy["appearance"] = dict(before.get("appearance", {}), subd_enabled=True, visual_mesh_overlay=True)
+    window._restore_project_appearance(legacy, int(before["version"]))
+    saved = window.collect_project_state()
+    assert not {"subd_enabled", "visual_mesh_overlay"}.intersection(saved.get("appearance", {}))
+    for name in REMOVED_IDENTIFIERS:
+        assert not hasattr(window, name), f"Legacy appearance restore reactivated {name}"
+    assert not hasattr(RenderCameraSceneMixin, "_apply_subdivision")
 
 
 def test_removed_action_modules_and_assets_are_absent() -> None:

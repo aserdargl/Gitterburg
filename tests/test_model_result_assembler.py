@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 import numpy as np
@@ -29,11 +28,12 @@ class ModelResultAssemblerTest(unittest.TestCase):
         self.assertEqual(result.profile["resolution_requested_mesh"], 10.0)
 
     def test_model_service_delegates_result_assembly(self) -> None:
-        """Model service must not reintroduce inline result assembly."""
-        source = Path("services/model_service.py").read_text(encoding="utf-8")
-        self.assertIn("assemble_generated_model(", source)
-        self.assertNotIn("overlay_info = {", source)
-        self.assertNotIn("GeneratedModel(", source)
+        from source_pipeline_fixtures import model_stage_call
+
+        model, call = model_stage_call("assemble_generated_model")
+        self.assertEqual("Normal", call.args[0].mode)
+        self.assertIs(model.vertices, call.args[0].vertices)
+        self.assertIs(model.faces, call.args[0].faces)
 
     def test_coordinate_off_fusion_keeps_sequential_material_order(self) -> None:
         """Automatic stacking must still paint later Fusion structures last."""

@@ -1,22 +1,29 @@
-"""Regression checks for Render Axes startup behavior."""
+"""Render controls preserve the user's axes state across mesh refreshes."""
 
-from pathlib import Path
+import pytest
+from source_behavior_fixtures import clean_widgets as _clean_widgets
 
+clean_widgets = _clean_widgets
+from source_slice_ui_fixtures import render_controls as _render_controls
 
-ROOT = Path(__file__).resolve().parents[1]
-RENDER_WINDOW_PATH = ROOT / "ui_components" / "main_render_settings_window.py"
-
-
-def test_render_axes_toggle_starts_off() -> None:
-    """Opening Render must not add numbered or orientation axes by default."""
-    source = RENDER_WINDOW_PATH.read_text(encoding="utf-8")
-    controls = source.split("def _build_ctrl_panel", 1)[1]
-    assert 'self._make_toggle_button("Axes", False)' in controls
-    assert "self._cb_axes.setChecked(False)" in controls
+render_controls = _render_controls
 
 
-def test_mesh_refresh_does_not_force_axes_back_on() -> None:
-    """Actor refresh must preserve the user's Axes choice."""
-    source = RENDER_WINDOW_PATH.read_text(encoding="utf-8")
-    sync = source.split("def _sync_mesh_capability_controls", 1)[1].split("def refresh_target", 1)[0]
-    assert "setChecked" not in sync
+def test_render_axes_toggle_starts_off(render_controls):
+    controls, owner = render_controls
+    assert not controls._cb_axes.isChecked()
+    assert controls._axes_actor is None
+    assert not getattr(owner, "render_settings_axes_actor", None)
+
+
+@pytest.mark.parametrize("checked", [True, False])
+def test_mesh_refresh_does_not_force_axes_back_on(render_controls, checked):
+    controls, owner = render_controls
+    controls._cb_axes.blockSignals(True)
+    controls._cb_axes.setChecked(checked)
+    controls._cb_axes.blockSignals(False)
+    for mesh in (object(), None):
+        owner.current_vedo_mesh = mesh
+        controls.refresh_target()
+        assert controls._cb_axes.isChecked() == checked
+        assert controls._cb_axes.isEnabled() == (mesh is not None)

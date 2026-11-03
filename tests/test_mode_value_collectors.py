@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 from ui_components.mode_value_collectors import (
@@ -42,13 +41,25 @@ class ModeValueCollectorsTest(unittest.TestCase):
     """Regression checks for shared mode value collection helpers."""
 
     def test_main_ui_uses_shared_merge_collection(self) -> None:
-        """Hybrid and fusion merge values must come from one shared helper."""
-        source = Path("ui_components/main_window_mode_value_mixin.py").read_text(encoding="utf-8")
-        self.assertIn("collect_merge_region_values", source)
-        self.assertIn("collect_boundary_base_values", source)
-        self.assertNotIn('"interphase_enabled": bool(merge.get("interphase_enabled").isChecked())', source)
-        self.assertNotIn("for key, control in merge.get(\"param_widgets\", {}).items()", source)
-        self.assertNotIn('"length":         self.get_val(f"{mode}_lx")', source)
+        from unittest.mock import patch, Mock
+        from ui_components import main_window_mode_value_mixin as module
+
+        host = module.MainWindowModeValueMixin()
+        from services.fusion_mode_constants import is_fusion_mode
+        host._is_fusion_mode = is_fusion_mode
+        host.current_main_tab = "tpms"
+        host.hybrid_merge_widgets = [{"method": _MethodControl(), "param_widgets": {}}]
+        host.inputs = {"hy_axis": _TextControl("Z")}
+        host.get_val = lambda key: 2.0
+        host._sequential_structure_color = Mock()
+        host._collect_merge_parameter_value = lambda control: control.value()
+        with patch.object(module, "collect_merge_region_values", wraps=collect_merge_region_values) as merges:
+            result = host._collect_hybrid_values("Hybrid")
+        merges.assert_called_once_with(host.hybrid_merge_widgets, host._collect_merge_parameter_value)
+        self.assertEqual("smoothstep", result["merge_regions"][0]["method"])
+        with patch.object(module, "collect_boundary_base_values", return_value={"length": 7}) as base:
+            self.assertEqual({"length": 7}, host._fusion_base_values("Normal"))
+        base.assert_called_once_with("Normal", host.get_val, host.inputs)
 
     def test_family_normalization_matches_existing_modes(self) -> None:
         """Displayed family text must normalize to generation keys."""
@@ -168,12 +179,10 @@ class ModeValueCollectorsTest(unittest.TestCase):
         self.assertNotIn(CORE_LAYER_RANGE_TO_KEY, values[0])
 
     def test_mode_state_does_not_collect_old_fdm_values(self) -> None:
-        """Mode pages must not keep the old hidden FDM parameter path alive."""
-        source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
+        from ui_components.main_window_mode_state_mixin import MainWindowModeStateMixin
 
-        self.assertNotIn("def _fdm_values", source)
-        self.assertNotIn("_fdm_layer_thickness", source)
-        self.assertNotIn("_fdm_nozzle_diameter", source)
+        for name in ("_fdm_values", "_fdm_layer_thickness", "_fdm_nozzle_diameter"):
+            self.assertFalse(hasattr(MainWindowModeStateMixin, name), name)
 
     def test_merge_collection_does_not_return_old_tolerance_path(self) -> None:
         """Fusion merge collection must not revive the removed contact tolerance."""

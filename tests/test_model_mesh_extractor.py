@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 from dataclasses import replace
 import unittest
 
@@ -55,10 +54,11 @@ class ModelMeshExtractorTest(unittest.TestCase):
         np.testing.assert_allclose(result.vertices[:, 2], np.array([0.12, 0.37, 0.62]))
 
     def test_model_service_delegates_mesh_extraction(self) -> None:
-        """Model service must not reintroduce inline mesh extraction."""
-        source = Path("services/model_service.py").read_text(encoding="utf-8")
-        self.assertIn("extract_model_mesh(", source)
-        self.assertNotIn("extract_solid_mesh(", source)
+        from source_pipeline_fixtures import model_stage_call
+
+        model, call = model_stage_call("extract_model_mesh")
+        self.assertEqual((4.0, 4.0, 4.0), tuple(call.args[0].lengths))
+        self.assertEqual(3, call.args[0].field_values.ndim)
 
 
 def _input(values: dict | None = None, boundary_field: np.ndarray | None = None) -> MeshExtractionInput:

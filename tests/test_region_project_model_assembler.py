@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 import numpy as np
@@ -54,11 +53,12 @@ class RegionProjectModelAssemblerTests(unittest.TestCase):
         self.assertEqual(1, original.profile["nested"]["value"])
 
     def test_generation_module_does_not_own_assembly_logic(self) -> None:
-        """Generation orchestration must not reintroduce model assembly internals."""
-        source = Path("services/region_project_generation.py").read_text(encoding="utf-8")
-        self.assertIn("assemble_region_project_model(", source)
-        self.assertNotIn("def replace_region_in_project_model", source)
-        self.assertNotIn("_aggregate_model_stats", source)
+        from source_pipeline_fixtures import region_assembly_call
+
+        project, models = _project(), _region_models()
+        call = region_assembly_call("assemble_region_project_model", project, models)
+        self.assertIs(project, call.args[0])
+        self.assertIs(models, call.args[1])
 
 
 def _project() -> RegionProject:

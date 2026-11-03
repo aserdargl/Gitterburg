@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 import services.model_service as model_service
@@ -11,11 +10,8 @@ class ModelGenerationResultBoundaryTest(unittest.TestCase):
     """Regression tests for the model generation Result boundary."""
 
     def test_result_boundary_is_outside_model_service(self) -> None:
-        """Model service must not own the Result wrapper function."""
-        model_service_source = Path("services/model_service.py").read_text(encoding="utf-8")
-        result_source = Path("services/model_generation_result.py").read_text(encoding="utf-8")
-        self.assertNotIn("def generate_model_result", model_service_source)
-        self.assertIn("def generate_model_result", result_source)
+        self.assertNotIn("generate_model_result", vars(model_service))
+        self.assertEqual("services.model_generation_result", generate_model_result.__module__)
 
     def test_generation_errors_are_returned_as_result(self) -> None:
         """Generation errors must still be returned through Result.fail."""
