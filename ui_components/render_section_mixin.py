@@ -539,6 +539,24 @@ class RenderSectionMixin:
 
         @staticmethod
         def _section_fill_polygon_mesh(section_lines, normal):
+            """Triangulate all planar contours together, preserving holes and islands."""
+            try:
+                import pyvista as pv
+                from vtkmodules.vtkFiltersGeneral import vtkContourTriangulator
+
+                triangulator = vtkContourTriangulator()
+                triangulator.SetInputData(section_lines.clean())
+                triangulator.Update()
+                polygon = pv.wrap(triangulator.GetOutput()).triangulate().clean()
+                if not triangulator.GetTriangulationError() and polygon.n_cells > 0:
+                    return polygon
+            except Exception:
+                logger.debug("Contour triangulation failed; using legacy section fill", exc_info=True)
+            return RenderSectionMixin._section_fill_polygon_mesh_fallback(section_lines, normal)
+
+        @staticmethod
+        def _section_fill_polygon_mesh_fallback(section_lines, normal):
+            """Retain the legacy reconstruction when contour triangulation fails."""
             try:
                 normal_vector = np.asarray(normal, dtype=float)
                 normal_norm = np.linalg.norm(normal_vector)

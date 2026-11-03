@@ -156,6 +156,14 @@ class _SettingsWheelBlocker(QObject):
             return True
         return super().eventFilter(obj, event)
 
+def _section_inline_button_style(active: bool, radius: int = 6, horizontal_padding: int = 8) -> str:
+    # QSS min-height is content height; the two border pixels complete 24 px.
+    content_height = APPEARANCE_SECTION_BUTTON_HEIGHT - 2
+    return axis_button_style(active, font_px=10, radius=radius) + (
+        f"QPushButton {{ min-height: {content_height}px; padding: 0px {horizontal_padding}px; }}"
+    )
+
+
 class AppearanceSectionMixin:
         def _apply_widget_font_px(self, widget, font_px: int) -> None:
             """Apply the input text size to widgets styled with bare declarations.
@@ -353,7 +361,7 @@ class AppearanceSectionMixin:
                 APPEARANCE_SECTION_TOGGLE_BUTTON_WIDTH,
                 APPEARANCE_SECTION_BUTTON_HEIGHT,
             )
-            self.section_toggle.setStyleSheet(axis_button_style(False, font_px=10, radius=6))
+            self.section_toggle.setStyleSheet(_section_inline_button_style(False))
             self.section_toggle.toggled.connect(self._on_section_toggle_changed)
             section_layout.addWidget(self.section_toggle)
             self.section_axis_widget = QWidget()
@@ -374,7 +382,7 @@ class AppearanceSectionMixin:
                     APPEARANCE_SECTION_AXIS_BUTTON_SIZE,
                 )
                 set_button_family(btn, ButtonFamily.AXIS)
-                btn.setStyleSheet(axis_button_style(False, font_px=10, radius=5))
+                btn.setStyleSheet(_section_inline_button_style(False, radius=5, horizontal_padding=0))
                 btn.clicked.connect(lambda _checked=False, a=axis: self._set_section_axis(a))
                 self.section_axis_buttons[axis] = btn
                 section_axis_row.addWidget(btn)
@@ -385,7 +393,7 @@ class AppearanceSectionMixin:
                 APPEARANCE_SECTION_FINE_BUTTON_WIDTH,
                 APPEARANCE_SECTION_BUTTON_HEIGHT,
             )
-            self.section_controls_button.setStyleSheet(axis_button_style(False, font_px=10, radius=6))
+            self.section_controls_button.setStyleSheet(_section_inline_button_style(False))
             self.section_controls_button.clicked.connect(self.open_section_control_dialog)
             section_layout.addWidget(self.section_controls_button)
             section_layout.addStretch()
@@ -522,7 +530,7 @@ class AppearanceSectionMixin:
                 self.section_toggle.blockSignals(True)
                 self.section_toggle.setChecked(self.section_enabled)
                 self.section_toggle.setEnabled(True)
-                self.section_toggle.setStyleSheet(axis_button_style(self.section_enabled, font_px=10, radius=6))
+                self.section_toggle.setStyleSheet(_section_inline_button_style(self.section_enabled))
                 self.section_toggle.blockSignals(False)
             if hasattr(self, "section_axis_widget"):
                 self.section_axis_widget.setVisible(self.section_enabled)
@@ -534,7 +542,7 @@ class AppearanceSectionMixin:
                     button.blockSignals(True)
                     button.setChecked(checked)
                     button.blockSignals(False)
-                    button.setStyleSheet(axis_button_style(checked, font_px=10, radius=5))
+                    button.setStyleSheet(_section_inline_button_style(checked, radius=5, horizontal_padding=0))
             dialog = getattr(self, "section_control_dialog", None)
             if dialog is not None:
                 dialog.sync_from_app()

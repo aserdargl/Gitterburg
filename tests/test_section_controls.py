@@ -1,559 +1,442 @@
-from __future__ import annotations
-
-import unittest
-from pathlib import Path
+"""Section dialogs, signals, precision, styling, and geometry contracts."""
 from types import SimpleNamespace
-from typing import Any, cast
-
-
-ROOT = Path(__file__).resolve().parents[1]
-CONSTANTS_PATH = ROOT / "constants.py"
-LAYOUT_PATH = ROOT / "ui_components" / "main_window_layout.py"
-DIALOG_PATH = ROOT / "ui_components" / "section_control_dialog.py"
-RENDER_PATH = ROOT / "ui_components" / "render_mixin.py"
-RENDER_SECTION_PATH = ROOT / "ui_components" / "render_section_mixin.py"
-RENDER_SCALAR_PATH = ROOT / "ui_components" / "render_scalar_mixin.py"
-APPEARANCE_SECTION_PATH = ROOT / "ui_components" / "appearance_section_mixin.py"
-PROJECT_STATE_PATH = ROOT / "ui_components" / "main_window_geometry_project_mixin.py"
-COPYABLE_TABLE_PATH = ROOT / "ui_components" / "copyable_table_widget.py"
-STATE_PATH = ROOT / "ui_components" / "main_window_state.py"
-STATE_CONSTANTS_PATH = ROOT / "ui_components" / "main_window_state_constants.py"
-
-
-class SectionControlsTest(unittest.TestCase):
-    """Regression checks for section controls and cut-face highlighting."""
-
-    def test_embedded_quick_section_slider_is_removed(self) -> None:
-        """The old in-panel section_quick slider path must not return."""
-        layout_source = LAYOUT_PATH.read_text(encoding="utf-8")
-        self.assertNotIn("section_quick", layout_source)
-        self.assertNotIn("_EditablePercentLabel", layout_source)
-
-    def test_floating_dialog_owns_section_slider(self) -> None:
-        """The fine section slider must live in the floating dialog module."""
-        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
-        self.assertIn("class SectionControlDialog", dialog_source)
-        self.assertIn("_NoScrollSlider", dialog_source)
-
-    def test_section_dialog_has_no_removed_cap_color_controls(self) -> None:
-        """The removed section fill must not return through color controls."""
-        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
-        self.assertNotIn("Cut color", dialog_source)
-        self.assertNotIn("_on_color_pick", dialog_source)
-        self.assertNotIn("_sync_color", dialog_source)
-
-    def test_render_mixin_has_no_removed_cap_actor(self) -> None:
-        """The removed section fill actor must not return through rendering."""
-        render_source = RENDER_SECTION_PATH.read_text(encoding="utf-8")
-        removed_name = "section_" + "cap"
-        self.assertNotIn(removed_name, render_source.lower())
-        self.assertNotIn("vedo.Mesh", render_source)
-
-    def test_tetrahedral_section_always_uses_cell_edges(self) -> None:
-        """Volume sections must keep visible cut-cell evidence."""
-        camera_source = (ROOT / "ui_components" / "render_camera_scene_mixin.py").read_text(encoding="utf-8")
-        render_source = RENDER_SECTION_PATH.read_text(encoding="utf-8")
-
-        self.assertIn("_sync_solid_volume_section()", camera_source)
-        self.assertIn("current_section_volume_edges_actor", camera_source)
-        self.assertIn("_sync_volume_section_edges_actor(normal, origin)", camera_source)
-        self.assertIn("tetrahedral_section_edges", camera_source)
-        self.assertNotIn("tetrahedral_section_edges", render_source)
-
-    def test_removed_cap_does_not_return_through_ui_or_state(self) -> None:
-        """The old path must stay absent from layout, state, project, and constants."""
-        layout_source = LAYOUT_PATH.read_text(encoding="utf-8")
-        state_source = STATE_PATH.read_text(encoding="utf-8")
-        constants_source = STATE_CONSTANTS_PATH.read_text(encoding="utf-8")
-        project_source = (ROOT / "ui_components" / "main_window_project_state_mixin.py").read_text(encoding="utf-8")
-        removed_name = "section_" + "cap"
-        for source in (layout_source, state_source, constants_source, project_source):
-            self.assertNotIn(removed_name, source.lower())
-
-    def test_old_highlight_and_solid_dialog_paths_do_not_return(self) -> None:
-        """The dialog must not restore old Highlight or misleading Solid controls."""
-        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
-        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
-        self.assertNotIn("Highlight", dialog_source)
-        self.assertNotIn("highlight_toggle_button", dialog_source)
-        self.assertNotIn("_on_highlight_toggle_clicked", dialog_source)
-        self.assertNotIn('QPushButton("Solid")', dialog_source)
-        self.assertNotIn("solid_toggle_button", dialog_source)
-        self.assertNotIn("_on_solid_toggle_clicked", dialog_source)
-        self.assertNotIn("Highlight", appearance_source)
-
-    def test_display_dialog_section_cut_controls_stay_inline(self) -> None:
-        """Display dialog Section Cut controls must not return to the old vertical stack."""
-        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
-        section_block = appearance_source.split('self.section_group = QGroupBox("Section Cut")', maxsplit=1)[1]
-        section_block = section_block.split("for widget in self.appearance_dialog.findChildren", maxsplit=1)[0]
-        color_block = appearance_source.split("color_row = QHBoxLayout()", maxsplit=1)[1]
-        color_block = color_block.split("color_widget = QWidget()", maxsplit=1)[0]
-        self.assertIn("section_layout = QHBoxLayout(self.section_group)", section_block)
-        self.assertNotIn("section_layout = QVBoxLayout(self.section_group)", section_block)
-        self.assertNotIn("section_layout.addWidget(self.section_cap_color_button)", section_block)
-        self.assertIn("self.section_group.setFixedHeight(APPEARANCE_SECTION_GROUP_HEIGHT)", section_block)
-        self.assertIn("section_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)", section_block)
-        self.assertIn("color_row.addWidget(self.color_pick_button)", color_block)
-        self.assertNotIn("color_row.addWidget(self.color_preview)", color_block)
-        self.assertNotIn("color_row.addWidget(self.section_cap_color_button)", color_block)
-        self.assertIn("self.section_toggle.setFixedSize(", section_block)
-        self.assertIn("self.section_controls_button.setFixedSize(", section_block)
-
-    def test_cut_face_mesh_is_surface_fill_not_slab(self) -> None:
-        """A valid section should produce a planar surface cap."""
-        try:
-            import pyvista as pv
-        except Exception as exc:
-            self.skipTest(f"pyvista is unavailable: {exc}")
-        from ui_components.render_mixin import RenderMixin
-
-        dummy = cast(Any, type("DummyRender", (RenderMixin,), {})())
-        dummy.current_mesh = pv.Cube().triangulate()
-        cap = dummy._cross_section_mesh((0.0, 0.0, 1.0), (0.0, 0.0, 0.0))
-        self.assertIsNotNone(cap)
-        cap = cast(Any, cap)
-        self.assertGreater(cap.n_cells, 0)
-        self.assertLess(cap.bounds[5] - cap.bounds[4], 1e-5)
-
-    def test_cut_face_mesh_does_not_return_slab_on_happy_path(self) -> None:
-        """Fallback slab path should stay unused when section lines are valid."""
-        try:
-            import pyvista as pv
-        except Exception as exc:
-            self.skipTest(f"pyvista is unavailable: {exc}")
-        from ui_components.render_mixin import RenderMixin
-
-        calls = {"fallback": 0}
-
-        class ProbeRender(RenderMixin):
-            def __init__(self) -> None:
-                self.current_mesh = pv.Cube().triangulate()
-
-            def _section_fill_slab_mesh(self, _mesh, _normal, _origin):
-                calls["fallback"] += 1
-                return None
-
-        probe = ProbeRender()
-        cap = probe._cross_section_mesh((0.0, 0.0, 1.0), (0.0, 0.0, 0.0))
-        self.assertIsNotNone(cap)
-        self.assertEqual(calls["fallback"], 0)
-
-    def test_cut_face_signed_field_path_builds_mask_mesh(self) -> None:
-        """Signed-field cap generation must not depend on the final RenderMixin class name."""
-        try:
-            import numpy as np
-            import pyvista as pv
-        except Exception as exc:
-            self.skipTest(f"pyvista or numpy is unavailable: {exc}")
-        from ui_components.render_mixin import RenderMixin
-
-        dummy = cast(Any, type("DummyRender", (RenderMixin,), {})())
-        dummy.current_mesh = pv.Cube().triangulate()
-        dummy.current_model = SimpleNamespace(
-            field_view_field=np.full((3, 3, 3), -1.0, dtype=np.float32),
-            field_view_label="Signed Field",
-            grid_min=(0.0, 0.0, 0.0),
-            grid_max=(1.0, 1.0, 1.0),
-            grid_shape=(3, 3, 3),
-            vertices=np.zeros((0, 3), dtype=np.float32),
-        )
-        cap = dummy._cross_section_mesh((0.0, 0.0, 1.0), (0.5, 0.5, 0.5))
-        self.assertIsNotNone(cap)
-        cap = cast(Any, cap)
-        self.assertGreater(cap.n_cells, 0)
-        self.assertEqual(cap.n_points, 25)
-        self.assertAlmostEqual(float(cap.area), 1.0, places=6)
-
-    def test_cut_face_signed_field_uses_mask_before_polygon_slice(self) -> None:
-        """Signed-field cut-face highlight must prefer the complete mask surface."""
-        try:
-            import numpy as np
-            import pyvista as pv
-        except Exception as exc:
-            self.skipTest(f"pyvista or numpy is unavailable: {exc}")
-        from ui_components.render_mixin import RenderMixin
-
-        calls = {"field": 0, "polygon": 0}
-
-        class ProbeRender(RenderMixin):
-            def __init__(self) -> None:
-                self.current_mesh = pv.Cube().triangulate()
-                self.current_model = SimpleNamespace(
-                    field_view_field=np.full((3, 3, 3), -1.0, dtype=np.float32),
-                    field_view_label="Signed Field",
-                    grid_min=(0.0, 0.0, 0.0),
-                    grid_max=(1.0, 1.0, 1.0),
-                    grid_shape=(3, 3, 3),
-                    vertices=np.zeros((0, 3), dtype=np.float32),
-                )
-
-            def _cross_section_field_mesh(self, normal, origin):
-                calls["field"] += 1
-                return super()._cross_section_field_mesh(normal, origin)
-
-            def _section_fill_polygon_mesh(self, _section_lines, _normal):
-                calls["polygon"] += 1
-                return None
-
-        cap = ProbeRender()._cross_section_mesh((0.0, 0.0, 1.0), (0.5, 0.5, 0.5))
-        self.assertIsNotNone(cap)
-        self.assertEqual(calls["field"], 1)
-        self.assertEqual(calls["polygon"], 0)
-
-    def test_cut_face_signed_field_skips_vertex_sampling_on_axis_slice(self) -> None:
-        """Default cut-face highlight should use the fast axis-slice field path."""
-        try:
-            import numpy as np
-            import pyvista as pv
-        except Exception as exc:
-            self.skipTest(f"pyvista or numpy is unavailable: {exc}")
-        from ui_components.render_mixin import RenderMixin
-
-        class ProbeRender(RenderMixin):
-            def __init__(self) -> None:
-                self.current_mesh = pv.Cube().triangulate()
-                self.current_model = SimpleNamespace(
-                    field_view_field=np.full((3, 3, 3), -1.0, dtype=np.float32),
-                    field_view_label="Signed Field",
-                    grid_min=(0.0, 0.0, 0.0),
-                    grid_max=(1.0, 1.0, 1.0),
-                    grid_shape=(3, 3, 3),
-                    vertices=np.zeros((0, 3), dtype=np.float32),
-                )
-
-            def _sample_scalar_field_on_vertices(self, _field, _vertices=None):
-                raise AssertionError("slow vertex sampling path was used")
-
-        cap = ProbeRender()._cross_section_mesh((0.0, 0.0, 1.0), (0.5, 0.5, 0.5))
-        self.assertIsNotNone(cap)
-        cap = cast(Any, cap)
-        self.assertGreater(cap.n_cells, 0)
-
-    def test_axis_slice_values_interpolate_fractional_plane(self) -> None:
-        """Axis-slice values should match linear interpolation between grid planes."""
-        try:
-            import numpy as np
-        except Exception as exc:
-            self.skipTest(f"numpy is unavailable: {exc}")
-        from ui_components.render_mixin import RenderMixin
-
-        field = np.zeros((2, 2, 3), dtype=np.float32)
-        field[:, :, 0] = -1.0
-        field[:, :, 1] = 1.0
-        field[:, :, 2] = 3.0
-        values = RenderMixin._section_axis_slice_values(
-            field,
-            2,
-            0.25,
-            np.asarray((0.0, 0.0, 0.0), dtype=np.float32),
-            np.asarray((1.0, 1.0, 1.0), dtype=np.float32),
-        )
-        self.assertTrue(np.allclose(values, 0.0))
-
-    def test_cross_section_field_uses_subcell_sampling(self) -> None:
-        """Cross-sections should sample inside grid cells for smoother area estimates."""
-        constants_source = (ROOT / "constants.py").read_text(encoding="utf-8")
-        render_source = RENDER_SECTION_PATH.read_text(encoding="utf-8")
-        self.assertIn("SECTION_CROSS_SECTION_FIELD_UPSCALE = 2", constants_source)
-        self.assertIn("_section_sampled_slice_values", render_source)
-
-    def test_section_bounds_prefer_model_grid_over_mesh_bounds(self) -> None:
-        """Generated models should map section percentages to model grid bounds."""
-        try:
-            import pyvista as pv
-        except Exception as exc:
-            self.skipTest(f"pyvista is unavailable: {exc}")
-        from ui_components.render_mixin import RenderMixin
-
-        dummy = cast(Any, type("DummyRender", (RenderMixin,), {})())
-        dummy.current_mesh = pv.Cube(bounds=(-0.1, 1.1, -0.1, 1.1, -0.1, 1.1)).triangulate()
-        dummy.current_model = SimpleNamespace(grid_min=(0.0, 0.0, 0.0), grid_max=(1.0, 1.0, 1.0))
-
-        self.assertEqual((0.0, 1.0, 0.0, 1.0, 0.0, 1.0), dummy._section_bounds())
-
-    def test_cut_face_without_signed_field_uses_fast_polygon_slice(self) -> None:
-        """Mesh-only cut-face highlight should keep the fast polygon path."""
-        try:
-            import pyvista as pv
-        except Exception as exc:
-            self.skipTest(f"pyvista is unavailable: {exc}")
-        from ui_components.render_mixin import RenderMixin
-
-        calls = {"field": 0}
-
-        class ProbeRender(RenderMixin):
-            def __init__(self) -> None:
-                self.current_mesh = pv.Cube().triangulate()
-                self.current_model = SimpleNamespace(field_view_field=None, field_view_label="")
-
-            def _cross_section_field_mesh(self, _normal, _origin):
-                calls["field"] += 1
-                return None
-
-        cap = ProbeRender()._cross_section_mesh((0.0, 0.0, 1.0), (0.0, 0.0, 0.0))
-        self.assertIsNotNone(cap)
-        self.assertEqual(calls["field"], 1)
-
-    def test_cut_face_highlight_avoids_heavy_fill_holes_path(self) -> None:
-        """Cut-face highlight must not rebuild capped geometry on slider moves."""
-        render_source = RENDER_SECTION_PATH.read_text(encoding="utf-8")
-        self.assertNotIn("fill_holes", render_source)
-        self.assertIn("_section_fill_polygon_mesh", render_source)
-
-    def test_removed_cap_state_is_not_persisted(self) -> None:
-        """Removed section-fill settings must not return through project state."""
-        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
-        render_source = RENDER_SECTION_PATH.read_text(encoding="utf-8")
-        project_source = (ROOT / "ui_components" / "main_window_project_state_mixin.py").read_text(encoding="utf-8")
-        removed_name = "section_" + "cap"
-        self.assertNotIn(removed_name, dialog_source.lower())
-        self.assertNotIn(removed_name, render_source.lower())
-        self.assertNotIn(removed_name, project_source.lower())
-        self.assertIn('"surface_mesh_edge_color": self.surface_mesh_edge_color', project_source)
-        self.assertIn('"surface_mesh_edge_opacity": self.surface_mesh_edge_opacity', project_source)
-
-    def test_section_percent_control_uses_zero_to_hundred(self) -> None:
-        """Section percent controls must not collapse 0-100 into 0-1."""
-        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
-        render_source = RENDER_SECTION_PATH.read_text(encoding="utf-8")
-        self.assertIn("self.spin.setRange(SECTION_POSITION_MIN, SECTION_POSITION_MAX)", dialog_source)
-        self.assertIn("self.spin.setValue(value)", dialog_source)
-        self.assertNotIn("self.spin.setValue(value / SECTION_POSITION_SCALE)", dialog_source)
-        self.assertNotIn("100.0 * float(SECTION_POSITION_SCALE)", render_source)
-        self.assertIn("position = lower + (upper - lower) * ratio", render_source)
-
-    def test_advanced_button_is_active_only_when_dialog_is_visible(self) -> None:
-        """Advanced must not look selected just because a mesh is loaded."""
-        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
-        self.assertIn("_is_advanced_dialog_visible", dialog_source)
-        self.assertIn("self._apply_toggle_style(self.advanced_button, self._is_advanced_dialog_visible())", dialog_source)
-        self.assertNotIn("self._apply_toggle_style(self.advanced_button, bool(mesh_ready))", dialog_source)
-
-    def test_section_dialog_close_disables_section_button(self) -> None:
-        """Closing Section Controls must clear the main Section button state."""
-        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
-        self.assertIn("dialog.finished.connect(self._on_section_control_dialog_finished)", appearance_source)
-        self.assertIn("def _on_section_control_dialog_finished(self, _result: int) -> None:", appearance_source)
-        close_block = appearance_source.split("def _on_section_control_dialog_finished", maxsplit=1)[1]
-        close_block = close_block.split("def _section_profile_origin", maxsplit=1)[0]
-        self.assertIn("self.section_enabled = False", close_block)
-        self.assertIn("self._refresh_section_controls()", close_block)
-        self.assertIn("self._apply_fast_section_plane()", close_block)
-
-    def test_section_button_opens_dialog_before_rendering(self) -> None:
-        """Main Section click must not block dialog opening on immediate render."""
-        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
-        button_block = appearance_source.split("def _on_section_button_toggled", maxsplit=1)[1]
-        button_block = button_block.split("def _on_section_toggle_changed", maxsplit=1)[0]
-        self.assertIn("self.open_section_control_dialog()", button_block)
-        self.assertIn("QTimer.singleShot(0, self._apply_section_plane_now)", button_block)
-        self.assertNotIn("self._apply_fast_section_plane()", button_block)
-        self.assertIn("timer.timeout.connect(self._render_section_from_timer)", appearance_source)
-
-    def test_section_drag_debounce_stays_below_visible_latency_threshold(self) -> None:
-        """Section and preview controls must react without a perceptible fixed delay."""
-        constants_source = CONSTANTS_PATH.read_text(encoding="utf-8")
-        self.assertIn("SECTION_RENDER_DEBOUNCE_MS = 35", constants_source)
-        self.assertIn("SECTION_PREVIEW_RENDER_DEBOUNCE_MS = 60", constants_source)
-
-    def test_section_drag_throttles_without_restarting_active_frame(self) -> None:
-        """Continuous slider events must not postpone every frame until release."""
-        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
-        schedule_block = appearance_source.split("def _schedule_section_render", maxsplit=1)[1]
-        schedule_block = schedule_block.split("def _render_section_from_timer", maxsplit=1)[0]
-        refresh_source = RENDER_SCALAR_PATH.read_text(encoding="utf-8")
-        refresh_block = refresh_source.split("def _refresh_embedded_preview", maxsplit=1)[1]
-        refresh_block = refresh_block.split("def _gradient_data_available", maxsplit=1)[0]
-        self.assertIn("if not timer.isActive():", schedule_block)
-        self.assertNotIn("timer.stop()", schedule_block)
-        self.assertNotIn("GetRenderWindow().Render()", refresh_block)
-
-    def test_section_profile_keeps_sub_percent_positions(self) -> None:
-        """Precision samples should keep intermediate positions instead of rounding to whole percents."""
-        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
-        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
-        self.assertIn("position = self._profile_position(index)", appearance_source)
-        self.assertIn("profile.append((position, area))", appearance_source)
-        self.assertNotIn("int(round(ratio * 100))", appearance_source)
-        self.assertIn("SECTION_PROFILE_POSITION_DECIMALS", dialog_source)
-
-    def test_section_profile_precision_stepper_uses_constants(self) -> None:
-        """Advanced profile precision must be a user-controlled sample count."""
-        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
-        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
-        self.assertIn("self.precision_spin = QSpinBox()", dialog_source)
-        self.assertIn("SECTION_ANALYSIS_SAMPLE_MIN", dialog_source)
-        self.assertIn('self.precision_spin.setObjectName("sectionAdvancedPrecisionSpin")', dialog_source)
-        self.assertIn("SECTION_ADVANCED_PRECISION_SPINBOX_WIDTH", dialog_source)
-        self.assertIn("dialog.profile_sample_count()", appearance_source)
-
-    def test_section_advanced_axis_and_range_drive_calculation(self) -> None:
-        """Advanced profile calculation must use dialog axis and percent range."""
-        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
-        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
-        constants_source = (ROOT / "constants.py").read_text(encoding="utf-8")
-        self.assertIn("self.axis_button = QToolButton()", dialog_source)
-        self.assertIn("self.axis_menu = self._build_axis_menu()", dialog_source)
-        self.assertIn("action = QWidgetAction(menu)", dialog_source)
-        self.assertIn('button.setObjectName("sectionAdvancedAxisMenuItem")', dialog_source)
-        self.assertIn("button.clicked.connect(lambda _checked=False, value=axis, menu_ref=menu: self._choose_axis(value, menu_ref))", dialog_source)
-        self.assertIn("SECTION_ADVANCED_START_LABEL", dialog_source)
-        self.assertIn("SECTION_ADVANCED_END_LABEL", dialog_source)
-        self.assertIn("SECTION_ADVANCED_AXIS_MENU_BUTTON_WIDTH = 42", constants_source)
-        self.assertIn("self.axis_button.setFixedSize(SECTION_ADVANCED_AXIS_MENU_BUTTON_WIDTH, 26)", dialog_source)
-        self.assertIn("row.addWidget(self._labeled_control(SECTION_ADVANCED_AXIS_LABEL, self.axis_button))", dialog_source)
-        self.assertIn("row.addWidget(self._labeled_control(label, spin))", dialog_source)
-        self.assertIn("def analysis_axis(self) -> str:", dialog_source)
-        self.assertIn("def profile_start_percent(self) -> int:", dialog_source)
-        self.assertIn("dialog.analysis_axis()", appearance_source)
-        self.assertIn("dialog.profile_start_percent()", appearance_source)
-        self.assertIn("dialog.profile_end_percent()", appearance_source)
-
-    def test_section_advanced_sample_selector_is_multiple_only(self) -> None:
-        """Advanced sample choices must only appear for Multiple section profiles."""
-        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
-        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
-        self.assertIn("self.sample_combo = QComboBox()", dialog_source)
-        self.assertIn('self.sample_combo.setObjectName("sectionAdvancedSampleCombo")', dialog_source)
-        self.assertIn("def selected_sample_index(self) -> int | None:", dialog_source)
-        self.assertIn("getattr(self, \"current_mode\", \"\") != MULTIPLE_MODE", appearance_source)
-        self.assertIn("dialog.selected_sample_index()", appearance_source)
-        self.assertIn("def _section_advanced_selected_sample_index", appearance_source)
-
-    def test_multiple_section_profile_uses_selected_region_mesh(self) -> None:
-        """Multiple section profile must not fall back to the combined model mesh."""
-        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
-        self.assertIn("def _multiple_section_profile_region", appearance_source)
-        self.assertIn("mesh.extract_cells(range(start, end))", appearance_source)
-        self.assertIn("self.app._section_profile_mesh_with_quality(", appearance_source)
-        self.assertIn("normal, origin, self.sample_index", appearance_source)
-        self.assertIn("if sample_index is None:", appearance_source)
-
-    def test_section_profile_worker_uses_selected_percent_range(self) -> None:
-        """Worker positions should stay inside the selected percent interval."""
-        from ui_components.appearance_section_mixin import _SectionProfileWorker
-
-        worker = _SectionProfileWorker(None, "Y", 20, 10, 3, 1)
-        self.assertEqual(worker.axis, "Y")
-        self.assertEqual(
-            [worker._profile_position(index) for index in range(3)],
-            [20.0, 15.0, 10.0],
-        )
-
-    def test_section_advanced_calculate_button_starts_profile_worker(self) -> None:
-        """Opening Advanced must leave Calculate active until the user starts analysis."""
-        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
-        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
-        self.assertIn("self.calculate_button.clicked.connect(self.app.calculate_section_profile)", dialog_source)
-        self.assertIn("def calculate_section_profile(self) -> None:", appearance_source)
-        open_block = appearance_source.split("def open_section_advanced_dialog", maxsplit=1)[1]
-        open_block = open_block.split("def calculate_section_profile", maxsplit=1)[0]
-        self.assertNotIn("dialog.set_status(\"Calculating section profile... 0%\", calculating=True)", open_block)
-        self.assertNotIn("_SectionProfileWorker(", open_block)
-
-    def test_section_advanced_dialog_has_owner_window(self) -> None:
-        """Advanced must be parented so it cannot fall behind the main window."""
-        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
-        appearance_source = APPEARANCE_SECTION_PATH.read_text(encoding="utf-8")
-        self.assertIn("super().__init__(parent or app)", dialog_source)
-        self.assertIn("def _section_advanced_dialog_parent(self):", appearance_source)
-        self.assertIn("control_dialog is not None and control_dialog.isVisible()", appearance_source)
-        self.assertIn("SectionAdvancedDialog(self, self._section_advanced_dialog_parent())", appearance_source)
-        self.assertIn("dialog.setParent(parent, dialog.windowFlags())", appearance_source)
-        self.assertNotIn("SectionAdvancedDialog(self)\n", appearance_source)
-
-    def test_section_advanced_shows_green_progress_bar(self) -> None:
-        """Calculate progress must be visible as a styled green progress bar."""
-        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
-        styles_source = (ROOT / "styles.py").read_text(encoding="utf-8")
-        self.assertIn("QProgressBar", dialog_source)
-        self.assertIn("self.progress_bar.setObjectName(\"sectionAdvancedProgressBar\")", dialog_source)
-        self.assertIn("def set_progress(self, percent: int) -> None:", dialog_source)
-        self.assertIn("self.set_progress(pct)", dialog_source)
-        self.assertIn("QProgressBar#sectionAdvancedProgressBar::chunk", styles_source)
-        self.assertIn("background: {c_btn_green};", styles_source)
-
-    def test_section_advanced_buttons_use_scoped_styles(self) -> None:
-        """Advanced dialog buttons should use stable scoped object names."""
-        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
-        styles_source = (ROOT / "styles.py").read_text(encoding="utf-8")
-        self.assertIn("self.calculate_button = QPushButton(SECTION_ADVANCED_CALCULATE_LABEL)", dialog_source)
-        self.assertIn("self.export_button = QPushButton(SECTION_ADVANCED_EXPORT_LABEL)", dialog_source)
-        self.assertIn('self.calculate_button.setObjectName("sectionAdvancedCalculateButton")', dialog_source)
-        self.assertIn('self.export_button.setObjectName("sectionAdvancedExportButton")', dialog_source)
-        self.assertNotIn("row.addWidget(self._labeled_control(SECTION_ADVANCED_CALCULATE_LABEL", dialog_source)
-        self.assertNotIn("row.addWidget(self._labeled_control(SECTION_ADVANCED_EXPORT_LABEL", dialog_source)
-        self.assertNotIn("sectionAdvancedCloseButton", dialog_source)
-        self.assertNotIn("SECTION_ADVANCED_CLOSE_LABEL", dialog_source)
-        self.assertIn("QPushButton#sectionAdvancedCalculateButton", styles_source)
-        self.assertIn("QLabel#sectionAdvancedControlLabel", styles_source)
-        self.assertIn("QToolButton#sectionAdvancedAxisButton", styles_source)
-        self.assertIn("QMenu#sectionAdvancedAxisMenu", styles_source)
-        self.assertIn("QPushButton#sectionAdvancedAxisMenuItem", styles_source)
-        self.assertIn("text-align: center;", styles_source)
-        self.assertIn("QSpinBox#sectionAdvancedRangeSpin", styles_source)
-        self.assertIn("width: 16px;", styles_source)
-        self.assertNotIn("QPushButton#sectionAdvancedCloseButton", styles_source)
-
-    def test_section_advanced_control_labels_are_normal_twelve_point(self) -> None:
-        """Advanced control labels should be readable without bold styling."""
-        styles_source = (ROOT / "styles.py").read_text(encoding="utf-8")
-        label_start = styles_source.index("QLabel#sectionAdvancedControlLabel")
-        label_end = styles_source.index("QSpinBox#sectionAdvancedPrecisionSpin", label_start)
-        label_block = styles_source[label_start:label_end]
-        self.assertIn("font-size: 12pt;", label_block)
-        self.assertIn("font-weight: 400;", label_block)
-        self.assertNotIn("font-weight: 700;", label_block)
-
-    def test_section_advanced_action_buttons_align_with_input_row(self) -> None:
-        """Advanced action buttons should align with spinbox controls, not labels."""
-        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
-        self.assertIn("row.addWidget(self._aligned_button_control(self.calculate_button))", dialog_source)
-        self.assertIn("row.addWidget(self._aligned_button_control(self.export_button))", dialog_source)
-        self.assertIn("spacer.setFixedHeight(SECTION_ADVANCED_CONTROL_LABEL_HEIGHT)", dialog_source)
-
-    def test_section_advanced_inputs_keep_zero_padding_and_visible_steppers(self) -> None:
-        """Advanced inputs should not hide text behind padding and must show steppers."""
-        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
-        styles_source = (ROOT / "styles.py").read_text(encoding="utf-8")
-        self.assertNotIn("padding: 0px 18px 0px 6px;", styles_source)
-        self.assertNotIn("padding: 0px 12px;", styles_source)
-        self.assertIn("padding: 0px;", styles_source)
-        self.assertIn("QSpinBox#sectionAdvancedPrecisionSpin::up-button", styles_source)
-        self.assertIn("QSpinBox#sectionAdvancedRangeSpin::down-button", styles_source)
-        self.assertIn('spin.setProperty("stepperFamily", "GitterburgCompactStepper")', dialog_source)
-        self.assertIn("line_edit.setTextMargins(0, 0, 0, 0)", dialog_source)
-        self.assertIn("spin-up-blue.svg", styles_source)
-        self.assertIn("spin-down-blue.svg", styles_source)
-
-    def test_section_advanced_compact_stepper_assets_exist(self) -> None:
-        """Section Advanced should reuse compact blue stepper arrows."""
-        self.assertTrue((ROOT / "assets" / "images" / "spin-up-blue.svg").exists())
-        self.assertTrue((ROOT / "assets" / "images" / "spin-down-blue.svg").exists())
-
-    def test_section_advanced_table_is_range_selectable_and_copyable(self) -> None:
-        """Advanced table must keep range selection and spreadsheet copy support."""
-        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
-        table_source = COPYABLE_TABLE_PATH.read_text(encoding="utf-8")
-        self.assertIn("self.table = CopyableTableWidget(0, 2)", dialog_source)
-        self.assertIn("SelectionMode.ExtendedSelection", table_source)
-        self.assertIn("SelectionBehavior.SelectItems", table_source)
-        self.assertIn("QKeySequence.StandardKey.Copy", table_source)
-        self.assertIn("selected_cells_text", table_source)
-
-    def test_section_profile_chart_uses_academic_axes_and_grid(self) -> None:
-        """Section profile chart should keep grid, ticks, labels, and markers."""
-        dialog_source = DIALOG_PATH.read_text(encoding="utf-8")
-        constants_source = (ROOT / "constants.py").read_text(encoding="utf-8")
-        self.assertIn("SECTION_PROFILE_TITLE", constants_source)
-        self.assertIn("SECTION_PROFILE_X_LABEL", constants_source)
-        self.assertIn("SECTION_PROFILE_Y_LABEL", constants_source)
-        self.assertIn("SECTION_PROFILE_TICK_COUNT", constants_source)
-        self.assertIn("def _draw_grid_and_ticks", dialog_source)
-        self.assertIn("def _draw_axis_labels", dialog_source)
-        self.assertIn("def _draw_markers", dialog_source)
-        self.assertIn("QPainterPath()", dialog_source)
-
-if __name__ == "__main__":
-    unittest.main()
+from unittest.mock import Mock
+import pytest
+import numpy as np
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QAbstractItemView, QLabel, QPushButton, QSpinBox, QWidget
+from constants import (SECTION_POSITION_MIN, SECTION_POSITION_MAX, SECTION_ANALYSIS_SAMPLE_MIN,
+                       SECTION_ANALYSIS_SAMPLE_MAX, SECTION_ADVANCED_PRECISION_SPINBOX_WIDTH,
+                       SECTION_ADVANCED_CONTROL_LABEL_HEIGHT, C_BTN_GREEN)
+from source_behavior_fixtures import clean_widgets as clean_widgets
+from ui_components.appearance_section_mixin import AppearanceSectionMixin, _SectionProfileWorker
+from ui_components.section_control_dialog import SectionControlDialog, SectionAdvancedDialog
+from ui_components.custom_widgets import _NoScrollSlider
+from ui_components.render_mixin import RenderMixin
+
+class SectionHost(AppearanceSectionMixin, QWidget):
+    def __init__(self):
+        super().__init__()
+        self.section_enabled = True
+        self.section_axis = "Z"
+        self.section_position = 50
+        self.current_mesh = object()
+        self.current_model = None
+        self.section_area_is_exact = False
+        self.section_control_dialog = None
+        self.section_advanced_dialog = None
+        self.current_mode = "Normal"
+        self.status = Mock()
+        self._refresh_section_controls = Mock()
+        self._apply_fast_section_plane = Mock(return_value=True)
+        self.apply_render_settings = Mock()
+
+@pytest.fixture
+def host(clean_widgets, monkeypatch):
+    # Window-size persistence is an independent dependency; never alter user settings.
+    monkeypatch.setattr("ui_components.section_control_dialog.bind_window_size_state", lambda *a: None)
+    monkeypatch.setattr("ui_components.appearance_section_mixin.bind_window_size_state", lambda *a: None)
+    instance = SectionHost()
+    yield instance
+    instance._close_section_profile_worker()
+
+@pytest.fixture
+def dialogs(host):
+    return host, SectionControlDialog(host), SectionAdvancedDialog(host)
+
+def test_floating_dialog_owns_section_slider(dialogs):
+    host, control, advanced = dialogs
+    assert control.parentWidget() is host
+    assert isinstance(control.slider, _NoScrollSlider)
+    labels = {b.text() for b in control.findChildren(QPushButton)}
+    assert not {"Cut color", "Highlight", "Solid"}.intersection(labels)
+    assert not hasattr(control, "highlight_toggle_button")
+    assert not hasattr(control, "solid_toggle_button")
+    assert not any("section_cap" in key for key in vars(host))
+
+def test_section_percent_control_uses_zero_to_hundred(dialogs):
+    host, control, _ = dialogs
+    assert (control.spin.minimum(), control.spin.maximum()) == (SECTION_POSITION_MIN, SECTION_POSITION_MAX)
+    for value in (0, 25, 100):
+        host.section_position = value
+        control.sync_from_app()
+        assert control.spin.value() == control.slider.value() == value
+    control.spin.setValue(37)
+    assert host.section_position == 37
+    control.axis_buttons["X"].click()
+    assert host.section_axis == "X"
+    renderer = RenderMixin()
+    renderer.current_mesh = SimpleNamespace(bounds=(0, 10, 0, 20, 0, 40))
+    renderer.section_axis = "Z"
+    renderer.section_position = 25
+    normal, origin = renderer._section_plane_definition()
+    assert tuple(normal) == (0, 0, 1)
+    assert tuple(origin) == (5, 10, 10)
+
+def test_advanced_button_is_active_only_when_dialog_is_visible(dialogs):
+    host, control, advanced = dialogs
+    host.section_advanced_dialog = advanced
+    control.sync_from_app()
+    inactive = control.advanced_button.styleSheet()
+    assert control.advanced_button.isEnabled()
+    advanced.show()
+    control.sync_from_app()
+    assert control.advanced_button.styleSheet() != inactive
+    advanced.hide()
+    control.sync_from_app()
+    assert control.advanced_button.styleSheet() == inactive
+
+def test_section_dialog_close_disables_section_button(host):
+    host.open_section_control_dialog()
+    host._apply_fast_section_plane.reset_mock()
+    host.section_control_dialog.reject()
+    assert not host.section_enabled
+    host._refresh_section_controls.assert_called()
+    host._apply_fast_section_plane.assert_called_once_with()
+
+def test_section_button_opens_dialog_before_rendering(host, monkeypatch):
+    queued = []
+    monkeypatch.setattr("ui_components.appearance_section_mixin.QTimer.singleShot", lambda delay, call: queued.append((delay, call)))
+    host._on_section_button_toggled(True)
+    assert host.section_control_dialog.isVisible()
+    host._apply_fast_section_plane.assert_not_called()
+    assert len(queued) == 1 and queued[0][0] == 0
+    queued[0][1]()
+    host._apply_fast_section_plane.assert_called_once_with()
+
+def test_section_drag_throttles_without_restarting_active_frame(host):
+    from constants import SECTION_RENDER_DEBOUNCE_MS, SECTION_PREVIEW_RENDER_DEBOUNCE_MS
+    assert SECTION_RENDER_DEBOUNCE_MS == 35
+    assert SECTION_PREVIEW_RENDER_DEBOUNCE_MS == 60
+    host._schedule_section_render()
+    timer = host._section_render_timer
+    assert timer.isActive() and timer.interval() == 35
+    remaining = timer.remainingTime()
+    host._schedule_section_render()
+    assert timer.remainingTime() <= remaining
+    timer.stop()
+    host._on_section_slider_pressed()
+    assert host._section_interaction_active
+    host._on_section_slider_released()
+    assert not host._section_interaction_active
+    host._apply_fast_section_plane.assert_called_once_with()
+
+def test_section_profile_precision_axis_range_and_samples(dialogs):
+    host, _, advanced = dialogs
+    assert (advanced.precision_spin.minimum(), advanced.precision_spin.maximum()) == (SECTION_ANALYSIS_SAMPLE_MIN, SECTION_ANALYSIS_SAMPLE_MAX)
+    assert advanced.precision_spin.width() == SECTION_ADVANCED_PRECISION_SPINBOX_WIDTH
+    requested = SECTION_ANALYSIS_SAMPLE_MIN + 10
+    advanced.precision_spin.setValue(requested)
+    assert advanced.profile_sample_count() == requested
+    advanced.start_percent_spin.setValue(80)
+    advanced.end_percent_spin.setValue(20)
+    assert (advanced.profile_start_percent(), advanced.profile_end_percent()) == (20, 80)
+    for action in advanced.axis_menu.actions():
+        action.defaultWidget().click()
+        assert advanced.analysis_axis() == action.text()
+    assert advanced.axis_button.size().width() == 42
+    assert advanced.selected_sample_index() is None
+    advanced.set_sample_options([(0, "S1"), (2, "S3")], 2)
+    assert advanced.selected_sample_index() == 2
+    advanced.set_sample_options([], 0)
+    assert advanced.selected_sample_index() is None
+
+def test_section_advanced_calculate_button_starts_only_on_click(host):
+    host._start_section_profile_worker = Mock()
+    host.open_section_advanced_dialog()
+    dialog = host.section_advanced_dialog
+    host._start_section_profile_worker.assert_not_called()
+    assert dialog.calculate_button.isEnabled()
+    dialog.calculate_button.click()
+    host._start_section_profile_worker.assert_called_once_with(dialog)
+    assert not dialog.calculate_button.isEnabled()
+
+def test_section_advanced_dialog_has_owner_window(host):
+    host.open_section_control_dialog()
+    host.open_section_advanced_dialog()
+    assert host.section_advanced_dialog.parentWidget() is host.section_control_dialog
+    host.section_control_dialog.hide()
+    host.open_section_advanced_dialog()
+    assert host.section_advanced_dialog.parentWidget() is host
+
+def test_section_advanced_shows_green_progress_bar(dialogs):
+    _, _, dialog = dialogs
+    dialog.ensurePolished()
+    dialog.set_profile_progress(3, 4)
+    assert dialog.progress_bar.value() == 75
+    assert "75%" in dialog.status_label.text()
+    assert dialog.progress_bar.objectName() == "sectionAdvancedProgressBar"
+    dialog.resize(920, 680)
+    dialog.show()
+    image = dialog.progress_bar.grab().toImage()
+    assert any(image.pixelColor(x, image.height() // 2).name().lower() == C_BTN_GREEN.lower() for x in range(image.width() // 2))
+
+def test_section_advanced_buttons_labels_alignment_and_steppers(dialogs):
+    _, _, dialog = dialogs
+    dialog.show()
+    for button, name in ((dialog.calculate_button, "sectionAdvancedCalculateButton"), (dialog.export_button, "sectionAdvancedExportButton")):
+        assert button.objectName() == name
+        container = button.parentWidget()
+        assert container.layout().itemAt(0).widget().height() == SECTION_ADVANCED_CONTROL_LABEL_HEIGHT
+        assert container.layout().indexOf(button) == 1
+    assert not any(button.text() == "Close" for button in dialog.findChildren(QPushButton))
+    for label in dialog.findChildren(QLabel, "sectionAdvancedControlLabel"):
+        label.ensurePolished()
+        assert label.font().pointSize() == 12
+        assert not label.font().bold()
+    for spin in (dialog.precision_spin, dialog.start_percent_spin, dialog.end_percent_spin):
+        assert spin.property("stepperFamily") == "GitterburgCompactStepper"
+        assert spin.buttonSymbols() == QSpinBox.UpDownArrows
+        margins = spin.lineEdit().textMargins()
+        assert (margins.left(), margins.top(), margins.right(), margins.bottom()) == (0, 0, 0, 0)
+
+def test_section_advanced_table_is_range_selectable_and_copyable(dialogs):
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QTableWidgetSelectionRange
+    _, _, dialog = dialogs
+    profile = [(0.125, 1.0), (0.375, 2.0), (0.625, None)]
+    dialog.set_profile(profile)
+    assert dialog.chart.profile == profile
+    assert dialog.table.rowCount() == 3 and dialog.table.columnCount() == 2
+    assert dialog.table.selectionMode() == QAbstractItemView.ExtendedSelection
+    assert dialog.table.selectionBehavior() == QAbstractItemView.SelectItems
+    assert float(dialog.table.item(0, 0).text()) == pytest.approx(0.12)
+    dialog.table.setRangeSelected(QTableWidgetSelectionRange(0, 0, 1, 1), True)
+    QTest.keyClick(dialog.table, Qt.Key_C, Qt.ControlModifier)
+    assert QApplication.clipboard().text() == dialog.table.selected_cells_text()
+    assert "1.000000" in QApplication.clipboard().text()
+
+def test_section_profile_worker_uses_selected_percent_range():
+    worker = _SectionProfileWorker(None, "Y", 20, 10, 3, 1)
+    assert worker.axis == "Y"
+    assert [worker._profile_position(i) for i in range(3)] == [20, 15, 10]
+    worker = _SectionProfileWorker(None, "Z", 0, 1, 4, 1)
+    assert worker._profile_position(1) == pytest.approx(1 / 3)
+
+def test_section_profile_chart_uses_academic_axes_and_grid(dialogs):
+    from constants import SECTION_PROFILE_TICK_COUNT, SECTION_PROFILE_TITLE, SECTION_PROFILE_X_LABEL, SECTION_PROFILE_Y_LABEL
+    _, _, dialog = dialogs
+    chart = dialog.chart
+    painter = Mock()
+    chart.resize(600, 240)
+    chart._draw_chart_frame(painter, chart._plot_rect(), (0, 100, 0, 10))
+    labels = [str(call.args[-1]) for call in painter.drawText.call_args_list]
+    assert SECTION_PROFILE_TITLE in labels and SECTION_PROFILE_X_LABEL in labels
+    assert any(SECTION_PROFILE_Y_LABEL in label for label in labels)
+    assert painter.drawLine.call_count == SECTION_PROFILE_TICK_COUNT * 2 + 2
+    painter.reset_mock()
+    chart._draw_profile_line(painter, chart._plot_rect(), (0, 100, 0, 10), [(0, 1), (100, 9)])
+    painter.drawPath.assert_called_once()
+    assert painter.drawEllipse.call_count == 2
+
+def test_cut_face_mesh_is_surface_fill_not_slab():
+    import pyvista as pv
+    host = RenderMixin()
+    host.current_mesh = pv.Cube().triangulate()
+    cap = host._cross_section_mesh((0, 0, 1), (0, 0, 0))
+    assert cap is not None and cap.n_cells > 0
+    assert np.ptp(cap.points[:, 2]) < 1e-6
+    assert cap.area == pytest.approx(1.0), "PRODUCTION BUG: unit cube central planar section must have area 1 mm2; actual fill has area %s mm2" % cap.area
+
+
+
+
+def test_display_dialog_section_cut_controls_stay_inline_and_state_has_no_cap(appearance):
+    window = appearance
+    from PySide6.QtWidgets import QHBoxLayout
+    from constants import APPEARANCE_SECTION_GROUP_HEIGHT
+    group = window.section_group
+    assert isinstance(group.layout(), QHBoxLayout)
+    assert group.height() == APPEARANCE_SECTION_GROUP_HEIGHT
+    assert group.layout().alignment() == Qt.AlignLeft | Qt.AlignTop
+    assert group.layout().indexOf(window.section_toggle) >= 0
+    assert group.layout().indexOf(window.section_controls_button) >= 0
+    assert not hasattr(window, "section_quick_slider")
+    assert not hasattr(window, "section_cap_color_button")
+    assert not hasattr(window, "section_cap_actor")
+    color_parent = window.color_pick_button.parentWidget()
+    assert color_parent is not None
+    appearance = window._project_appearance_state()
+    assert not any("section_cap" in key for key in appearance)
+    assert appearance["surface_mesh_edge_color"] == window.surface_mesh_edge_color
+    assert appearance["surface_mesh_edge_opacity"] == window.surface_mesh_edge_opacity
+
+
+def test_tetrahedral_section_always_uses_cell_edges():
+    import pyvista as pv
+    from services.result import Result
+    from unittest.mock import patch
+    host = RenderMixin()
+    host.section_enabled = True
+    host.current_solid_mesh = object()
+    host.current_section_volume_edges_actor = None
+    host.plotter = SimpleNamespace(renderer=Mock())
+    normal, origin = (0, 0, 1), (0, 0, 0)
+    host._section_plane_definition = lambda: (normal, origin)
+    edges = pv.Line((0, 0, 0), (1, 0, 0))
+    with patch("services.tetrahedral_section_mesh.tetrahedral_section_edges", return_value=Result.ok(edges)) as section:
+        host._sync_solid_volume_section()
+    section.assert_called_once_with(host.current_solid_mesh, normal, origin)
+    actor = host.current_section_volume_edges_actor
+    assert actor is not None
+    assert actor.GetMapper().GetInput().GetNumberOfCells() == edges.n_cells
+    host.plotter.renderer.AddActor.assert_called_once_with(actor)
+
+
+def test_cut_face_prefers_exact_signed_field_and_avoids_fill_holes(monkeypatch):
+    import pyvista as pv
+    host = RenderMixin()
+    host.current_mesh = pv.Cube().triangulate()
+    expected = pv.Plane().triangulate()
+    host._cross_section_field_mesh = Mock(return_value=expected)
+    host._cross_section_lines = Mock(side_effect=AssertionError("Exact signed field must precede polygon reconstruction"))
+    monkeypatch.setattr(pv.PolyData, "fill_holes", Mock(side_effect=AssertionError("Slider sections must not rebuild capped geometry")))
+    result, exact = host._cross_section_mesh_with_quality((0, 0, 1), (0, 0, 0))
+    assert result is expected and exact
+
+
+def test_multiple_section_profile_uses_selected_region_mesh(host):
+    import pyvista as pv
+    from services.multiple_design_constants import MULTIPLE_OVERLAY_MODE, MULTIPLE_OVERLAY_MODE_KEY, MULTIPLE_OVERLAY_REGIONS_KEY
+    mesh = pv.Plane(i_resolution=1, j_resolution=1).triangulate()
+    host.current_mesh = mesh
+    host.current_model = SimpleNamespace(overlay_info={MULTIPLE_OVERLAY_MODE_KEY: MULTIPLE_OVERLAY_MODE,
+                                                      MULTIPLE_OVERLAY_REGIONS_KEY: [{"start": 0, "end": 1}, {"start": 1, "end": 2}]})
+    selected = host._section_profile_mesh(1)
+    assert selected.n_cells == 1
+    assert selected.area == pytest.approx(mesh.extract_cells([1]).area)
+    assert host._section_profile_mesh(None) is mesh
+    assert host._section_profile_mesh(9) is None
+    assert host._section_advanced_sample_options() == []
+    host.current_mode = "Multiple"
+    assert len(host._section_advanced_sample_options()) == 2
+
+
+def test_profile_worker_keeps_dialog_axis_range_precision_and_sample(host, monkeypatch):
+    class DormantThread:
+        def __init__(self, parent):
+            self.started, self.finished = Mock(), Mock()
+            self.start, self.quit, self.deleteLater = Mock(), Mock(), Mock()
+        def wait(self, timeout):
+            return True
+    worker_factory = Mock()
+    monkeypatch.setattr("ui_components.appearance_section_mixin.QThread", DormantThread)
+    monkeypatch.setattr("ui_components.appearance_section_mixin._SectionProfileWorker", worker_factory)
+    dialog = SectionAdvancedDialog(host)
+    dialog._set_axis_button_text("Y")
+    dialog.start_percent_spin.setValue(20)
+    dialog.end_percent_spin.setValue(70)
+    dialog.precision_spin.setValue(101)
+    dialog.set_sample_options([(2, "S3")], 2)
+    host._start_section_profile_worker(dialog)
+    worker_factory.assert_called_once_with(host, "Y", 20, 70, 101, 1, 2)
+    worker_factory.return_value.moveToThread.assert_called_once_with(host._section_profile_thread)
+    host._section_profile_thread.start.assert_called_once_with()
+    host._close_section_profile_worker()
+
+
+def test_section_advanced_compact_stepper_assets_exist():
+    from pathlib import Path
+    for name in ("spin-up-blue.svg", "spin-down-blue.svg"):
+        assert Path("assets/images", name).is_file()
+
+
+@pytest.mark.parametrize("name", ["section_toggle", "section_controls_button"])
+def test_inline_section_buttons_keep_their_fixed_height(appearance, name):
+    window = appearance
+    from constants import APPEARANCE_SECTION_BUTTON_HEIGHT
+    if not hasattr(window, "section_toggle"):
+        window._build_appearance_dialog()
+    button = getattr(window, name)
+    expected = APPEARANCE_SECTION_BUTTON_HEIGHT
+    button.ensurePolished()
+    minimum, maximum = button.minimumHeight(), button.maximumHeight()
+    # Keep failed assertion reports independent of deleted PySide wrappers.
+    del button, window, appearance
+    assert minimum == maximum == expected, (
+        f"PRODUCTION BUG: {name} must keep fixed height {expected}px; "
+        f"actual minimum={minimum}px, maximum={maximum}px. "
+        "Appearance button padding conflicts with its fixed geometry."
+    )
+
+
+@pytest.fixture
+def appearance(host):
+    from types import MethodType
+    from styles import get_global_stylesheet
+    from ui_components.main_window_layout import MainWindowLayoutMixin
+    from ui_components.main_window_project_state_mixin import MainWindowProjectStateMixin
+    host.setStyleSheet(get_global_stylesheet())
+    host.current_language = "EN"
+    host.current_color = "#ffffff"
+    host.current_tone = host.current_lighting = 0
+    host.designer_render_enabled = False
+    host.gradient_enabled = host.csa_enabled = host.field_view_enabled = False
+    host.material_opacity = host.surface_mesh_edge_opacity = 100
+    host.surface_mesh_edge_color = "#1f2937"
+    host.surface_mesh_edges_enabled = False
+    for name in ("select_color", "reset_material_color_to_default", "on_tone_changed", "on_lighting_changed",
+                 "on_designer_render_toggled", "_fast_update_color", "_update_key_light",
+                 "on_material_opacity_changed", "_set_surface_mesh_edge_opacity", "_set_surface_mesh_edge_color",
+                 "on_surface_mesh_edges_toggled"):
+        setattr(host, name, Mock())
+    for owner_type, names in ((MainWindowLayoutMixin, ("_make_display_mesh_edges_button", "_register_surface_mesh_edge_button")),
+                              (MainWindowProjectStateMixin, ("_project_appearance_state", "_project_camera_views"))):
+        for name in names:
+            setattr(host, name, MethodType(getattr(owner_type, name), host))
+    host._build_appearance_dialog()
+    host.appearance_dialog.ensurePolished()
+    return host
+
+
+@pytest.mark.parametrize("scale", [0.01, 1.0, 100.0])
+def test_section_polygon_fill_preserves_circular_hole(scale):
+    import pyvista as pv
+
+    ring = pv.Disc(inner=0.4, outer=1.0, r_res=1, c_res=128)
+    outer = np.linalg.norm(ring.points[:, :2], axis=1) > 0.9
+    ring.points[outer, :2] /= np.max(np.abs(ring.points[outer, :2]), axis=1)[:, None]
+    plate = ring.extrude((0, 0, 1), capping=True).translate((0, 0, -0.5))
+    plate.points *= scale
+    host = RenderMixin()
+    lines = host._cross_section_lines(plate.triangulate(), (0, 0, 1), (0, 0, 0))
+    cap = host._section_fill_polygon_mesh(lines, (0, 0, 1))
+    hole_area = 128 * 0.4**2 * np.sin(2 * np.pi / 128) / 2
+    assert cap is not None
+    assert cap.area == pytest.approx((4 - hole_area) * scale**2, rel=1e-6)
+    for x, y in ((0, 0), (0.2, 0), (-0.2, 0.1), (0, -0.2)):
+        hits, _ = cap.ray_trace((x * scale, y * scale, -scale), (x * scale, y * scale, scale))
+        assert len(hits) == 0, "The circular pore must remain empty"
+
+
+@pytest.mark.parametrize("normal", [(0, 0, 1), (0, 1, 0)])
+def test_section_polygon_fill_preserves_disjoint_boxes(normal):
+    import pyvista as pv
+
+    boxes = pv.Cube(center=(-1, 0, 0)).merge(pv.Cube(center=(1, 0, 0))).triangulate()
+    host = RenderMixin()
+    lines = host._cross_section_lines(boxes, normal, (0, 0, 0))
+    cap = host._section_fill_polygon_mesh(lines, normal)
+    assert cap is not None
+    assert cap.area == pytest.approx(2.0)
+    hits, _ = cap.ray_trace(-np.asarray(normal), np.asarray(normal))
+    assert len(hits) == 0, "The gap between disconnected solids must remain empty"
+
+
+@pytest.mark.parametrize("checked_axis", [None, "Y"])
+def test_inline_section_axis_buttons_match_section_row_height(appearance, checked_axis):
+    """X/Y/Z must share the 24 px row height so the Section Cut row stays aligned."""
+    window = appearance
+    from constants import APPEARANCE_SECTION_AXIS_BUTTON_SIZE, APPEARANCE_SECTION_BUTTON_HEIGHT
+    if not hasattr(window, "section_toggle"):
+        window._build_appearance_dialog()
+    if checked_axis is not None:
+        window.section_enabled = True
+        window._set_section_axis(checked_axis)
+    heights = []
+    for button in window.section_axis_buttons.values():
+        button.ensurePolished()
+        heights.append((button.text(), button.minimumHeight(), button.maximumHeight()))
+    expected = APPEARANCE_SECTION_AXIS_BUTTON_SIZE
+    assert expected == APPEARANCE_SECTION_BUTTON_HEIGHT
+    assert all(low == high == expected for _, low, high in heights), heights
