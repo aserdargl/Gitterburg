@@ -1,8 +1,9 @@
 """Regression coverage for unconditional application text selection."""
 
 import os
-from pathlib import Path
 import unittest
+import pytest
+from source_behavior_fixtures import clean_widgets as clean_widgets
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -14,6 +15,7 @@ from ui_components.text_selection import install_text_selection
 from ui_components.text_selection_constants import SELECTABLE_TEXT_FLAGS
 
 
+@pytest.mark.usefixtures("clean_widgets")
 class TextSelectionTests(unittest.TestCase):
     """Check existing labels, late dialogs, copying, and removed state."""
 
@@ -21,6 +23,18 @@ class TextSelectionTests(unittest.TestCase):
     def setUpClass(cls):
         """Create the shared Qt application."""
         cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        from ui_components.text_selection_constants import TEXT_SELECTION_FILTER_ATTRIBUTE
+        self._filter_attribute = TEXT_SELECTION_FILTER_ATTRIBUTE
+        self._previous_filter = getattr(self.app, self._filter_attribute, None)
+
+    def tearDown(self):
+        event_filter = getattr(self.app, self._filter_attribute, None)
+        if self._previous_filter is None and event_filter is not None:
+            self.app.removeEventFilter(event_filter)
+            delattr(self.app, self._filter_attribute)
+            event_filter.deleteLater()
 
     def test_existing_label_keeps_link_behavior(self):
         """Installation must preserve links while enabling selection."""
@@ -62,9 +76,13 @@ class TextSelectionTests(unittest.TestCase):
         label.close()
 
     def test_removed_setting_cannot_disable_selection(self):
-        """The old checkbox, handler, and default state must stay removed."""
-        for name in ("appearance_theme_mixin.py", "main_window_state.py"):
-            source = Path("ui_components", name).read_text(encoding="utf-8")
-            for legacy in ("text_selection_enabled", "text_select_checkbox", "_on_text_selection_toggled", "Allow mouse text selection"):
-                self.assertNotIn(legacy, source)
+        from ui_components.main_window_state import MainWindowInitialState
+        from ui_components.appearance_theme_mixin import AppearanceThemeMixin
+        self.assertFalse(hasattr(MainWindowInitialState(), "text_selection_enabled"))
+        self.assertFalse(hasattr(AppearanceThemeMixin, "_on_text_selection_toggled"))
+        label = QLabel("Always selectable")
+        install_text_selection(self.app)
+        label.show()
+        self.app.processEvents()
+        self.assertEqual(label.textInteractionFlags() & SELECTABLE_TEXT_FLAGS, SELECTABLE_TEXT_FLAGS)
 

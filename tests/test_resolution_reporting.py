@@ -1,5 +1,4 @@
 import unittest
-from pathlib import Path
 
 import numpy as np
 
@@ -22,10 +21,21 @@ class ResolutionReportingTests(unittest.TestCase):
         self.assertEqual(profile["resolution_budget_limited"], 1.0)
 
     def test_region_merge_final_mesh_is_not_capped_at_96(self):
-        source = Path("services/region_project_mesh.py").read_text(encoding="utf-8")
-
-        self.assertNotIn("34 if preview else 96", source)
-        self.assertIn('"mesh": normalized_mesh_spacing(recipe.mesh)', source)
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import pyvista as pv
+        from services import region_project_mesh as region
+        from services.region_project_domain import RegionRecipe
+        from services.mesh_spacing import normalized_mesh_spacing
+        recipe = RegionRecipe("R1", "unused.stl", mesh=0.0125)
+        geometry = SimpleNamespace(mesh=pv.Cube(), name="cube")
+        for preview in (False, True):
+            model = SimpleNamespace(vertices=np.zeros((3, 3)), grid_min=(0, 0, 0), grid_max=(1, 1, 1))
+            with patch.object(region, "_scaled_imported_geometry", return_value=geometry), patch.object(region, "_generate_model", return_value=model) as generate:
+                region.generate_region_model(recipe, preview=preview)
+            self.assertEqual(normalized_mesh_spacing(recipe.mesh), generate.call_args.args[1]["mesh"])
+            self.assertIsNone(generate.call_args.kwargs["mesh_pts_override"])
+            self.assertEqual(recipe.point_budget if preview else None, generate.call_args.kwargs["point_budget"])
 
     def test_resolution_profile_reports_spacing_mm(self):
         profile = _resolution_profile(

@@ -1,26 +1,42 @@
-from pathlib import Path
+"""Replacing geometry clears undo history before publishing new state."""
+from types import SimpleNamespace
+from unittest.mock import Mock
+from services.result import Result
+from ui_components.main_window_geometry_project_mixin import MainWindowGeometryProjectMixin
+from ui_components.main_window_project_restore_mixin import MainWindowProjectRestoreMixin
+
+class HistoryHost(MainWindowGeometryProjectMixin, MainWindowProjectRestoreMixin):
+    def __init__(self):
+        self.events = []
+        self.texture_history = SimpleNamespace(reset=lambda: self.events.append("disk") or Result.ok(None))
+        self.texture_operation_tree = SimpleNamespace(reset=lambda: self.events.append("tree"))
+        self._update_texture_history_controls = lambda: self.events.append("controls")
+        self.status = SimpleNamespace(setText=lambda text: self.events.append(text))
+
+    def reset_probe(self):
+        self.events.clear()
 
 
-def test_all_replacement_paths_use_shared_texture_history_reset() -> None:
-    """Clear, import, and project restore must remove the old undo path."""
-    selection_source = _source("ui_components/texture_selection_mixin.py")
-    geometry_source = _source("ui_components/main_window_geometry_project_mixin.py")
-    restore_source = _source("ui_components/main_window_project_restore_mixin.py")
-
-    assert "self._reset_texture_history()" in _function(selection_source, "_commit_texture_geometry")
-    assert "self._reset_texture_history()" in _function(geometry_source, "_clear_current_model_state")
-    assert "self._reset_texture_history()" in _function(restore_source, "apply_project_state")
-    assert "self.texture_history.reset()" in _function(selection_source, "_reset_texture_history")
-
-
-def _source(relative_path: str) -> str:
-    return Path(relative_path).read_text(encoding="utf-8")
-
-
-def _function(source: str, name: str) -> str:
-    marker = f"def {name}"
-    start = source.index(marker)
-    line_start = source.rfind("\n", 0, start) + 1
-    indentation = source[line_start:start]
-    next_function = source.find(f"\n{indentation}def ", start + len(marker))
-    return source[start:] if next_function < 0 else source[start:next_function]
+def test_all_replacement_paths_use_shared_texture_history_reset():
+    host = HistoryHost()
+    host._clear_texture_preview_cache = Mock()
+    host._show_imported_mesh = lambda *args, **kw: host.events.append("import")
+    host._bind_imported_texture_selection = Mock()
+    host._commit_texture_geometry(SimpleNamespace(mesh=object(), path="new.stl"))
+    assert host.events[:3] == ["disk", "tree", "controls"]
+    assert host.events.index("tree") < host.events.index("import")
+    host.reset_probe()
+    for name in ("_close_main_render_settings", "_hide_visual_preview", "_update_gradient_button_state", "_clear_render_scene"):
+        setattr(host, name, Mock())
+    host.plotter = None
+    host.preview_hint = SimpleNamespace(show=lambda: host.events.append("cleared"))
+    host.current_language = "EN"
+    host._clear_current_model_state()
+    assert host.events[:3] == ["disk", "tree", "controls"]
+    assert host.current_mesh is None and host.current_model is None
+    host.reset_probe()
+    host.workspace_objects = SimpleNamespace(restore=lambda _: Result.ok(None))
+    host._restore_project_values = lambda *args: host.events.append("restored")
+    host.apply_language = Mock()
+    assert host.apply_project_state({"version": 5}) == []
+    assert host.events == ["disk", "tree", "controls", "restored"]

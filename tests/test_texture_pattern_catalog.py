@@ -1,3 +1,4 @@
+from source_behavior_fixtures import texture_page_factory as texture_page_factory
 """Regression coverage for separate Texture and Pattern workspaces."""
 
 import unittest
@@ -39,13 +40,6 @@ class TexturePatternCatalogTests(unittest.TestCase):
         self.assertEqual({"Texture Studio", "Pattern"}, TEXTURE_WORKSPACE_MODES)
         self.assertEqual(("relief", "roughness", "equation", "coating"), TEXTURE_OPERATIONS)
 
-    def test_each_texture_sub_tab_uses_the_shared_stl_export_button(self) -> None:
-        """Both Texture sub-tabs must retain the shared STL export action."""
-        source = (ROOT / "ui_components" / "texture_studio_mixin.py").read_text(encoding="utf-8")
-        dock = (ROOT / "ui_components" / "texture_actions_dock.py").read_text(encoding="utf-8")
-        self.assertEqual(0, source.count("self._make_texture_stl_export_button()"))
-        self.assertIn('owner.inputs[f"{mode}_export_btn"] = owner.sticky_output_btn', dock)
-        self.assertIn("button.clicked.connect(self.app.save_current_surface_mesh)", source)
 
     def test_all_procedural_effects_return_normalized_height_values(self) -> None:
         """Every catalog effect must produce a finite printable height field."""
@@ -56,3 +50,21 @@ class TexturePatternCatalogTests(unittest.TestCase):
             heights = sampler(coordinates, coordinates, 3.0)
             self.assertTrue(np.isfinite(heights).all())
             self.assertTrue(np.all((0.0 <= heights) & (heights <= 1.0)))
+
+
+def test_each_texture_sub_tab_uses_the_shared_stl_export_button(texture_page_factory):
+    from PySide6.QtWidgets import QPushButton
+    from ui_components.texture_actions_dock import register_texture_action_buttons
+    owner, page = texture_page_factory()
+    pattern = owner.page_builder.create_mode_page("Pattern")
+    owner.layout().addWidget(pattern)
+    owner.sticky_preview_btn = QPushButton("P", owner)
+    owner.sticky_generate_btn = QPushButton("Apply", owner)
+    owner.sticky_output_btn = QPushButton("Output", owner)
+    register_texture_action_buttons(owner)
+    for mode in ("Texture Studio", "Pattern"):
+        assert owner.inputs[f"{mode}_export_btn"] is owner.sticky_output_btn
+    button = owner.page_builder._make_texture_stl_export_button()
+    button.setParent(owner)
+    button.click()
+    owner.save_current_surface_mesh.assert_called_once_with()

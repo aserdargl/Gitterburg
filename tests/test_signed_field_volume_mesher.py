@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
@@ -55,13 +54,15 @@ class SignedFieldVolumeMesherTest(unittest.TestCase):
             )
 
     def test_old_serial_two_filter_path_cannot_return(self) -> None:
-        """Volume generation must use the direct tetrahedral image clipper."""
-        source = Path("services/vtk_volume_clipper.py").read_text(
-            encoding="utf-8",
-        )
-        self.assertIn("vtk.vtkClipVolume()", source)
-        self.assertNotIn("vtk.vtkClipDataSet()", source)
-        self.assertNotIn("vtk.vtkDataSetTriangleFilter()", source)
+        import vtk
+        from services.vtk_volume_clipper import _volume_clipper, _vtk_image
+        clipper = _volume_clipper(vtk, _vtk_image(vtk, _torus_input()))
+        self.assertIsInstance(clipper, vtk.vtkClipVolume)
+        self.assertTrue(clipper.GetInsideOut())
+        self.assertFalse(clipper.GetMixed3DCellGeneration())
+        self.assertFalse(clipper.GetGenerateClippedOutput())
+        clipper.Update()
+        self.assertGreater(clipper.GetOutput().GetNumberOfCells(), 0)
 
     def test_parallel_slabs_match_direct_volume_mesh(self) -> None:
         """Merged worker slabs must retain the exact direct volume result."""

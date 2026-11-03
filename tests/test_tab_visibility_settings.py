@@ -1,4 +1,5 @@
 from pathlib import Path
+from source_behavior_fixtures import clean_widgets as clean_widgets
 
 from mode_catalog import MAIN_TABS, SUB_TABS
 from services.application_edition_constants import PUBLIC_RELEASE_ENABLED_MAIN_TAB_IDS
@@ -23,18 +24,32 @@ def test_every_catalog_tab_is_enabled() -> None:
     assert available_sub_tabs(SUB_TABS) == SUB_TABS
 
 
-def test_direct_cad_entrypoints_use_the_same_edition_policy(monkeypatch) -> None:
-    """Embedded and command-line CAD paths must share the central gate."""
-    toolbar_source = Path("ui_components/workbench_toolbar.py").read_text(encoding="utf-8")
-    mode_source = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
-
-    assert "enabled = is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID)" in toolbar_source
-    assert "btn_region_designer.setVisible(enabled)" not in toolbar_source
-    assert "QPushButton(text, self.app.header_frame)" in toolbar_source
-    assert "if not is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID)" in mode_source
-    assert "self.app.open_region_studio" in toolbar_source
-    import application_bootstrap as bootstrap
+def test_direct_cad_entrypoints_use_the_same_edition_policy(monkeypatch, clean_widgets):
     from types import SimpleNamespace
+    from unittest.mock import Mock
+    from PySide6.QtWidgets import QWidget
+    from ui_components.workbench_toolbar import WorkbenchToolbar
+    from ui_components.main_window_mode_state_mixin import MainWindowModeStateMixin
+    import application_bootstrap as bootstrap
+    host = QWidget()
+    host.header_frame = host
+    for name in ("open_theme_dialog", "show_about", "show_academics", "set_language", "open_region_studio"):
+        setattr(host, name, Mock())
+    for enabled in (True, False):
+        monkeypatch.setattr("ui_components.workbench_toolbar.is_main_tab_available", lambda _: enabled)
+        builder = WorkbenchToolbar(host)
+        builder._create_secondary_actions()
+        button = host.btn_region_designer
+        button.setParent(host)
+        assert button.isEnabled() is enabled
+        if enabled:
+            button.click()
+            host.open_region_studio.assert_called_once()
+        monkeypatch.setattr("ui_components.main_window_mode_state_mixin.is_main_tab_available", lambda _: enabled)
+        target = SimpleNamespace(switch_main_tab=Mock(), switch_sub_tab=Mock())
+        MainWindowModeStateMixin.open_region_studio(target)
+        assert target.switch_main_tab.call_count == int(enabled)
+        assert target.switch_sub_tab.call_count == int(enabled)
     calls = []
     monkeypatch.setattr(bootstrap, "build_application", lambda _: SimpleNamespace())
     monkeypatch.setattr(bootstrap, "run_main_window", lambda *args: calls.append(args[-1]) or 0)

@@ -30,19 +30,21 @@ class WorkerSolidBoundariesTest(unittest.TestCase):
         self.assertNotIn("services.performance_runtime", imports)
 
     def test_generation_worker_does_not_read_request_dict_keys(self) -> None:
-        """Generation worker must use GenerationRequest fields, not dict keys."""
-        source = (SERVICES / "generation_worker.py").read_text(encoding="utf-8")
-        self.assertNotIn('request["', source)
-        self.assertNotIn("request.get(", source)
+        tree = ast.parse((SERVICES / "generation_worker.py").read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Subscript):
+                self.assertFalse(isinstance(node.value, ast.Name) and node.value.id == "request")
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                self.assertFalse(isinstance(node.func.value, ast.Name) and node.func.value.id == "request" and node.func.attr == "get")
 
     def test_main_ui_generation_flow_uses_typed_request(self) -> None:
-        """Main UI generation flow must build typed requests outside the mixin."""
-        source = MAIN_WINDOW_GENERATION_PATH.read_text(encoding="utf-8")
-        builder_source = (SERVICES / "generation_request_builder.py").read_text(encoding="utf-8")
-        self.assertIn("self.generation_request_builder.build", source)
-        self.assertIn("GenerationRequest(", builder_source)
-        self.assertNotIn('request["preview"]', source)
-        self.assertNotIn('request["generation_id"]', source)
+        tree = ast.parse(MAIN_WINDOW_GENERATION_PATH.read_text(encoding="utf-8"))
+        self.assertTrue(any(isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "build" and isinstance(node.func.value, ast.Attribute) and node.func.value.attr == "generation_request_builder" for node in ast.walk(tree)))
+        builder = ast.parse((SERVICES / "generation_request_builder.py").read_text(encoding="utf-8"))
+        self.assertTrue(any(isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "GenerationRequest" for node in ast.walk(builder)))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "request":
+                self.assertNotIn(getattr(node.slice, "value", None), ("preview", "generation_id"))
 
     def test_update_workers_have_one_class_per_file(self) -> None:
         """Update check and download workers must live in focused files."""

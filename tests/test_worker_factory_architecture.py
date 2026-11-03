@@ -26,23 +26,16 @@ def test_worker_factory_uses_injected_dependencies() -> None:
 
 
 def test_worker_factory_has_no_concrete_composition_dependencies() -> None:
-    """Concrete dependency construction must stay in the composition root."""
-    source = _source("services/default_worker_factory.py")
-
-    assert "build_default_worker_factory" not in source
-    assert "ModelGeneratorService" not in source
-    assert "RuntimeConfiguratorService" not in source
-    assert "GithubUpdateChecker" not in source
-    assert "InstallerDownloader()" not in source
+    import ast
+    tree = ast.parse(_source("services/default_worker_factory.py"))
+    references = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    references.update(alias.name for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom)) for alias in node.names)
+    assert not {"build_default_worker_factory", "ModelGeneratorService", "RuntimeConfiguratorService", "GithubUpdateChecker", "InstallerDownloader"}.intersection(references)
 
 
 def test_default_worker_composition_has_single_owner() -> None:
-    """The production dependency graph must have one construction path."""
-    references = [
-        path for path in _production_sources()
-        if "def build_default_worker_factory" in path.read_text(encoding="utf-8")
-    ]
-
+    import ast
+    references = [path for path in _production_sources() if any(isinstance(node, ast.FunctionDef) and node.name == "build_default_worker_factory" for node in ast.parse(path.read_text(encoding="utf-8")).body)]
     assert references == [ROOT / "services/worker_composition.py"]
 
 

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
 
 import numpy as np
 
@@ -26,11 +25,22 @@ class SurfaceExtractionPolicyTests(unittest.TestCase):
         self.assertEqual(8, surface_worker_count(928, requested_workers=16))
 
     def test_surface_extraction_skips_legacy_expansions(self) -> None:
-        """Extraction must not restore either repeated expansion path."""
-        source = Path("core/analysis.py").read_text(encoding="utf-8")
-        rust_source = Path("rust/gitterburg_accel/src/mesh.rs").read_text(encoding="utf-8")
-        self.assertNotIn("ExportLegacyFormat", source)
-        self.assertNotIn("append_clean_face", rust_source)
+        import pyvista as pv
+        from types import SimpleNamespace
+        from core.analysis import _polydata_mesh
+        surface = pv.Cube().triangulate()
+        class CompactPolygons:
+            def GetConnectivityArray(self):
+                return surface.GetPolys().GetConnectivityArray()
+            def ExportLegacyFormat(self, *args):
+                raise AssertionError("Surface extraction must not expand legacy VTK connectivity")
+        poly = SimpleNamespace(GetNumberOfPoints=surface.GetNumberOfPoints, GetNumberOfPolys=surface.GetNumberOfPolys,
+                               GetPoints=surface.GetPoints, GetPolys=lambda: CompactPolygons())
+        vertices, faces = _polydata_mesh(poly)
+        self.assertEqual((8, 3), vertices.shape)
+        self.assertEqual((12, 3), faces.shape)
+        self.assertEqual(8, len(np.unique(vertices, axis=0)))
+        self.assertEqual(12, len(np.unique(np.sort(faces, axis=1), axis=0)))
 
     def test_std_thread_backend_preserves_exact_mesh_arrays(self) -> None:
         """Parallel Flying Edges must preserve the canonical mesh output."""

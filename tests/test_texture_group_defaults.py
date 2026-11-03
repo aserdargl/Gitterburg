@@ -1,13 +1,10 @@
-"""Regression coverage for Texture Studio group defaults."""
+from source_behavior_fixtures import texture_page_factory as texture_page_factory
+"""Texture page groups retain their expanded default."""
+from PySide6.QtWidgets import QGroupBox
 
-import inspect
-
-from ui_components.texture_studio_mixin import TextureStudioPageMixin
-
-
-def test_texture_input_groups_do_not_start_collapsed() -> None:
-    """Texture page construction must not override the shared expanded default."""
-    source = inspect.getsource(TextureStudioPageMixin._create_texture_studio_page)
-
-    assert ".setChecked(False)" not in source
-
+def test_texture_input_groups_do_not_start_collapsed(texture_page_factory):
+    owner, page = texture_page_factory()
+    groups = page.findChildren(QGroupBox)
+    assert groups
+    for group in groups:
+        assert not group.isCheckable() or group.isChecked(), group.title()

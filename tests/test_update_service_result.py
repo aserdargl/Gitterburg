@@ -119,11 +119,15 @@ class UpdateServiceResultTest(unittest.TestCase):
         self.assertIsNotNone(result.value)
 
     def test_legacy_function_delegates_to_update_service(self) -> None:
-        source = Path("services/update_service.py").read_text(encoding="utf-8")
-        function_body = source.rsplit("def get_latest_update(", maxsplit=1)[1]
-        function_body = function_body.split("def download_installer(", maxsplit=1)[0]
-        self.assertIn("UpdateService(client).get_latest_update", function_body)
-        self.assertNotIn("fetch_latest_release", function_body)
+        from unittest.mock import patch
+        from services.result import Result
+        client = _FakeReleaseClient()
+        expected = Result.ok(None)
+        with patch.object(UpdateService, "get_latest_update", return_value=expected) as check:
+            actual = update_service.get_latest_update("1.0", feed_client=client)
+        self.assertIs(expected, actual)
+        check.assert_called_once()
+        self.assertEqual("1.0", check.call_args.args[0])
 
     def test_get_latest_update_missing_setup_returns_failure(self) -> None:
         client = _FakeReleaseClient({
@@ -186,8 +190,10 @@ class UpdateServiceResultTest(unittest.TestCase):
                 update_installer_writer.tempfile.gettempdir = original_gettempdir
 
     def test_old_full_binary_download_path_is_removed(self) -> None:
-        self.assertNotIn("fetch_binary", Path("services/update_service.py").read_text(encoding="utf-8"))
-        self.assertNotIn("fetch_binary", Path("services/update_clients.py").read_text(encoding="utf-8"))
+        client = UrllibReleaseFeedClient()
+        self.assertFalse(hasattr(client, "fetch_binary"))
+        self.assertFalse(hasattr(update_service, "fetch_binary"))
+        self.assertTrue(callable(client.download_binary_to_path))
 
     def test_urllib_downloader_streams_installer_in_chunks(self) -> None:
         response = _StreamingResponse(b"abcdef")

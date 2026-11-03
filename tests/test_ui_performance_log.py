@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from source_behavior_fixtures import behavior_window as behavior_window
+
 import json
 import logging
 from io import StringIO
-from pathlib import Path
 import unittest
 
 from services.ui_performance_constants import (
@@ -28,12 +29,16 @@ class UiPerformanceLogTest(unittest.TestCase):
         self.stream = StringIO()
         self.logger = logging.getLogger(UI_PERFORMANCE_LOGGER_NAME)
         self.original_handlers = list(self.logger.handlers)
+        self.original_level = self.logger.level
+        self.original_propagate = self.logger.propagate
         self.logger.handlers = [logging.StreamHandler(self.stream)]
         self.logger.setLevel(logging.INFO)
         self.logger.propagate = False
 
     def tearDown(self) -> None:
         self.logger.handlers = self.original_handlers
+        self.logger.setLevel(self.original_level)
+        self.logger.propagate = self.original_propagate
 
     def test_records_started_steps_and_success(self) -> None:
         """A successful UI action must retain ordered step timings."""
@@ -58,14 +63,6 @@ class UiPerformanceLogTest(unittest.TestCase):
         self.assertEqual("success", completed[1]["outcome"])
         self.assertNotEqual(completed[0]["session_id"], completed[1]["session_id"])
 
-    def test_gradient_lazy_page_keeps_detailed_timing_hooks(self) -> None:
-        """The old unmeasured Gradient creation path must not return."""
-        mode_state = Path("ui_components/main_window_mode_state_mixin.py").read_text(encoding="utf-8")
-        mode_pages = Path("ui_components/mode_pages.py").read_text(encoding="utf-8")
-        layout = Path("ui_components/main_window_layout.py").read_text(encoding="utf-8")
-        self.assertIn("begin_ui_performance(UI_ACTION_SUB_TAB_SWITCH, mode)", mode_state)
-        self.assertIn("UI_STEP_MODE_FIELDS_CREATED", mode_pages)
-        self.assertIn("UI_STEP_MODE_PAGE_INSTALLED", layout)
 
     def _events(self) -> list[dict]:
         return [json.loads(line) for line in self.stream.getvalue().splitlines()]
@@ -73,3 +70,14 @@ class UiPerformanceLogTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_gradient_lazy_page_keeps_detailed_timing_hooks(window, caplog, monkeypatch):
+    from services.ui_performance_constants import UI_ACTION_SUB_TAB_SWITCH, UI_STEP_MODE_FIELDS_CREATED, UI_STEP_MODE_PAGE_INSTALLED
+    caplog.set_level(logging.INFO, logger=UI_PERFORMANCE_LOGGER_NAME)
+    monkeypatch.setattr(logging.getLogger(UI_PERFORMANCE_LOGGER_NAME), "propagate", True)
+    window.switch_sub_tab("Gradient")
+    events = [json.loads(record.message) for record in caplog.records if record.name == UI_PERFORMANCE_LOGGER_NAME]
+    assert any(event.get("action") == UI_ACTION_SUB_TAB_SWITCH for event in events)
+    steps = {event.get("step") for event in events}
+    assert {UI_STEP_MODE_FIELDS_CREATED, UI_STEP_MODE_PAGE_INSTALLED} <= steps
