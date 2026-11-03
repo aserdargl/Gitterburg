@@ -54,6 +54,7 @@ extend-exclude = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["vtk_render: requires a native Qt window and working OpenGL context"]
 norecursedirs = [".git", ".venv", "artifacts", "build", "dist", "dist_installer", "dist_release", "vendor"]
 
 [tool.ruff.lint]

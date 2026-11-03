@@ -1,9 +1,9 @@
 """Constants for persistent UI action timing diagnostics."""
 
-from pathlib import Path
+from services.app_data_paths import diagnostic_log_dir
 
 
-UI_PERFORMANCE_LOG_PATH = Path(__file__).resolve().parents[1] / "logs" / "ui_performance.jsonl"
+UI_PERFORMANCE_LOG_PATH = diagnostic_log_dir() / "ui_performance.jsonl"
 UI_PERFORMANCE_LOGGER_NAME = "gitterburg.ui_performance"
 UI_PERFORMANCE_LOG_MAX_BYTES = 5 * 1024 * 1024
 UI_PERFORMANCE_LOG_BACKUP_COUNT = 3

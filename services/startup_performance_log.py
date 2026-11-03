@@ -14,6 +14,8 @@ from time import perf_counter
 from uuid import uuid4
 
 from branding import active_brand
+from services.app_data_paths import diagnostic_log_dir
+from services.app_data_path_constants import DIAGNOSTIC_LOG_DIRECTORY_ENV_VAR
 from services.startup_performance_constants import (
     DEVELOPMENT_LOG_PATH,
     STARTUP_EVENT_COMPLETED,
@@ -146,6 +148,8 @@ def _configure_logger(logger: logging.Logger) -> logging.Logger | None:
 
 
 def _startup_log_path() -> Path:
+    if os.environ.get(DIAGNOSTIC_LOG_DIRECTORY_ENV_VAR):
+        return diagnostic_log_dir() / STARTUP_LOG_FILENAME
     if not getattr(sys, "frozen", False):
         return DEVELOPMENT_LOG_PATH
     local_data = Path(os.environ.get("LOCALAPPDATA", str(Path.cwd())))

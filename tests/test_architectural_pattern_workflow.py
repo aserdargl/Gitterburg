@@ -1,8 +1,9 @@
 """Exercise Architectural selection, preview, Apply, edit and input reload."""
 
+import pytest
+
 import json
 import time
-from pathlib import Path
 
 import numpy as np
 import pyvista as pv
@@ -10,6 +11,8 @@ from PySide6.QtTest import QTest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import QApplication, QScrollArea
 
+
+pytestmark = pytest.mark.vtk_render
 
 def _settle(window):
     deadline = time.monotonic() + 30
@@ -96,7 +99,7 @@ def test_architectural_preview_apply_edit_and_reload(tmp_path, monkeypatch):
             assert window.inputs["Pattern_redo_btn"].isEnabled()
             window.redo_texture_geometry()
             assert window.current_mesh.n_cells == applied_count
-            artifact = Path("artifacts/ui_screenshots/architectural")
+            artifact = tmp_path / "screenshots"
             artifact.mkdir(parents=True, exist_ok=True)
             for width, height in ((1360, 880), (1120, 700)):
                 window.resize(width, height)

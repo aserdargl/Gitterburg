@@ -1,6 +1,6 @@
 """Constants for persistent application-startup timing diagnostics."""
 
-from pathlib import Path
+from services.app_data_paths import diagnostic_log_dir
 
 
 STARTUP_LOG_DIRECTORY_NAME = "logs"
@@ -14,8 +14,7 @@ STARTUP_EVENT_COMPLETED = "startup_completed"
 STARTUP_OUTCOME_SUCCESS = "success"
 STARTUP_OUTCOME_FAILURE = "failure"
 DEVELOPMENT_LOG_PATH = (
-    Path(__file__).resolve().parents[1]
-    / STARTUP_LOG_DIRECTORY_NAME
+    diagnostic_log_dir()
     / STARTUP_LOG_FILENAME
 )
 

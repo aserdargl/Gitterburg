@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
 from core.libraries import TPMS_FUNCTIONS
 from services.compute_backend_constants import (
     COMPUTE_BACKEND_CPU,
+    CPU_STREAMED_COMPUTE_BACKEND,
     COMPUTE_BACKEND_OPENCL,
     COMPUTE_BACKEND_PREFERENCE_KEY,
     OPENCL_COMPUTE_BACKEND,
@@ -43,6 +45,11 @@ _STREAMED_VALUES = {
 
 class OpenClTpmsBackendTest(unittest.TestCase):
     """Protect OpenCL field parity on machines with an OpenCL GPU."""
+
+    def setUp(self) -> None:
+        unavailable = patch("core.libraries._RUST_FIELD_BACKEND._module_for_call", return_value=None)
+        unavailable.start()
+        self.addCleanup(unavailable.stop)
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -99,7 +106,8 @@ class OpenClTpmsBackendTest(unittest.TestCase):
         PERSISTENT_STREAMED_FIELD_STORE.clear()
         cpu = _streamed_model(COMPUTE_BACKEND_CPU)
 
-        self.assertEqual(OPENCL_COMPUTE_BACKEND, opencl.profile["field_backend"])
+        # Bounded partitions intentionally use the canonical CPU field.
+        self.assertEqual(CPU_STREAMED_COMPUTE_BACKEND, opencl.profile["field_backend"])
         self.assertEqual(cpu.vertices.shape, opencl.vertices.shape)
         self.assertEqual(cpu.faces.shape, opencl.faces.shape)
         self.assertTrue(np.all(_edge_counts(opencl.faces) == 2))
@@ -108,6 +116,15 @@ class OpenClTpmsBackendTest(unittest.TestCase):
             opencl.stats.surface_area,
             delta=cpu.stats.surface_area * 1e-5,
         )
+
+    def test_unbounded_opencl_model_reports_selected_backend(self) -> None:
+        from services.field_backend_selection import FieldBackendSelection
+
+        with patch("services.model_slab_pipeline.DEFAULT_FIELD_COMPUTE_SELECTOR.select",
+                   return_value=FieldBackendSelection(self.backend, OPENCL_COMPUTE_BACKEND)):
+            model = _streamed_model(COMPUTE_BACKEND_OPENCL, slab_target_voxels=100_000)
+        self.assertEqual(OPENCL_COMPUTE_BACKEND, model.profile["field_backend"])
+        self.assertGreater(len(model.faces), 0)
 
 
 def _grid() -> ModelGrid:
@@ -138,7 +155,7 @@ def _values() -> dict[str, object]:
     }
 
 
-def _streamed_model(backend: str):
+def _streamed_model(backend: str, slab_target_voxels: int = 400):
     values = {
         **_STREAMED_VALUES,
         COMPUTE_BACKEND_PREFERENCE_KEY: backend,
@@ -148,10 +165,14 @@ def _streamed_model(backend: str):
         values, None, None, False,
     )
     PERSISTENT_STREAMED_FIELD_STORE.clear()
-    return generate_model_streamed(
+    model = generate_model_streamed(
         "Normal", values, context, resolution, None, False,
-        slab_target_voxels=400,
+        slab_target_voxels=slab_target_voxels,
     )
+
+    from services.model_mesh_parts import materialize_model_mesh
+    materialize_model_mesh(model)
+    return model
 
 
 def _edge_counts(faces: np.ndarray) -> np.ndarray:

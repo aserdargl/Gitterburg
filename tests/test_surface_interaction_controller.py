@@ -2,6 +2,7 @@
 
 from functools import partial
 
+import pytest
 import pyvista as pv
 import vtk
 
@@ -207,6 +208,7 @@ def test_first_camera_move_uses_current_qt_position_without_surface_pick() -> No
     assert changes == []
 
 
+@pytest.mark.vtk_render
 def test_real_vtk_picker_hits_a_registered_surface_actor() -> None:
     """The production picker must resolve a rendered actor and its triangle id."""
     actor, renderer, window = _offscreen_actor_scene()

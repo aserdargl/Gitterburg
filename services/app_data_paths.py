@@ -6,6 +6,7 @@ from pathlib import Path
 
 from branding import active_brand
 from services.app_data_path_constants import (
+    DIAGNOSTIC_LOG_DIRECTORY_ENV_VAR,
     LEGACY_QT_DEFAULT_APP_FOLDER_NAME,
     WINDOWS_ROAMING_APP_DATA_ENV_VAR,
 )
@@ -66,3 +67,9 @@ def _legacy_file_candidates(file_name: str) -> tuple[Path, ...]:
 def _windows_roaming_root() -> Path | None:
     roaming = os.environ.get(WINDOWS_ROAMING_APP_DATA_ENV_VAR)
     return Path(roaming) if roaming else None
+
+
+def diagnostic_log_dir() -> Path:
+    """Return the diagnostic directory, honoring an explicit runtime override."""
+    configured = os.environ.get(DIAGNOSTIC_LOG_DIRECTORY_ENV_VAR)
+    return Path(configured).expanduser() if configured else Path(__file__).resolve().parents[1] / "logs"

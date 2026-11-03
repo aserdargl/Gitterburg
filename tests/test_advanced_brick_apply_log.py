@@ -16,7 +16,11 @@ def test_worker_and_ui_record_apply_lifecycle() -> None:
     assert '"UI failure reported' in ui
 
 
-def test_apply_log_path_is_anchored_to_the_checkout() -> None:
-    """IDE working-directory changes must not hide the apply diagnostic log."""
-    source = (ROOT / "services" / "advanced_brick_apply_log.py").read_text(encoding="utf-8")
-    assert 'Path(__file__).resolve().parents[1] / "logs"' in source
+def test_apply_log_path_honors_override_and_checkout_default(monkeypatch, tmp_path) -> None:
+    """Diagnostic paths stay anchored unless explicitly redirected."""
+    from services.app_data_paths import diagnostic_log_dir
+
+    monkeypatch.setenv("GITTERBURG_LOG_DIR", str(tmp_path))
+    assert diagnostic_log_dir() == tmp_path
+    monkeypatch.delenv("GITTERBURG_LOG_DIR")
+    assert diagnostic_log_dir() == ROOT / "logs"

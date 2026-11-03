@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
 
-from core.libraries import tpms_library
+from core.libraries import TPMS_FUNCTIONS, tpms_library
 from services.compute_backend_constants import (
     COMPUTE_BACKEND_CPU,
     COMPUTE_BACKEND_CUDA,
@@ -18,10 +19,20 @@ from services.model_field_evaluator import (
     evaluate_model_field,
 )
 from services.result import Result
+from services.fusion_field_compute_result import FusionFieldComputeResult
 
 
 class FusionComputeBackendsTest(unittest.TestCase):
     """Protect exact Fusion component acceleration and CPU fallback."""
+
+    def setUp(self) -> None:
+        unavailable = patch("core.libraries._RUST_FIELD_BACKEND._module_for_call", return_value=None)
+        unavailable.start()
+        self.addCleanup(unavailable.stop)
+        accelerator = patch("services.model_service_fields.DEFAULT_FUSION_FIELD_COMPUTE_SERVICE.evaluate",
+                            side_effect=_accelerated_field)
+        accelerator.start()
+        self.addCleanup(accelerator.stop)
 
     def test_cuda_and_opencl_match_cpu_fusion_fields(self) -> None:
         cpu = evaluate_model_field(_input(COMPUTE_BACKEND_CPU))
@@ -47,7 +58,7 @@ class FusionComputeBackendsTest(unittest.TestCase):
             _input(COMPUTE_BACKEND_OPENCL),
         ).backend)
 
-    def test_explicit_cpu_cannot_return_to_accelerated_fusion_path(self) -> None:
+    def test_explicit_cpu_uses_python_when_rust_is_unavailable(self) -> None:
         result = evaluate_model_field(_input(COMPUTE_BACKEND_CPU))
 
         self.assertEqual("CPU", result.backend)
@@ -63,6 +74,24 @@ class FusionComputeBackendsTest(unittest.TestCase):
 
         self.assertEqual("CPU", result.backend)
         np.testing.assert_array_equal(cpu.field_values, result.field_values)
+
+    def test_cpu_fusion_uses_rust_when_available(self) -> None:
+        cpu = evaluate_model_field(_input(COMPUTE_BACKEND_CPU))
+        module = SimpleNamespace(evaluate_tpms_field=lambda name, *axes: TPMS_FUNCTIONS[name](*axes))
+        with patch("core.libraries._RUST_FIELD_BACKEND._module_for_call", return_value=module) as native:
+            result = evaluate_model_field(_input(COMPUTE_BACKEND_CPU))
+        self.assertEqual("Rust", result.backend)
+        self.assertGreater(native.call_count, 0)
+        np.testing.assert_allclose(cpu.field_values, result.field_values, rtol=3e-6, atol=3e-6)
+
+
+def _accelerated_field(structure, phase_coordinates, real_coordinates, mask, preference):
+    """Emulate accelerator output without requiring CUDA/OpenCL hardware."""
+    if preference == COMPUTE_BACKEND_CPU:
+        return Result.fail("CPU requested")
+    label = FUSION_CUDA_COMPUTE_BACKEND if preference == COMPUTE_BACKEND_CUDA else FUSION_OPENCL_COMPUTE_BACKEND
+    field = tpms_library(structure["tpms"], *phase_coordinates)
+    return Result.ok(FusionFieldComputeResult(field, label))
 
 
 def _input(backend: str) -> FieldEvaluationInput:

@@ -2,7 +2,6 @@
 
 import json
 import time
-from pathlib import Path
 
 import numpy as np
 import pyvista as pv
@@ -11,6 +10,8 @@ import trimesh
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+
+pytestmark = pytest.mark.vtk_render
 
 def _settle_tasks(window):
     deadline = time.monotonic() + 30
@@ -70,7 +71,7 @@ def test_real_coating_apply_undo_edit_and_input_reload(tmp_path, monkeypatch, mo
         assert window.current_mesh.area > mesh.area
         assert "Area:" in window.status.text()
         assert len(window.texture_operation_tree.nodes) == 1
-        artifact = Path(f"artifacts/ui_screenshots/{mode.replace(' ', '_')}_stl_coating_verified.png")
+        artifact = tmp_path / f"{mode.replace(' ', '_')}_coating.png"
         artifact.parent.mkdir(parents=True, exist_ok=True)
         app.processEvents()
 
@@ -177,7 +178,7 @@ def test_basic_primitive_controls_preview_apply_edit_and_reload(tmp_path, monkey
         window.edit_texture_operation_node(node.identifier)
         _settle_tasks(window)
         assert window.inputs[f"{mode}_coating_length_mm"].value() == 3
-        artifact = Path("artifacts/ui_screenshots/basic_geometry")
+        artifact = tmp_path / "basic_geometry"
         artifact.mkdir(parents=True, exist_ok=True)
         for width, height in ((1360, 880), (1120, 700)):
             window.resize(width, height)

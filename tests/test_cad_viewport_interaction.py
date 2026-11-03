@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import unittest
 
 from PySide6.QtWidgets import QApplication
@@ -10,6 +12,8 @@ from cad_workspace.cad_viewport import CadViewport
 from cad_workspace.constants import SKETCH_SELECTED_COLOR, SKETCH_SELECTED_LINE_WIDTH
 from cad_workspace.models import ProfileKind, SketchProfile
 
+
+pytestmark = pytest.mark.vtk_render
 
 class CadViewportInteractionTest(unittest.TestCase):
     """Verify camera-driven grid updates and committed-profile picking."""

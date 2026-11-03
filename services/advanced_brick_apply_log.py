@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
+from services.app_data_paths import diagnostic_log_dir
 
 
-ADVANCED_BRICK_APPLY_LOG_PATH = Path(__file__).resolve().parents[1] / "logs" / "advanced_brick_apply.log"
+ADVANCED_BRICK_APPLY_LOG_PATH = diagnostic_log_dir() / "advanced_brick_apply.log"
 _LOGGER_NAME = "gitterburg.advanced_brick_apply"
 
 
