@@ -109,8 +109,7 @@ class AppearanceThemeMixin:
 
         def _apply_theme(self) -> None:
             self.setStyleSheet(get_global_stylesheet(self.ui_theme))
-            if hasattr(self, "_apply_tooltip_style"):
-                self._apply_tooltip_style()
+            self._apply_tooltip_style()
             if hasattr(self, "_apply_global_form_control_style"):
                 self._apply_global_form_control_style()
             if hasattr(self, "_sync_material_color_controls"):

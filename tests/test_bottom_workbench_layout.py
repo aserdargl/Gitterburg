@@ -661,6 +661,53 @@ def test_language_refresh_retains_toolbar_and_inspector_geometry(window):
     window.apply_language()
 
 
+@pytest.mark.parametrize("dialog_present", [False, True])
+def test_language_refresh_calls_update_styles_only_with_theme_dialog(window, monkeypatch, dialog_present):
+    """Language refresh preserves the lazy dialog condition for update styling."""
+    from unittest.mock import Mock
+
+    dialog = Mock() if dialog_present else None
+    refresh = Mock()
+    monkeypatch.setattr(window, "theme_dialog", dialog)
+    monkeypatch.setattr(window, "_apply_update_alert_styles", refresh)
+
+    window.apply_language()
+
+    assert refresh.call_count == int(dialog_present)
+    if dialog_present:
+        dialog.setWindowTitle.assert_called_once()
+
+
+def test_theme_refresh_calls_tooltip_style(window, monkeypatch):
+    """The real application refreshes tooltip styling with its theme."""
+    from unittest.mock import Mock
+
+    refresh = Mock()
+    monkeypatch.setattr(window, "_apply_tooltip_style", refresh)
+
+    window._apply_theme()
+
+    refresh.assert_called_once_with()
+
+
+@pytest.mark.parametrize("name, provider_module, provider_class", [
+    ("_apply_update_alert_styles", "ui_components.update_mixin", "UpdateMixin"),
+    ("_apply_tooltip_style", "ui_components.main_window_form_mixin", "MainWindowFormMixin"),
+])
+def test_removed_method_probe_contract(name, provider_module, provider_class):
+    """Removed presence guards refer to methods supplied by the real MRO."""
+    import importlib
+    import inspect
+
+    from main_ui import GitterburgApp
+
+    provider = getattr(importlib.import_module(provider_module), provider_class)
+    assert provider in GitterburgApp.__mro__
+    method = inspect.getattr_static(GitterburgApp, name)
+    assert inspect.isfunction(method)
+    assert method is provider.__dict__[name]
+
+
 def test_removed_command_column_has_no_construction_source(window):
     from PySide6.QtWidgets import QTabBar
     assert not window.feature_workbench.command_bar.findChildren(QTabBar)
