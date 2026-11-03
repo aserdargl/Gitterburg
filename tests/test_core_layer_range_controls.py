@@ -1,6 +1,7 @@
+
+from source_behavior_fixtures import behavior_window  # noqa: F401
 import os
 import unittest
-from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -42,17 +43,6 @@ class CoreLayerRangeControlsTest(unittest.TestCase):
 
         self.assertEqual([(0.0, 10.0), (10.0, 20.0), (20.0, 30.0)], ranges)
 
-    def test_fusion_uses_only_per_structure_size_controls(self) -> None:
-        """Fusion must not restore manual coordinates, toggles, or boundary positions."""
-        fusion_source = Path("ui_components/fusion_pages.py").read_text(encoding="utf-8")
-        card_source = Path("ui_components/fusion_card_builders.py").read_text(encoding="utf-8")
-
-        self.assertIn("attach_fusion_structure_size_controls(structure_widgets)", fusion_source)
-        self.assertNotIn("fusion_coordinates_enabled", fusion_source)
-        self.assertNotIn("add_fusion_core_toggle", fusion_source)
-        self.assertNotIn("attach_core_structure_range_controls(structure_widgets, merge_widgets)", fusion_source)
-        self.assertNotIn('"boundary_position": boundary_position', card_source)
-        self.assertNotIn("_make_boundary_position_spin", card_source)
 
     def test_fusion_size_controls_are_left_aligned_and_compact(self) -> None:
         """Fusion XYZ controls must start at the card edge with tight gaps."""
@@ -75,12 +65,6 @@ class CoreLayerRangeControlsTest(unittest.TestCase):
         self.assertTrue(grid.alignment() & Qt.AlignLeft)
         self.assertTrue(all(label.alignment() & Qt.AlignLeft for label in labels))
 
-    def test_core_layers_use_volume_controls_not_range_controls(self) -> None:
-        """Core Layers page must not reattach the old From/To range controls."""
-        fusion_source = Path("ui_components/fusion_pages.py").read_text(encoding="utf-8")
-
-        self.assertIn("attach_core_structure_volume_controls(structure_widgets)", fusion_source)
-        self.assertIn("attach_fusion_structure_size_controls(structure_widgets)", fusion_source)
 
     def test_boundary_input_displays_and_returns_millimeters(self) -> None:
         """Boundary input must keep physical millimeter values."""
@@ -111,12 +95,6 @@ class CoreLayerRangeControlsTest(unittest.TestCase):
         self.assertTrue(field.hasAcceptableInput())
         self.assertAlmostEqual(field.value(), -5.0)
 
-    def test_fusion_cards_do_not_restore_manual_boundary_inputs(self) -> None:
-        """Fusion cards must derive contacts from cumulative Z heights only."""
-        card_source = Path("ui_components/fusion_card_builders.py").read_text(encoding="utf-8")
-
-        self.assertNotIn("CoreBoundaryInput", card_source)
-        self.assertNotIn("_make_boundary_position_spin", card_source)
 
     def test_boundary_inputs_chain_to_next_structure_from_field(self) -> None:
         """Each editable To boundary must drive the next read-only From field."""
@@ -205,12 +183,15 @@ class CoreLayerRangeControlsTest(unittest.TestCase):
         self.assertEqual(list(NESTED_FUSION_VOLUME_SHAPES), [structures[0][CORE_LAYER_VOLUME_SHAPE_KEY].itemText(index) for index in range(2)])
 
     def test_range_labels_keep_one_pixel_before_inputs(self) -> None:
-        """From, To, and Z labels must keep a minimal readable gap."""
-        source = Path("ui_components/core_layer_range_controls.py").read_text(encoding="utf-8")
-
-        self.assertIn("row.setSpacing(1)", source)
-        self.assertNotIn("CORE_RANGE_LABEL_WIDTH", source)
-        self.assertNotIn("label.setFixedWidth", source[source.index("def _range_label"):])
+        from ui_components.core_layer_range_controls import _make_structure_range_row
+        row, start, end, height = _make_structure_range_row((0.0, 10.0), 10.0, None, None, True)
+        layout = row.layout()
+        self.assertEqual(1, layout.spacing())
+        self.assertEqual(["From", "To", "Z"], [label.text() for label in row.findChildren(QLabel)])
+        for index, field in ((1, start), (3, end), (5, height)):
+            self.assertIs(layout.itemAt(index).widget(), field)
+            label = layout.itemAt(index - 1).widget()
+            self.assertNotEqual(label.minimumWidth(), label.maximumWidth())
 
 
 def _structure_widgets(count: int) -> list[dict[str, object]]:
@@ -229,3 +210,43 @@ def _merge_widgets(boundaries: list[float]) -> list[dict[str, object]]:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_fusion_uses_only_per_structure_size_controls(window):
+    window.switch_main_tab("fusion")
+    mode = window.current_mode
+    state = window._sequential_mode_state(mode)
+    structures = getattr(window, state["structure_widgets_attr"])
+    assert structures
+    for structure in structures:
+        assert CORE_LAYER_LENGTH_X_KEY in structure
+        assert CORE_LAYER_HEIGHT_KEY in structure
+        assert "range_from" not in structure
+        assert "range_to" not in structure
+        assert CORE_LAYER_CENTER_X_KEY not in structure
+    assert f"{mode}_fusion_coordinates_enabled" not in window.inputs
+    for merge in getattr(window, state["merge_widgets_attr"]):
+        assert "boundary_position" not in merge
+
+
+def test_fusion_cards_do_not_restore_manual_boundary_inputs(window):
+    window.switch_main_tab("fusion")
+    state = window._sequential_mode_state(window.current_mode)
+    for merge in getattr(window, state["merge_widgets_attr"]):
+        assert "boundary_position" not in merge
+    for structure in getattr(window, state["structure_widgets_attr"]):
+        assert not structure["layout"].parentWidget().findChildren(CoreBoundaryInput)
+
+
+def test_core_layers_use_volume_controls_not_range_controls(window):
+    from services.model_service_constants import CORE_LAYERS_MODE
+    window.switch_main_tab("fusion")
+    window.switch_sub_tab(CORE_LAYERS_MODE)
+    state = window._sequential_mode_state(CORE_LAYERS_MODE)
+    structures = getattr(window, state["structure_widgets_attr"])
+    assert structures
+    for structure in structures:
+        assert isinstance(structure[CORE_LAYER_CENTER_X_KEY], CoreVolumeInput)
+        assert isinstance(structure[CORE_LAYER_HEIGHT_KEY], CoreVolumeInput)
+        assert "range_from" not in structure
+        assert "range_to" not in structure

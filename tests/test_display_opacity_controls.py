@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from pathlib import Path
+from source_behavior_fixtures import behavior_window  # noqa: F401
+
 
 from ui_components.main_window_project_restore_mixin import _material_opacity_from_project
 from ui_components.render_mixin import RenderMixin
 from ui_components.render_style_constants import MATERIAL_OPACITY_DEFAULT
 
 
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_material_opacity_styles_the_active_actor() -> None:
@@ -30,21 +30,8 @@ def test_region_opacity_is_multiplied_by_object_opacity() -> None:
     assert prop.opacity == 0.1
 
 
-def test_display_dialog_reuses_mesh_settings_path() -> None:
-    """Opacity UI must reuse the existing mesh toggle and edge setters."""
-    source = (ROOT / "ui_components" / "appearance_section_mixin.py").read_text(encoding="utf-8")
-    assert "self._make_display_mesh_edges_button(False)" in source
-    assert "self.on_material_opacity_changed" in source
-    assert "self._set_surface_mesh_edge_opacity" in source
-    assert "self._set_surface_mesh_edge_color" in source
 
 
-def test_legacy_opacity_overrides_do_not_return() -> None:
-    """Scalar and regional render paths must not overwrite object opacity."""
-    source = (ROOT / "ui_components" / "render_scalar_mixin.py").read_text(encoding="utf-8")
-    assert "prop.SetOpacity(1.0)" not in source
-    assert "prop.SetOpacity(opacity)" not in source
-    assert "self._style_main_mesh_actor(region_mesh.actor, opacity)" in source
 
 
 def test_project_opacity_falls_back_for_old_or_invalid_projects() -> None:
@@ -55,11 +42,6 @@ def test_project_opacity_falls_back_for_old_or_invalid_projects() -> None:
     assert _material_opacity_from_project(140) == 100
 
 
-def test_project_payload_persists_opacity_and_mesh_visibility() -> None:
-    """Project save must retain both object opacity and the mesh toggle."""
-    source = (ROOT / "ui_components" / "main_window_project_state_mixin.py").read_text(encoding="utf-8")
-    assert '"material_opacity": self.material_opacity' in source
-    assert '"surface_mesh_edges_enabled": self.surface_mesh_edges_enabled' in source
 
 
 def _render_owner(opacity: int):
@@ -107,3 +89,42 @@ class _FakeActorProperty:
     def SetSpecularPower(self, _value: float) -> None:
         return
 
+
+
+def test_display_dialog_reuses_mesh_settings_path(window):
+    window._build_appearance_dialog()
+    window.material_opacity_slider.setValue(35)
+    assert window.material_opacity == 35
+    window.appearance_mesh_opacity_slider.setValue(45)
+    assert window.surface_mesh_edge_opacity == 45
+    window.appearance_mesh_edges_button.click()
+    assert window.surface_mesh_edges_enabled == window.appearance_mesh_edges_button.isChecked()
+    color, button = next(iter(window.mesh_color_swatch_buttons.items()))
+    button.click()
+    assert window.surface_mesh_edge_color.upper() == color.upper()
+
+
+def test_project_payload_persists_opacity_and_mesh_visibility(window):
+    window.material_opacity = 37
+    window.surface_mesh_edges_enabled = True
+    payload = window.collect_project_state()
+    assert payload["appearance"]["material_opacity"] == 37
+    assert payload["appearance"]["surface_mesh_edges_enabled"] is True
+
+
+def test_legacy_opacity_overrides_do_not_return(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    import pyvista as pv
+    import ui_components.render_scalar_mixin as module
+    owner = _render_owner(50)
+    owner.designer_render_enabled = True
+    owner.plotter = Mock()
+    owner._region_overlay_for_display = lambda: {"regions": [{"start": 0, "end": 2, "invisibility": 60, "color": "#123456"}]}
+    owner._scalar_overlay_enabled = lambda: False
+    prop = _FakeActorProperty()
+    actor = _FakeActor(prop)
+    monkeypatch.setattr(module, "create_render_mesh", lambda *args: SimpleNamespace(actor=actor))
+    assert owner._add_region_actor_meshes(pv.Plane(i_resolution=1, j_resolution=1).triangulate())
+    assert prop.opacity == 0.2
+    assert owner.current_region_mesh_actors == [actor]

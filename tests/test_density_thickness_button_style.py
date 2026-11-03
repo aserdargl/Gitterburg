@@ -1,4 +1,3 @@
-from pathlib import Path
 import unittest
 
 from constants import C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED
@@ -18,24 +17,32 @@ class DensityThicknessButtonStyleTest(unittest.TestCase):
         self.assertNotIn(C_BTN_RED, thickness_style)
 
     def test_standard_mode_rows_use_two_inputs_without_mode_button(self) -> None:
-        """Normal, Shift, and Wall Layers must expose the shared paired row."""
-        source = Path("ui_components/mode_page_core_mixin.py").read_text(encoding="utf-8")
-        row_block = source.split("def _add_density_mode_input", maxsplit=1)[1]
-        row_block = row_block.split("def _fusion_method_specs", maxsplit=1)[0]
-
-        self.assertIn("row.addWidget(density_input)", row_block)
-        self.assertIn("row.addWidget(thickness_input)", row_block)
-        self.assertNotIn("mode_button", row_block)
-        self.assertLess(row_block.index("row.addWidget(density_input)"), row_block.index("row.addWidget(thickness_input)"))
+        from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
+        from test_density_thickness_memory import _ModePageHost
+        for mode in ("Normal", "Shift", "Wall Layers"):
+            host = _ModePageHost()
+            page = QWidget()
+            host._add_density_mode_input(QVBoxLayout(page), mode, f"{mode}_dens", "Density")
+            density = host.app.inputs[f"{mode}_dens"]
+            thickness = host.app.inputs[f"{mode}_field_thickness"]
+            row = density.parentWidget().layout()
+            self.assertLess(row.indexOf(density), row.indexOf(thickness))
+            self.assertEqual([], page.findChildren(QPushButton))
 
     def test_core_structure_cards_use_shared_density_thickness_style(self) -> None:
-        """Core structure density/thickness buttons must not use merge styles."""
-        source = Path("ui_components/fusion_card_builders.py").read_text(encoding="utf-8")
-
-        self.assertIn("builder._density_thickness_mode_button_style(is_density)", source)
-        self.assertNotIn("builder._merge_method_button_style(is_density)", source)
+        from PySide6.QtWidgets import QLabel, QLineEdit, QPushButton
+        from test_density_thickness_memory import _ModePageHost
+        from ui_components.density_thickness_memory import initialize_density_thickness_memory
+        from ui_components.fusion_card_builders import _sync_structure_density_mode
+        host = _ModePageHost()
+        button, field, label = QPushButton(), QLineEdit(), QLabel()
+        initialize_density_thickness_memory(field, 42.0, 0.65)
+        for active, expected_text in ((True, "42.0"), (False, "0.65")):
+            _sync_structure_density_mode(host, button, field, label, active)
+            self.assertEqual(density_thickness_mode_button_style(active, 11), button.styleSheet())
+            self.assertEqual(expected_text, field.text())
+            self.assertEqual("Density" if active else "Thickness", button.text())
 
 
 if __name__ == "__main__":
     unittest.main()
-

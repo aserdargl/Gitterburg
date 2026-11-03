@@ -1,5 +1,6 @@
+
+from source_behavior_fixtures import behavior_window  # noqa: F401
 import unittest
-from pathlib import Path
 
 import numpy as np
 
@@ -32,11 +33,6 @@ class CosineMergeMethodTests(unittest.TestCase):
         """Adding cosine must not change the legacy missing-method fallback."""
         self.assertEqual("smoothstep", get_merge_method("missing_cosine_legacy_key").key)
 
-    def test_merge_screens_use_shared_short_label_source(self) -> None:
-        """Merge screens must not restore independent short-label mappings."""
-        self.assertEqual("Cosine", short_merge_method_label(COSINE_MERGE_DISPLAY_NAME))
-        for path in _merge_screen_paths():
-            self.assertNotIn('"Raised Cosine Transition": "Cosine"', path.read_text(encoding="utf-8"))
 
 
 def _state(value: float) -> MergeFieldState:
@@ -49,9 +45,22 @@ def _context() -> MergeContext:
     return MergeContext("X", coordinate, coordinate, coordinate, coordinate, (1.0, 1.0, 1.0), 0.5, 0, 1)
 
 
-def _merge_screen_paths() -> tuple[Path, Path]:
-    return Path("ui_components/mode_page_core_mixin.py"), Path("ui_components/region_designer_table_mixin.py")
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_merge_screens_use_shared_short_label_source(window):
+    from services.merge_methods import MERGE_METHODS
+    from ui_components.region_designer_table_mixin import RegionDesignerTableMixin
+    for method in MERGE_METHODS.values():
+        assert RegionDesignerTableMixin._short_method_name(method.display_name) == short_merge_method_label(method.display_name)
+    window.switch_main_tab("fusion")
+    state = window._sequential_mode_state(window.current_mode)
+    for merge in getattr(window, state["merge_widgets_attr"]):
+        combo = merge["method"]
+        for method in MERGE_METHODS.values():
+            index = combo.findData(method.display_name)
+            assert index >= 0
+            assert combo.itemText(index) == short_merge_method_label(method.display_name)

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from source_behavior_fixtures import behavior_window  # noqa: F401
+
 from pathlib import Path
 
 from services.app_data_paths import app_data_file
@@ -15,15 +17,6 @@ APP_DATA_STATE_SERVICES = (
 )
 
 
-def test_feature_workbench_owns_shared_mesh_controls() -> None:
-    """Main layout must delegate shared mesh controls to the workbench."""
-    source = _source("ui_components/main_window_layout.py")
-    workbench_source = _source("ui_components/feature_workbench.py")
-    sticky_source = _source("ui_components/sticky_actions_bar.py")
-    assert "self.feature_workbench = FeatureWorkbench(self)" in source
-    assert "def _build_sticky_actions_bar" not in source
-    assert "mesh_controls_builder=build_command_bar_controls" in workbench_source
-    assert "def build_command_bar_controls" in sticky_source
 
 
 def test_main_window_layout_stays_under_modularity_limit() -> None:
@@ -85,14 +78,16 @@ def test_mode_state_delegates_cad_region_mesh_behavior() -> None:
 
 
 def test_mode_page_builder_delegates_specialized_dispatch() -> None:
-    """The page builder must not regain specialized mode condition chains."""
-    builder_source = _source("ui_components/mode_pages.py")
-    registry_source = _source("ui_components/mode_page_registry.py")
-    dispatch_block = builder_source.split("def create_mode_page", 1)[1]
-    dispatch_block = dispatch_block.split("scroll, _, layout", 1)[0]
-    assert "self._registry.resolve(self, mode)" in dispatch_block
-    assert 'mode == "Texture Studio"' not in dispatch_block
-    assert "DEFAULT_MODE_PAGE_REGISTRY" in registry_source
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from PySide6.QtWidgets import QWidget
+    from ui_components.mode_pages import ModePageBuilder
+    page = QWidget()
+    host = SimpleNamespace(_registry=Mock(), _place_dimensions_first=Mock())
+    host._registry.resolve.return_value = SimpleNamespace(matched=True, page=page)
+    assert ModePageBuilder.create_mode_page(host, "Texture Studio") is page
+    host._registry.resolve.assert_called_once_with(host, "Texture Studio")
+    host._place_dimensions_first.assert_called_once_with(page)
 
 
 def test_multiple_page_delegates_persisted_state_helpers() -> None:
@@ -119,18 +114,23 @@ def test_render_scalar_delegates_settings_menu() -> None:
 
 
 def test_core_layer_has_no_service_dependencies() -> None:
-    """Core numerical modules must not depend on application services."""
+    import ast
     for path in (ROOT / "core").glob("*.py"):
-        assert "from services" not in path.read_text(encoding="utf-8"), path.name
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        modules = [node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
+        modules.extend(alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names)
+        assert not any(name == "services" or name.startswith("services.") for name in modules), path.name
 
 
-def test_cpu_parallel_policy_has_one_core_calculation() -> None:
-    """Service runtime settings may configure but not duplicate core policy."""
-    core_source = _source("core/cpu_parallel_policy.py")
-    service_source = _source("services/cpu_parallel_policy.py")
-    assert "def cpu_parallel_workers" in core_source
-    assert "core_cpu_parallel_workers(" in service_source
-    assert "ceil(" not in service_source
+def test_cpu_parallel_policy_has_one_core_calculation(monkeypatch) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    import services.cpu_parallel_policy as policy
+    monkeypatch.setattr(policy, "current_performance_settings", lambda: SimpleNamespace(vtk_threads=7))
+    calculate = Mock(return_value=3)
+    monkeypatch.setattr(policy, "core_cpu_parallel_workers", calculate)
+    assert policy.cpu_parallel_workers(500, 100, 4) == 3
+    calculate.assert_called_once_with(500, 100, 4, 7)
 
 
 def test_left_panel_state_uses_public_multiple_workspace_contract() -> None:
@@ -172,3 +172,14 @@ def test_app_data_file_migrates_legacy_roaming_state(monkeypatch, tmp_path: Path
 
 def _source(relative_path: str) -> str:
     return (ROOT / relative_path).read_text(encoding="utf-8")
+
+
+def test_feature_workbench_owns_shared_mesh_controls(window):
+    from ui_components.feature_workbench import FeatureWorkbench
+    from ui_components.sticky_actions_bar import build_command_bar_controls
+    assert isinstance(window.feature_workbench, FeatureWorkbench)
+    assert window.feature_workbench.mesh_controls_builder is build_command_bar_controls
+    bar = window.feature_workbench.command_bar
+    for button in (window.sticky_preview_btn, window.sticky_generate_btn, window.sticky_output_btn):
+        assert bar.isAncestorOf(button)
+    assert not hasattr(window, "_build_sticky_actions_bar")

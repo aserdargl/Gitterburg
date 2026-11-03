@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 from constants import LATTICE_ITEMS, POROUS_ITEMS, TPMS_ITEMS
@@ -15,12 +14,22 @@ class AcademicNotesExtractionTest(unittest.TestCase):
     """Regression tests for the extracted Science dialog content builder."""
 
     def test_main_ui_uses_academic_notes_service(self) -> None:
-        """Main UI must not rebuild academic notes locally."""
-        main_source = Path("ui_components/main_window_language_audio_mixin.py").read_text(encoding="utf-8")
-        self.assertIn("build_academic_notes_text()", main_source)
-        self.assertNotIn("def _build_academics_text", main_source)
-        self.assertNotIn("def _academic_merge_methods_text", main_source)
-        self.assertNotIn("def _academic_structure_equations_text", main_source)
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QDialog, QPlainTextEdit, QWidget
+        from ui_components.main_window_language_audio_mixin import MainWindowLanguageAudioMixin
+
+        host = QWidget()
+        captured = []
+        def inspect_dialog(dialog):
+            editor = dialog.findChild(QPlainTextEdit)
+            captured.append((editor.toPlainText(), editor.isReadOnly()))
+            return 0
+        module = "ui_components.main_window_language_audio_mixin"
+        with patch(f"{module}.build_academic_notes_text", return_value="service notes") as build:
+            with patch.object(QDialog, "exec", inspect_dialog), patch(f"{module}.bind_window_size_state"):
+                MainWindowLanguageAudioMixin.show_academics(host)
+        build.assert_called_once_with()
+        self.assertEqual([("service notes", True)], captured)
 
     def test_academic_notes_keep_expected_sections(self) -> None:
         """Academic notes must keep the core Science dialog sections."""

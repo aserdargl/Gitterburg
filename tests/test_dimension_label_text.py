@@ -1,4 +1,5 @@
-from pathlib import Path
+
+from source_behavior_fixtures import behavior_window  # noqa: F401
 import unittest
 
 from services.dimension_label_text import (
@@ -33,15 +34,16 @@ class DimensionLabelTextTests(unittest.TestCase):
         self.assertEqual("Geometri Genisligi (Y)", translated_dimension_label(GEOMETRY_WIDTH_Y_LABEL, True))
         self.assertEqual("Silindir Yuksekligi (Z)", translated_dimension_label(CYLINDER_HEIGHT_Z_LABEL, True))
 
-    def test_radius_state_does_not_restore_old_sample_label_path(self) -> None:
-        """Boundary refresh must not restore the old axis-free sample labels."""
-        source = Path("ui_components/main_window_language_audio_mixin.py").read_text(encoding="utf-8")
-        block = source.split("def update_radius_state", 1)[1].split("def _set_optional_height_enabled", 1)[0]
-        self.assertNotIn("Sample Length\"", block)
-        self.assertNotIn("Sample Width\"", block)
-        self.assertNotIn("Sample Height\"", block)
 
 
 if __name__ == "__main__":
     unittest.main()
 
+
+
+def test_radius_state_does_not_restore_old_sample_label_path(window):
+    window.switch_main_tab("lattice")
+    window.switch_sub_tab("Normal")
+    window.update_radius_state("Normal")
+    for suffix, expected in (("lx", SAMPLE_LENGTH_X_LABEL), ("ly", SAMPLE_WIDTH_Y_LABEL), ("lz", SAMPLE_HEIGHT_Z_LABEL)):
+        assert window.input_meta[f"Normal_{suffix}"]["label"].text() == expected

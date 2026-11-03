@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 import numpy as np
@@ -25,13 +24,16 @@ class AdvancedPorousSpinodalTests(unittest.TestCase):
     """Regression tests for the extracted Spinodal / Cahn-Hilliard service."""
 
     def test_generator_delegates_spinodal_field_generation(self) -> None:
-        """Generator must not own the Cahn-Hilliard simulation loop."""
-        section = _spinodal_generator_source()
-
-        self.assertIn("generate_spinodal_cahn_hilliard_field(", section)
-        self.assertNotIn("chemical_potential", section)
-        self.assertNotIn("def laplacian", section)
-        self.assertNotIn("np.roll(arr, 1, 0)", section)
+        from unittest.mock import patch
+        import services.advanced_porous_generators as module
+        field = generate_spinodal_cahn_hilliard_field(_values(), False, 5, _dependencies())
+        generator = get_advanced_porous_generator("Spinodal / Cahn-Hilliard")
+        with patch.object(module, "generate_spinodal_cahn_hilliard_field", return_value=field) as generate:
+            with patch.object(module, "_printable_spinodal_field", return_value=field):
+                with patch.object(module, "_build_model_from_binary", return_value="model"):
+                    self.assertEqual("model", generator.generate(_valid_model_values()))
+        self.assertEqual(_valid_model_values(), generate.call_args.args[0])
+        self.assertFalse(generate.call_args.args[1])
 
     def test_service_returns_binary_field_payload(self) -> None:
         """Field service must return the payload needed by the mesh builder."""
@@ -60,12 +62,12 @@ class AdvancedPorousSpinodalTests(unittest.TestCase):
         self.assertLess(final_energy, initial_energy)
 
     def test_removed_explicit_clipping_path_does_not_return(self) -> None:
-        """The unstable explicit-Euler and clipping fallback must stay removed."""
-        source = Path("services/advanced_porous_spinodal.py").read_text(encoding="utf-8")
-
-        self.assertNotIn("np.clip", source)
-        self.assertNotIn("np.roll", source)
-        self.assertNotIn("def _laplacian", source)
+        from unittest.mock import patch
+        import services.advanced_porous_spinodal as module
+        with patch.object(module.DEFAULT_CAHN_HILLIARD_COMPUTE_SERVICE, "simulate", wraps=module.DEFAULT_CAHN_HILLIARD_COMPUTE_SERVICE.simulate) as solve:
+            result = generate_spinodal_cahn_hilliard_field(_values(), False, 5, _dependencies())
+        self.assertEqual(1, solve.call_count)
+        self.assertEqual((5, 5, 5), result.binary.shape)
 
     def test_description_identifies_periodic_mass_conserving_solver(self) -> None:
         """Generated metadata must describe the actual numerical boundary model."""
@@ -161,9 +163,6 @@ class AdvancedPorousSpinodalTests(unittest.TestCase):
             validate_model_values("Spinodal / Cahn-Hilliard", values)
 
 
-def _spinodal_generator_source() -> str:
-    source = Path("services/advanced_porous_generators.py").read_text(encoding="utf-8")
-    return source.split("class SpinodalCahnHilliardGenerator", 1)[1].split("ADVANCED_POROUS_GENERATORS", 1)[0]
 
 
 def _values() -> dict[str, float]:

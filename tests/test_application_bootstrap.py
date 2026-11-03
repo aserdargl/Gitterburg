@@ -21,10 +21,13 @@ class ApplicationBootstrapTest(unittest.TestCase):
         self.assertNotIn('"--region-project"', main_source)
 
     def test_legacy_main_ui_launch_path_does_not_disappear(self) -> None:
-        """Direct main_ui.py launches must continue through the bootstrap."""
-        source = Path("main_ui.py").read_text(encoding="utf-8")
-        self.assertIn('if __name__ == "__main__":', source)
-        self.assertIn("exit_with_application(sys.argv", source)
+        import runpy
+        from unittest.mock import patch
+        with patch.object(application_bootstrap, "exit_with_application") as launch:
+            runpy.run_path("main_ui.py", run_name="__main__")
+        self.assertEqual(1, launch.call_count)
+        self.assertEqual(sys.argv, launch.call_args.args[0])
+        self.assertTrue(callable(launch.call_args.args[1]))
 
     def test_packaged_entrypoint_is_lightweight(self) -> None:
         """Packaged startup must show the splash before importing the main UI."""
@@ -89,11 +92,16 @@ class ApplicationBootstrapTest(unittest.TestCase):
         )
 
     def test_region_project_startup_has_no_dialog_fallback(self) -> None:
-        """Legacy project arguments must enter the shared main workbench."""
-        source = Path("application_bootstrap.py").read_text(encoding="utf-8")
-        self.assertNotIn("RegionDesignerDialog", source)
-        self.assertNotIn("run_region_designer", source)
-        self.assertIn("window.open_region_studio_project(region_project_path)", source)
+        from unittest.mock import Mock, patch
+        app, window, splash = Mock(), Mock(), Mock()
+        app.exec.return_value = 17
+        with patch.object(application_bootstrap, "show_splash_screen", return_value=splash):
+            with patch.object(application_bootstrap, "build_measured_main_window", return_value=window):
+                result = application_bootstrap.run_main_window(app, lambda: window, "1.0", "sample.json")
+        self.assertEqual(17, result)
+        window.open_region_studio_project.assert_called_once_with("sample.json")
+        window.show.assert_called_once_with()
+        splash.finish.assert_called_once_with(window)
 
 
 if __name__ == "__main__":

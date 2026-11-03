@@ -1,12 +1,12 @@
+
 """Exercise the approved two-panel shell and real Qt command connections."""
 
 import os
-from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, Qt
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton, QSplitter
@@ -35,10 +35,29 @@ def window(tmp_path_factory):
         instance = GitterburgApp(dependencies, MainWindowInitialState())
         instance.show()
         app.processEvents()
-        yield instance
-        instance.close()
-        instance.deleteLater()
-        app.processEvents()
+        try:
+            yield instance
+        finally:
+            dispose_window(instance)
+
+
+def dispose_window(instance):
+    """Destroy the Qt tree before the next host enters processEvents()."""
+    from shiboken6 import isValid
+
+    instance.close()
+    app = QApplication.instance()
+    for name in ("_combo_scroll_filter", "_readable_tooltip_filter"):
+        event_filter = getattr(instance, name, None)
+        if event_filter is not None:
+            app.removeEventFilter(event_filter)
+            if event_filter.parent() is None:
+                event_filter.deleteLater()
+    instance.deleteLater()
+    # processEvents() alone does not deliver DeferredDelete without exec().
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    QApplication.processEvents()
+    assert not isValid(instance), "The offscreen application host leaked its Qt tree"
 
 
 def settle():
@@ -412,9 +431,7 @@ def test_generation_format_survives_real_window_restart(window):
         assert request["generation_format"] == "STEP"
         assert request["production_model"] == "cad"
     finally:
-        reopened.close()
-        reopened.deleteLater()
-        QApplication.processEvents()
+        dispose_window(reopened)
         window.production_model_btn.menu().actions()[0].trigger()
 
 
@@ -569,14 +586,6 @@ def test_normal_omits_advanced_but_keeps_equations_collapsible(window):
     group.setChecked(False)
 
 
-def test_removed_command_column_has_no_construction_source():
-    """The removed column and its old geometry helper must not survive as fallback paths."""
-    root = Path(__file__).resolve().parents[1] / "ui_components"
-    assert not (root / "vertical_command_button.py").exists()
-    assert not (root / "vertical_command_button_constants.py").exists()
-    source = (root / "feature_workbench.py").read_text(encoding="utf-8")
-    assert "FeatureTreePanel" not in source
-    assert "BottomToTop" not in source
 
 
 
@@ -650,3 +659,9 @@ def test_language_refresh_retains_toolbar_and_inspector_geometry(window):
     assert "advanced_group" not in window.page_meta["Normal"]
     window.current_language = "EN"
     window.apply_language()
+
+
+def test_removed_command_column_has_no_construction_source(window):
+    from PySide6.QtWidgets import QTabBar
+    assert not window.feature_workbench.command_bar.findChildren(QTabBar)
+    assert not any(type(widget).__name__ in {"FeatureTreePanel", "VerticalCommandButton"} for widget in window.feature_workbench.command_bar.findChildren(QPushButton))

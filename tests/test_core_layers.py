@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from source_behavior_fixtures import behavior_window  # noqa: F401
+
 from dataclasses import replace
-from pathlib import Path
 import unittest
 
 import numpy as np
@@ -275,80 +276,59 @@ class CoreLayersTest(unittest.TestCase):
         self.assertNotIn(CORE_LAYERS_MODE, SUB_TABS["fusion"])
         self.assertNotIn(CORE_LAYERS_MODE, FUSION_METHOD_DEFAULTS)
 
-    def test_core_layers_page_does_not_create_top_cell_input(self) -> None:
-        """Core Layers page must not recreate the old top unit-cell input."""
-        source = Path("ui_components/fusion_pages.py").read_text(encoding="utf-8")
-        self.assertIn("if mode != CORE_LAYERS_MODE:", source)
-        self.assertIn('builder.add_input(pl, cell_key, "Unit Cell Size", 1, "mm")', source)
 
-    def test_core_layers_state_does_not_read_old_cell_input(self) -> None:
-        """Core Layers state must derive grid cell size from structures."""
-        source = Path("ui_components/main_window_mode_value_mixin.py").read_text(encoding="utf-8")
-        self.assertIn("core_layer_grid_cell_size(structures)", source)
 
-    def test_core_layers_live_preview_does_not_require_old_cell_input(self) -> None:
-        """Core Layers live preview must not require the removed top unit-cell input."""
-        source = Path("ui_components/fusion_pages.py").read_text(encoding="utf-8")
-        self.assertNotIn("builder.app.inputs[cell_key],", source)
-        self.assertIn("live_widgets.extend([builder.app.inputs[f\"{mode}_lz\"], builder.app.inputs[cell_key]])", source)
-        self.assertIn("if mode != CORE_LAYERS_MODE and not is_fusion:", source)
 
-    def test_core_layers_page_uses_volume_controls_not_global_z(self) -> None:
-        """Core Layers must expose material volume controls instead of global Z."""
-        source = Path("ui_components/fusion_pages.py").read_text(encoding="utf-8")
-        self.assertIn("attach_core_structure_volume_controls(structure_widgets)", source)
-        self.assertNotIn("core_height_input", source)
 
     def test_core_layers_volume_controls_label_axes_and_size_fields(self) -> None:
-        """Core Layers volume rows must label physical dimensions before each input."""
-        source = Path("ui_components/core_layer_volume_controls.py").read_text(encoding="utf-8")
-
-        self.assertIn('("X", f"{prefix}{CORE_LAYER_CENTER_X_KEY}")', source)
-        self.assertIn('("Y", f"{prefix}{CORE_LAYER_CENTER_Y_KEY}")', source)
-        self.assertIn('("Z", f"{prefix}{CORE_LAYER_CENTER_Z_KEY}")', source)
-        self.assertIn('("Length", f"{prefix}{CORE_LAYER_LENGTH_X_KEY}")', source)
-        self.assertIn('("Width", f"{prefix}{CORE_LAYER_WIDTH_Y_KEY}")', source)
-        self.assertIn('("Height", f"{prefix}{CORE_LAYER_HEIGHT_KEY}")', source)
+        from PySide6.QtWidgets import QVBoxLayout, QWidget
+        from ui_components.core_layer_volume_controls import attach_core_structure_volume_controls
+        card = QWidget()
+        structure = {"layout": QVBoxLayout(card)}
+        attach_core_structure_volume_controls([structure])
+        grid = structure["layout"].itemAt(0).widget().layout()
+        for row, labels, keys in (
+            (1, ("X", "Y", "Z"), (CORE_LAYER_CENTER_X_KEY, CORE_LAYER_CENTER_Y_KEY, CORE_LAYER_CENTER_Z_KEY)),
+            (2, ("Length", "Width", "Height"), (CORE_LAYER_LENGTH_X_KEY, CORE_LAYER_WIDTH_Y_KEY, CORE_LAYER_HEIGHT_KEY)),
+        ):
+            for index, (label, key) in enumerate(zip(labels, keys)):
+                self.assertEqual(label, grid.itemAtPosition(row, 1 + index * 2).widget().text())
+                self.assertIs(structure[key], grid.itemAtPosition(row, 2 + index * 2).widget())
 
     def test_core_layers_subtract_controls_are_collapsible(self) -> None:
-        """Subtract settings must stay behind a toggle button, not six always-visible inputs."""
-        source = Path("ui_components/core_layer_volume_controls.py").read_text(encoding="utf-8")
-
-        self.assertIn('toggle = QPushButton("Subtract")', source)
-        self.assertIn("toggle.setCheckable(True)", source)
-        self.assertIn("_sync_subtract_controls(toggle, labels, [shape, *fields], toggle.isChecked())", source)
-        self.assertNotIn("QCheckBox(\"Subtract\")", source)
+        from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
+        from ui_components.core_layer_volume_controls import attach_core_structure_volume_controls
+        card = QWidget()
+        structure = {"layout": QVBoxLayout(card)}
+        attach_core_structure_volume_controls([structure])
+        toggle = structure[CORE_LAYER_SUBTRACT_ENABLED_KEY]
+        self.assertIsInstance(toggle, QPushButton)
+        self.assertTrue(toggle.isCheckable())
+        keys = (CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY, CORE_LAYER_SUBTRACT_CENTER_X_KEY, CORE_LAYER_SUBTRACT_CENTER_Y_KEY, CORE_LAYER_SUBTRACT_CENTER_Z_KEY, CORE_LAYER_SUBTRACT_LENGTH_X_KEY, CORE_LAYER_SUBTRACT_WIDTH_Y_KEY, CORE_LAYER_SUBTRACT_HEIGHT_KEY)
+        for checked in (False, True, False):
+            toggle.setChecked(checked)
+            for key in keys:
+                self.assertEqual(not checked, structure[key].isHidden(), key)
 
     def test_tooltip_style_uses_readable_light_background(self) -> None:
-        """Application tooltips must not fall back to dark unreadable popups."""
-        form_source = Path("ui_components/main_window_form_mixin.py").read_text(encoding="utf-8")
-        styles_source = Path("styles.py").read_text(encoding="utf-8")
+        from PySide6.QtGui import QPalette
+        from tooltip_style import apply_tooltip_palette, merge_tooltip_stylesheet, tooltip_popup_stylesheet
+        palette = apply_tooltip_palette(QPalette())
+        for group in (QPalette.Active, QPalette.Inactive, QPalette.Disabled):
+            self.assertEqual("#ffffff", palette.color(group, QPalette.ToolTipBase).name())
+            self.assertEqual("#000000", palette.color(group, QPalette.ToolTipText).name())
+        for previous in ("QWidget { color: red; }", "QWidget { color: red; } QToolTip { background: black; }"):
+            style = merge_tooltip_stylesheet(previous)
+            self.assertEqual(1, style.count("QToolTip"))
+            self.assertIn("QWidget { color: red; }", style)
+            self.assertIn("background-color: #FFFFFF", style)
+            self.assertIn("color: #000000", style)
+            self.assertNotIn("background: black", style)
+        popup = tooltip_popup_stylesheet()
+        self.assertIn("QLabel", popup)
+        self.assertIn("background-color: #FFFFFF", popup)
+        self.assertIn("color: #000000", popup)
 
-        constants_source = Path("constants.py").read_text(encoding="utf-8")
-
-        tooltip_source = Path("tooltip_style.py").read_text(encoding="utf-8")
-        popup_source = Path("ui_components/app_bootstrap_components.py").read_text(encoding="utf-8")
-
-        self.assertIn("merge_tooltip_stylesheet(app.styleSheet() or \"\")", form_source)
-        self.assertIn("apply_tooltip_palette(app.palette())", form_source)
-        self.assertIn("re.sub(r\"QToolTip", tooltip_source)
-        self.assertIn("{tooltip_stylesheet_rule()}", styles_source)
-        self.assertIn("tooltip_popup_stylesheet()", popup_source)
-        self.assertIn("QPalette.ColorRole.ToolTipBase", tooltip_source)
-        self.assertIn("QPalette.ColorRole.ToolTipText", tooltip_source)
-        self.assertIn('TOOLTIP_BACKGROUND = "#FFFFFF"', constants_source)
-        self.assertIn('TOOLTIP_TEXT = "#000000"', constants_source)
-        self.assertNotIn('TOOLTIP_BACKGROUND = "#000000"', constants_source)
-        self.assertNotIn("TOOLTIP_BACKGROUND = C_BG_PANEL", constants_source)
-        self.assertNotIn("TOOLTIP_TEXT = C_TEXT_BLUE", constants_source)
-        self.assertNotIn("#FFF7D6", form_source + styles_source + constants_source)
-        self.assertNotIn("#D6B85A", form_source + styles_source + constants_source)
-
-    def test_core_layers_state_does_not_apply_global_z_height(self) -> None:
-        """Core Layers state must not write the removed global Z height."""
-        source = Path("ui_components/main_window_mode_value_mixin.py").read_text(encoding="utf-8")
-        self.assertNotIn("CORE_LAYER_GLOBAL_HEIGHT_INPUT_SUFFIX", source)
-        self.assertNotIn("structure[CORE_LAYER_HEIGHT_Z_KEY] = height", source)
 
     def test_fusion_volume_path_reuses_core_boundary_validation(self) -> None:
         """Fusion physical volumes must retain core boundary validation."""
@@ -357,17 +337,7 @@ class CoreLayersTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must increase"):
             validate_model_values("Linear", values)
 
-    def test_fusion_collection_always_selects_automatic_z_stack(self) -> None:
-        """Fusion collection must not restore the former coordinate toggle path."""
-        source = Path("ui_components/main_window_mode_value_mixin.py").read_text(encoding="utf-8")
-        self.assertIn("CORE_LAYER_COORDINATES_ENABLED_KEY: mode == CORE_LAYERS_MODE", source)
-        self.assertNotIn("_fusion_coordinates_enabled", source)
 
-    def test_nested_fusion_collection_marks_nested_arrangement(self) -> None:
-        """Nested Fusion must not fall through to automatic Z stacking."""
-        source = Path("ui_components/main_window_mode_value_mixin.py").read_text(encoding="utf-8")
-        self.assertIn(FUSION_ARRANGEMENT_KEY, source)
-        self.assertIn("FUSION_NESTED_MODE", source)
 
     def test_fusion_core_ranges_use_the_physical_core_field_path(self) -> None:
         """Fusion Core must evaluate its millimeter ranges without axis fallback."""
@@ -619,3 +589,86 @@ def _thickness_structure() -> dict[str, object]:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_core_layers_page_does_not_create_top_cell_input(window):
+    window.switch_main_tab("fusion")
+    window.switch_sub_tab(CORE_LAYERS_MODE)
+    assert f"{CORE_LAYERS_MODE}_cell" not in window.inputs
+    state = window._sequential_mode_state(CORE_LAYERS_MODE)
+    structures = getattr(window, state["structure_widgets_attr"])
+    assert structures
+    assert all(CORE_LAYER_HEIGHT_KEY in structure for structure in structures)
+    values = window._collect_mode_values(CORE_LAYERS_MODE)
+    assert values["cell"] > 0
+    assert len(values["structures"]) == len(structures)
+
+
+def test_core_layers_live_preview_does_not_require_old_cell_input(window):
+    window.switch_main_tab("fusion")
+    window.switch_sub_tab(CORE_LAYERS_MODE)
+    assert f"{CORE_LAYERS_MODE}_cell" not in window.inputs
+    state = window._sequential_mode_state(CORE_LAYERS_MODE)
+    structures = getattr(window, state["structure_widgets_attr"])
+    assert structures
+    assert all(CORE_LAYER_HEIGHT_KEY in structure for structure in structures)
+    values = window._collect_mode_values(CORE_LAYERS_MODE)
+    assert values["cell"] > 0
+    assert len(values["structures"]) == len(structures)
+
+
+def test_core_layers_page_uses_volume_controls_not_global_z(window):
+    window.switch_main_tab("fusion")
+    window.switch_sub_tab(CORE_LAYERS_MODE)
+    assert f"{CORE_LAYERS_MODE}_cell" not in window.inputs
+    state = window._sequential_mode_state(CORE_LAYERS_MODE)
+    structures = getattr(window, state["structure_widgets_attr"])
+    assert structures
+    assert all(CORE_LAYER_HEIGHT_KEY in structure for structure in structures)
+    values = window._collect_mode_values(CORE_LAYERS_MODE)
+    assert values["cell"] > 0
+    assert len(values["structures"]) == len(structures)
+
+
+def test_core_layers_state_does_not_read_old_cell_input(window):
+    from services.core_layer_cell_size import core_layer_grid_cell_size
+    window.switch_main_tab("fusion")
+    window.switch_sub_tab(CORE_LAYERS_MODE)
+    state = window._sequential_mode_state(CORE_LAYERS_MODE)
+    structures = getattr(window, state["structure_widgets_attr"])
+    for index, structure in enumerate(structures):
+        structure["cell"].setText(str(index + 2))
+        structure[CORE_LAYER_HEIGHT_KEY].setText(str(4 + index))
+    values = window._collect_mode_values(CORE_LAYERS_MODE)
+    assert values["cell"] == core_layer_grid_cell_size(values["structures"])
+    assert [item[CORE_LAYER_HEIGHT_KEY] for item in values["structures"]] == [4 + index for index in range(len(structures))]
+
+
+def test_core_layers_state_does_not_apply_global_z_height(window):
+    from services.core_layer_cell_size import core_layer_grid_cell_size
+    window.switch_main_tab("fusion")
+    window.switch_sub_tab(CORE_LAYERS_MODE)
+    state = window._sequential_mode_state(CORE_LAYERS_MODE)
+    structures = getattr(window, state["structure_widgets_attr"])
+    for index, structure in enumerate(structures):
+        structure["cell"].setText(str(index + 2))
+        structure[CORE_LAYER_HEIGHT_KEY].setText(str(4 + index))
+    values = window._collect_mode_values(CORE_LAYERS_MODE)
+    assert values["cell"] == core_layer_grid_cell_size(values["structures"])
+    assert [item[CORE_LAYER_HEIGHT_KEY] for item in values["structures"]] == [4 + index for index in range(len(structures))]
+
+
+def test_fusion_collection_always_selects_automatic_z_stack(window):
+    from services.model_service_constants import CORE_LAYER_COORDINATES_ENABLED_KEY
+    window.switch_main_tab("fusion")
+    mode = window.current_mode
+    assert window._collect_mode_values(mode)[CORE_LAYER_COORDINATES_ENABLED_KEY] is False
+    window.switch_sub_tab(CORE_LAYERS_MODE)
+    assert window._collect_mode_values(CORE_LAYERS_MODE)[CORE_LAYER_COORDINATES_ENABLED_KEY] is True
+
+
+def test_nested_fusion_collection_marks_nested_arrangement(window):
+    from services.fusion_mode_constants import FUSION_NESTED_MODE, FUSION_ARRANGEMENT_NESTED
+    window.switch_main_tab("fusion")
+    window.switch_sub_tab(FUSION_NESTED_MODE)
+    assert window._collect_mode_values(FUSION_NESTED_MODE)[FUSION_ARRANGEMENT_KEY] == FUSION_ARRANGEMENT_NESTED

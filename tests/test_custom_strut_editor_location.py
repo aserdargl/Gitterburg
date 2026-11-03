@@ -1,18 +1,26 @@
-from pathlib import Path
+
+from source_behavior_fixtures import behavior_window  # noqa: F401
 
 
-ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_custom_strut_editor_is_not_exposed_from_settings() -> None:
-    """The removed Settings path must not return."""
-    source = (ROOT / "ui_components" / "appearance_theme_mixin.py").read_text()
-    assert "custom_strut_editor_button" not in source
-    assert "_open_custom_strut_editor" not in source
 
 
-def test_custom_strut_editor_is_owned_by_lattice_selector() -> None:
-    """The Lattice selector must own the contextual editor action."""
-    source = (ROOT / "ui_components" / "mode_pages.py").read_text(encoding="utf-8")
-    assert "self._add_custom_strut_editor_button(selector_layout, mode)" in source
-    assert "text == CUSTOM_STRUT_ITEM" in source
+
+
+def test_custom_strut_editor_is_not_exposed_from_settings(window):
+    from PySide6.QtWidgets import QPushButton
+    window._build_theme_dialog()
+    assert not hasattr(window, "custom_strut_editor_button")
+    assert not any("strut" in b.text().lower() for b in window.theme_dialog.findChildren(QPushButton))
+
+
+def test_custom_strut_editor_is_owned_by_lattice_selector(window):
+    from constants import CUSTOM_STRUT_ITEM
+    window.switch_main_tab("lattice")
+    window.switch_sub_tab("Normal")
+    selector = window.inputs["Normal_type"]
+    selector.setCurrentText(CUSTOM_STRUT_ITEM)
+    buttons = [b for b in window.findChildren(__import__('PySide6.QtWidgets', fromlist=['QPushButton']).QPushButton) if b.text() == "Edit Custom Strut"]
+    assert buttons
+    assert any(not b.isHidden() for b in buttons)

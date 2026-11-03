@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
@@ -35,10 +34,16 @@ class DensityThicknessMemoryTests(unittest.TestCase):
         self.assertEqual("0.65", control.property(FIELD_THICKNESS_KEY))
 
     def test_old_inline_persisted_path_is_not_restored(self) -> None:
-        """Mode pages must use shared memory instead of the old local persisted dict."""
-        source = Path("ui_components/mode_page_core_mixin.py").read_text(encoding="utf-8")
-        self.assertIn("initialize_density_thickness_memory", source)
-        self.assertNotIn('persisted["thickness"] = (density_input.text()', source)
+        host = _ModePageHost()
+        page = QWidget()
+        host._add_density_mode_input(QVBoxLayout(page), "Normal", "Normal_dens", "Relative Density", 30.0)
+        density = host.app.inputs["Normal_dens"]
+        self.assertEqual("30.0", density.property(STRUCTURE_DENSITY_PROPERTY))
+        self.assertEqual("1.0", density.property(FIELD_THICKNESS_KEY))
+        remember_density_thickness_text(density, True, "42")
+        remember_density_thickness_text(density, False, "0.65")
+        self.assertEqual("42", density_thickness_memory_text(density, True))
+        self.assertEqual("0.65", density_thickness_memory_text(density, False))
 
     def test_mode_page_builds_separate_density_and_thickness_inputs(self) -> None:
         """The standard mode row must expose both values without a toggle."""

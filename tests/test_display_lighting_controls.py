@@ -1,38 +1,19 @@
 from __future__ import annotations
 
+from source_behavior_fixtures import behavior_window  # noqa: F401
+
 import unittest
-from pathlib import Path
 
 from ui_components.render_lighting import main_material_lighting, preview_light_intensities
 from ui_components.render_mixin import RenderMixin
 
 
-ROOT = Path(__file__).resolve().parents[1]
-APPEARANCE_PATH = ROOT / "ui_components" / "appearance_section_mixin.py"
-RENDER_CAMERA_PATH = ROOT / "ui_components" / "render_camera_scene_mixin.py"
 
 
 class DisplayLightingControlsTest(unittest.TestCase):
     """Regression checks for the Display Lighting slider."""
 
-    def test_lighting_slider_uses_central_bounds(self) -> None:
-        """Display Lighting must not restore hard-coded slider bounds."""
-        source = APPEARANCE_PATH.read_text(encoding="utf-8")
-        block = source.split('self.lighting_label = QLabel("Lighting")', maxsplit=1)[1]
-        block = block.split("self.matte_label", maxsplit=1)[0]
-        self.assertIn("LIGHTING_SLIDER_MIN", block)
-        self.assertIn("LIGHTING_SLIDER_MAX", block)
-        self.assertIn("LIGHTING_SLIDER_DEFAULT", block)
-        self.assertNotIn("setRange(0, 200)", block)
-        self.assertNotIn("setValue(100)", block)
 
-    def test_static_main_lighting_path_does_not_return(self) -> None:
-        """Main actor material lighting must stay linked to current_lighting."""
-        source = RENDER_CAMERA_PATH.read_text(encoding="utf-8")
-        self.assertIn("main_material_lighting", source)
-        self.assertNotIn("prop.SetAmbient(0.58)", source)
-        self.assertNotIn("prop.SetDiffuse(0.58)", source)
-        self.assertNotIn("prop.SetSpecular(0.02)", source)
 
     def test_normal_lighting_updates_current_actor(self) -> None:
         """Lighting changes should update the existing normal render actor."""
@@ -134,3 +115,29 @@ class _FakeLight:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_lighting_slider_uses_central_bounds(window):
+    from ui_components.render_style_constants import LIGHTING_SLIDER_MIN, LIGHTING_SLIDER_MAX, LIGHTING_SLIDER_DEFAULT
+    window._build_appearance_dialog()
+    slider = window.lighting_slider
+    assert (slider.minimum(), slider.maximum(), slider.value()) == (LIGHTING_SLIDER_MIN, LIGHTING_SLIDER_MAX, LIGHTING_SLIDER_DEFAULT)
+    slider.setValue(LIGHTING_SLIDER_MIN)
+    assert window.current_lighting == LIGHTING_SLIDER_MIN
+    slider.setValue(LIGHTING_SLIDER_MAX)
+    assert window.current_lighting == LIGHTING_SLIDER_MAX
+
+
+def test_static_main_lighting_path_does_not_return():
+    from unittest.mock import Mock
+    from ui_components.render_mixin import RenderMixin
+    owner = type("Owner", (RenderMixin,), {"designer_render_enabled": False, "surface_mesh_edges_enabled": False})()
+    for value in (0, 50, 200):
+        owner.current_lighting = value
+        actor = Mock()
+        owner._style_main_mesh_actor(actor)
+        expected = main_material_lighting(value)
+        prop = actor.GetProperty.return_value
+        prop.SetAmbient.assert_called_once_with(expected.ambient)
+        prop.SetDiffuse.assert_called_once_with(expected.diffuse)
+        prop.SetSpecular.assert_called_once_with(expected.specular)

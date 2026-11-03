@@ -2,10 +2,8 @@
 
 from services.background_task_worker import BackgroundTaskWorker
 from services.task_cancellation import TaskCancelledError
-from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_progress_task_receives_cancellation_and_emits_progress() -> None:
@@ -57,10 +55,58 @@ def test_worker_returns_cancellation_without_an_error() -> None:
 
 
 def test_background_task_delivery_reads_worker_outcome_after_thread_finish() -> None:
-    """UI delivery must wait for the stopped worker without queued signal races."""
-    source = (ROOT / "ui_components" / "background_task_mixin.py").read_text(encoding="utf-8")
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from ui_components.background_task_mixin import BackgroundTaskMixin
 
-    worker = (ROOT / "services" / "background_task_worker.py").read_text(encoding="utf-8")
-    assert "thread.finished.connect(self._finish_background_task)" in source
-    assert "outcome = worker.task_outcome()" in source
-    assert "self._outcome = (True, result)" in worker
+    delivered = []
+    worker = BackgroundTaskWorker("export", lambda: "mesh.stl")
+    thread = Mock()
+    thread.isFinished.return_value = False
+    host = SimpleNamespace(_background_tasks={"export": (thread, worker, (), delivered.append, None)})
+    host._deliver_finished_background_task = lambda key: BackgroundTaskMixin._deliver_finished_background_task(host, key)
+    host._log_finished_background_task = Mock()
+    host._set_background_task_widgets = Mock()
+    host._hide_background_task_progress = Mock()
+    worker.run()
+    BackgroundTaskMixin._finish_background_task(host)
+    assert delivered == [], "UI must wait for the thread to stop even when the outcome exists"
+    thread.isFinished.return_value = True
+    BackgroundTaskMixin._finish_background_task(host)
+    BackgroundTaskMixin._finish_background_task(host)
+    assert delivered == ["mesh.stl"]
+    assert host._background_tasks == {}
+    thread.deleteLater.assert_called_once_with()
+
+
+def test_real_thread_finish_delivers_the_worker_outcome(qt_application) -> None:
+    """Exercise the actual Qt connection from thread completion to UI delivery."""
+    from time import monotonic
+    from PySide6.QtCore import QObject
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QLabel
+    from ui_components.background_task_mixin import BackgroundTaskMixin
+
+    class Host(BackgroundTaskMixin, QObject):
+        def __init__(self):
+            super().__init__()
+            self.status = QLabel()
+            self._init_background_task_state()
+
+    host = Host()
+    delivered = []
+    host._start_background_task("export", "Working", lambda: "mesh.stl", delivered.append)
+    thread = host._background_tasks["export"][0]
+    deadline = monotonic() + 2.0
+    try:
+        while not delivered and monotonic() < deadline:
+            QTest.qWait(10)
+        assert delivered == ["mesh.stl"], "A stopped Qt worker must deliver its stored result to the UI"
+        assert host._background_tasks == {}
+    finally:
+        # Keep a failed assertion from leaving a live QThread during teardown.
+        if host._background_tasks:
+            thread.quit()
+            assert thread.wait(2000), "Background test worker failed to stop"
+        host.deleteLater()
+        qt_application.processEvents()

@@ -1,5 +1,6 @@
+
+from source_behavior_fixtures import behavior_window  # noqa: F401
 import unittest
-from pathlib import Path
 
 import numpy as np
 
@@ -29,12 +30,6 @@ class AdvancedMergeMethodTests(unittest.TestCase):
         result = get_merge_method(DISTANCE_BLEND_KEY).apply(left, right, _context(), {})
         np.testing.assert_allclose(result.signed_field, np.asarray([-1.0, 0.0, 1.0]), atol=1e-5)
 
-    def test_fusion_sliders_resolve_method_from_combo_data(self) -> None:
-        """IQ Min, Distance, and R Func must not restore Smoothstep sliders."""
-        source_path = Path(__file__).parents[1] / "ui_components" / "fusion_pages.py"
-        source = source_path.read_text(encoding="utf-8")
-        self.assertNotIn('merge_method_by_display_name(merge["method"].currentText())', source)
-        self.assertIn('builder._selected_merge_display_name(merge["method"])', source)
 
     def test_every_short_label_resolves_its_registry_method(self) -> None:
         """Every compact selector label must resolve through its full combo data."""
@@ -71,3 +66,21 @@ class _MergeMethodCombo:
 if __name__ == "__main__":
     unittest.main()
 
+
+
+def test_fusion_sliders_resolve_method_from_combo_data(window):
+    from services.merge_methods import get_merge_method
+    window.switch_main_tab("fusion")
+    mode = window.current_mode
+    state = window._sequential_mode_state(mode)
+    merges = getattr(window, state["merge_widgets_attr"])
+    assert merges
+    for merge in merges:
+        combo = merge["method"]
+        for key in ("iq_smin", DISTANCE_BLEND_KEY, "r_function"):
+            method = get_merge_method(key)
+            index = combo.findData(method.display_name)
+            assert index >= 0, method.display_name
+            combo.setCurrentIndex(index)
+            assert window.page_builder._selected_merge_display_name(combo) == method.display_name
+            assert set(merge["param_widgets"]) == {spec.key for spec in method.parameter_definitions()}
