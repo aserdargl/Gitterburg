@@ -324,7 +324,7 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
 
         def on_selection_changed(self, count: int) -> None:
             is_tr = self.current_language == "TR"
-            msg = f"SeÃ§ili YÃ¼zey: {count}" if is_tr else f"Selected Faces: {count}"
+            msg = f"Seçili Yüzey: {count}" if is_tr else f"Selected Faces: {count}"
             self.status.setText(msg)
 
         def show_texture_selection_instruction(self, message: str) -> None:
@@ -381,8 +381,8 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
             if selected:
                 return selected
             is_tr = self.current_language == "TR"
-            title = "SeÃ§im Yok" if is_tr else "No Selection"
-            message = "LÃ¼tfen Ã¶nce yÃ¼zey seÃ§in!" if is_tr else "Please select faces first."
+            title = "Seçim Yok" if is_tr else "No Selection"
+            message = "Lütfen önce yüzey seçin!" if is_tr else "Please select faces first."
             show_warning_box(self, title, message)
             return set()
 
@@ -399,9 +399,9 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
         def load_image_file(self) -> None:
             filepath = get_open_file_name(
                 self,
-                "Doku Resmi SeÃ§" if self.current_language == "TR" else "Select Texture Image",
+                "Doku Resmi Seç" if self.current_language == "TR" else "Select Texture Image",
                 "",
-                "Resim DosyalarÄ± (*.png *.jpg *.jpeg *.bmp)" if self.current_language == "TR"
+                "Resim Dosyaları (*.png *.jpg *.jpeg *.bmp)" if self.current_language == "TR"
                 else "Image Files (*.png *.jpg *.jpeg *.bmp)"
             )
             if filepath:
