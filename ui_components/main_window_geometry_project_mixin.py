@@ -354,9 +354,6 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
 
         def _stop_texture_selection_instruction(self) -> None:
             """Hide the Ctrl instruction and restore the normal hint style."""
-            timer = getattr(self, "_texture_selection_hint_timer", None)
-            if timer is not None:
-                timer.stop()
             self.preview_hint.setMinimumWidth(0)
             self.preview_hint.setMaximumWidth(16777215)
             self.preview_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
