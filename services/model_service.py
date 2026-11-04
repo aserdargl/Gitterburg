@@ -92,6 +92,7 @@ from services.model_service_fields import (
     current_generation_stage as current_generation_stage,
     set_generation_stage,
 )
+from services.bounded_parallel_policy import parallel_block_point_target
 from services.performance_runtime import current_generation_target_voxels
 from services.model_physical_thickness import threshold_for_physical_thickness
 from services.negative_geometry_constants import NEGATIVE_GEOMETRY_KEY
@@ -217,7 +218,7 @@ def generate_model(
         set_generation_stage("streamed generation")
         return cast(GeneratedModel, generate_model_streamed(
             mode, values, context, resolution, cancel_check, is_preview,
-            slab_target_voxels=slab_target_voxels,
+            slab_target_voxels=parallel_block_point_target(slab_target_voxels),
             stage_reporter=set_generation_stage,
             mesh_chunk_reporter=mesh_chunk_reporter,
         ))
