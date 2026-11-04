@@ -875,7 +875,7 @@ def github_repo() -> str:
 
 def release_source_branch() -> str:
     """Return the only branch authorized to publish releases."""
-    return str(load_publish_config().get("release_source_branch") or "github-new")
+    return str(load_publish_config().get("release_source_branch") or "main")
 
 
 def current_git_branch() -> str:
