@@ -1,6 +1,6 @@
 """Two-line RAM/elapsed readout that shares the command bar with the Chunked Mode toggle."""
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import QFrame, QLabel, QSizePolicy
 
@@ -30,6 +30,8 @@ class ChunkedReadout(QFrame):
     The full text always stays available as the tooltip.
     """
 
+    clicked = Signal()
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("ChunkedGeneration")
@@ -42,6 +44,10 @@ class ChunkedReadout(QFrame):
         self.tiny_width = _text_box_width(CHUNKED_READOUT_TINY_SAMPLE_LINES)
         self.setMaximumWidth(self.full_width)
         self.label = QLabel(self)
+        self.label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName("Open generation resource analysis")
         self.label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self._full_text = ""
         self._compact_text = ""
@@ -58,8 +64,20 @@ class ChunkedReadout(QFrame):
         self._full_text = full_text
         self._compact_text = compact_text
         self._tiny_text = tiny_text
-        self.setToolTip(full_text)
+        self.setToolTip(full_text + "\nClick to analyze RAM and CPU history")
         self._refresh()
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.clicked.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def displayed_text(self) -> str:
         return self.label.text()

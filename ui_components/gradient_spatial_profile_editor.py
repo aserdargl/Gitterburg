@@ -48,14 +48,28 @@ class _TableResizeHandle(QFrame):
 class GradientSpatialProfileEditor(QWidget):
     """Edit and persist per-axis position-density control points."""
 
-    def __init__(self, dimensions: dict[str, float]) -> None:
-        super().__init__()
+    def __init__(self, dimensions: dict[str, float], parent=None, *, defer_build=False) -> None:
+        super().__init__(parent)
         self._dimensions = dimensions
         self._profiles: dict[str, list[dict[str, float]]] = {}
         self._loading = False
         self._table_extra_height = 0
-        self._build_ui()
+        if not defer_build:
+            from ui_components.gui_slices import drain_slices
+            drain_slices(self._initialize_steps())
+
+    @classmethod
+    def create_steps(cls, dimensions, parent=None):
+        """Construct the real editor incrementally on the GUI thread."""
+        editor = cls(dimensions, parent, defer_build=True)
+        yield
+        yield from editor._initialize_steps()
+        return editor
+
+    def _initialize_steps(self):
+        yield from self._build_ui_steps()
         self._load_axis("z")
+        yield
         self.enabled.toggled.connect(self._sync_enabled)
         self._sync_enabled(False)
 
@@ -96,29 +110,39 @@ class GradientSpatialProfileEditor(QWidget):
         self.enabled.setEnabled(available)
         self._sync_enabled(self.enabled.isChecked())
 
-    def _build_ui(self) -> None:
+    def _build_ui(self):
+        from ui_components.gui_slices import drain_slices
+
+        drain_slices(self._build_ui_steps())
+
+    def _build_ui_steps(self) -> None:
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(5)
         axis_row = self._build_axis_row()
+        yield
         layout.addWidget(self.enabled)
         layout.addLayout(axis_row)
-        self.table = self._build_table()
+        yield
+        self.table = yield from self._build_table_steps()
+        yield
         layout.addWidget(self.table)
+        yield
         self.resize_handle = _TableResizeHandle(self._resize_table_by)
         layout.addWidget(self.resize_handle)
+        yield
         layout.addLayout(self._build_actions())
 
     def _build_axis_row(self) -> QHBoxLayout:
         row = QHBoxLayout()
-        self.enabled = QCheckBox("Enable Advanced Gradient")
-        self.axis = QComboBox()
+        self.enabled = QCheckBox("Enable Advanced Gradient", self)
+        self.axis = QComboBox(self)
         for axis in GRADIENT_PROFILE_AXES:
             self.axis.addItem(axis.upper(), axis)
         self.axis.addItem("XYZ (3D)", "xyz")
         self.axis.setCurrentIndex(2)
-        self.length_label = QLabel()
-        row.addWidget(QLabel("Axis"))
+        self.length_label = QLabel(self)
+        row.addWidget(QLabel("Axis", self))
         row.addWidget(self.axis)
         row.addWidget(self.length_label)
         row.addStretch()
@@ -126,7 +150,17 @@ class GradientSpatialProfileEditor(QWidget):
         return row
 
     def _build_table(self) -> QTableWidget:
+        from ui_components.gui_slices import drain_slices
+
+        return drain_slices(self._build_table_steps())
+
+    def _build_table_steps(self):
+        # Build Qt's internal item-view tree before inheriting the window's
+        # stylesheet; propagating it once avoids styling every child twice.
         table = QTableWidget(0, 2)
+        yield
+        table.setParent(self)
+        yield
         table.setHorizontalHeaderLabels(["Position (mm)", "Target Density (%)"])
         table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         table.horizontalHeader().setStretchLastSection(False)
@@ -134,11 +168,13 @@ class GradientSpatialProfileEditor(QWidget):
         table.horizontalHeader().resizeSection(1, 155)
         table.verticalHeader().setVisible(False)
         table.verticalHeader().setDefaultSectionSize(28)
+        yield
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         table.setAlternatingRowColors(True)
         table.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         table.setMinimumWidth(0)
         table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        yield
         table.setStyleSheet(
             "QTableWidget { gridline-color: #D5DDD0; alternate-background-color: #F3F6F1; }"
             "QHeaderView::section { padding: 4px 6px; font-weight: 600; }"
@@ -290,10 +326,20 @@ def bind_profile_storage(editor: GradientSpatialProfileEditor) -> QLineEdit:
 
 def add_gradient_spatial_profile_editor(app: Any, layout: QVBoxLayout) -> None:
     """Attach the Advanced Gradient editor to the existing Gradient group."""
+    from ui_components.gui_slices import drain_slices
+
+    drain_slices(add_gradient_spatial_profile_editor_steps(app, layout))
+
+
+def add_gradient_spatial_profile_editor_steps(app: Any, layout: QVBoxLayout) -> None:
+    """Attach the Advanced Gradient editor to the existing Gradient group."""
     title = QLabel("Advanced Gradient Settings")
     title.setStyleSheet("font-size: 10px; color: #1E3018; font-weight: 700; margin-top: 4px;")
     layout.addWidget(title)
-    editor = GradientSpatialProfileEditor({"x": 5.0, "y": 5.0, "z": 5.0})
+    yield
+    editor = yield from GradientSpatialProfileEditor.create_steps(
+        {"x": 5.0, "y": 5.0, "z": 5.0}, layout.parentWidget(),
+    )
     app._gradient_profile_editor = editor
     _register_profile_inputs(app, editor)
     layout.addWidget(editor)

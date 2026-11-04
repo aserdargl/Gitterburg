@@ -1,4 +1,4 @@
-"""Exact production geometry survives bounded generation and display reduction."""
+"""Bounded generation and completed display preserve exact production geometry."""
 
 from pathlib import Path
 from unittest.mock import patch
@@ -108,13 +108,48 @@ def test_lazy_axis_matches_float32_linspace():
     np.testing.assert_array_equal(axis[3:97:7], np.linspace(0., 13.75, 101, dtype=np.float32)[3:97:7])
 
 
-def test_coherent_display_keeps_exact_disk_geometry():
+def test_completed_display_ignores_progress_budget_and_coarse_preview():
     from services.bounded_mesh_display import iter_display_mesh_parts
     model = _streamed(_values())
     source = model.mesh_chunks
+    from services.mesh_chunk import MeshChunk
+    model.display_mesh = MeshChunk(np.eye(3), np.array([[0, 1, 2]], np.int32))
     with patch("services.bounded_mesh_display.DISPLAY_FACE_BUDGET", 1000):
         parts = tuple(iter_display_mesh_parts(model))
-    assert len(parts) == 1
-    assert 0 < len(parts[0].faces) <= 1000
     assert model.mesh_chunks is source
-    assert source.face_count > len(parts[0].faces)
+    assert len(parts) == len(source)
+    assert sum(len(part.faces) for part in parts) == source.face_count > 1000
+    for expected, actual in zip(source, parts):
+        np.testing.assert_array_equal(actual.vertices, expected.vertices)
+        np.testing.assert_array_equal(actual.faces, expected.faces)
+    source.close()
+    assert all(np.isfinite(part.vertices).all() for part in parts)
+
+
+@pytest.mark.parametrize("size", [20., 100.])
+def test_large_completed_display_preserves_full_generated_surface(size):
+    from services.bounded_mesh_display import iter_display_mesh_parts
+    from services.model_mesh_parts import iter_model_mesh_parts
+
+    values = _values()
+    values.update(length=size, width=size, height=size, cell=5., mesh=1.)
+    context = build_model_generation_context(values, _boundary_layer_padding)
+    resolution = resolve_generation_resolution(values, None, None, False)
+    model = generate_model_streamed("Normal", values, context, resolution, None, False,
+                                    slab_target_voxels=150_000)
+    try:
+        reference_faces = 0
+        reference_area = 0.
+        for chunk in iter_model_mesh_parts(model):
+            reference_faces += len(chunk.faces)
+            reference_area += surface_area(chunk.vertices, chunk.faces)
+        parts = tuple(iter_display_mesh_parts(model))
+        assert sum(len(part.faces) for part in parts) == reference_faces
+        assert sum(surface_area(part.vertices, part.faces) for part in parts) == pytest.approx(reference_area)
+        if size == 100.:
+            assert isinstance(model.mesh_chunks, DiskMeshChunks)
+            assert reference_faces > 200_000
+            assert model.display_mesh is None
+    finally:
+        if isinstance(model.mesh_chunks, DiskMeshChunks):
+            model.mesh_chunks.close()

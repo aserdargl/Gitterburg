@@ -53,7 +53,7 @@ class ModePageEquationMixin:
             return self._sequential_equation_text("Fusion")
 
         def _make_group(self, title):
-            return create_collapsible_group_box(title)
+            return create_collapsible_group_box(title, getattr(self, "_incremental_page_container", None))
 
         def _create_equation_group(self):
             group = self._make_group("Definitions and Equations")

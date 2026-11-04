@@ -14,6 +14,7 @@ from services.process_memory import (
     format_generation_measurements_tiny, process_memory_bytes,
 )
 from services.process_cpu import CpuUsageSampler
+from services.generation_resource_history import GenerationResourceHistory
 from services.streamed_generation_settings import set_streamed_generation_enabled
 from ui_components.chunked_readout import ChunkedReadout
 
@@ -40,9 +41,12 @@ class ChunkedGenerationController(QObject):
         self._periodic_display = None
         self.cpu = CpuUsageSampler()
         self._cpu_final = None
+        self.resource_history = GenerationResourceHistory()
+        self._resource_dialog = None
         # Both the readout and the toggle live in the bottom command bar
         # (attach_to_command_bar): the readout sits left of the toggle at its height.
         self.panel = ChunkedReadout()
+        self.panel.clicked.connect(self.show_resource_analysis)
         self.measurements = self.panel.label
         self.button = QPushButton(PARCALI_BUTTON_LABEL)
         self.button.setObjectName("ParcaliModeButton")
@@ -87,6 +91,11 @@ class ChunkedGenerationController(QObject):
         self.blocks = (0, 0) if self.button.isChecked() else None
         self.cpu = CpuUsageSampler()
         self._cpu_final = None
+        self.resource_history.start(
+            f"{getattr(request, 'mode', 'Generation')} - "
+            f"{'Preview' if getattr(request, 'preview', False) else 'Generate'}", self.cpu.cpu_count,
+        )
+        self.resource_history.record(0.0, memory[0] if memory else None, 0.0)
         self.button.setEnabled(False)
         self.timer.start()
         self.render_timer.start()
@@ -193,6 +202,9 @@ class ChunkedGenerationController(QObject):
         else:
             cores = 0.0
         cpu = (cores, self.cpu.cpu_count)
+        self.resource_history.record(self.elapsed, current, cores)
+        if self._resource_dialog is not None and self._resource_dialog.isVisible():
+            self._resource_dialog.refresh()
         self.panel.set_measurements(
             format_generation_measurements(current, peak, self.elapsed, self.blocks, cpu),
             format_generation_measurements_compact(current, self.elapsed, cpu),
@@ -205,6 +217,7 @@ class ChunkedGenerationController(QObject):
             total = int(getattr(model, "profile", {}).get("generation_blocks", self.blocks[1]))
             self.blocks = (total, total)
         self.update_measurements()
+        self.resource_history.finish()
         if self.started is not None:
             self._cpu_final = self.cpu.average()
             self.update_measurements()
@@ -214,6 +227,17 @@ class ChunkedGenerationController(QObject):
         self.render_timer.stop()
         self.button.setEnabled(True)
         self.clear()
+
+    def show_resource_analysis(self):
+        """Open or focus the modeless timeline for the current or last run."""
+        if self._resource_dialog is None:
+            from ui_components.generation_resource_dialog import GenerationResourceDialog
+
+            self._resource_dialog = GenerationResourceDialog(self.resource_history, self.window)
+        self._resource_dialog.refresh()
+        self._resource_dialog.show()
+        self._resource_dialog.raise_()
+        self._resource_dialog.activateWindow()
 
     def clear(self):
         """Remove progressive actors on completion, failure, or cancellation."""

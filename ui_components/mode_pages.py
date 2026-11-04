@@ -1,4 +1,4 @@
-from .inspector_sections import organize_inspector_sections, prepend_cell_rows
+from .inspector_sections import organize_inspector_sections_steps, prepend_cell_rows, prepare_advanced_section
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QCheckBox, QGroupBox, QLabel, QLineEdit,
@@ -146,32 +146,38 @@ class ModePageBuilder(
                 page = yield from create_sequential_merge_page_steps(self, mode)
                 self._place_dimensions_first(page)
                 return page
+        yield
         resolution = self._registry.resolve(self, mode)
+        yield
         if resolution.matched:
             self._place_dimensions_first(resolution.page)
             return resolution.page
+        yield
         scroll, _, layout = self._make_scroll_page()
+        yield
         existing_input_keys = set(self.app.inputs)
         record_ui_performance_step(UI_STEP_MODE_PAGE_SHELL_CREATED)
-        yield
-        title, subtitle = self._add_mode_page_header(
+        title, subtitle = yield from self._add_mode_page_header_steps(
             layout,
             mode,
             self._subtitle_for_mode(mode),
             coordinate_selector=True,
         )
-        record_ui_performance_step(UI_STEP_MODE_PAGE_HEADER_CREATED)
         yield
+        record_ui_performance_step(UI_STEP_MODE_PAGE_HEADER_CREATED)
 
         catalog_items = prepared["structure_items"] if prepared is not None else self._items_for_mode(mode)
         type_items = items_with_equation_choice(catalog_items)
-        selector_row = QWidget()
+        selector_row = QWidget(layout.parentWidget())
+        yield
         selector_layout = QVBoxLayout(selector_row)
+        yield
         selector_layout.setContentsMargins(0, 0, 0, 0)
         selector_layout.setSpacing(4)
-        self.add_input(selector_layout, f"{mode}_type", self._structure_selector_label(mode), is_dropdown=True, combo_items=type_items, wide=196)
+        yield from self.add_input_steps(selector_layout, f"{mode}_type", self._structure_selector_label(mode), is_dropdown=True, combo_items=type_items, wide=196)
         self._place_tpms_morphology_next_to_structure(mode)
-        self.add_input(
+        yield
+        yield from self.add_input_steps(
             selector_layout,
             f"{mode}_{LATTICE_VARIANT_KEY}",
             "Form",
@@ -181,23 +187,27 @@ class ModePageBuilder(
         )
         variant_row = self.app.input_meta[f"{mode}_{LATTICE_VARIANT_KEY}"]["row"]
         variant_row.setVisible(self._family_for_mode(mode) == "lattice")
+        yield
         add_node_sphere_control(self, selector_layout, mode)
+        yield
         self._add_custom_strut_editor_button(selector_layout, mode)
+        yield
         if mode == "Graded":
             type_meta = self.app.input_meta.get(f"{mode}_type", {})
             if type_meta.get("label") is not None:
                 type_meta["label"].hide()
             if type_meta.get("unit") is not None:
                 type_meta["unit"].hide()
-        layout.addWidget(selector_row)
-        record_ui_performance_step(UI_STEP_STRUCTURE_SELECTOR_CREATED)
         yield
+        layout.addWidget(selector_row)
+        yield
+        record_ui_performance_step(UI_STEP_STRUCTURE_SELECTOR_CREATED)
 
         parameters = self._make_group(PAGE_TITLES["EN"]["parameters"])
-        parameters_layout = parameters.layout()
-        self._add_mode_specific_fields(mode, parameters_layout)
-        record_ui_performance_step(UI_STEP_MODE_FIELDS_CREATED)
         yield
+        parameters_layout = parameters.layout()
+        yield from self._add_mode_specific_fields_steps(mode, parameters_layout)
+        record_ui_performance_step(UI_STEP_MODE_FIELDS_CREATED)
         inline_unit_cell_keys = {
             "Normal": "Normal_cell",
             "Gradient": "g_cell",
@@ -206,6 +216,7 @@ class ModePageBuilder(
         inline_unit_cell_key = inline_unit_cell_keys.get(mode)
         if inline_unit_cell_key and inline_unit_cell_key in self.app.input_meta:
             selector_layout.addWidget(self.app.input_meta[inline_unit_cell_key]["row"])
+        yield
 
         inline_density_keys = {
             "Normal": "Normal_dens",
@@ -214,20 +225,25 @@ class ModePageBuilder(
         inline_density_key = inline_density_keys.get(mode)
         if inline_density_key and inline_density_key in self.app.input_meta:
             selector_layout.addWidget(self.app.input_meta[inline_density_key]["row"])
+        yield
 
         sample = self._make_group(PAGE_TITLES["EN"]["dimensions"])
+        yield
         sample_layout = sample.layout()
-        self.add_input(sample_layout, f"{mode}_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
-        self.add_input(sample_layout, f"{mode}_radius", "Radius", 1, "mm")
-        self.add_input(sample_layout, f"{mode}_lx", SAMPLE_LENGTH_X_LABEL, 5, "mm")
-        self.add_input(sample_layout, f"{mode}_ly", SAMPLE_WIDTH_Y_LABEL, 5, "mm")
-        self.add_input(sample_layout, f"{mode}_lz", SAMPLE_HEIGHT_Z_LABEL, 5, "mm")
+        yield from self.add_input_steps(sample_layout, f"{mode}_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
+        yield from self.add_input_steps(sample_layout, f"{mode}_radius", "Radius", 1, "mm")
+        yield from self.add_input_steps(sample_layout, f"{mode}_lx", SAMPLE_LENGTH_X_LABEL, 5, "mm")
+        yield from self.add_input_steps(sample_layout, f"{mode}_ly", SAMPLE_WIDTH_Y_LABEL, 5, "mm")
+        yield from self.add_input_steps(sample_layout, f"{mode}_lz", SAMPLE_HEIGHT_Z_LABEL, 5, "mm")
         if mode == "Gradient":
             connect_gradient_spatial_profile_dimensions(self.app)
-        self.add_input(sample_layout, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
-        sample_layout.addWidget(self._create_sandwich_row(mode, default_thickness=1.0))
-        record_ui_performance_step(UI_STEP_DIMENSION_FIELDS_CREATED)
         yield
+        yield from self.add_input_steps(sample_layout, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
+        yield
+        sandwich = yield from self._create_sandwich_row_steps(mode, parent=sample_layout.parentWidget())
+        sample_layout.addWidget(sandwich)
+        yield
+        record_ui_performance_step(UI_STEP_DIMENSION_FIELDS_CREATED)
         boundary_widget = self.app.inputs[f"{mode}_bound"]
         boundary_widget.currentTextChanged.connect(lambda _, m=mode: self.app.update_radius_state(m))
         if mode in getattr(self.app, "coordinate_system_selectors", {}):
@@ -245,13 +261,17 @@ class ModePageBuilder(
                 self.app._gradient_coord_note = coord_note
             layout.addWidget(coord_note)
             boundary_widget.currentTextChanged.connect(lambda _, m=mode: self._update_coord_note(m))
+        yield
 
         custom_group = self._make_group(PAGE_TITLES["EN"]["custom"])
+        yield
         custom_group.setVisible(False)
+        yield
         custom_layout = custom_group.layout()
         custom_editor = create_custom_equation_editor(UI_LABELS["EN"]["custom_placeholder"])
         custom_editor.setEnabled(False)
         custom_editor.setVisible(False)
+        yield
 
         def on_structure_changed(structure_name):
             sync_structure_equation_editor(structure_name, custom_editor, custom_group)
@@ -259,9 +279,11 @@ class ModePageBuilder(
         structure_selector = self.app.inputs[f"{mode}_type"]
         structure_selector.currentTextChanged.connect(on_structure_changed)
         on_structure_changed(structure_selector.currentText())
+        yield
 
         self.app.inputs[f"{mode}_custom_eq"] = custom_editor
         custom_layout.addWidget(custom_editor)
+        yield
 
         unit_cell_keys = {
             "Normal": [],
@@ -271,24 +293,36 @@ class ModePageBuilder(
             "Hierarchic": ["hi_c1", "hi_c2"],
         }.get(mode, [])
         unit_cell_group = self._build_unit_cell_group(mode, unit_cell_keys)
+        yield
         if unit_cell_group is not None:
             layout.addWidget(unit_cell_group)
+        yield
         if parameters_layout.count() > 0:
             layout.addWidget(parameters)
+        yield
         if mode == "Gradient" and hasattr(self.app, "_gradient_parameter_host"):
             layout.addWidget(self.app._gradient_parameter_host)
+        yield
         layout.addWidget(sample)
+        yield
         if mode in getattr(self.app, "coordinate_system_selectors", {}):
             layout.addWidget(coord_note)
+        yield
         layout.addWidget(custom_group)
-        twist_group = self._add_twist_fields(mode)
+        yield
+        advanced_group = prepare_advanced_section(mode, layout)
+        twist_group = self._add_twist_fields(mode, advanced_group)
+        yield
         twist_toggle = self.app.inputs.get(f"{mode}_twist_enabled")
         generated_toggle = self.app.inputs.get(f"{mode}_twist_after_generated")
         if twist_toggle is not None:
             twist_toggle.toggled.connect(lambda _checked, m=mode: self._refresh_sequential_ui(m))
+        yield
         if generated_toggle is not None:
             generated_toggle.toggled.connect(lambda _checked, m=mode: self._refresh_sequential_ui(m))
-        layout.addWidget(twist_group)
+        yield
+        (advanced_group.layout() if advanced_group is not None else layout).addWidget(twist_group)
+        yield
 
         live_keys = [
             key for key in self.app.inputs
@@ -298,12 +332,15 @@ class ModePageBuilder(
         _live_group, live_toggle, _live_controls_layout = self._add_live_slider_panel(
             layout, mode, live_keys, live_widgets
         )
+        yield
 
         equation_group, equation_box = self._create_equation_group()
-        layout.addWidget(equation_group)
-        self._bind_mode_equation(mode, equation_box)
-        record_ui_performance_step(UI_STEP_EQUATION_CONTROLS_CREATED)
         yield
+        layout.addWidget(equation_group)
+        yield
+        self._bind_mode_equation(mode, equation_box)
+        yield
+        record_ui_performance_step(UI_STEP_EQUATION_CONTROLS_CREATED)
         self.app.page_meta[mode] = {
             "title": title,
             "subtitle": subtitle,
@@ -327,20 +364,22 @@ class ModePageBuilder(
             "equation_box": equation_box,
             "live_toggle": live_toggle,
             "unit_cell_geometry": {
-                "before": sample,
+                "before": twist_group if advanced_group is not None else sample,
                 "group": None,
-                "layout": layout,
+                "layout": advanced_group.layout() if advanced_group is not None else layout,
             },
         }
-        self._sync_unit_cell_geometry_group(mode)
-        organize_inspector_sections(self, mode, layout, selector_row, sample, twist_group)
+        if advanced_group is not None:
+            self.app.page_meta[mode]["advanced_group"] = advanced_group
+        yield from self._sync_unit_cell_geometry_group_steps(mode)
+        yield from organize_inspector_sections_steps(self, mode, layout, selector_row, sample, twist_group)
         self.app.update_radius_state(mode)
-        record_ui_performance_step(UI_STEP_SEQUENTIAL_CONTROLS_CREATED)
         yield
+        record_ui_performance_step(UI_STEP_SEQUENTIAL_CONTROLS_CREATED)
         layout.addStretch()
         record_ui_performance_step(UI_STEP_MODE_PAGE_FINALIZED)
-        yield
         self._place_dimensions_first(scroll)
+        yield
         return scroll
 
 

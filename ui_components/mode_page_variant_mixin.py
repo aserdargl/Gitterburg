@@ -71,8 +71,10 @@ class ModePageVariantMixin:
             for row, (_axis_key, label_key) in zip(controls["rows"], self._twist_axes_for_system(self._coordinate_system_for_mode(mode))):
                 row["label"].setText(label_sets["TR" if is_tr else "EN"][label_key])
 
-        def _add_twist_fields(self, mode):
+        def _add_twist_fields(self, mode, parent=None):
             group = self._make_group(PAGE_TITLES["EN"]["twist"])
+            if parent is not None:
+                group.setParent(parent)
             toggles_row = QWidget()
             toggles_layout = QHBoxLayout(toggles_row)
             toggles_layout.setContentsMargins(0, 0, 0, 0)

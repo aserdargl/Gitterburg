@@ -96,7 +96,11 @@ def test_parallel_blocks_match_serial_exactly(features, workers):
         for reference, result in zip(serial.mesh_chunks, parallel.mesh_chunks):
             np.testing.assert_array_equal(reference.vertices, result.vertices)
             np.testing.assert_array_equal(reference.faces, result.faces)
-        np.testing.assert_array_equal(serial.display_mesh.vertices, parallel.display_mesh.vertices)
+        from services.bounded_mesh_display import iter_display_mesh_parts
+        for reference, result in zip(iter_display_mesh_parts(serial), iter_display_mesh_parts(parallel)):
+            np.testing.assert_array_equal(reference.vertices, result.vertices)
+            np.testing.assert_array_equal(reference.faces, result.faces)
+        assert serial.display_mesh is parallel.display_mesh is None
         assert parallel.profile["generation_parallel_workers"] == workers
         assert progress == sorted(progress)
     finally:

@@ -78,7 +78,7 @@ class MainWindowProjectRestoreMixin:
         for mode in self.all_modes:
             if self._is_fusion_mode(mode) or mode == CORE_LAYERS_MODE:
                 yield from self._restore_sequential_steps(mode, fusion.get(mode, {}), "Structure ")
-        self._restore_project_navigation(state)
+        yield from self._restore_project_navigation_steps(state)
         yield
         self._restore_project_appearance(state, version)
         yield
@@ -315,6 +315,25 @@ class MainWindowProjectRestoreMixin:
         self._restore_merge_states(attributes.merges, merges)
 
     def _restore_project_navigation(self, state: dict) -> None:
+        main_tab, sub_tab = self._project_navigation_target(state)
+        self.switch_main_tab(main_tab)
+        self.switch_sub_tab(sub_tab)
+
+    def _restore_project_navigation_steps(self, state):
+        main_tab, mode = self._project_navigation_target(state)
+        if main_tab == "tpms" and self.current_main_tab != main_tab:
+            self._tpms_default_pending_modes = set(self.sub_tabs_by_main[main_tab])
+        self._leave_current_mode(mode)
+        self.current_main_tab = main_tab
+        self.current_mode = self.live_preview_mode = mode
+        self.navigation_builder.refresh_sub_tabs()
+        yield
+        yield from self._ensure_mode_page_steps(mode)
+        self.stacked_widget.setCurrentIndex(self.page_index_by_mode[mode])
+        yield
+        yield from self._finish_navigation_steps(mode)
+
+    def _project_navigation_target(self, state: dict):
         main_tab = state.get("main_tab_id", "lattice")
         fallback = self.sub_tabs_by_main.get(main_tab, ["Normal"])[0]
         sub_tab = state.get("sub_tab_id", fallback)
@@ -324,8 +343,7 @@ class MainWindowProjectRestoreMixin:
             main_tab = "tpms"
         if sub_tab not in self.sub_tabs_by_main.get(main_tab, []):
             sub_tab = self.sub_tabs_by_main[main_tab][0]
-        self.switch_main_tab(main_tab)
-        self.switch_sub_tab(sub_tab)
+        return main_tab, sub_tab
 
     def _restore_project_appearance(self, state: dict, version: int) -> None:
         appearance = state.get("appearance", {})

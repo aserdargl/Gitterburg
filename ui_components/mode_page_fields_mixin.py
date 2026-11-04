@@ -30,7 +30,6 @@ from services.z_origin_constants import (
 from ui_components.structure_combo_tooltips import apply_structure_item_tooltips
 from ui_components.structure_equation_selection import sync_structure_equation_editor
 from ui_components.unit_cell_geometry_controls import (
-    create_unit_cell_geometry_group,
     unit_cell_metric_input_keys,
 )
 from services.model_service_constants import (
@@ -69,10 +68,9 @@ from .density_thickness_pair_constants import (
     DENSITY_THICKNESS_SOURCE_PROPERTY,
     THICKNESS_SOURCE,
 )
-from .gradient_spatial_profile_editor import add_gradient_spatial_profile_editor
+from .gradient_spatial_profile_editor import add_gradient_spatial_profile_editor_steps
 
 from ui_components.node_sphere_controls import refresh_node_sphere_control
-from .collapsible_group_box import create_collapsible_group_box
 
 _UNIT_CELL_GROUP_BUILDING = object()
 
@@ -85,15 +83,24 @@ _SLIDER_SCALE = 100  # integer / scale = float value
 
 class ModePageFieldsMixin:
         def _add_mode_specific_fields(self, mode, layout):
+            from ui_components.gui_slices import drain_slices
+
+            drain_slices(self._add_mode_specific_fields_steps(mode, layout))
+
+        def _add_mode_specific_fields_steps(self, mode, layout):
             if mode == "Normal":
                 self._add_density_mode_input(layout, "Normal", "Normal_dens", "Relative Density")
+                yield
                 self.add_input(layout, "Normal_cell", "Unit Cell Size", 1, "mm")
+                yield
                 self._connect_density_thickness_dependencies("Normal")
+                yield
 
             elif mode == "Gradient":
                 # ── Mode toggle ───────────────────────────────────────────────
                 self.app._gradient_mode = "density"
                 font_px = self._input_button_font_px()
+                yield
 
                 _style_active = (
                     f"QPushButton {{ background:{C_BTN_GREEN}; color:white; font-weight:700; "
@@ -106,31 +113,46 @@ class ModePageFieldsMixin:
                 )
 
                 btn_dens = QPushButton("Density")
+                yield
                 btn_dens.setFixedSize(50, 24)
                 btn_cell = QPushButton("Cell Pitch")
+                yield
                 btn_cell.setFixedSize(58, 24)
                 btn_dens.setStyleSheet(_style_active)
+                yield
                 btn_cell.setStyleSheet(_style_idle)
+                yield
                 self.app._gradient_btn_density  = btn_dens
                 self.app._gradient_btn_cell     = btn_cell
-                gradient_host = create_collapsible_group_box("Gradient")
+                gradient_host = self._make_group("Gradient")
+                yield
                 gradient_layout = gradient_host.layout()
                 self.app._gradient_parameter_button = gradient_host
 
                 # Cell Pitch density stays visible and is enabled with its mode.
                 cp_wrap = QWidget()
+                yield
                 cp_wrap_lay = QHBoxLayout(cp_wrap)
+                yield
                 cp_wrap_lay.setContentsMargins(0, 0, 0, 0)
                 cp_wrap_lay.setSpacing(4)
                 cp_label = QLabel("R.Density")
+                yield
                 cp_input = QLineEdit("30")
+                yield
                 cp_input.setValidator(self._numeric_input_validator("g_cp_dens", "%"))
+                yield
                 cp_input.setFixedSize(52, 20)
                 cp_input.setStyleSheet(self.app._global_line_edit_style())
+                yield
                 cp_unit = QLabel("%")
+                yield
                 cp_wrap_lay.addWidget(cp_label)
+                yield
                 cp_wrap_lay.addWidget(cp_input)
+                yield
                 cp_wrap_lay.addWidget(cp_unit)
+                yield
                 cp_wrap.setEnabled(False)
                 self.app.inputs["g_cp_dens"] = cp_input
                 self.app.input_meta["g_cp_dens"] = {
@@ -141,67 +163,95 @@ class ModePageFieldsMixin:
 
                 # ── Unit Cell Size (always visible) ──────────────────────────
                 self.add_input(layout, "g_cell", "Unit Cell Size", 1, "mm")
+                yield
                 self.app._gradient_parameter_host = gradient_host
 
                 mode_layout = QHBoxLayout()
+                yield
                 mode_layout.setContentsMargins(0, 0, 0, 0)
                 mode_layout.setSpacing(4)
                 mode_layout.addWidget(btn_dens)
+                yield
                 mode_layout.addWidget(btn_cell)
+                yield
                 mode_layout.addWidget(cp_wrap)
+                yield
                 mode_layout.addStretch()
                 gradient_layout.addLayout(mode_layout)
+                yield
 
                 helical_layout = QHBoxLayout()
+                yield
                 helical_layout.setContentsMargins(0, 0, 0, 0)
                 helical_layout.setSpacing(4)
                 helical_toggle = QPushButton("Helical")
+                yield
                 helical_toggle.setCheckable(True)
                 helical_toggle.setFixedSize(56, 24)
                 helical_toggle.setStyleSheet(_style_idle)
+                yield
                 self.app.inputs["g_helical_en"] = helical_toggle
                 self.app.input_meta["g_helical_en"] = {"label": None, "unit": None, "base_text": "Helical", "row": gradient_host}
                 helical_layout.addWidget(helical_toggle)
+                yield
                 turns_label = QLabel("Helical Turns")
+                yield
                 turns_label.setFixedWidth(72)
                 turns_label.setStyleSheet("font-size: 10px; color: #1E3018;")
+                yield
                 turns_field = QLineEdit("1.0")
+                yield
                 turns_field.setAlignment(Qt.AlignCenter)
                 turns_field.setValidator(QDoubleValidator())
+                yield
                 turns_field.setFixedWidth(48)
                 turns_field.setEnabled(False)
                 self.app.inputs["g_helical_turns"] = turns_field
                 self.app.input_meta["g_helical_turns"] = {"label": turns_label, "unit": None, "base_text": "Helical Turns", "row": gradient_host}
                 helical_layout.addWidget(turns_label)
+                yield
                 helical_layout.addWidget(turns_field)
+                yield
                 helical_layout.addStretch()
 
                 soft_row = QHBoxLayout()
+                yield
                 soft_row.setContentsMargins(0, 0, 0, 0)
                 soft_row.setSpacing(4)
                 soft_toggle = QPushButton("Soft")
+                yield
                 soft_toggle.setCheckable(True)
                 soft_toggle.setFixedSize(56, 24)
                 soft_toggle.setEnabled(False)
                 soft_toggle.setStyleSheet(_style_idle)
+                yield
                 self.app.inputs["g_helical_soft"] = soft_toggle
                 self.app.input_meta["g_helical_soft"] = {"label": None, "unit": None, "base_text": "Soft", "row": gradient_host}
                 soft_row.addWidget(soft_toggle)
+                yield
                 softness_label = QLabel("Softness")
+                yield
                 softness_label.setFixedWidth(72)
                 softness_label.setStyleSheet("font-size: 10px; color: #1E3018;")
+                yield
                 softness_label.setEnabled(False)
                 soft_row.addWidget(softness_label)
+                yield
                 softness_field = QLineEdit("1.1")
+                yield
                 softness_validator = QDoubleValidator(0.1, 10.0, 2)
+                yield
                 softness_validator.setLocale(QLocale(QLocale.C))
+                yield
                 softness_field.setValidator(softness_validator)
+                yield
                 softness_field.setAlignment(Qt.AlignCenter)
                 softness_field.setFixedWidth(48)
                 softness_field.setEnabled(False)
                 self.app.inputs["g_helical_softness"] = softness_field
                 self.app.input_meta["g_helical_softness"] = {"label": softness_label, "unit": None, "base_text": "Softness", "row": gradient_host}
                 soft_row.addWidget(softness_field)
+                yield
                 soft_row.addStretch()
                 self.app._gradient_helical_button = helical_toggle
                 self.app._gradient_soft_button = soft_toggle
@@ -219,12 +269,15 @@ class ModePageFieldsMixin:
                 helical_toggle.toggled.connect(_sync_helical_controls)
                 soft_toggle.toggled.connect(lambda _checked: _sync_helical_controls(helical_toggle.isChecked()))
                 _sync_helical_controls(False)
+                yield
 
                 # ── Column headers ────────────────────────────────────────────
                 hdr = QHBoxLayout()
+                yield
                 hdr.setContentsMargins(0, 0, 0, 0)
                 hdr.setSpacing(4)
                 hdr.addSpacing(86)
+                yield
                 self.app._gradient_hdr = []
                 for lbl in ["Start (%)", "Middle (%)", "End (%)"]:
                     h = QLabel(lbl)
@@ -233,8 +286,10 @@ class ModePageFieldsMixin:
                     h.setAlignment(Qt.AlignCenter)
                     hdr.addWidget(h)
                     self.app._gradient_hdr.append(h)
+                yield
                 hdr.addStretch()
                 gradient_layout.addLayout(hdr)
+                yield
 
                 # ── Axis rows ─────────────────────────────────────────────────
                 self.app._gradient_axis_fields = []
@@ -246,7 +301,7 @@ class ModePageFieldsMixin:
                     ("y", "Y Axis", False),
                     ("z", "Z Axis", True),
                 ]:
-                    row_widget = QWidget()
+                    row_widget = QWidget(gradient_layout.parentWidget())
                     row = QHBoxLayout(row_widget)
                     row.setContentsMargins(0, 4, 0, 4)
                     row.setSpacing(4)
@@ -283,10 +338,13 @@ class ModePageFieldsMixin:
                     self.app._gradient_axis_fields.append((s_field, m_field, e_field))
                     self.app._gradient_axis_rows[axis_key] = row_widget
                     gradient_layout.addWidget(row_widget)
+                    yield
 
                 gradient_layout.addLayout(helical_layout)
+                yield
                 gradient_layout.addLayout(soft_row)
-                add_gradient_spatial_profile_editor(self.app, gradient_layout)
+                yield
+                yield from add_gradient_spatial_profile_editor_steps(self.app, gradient_layout)
                 profile_editor = self.app._gradient_profile_editor
 
                 # ── Toggle logic ──────────────────────────────────────────────
@@ -328,27 +386,37 @@ class ModePageFieldsMixin:
                 btn_dens.clicked.connect(lambda: _set_gradient_mode("density"))
                 btn_cell.clicked.connect(lambda: _set_gradient_mode("cell_pitch"))
                 self._set_gradient_coordinate_system("cartesian")
+                yield
 
             elif mode == "Anisotropic":
                 self.add_input(layout, "aniso_dens", "Relative Density", 30, "%")
+                yield
                 self.add_input(layout, "aniso_cx", "Unit Cell Size X", 1.5, "mm")
+                yield
                 self.add_input(layout, "aniso_cy", "Unit Cell Size Y", 1.0, "mm")
+                yield
                 self.add_input(layout, "aniso_cz", "Unit Cell Size Z", 0.5, "mm")
+                yield
 
             elif mode == "Graded":
                 self._add_graded_mode_selector(layout)
+                yield
                 hdr = QHBoxLayout()
+                yield
                 hdr.setContentsMargins(0, 4, 0, 0)
                 hdr.setSpacing(3)
                 hdr.addSpacing(27)
+                yield
                 for lbl in ["Start", "End"]:
                     h = QLabel(lbl)
                     h.setStyleSheet("font-size: 10px; color: #2F2414; font-weight: 600;")
                     h.setFixedWidth(46)
                     h.setAlignment(Qt.AlignCenter)
                     hdr.addWidget(h)
+                yield
                 hdr.addStretch()
                 layout.addLayout(hdr)
+                yield
                 self.app._graded_unit_labels = []
                 for axis_lbl, ks_key, ke_key in [
                     ("X", "gr_xs", "gr_xe"),
@@ -400,34 +468,55 @@ class ModePageFieldsMixin:
                         row.addWidget(dens_unit)
                     row.addStretch()
                     layout.addLayout(row)
+                yield
                 self._on_graded_mode_changed(getattr(self.app, "graded_mode_value", "mm"))
+                yield
 
             elif mode == "Shift":
                 self._add_density_mode_input(layout, "Shift", "Shift_dens", "Relative Density")
+                yield
                 self.add_input(layout, "Shift_cell", "Unit Cell Size", 1, "mm")
+                yield
                 self._connect_density_thickness_dependencies("Shift")
+                yield
                 self.add_input(layout, "shift_axis", "Shift Axis", is_dropdown=True, combo_items=AXES_ITEMS, wide=196)
+                yield
                 self.add_input(layout, "shift_angle", "Shift Angle", 45, "deg")
+                yield
 
             elif mode == WALL_LAYERS_MODE:
                 self._add_density_mode_input(layout, mode, "Wall Layers_dens", "Relative Density")
+                yield
                 result = QLabel("Generated Thickness: -")
+                yield
                 result.setProperty("role", "subtle")
+                yield
                 result.hide()
+                yield
                 self.add_input(layout, "Wall Layers_cell", "Unit Cell Size", 1, "mm")
+                yield
                 self._connect_density_thickness_dependencies(mode)
+                yield
                 self.add_input(layout, f"{mode}{CENTER_GAP_INPUT_SUFFIX}", "Gap", CENTER_GAP_DEFAULT_MM, "mm")
+                yield
 
             elif mode == "Hierarchic":
                 self.add_input(layout, "hi_dens", "Relative Density", 30, "%")
+                yield
                 self.add_input(layout, "hi_c1", "Primary Cell Size", 2.0, "mm")
+                yield
                 self.add_input(layout, "hi_c2", "Secondary Cell Size", 0.5, "mm")
+                yield
                 self.add_input(layout, "hi_family2", "Secondary Family", is_dropdown=True, combo_items=["TPMS", TRUSS_LATTICE_LABEL, "Porous"], wide=196)
+                yield
                 self.add_input(layout, "hi_type2", "Secondary Structure", is_dropdown=True, combo_items=self._items_for_mode("Hierarchic"), wide=196)
+                yield
                 self.add_input(layout, "hi_blend", "Blend Strength", 0.35, "0-1")
+                yield
                 family_combo = self.app.inputs["hi_family2"]
                 lattice_combo = self.app.inputs["hi_type2"]
                 family_combo.setCurrentText(self._family_label_from_key(self._family_for_mode("Hierarchic")))
+                yield
 
                 def _on_secondary_family_change(text):
                     current = lattice_combo.currentText()
@@ -440,6 +529,7 @@ class ModePageFieldsMixin:
 
                 family_combo.currentTextChanged.connect(_on_secondary_family_change)
                 _on_secondary_family_change(family_combo.currentText())
+                yield
 
         def _add_wall_layers_fields(self, layout) -> None:
             """Add Wall Layers mode parameters and layer controls."""
@@ -800,15 +890,20 @@ class ModePageFieldsMixin:
                     self.app._wall_param_sync_active = False
 
         def add_input(self, layout, key, label_text, default_val="", unit_text="", is_dropdown=False, combo_items=None, wide=False):
-            row_widget = QWidget()
+            from ui_components.gui_slices import drain_slices
+
+            drain_slices(self.add_input_steps(layout, key, label_text, default_val, unit_text, is_dropdown, combo_items, wide))
+
+        def add_input_steps(self, layout, key, label_text, default_val="", unit_text="", is_dropdown=False, combo_items=None, wide=False):
+            row_widget = QWidget(layout.parentWidget())
             row = QHBoxLayout(row_widget)
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(self._form_row_spacing_px())
-            label = QLabel(label_text)
+            label = QLabel(label_text, row_widget)
             label.setMinimumWidth(self._form_label_min_width_px())
 
             if is_dropdown:
-                widget = QComboBox()
+                widget = QComboBox(row_widget)
                 widget.addItems(combo_items or [])
                 widget.setCurrentText(str(default_val))
                 apply_structure_item_tooltips(widget)
@@ -816,6 +911,7 @@ class ModePageFieldsMixin:
                 widget.setMinimumWidth(combo_width)
                 widget.setMaximumWidth(combo_width)
                 widget.setStyleSheet(self._combo_style())
+                yield
                 view = widget.view()
                 view.setStyleSheet(
                     "background-color: #FFFFFF !important; color: #1F1F1F !important; "
@@ -828,7 +924,7 @@ class ModePageFieldsMixin:
                 if hasattr(view, "viewport") and view.viewport():
                     view.viewport().setStyleSheet("background: #FFFFFF !important;")
             else:
-                widget = QLineEdit(str(default_val))
+                widget = QLineEdit(str(default_val), row_widget)
                 widget.setAlignment(Qt.AlignLeft)
                 widget.setValidator(self._numeric_input_validator(key, unit_text))
                 widget.setMinimumWidth(self._numeric_input_width_px())
@@ -837,24 +933,28 @@ class ModePageFieldsMixin:
                 widget.setMaximumHeight(20)
                 widget.setStyleSheet(self.app._global_line_edit_style())
 
+            yield
             self.app.inputs[key] = widget
             self.app.input_meta[key] = {"label": label, "unit": None, "base_text": label_text, "row": row_widget}
-            unit_label = self._mesh_unit_combo(key, unit_text) or QLabel(unit_text)
+            unit_label = self._mesh_unit_combo(key, unit_text) or QLabel(unit_text, row_widget)
             unit_label.setMinimumWidth(24)
             self.app.input_meta[key]["unit"] = unit_label
             auto_button = self._mesh_auto_button(key, unit_text)
 
             row.addWidget(label)
             row.addWidget(widget)
+            yield
             row.addWidget(unit_label)
             if auto_button is not None:
                 row.addWidget(auto_button)
             row.addStretch()
             layout.addWidget(row_widget)
+            yield
             if auto_button is not None:
                 self._connect_auto_mesh_dimensions(key)
                 self._refresh_auto_mesh_value(key)
-            self._add_z_origin_input(layout, key)
+            if key.endswith("_lz"):
+                yield from self._add_z_origin_selector_steps(layout, key[:-3])
 
         def _add_z_origin_input(self, layout, dimension_key: str) -> None:
             """Add the shared Z-range selector after a sample-height input."""
@@ -863,11 +963,16 @@ class ModePageFieldsMixin:
             self._add_z_origin_selector(layout, dimension_key[:-3])
 
         def _add_z_origin_selector(self, layout, mode: str) -> None:
+            from ui_components.gui_slices import drain_slices
+
+            drain_slices(self._add_z_origin_selector_steps(layout, mode))
+
+        def _add_z_origin_selector_steps(self, layout, mode: str) -> None:
             """Add one shared Z-range selector for a generation mode."""
             key = z_origin_input_key(mode)
             if key in self.app.inputs:
                 return
-            self.add_input(
+            yield from self.add_input_steps(
                 layout, key, Z_ORIGIN_LABEL,
                 Z_ORIGIN_POSITIVE_LABEL, is_dropdown=True,
                 combo_items=list(Z_ORIGIN_OPTIONS), wide=196,
@@ -1014,12 +1119,20 @@ class ModePageFieldsMixin:
 
         def refresh_lattice_family_ui(self):
             """Refresh controls while preserving valid explicit selections."""
+            from ui_components.gui_slices import drain_slices
+
+            drain_slices(self.refresh_lattice_family_ui_steps())
+
+        def refresh_lattice_family_ui_steps(self):
+            """Refresh controls while preserving valid explicit selections."""
             for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic", "Wall Layers"]:
                 self._refresh_family_specific_controls(mode)
                 self._replace_mode_structure_items(mode)
+                yield
             secondary = self.app.inputs.get("hi_type2")
             if secondary is not None:
                 self._replace_combo_items(secondary, self._hierarchic_secondary_items())
+                yield
             for mode_name in ("Hybrid", *FUSION_WORKSPACE_MODES):
                 state = self.app.sequential_pages[mode_name]
                 for region in state.structures:
@@ -1031,17 +1144,21 @@ class ModePageFieldsMixin:
                     else:
                         family = self._family_key_from_text(region["family"].currentText())
                     self._replace_region_structure_items(region, family)
+                    yield
             for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic", "Wall Layers"]:
                 box = self.app.page_meta.get(mode, {}).get("equation_box")
                 if box is not None:
                     self._set_equation_text(box, self._mode_equation_text(mode))
+                    yield
             hybrid_box = self.app.page_meta.get("Hybrid", {}).get("equation_box")
             if hybrid_box is not None:
                 self._set_equation_text(hybrid_box, self._hybrid_equation_text())
+                yield
             for mode_name in FUSION_WORKSPACE_MODES:
                 fusion_box = self.app.page_meta.get(mode_name, {}).get("equation_box")
                 if fusion_box is not None:
                     self._set_equation_text(fusion_box, self._sequential_equation_text(mode_name))
+                    yield
 
         def reset_tpms_mode_selection(self, mode: str) -> None:
             """Reset one newly restored TPMS page to the shared Gyroid default."""
@@ -1073,23 +1190,36 @@ class ModePageFieldsMixin:
             self._sync_unit_cell_geometry_group(mode)
 
         def _sync_unit_cell_geometry_group(self, mode: str) -> None:
+            from ui_components.gui_slices import drain_slices
+
+            drain_slices(self._sync_unit_cell_geometry_group_steps(mode))
+
+        def _sync_unit_cell_geometry_group_steps(self, mode):
             if self._family_for_mode(mode) == "lattice":
-                self._add_unit_cell_geometry_group(mode)
-                return
-            self._remove_unit_cell_geometry_group(mode)
+                yield from self._add_unit_cell_geometry_group_steps(mode)
+            else:
+                self._remove_unit_cell_geometry_group(mode)
 
         def _add_unit_cell_geometry_group(self, mode: str) -> None:
+            from ui_components.gui_slices import drain_slices
+
+            drain_slices(self._add_unit_cell_geometry_group_steps(mode))
+
+        def _add_unit_cell_geometry_group_steps(self, mode):
+            from ui_components.unit_cell_geometry_controls import create_unit_cell_geometry_group_steps
+
             geometry = self.app.page_meta.get(mode, {}).get("unit_cell_geometry")
             if not geometry or geometry.get("group") is not None:
                 return
             geometry["group"] = _UNIT_CELL_GROUP_BUILDING
-            group = create_unit_cell_geometry_group(self, mode)
-            group.hide()
             layout = geometry["layout"]
+            group = yield from create_unit_cell_geometry_group_steps(self, mode, layout.parentWidget())
+            group.hide()
             anchor = geometry["before"]
             sample = self.app.page_meta[mode].get("section_titles", {}).get("sample")
             index = layout.indexOf(anchor) + (1 if anchor is sample else 0)
             layout.insertWidget(index, group)
+            yield
             geometry["group"] = group
             group.show()
             layout.activate()

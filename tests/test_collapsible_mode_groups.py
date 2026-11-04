@@ -73,13 +73,14 @@ class CollapsibleModeGroupsTest(unittest.TestCase):
         layout = QVBoxLayout(page)
         layout.addWidget(anchor)
         geometry = {"group": None, "layout": layout, "before": anchor}
-        host = SimpleNamespace(app=SimpleNamespace(page_meta={"Normal": {"unit_cell_geometry": geometry}}))
+        host = ModePageBuilder(SimpleNamespace(page_meta={"Normal": {"unit_cell_geometry": geometry}}))
         def build(*args):
             ModePageFieldsMixin._add_unit_cell_geometry_group(host, "Normal")
+            yield
             return group
-        with patch("ui_components.mode_page_fields_mixin.create_unit_cell_geometry_group", side_effect=build) as factory:
+        with patch("ui_components.unit_cell_geometry_controls.create_unit_cell_geometry_group_steps", side_effect=build) as factory:
             ModePageFieldsMixin._add_unit_cell_geometry_group(host, "Normal")
-        factory.assert_called_once_with(host, "Normal")
+        factory.assert_called_once_with(host, "Normal", page)
         self.assertIs(group, geometry["group"])
         self.assertEqual(2, layout.count())
 

@@ -362,7 +362,12 @@ class MainWindowLayoutMixin:
         if mode in self._created_mode_pages:
             return
         previous_keys = set(self.inputs)
-        page = yield from self.page_builder.mode_page_steps(mode, prepared)
+        self.page_builder._incremental_page_build = True
+        try:
+            page = yield from self.page_builder.mode_page_steps(mode, prepared)
+        finally:
+            self.page_builder._incremental_page_build = False
+            self.page_builder._incremental_page_container = None
         page.setGeometry(self.stacked_widget.contentsRect())
         for widget in [page, *page.findChildren(QWidget)]:
             widget.ensurePolished()
@@ -370,9 +375,7 @@ class MainWindowLayoutMixin:
                 widget.layout().activate()
             yield
         index = self.page_index_by_mode[mode]
-        selected = self.current_mode
-        self._install_mode_page(mode, index, page)
-        self.stacked_widget.setCurrentIndex(self.page_index_by_mode[selected])
+        self._install_mode_page(mode, index, page, select=False)
         yield
         self._bind_mode_page_state(mode, set(self.inputs) - previous_keys)
         yield
@@ -385,13 +388,17 @@ class MainWindowLayoutMixin:
         record_ui_performance_step(UI_STEP_MODE_PAGE_CREATED)
         return page, set(self.inputs) - previous_input_keys
 
-    def _install_mode_page(self, mode: str, index: int, page: QWidget) -> None:
+    def _install_mode_page(self, mode: str, index: int, page: QWidget, *, select=True) -> None:
         """Replace a lazy placeholder with its completed mode page."""
         old_widget = self.stacked_widget.widget(index)
-        self.stacked_widget.removeWidget(old_widget)
+        # Removing the active placeholder first would show another page and
+        # lay out its entire tree before immediately hiding it again.
+        replaced = self.stacked_widget.layout().replaceWidget(old_widget, page)
+        assert replaced is not None
+        old_widget.hide()
         old_widget.deleteLater()
-        self.stacked_widget.insertWidget(index, page)
-        self.stacked_widget.setCurrentIndex(index)
+        if select:
+            self.stacked_widget.setCurrentIndex(index)
         page.setGeometry(self.stacked_widget.contentsRect())
         page.updateGeometry()
         self.stacked_widget.updateGeometry()

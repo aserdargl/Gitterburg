@@ -16,7 +16,6 @@ from services.streamed_partition_geometry import empty_field_view
 from services.streamed_mesh_geometry import mesh_stats, surface_area
 from services.streamed_pipeline_models import MeshAccumulation
 from services.compute_backend_constants import CPU_STREAMED_COMPUTE_BACKEND
-from services.bounded_surface_preview import build_surface_preview
 from services.mesh_chunk_progress import MeshChunkProgress
 from services.streamed_partition_geometry import plan_bounds
 
@@ -29,8 +28,6 @@ def accumulate_bounded_mesh(plan, generate, stage_reporter, cancel_check, includ
         profiler.set(BLOCK_WORKERS_PROFILE_KEY, workers)
     chunks = DiskMeshChunks()
     view = empty_field_view(plan)
-    signed_view = np.empty_like(view)
-    boundary_view = np.empty_like(view)
     solid = valid = 0
     area = 0.0
     try:
@@ -51,15 +48,11 @@ def accumulate_bounded_mesh(plan, generate, stage_reporter, cancel_check, includ
                 valid += result.total_valid
                 if result.field_sample is not None:
                     view[np.ix_(*result.output_indices)] = result.field_sample
-                output = np.ix_(*result.output_indices)
-                signed_view[output] = result.signed_sample
-                boundary_view[output] = result.boundary_sample
                 del result
         _raise_if_cancelled(cancel_check)
-        display = build_surface_preview(signed_view, boundary_view, plan, zero_surface)
         return MeshAccumulation(
             np.empty((0, 3), dtype=np.float32), np.empty((0, 3), dtype=np.int32),
-            mesh_stats(solid, valid, area, plan), view, CPU_STREAMED_COMPUTE_BACKEND, chunks, display,
+            mesh_stats(solid, valid, area, plan), view, CPU_STREAMED_COMPUTE_BACKEND, chunks,
         )
     except BaseException:
         chunks.close()

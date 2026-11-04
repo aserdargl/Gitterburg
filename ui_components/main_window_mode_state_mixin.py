@@ -435,7 +435,8 @@ class MainWindowModeStateMixin(
                 self.current_mode = available_modes[0]
             self.navigation_builder.refresh_sub_tabs()
             self.switch_sub_tab(self.current_mode)
-            self.page_builder.refresh_lattice_family_ui()
+            if not getattr(self, "_incremental_navigation_requested", False):
+                self.page_builder.refresh_lattice_family_ui()
             self._sync_tpms_morphology_selector_visibility()
 
         def _set_tpms_morphology(self, morphology: str, phase: str) -> None:

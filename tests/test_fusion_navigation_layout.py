@@ -81,16 +81,17 @@ class FusionNavigationLayoutTest(unittest.TestCase):
         self.assertEqual("7", second[CORE_LAYER_HEIGHT_KEY].text())
 
     def test_legacy_fusion_sub_tabs_load_into_workspace(self):
-        from types import SimpleNamespace
         from unittest.mock import Mock
         from ui_components.main_window_project_restore_mixin import (
             MainWindowProjectRestoreMixin,
         )
 
+        class Host(MainWindowProjectRestoreMixin):
+            sub_tabs_by_main = SUB_TABS
+
         for old in (*FUSION_METHOD_DEFAULTS, "Fusion Studio"):
-            host = SimpleNamespace(
-                sub_tabs_by_main=SUB_TABS, switch_main_tab=Mock(), switch_sub_tab=Mock()
-            )
+            host = Host()
+            host.switch_main_tab, host.switch_sub_tab = Mock(), Mock()
             MainWindowProjectRestoreMixin._restore_project_navigation(
                 host, {"main_tab_id": "fusion", "sub_tab_id": old}
             )

@@ -313,12 +313,19 @@ def test_multiple_section_profile_uses_selected_region_mesh(host):
 
 
 def test_profile_worker_keeps_dialog_axis_range_precision_and_sample(host, monkeypatch):
-    class DormantThread:
+    from PySide6.QtCore import QObject, Signal
+
+    class DormantThread(QObject):
+        started = Signal()
+        finished = Signal()
+
         def __init__(self, parent):
-            self.started, self.finished = Mock(), Mock()
-            self.start, self.quit, self.deleteLater = Mock(), Mock(), Mock()
-        def wait(self, timeout):
-            return True
+            super().__init__(parent)
+            self.start = Mock()
+
+        def quit(self):
+            # Deliver the lifecycle signal, including retained-wrapper cleanup.
+            self.finished.emit()
     worker_factory = Mock()
     monkeypatch.setattr("ui_components.appearance_section_mixin.QThread", DormantThread)
     monkeypatch.setattr("ui_components.appearance_section_mixin._SectionProfileWorker", worker_factory)

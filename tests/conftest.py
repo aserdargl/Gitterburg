@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 import pytest
+from tests.qt_runtime_isolation import qt_runtime_isolation  # noqa: F401
 
 
 @pytest.fixture(scope="session", autouse=True)

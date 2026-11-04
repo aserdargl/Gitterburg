@@ -22,12 +22,20 @@ UNIT_CELL_TOOLTIP = "Changes the periodic unit-cell metric without changing the 
 
 def create_unit_cell_geometry_group(page_builder, mode: str):
     """Create the standalone metric-control group for a lattice generation page."""
-    group = create_collapsible_group_box(UNIT_CELL_GROUP_TITLE)
+    from ui_components.gui_slices import drain_slices
+
+    return drain_slices(create_unit_cell_geometry_group_steps(page_builder, mode))
+
+
+def create_unit_cell_geometry_group_steps(page_builder, mode: str, parent=None):
+    """Create the standalone metric-control group for a lattice generation page."""
+    group = create_collapsible_group_box(UNIT_CELL_GROUP_TITLE, parent or getattr(page_builder, "_incremental_page_container", None))
     group.setToolTip(UNIT_CELL_TOOLTIP)
     group_layout = group.layout()
-    page_builder.add_input(group_layout, _key(mode, UNIT_CELL_SYSTEM_KEY), UNIT_CELL_SYSTEM_LABEL, is_dropdown=True, combo_items=list(UNIT_CELL_SYSTEMS), wide=196)
-    page_builder.add_input(group_layout, _key(mode, UNIT_CELL_B_OVER_A_KEY), UNIT_CELL_B_OVER_A_LABEL, 1.0, "")
-    page_builder.add_input(group_layout, _key(mode, UNIT_CELL_C_OVER_A_KEY), UNIT_CELL_C_OVER_A_LABEL, 1.0, "")
+    yield
+    yield from page_builder.add_input_steps(group_layout, _key(mode, UNIT_CELL_SYSTEM_KEY), UNIT_CELL_SYSTEM_LABEL, is_dropdown=True, combo_items=list(UNIT_CELL_SYSTEMS), wide=196)
+    yield from page_builder.add_input_steps(group_layout, _key(mode, UNIT_CELL_B_OVER_A_KEY), UNIT_CELL_B_OVER_A_LABEL, 1.0, "")
+    yield from page_builder.add_input_steps(group_layout, _key(mode, UNIT_CELL_C_OVER_A_KEY), UNIT_CELL_C_OVER_A_LABEL, 1.0, "")
     _connect_visibility(page_builder, mode)
     return group
 

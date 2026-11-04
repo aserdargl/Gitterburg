@@ -3,8 +3,8 @@ from time import perf_counter
 
 from PySide6.QtCore import QObject, QTimer, Slot
 
-SLICE_INTERVAL_MS = 1
-SLICE_BUDGET_SECONDS = .004
+SLICE_INTERVAL_MS = 2
+SLICE_BUDGET_SECONDS = .002
 
 
 def drain_slices(iterator):
@@ -19,6 +19,9 @@ def drain_slices(iterator):
 class GuiSlices(QObject):
     """Keep iterator lifetime tied to its GUI owner."""
 
+    # Optional in-memory diagnostic hook; never perform trace I/O in the GUI loop.
+    step_observer = None
+
     def __init__(self, owner, iterator, done, failed):
         super().__init__(owner)
         self.iterator, self.done, self.failed = iterator, done, failed
@@ -27,6 +30,7 @@ class GuiSlices(QObject):
         owner._gui_slice_tasks.add(self)
         self.timer = QTimer(self)
         self.timer.setInterval(SLICE_INTERVAL_MS)
+        self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.advance)
         self.timer.start()
 
@@ -38,7 +42,7 @@ class GuiSlices(QObject):
         try:
             deadline = perf_counter() + SLICE_BUDGET_SECONDS
             while True:
-                next(self.iterator)
+                self._advance_step()
                 if perf_counter() >= deadline:
                     break
         except StopIteration as result:
@@ -52,6 +56,20 @@ class GuiSlices(QObject):
             failed = self.failed
             self.finish()
             failed(error)
+        if self.iterator is not None:
+            # Rearm after work, so a slow slice cannot queue a catch-up timeout.
+            self.timer.start()
+
+    def _advance_step(self):
+        observer = GuiSlices.step_observer
+        if observer is None:
+            return next(self.iterator)
+        before = _slice_location(self.iterator)
+        started = perf_counter()
+        try:
+            return next(self.iterator)
+        finally:
+            observer((perf_counter() - started) * 1000, before, _slice_location(self.iterator))
 
     def finish(self):
         self.parent()._gui_slice_tasks.discard(self)
@@ -59,3 +77,12 @@ class GuiSlices(QObject):
         self.iterator.close()
         self.iterator = self.done = self.failed = None
         self.deleteLater()
+
+
+def _slice_location(iterator):
+    locations = []
+    while getattr(iterator, "gi_frame", None) is not None:
+        frame = iterator.gi_frame
+        locations.append(f"{frame.f_code.co_name}:{frame.f_lineno}")
+        iterator = iterator.gi_yieldfrom or frame.f_locals.get("iterator")
+    return " -> ".join(locations)

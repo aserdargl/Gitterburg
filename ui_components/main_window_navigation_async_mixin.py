@@ -70,7 +70,7 @@ class MainWindowNavigationAsyncMixin:
         yield
         if self.current_mode != mode:
             return
-        self.page_builder.refresh_lattice_family_ui()
+        yield from self.page_builder.refresh_lattice_family_ui_steps()
         self._sync_tpms_morphology_selector_visibility()
         yield
         if self.current_mode != mode:

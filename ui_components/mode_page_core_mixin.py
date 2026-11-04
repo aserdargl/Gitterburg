@@ -139,7 +139,15 @@ class ModePageCoreMixin:
             return unavailable_merge_button_style(font_px)
 
         def _create_sandwich_row(self, mode: str, default_thickness: float = 1.0) -> QWidget:
-            row_widget = QWidget()
+            from ui_components.gui_slices import drain_slices
+
+            return drain_slices(self._create_sandwich_row_steps(mode, default_thickness))
+
+        def _create_sandwich_row_steps(self, mode, default_thickness=1.0, parent=None):
+            container = QWidget(parent)
+            layout = QVBoxLayout(container)
+            layout.setContentsMargins(0, 0, 0, 0)
+            row_widget = QWidget(container)
             row = QHBoxLayout(row_widget)
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(SANDWICH_ROW_SPACING)
@@ -149,6 +157,7 @@ class ModePageCoreMixin:
             toggle.setFixedSize(SANDWICH_TOGGLE_WIDTH, SANDWICH_AXIS_BUTTON_WIDTH)
             toggle.setStyleSheet(self._sandwich_toggle_button_style(False))
 
+            yield
             axis_group = QButtonGroup(row_widget)
             axis_group.setExclusive(True)
             axis_buttons = []
@@ -162,8 +171,9 @@ class ModePageCoreMixin:
                 button.toggled.connect(lambda checked, item=button: item.setStyleSheet(self._merge_method_button_style(checked)))
                 axis_group.addButton(button)
                 axis_buttons.append((axis, button))
+                yield
 
-            field = QLineEdit(str(default_thickness))
+            field = QLineEdit(str(default_thickness), row_widget)
             field.setAlignment(Qt.AlignLeft)
             validator = QDoubleValidator(0.01, 99999.9, 3)
             validator.setLocale(QLocale(QLocale.C))
@@ -214,12 +224,11 @@ class ModePageCoreMixin:
                 "base_text": "Panel Thickness",
                 "row": row_widget,
             }
-            container = QWidget()
-            layout = QVBoxLayout(container)
-            layout.setContentsMargins(0, 0, 0, 0)
             layout.addWidget(row_widget)
+            yield
             from ui_components.sandwich_dimension_controls import create_sandwich_dimension_row
             layout.addWidget(create_sandwich_dimension_row(self, mode, toggle))
+            yield
             layout.addWidget(create_sandwich_rounding_row(self, mode, toggle))
             return container
 
@@ -508,13 +517,15 @@ class ModePageCoreMixin:
             return [("x", "Twist X"), ("y", "Twist Y"), ("z", "Twist Z")]
 
         def _make_scroll_page(self):
-            scroll = _DragScrollArea()
+            scroll = _DragScrollArea(getattr(self.app, "stacked_widget", None))
             scroll.setObjectName("ModePageScroll")
             scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             scroll.setWidgetResizable(True)
             scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
             container = QWidget()
+            if getattr(self, "_incremental_page_build", False):
+                self._incremental_page_container = container
             container.setStyleSheet("background: transparent;")
             layout = QVBoxLayout(container)
             layout.setContentsMargins(8, 8, 8, 8)
@@ -527,6 +538,18 @@ class ModePageCoreMixin:
             return self.app.mode_titles.get(mode, mode)
 
         def _add_mode_page_header(
+            self, layout, mode: str, subtitle_text=None, coordinate_selector=False,
+            post_title_widgets=(), trailing_title_widgets=(),
+        ):
+            """Add the selected sub-tab name before all page content."""
+            from ui_components.gui_slices import drain_slices
+
+            return drain_slices(self._add_mode_page_header_steps(
+                layout, mode, subtitle_text, coordinate_selector,
+                post_title_widgets, trailing_title_widgets,
+            ))
+
+        def _add_mode_page_header_steps(
             self,
             layout,
             mode: str,
@@ -538,12 +561,15 @@ class ModePageCoreMixin:
             """Add the selected sub-tab name before all page content."""
             title = QLabel(self._mode_page_title_text(mode))
             self._configure_mode_page_title(title)
+            yield
             title_row = QHBoxLayout()
             title_row.setContentsMargins(0, 0, 0, 0)
             title_row.setSpacing(MODE_PAGE_HEADER_SPACING)
             title_row.addWidget(title)
             self._mode_header_layouts[mode] = title_row
+            yield
             morphology_selector = self._create_tpms_morphology_selector(mode)
+            yield
             if morphology_selector is not None:
                 title_row.addWidget(morphology_selector)
             for widget in post_title_widgets:
@@ -552,8 +578,10 @@ class ModePageCoreMixin:
             for widget in trailing_title_widgets:
                 title_row.addWidget(widget)
             layout.addLayout(title_row)
+            yield
             if coordinate_selector:
                 self._add_coordinate_selector(layout, mode)
+                yield
             return title, self._add_mode_page_subtitle(layout, subtitle_text)
 
         def _create_tpms_morphology_selector(self, mode: str) -> QWidget | None:
