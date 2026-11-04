@@ -5,7 +5,7 @@ from time import monotonic
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QTimer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 from shiboken6 import isValid
 
 
@@ -70,6 +70,32 @@ def reset_qt_runtime():
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
+def _registered_widgets(roots):
+    """Include unparented persistence controls owned by longer-lived hosts."""
+    from types import FunctionType, MethodType, ModuleType
+
+    pending, visited, widgets = list(roots), set(), set()
+    while pending:
+        value = pending.pop()
+        if id(value) in visited:
+            continue
+        visited.add(id(value))
+        if isinstance(value, (FunctionType, MethodType, ModuleType, type)):
+            continue
+        if isinstance(value, dict):
+            pending.extend(value.values())
+        elif isinstance(value, (tuple, list, set)):
+            pending.extend(value)
+        else:
+            if isinstance(value, QWidget):
+                widgets.add(value)
+            try:
+                pending.extend(vars(value).values())
+            except TypeError:
+                pass
+    return widgets
+
+
 @pytest.fixture(autouse=True)
 def qt_runtime_isolation(qt_application):
     """Every test starts and ends with an idle, independent scheduler runtime."""
@@ -80,7 +106,10 @@ def qt_runtime_isolation(qt_application):
     quit_on_close = qt_application.quitOnLastWindowClosed()
     yield
     drain_qt_runtime()
+    registered = _registered_widgets(previous)
     for widget in set(QApplication.topLevelWidgets()) - previous:
+        if widget in registered:
+            continue
         if not isValid(widget):
             continue
         ancestor = widget.parent()
