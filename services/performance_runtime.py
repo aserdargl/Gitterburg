@@ -104,8 +104,16 @@ def _select_vtk_backend(vtk: object) -> str:
 def _configure_process_priority(settings: PerformanceSettings) -> None:
     if os.name == "nt" and settings.priority_class is not None:
         try:
-            handle = ctypes.windll.kernel32.GetCurrentProcess()
-            ctypes.windll.kernel32.SetPriorityClass(handle, int(settings.priority_class))
+            # A private WinDLL keeps these prototypes local: other modules set
+            # GetCurrentProcess.restype to c_void_p on the shared windll, so the
+            # pseudo-handle came back as a 64-bit unsigned int that the untyped
+            # SetPriorityClass call could not convert, and the priority was never set.
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+            kernel32.SetPriorityClass.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
+            kernel32.SetPriorityClass.restype = ctypes.c_int
+            if not kernel32.SetPriorityClass(kernel32.GetCurrentProcess(), int(settings.priority_class)):
+                raise ctypes.WinError(ctypes.get_last_error())
         except Exception:
             _log.debug("Process priority class could not be set.", exc_info=True)
 
