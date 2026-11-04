@@ -20,6 +20,7 @@ import numpy as np
 
 from math import prod
 from services.bounded_mesh_accumulator import accumulate_bounded_mesh
+from services.streamed_threshold_sampling import pooled_partition_samples
 from services.streamed_model_features import (
     has_streamed_features, prepare_partition_grid, feature_signed_field,
     transform_partition_vertices,
@@ -828,23 +829,16 @@ def _global_density_threshold(
     """Approximate the global |field| percentile from sampled partitions."""
     if density_pct <= 0 or density_pct >= 100:
         raise ValueError("Relative density must be between 0 and 100.")
-    samples: list[np.ndarray] = []
-    sample_count = min(len(plan.partitions), _THRESHOLD_SAMPLE_BUDGET)
-    partition_budget = max(1, _THRESHOLD_SAMPLE_BUDGET // max(sample_count, 1))
-    for sample_index in range(sample_count):
-        partition = plan.partitions[sample_index * len(plan.partitions) // sample_count]
-        _report_stage(stage_reporter, _partition_stage("stream threshold brick", partition))
-        _raise_if_cancelled(cancel_check)
-        grid, field = _threshold_partition_field(
+    samples = pooled_partition_samples(
+        plan.partitions, _THRESHOLD_SAMPLE_BUDGET,
+        lambda partition: _threshold_partition_field(
             mode, values, lattice_family, lattice_eval, context, plan,
             partition, compute_backend, field_cache, profiler,
-        )
-        core = _threshold_partition_slices(plan, partition)
-        valid = field[core][grid.mask[core]]
-        if valid.size == 0:
-            continue
-        stride = max(1, int(np.ceil(valid.size / partition_budget)))
-        samples.append(valid[::stride].astype(np.float32, copy=True))
+        ),
+        lambda partition: _threshold_partition_slices(plan, partition),
+        compute_backend, cancel_check,
+        lambda partition: _report_stage(stage_reporter, _partition_stage("stream threshold brick", partition)),
+    )
     if not samples:
         raise ValueError("Boundary mask contains no valid voxels.")
     pooled = np.concatenate(samples)
