@@ -38,7 +38,6 @@ from services.core_layer_geometry import (
 )
 from services.custom_equation_evaluator import evaluate_saved_custom_equation
 from services.compute_backend_constants import (
-    COMPUTE_BACKEND_CPU,
     COMPUTE_BACKEND_CUDA,
     COMPUTE_BACKEND_OPENCL,
 )
@@ -282,7 +281,7 @@ def _evaluate_structure_field(
 
 def _requires_exact_cpu_fallback(preference: str | None) -> bool:
     return preference in {
-        COMPUTE_BACKEND_CPU, COMPUTE_BACKEND_CUDA, COMPUTE_BACKEND_OPENCL,
+        COMPUTE_BACKEND_CUDA, COMPUTE_BACKEND_OPENCL,
     }
 
 

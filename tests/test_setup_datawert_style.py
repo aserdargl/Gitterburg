@@ -19,6 +19,13 @@ REMOVED_ADDIN_FUNCTION = "register_" + "solid" + "works" + "_addin"
 
 class DataWertStyleSetupTests(unittest.TestCase):
     def setUp(self):
+        runtime = tempfile.TemporaryDirectory(prefix="gitterburg-setup-test-")
+        self.addCleanup(runtime.cleanup)
+        for name in ("BUILD_LOCK_FILE", "BUILD_SEQUENCE_FILE"):
+            isolated_path = Path(runtime.name) / getattr(build_setup, name).name
+            setting = patch.object(build_setup, name, isolated_path)
+            setting.start()
+            self.addCleanup(setting.stop)
         self.build_source = (ROOT / "build_setup.py").read_text(encoding="utf-8")
         self.builder_source = (ROOT / "setup_builder_ui.py").read_text(encoding="utf-8")
 

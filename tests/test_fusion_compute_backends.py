@@ -20,7 +20,6 @@ from services.model_field_evaluator import (
     evaluate_model_field,
 )
 from services.result import Result
-from services.fusion_field_compute_result import FusionFieldComputeResult
 
 
 class FusionComputeBackendsTest(unittest.TestCase):
