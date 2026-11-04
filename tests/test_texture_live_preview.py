@@ -56,8 +56,8 @@ class _TexturePreviewHost(MainWindowGeometryProjectMixin):
         self.plotter = _Plotter()
         self._background_tasks = {}
 
-    def _start_background_task(self, task_id, message, task, on_success, *args):
-        """Execute the worker deterministically while preserving its result callback."""
+    def submit_background(self, key, task, on_success, **kwargs):
+        """Execute detached preparation deterministically for geometry assertions."""
         on_success(task())
 
     def _inputs(self) -> dict:

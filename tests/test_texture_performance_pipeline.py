@@ -120,10 +120,10 @@ def test_texture_page_uses_thumbnail_gallery_and_direct_effect_preview() -> None
     assert "schedule_texture_preview" in source
     assert "effect.currentIndexChanged.connect(self.app.preview_texture_operation)" in source
     assert "effect.currentIndexChanged.connect(self.app.schedule_texture_preview)" not in source
-    assert "TEXTURE_PREVIEW_DEBOUNCE_MS" not in action_source
+    assert "TEXTURE_PREVIEW_DEBOUNCE_MS = 100" in action_source
     assert "_texture_auto_preview_timer" not in action_source + state_source
     assert "control.setKeyboardTracking(True)" in source
-    assert "self._preview_texture_displacement()" in action_source.split("def schedule_texture_preview", 1)[1].split("def _preview_texture_displacement", 1)[0]
+    assert "timer.timeout.connect(self._preview_texture_displacement)" in action_source.split("def schedule_texture_preview", 1)[1]
 
 
 def test_texture_page_uses_requested_action_and_history_layout() -> None:

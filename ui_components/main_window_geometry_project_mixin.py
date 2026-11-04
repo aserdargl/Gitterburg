@@ -1,4 +1,6 @@
 import numpy as np
+from services.render_scheduler import request_plotter_render
+
 from pathlib import Path
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QInputDialog
@@ -145,7 +147,7 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
                 self.plotter.clear()
             if getattr(self, "plotter", None) is not None:
                 self.plotter.renderer.SetBackground(0.93, 0.93, 0.93)
-                self.plotter.render()
+                request_plotter_render(self.plotter)
             self.preview_hint.show()
             self.status.setText(UI_LABELS[self.current_language]["status_cleared"])
 
@@ -418,19 +420,7 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
             if self.texture_preview_source_mesh is None:
                 self._capture_texture_preview_source(controller.selected_face_indices)
             selected = set(getattr(self, "_texture_apply_selected_faces", controller.selected_face_indices))
-            from services.texture.processing_constants import TEXTURE_PREVIEW_BACKGROUND_FACE_THRESHOLD
-            physical_preview = self._selected_texture_operation() != "equation" and "Texture Studio_feature_size" in self.inputs
-            if self._selected_texture_operation() == "coating" or physical_preview or self.texture_preview_source_mesh.n_cells > TEXTURE_PREVIEW_BACKGROUND_FACE_THRESHOLD:
-                self._start_async_texture_preview(selected)
-                return
-            mesh, preview_selected = self._build_texture_preview_mesh(selected)
-            if mesh is None:
-                return
-            self._show_texture_preview_overlay(
-                mesh,
-                preview_selected,
-                highlight_processed_surface=True,
-            )
+            self._start_async_texture_preview(selected)
 
         def apply_texture_operation(self) -> None:
             """Apply full-quality Texture geometry outside the UI thread."""
@@ -554,6 +544,13 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
             self._texture_preview_cache = key, self._texture_mesh_payload(mesh), frozenset(preview_selected)
 
         def _clear_texture_preview_cache(self) -> None:
+            timer = getattr(self, "_texture_preview_debounce", None)
+            if timer is not None:
+                timer.stop()
+            cancel = getattr(self, "cancel_background_key", None)
+            if cancel is not None:
+                from services.texture.processing_constants import TEXTURE_PREVIEW_TASK_ID
+                cancel(TEXTURE_PREVIEW_TASK_ID)
             self._texture_preview_cache = None
             self._texture_preview_source_cache = None
             self._texture_async_proxy_cache = None
@@ -575,7 +572,7 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
             self._set_texture_base_actors_visible(False)
             self.selection_controller.remove_selection_visual()
             self.plotter.add(overlay)
-            self.plotter.render()
+            request_plotter_render(self.plotter)
 
         def _create_texture_preview_overlay(self, mesh, selected_indices, highlight_processed_surface):
             """Create one non-pickable preview actor without replacing the editable mesh."""
@@ -619,7 +616,7 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
             self._texture_preview_overlay = None
             self._set_texture_base_actors_visible(True)
             if self.plotter is not None:
-                self.plotter.render()
+                request_plotter_render(self.plotter)
 
         def _restore_texture_preview_mesh(self) -> None:
             source = self.texture_preview_source_mesh
@@ -631,7 +628,7 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
             self._clear_texture_preview_cache()
             self.selection_controller.selected_face_indices = selected
             self.selection_controller.update_selection_visual()
-            self.plotter.render()
+            request_plotter_render(self.plotter)
 
         def _start_texture_apply_task(self) -> None:
             source = self.texture_preview_source_mesh
