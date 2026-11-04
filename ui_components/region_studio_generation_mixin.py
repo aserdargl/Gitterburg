@@ -225,6 +225,8 @@ class RegionStudioGenerationMixin:
             process.start(program, args)
 
         def _region_studio_process_running(self) -> bool:
+            if any(state[0] == "region-result" for state in getattr(self.app, "_background_key_tasks", {}).values()):
+                return True
             process = getattr(self.app, "_region_generation_process", None)
             return bool(process is not None and process.state() != QProcess.ProcessState.NotRunning)
 
@@ -254,6 +256,9 @@ class RegionStudioGenerationMixin:
 
         def cancel_region_generation(self) -> bool:
             scheduled = self.app.region_live_preview_scheduler.cancel_all()
+            if any(state[0] == "region-result" for state in getattr(self.app, "_background_key_tasks", {}).values()):
+                self.app._region_generation_cancelled = True
+                scheduled = True
             process = getattr(self.app, "_region_generation_process", None)
             if process is None or process.state() == QProcess.ProcessState.NotRunning:
                 return scheduled
@@ -319,43 +324,72 @@ class RegionStudioGenerationMixin:
                 self._region_studio_generation_cleanup(busy_buttons)
                 self._region_studio_set_status(f"Region Studio generate failed: {reason}")
                 return
-            try:
-                model = load_generated_model_npz(output_path)
-                single_input = getattr(self.app, "_region_generation_single_input", None)
-                if single_input is not None:
-                    model = self.app.region_single_model_builder.integrate_generated_model(single_input, model)
-                self.app.current_model = model
-                gradient_available = self.app._gradient_data_available("gradient")
-                csa_available = self.app._gradient_data_available("csa")
-                field_available = self.app._gradient_data_available("field")
-                self.app.gradient_enabled = bool(
-                    getattr(self.app, "_region_generation_gradient_requested", False) and gradient_available
-                )
-                self.app.csa_enabled = bool(
-                    not self.app.gradient_enabled
-                    and getattr(self.app, "_region_generation_csa_requested", False)
-                    and csa_available
-                )
-                self.app.field_view_enabled = bool(
-                    not self.app.gradient_enabled
-                    and not self.app.csa_enabled
-                    and getattr(self.app, "_region_generation_field_requested", False)
-                    and field_available
-                )
-                self.app._render_current_model("Region Studio", preview=preview)
-                if not preview:
-                    self.app.record_last_generated_product(self.app.current_mode)
-                    self.app._complete_product_action(REGION_PRODUCT_CACHE_KEY)
-                prefix = getattr(self.app, "_region_generation_status_prefix", None)
-                label = prefix or f"Region Studio {'preview' if preview else 'generate'}"
-                self._region_studio_set_status(self._region_studio_model_status(label, model))
-                self._region_studio_show_generation_warnings(model)
-            except Exception as exc:
+            single_input = copy.deepcopy(getattr(self.app, "_region_generation_single_input", None))
+            builder = self.app.region_single_model_builder
+            loader = self.app.region_model_cache_loader
+            cache_dir = getattr(self.app, "_region_generation_cache_dir", None)
+            signature = getattr(self.app, "_region_generation_region_signature", None)
+            temp_dir = getattr(self.app, "_region_generation_temp_dir", None)
+
+            def prepare():
+                try:
+                    model = load_generated_model_npz(output_path)
+                    if single_input is not None:
+                        model = builder.integrate_generated_model(single_input, model)
+                    return model, loader.load(cache_dir, signature)
+                finally:
+                    if temp_dir is not None:
+                        temp_dir.cleanup()
+
+            def failed(reason):
                 self.app.product_action_queue.cancel(REGION_PRODUCT_CACHE_KEY)
-                reason = str(exc).splitlines()[0] if str(exc) else "Unknown error"
                 self._region_studio_set_status(f"Region Studio generate failed: {reason}")
-            finally:
                 self._region_studio_generation_cleanup(busy_buttons)
+
+            def commit(result):
+                if getattr(self.app, "_region_generation_cancelled", False):
+                    self._region_studio_generation_cleanup(busy_buttons)
+                    return
+                model, cache_result = result
+                if cache_result.is_success and cache_result.value is not None:
+                    self.app.region_studio_region_model_cache = cache_result.value.cache
+                    self.app.region_studio_region_model_cache_signature = cache_result.value.signature
+                elif not cache_result.is_success:
+                    self._region_studio_clear_region_model_cache()
+                try:
+                    self.app.current_model = model
+                    gradient_available = self.app._gradient_data_available("gradient")
+                    csa_available = self.app._gradient_data_available("csa")
+                    field_available = self.app._gradient_data_available("field")
+                    self.app.gradient_enabled = bool(
+                        getattr(self.app, "_region_generation_gradient_requested", False) and gradient_available
+                    )
+                    self.app.csa_enabled = bool(
+                        not self.app.gradient_enabled
+                        and getattr(self.app, "_region_generation_csa_requested", False)
+                        and csa_available
+                    )
+                    self.app.field_view_enabled = bool(
+                        not self.app.gradient_enabled
+                        and not self.app.csa_enabled
+                        and getattr(self.app, "_region_generation_field_requested", False)
+                        and field_available
+                    )
+                    self.app._render_current_model("Region Studio", preview=preview)
+                    if not preview:
+                        self.app.record_last_generated_product(self.app.current_mode)
+                        self.app._complete_product_action(REGION_PRODUCT_CACHE_KEY)
+                    prefix = getattr(self.app, "_region_generation_status_prefix", None)
+                    label = prefix or f"Region Studio {'preview' if preview else 'generate'}"
+                    self._region_studio_set_status(self._region_studio_model_status(label, model))
+                    self._region_studio_show_generation_warnings(model)
+                except Exception as exc:
+                    failed(str(exc))
+                    return
+                self._region_studio_generation_cleanup(busy_buttons)
+
+            self.app.submit_background("region-result", prepare, commit, failed, status="Loading region result...",
+                                       latest=False, lane="region-result")
 
         def _region_studio_generation_cleanup(self, busy_buttons: list[QWidget]) -> None:
             self.app.region_generation_cleanup.cleanup(
@@ -371,15 +405,17 @@ class RegionStudioGenerationMixin:
         def _region_studio_load_region_model_cache(self) -> None:
             cache_dir = getattr(self.app, "_region_generation_cache_dir", None)
             signature = getattr(self.app, "_region_generation_region_signature", None)
-            result = self.app.region_model_cache_loader.load(cache_dir, signature)
-            if not result.is_success:
-                self._region_studio_clear_region_model_cache()
-                return
-            cache_load = result.value
-            if cache_load is None:
-                return
-            self.app.region_studio_region_model_cache = cache_load.cache
-            self.app.region_studio_region_model_cache_signature = cache_load.signature
+            loader = self.app.region_model_cache_loader
+
+            def commit(result):
+                if not result.is_success:
+                    self._region_studio_clear_region_model_cache()
+                elif result.value is not None:
+                    self.app.region_studio_region_model_cache = result.value.cache
+                    self.app.region_studio_region_model_cache_signature = result.value.signature
+
+            self.app.submit_background("region-cache", lambda: loader.load(cache_dir, signature), commit,
+                                       status="Loading region cache...")
 
         def _region_studio_clear_region_model_cache(self) -> None:
             self.app.region_studio_region_model_cache = {}

@@ -266,14 +266,12 @@ class RegionDesignerPreviewMixin:
                 return float(fallback)
 
         def generate(self, preview: bool) -> None:
-            try:
-                self.preview_btn.setEnabled(False)
-                self.final_btn.setEnabled(False)
-                self.preview_hint.setText("Generating...")
-                self._sync_project_from_table()
-                from services.region_project_generation import generate_region_project
+            """Generate isolated project data; attach the result on the GUI thread."""
+            self._sync_project_from_table()
+            project = deepcopy(self.project)
+            from services.region_project_generation import generate_region_project
 
-                model = generate_region_project(self.project, preview=preview)
+            def commit(model):
                 self.current_model = model
                 self._render_model(model)
                 self.send_btn.setEnabled(True)
@@ -283,18 +281,13 @@ class RegionDesignerPreviewMixin:
                 )
                 self.preview_hint.setText(status)
                 self._set_host_status(status)
-            except Exception as exc:
+
+            def failed(reason):
                 self.preview_hint.setText("Preview failed")
-                show_error_box(
-                    self,
-                    "Region Designer",
-                    "Preview could not be updated.",
-                    informative_text=str(exc),
-                    source_error=exc,
-                )
-            finally:
-                self.preview_btn.setEnabled(True)
-                self.final_btn.setEnabled(True)
+                show_error_box(self, "Region Designer", "Preview could not be updated.", informative_text=reason)
+
+            self.submit_background("designer-generation", lambda: generate_region_project(project, preview=preview),
+                                   commit, failed, status="Generating...")
 
         def _ensure_preview_viewport(self) -> None:
             if self.preview_vtk_widget is not None:
@@ -704,6 +697,7 @@ class RegionDesignerPreviewMixin:
                 status.setText(text)
 
         def closeEvent(self, event) -> None:
+            self.close_background_tasks()
             try:
                 if self.preview_plotter is not None:
                     self.preview_plotter.close()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from copy import deepcopy
 
 from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainterPath, QPen
@@ -75,26 +76,39 @@ class RegionStudioContactsMixin(RegionAttachmentMixin, RegionStudioMergeCardMixi
                 return
             from services.region_project_mesh import create_project_from_stl_paths
 
-            added = create_project_from_stl_paths(paths, start_index=len(self.app.region_studio_project.regions) + 1)
-            self.app.region_studio_project.regions.extend(added.regions)
-            self._region_studio_refresh_table()
-            self._region_contacts_refresh()
-            self._show_region_import_preview()
-            self.app.region_studio_status.setText(f"Imported {len(added.regions)} region(s) from {len(paths)} file(s).")
-            self.app.status.setText(self.app.region_studio_status.text())
+            paths = tuple(paths)
+            regions = deepcopy(self.app.region_studio_project.regions)
+
+            def prepare():
+                from services.import_preview_mesh import load_region_import_preview
+                added = create_project_from_stl_paths(paths, start_index=len(regions) + 1)
+                return added, load_region_import_preview(regions + added.regions)
+
+            def commit(result):
+                added, preview = result
+                self.app.region_studio_project.regions.extend(added.regions)
+                self._region_studio_refresh_table()
+                self._region_contacts_refresh()
+                self._commit_region_import_preview(preview)
+                self.app.region_studio_status.setText(f"Imported {len(added.regions)} region(s) from {len(paths)} file(s).")
+                self.app.status.setText(self.app.region_studio_status.text())
+
+            self.app.submit_background("region-import", prepare, commit, status="Importing regions...")
 
         def _show_region_import_preview(self) -> None:
-            """Show newly imported Region Studio geometry before generation."""
+            """Prepare imported geometry without traversing the live viewport."""
             from services.import_preview_mesh import load_region_import_preview
-
-            preview = load_region_import_preview(self.app.region_studio_project.regions)
-            self.app._show_imported_mesh(
-                preview.mesh,
-                reset_camera=True,
-                overlay_info=preview.overlay_info,
+            recipes = deepcopy(self.app.region_studio_project.regions)
+            self.app.submit_background(
+                "region-import", lambda: load_region_import_preview(recipes), self._commit_region_import_preview,
+                status="Preparing region preview...",
             )
 
+        def _commit_region_import_preview(self, preview) -> None:
+            self.app._show_imported_mesh(preview.mesh, reset_camera=True, overlay_info=preview.overlay_info)
+
         def _region_studio_clear(self) -> None:
+            self.app.cancel_background_key("region-import")
             self.app.stop_active_operations()
             self.app.region_live_preview_scheduler.cancel_all()
             self.app.region_studio_project = RegionProject()

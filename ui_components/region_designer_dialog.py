@@ -188,7 +188,10 @@ from .region_designer_preview_mixin import RegionDesignerPreviewMixin
 
 logger = logging.getLogger(__name__)
 
-class RegionDesignerDialog(RegionDesignerTableMixin, RegionDesignerMergeMixin, RegionDesignerPreviewMixin, QDialog):
+from ui_components.background_task_mixin import BackgroundTaskMixin
+
+
+class RegionDesignerDialog(BackgroundTaskMixin, RegionDesignerTableMixin, RegionDesignerMergeMixin, RegionDesignerPreviewMixin, QDialog):
     def __init__(self, app_window, project_path: str | None = None):
         super().__init__(app_window)
         self.app_window = app_window
@@ -218,6 +221,9 @@ class RegionDesignerDialog(RegionDesignerTableMixin, RegionDesignerMergeMixin, R
         self.setMinimumSize(980, 600)
         bind_window_size_state(self, WINDOW_GEOMETRY_KEY_REGION_DESIGNER_DIALOG)
         self._build_ui()
+        self.status = self.preview_hint
+        self._init_background_task_state()
+        self.finished.connect(self.close_background_tasks)
         if project_path:
             self.load_project(project_path)
 
