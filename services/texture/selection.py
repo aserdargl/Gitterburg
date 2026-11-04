@@ -3,6 +3,8 @@
 Gitterburg Texture Studio - Yüzey Seçim Kontrolörü (Vedo/VTK Uyumlu)
 """
 
+from services.render_scheduler import request_plotter_render
+
 import logging
 import numpy as np
 import vtk
@@ -119,7 +121,7 @@ class SelectionController:
         self._remove_observers()
         self.remove_selection_visual()
         if self.plotter:
-            self.plotter.render()
+            request_plotter_render(self.plotter)
 
     def set_mesh(self, mesh, preserve_selection: bool = False):
         """Set the editable mesh and optionally retain stable preview cell ids."""
@@ -156,7 +158,7 @@ class SelectionController:
 
         if not self.mesh or len(self.selected_face_indices) == 0:
             if self.plotter:
-                self.plotter.render()
+                request_plotter_render(self.plotter)
             if self.on_selection_changed_cb:
                 self.on_selection_changed_cb(len(self.selected_face_indices))
             return
@@ -178,7 +180,7 @@ class SelectionController:
             self.selection_actor = None
 
         if self.plotter:
-            self.plotter.render()
+            request_plotter_render(self.plotter)
 
         if self.on_selection_changed_cb:
             self.on_selection_changed_cb(len(self.selected_face_indices))

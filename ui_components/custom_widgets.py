@@ -249,7 +249,8 @@ def _MeshRotationStyle():
             t.RotateWXYZ(dx * 0.4, vup[0], vup[1], vup[2])
             t.RotateWXYZ(-dy * 0.4, right[0], right[1], right[2])
             self._actor.SetUserTransform(t)
-            iren.GetRenderWindow().Render()
+            from services.render_scheduler import request_render
+            request_render(iren.GetRenderWindow())
 
     return _LazyMeshRotationStyle()
 

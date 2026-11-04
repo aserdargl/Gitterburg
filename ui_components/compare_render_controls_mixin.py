@@ -1,4 +1,6 @@
 
+from services.render_scheduler import request_plotter_render
+
 import logging
 import numpy as np
 from PySide6.QtGui import QColor
@@ -30,7 +32,7 @@ class CompareRenderControlsMixin:
             renderer.GradientBackgroundOn()
             renderer.SetBackground(*bottom)
             renderer.SetBackground2(*top)
-            self._plotter.render()
+            request_plotter_render(self._plotter)
 
         def _full_refresh(self) -> None:
             raise NotImplementedError
@@ -112,7 +114,7 @@ class CompareRenderControlsMixin:
             if self._vedo_mesh is None:
                 return
             self._apply_material()
-            self._plotter.render()
+            request_plotter_render(self._plotter)
 
         def _on_shadow(self, _=None) -> None:
             if self._vedo_mesh is None:
@@ -120,14 +122,14 @@ class CompareRenderControlsMixin:
             self._apply_material()
             self._plotter.renderer.RemoveAllLights()
             self._add_lights()
-            self._plotter.render()
+            request_plotter_render(self._plotter)
 
         def _on_lights(self, _=None) -> None:
             if self._plotter is None:
                 return
             self._plotter.renderer.RemoveAllLights()
             self._add_lights()
-            self._plotter.render()
+            request_plotter_render(self._plotter)
 
         def _pick_mesh_color(self) -> None:
             selected = QColorDialog.getColor(QColor(self._color), self)
@@ -140,7 +142,7 @@ class CompareRenderControlsMixin:
                     self._vedo_mesh.actor.GetProperty().SetColor(*self._hex_to_rgb(self._color))
                 except Exception:
                     logger.warning('Failed to apply selected comparison color', exc_info=True)
-                self._plotter.render()
+                request_plotter_render(self._plotter)
 
         def _toggle_axes(self, state: bool) -> None:
             if self._plotter is None or self._vedo_mesh is None:
@@ -154,7 +156,7 @@ class CompareRenderControlsMixin:
                 self._plotter.add(self._axes_actor)
             elif self._axes_actor is not None:
                 self._plotter.remove(self._axes_actor)
-            self._plotter.render()
+            request_plotter_render(self._plotter)
 
         def _toggle_axis_planes(self, _state: bool) -> None:
             if self._plotter is None or self._vedo_mesh is None or not self._cb_axes.isChecked():
@@ -166,7 +168,7 @@ class CompareRenderControlsMixin:
                     logger.debug('Previous comparison axes cleanup failed', exc_info=True)
             self._axes_actor = self._make_numbered_axes(self._vedo_mesh, self._cb_planes.isChecked())
             self._plotter.add(self._axes_actor)
-            self._plotter.render()
+            request_plotter_render(self._plotter)
 
         def _toggle_projection(self, _checked: bool) -> None:
             self._set_view(self._current_view)
@@ -213,4 +215,4 @@ class CompareRenderControlsMixin:
                     cam.Zoom(0.90)
             except Exception:
                 logger.warning('Failed to zoom comparison camera', exc_info=True)
-            self._plotter.render()
+            request_plotter_render(self._plotter)

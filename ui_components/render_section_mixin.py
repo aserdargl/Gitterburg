@@ -4,6 +4,8 @@ if TYPE_CHECKING:
     from ui_components.render_host import RenderModelHost
 
 
+from services.render_scheduler import request_plotter_render
+
 import logging
 
 
@@ -270,7 +272,7 @@ class RenderSectionMixin:
                 self.section_area_is_exact = False
                 if render:
                     try:
-                        self.plotter.render()
+                        request_plotter_render(self.plotter)
                         self._refresh_embedded_preview()
                     except Exception:
                         logger.warning('Failed to refresh render after clearing section planes', exc_info=True)
@@ -282,7 +284,7 @@ class RenderSectionMixin:
             try:
                 self._sync_section_clipping_planes(mappers, normal, origin)
                 if render:
-                    self.plotter.render()
+                    request_plotter_render(self.plotter)
                     self._refresh_embedded_preview()
                     schedule_area = getattr(self, "_schedule_section_area_update", None)
                     if callable(schedule_area) and not getattr(self, "_section_interaction_active", False):

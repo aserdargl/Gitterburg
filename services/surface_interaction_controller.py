@@ -5,6 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from math import hypot, isfinite
+from time import monotonic
+
+HOVER_INTERVAL_SECONDS = 1.0 / 30.0
+
+from services.render_scheduler import request_render
 
 from services.surface_interaction_constants import (
     SURFACE_CLICK_TOLERANCE_PX,
@@ -26,6 +31,7 @@ class SurfacePickTarget:
     actor: object
     mesh: object
     selection_actor: object
+    face_surfaces: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -65,9 +71,13 @@ class SurfaceInteractionController:
         self._press_position: tuple[int, int] | None = None
         self._picked_targets: dict[int, SurfacePickTarget] = {}
         self._enabled = False
+        self._last_hover_pick = float("-inf")
+        self._target_revision = 0
+        self._hover_timer = None
 
     def set_targets(self, actors: Iterable[object], *, render: bool = True) -> None:
         """Replace the pickable actors while preserving stable target bindings."""
+        self._target_revision += 1
         targets = self._build_targets(actors)
         self._clear_mode_actors()
         self._clear_selection(notify=False, render=False)
@@ -77,8 +87,47 @@ class SurfaceInteractionController:
         if render:
             self._render()
 
+    def set_targets_async(self, actors, submit):
+        """Prepare six-face selection geometry from GUI-snapshotted bounds."""
+        self._target_revision += 1
+        revision = self._target_revision
+        snapshots = [(actor, tuple(actor.GetBounds())) for actor in actors if actor.GetMapper() is not None]
+        builder = self._virtual_surface_builder
+
+        def prepare():
+            results = []
+            for _, bounds in snapshots:
+                try:
+                    mesh = builder(bounds)
+                except ValueError:
+                    results.append(None)
+                    continue
+                surfaces = tuple(mesh.extract_cells([index]).extract_surface(algorithm="dataset_surface")
+                                 for index in range(mesh.n_cells))
+                results.append((mesh, surfaces))
+            return results
+
+        def commit(results):
+            if revision != self._target_revision:
+                return
+            from PySide6.QtCore import QCoreApplication, QThread
+            if QThread.currentThread() != QCoreApplication.instance().thread():
+                raise RuntimeError("Selection commit belongs to the GUI thread.")
+            self._clear_mode_actors()
+            self._clear_selection(notify=False, render=False)
+            self._targets = {
+                id(actor): SurfacePickTarget(actor, result[0], self._mode_surface_actor(result[0]), result[1])
+                for (actor, _), result in zip(snapshots, results) if result is not None
+            }
+            self._sync_picker_targets()
+            self._apply_target_edges()
+            self._render()
+
+        submit("selection-geometry", prepare, commit, status="Preparing selection surfaces...")
+
     def clear_targets(self, *, render: bool = True) -> None:
         """Remove every pick target and selection overlay."""
+        self._target_revision += 1
         self._clear_mode_actors()
         self._clear_selection(notify=False, render=False)
         self._targets = {}
@@ -102,6 +151,8 @@ class SurfaceInteractionController:
 
     def cleanup(self) -> None:
         """Detach observers and remove owned overlay actors."""
+        if self._hover_timer is not None:
+            self._hover_timer.stop()
         self.clear_targets()
 
     def on_mouse_move(self, _caller, _event) -> None:
@@ -112,10 +163,26 @@ class SurfaceInteractionController:
         """Update hover from one viewport position in VTK coordinates."""
         if not self._enabled or self._is_dragging(position):
             return
+        now = monotonic()
+        remaining = HOVER_INTERVAL_SECONDS - (now - self._last_hover_pick)
+        if remaining > 0:
+            self._pending_hover_position = position
+            self._schedule_trailing_hover(remaining)
+            return
+        self._last_hover_pick = now
         hit = self._pick(position, reuse_hover=True)
         if self._same_surface(hit, self._hover_hit):
             return
         self._set_hover(hit)
+
+    def _schedule_trailing_hover(self, remaining):
+        from PySide6.QtCore import QCoreApplication, QTimer
+        if self._hover_timer is None:
+            self._hover_timer = QTimer(QCoreApplication.instance())
+            self._hover_timer.setSingleShot(True)
+            self._hover_timer.timeout.connect(lambda: self.pointer_move(self._pending_hover_position))
+        if not self._hover_timer.isActive():
+            self._hover_timer.start(max(1, int(remaining * 1000) + 1))
 
     def on_left_button_press(self, _caller, _event) -> None:
         """Remember the press location so camera drags never select a surface."""
@@ -212,6 +279,10 @@ class SurfaceInteractionController:
             self._remove_actor(target.selection_actor)
 
     def _pick(self, position: tuple[int, int], reuse_hover: bool = False) -> SurfaceHit | None:
+        from PySide6.QtCore import QCoreApplication, QThread
+        app = QCoreApplication.instance()
+        if app is not None and QThread.currentThread() != app.thread():
+            raise RuntimeError("Viewport picking belongs to the GUI thread.")
         self._picker.Pick(position[0], position[1], 0, self._overlay_renderer)
         target = self._picked_targets.get(id(self._picker.GetActor()))
         cell_id = int(self._picker.GetCellId())
@@ -259,8 +330,11 @@ class SurfaceInteractionController:
             self._render()
 
     def _overlay_actor(self, hit: SurfaceHit, color, opacity: float):
-        cells = hit.target.mesh.extract_cells(list(hit.face_ids))
-        surface = cells.extract_surface(algorithm="dataset_surface")
+        if hit.target.face_surfaces and len(hit.face_ids) == 1:
+            surface = hit.target.face_surfaces[next(iter(hit.face_ids))]
+        else:
+            cells = hit.target.mesh.extract_cells(list(hit.face_ids))
+            surface = cells.extract_surface(algorithm="dataset_surface")
         mapper = self._vtk.vtkPolyDataMapper()
         mapper.SetInputData(surface)
         actor = self._vtk.vtkActor()
@@ -285,7 +359,7 @@ class SurfaceInteractionController:
     def _render(self) -> None:
         window = self._plotter.renderer.GetRenderWindow()
         if window is not None:
-            window.Render()
+            request_render(window)
 
     def _within_click_tolerance(self, position: tuple[int, int]) -> bool:
         if self._press_position is None:
