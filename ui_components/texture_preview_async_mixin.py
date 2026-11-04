@@ -25,7 +25,10 @@ class TexturePreviewAsyncMixin:
     def set_texture_live_preview_enabled(self, enabled: bool) -> None:
         """Render immediately when automatic Texture preview is enabled."""
         if enabled:
-            self.preview_texture_operation()
+            timer = getattr(self, "_texture_preview_debounce", None)
+            if timer is not None:
+                timer.stop()
+            self._preview_texture_displacement()
         else:
             timer = getattr(self, "_texture_preview_debounce", None)
             if timer is not None:

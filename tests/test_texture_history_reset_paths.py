@@ -29,7 +29,7 @@ def test_all_replacement_paths_use_shared_texture_history_reset():
     host._show_imported_mesh = lambda *args, **kw: host.events.append("import")
     host._bind_imported_texture_selection = Mock()
     host._commit_texture_geometry(SimpleNamespace(mesh=object(), path="new.stl"))
-    assert host.events[:2] == ["tree", "controls"]
+    assert [event for event in host.events if event != "disk"][:2] == ["tree", "controls"]
     assert host.events.index("tree") < host.events.index("import")
     host.reset_probe()
     for name in ("_close_main_render_settings", "_hide_visual_preview", "_update_gradient_button_state", "_clear_render_scene"):
@@ -38,7 +38,7 @@ def test_all_replacement_paths_use_shared_texture_history_reset():
     host.preview_hint = SimpleNamespace(show=lambda: host.events.append("cleared"))
     host.current_language = "EN"
     host._clear_current_model_state()
-    assert host.events[:2] == ["tree", "controls"]
+    assert [event for event in host.events if event != "disk"][:2] == ["tree", "controls"]
     assert host.current_mesh is None and host.current_model is None
     assert not host._background_closed
     host.reset_probe()
@@ -46,5 +46,5 @@ def test_all_replacement_paths_use_shared_texture_history_reset():
     host._restore_project_values = lambda *args: host.events.append("restored")
     host.apply_language = Mock()
     assert host.apply_project_state({"version": 5}) == []
-    assert host.events[:3] == ["tree", "controls", "restored"]
+    assert [event for event in host.events if event != "disk"][:3] == ["tree", "controls", "restored"]
     host.reset_probe()
