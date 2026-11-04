@@ -1,4 +1,6 @@
-from __future__ import annotations
+from ui_components.background_task_mixin import BackgroundTaskMixin
+from PySide6.QtWidgets import QLabel, QWidget
+from tests.qt_heartbeat import measure_operation
 
 import unittest
 
@@ -17,8 +19,11 @@ from services.wall_parameter_solver import DENSITY, THICKNESS
 from ui_components.mode_page_fields_mixin import ModePageFieldsMixin
 
 
-class _StubApp:
+class _StubApp(BackgroundTaskMixin, QWidget):
     def __init__(self) -> None:
+        super().__init__()
+        self.status = QLabel()
+        self._init_background_task_state()
         self.inputs = {}
         self.input_meta = {}
         self.current_main_tab = "tpms"
@@ -60,7 +65,7 @@ class WallParamCouplingUITest(unittest.TestCase):
     def test_editing_density_updates_thickness(self) -> None:
         inputs = self.host.app.inputs
         inputs["Wall Layers_dens"].setText("60")
-        self.host._recompute_wall_params(DENSITY)
+        measure_operation(lambda: self.host._recompute_wall_params(DENSITY), lambda: not self.host.app._background_tasks and not self.host.app._background_pending)
         thickness = float(inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_THICKNESS_SUFFIX}"].text())
         self.assertNotAlmostEqual(thickness, 1.0, places=3)
         self.assertEqual(inputs["Wall Layers_dens"].text(), "60")
@@ -69,7 +74,7 @@ class WallParamCouplingUITest(unittest.TestCase):
         inputs = self.host.app.inputs
         self._lock(WALL_LAYERS_LOCK_DENSITY_SUFFIX)
         inputs[f"{WALL_LAYERS_MODE}{WALL_LAYERS_THICKNESS_SUFFIX}"].setText("2.0")
-        self.host._recompute_wall_params(THICKNESS)
+        measure_operation(lambda: self.host._recompute_wall_params(THICKNESS), lambda: not self.host.app._background_tasks and not self.host.app._background_pending)
         self.assertNotAlmostEqual(float(inputs["Wall Layers_cell"].text()), 4.0, places=3)
         self.assertEqual(inputs["Wall Layers_dens"].text(), "30")
 
@@ -78,7 +83,7 @@ class WallParamCouplingUITest(unittest.TestCase):
         self._lock(WALL_LAYERS_LOCK_THICKNESS_SUFFIX)
         self._lock(WALL_LAYERS_LOCK_CELL_SUFFIX)
         inputs["Wall Layers_dens"].setText("75")
-        self.host._recompute_wall_params(DENSITY)
+        measure_operation(lambda: self.host._recompute_wall_params(DENSITY), lambda: not self.host.app._background_tasks and not self.host.app._background_pending)
         self.assertEqual(inputs["Wall Layers_dens"].text(), "30")
 
 

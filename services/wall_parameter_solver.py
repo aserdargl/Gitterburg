@@ -22,6 +22,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
+from contextvars import ContextVar
+from services.task_cancellation import TaskCancelledError
 
 import numpy as np
 from scipy.ndimage import distance_transform_edt
@@ -38,6 +40,25 @@ DENSITY = "density"
 THICKNESS = "thickness"
 CELL = "cell"
 COUNT = "count"
+
+_CALIBRATION_CANCELLED = ContextVar("calibration_cancelled", default=None)
+
+
+def run_calibration_task(task, cancelled):
+    """Supply per-worker cancellation checkpoints without changing cache keys."""
+    token = _CALIBRATION_CANCELLED.set(cancelled)
+    try:
+        _check_calibration_cancelled()
+        return task()
+    finally:
+        _CALIBRATION_CANCELLED.reset(token)
+
+
+def _check_calibration_cancelled():
+    cancelled = _CALIBRATION_CANCELLED.get()
+    if cancelled is not None and cancelled():
+        raise TaskCancelledError()
+
 
 _MIN_DENSITY = 1.0
 _MAX_DENSITY = 99.0
@@ -89,6 +110,7 @@ def build_calibration(family: str, name: str) -> FamilyCalibration:
     :data:`WALL_CALIB_CELLS` unit cells.  At a reference cell size of 1 mm the
     real-space coordinate of a phase ``p`` is ``p / (2π)``.
     """
+    _check_calibration_cancelled()
     evaluator = resolve_lattice_evaluator(family)
     n = int(WALL_CALIB_CELLS * WALL_CALIB_SAMPLES_PER_CELL)
     phase = np.linspace(0.0, 2.0 * np.pi * WALL_CALIB_CELLS, n, endpoint=False, dtype=np.float32)
@@ -119,6 +141,7 @@ def build_calibration(family: str, name: str) -> FamilyCalibration:
 
 def _solid_effective_thickness(solid_mask: np.ndarray, sampling: tuple[float, float, float]) -> float:
     """Physical sheet thickness (mm at cell = 1) from the EDT of the solid."""
+    _check_calibration_cancelled()
     if not np.any(solid_mask):
         return 0.0
     inside = distance_transform_edt(solid_mask, sampling=sampling)

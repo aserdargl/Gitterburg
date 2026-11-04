@@ -1,9 +1,11 @@
-from __future__ import annotations
+from ui_components.background_task_mixin import BackgroundTaskMixin
+from PySide6.QtWidgets import QLabel, QWidget
+from tests.qt_heartbeat import measure_operation
 
 import unittest
 from unittest.mock import patch
 
-from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QVBoxLayout
 
 from services.wall_parameter_solver import FamilyCalibration
 from ui_components.density_thickness_pair_constants import DENSITY_THICKNESS_INPUT_SUFFIX
@@ -14,11 +16,14 @@ from ui_components.main_window_mode_state_mixin import MainWindowModeStateMixin
 import numpy as np
 
 
-class _App:
+class _App(BackgroundTaskMixin, QWidget):
     current_main_tab = "tpms"
     merge_button_font_size = 11
 
     def __init__(self) -> None:
+        super().__init__()
+        self.status = QLabel()
+        self._init_background_task_state()
         self.inputs = {}
         self.input_meta = {}
 
@@ -83,10 +88,10 @@ class StandardDensityThicknessPairTest(unittest.TestCase):
         calibration.return_value = self._calibration()
         thickness = self.host.app.inputs[f"Normal{DENSITY_THICKNESS_INPUT_SUFFIX}"]
         self.host.app.inputs["Normal_dens"].setText("50")
-        self.host._recompute_density_thickness_pair("Normal", "density")
+        measure_operation(lambda: self.host._recompute_density_thickness_pair("Normal", "density"), lambda: not self.host.app._background_tasks and not self.host.app._background_pending)
         self.assertEqual("1", thickness.text())
         thickness.setText("0.4")
-        self.host._recompute_density_thickness_pair("Normal", "thickness")
+        measure_operation(lambda: self.host._recompute_density_thickness_pair("Normal", "thickness"), lambda: not self.host.app._background_tasks and not self.host.app._background_pending)
         self.assertEqual("20", self.host.app.inputs["Normal_dens"].text())
 
     @patch("ui_components.mode_page_fields_mixin.build_calibration")
@@ -94,7 +99,7 @@ class StandardDensityThicknessPairTest(unittest.TestCase):
         calibration.return_value = self._calibration()
         thickness = self.host.app.inputs[f"Normal{DENSITY_THICKNESS_INPUT_SUFFIX}"]
         thickness.setText("0.4")
-        self.host._recompute_density_thickness_pair("Normal", "thickness")
+        measure_operation(lambda: self.host._recompute_density_thickness_pair("Normal", "thickness"), lambda: not self.host.app._background_tasks and not self.host.app._background_pending)
         values = _ModeStateHost(self.host.app.inputs)._with_density_thickness_control(
             "Normal", {"density": 20.0}, "Normal_dens",
         )

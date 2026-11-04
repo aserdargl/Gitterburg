@@ -1,3 +1,5 @@
+from services.wall_parameter_solver import run_calibration_task
+from shiboken6 import isValid
 from PySide6.QtCore import QLocale, Qt
 from PySide6.QtGui import QColor, QDoubleValidator, QIntValidator, QPalette
 from PySide6.QtWidgets import (
@@ -587,10 +589,39 @@ class ModePageFieldsMixin:
             if values is None:
                 return
             source = source or self._density_thickness_source(widgets)
-            calibration = self._density_thickness_calibration(widgets)
-            if calibration is None:
+            structure = widgets.get("structure")
+            if structure is None:
                 return
-            self._write_density_thickness_pair(widgets, calibration, values, source)
+            family = "lattice" if getattr(self.app, "current_main_tab", "tpms") == "lattice" else "tpms"
+            name = structure.currentText()
+            widgets[DENSITY_SOURCE].setProperty(DENSITY_THICKNESS_SOURCE_PROPERTY, source)
+            for key in (DENSITY_SOURCE, THICKNESS_SOURCE):
+                widgets[key].setProperty("calculating", False)
+                widgets[key].setToolTip("")
+            target = widgets[DENSITY_SOURCE if source == THICKNESS_SOURCE else THICKNESS_SOURCE]
+            target.setProperty("calculating", True)
+            target.setToolTip("Calculating...")
+
+            def commit(calibration):
+                if not all(isValid(widget) for widget in widgets.values() if widget is not None):
+                    return
+                target.setProperty("calculating", False)
+                target.setToolTip("")
+                if values == self._density_thickness_pair_values(widgets) and name == structure.currentText():
+                    self._write_density_thickness_pair(widgets, calibration, values, source)
+
+            def failed(reason):
+                if not isValid(target):
+                    return
+                target.setProperty("calculating", False)
+                target.setToolTip(str(reason))
+                self.app.status.setText(f"Calibration failed: {reason}")
+
+            self.app.submit_background(
+                f"calibration:{mode}", lambda cancelled: run_calibration_task(lambda: build_calibration(family, name), cancelled), commit, failed,
+                cancellable=True,
+                status="Calculating density/thickness...",
+            )
 
         def _density_thickness_pair_widgets(self, mode: str) -> dict:
             """Return widgets participating in a standard paired control."""
@@ -710,16 +741,42 @@ class ModePageFieldsMixin:
                 _WALL_COUNT: self._wall_lock_state(WALL_LAYERS_LOCK_COUNT_SUFFIX),
             }
             family = "lattice" if getattr(self.app, "current_main_tab", "tpms") == "lattice" else "tpms"
-            try:
-                calibration = build_calibration(family, type_widget.currentText())
-                result = _solve_wall_params(calibration, values, locks, edited_key)
-            except Exception:
-                return
-            if result.conflict:
-                self._revert_wall_param(edited_key, widgets)
-                return
-            self._write_wall_changes(result.changes, widgets)
-            self._capture_wall_committed()
+            name = type_widget.currentText()
+            for widget in widgets.values():
+                widget.setProperty("calculating", True)
+                widget.setToolTip("Calculating...")
+
+            def compute():
+                return _solve_wall_params(build_calibration(family, name), values, locks, edited_key)
+
+            def finish(result):
+                if not all(isValid(widget) for widget in widgets.values()):
+                    return
+                for widget in widgets.values():
+                    widget.setProperty("calculating", False)
+                    widget.setToolTip("")
+                if name != type_widget.currentText():
+                    return
+                if any(widget.text() != snapshot[param] for param, widget in widgets.items()):
+                    return
+                if result.conflict:
+                    self._revert_wall_param(edited_key, widgets)
+                    return
+                self._write_wall_changes(result.changes, widgets)
+                self._capture_wall_committed()
+
+            def failed(reason):
+                if not all(isValid(widget) for widget in widgets.values()):
+                    return
+                for widget in widgets.values():
+                    widget.setProperty("calculating", False)
+                    widget.setToolTip(str(reason))
+                self.app.status.setText(f"Calibration failed: {reason}")
+
+            snapshot = {param: widget.text() for param, widget in widgets.items()}
+            self.app.submit_background("calibration:Wall Layers", lambda cancelled: run_calibration_task(compute, cancelled), finish, failed,
+                                       cancellable=True,
+                                       status="Calculating density/thickness...")
 
         def _write_wall_changes(self, changes: dict, widgets: dict) -> None:
             self.app._wall_param_sync_active = True
