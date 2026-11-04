@@ -80,8 +80,8 @@ class GenerationLifecycleTest(unittest.TestCase):
         self.assertTrue(worker.cancelled)
         self.assertTrue(lifecycle.should_ignore_result(1))
 
-    def test_shutdown_terminates_thread_when_graceful_stop_fails(self) -> None:
-        """Application shutdown may force-stop an unresponsive worker."""
+    def test_shutdown_requests_stop_without_waiting(self) -> None:
+        """Application shutdown must allow the Qt event loop to keep running."""
         lifecycle = GenerationLifecycle()
         thread = FakeThread()
         thread.wait_results = [False, True]
@@ -90,8 +90,9 @@ class GenerationLifecycleTest(unittest.TestCase):
         lifecycle.cancel()
         lifecycle.stop_thread_for_shutdown()
 
-        self.assertTrue(thread.terminated)
-        self.assertEqual(2, thread.wait_calls)
+        self.assertFalse(thread.terminated)
+        self.assertEqual(0, thread.wait_calls)
+        self.assertTrue(thread.interrupted)
 
     def test_finish_thread_returns_queued_request(self) -> None:
         """A pending request must be returned after active cleanup."""

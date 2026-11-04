@@ -11,6 +11,8 @@ from weakref import WeakMethod
 from services.advanced_brick_apply_log import log_advanced_brick_apply
 from services.background_task_worker import BackgroundTaskHandle, BackgroundTaskRunnable, BackgroundTaskWorker
 from services.task_cancellation import TaskCancelledError
+from services.serial_settings_writer import settings_writer
+from services.qt_thread_retention import has_retained_threads
 from ui_components.background_task_progress_relay import BackgroundTaskCompletionRelay, BackgroundTaskProgressRelay
 
 
@@ -133,14 +135,14 @@ class BackgroundTaskMixin:
 
     def defer_background_shutdown(self) -> bool:
         """Hide immediately and retry final close after all workers release data."""
-        if not _RUNNING_TASKS:
+        if not self._shutdown_work_pending():
             return False
         if getattr(self, "_background_shutdown_timer", None) is None:
             timer = QTimer(self)
             timer.setInterval(20)
 
             def retry():
-                if not _RUNNING_TASKS:
+                if not self._shutdown_work_pending():
                     timer.stop()
                     timer.deleteLater()
                     self._background_shutdown_timer = None
@@ -151,6 +153,13 @@ class BackgroundTaskMixin:
             timer.start()
         self.hide()
         return True
+
+    def _shutdown_work_pending(self):
+        lifecycle = getattr(self, "generation_lifecycle", None)
+        thread = getattr(lifecycle, "active_thread", None)
+        generation_running = thread is not None and thread.isRunning()
+        return bool(_RUNNING_TASKS or generation_running or has_retained_threads()
+                    or not settings_writer.is_idle())
 
     def _drain_background_tasks(self):
         if self._background_closed:

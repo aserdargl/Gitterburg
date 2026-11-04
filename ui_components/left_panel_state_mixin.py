@@ -1,4 +1,6 @@
 from __future__ import annotations
+
+from services.serial_settings_writer import settings_writer
 from constants import STREAMED_GENERATION_STATE_KEY
 
 from .command_bar_constants import INSPECTOR_DEFAULT_WIDTH, INSPECTOR_WIDTH_STATE_KEY
@@ -796,6 +798,9 @@ class LeftPanelStateMixin:
         self._apply_left_panel_state(state)
 
     def _load_left_panel_state(self) -> dict | None:
+        pending = settings_writer.pending_snapshot(str(self._left_panel_state_path()))
+        if pending is not None:
+            return pending
         result = self.left_panel_state_repository.load(self._left_panel_state_path())
         if result.is_success:
             return result.value
@@ -803,9 +808,11 @@ class LeftPanelStateMixin:
         return None
 
     def _save_left_panel_state(self) -> None:
-        result = self.left_panel_state_repository.save(
-            self._left_panel_state_path(),
-            self._collect_left_panel_state(),
+        path = self._left_panel_state_path()
+        repository = self.left_panel_state_repository
+        settings_writer.submit(
+            str(path), self._collect_left_panel_state(),
+            lambda state: repository.save(path, state),
         )
-        if not result.is_success:
-            self._last_left_panel_state_error = result.error
+        if str(path) in settings_writer.errors:
+            self._last_left_panel_state_error = settings_writer.errors[str(path)]

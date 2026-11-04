@@ -13,6 +13,7 @@ from constants import (
     FILE_DIALOG_SAVE_HISTORY_KEY,
 )
 from services.app_data_paths import app_data_file
+from services.serial_settings_writer import settings_writer
 
 
 def resolve_dialog_start_path(
@@ -147,6 +148,9 @@ def _state_file_path() -> Path:
 
 def _load_history(state_file: Path | None = None) -> dict[str, str]:
     path = state_file or _state_file_path()
+    pending = settings_writer.pending_snapshot(str(path))
+    if pending is not None:
+        return dict(pending)
     if not path.exists():
         return {}
     try:
@@ -166,5 +170,8 @@ def _dialog_options(options: Any | None) -> dict[str, Any]:
 
 def _save_history(history: dict[str, Any], state_file: Path | None = None) -> None:
     path = state_file or _state_file_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(history, ensure_ascii=False), encoding="utf-8")
+    def write(snapshot):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(snapshot, ensure_ascii=False), encoding="utf-8")
+
+    settings_writer.submit(str(path), dict(history), write)

@@ -1,5 +1,6 @@
 import numpy as np
 from services.render_scheduler import request_plotter_render
+from services.serial_settings_writer import settings_writer
 
 from pathlib import Path
 from PySide6.QtCore import QTimer, Qt
@@ -977,6 +978,17 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
             if topology is not None and not topology.prepare_close():
                 event.ignore()
                 return
+            if not getattr(self, "_lifecycle_close_started", False):
+                self._lifecycle_close_started = True
+                self._save_left_panel_state()
+                timer = getattr(self, "_left_panel_state_save_timer", None)
+                if timer is not None:
+                    timer.stop()
+                close_profile = getattr(self, "_close_section_profile_worker", None)
+                if close_profile is not None:
+                    close_profile()
+                self.generation_lifecycle.stop_thread_for_shutdown()
+                settings_writer.flush()
             self.close_background_tasks()
             if self.defer_background_shutdown():
                 self.stop_active_operations()
@@ -984,6 +996,4 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
                 return
             self._close_main_render_settings()
             self.stop_active_operations()
-            self.generation_lifecycle.stop_thread_for_shutdown()
-            self._save_left_panel_state()
             super().closeEvent(event)

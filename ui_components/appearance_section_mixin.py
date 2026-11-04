@@ -1,3 +1,4 @@
+from services.qt_thread_retention import retain_thread
 import re
 
 from PySide6.QtCore import QEvent, QObject, QThread, Qt, QTimer, Signal, Slot
@@ -842,6 +843,8 @@ class AppearanceSectionMixin:
             worker.profile_ready.connect(self._on_section_profile_ready)
             worker.progress.connect(self._on_section_profile_progress)
             worker.failed.connect(self._on_section_profile_error)
+            retain_thread(thread, worker)
+            worker.finished.connect(thread.quit)
             worker.finished.connect(self._on_section_profile_finished)
             thread.started.connect(worker.run)
             thread.finished.connect(worker.deleteLater)
@@ -881,7 +884,6 @@ class AppearanceSectionMixin:
             thread = getattr(self, "_section_profile_thread", None)
             if isinstance(thread, QThread):
                 thread.quit()
-                thread.wait(10)
             self._section_profile_thread = None
             self._section_profile_worker = None
 
@@ -926,15 +928,13 @@ class AppearanceSectionMixin:
             self._refresh_section_controls()
 
         def _close_section_profile_worker(self) -> None:
+            self._section_profile_run_id = int(getattr(self, "_section_profile_run_id", 0)) + 1
             worker = getattr(self, "_section_profile_worker", None)
             if worker is not None:
                 worker.request_cancel()
             thread = getattr(self, "_section_profile_thread", None)
             if isinstance(thread, QThread):
                 thread.quit()
-                if not thread.wait(750):
-                    thread.terminate()
-                    thread.wait(250)
             self._section_profile_thread = None
             self._section_profile_worker = None
 

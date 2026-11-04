@@ -4,10 +4,6 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from services.generation_request import GenerationRequest
-from services.generation_lifecycle_constants import (
-    GENERATION_THREAD_GRACEFUL_STOP_MS,
-    GENERATION_THREAD_TERMINATE_WAIT_MS,
-)
 
 
 class CancellableGenerationWorker(Protocol):
@@ -109,9 +105,8 @@ class GenerationLifecycle:
         return cancellation
 
     def stop_thread_for_shutdown(self) -> None:
-        """Wait for the active generation thread only during app shutdown."""
-        if self.active_thread is not None:
-            self._stop_active_thread()
+        """Request cooperative shutdown without waiting on the caller thread."""
+        self.cancel(clear_pending=True)
 
     def finish_thread(self) -> GenerationThreadCompletion:
         """Clear active thread state and return the next queued request."""
@@ -140,15 +135,6 @@ class GenerationLifecycle:
         if self.active_thread is not None:
             self.active_thread.requestInterruption()
             self.active_thread.quit()
-
-    def _stop_active_thread(self) -> None:
-        thread = self.active_thread
-        if thread is None:
-            return
-        if thread.wait(GENERATION_THREAD_GRACEFUL_STOP_MS):
-            return
-        thread.terminate()
-        thread.wait(GENERATION_THREAD_TERMINATE_WAIT_MS)
 
     def _clear_active_handles(self) -> None:
         self.active_thread = None
