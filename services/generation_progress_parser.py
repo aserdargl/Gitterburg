@@ -9,12 +9,25 @@ from services.generation_progress_constants import (
     STREAM_FINALIZATION_PERCENT,
     STREAM_GRADIENT_PROGRESS_RANGE,
     STREAM_MESH_PROGRESS_RANGE,
+    STREAM_STAGE_DISPLAY_NAMES,
     STREAM_THRESHOLD_REDUCTION_PERCENT,
     STREAM_THRESHOLD_PROGRESS_RANGE,
     STREAM_THICKNESS_ESTIMATE_PERCENT,
 )
 
 _PARTITION_STAGE_PATTERN = re.compile(r"^(.*) (\d+)/(\d+)$")
+# Longest names first so "stream threshold reduction" wins over shorter prefixes.
+_STREAM_STAGE_PATTERN = re.compile(
+    "|".join(re.escape(name) for name in sorted(STREAM_STAGE_DISPLAY_NAMES, key=len, reverse=True)),
+    re.IGNORECASE,
+)
+
+
+def generation_stage_display_text(stage: str) -> str:
+    """Return the user-facing wording of a stage, keeping any prefix and block counter."""
+    return _STREAM_STAGE_PATTERN.sub(
+        lambda match: STREAM_STAGE_DISPLAY_NAMES[match.group(0).lower()], str(stage or ""),
+    )
 
 
 def generation_stage_percent(stage: str) -> int:

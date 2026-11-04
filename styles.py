@@ -838,10 +838,11 @@ def get_section_advanced_stylesheet(theme: dict | None = None) -> str:
 
 
 def chunked_generation_stylesheet() -> str:
-    """Style stable viewport controls using the shared workstation palette."""
+    """Style the command-bar RAM readout using the shared workstation palette."""
+    from ui_components.command_bar_constants import CHUNKED_READOUT_FONT_PX
+
     return f"""
         QWidget#ChunkedGeneration {{ background: {C_BG_PANEL}; border: 1px solid {C_BORDER}; border-radius: 4px; }}
-        QWidget#ChunkedGeneration QLabel {{ background: transparent; border: none; color: {C_TEXT_BLUE}; font-size: 10px; }}
-        QWidget#ChunkedGeneration QPushButton {{ background: {C_BG_SOFT}; border: 1px solid {C_BORDER}; border-radius: 3px; padding: 3px; }}
-        QWidget#ChunkedGeneration QPushButton:checked {{ background: {C_BTN_GREEN}; color: {C_BG_PANEL}; }}
+        QWidget#ChunkedGeneration[collapsed="true"] {{ background: transparent; border: none; }}
+        QWidget#ChunkedGeneration QLabel {{ background: transparent; border: none; color: {C_TEXT_BLUE}; font-size: {CHUNKED_READOUT_FONT_PX}px; padding: 0px; }}
     """

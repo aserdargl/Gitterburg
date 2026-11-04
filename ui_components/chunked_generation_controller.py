@@ -3,15 +3,18 @@
 from time import perf_counter
 
 from PySide6.QtCore import QObject, QTimer, Qt, Signal, Slot
-from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QPushButton
 
 from constants import (
     GENERATION_MEASUREMENT_INTERVAL_MS, PARCALI_BUTTON_LABEL,
     PARCALI_BUTTON_TOOLTIP, PARCALI_RENDER_INTERVAL_MS,
 )
-from services.process_memory import process_memory_bytes, format_generation_measurements
+from services.process_memory import (
+    format_generation_measurements, format_generation_measurements_compact,
+    format_generation_measurements_tiny, process_memory_bytes,
+)
 from services.streamed_generation_settings import set_streamed_generation_enabled
-from styles import chunked_generation_stylesheet
+from ui_components.chunked_readout import ChunkedReadout
 
 
 class ChunkedGenerationController(QObject):
@@ -34,26 +37,17 @@ class ChunkedGenerationController(QObject):
         self.blocks = None
         self.dirty = False
         self._periodic_display = None
-        self.panel = QWidget(window.preview_container)
-        self.panel.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
-        self.panel.setObjectName("ChunkedGeneration")
-        self.panel.setFixedWidth(218)
-        self.panel.setStyleSheet(chunked_generation_stylesheet())
-        layout = QVBoxLayout(self.panel)
-        layout.setContentsMargins(6, 5, 6, 5)
-        layout.setSpacing(4)
-        self.measurements = QLabel(self.panel)
-        self.measurements.setMinimumHeight(44)
-        # The toggle lives in the bottom command bar (attach_to_command_bar).
+        # Both the readout and the toggle live in the bottom command bar
+        # (attach_to_command_bar): the readout sits left of the toggle at its height.
+        self.panel = ChunkedReadout()
+        self.measurements = self.panel.label
         self.button = QPushButton(PARCALI_BUTTON_LABEL)
         self.button.setObjectName("ParcaliModeButton")
         self.button.setCheckable(True)
         self.button.toggled.connect(self._toggle)
-        layout.addWidget(self.measurements)
         self.button.setToolTip(PARCALI_BUTTON_TOOLTIP)
         self.button.setChecked(False)
         set_streamed_generation_enabled(False)
-        window.preview_layout.addWidget(self.panel, 0, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignRight)
         self.timer = QTimer(self)
         self.timer.setInterval(GENERATION_MEASUREMENT_INTERVAL_MS)
         self.timer.timeout.connect(self.update_measurements)
@@ -63,12 +57,14 @@ class ChunkedGenerationController(QObject):
         self.update_measurements()
 
     def attach_to_command_bar(self, layout):
-        """Place the toggle at the right end of the bottom command bar."""
+        """Place the RAM readout and, right of it, the toggle at the right end of the bottom command bar."""
         from ui_components.command_bar_constants import COMMAND_BUTTON_PRIMARY_WIDTH, COMMAND_SWITCH
         from ui_components.command_button import configure_command_button
 
         configure_command_button(self.button, COMMAND_BUTTON_PRIMARY_WIDTH, role=COMMAND_SWITCH)
-        layout.addWidget(self.button, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        alignment = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        layout.addWidget(self.panel, 0, alignment)
+        layout.addWidget(self.button, 0, alignment)
 
     def _toggle(self, enabled):
         set_streamed_generation_enabled(enabled)
@@ -181,7 +177,13 @@ class ChunkedGenerationController(QObject):
                 self.peak = max(self.peak, current)
                 if memory[1] > self._initial_process_peak:
                     self.peak = max(self.peak, memory[1])
-        self.measurements.setText(format_generation_measurements(current, self.peak, self.elapsed, self.blocks))
+        # Before the first generation there is no sampled peak yet; never show one below current use.
+        peak = max(self.peak, current or 0)
+        self.panel.set_measurements(
+            format_generation_measurements(current, peak, self.elapsed, self.blocks),
+            format_generation_measurements_compact(current, self.elapsed),
+            format_generation_measurements_tiny(current, self.elapsed),
+        )
 
     def finish(self, model=None):
         """Freeze final values and remove temporary actors before the final scene."""

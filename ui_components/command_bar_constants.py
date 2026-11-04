@@ -24,6 +24,14 @@ COMMAND_PREVIEW = "preview"
 COMMAND_DESTRUCTIVE = "destructive"
 # On/off command: red while off, green while checked.
 COMMAND_SWITCH = "switch"
+# Two-line RAM/elapsed readout left of the Chunked Mode toggle (button height).
+CHUNKED_READOUT_FONT_PX = 11
+CHUNKED_READOUT_PADDING_X = 6
+# Widest expected lines; the readout keeps this width so it never jitters.
+CHUNKED_READOUT_SAMPLE_LINES = ("RAM 88888 MiB | Peak 88888 MiB", "Blocks 8888/8888 | Elapsed 8888.8 s")
+# Narrower windows step down to shorter forms (the tooltip always keeps the full text).
+CHUNKED_READOUT_COMPACT_SAMPLE_LINES = ("RAM 88888 MiB", "8888.8 s")
+CHUNKED_READOUT_TINY_SAMPLE_LINES = ("88.8 GiB", "8888.8 s")
 INSPECTOR_DEFAULT_WIDTH = 385
 INSPECTOR_WIDTH_STATE_KEY = "inspector_width"
 COMMAND_COMPACT_BREAKPOINT = 1240

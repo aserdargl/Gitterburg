@@ -34,3 +34,16 @@ STREAM_THICKNESS_ESTIMATE_PERCENT = 29
 STREAM_MESH_PROGRESS_RANGE = (30, 90)
 STREAM_EXPORT_PROGRESS_RANGE = (10, 94)
 STREAM_FINALIZATION_PERCENT = GENERATION_PROGRESS_FINAL_MODEL_PERCENT
+
+# User-facing wording for the internal streamed (block-by-block) stage names.
+# Internal names stay unchanged because progress percentages are keyed on them.
+STREAM_STAGE_DISPLAY_NAMES = {
+    "streamed generation": "Block generation",
+    "stream gradient brick": "Gradient field, block",
+    "stream threshold brick": "Lattice field, block",
+    "stream threshold reduction": "Merging field ranges",
+    "stream thickness estimate": "Estimating wall thickness",
+    "stream mesh brick": "Meshing block",
+    "stream export brick": "Exporting block",
+    "stream finalization": "Assembling blocks",
+}

@@ -10,7 +10,9 @@ from PySide6.QtWidgets import QWidget, QGridLayout
 
 from services.streamed_field_cache import StreamedFieldCache
 from services.persistent_streamed_field_store import PersistentStreamedFieldStore
-from services.process_memory import format_generation_measurements
+from services.process_memory import (
+    format_generation_measurements, format_generation_measurements_compact, format_generation_measurements_tiny,
+)
 from services.streamed_generation_settings import set_streamed_generation_enabled, streamed_generation_enabled
 from services.generation_request import GenerationRequest
 from services.generation_worker import ModelGenerationWorker
@@ -131,8 +133,12 @@ def test_panel_toggle_and_state_roundtrip(qt_application):
 
 
 def test_panel_formatting():
-    assert format_generation_measurements(1024**2, 2*1024**2, 1.23, (3, 8)) == "RAM 1 MiB | Peak 2 MiB\nBlocks 3/8\nElapsed 1.2 s"
+    assert format_generation_measurements(1024**2, 2*1024**2, 1.23, (3, 8)) == "RAM 1 MiB | Peak 2 MiB\nBlocks 3/8 | Elapsed 1.2 s"
+    assert format_generation_measurements(1024**2, 2*1024**2, 1.23) == "RAM 1 MiB | Peak 2 MiB\nElapsed 1.2 s"
     assert format_generation_measurements(None, 0, 2) == "Elapsed 2.0 s"
+    assert format_generation_measurements_compact(1024**2, 1.23) == "RAM 1 MiB\n1.2 s"
+    assert format_generation_measurements_compact(None, 2) == "2.0 s"
+    assert format_generation_measurements_tiny(1536 * 1024**2, 12.34) == "1.5 GiB\n12.3 s"
 
 
 def test_worker_queue_is_bounded_and_cancellation_releases_waiter():

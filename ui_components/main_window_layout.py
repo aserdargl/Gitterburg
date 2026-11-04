@@ -37,7 +37,7 @@ from constants import (
 )
 from services.app_data_paths import app_data_dir
 from services.generation_progress import GenerationProgress
-from services.generation_progress_parser import generation_stage_percent
+from services.generation_progress_parser import generation_stage_display_text, generation_stage_percent
 from services.ui_performance_constants import (
     UI_STEP_MODE_PAGE_CREATED,
     UI_STEP_MODE_PAGE_INSTALLED,
@@ -173,9 +173,6 @@ class MainWindowLayoutMixin:
 
             self.preview_vtk_widget.lower()
             self.preview_image_label.raise_()
-            controller = getattr(self, "chunked_generation", None)
-            if controller is not None:
-                controller.panel.raise_()
             self.preview_loading_label.hide()
         except Exception as exc:
             self._clear_failed_preview_viewport()
@@ -799,13 +796,13 @@ class MainWindowLayoutMixin:
             return
         self.spinner.setValue(progress.percent)
         self.spinner.setFormat(self._generation_progress_text(progress))
-        self.status.setText(progress.stage + "...")
+        self.status.setText(generation_stage_display_text(progress.stage) + "...")
 
     @staticmethod
     def _generation_progress_text(progress: GenerationProgress) -> str:
         return GENERATION_PROGRESS_FORMAT.format(
             percent=progress.percent,
-            stage=progress.stage,
+            stage=generation_stage_display_text(progress.stage),
         )
 
     def _active_generation_progress(self) -> GenerationProgress:
