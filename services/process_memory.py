@@ -75,31 +75,40 @@ def process_memory_bytes():
     return (value.resident_bytes, value.peak_resident_bytes) if value else None
 
 
-def format_generation_measurements(current, peak, elapsed, blocks=None):
-    """Format at most two compact lines (they share the command bar's button height)."""
+def format_generation_measurements(current, peak, elapsed, blocks=None, cpu=None):
+    """Format at most two compact lines (they share the command bar's button height).
+
+    cpu is (busy cores, logical CPU count) from services.process_cpu, or None.
+    """
     lines = []
     if current is not None:
         lines.append(f"RAM {current / _BYTES_PER_MIB:.0f} MiB | Peak {peak / _BYTES_PER_MIB:.0f} MiB")
-    progress = f"Elapsed {elapsed:.1f} s"
+    parts = []
+    if cpu is not None:
+        parts.append(f"CPU {cpu[0]:.1f}/{cpu[1]}")
     if blocks is not None:
-        progress = f"Blocks {blocks[0]}/{blocks[1]} | {progress}"
-    lines.append(progress)
+        parts.append(f"Blocks {blocks[0]}/{blocks[1]}")
+    parts.append(f"{elapsed:.1f} s" if cpu is not None else f"Elapsed {elapsed:.1f} s")
+    lines.append(" | ".join(parts))
     return "\n".join(lines)
 
 
-def format_generation_measurements_compact(current, elapsed):
+def format_generation_measurements_compact(current, elapsed, cpu=None):
     """Format the short form used when the command bar is narrow (peak and blocks go to the tooltip)."""
     lines = []
     if current is not None:
         lines.append(f"RAM {current / _BYTES_PER_MIB:.0f} MiB")
-    lines.append(f"{elapsed:.1f} s")
+    progress = f"{elapsed:.1f} s"
+    if cpu is not None:
+        progress = f"CPU {cpu[0]:.0f}/{cpu[1]} | {progress}"
+    lines.append(progress)
     return "\n".join(lines)
 
 
-def format_generation_measurements_tiny(current, elapsed):
-    """Format the narrowest form: current RAM in GiB over elapsed seconds."""
+def format_generation_measurements_tiny(current, elapsed, cpu=None):
+    """Format the narrowest form: current RAM in GiB over busy cores (or elapsed seconds)."""
     lines = []
     if current is not None:
         lines.append(f"{current / (_BYTES_PER_MIB * 1024):.1f} GiB")
-    lines.append(f"{elapsed:.1f} s")
+    lines.append(f"CPU {cpu[0]:.0f}" if cpu is not None else f"{elapsed:.1f} s")
     return "\n".join(lines)

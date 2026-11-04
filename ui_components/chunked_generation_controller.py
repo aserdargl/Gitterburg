@@ -13,6 +13,7 @@ from services.process_memory import (
     format_generation_measurements, format_generation_measurements_compact,
     format_generation_measurements_tiny, process_memory_bytes,
 )
+from services.process_cpu import CpuUsageSampler
 from services.streamed_generation_settings import set_streamed_generation_enabled
 from ui_components.chunked_readout import ChunkedReadout
 
@@ -37,6 +38,8 @@ class ChunkedGenerationController(QObject):
         self.blocks = None
         self.dirty = False
         self._periodic_display = None
+        self.cpu = CpuUsageSampler()
+        self._cpu_final = None
         # Both the readout and the toggle live in the bottom command bar
         # (attach_to_command_bar): the readout sits left of the toggle at its height.
         self.panel = ChunkedReadout()
@@ -82,6 +85,8 @@ class ChunkedGenerationController(QObject):
         self.peak = memory[0] if memory else 0
         self._initial_process_peak = memory[1] if memory else 0
         self.blocks = (0, 0) if self.button.isChecked() else None
+        self.cpu = CpuUsageSampler()
+        self._cpu_final = None
         self.button.setEnabled(False)
         self.timer.start()
         self.render_timer.start()
@@ -179,10 +184,19 @@ class ChunkedGenerationController(QObject):
                     self.peak = max(self.peak, memory[1])
         # Before the first generation there is no sampled peak yet; never show one below current use.
         peak = max(self.peak, current or 0)
+        # While generating: busy cores over the last interval; afterwards: the run's
+        # average; before the first run there is nothing of ours to measure.
+        if self._cpu_final is not None:
+            cores = self._cpu_final
+        elif self.started is not None:
+            cores = self.cpu.sample()
+        else:
+            cores = 0.0
+        cpu = (cores, self.cpu.cpu_count)
         self.panel.set_measurements(
-            format_generation_measurements(current, peak, self.elapsed, self.blocks),
-            format_generation_measurements_compact(current, self.elapsed),
-            format_generation_measurements_tiny(current, self.elapsed),
+            format_generation_measurements(current, peak, self.elapsed, self.blocks, cpu),
+            format_generation_measurements_compact(current, self.elapsed, cpu),
+            format_generation_measurements_tiny(current, self.elapsed, cpu),
         )
 
     def finish(self, model=None):
@@ -191,6 +205,9 @@ class ChunkedGenerationController(QObject):
             total = int(getattr(model, "profile", {}).get("generation_blocks", self.blocks[1]))
             self.blocks = (total, total)
         self.update_measurements()
+        if self.started is not None:
+            self._cpu_final = self.cpu.average()
+            self.update_measurements()
         self.started = None
         self.generation_id = None
         self.timer.stop()
