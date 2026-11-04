@@ -517,9 +517,9 @@ class AppearanceThemeMixin:
                     self.panel_width_spin.blockSignals(False)
 
         def _refresh_merge_button_styles(self) -> None:
-            merge_groups = [("Hybrid", getattr(self, "hybrid_merge_widgets", []))]
+            merge_groups = [("Hybrid", self.sequential_pages["Hybrid"].merges)]
             merge_groups.extend(
-                (mode, getattr(self, self._sequential_mode_state(mode)["merge_widgets_attr"], []))
+                (mode, self.sequential_pages[mode].merges)
                 for mode in FUSION_WORKSPACE_MODES
             )
             for mode, merge_widgets in merge_groups:

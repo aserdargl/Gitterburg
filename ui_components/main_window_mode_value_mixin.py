@@ -288,13 +288,13 @@ class MainWindowModeValueMixin:
         return axis.currentText() if axis is not None else "Z"
 
     def _collect_fusion_regions(self, mode: str) -> tuple[list, list]:
-        state = self._sequential_mode_state(mode)
-        widgets = getattr(self, state["structure_widgets_attr"], [])
+        state = self.sequential_pages[mode]
+        widgets = state.structures
         structures = collect_structure_values(
             widgets, lambda region: normalize_family_text(region["family"].currentText()),
             self._sequential_structure_color, structure_density_value,
         )
-        merges = getattr(self, state["merge_widgets_attr"], [])
+        merges = state.merges
         return structures, collect_merge_region_values(merges, self._collect_merge_parameter_value)
 
     def _fusion_cell(self, mode: str, structures: list, core_enabled: bool) -> float:
@@ -440,18 +440,18 @@ class MainWindowModeValueMixin:
 
     def _collect_hybrid_values(self, _mode: str) -> dict:
         structures = collect_structure_values(
-            getattr(self, "hybrid_region_widgets", []),
+            self.sequential_pages["Hybrid"].structures,
             lambda _region: family_from_main_tab(self.current_main_tab),
             self._sequential_structure_color, structure_density_value,
         )
         merges = collect_merge_region_values(
-            getattr(self, "hybrid_merge_widgets", []), self._collect_merge_parameter_value,
+            self.sequential_pages["Hybrid"].merges, self._collect_merge_parameter_value,
         )
         return {"cell": self.get_val("hy_cell"), "merge_axis": self.inputs["hy_axis"].currentText(), "structures": structures, "merge_regions": merges}
 
     def _collect_advanced_assembly_values(self, mode: str) -> dict:
         """Collect one fixed sample with optional gradient and hybrid regions."""
-        cards = getattr(self, "advanced_region_widgets", [])
+        cards = self.sequential_pages["Advanced"].structures
         hybrid = self.inputs["Advanced_hybrid_enabled"].isChecked()
         gradient = self.inputs["Advanced_gradient_enabled"].isChecked()
         parts = self.assembly_part_controls.values()
@@ -481,7 +481,7 @@ class MainWindowModeValueMixin:
         if hybrid or parts:
             values["structures"] = structures
             values["merge_regions"] = collect_merge_region_values(
-                getattr(self, "advanced_merge_widgets", []), self._collect_merge_parameter_value,
+                self.sequential_pages["Advanced"].merges, self._collect_merge_parameter_value,
             ) if hybrid else []
             values["merge_axis"] = self.inputs[f"{mode}_axis"].currentText()
             if gradient:
@@ -504,12 +504,12 @@ class MainWindowModeValueMixin:
         if source is None or not active:
             raise ValueError("Generate a Normal sample, then choose Divide Generated Sample.")
         structures = collect_structure_values(
-            getattr(self, "architecture_regions_region_widgets", []),
+            self.sequential_pages["Architecture Regions"].structures,
             lambda _region: family_from_main_tab(family),
             self._sequential_structure_color, structure_density_value,
         )
         merges = collect_merge_region_values(
-            getattr(self, "architecture_regions_merge_widgets", []),
+            self.sequential_pages["Architecture Regions"].merges,
             self._collect_merge_parameter_value,
         )
         return {**source, "structures": structures, "merge_regions": merges,

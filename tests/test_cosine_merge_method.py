@@ -57,8 +57,8 @@ def test_merge_screens_use_shared_short_label_source(window):
     for method in MERGE_METHODS.values():
         assert RegionDesignerTableMixin._short_method_name(method.display_name) == short_merge_method_label(method.display_name)
     window.switch_main_tab("fusion")
-    state = window._sequential_mode_state(window.current_mode)
-    for merge in getattr(window, state["merge_widgets_attr"]):
+    state = window.sequential_pages[window.current_mode]
+    for merge in state.merges:
         combo = merge["method"]
         for method in MERGE_METHODS.values():
             index = combo.findData(method.display_name)

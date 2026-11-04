@@ -595,8 +595,8 @@ def test_core_layers_page_does_not_create_top_cell_input(window):
     window.switch_main_tab("fusion")
     window.switch_sub_tab(CORE_LAYERS_MODE)
     assert f"{CORE_LAYERS_MODE}_cell" not in window.inputs
-    state = window._sequential_mode_state(CORE_LAYERS_MODE)
-    structures = getattr(window, state["structure_widgets_attr"])
+    state = window.sequential_pages[CORE_LAYERS_MODE]
+    structures = state.structures
     assert structures
     assert all(CORE_LAYER_HEIGHT_KEY in structure for structure in structures)
     values = window._collect_mode_values(CORE_LAYERS_MODE)
@@ -608,8 +608,8 @@ def test_core_layers_live_preview_does_not_require_old_cell_input(window):
     window.switch_main_tab("fusion")
     window.switch_sub_tab(CORE_LAYERS_MODE)
     assert f"{CORE_LAYERS_MODE}_cell" not in window.inputs
-    state = window._sequential_mode_state(CORE_LAYERS_MODE)
-    structures = getattr(window, state["structure_widgets_attr"])
+    state = window.sequential_pages[CORE_LAYERS_MODE]
+    structures = state.structures
     assert structures
     assert all(CORE_LAYER_HEIGHT_KEY in structure for structure in structures)
     values = window._collect_mode_values(CORE_LAYERS_MODE)
@@ -621,8 +621,8 @@ def test_core_layers_page_uses_volume_controls_not_global_z(window):
     window.switch_main_tab("fusion")
     window.switch_sub_tab(CORE_LAYERS_MODE)
     assert f"{CORE_LAYERS_MODE}_cell" not in window.inputs
-    state = window._sequential_mode_state(CORE_LAYERS_MODE)
-    structures = getattr(window, state["structure_widgets_attr"])
+    state = window.sequential_pages[CORE_LAYERS_MODE]
+    structures = state.structures
     assert structures
     assert all(CORE_LAYER_HEIGHT_KEY in structure for structure in structures)
     values = window._collect_mode_values(CORE_LAYERS_MODE)
@@ -634,8 +634,8 @@ def test_core_layers_state_does_not_read_old_cell_input(window):
     from services.core_layer_cell_size import core_layer_grid_cell_size
     window.switch_main_tab("fusion")
     window.switch_sub_tab(CORE_LAYERS_MODE)
-    state = window._sequential_mode_state(CORE_LAYERS_MODE)
-    structures = getattr(window, state["structure_widgets_attr"])
+    state = window.sequential_pages[CORE_LAYERS_MODE]
+    structures = state.structures
     for index, structure in enumerate(structures):
         structure["cell"].setText(str(index + 2))
         structure[CORE_LAYER_HEIGHT_KEY].setText(str(4 + index))
@@ -648,8 +648,8 @@ def test_core_layers_state_does_not_apply_global_z_height(window):
     from services.core_layer_cell_size import core_layer_grid_cell_size
     window.switch_main_tab("fusion")
     window.switch_sub_tab(CORE_LAYERS_MODE)
-    state = window._sequential_mode_state(CORE_LAYERS_MODE)
-    structures = getattr(window, state["structure_widgets_attr"])
+    state = window.sequential_pages[CORE_LAYERS_MODE]
+    structures = state.structures
     for index, structure in enumerate(structures):
         structure["cell"].setText(str(index + 2))
         structure[CORE_LAYER_HEIGHT_KEY].setText(str(4 + index))

@@ -27,6 +27,7 @@ from services.solid_primitive_constants import (
 from services.solid_surface_reference import SolidSurfaceReference
 from services.surface_interaction_constants import SURFACE_SELECT_BUTTON_LABEL
 from ui_components.feature_workbench import FeatureWorkbench
+from ui_components.sequential_page_state import create_sequential_pages
 
 
 import pytest
@@ -59,6 +60,7 @@ class _WorkbenchProbe(QWidget):
         self.current_model_is_visual_preview = False
         self.current_product_cache_key = None
         self.inputs = {}
+        self.sequential_pages = create_sequential_pages()
         self.generation_requests = []
         self.status = QLabel()
         self.left_panel = QFrame()

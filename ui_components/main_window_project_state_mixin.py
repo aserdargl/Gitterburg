@@ -18,6 +18,7 @@ from ui_components.mode_value_collectors import (
     structure_thickness_control_mode,
 )
 from ui_components.main_window_project_restore_mixin import MainWindowProjectRestoreMixin
+from ui_components.sequential_page_state import SequentialPageState
 
 
 class MainWindowProjectStateMixin(MainWindowProjectRestoreMixin):
@@ -39,15 +40,15 @@ class MainWindowProjectStateMixin(MainWindowProjectRestoreMixin):
         }
 
     def _capture_sequential_project_state(self, mode: str) -> dict:
-        state = self._sequential_mode_state(mode)
+        state = self.sequential_pages[mode]
         return {
-            "region_count": len(getattr(self, state["structure_widgets_attr"], [])),
+            "region_count": len(state.structures),
             "regions": self._capture_project_regions(state),
             "merge_regions": self._capture_project_merge_regions(state),
         }
 
-    def _capture_project_regions(self, state: dict) -> list[dict]:
-        regions = getattr(self, state["structure_widgets_attr"], [])
+    def _capture_project_regions(self, state: SequentialPageState) -> list[dict]:
+        regions = state.structures
         return [self._capture_project_region(region, index) for index, region in enumerate(regions, start=1)]
 
     def _capture_project_region(self, region: dict, index: int) -> dict:
@@ -63,8 +64,8 @@ class MainWindowProjectStateMixin(MainWindowProjectRestoreMixin):
             result.update(self._collect_structure_parameter_state(region))
         return result
 
-    def _capture_project_merge_regions(self, state: dict) -> list[dict]:
-        regions = getattr(self, state["merge_widgets_attr"], [])
+    def _capture_project_merge_regions(self, state: SequentialPageState) -> list[dict]:
+        regions = state.merges
         return [self._capture_project_merge_region(region) for region in regions]
 
     def _capture_project_merge_region(self, region: dict) -> dict:

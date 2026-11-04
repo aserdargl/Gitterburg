@@ -1,0 +1,42 @@
+{
+  "main_window_mode_value_mixin": [
+    "getattr(self, PRODUCTION_MODEL_KEY, MESH_PRODUCTION)",
+    "hasattr(self, GENERATION_FORMAT_KEY)",
+    "getattr(self, CAD_SURFACE_TOLERANCE_KEY, None)",
+    "getattr(self, collector_name)",
+    "getattr(self, collector_name)"
+  ],
+  "mode_page_sequential_mixin": [
+    "getattr(self.app, button_name, None)"
+  ],
+  "left_panel_state_mixin": [
+    "getattr(self, LEFT_PANEL_RESTORED_INPUTS_ATTR, {})",
+    "getattr(self, LEFT_PANEL_RESTORED_SEQUENTIAL_ATTR, {})",
+    "setattr(self, LEFT_PANEL_RESTORING_ATTR, True)",
+    "setattr(self, LEFT_PANEL_RESTORED_INPUTS_ATTR, restored_inputs)",
+    "setattr(self, LEFT_PANEL_RESTORED_MODE_OPTIONS_ATTR, dict(mode_options) if isinstance(mode_options, dict) else {})",
+    "setattr(self, LEFT_PANEL_RESTORED_MULTIPLE_ATTR, dict(multiple) if isinstance(multiple, dict) else {})",
+    "setattr(self, LEFT_PANEL_RESTORED_SEQUENTIAL_ATTR, dict(sequential) if isinstance(sequential, dict) else {})",
+    "getattr(self, LEFT_PANEL_RESTORED_INPUTS_ATTR, {})",
+    "getattr(self, LEFT_PANEL_RESTORED_MODE_OPTIONS_ATTR, {})",
+    "getattr(self, LEFT_PANEL_RESTORED_INPUTS_ATTR, {})",
+    "setattr(self, LEFT_PANEL_RESTORING_ATTR, True)",
+    "getattr(self, LEFT_PANEL_RESTORED_MULTIPLE_ATTR, {})",
+    "getattr(self, LEFT_PANEL_RESTORED_SEQUENTIAL_ATTR, {})",
+    "getattr(self, LEFT_PANEL_BOUND_WIDGETS_ATTR, set())",
+    "setattr(self, LEFT_PANEL_BOUND_WIDGETS_ATTR, bound)",
+    "getattr(self, LEFT_PANEL_RESTORING_ATTR, False)",
+    "setattr(self, LEFT_PANEL_RESTORING_ATTR, was_restoring)",
+    "getattr(self, LEFT_PANEL_RESTORING_ATTR, False)",
+    "setattr(self, LEFT_PANEL_RESTORING_ATTR, was_restoring)",
+    "getattr(self, attr, None)",
+    "getattr(self, LEFT_PANEL_RESTORING_ATTR, False)",
+    "getattr(self, CAD_SURFACE_TOLERANCE_KEY, None)",
+    "getattr(self, GENERATION_FORMAT_KEY, None)",
+    "getattr(self, attr, 1)",
+    "getattr(self, attr, 1)"
+  ],
+  "feature_workbench": [
+    "getattr(self, name, None)"
+  ]
+}

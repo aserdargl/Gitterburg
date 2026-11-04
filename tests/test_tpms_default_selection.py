@@ -12,6 +12,7 @@ from constants import DEFAULT_TPMS_ITEM
 from ui_components.main_window_mode_state_mixin import MainWindowModeStateMixin
 from ui_components.mode_pages import ModePageBuilder
 from ui_components.sequential_structure_defaults import sequential_structure_defaults
+from ui_components.sequential_page_state import create_sequential_pages
 
 
 class _PageBuilderSpy:
@@ -142,6 +143,7 @@ class TpmsDefaultSelectionTest(unittest.TestCase):
         return SimpleNamespace(
             current_main_tab="tpms",
             inputs={"Normal_type": combo},
+            sequential_pages=create_sequential_pages(),
             input_meta={},
             page_meta={},
         )

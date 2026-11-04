@@ -944,9 +944,9 @@ class MultipleWorkspaceTest(unittest.TestCase):
         page._write_embedded_inputs("Hybrid", _hybrid_mode_inputs("S1", 2, "40", NO_MERGE_DISPLAY_NAME))
 
         self.assertEqual(2, builder.rebuilt_count)
-        self.assertEqual("2", proxy.hybrid_count_input.text())
-        self.assertEqual("40", proxy.hybrid_region_widgets[0]["density"].text())
-        self.assertEqual(NO_MERGE_DISPLAY_NAME, proxy.hybrid_merge_widgets[0]["method"].currentData())
+        self.assertEqual("2", proxy.sequential_pages["Hybrid"].count_input.text())
+        self.assertEqual("40", proxy.sequential_pages["Hybrid"].structures[0]["density"].text())
+        self.assertEqual(NO_MERGE_DISPLAY_NAME, proxy.sequential_pages["Hybrid"].merges[0]["method"].currentData())
 
     def test_multiple_hybrid_restore_keeps_density_mode_after_generate(self) -> None:
         """Multiple Hybrid restore must not turn density cards back into thickness."""
@@ -1416,21 +1416,18 @@ def _hybrid_mode_inputs(name: str, count: int, density: str, method: str) -> dic
 
 class _FakeSequentialBuilder:
     def __init__(self, app) -> None:
+        from ui_components.sequential_page_state import create_sequential_pages
+
         self.app = app
+        self.app.sequential_pages = create_sequential_pages()
         self.rebuilt_count = 0
 
-    def _sequential_mode_state(self, _mode: str) -> dict:
-        return {
-            "count_input_attr": "hybrid_count_input",
-            "structure_widgets_attr": "hybrid_region_widgets",
-            "merge_widgets_attr": "hybrid_merge_widgets",
-        }
 
     def _rebuild_sequential_regions(self, _mode: str, count: int) -> None:
         self.rebuilt_count = int(count)
-        self.app.hybrid_count_input = _FakeLineEdit(str(count))
-        self.app.hybrid_region_widgets = [_fake_hybrid_region() for _index in range(count)]
-        self.app.hybrid_merge_widgets = [_fake_hybrid_merge() for _index in range(max(count - 1, 0))]
+        self.app.sequential_pages["Hybrid"].count_input = _FakeLineEdit(str(count))
+        self.app.sequential_pages["Hybrid"].structures = [_fake_hybrid_region() for _index in range(count)]
+        self.app.sequential_pages["Hybrid"].merges = [_fake_hybrid_merge() for _index in range(max(count - 1, 0))]
 
     def _refresh_sequential_ui(self, _mode: str) -> None:
         return None

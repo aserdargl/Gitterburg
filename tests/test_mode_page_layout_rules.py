@@ -521,7 +521,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.page()
         editors = [self.window.inputs["Normal_custom_eq"]]
         self.page("fusion", "Fusion")
-        editors.append(self.window.fusion_region_widgets[0]["eq"])
+        editors.append(self.window.sequential_pages["Fusion"].structures[0]["eq"])
         self.page("tpms", "Custom Field")
         editors.append(self.window.inputs["Custom Field_custom_eq"])
         for editor in editors:
@@ -559,7 +559,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
             bind_sequential_inline_sliders(
                 w.page_builder, "Fusion", w.page_meta["Fusion"]["live_toggle"]
             )
-            self.assertGreaterEqual(bind.call_count, len(w.fusion_region_widgets) * 2)
+            self.assertGreaterEqual(bind.call_count, len(w.sequential_pages["Fusion"].structures) * 2)
 
     def test_standard_modes_all_receive_header_live_controls(self):
         for mode in ("Normal", "Gradient", "Shift", "Anisotropic", "Hierarchic"):

@@ -72,8 +72,8 @@ def test_fusion_sliders_resolve_method_from_combo_data(window):
     from services.merge_methods import get_merge_method
     window.switch_main_tab("fusion")
     mode = window.current_mode
-    state = window._sequential_mode_state(mode)
-    merges = getattr(window, state["merge_widgets_attr"])
+    state = window.sequential_pages[mode]
+    merges = state.merges
     assert merges
     for merge in merges:
         combo = merge["method"]

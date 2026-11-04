@@ -32,7 +32,6 @@ from .fusion_pages import (
     rebuild_sequential_regions as _rebuild_sequential_regions_helper,
     refresh_sequential_merge_labels as _refresh_sequential_merge_labels_helper,
     refresh_sequential_ui as _refresh_sequential_ui_helper,
-    sequential_mode_state as _sequential_mode_state_helper,
 )
 from .sequential_structure_defaults import sequential_structure_defaults as _sequential_structure_defaults_helper
 from .region_designer_dialog import RegionDesignerDialog
@@ -47,9 +46,6 @@ def _checked_existing_widget(widget) -> bool:
 
 
 class ModePageSequentialMixin:
-        def _sequential_mode_state(self, mode: str) -> dict:
-            return _sequential_mode_state_helper(self, mode)
-
         def _sequential_structure_defaults(self, mode: str, index: int) -> tuple[str, str]:
             return _sequential_structure_defaults_helper(self, mode, index)
 

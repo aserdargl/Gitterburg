@@ -66,7 +66,7 @@ from constants import (
 )
 from localization import UI_LABELS
 from mode_catalog import FUSION_METHOD_DEFAULTS, NON_GENERATIVE_MODES, TPMS_MAIN_TAB_ID
-from services.fusion_mode_constants import FUSION_STANDARD_MODE, is_fusion_mode
+from services.fusion_mode_constants import is_fusion_mode
 from ui_components import (
     _NoScrollComboBox,
 )
@@ -412,28 +412,6 @@ class MainWindowModeStateMixin(
 
         def _is_fusion_mode(self, mode: str) -> bool:
             return is_fusion_mode(mode)
-
-        def _sequential_mode_prefix(self, mode: str) -> str:
-            if mode == "Architecture Regions":
-                return "architecture_regions"
-            if mode in {"Hybrid", "Advanced"}:
-                return mode.lower()
-            if mode == CORE_LAYERS_MODE:
-                return "core_layers"
-            if mode == FUSION_STANDARD_MODE:
-                return "fusion"
-            if self._is_fusion_mode(mode):
-                slug = "".join(ch.lower() if ch.isalnum() else "_" for ch in mode).strip("_")
-                return f"fusion_{slug}"
-            return mode.lower()
-
-        def _sequential_mode_state(self, mode: str) -> dict:
-            prefix = self._sequential_mode_prefix(mode)
-            return {
-                "count_input_attr": f"{prefix}_count_input",
-                "structure_widgets_attr": f"{prefix}_region_widgets",
-                "merge_widgets_attr": f"{prefix}_merge_widgets",
-            }
 
         def switch_main_tab(self, main_tab_id: str) -> None:
             if main_tab_id not in self.sub_tabs_by_main:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from ui_components.sequential_page_state import create_sequential_pages
 
 from ui_components.mode_value_collectors import (
     STRUCTURE_DENSITY_PROPERTY,
@@ -48,14 +49,15 @@ class ModeValueCollectorsTest(unittest.TestCase):
         from services.fusion_mode_constants import is_fusion_mode
         host._is_fusion_mode = is_fusion_mode
         host.current_main_tab = "tpms"
-        host.hybrid_merge_widgets = [{"method": _MethodControl(), "param_widgets": {}}]
+        host.sequential_pages = create_sequential_pages()
+        host.sequential_pages["Hybrid"].merges = [{"method": _MethodControl(), "param_widgets": {}}]
         host.inputs = {"hy_axis": _TextControl("Z")}
         host.get_val = lambda key: 2.0
         host._sequential_structure_color = Mock()
         host._collect_merge_parameter_value = lambda control: control.value()
         with patch.object(module, "collect_merge_region_values", wraps=collect_merge_region_values) as merges:
             result = host._collect_hybrid_values("Hybrid")
-        merges.assert_called_once_with(host.hybrid_merge_widgets, host._collect_merge_parameter_value)
+        merges.assert_called_once_with(host.sequential_pages["Hybrid"].merges, host._collect_merge_parameter_value)
         self.assertEqual("smoothstep", result["merge_regions"][0]["method"])
         with patch.object(module, "collect_boundary_base_values", return_value={"length": 7}) as base:
             self.assertEqual({"length": 7}, host._fusion_base_values("Normal"))

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
+from ui_components.sequential_page_state import SequentialPageState, create_sequential_pages
 
 from constants import (
     INPUT_PANEL_DEFAULT_WIDTH,
@@ -96,6 +97,7 @@ def _apply_identity_state(window: Any, state: MainWindowInitialState) -> None:
 
 
 def _apply_input_collections(window: Any) -> None:
+    window.sequential_pages: dict[str, SequentialPageState] = create_sequential_pages()
     window.inputs = {}
     window.input_meta = {}
     window.dynamic_labels = {}

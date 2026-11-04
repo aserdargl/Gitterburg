@@ -964,8 +964,8 @@ class ModePageFieldsMixin:
             if secondary is not None:
                 self._replace_combo_items(secondary, self._hierarchic_secondary_items())
             for mode_name in ("Hybrid", *FUSION_WORKSPACE_MODES):
-                state = self._sequential_mode_state(mode_name)
-                for region in getattr(self.app, state["structure_widgets_attr"], []):
+                state = self.app.sequential_pages[mode_name]
+                for region in state.structures:
                     if mode_name == "Hybrid":
                         family = self._family_for_mode("Hybrid")
                         region["family"].blockSignals(True)
@@ -998,8 +998,8 @@ class ModePageFieldsMixin:
 
         def _reset_tpms_sequential_selection(self, mode: str) -> None:
             """Reset TPMS-family cards without changing mixed-family cards."""
-            state = self._sequential_mode_state(mode)
-            for region in getattr(self.app, state["structure_widgets_attr"], []):
+            state = self.app.sequential_pages[mode]
+            for region in state.structures:
                 family = self._family_key_from_text(region["family"].currentText())
                 if family == "tpms":
                     self._replace_region_structure_items(region, family, DEFAULT_TPMS_ITEM)

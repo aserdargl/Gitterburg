@@ -74,7 +74,7 @@ class FusionNavigationLayoutTest(unittest.TestCase):
         self.assertIn("XY", _sequential_axis_debug_label(w.page_builder, "Nested", "Z"))
         from services.model_service_constants import CORE_LAYER_HEIGHT_KEY
 
-        first, second = w.fusion_nested_region_widgets[:2]
+        first, second = w.sequential_pages["Nested"].structures[:2]
         first[CORE_LAYER_HEIGHT_KEY].setText("12")
         second[CORE_LAYER_HEIGHT_KEY].setText("7")
         self.assertEqual("12", first[CORE_LAYER_HEIGHT_KEY].text())

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from types import MethodType
+from ui_components.sequential_page_state import SequentialPageState, create_sequential_pages
 
 
 class _MultipleEmbeddedModeApp:
@@ -14,6 +15,7 @@ class _MultipleEmbeddedModeApp:
         self.current_main_tab = getattr(main_app, "current_main_tab", "tpms")
         self.current_language = getattr(main_app, "current_language", "EN")
         self.inputs = {}
+        self.sequential_pages: dict[str, SequentialPageState] = create_sequential_pages()
         self.input_meta = {}
         self.page_meta = {}
         self.live_preview_widgets = {}
@@ -90,4 +92,3 @@ class _MultipleEmbeddedModeApp:
                 widget.setCurrentIndex(index)
                 return
         widget.setCurrentText(text)
-

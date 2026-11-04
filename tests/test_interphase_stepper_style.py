@@ -47,7 +47,7 @@ class InterphaseStepperStyleTest(unittest.TestCase):
     def test_interphase_has_no_legacy_local_numeric_styles(self):
         w = self.window
         select_mode(w, "lattice", "Hybrid")
-        merge = w.hybrid_merge_widgets[0]
+        merge = w.sequential_pages["Hybrid"].merges[0]
         cell = merge["interphase_cell"]
         self.assertIsInstance(cell, NumericStepper)
         self.assertEqual(
@@ -62,7 +62,7 @@ class InterphaseStepperStyleTest(unittest.TestCase):
 
         w = self.window
         select_mode(w, "lattice", "Hybrid")
-        merge = w.hybrid_merge_widgets[0]
+        merge = w.sequential_pages["Hybrid"].merges[0]
         column = containing_layout(merge["frame"].layout(), merge["title"])
         self.assertGreaterEqual(column.indexOf(merge["title"]), 0)
         self.assertGreater(
@@ -79,7 +79,7 @@ class InterphaseStepperStyleTest(unittest.TestCase):
         )
         w = self.window
         select_mode(w, "lattice", "Hybrid")
-        button = w.hybrid_merge_widgets[0]["interphase_enabled"]
+        button = w.sequential_pages["Hybrid"].merges[0]["interphase_enabled"]
         button.ensurePolished()
         self.assertLessEqual(button.font().pointSizeF(), 11)
 
@@ -97,7 +97,7 @@ class InterphaseStepperStyleTest(unittest.TestCase):
         )
         self.assertIn(
             f"font-size: {_merge_button_font_px(w.page_builder)}px",
-            w.hybrid_merge_widgets[0]["title"].styleSheet(),
+            w.sequential_pages["Hybrid"].merges[0]["title"].styleSheet(),
         )
 
     def test_merge_font_setting_allows_compact_button_text(self):

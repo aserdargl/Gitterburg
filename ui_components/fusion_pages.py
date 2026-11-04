@@ -129,19 +129,6 @@ def _structure_color(widget: dict, index: int) -> str:
     return str(widget.get("color") or HYBRID_STRUCTURE_COLORS[index % len(HYBRID_STRUCTURE_COLORS)])
 
 
-def sequential_mode_state(builder, mode: str) -> dict:
-    prefix = builder._sequential_mode_prefix(mode)
-    return {
-        "count_input_attr": f"{prefix}_count_input",
-        "apply_btn_attr": f"{prefix}_apply_btn",
-        "container_attr": f"{prefix}_sequence_container",
-        "layout_attr": f"{prefix}_sequence_layout",
-        "scroll_attr": f"{prefix}_sequence_scroll",
-        "structure_widgets_attr": f"{prefix}_region_widgets",
-        "merge_widgets_attr": f"{prefix}_merge_widgets",
-    }
-
-
 def fusion_core_layers_enabled(builder, mode: str) -> bool:
     """Return whether the mode owns per-structure physical volumes."""
     return mode == CORE_LAYERS_MODE or builder._is_fusion_mode(mode)
@@ -152,10 +139,10 @@ def hybrid_structure_items(builder) -> list[str]:
 
 
 def capture_sequential_state(builder, mode: str) -> tuple[list[dict], list[dict]]:
-    state = sequential_mode_state(builder, mode)
+    state = builder.app.sequential_pages[mode]
     structures = []
     merges = []
-    for index, widget in enumerate(getattr(builder.app, state["structure_widgets_attr"], [])):
+    for index, widget in enumerate(state.structures):
         structures.append({
             "name": widget["name"].text().strip(),
             "family": builder._family_key_from_text(widget["family"].currentText()),
@@ -170,7 +157,7 @@ def capture_sequential_state(builder, mode: str) -> tuple[list[dict], list[dict]
             structures[-1].update(_structure_parameter_state(widget))
         if widget.get(CORE_LAYER_LENGTH_X_KEY) is not None:
             structures[-1].update(_structure_volume_state(widget))
-    for widget in getattr(builder.app, state["merge_widgets_attr"], []):
+    for widget in state.merges:
         merge_state = {
             "method_display": widget["method"].currentData() or widget["method"].currentText(),
             "interphase_enabled": widget["interphase_enabled"].isChecked() if widget.get("interphase_enabled") is not None else False,
@@ -218,9 +205,9 @@ def _structure_volume_state(widget: dict) -> dict[str, object]:
 
 
 def refresh_sequential_merge_labels(builder, mode: str):
-    state = sequential_mode_state(builder, mode)
-    structures = getattr(builder.app, state["structure_widgets_attr"], [])
-    merges = getattr(builder.app, state["merge_widgets_attr"], [])
+    state = builder.app.sequential_pages[mode]
+    structures = state.structures
+    merges = state.merges
     for index, merge_widget in enumerate(merges):
         left_default = f"S{index + 1}" if _is_hybrid_composer(mode) else f"Structure {index + 1}"
         right_default = f"S{index + 2}" if _is_hybrid_composer(mode) else f"Structure {index + 2}"
@@ -250,13 +237,13 @@ def _sequential_axis_debug_label(builder, mode: str, axis: str) -> str:
 
 
 def rebuild_sequential_regions(builder, mode: str, count: int, prepend: bool = False):
-    state = sequential_mode_state(builder, mode)
+    state = builder.app.sequential_pages[mode]
     preserved_structures, preserved_merges = capture_sequential_state(builder, mode)
     if prepend and preserved_structures:
         preserved_structures.insert(0, None)
         preserved_merges.insert(0, None)
-    layout = getattr(builder.app, state["layout_attr"])
-    container = getattr(builder.app, state["container_attr"])
+    layout = state.layout
+    container = state.container
     container.setMinimumHeight(0)
     if mode == ADVANCED_ASSEMBLY_MODE and hasattr(builder.app, "advanced_base_layout"):
         base_layout = builder.app.advanced_base_layout
@@ -321,8 +308,8 @@ def rebuild_sequential_regions(builder, mode: str, count: int, prepend: bool = F
             merge_widgets.append(merge_widget)
 
     layout.addStretch()
-    setattr(builder.app, state["structure_widgets_attr"], structure_widgets)
-    setattr(builder.app, state["merge_widgets_attr"], merge_widgets)
+    state.structures = structure_widgets
+    state.merges = merge_widgets
     if mode == CORE_LAYERS_MODE:
         attach_core_structure_volume_controls(structure_widgets)
     elif mode == FUSION_NESTED_MODE:
@@ -382,14 +369,16 @@ def _structure_live_widgets(region: dict) -> list[QWidget]:
 
 
 def refresh_sequential_ui(builder, mode: str):
+    if mode not in builder.app.sequential_pages:
+        return
     refresh_sequential_merge_labels(builder, mode)
     equation_box = builder.app.page_meta.get(mode, {}).get("equation_box")
     if equation_box is not None and isValid(equation_box):
         builder._set_equation_text(equation_box, sequential_equation_text(builder, mode))
     debug_label = builder.app.page_meta.get(mode, {}).get("debug_label")
     if debug_label is not None and isValid(debug_label):
-        state = sequential_mode_state(builder, mode)
-        structures = getattr(builder.app, state["structure_widgets_attr"], [])
+        state = builder.app.sequential_pages[mode]
+        structures = state.structures
         axis_key = "hy_axis" if mode == "Hybrid" else f"{mode}_axis"
         axis = builder.app.inputs.get(axis_key).currentText() if builder.app.inputs.get(axis_key) is not None else "Z"
         debug_parts = [
@@ -402,8 +391,8 @@ def update_hybrid_card_opacity(builder, value: int, value_label: QLabel | None =
     builder.app.hybrid_card_alpha = int(max(0, min(120, int(value))))
     if value_label is not None:
         value_label.setText(str(int(builder.app.hybrid_card_alpha)))
-    state = sequential_mode_state(builder, "Hybrid")
-    for index, widget in enumerate(getattr(builder.app, state["structure_widgets_attr"], [])):
+    state = builder.app.sequential_pages['Hybrid']
+    for index, widget in enumerate(state.structures):
         color = _structure_color(widget, index)
         _apply_hybrid_structure_card_color(builder, widget, color)
 
@@ -426,7 +415,7 @@ def _sync_assembly_hybrid_ui(builder) -> None:
     body = getattr(builder.app, "advanced_hybrid_body", None)
     if body is not None:
         body.setVisible(active)
-    for merge in getattr(builder.app, "advanced_merge_widgets", []):
+    for merge in builder.app.sequential_pages["Advanced"].merges:
         frame = merge.get("frame")
         if frame is not None:
             frame.setVisible(active)
@@ -451,7 +440,7 @@ def _sync_assembly_gradient_density_fields(builder) -> None:
     note.setText("Gradient settings override all region densities." if gradient_all
                  else "Gradient settings override the base structure density.")
     note.setVisible(enabled.isChecked())
-    for index, structure in enumerate(getattr(builder.app, "advanced_region_widgets", [])):
+    for index, structure in enumerate(builder.app.sequential_pages["Advanced"].structures):
         for key in ("density", "density_mode"):
             control = structure.get(key)
             if control is not None:
@@ -460,8 +449,8 @@ def _sync_assembly_gradient_density_fields(builder) -> None:
 
 
 def _toggle_assembly_hybrid(builder, checked: bool) -> None:
-    if checked and len(getattr(builder.app, "advanced_region_widgets", [])) < 2:
-        builder.app.advanced_count_input.setText("2")
+    if checked and len(builder.app.sequential_pages["Advanced"].structures) < 2:
+        builder.app.sequential_pages["Advanced"].count_input.setText("2")
         rebuild_sequential_regions(builder, ADVANCED_ASSEMBLY_MODE, 2)
     _sync_assembly_hybrid_ui(builder)
 
@@ -511,7 +500,7 @@ def _add_architecture_regions_activation(builder, layout, regions_group) -> None
 
 
 def _seed_architecture_region(builder, source: dict) -> None:
-    structures = getattr(builder.app, "architecture_regions_region_widgets", [])
+    structures = builder.app.sequential_pages["Architecture Regions"].structures
     if not structures:
         return
     first = structures[0]
@@ -538,11 +527,11 @@ def _seed_architecture_region(builder, source: dict) -> None:
 
 
 def bind_sequential_inline_sliders(builder, mode: str, toggle) -> None:
-    state = sequential_mode_state(builder, mode)
-    structures = getattr(builder.app, state["structure_widgets_attr"], [])
+    state = builder.app.sequential_pages[mode]
+    structures = state.structures
     for structure in structures:
         _bind_structure_inline_sliders(builder, mode, toggle, structure)
-    merges = getattr(builder.app, state["merge_widgets_attr"], [])
+    merges = state.merges
     for merge in merges:
         _bind_merge_inline_sliders(builder, mode, toggle, merge)
 
@@ -673,9 +662,9 @@ def _widget_value(widget, default: float) -> float:
 
 
 def sequential_equation_text(builder, mode: str):
-    state = sequential_mode_state(builder, mode)
-    structures = getattr(builder.app, state["structure_widgets_attr"], [])
-    merges = getattr(builder.app, state["merge_widgets_attr"], [])
+    state = builder.app.sequential_pages[mode]
+    structures = state.structures
+    merges = state.merges
     blocks = []
     hybrid_enabled = mode != ADVANCED_ASSEMBLY_MODE or builder.app.inputs.get("Advanced_hybrid_enabled", None) is None or builder.app.inputs["Advanced_hybrid_enabled"].isChecked()
     displayed = structures if hybrid_enabled else structures[:1]
@@ -918,14 +907,14 @@ def create_sequential_merge_page(builder, mode: str):
     sequence_layout.setSpacing(4)
     region_layout.addWidget(sequence_container)
 
-    state = sequential_mode_state(builder, mode)
-    setattr(builder.app, state["count_input_attr"], count_input)
-    setattr(builder.app, state["apply_btn_attr"], apply_btn)
-    setattr(builder.app, state["container_attr"], sequence_container)
-    setattr(builder.app, state["layout_attr"], sequence_layout)
-    setattr(builder.app, state["scroll_attr"], None)
-    setattr(builder.app, state["structure_widgets_attr"], [])
-    setattr(builder.app, state["merge_widgets_attr"], [])
+    state = builder.app.sequential_pages[mode]
+    state.count_input = count_input
+    state.apply_button = apply_btn
+    state.container = sequence_container
+    state.layout = sequence_layout
+    state.scroll = None
+    state.structures = []
+    state.merges = []
     rebuild_sequential_regions(builder, mode, initial_count)
     if mode == ARCHITECTURE_REGIONS_MODE:
         _add_architecture_regions_activation(builder, layout, regions_group)
@@ -994,11 +983,11 @@ def create_sequential_merge_page(builder, mode: str):
         if mode != CORE_LAYERS_MODE:
             live_widgets.extend([builder.app.inputs[f"{mode}_lz"], builder.app.inputs[cell_key]])
     live_widgets.extend(widget for key, widget in builder.app.inputs.items() if key.startswith(f"{mode}_sandwich_size_"))
-    for region in getattr(builder.app, state["structure_widgets_attr"], []):
+    for region in state.structures:
         live_widgets.extend(_structure_live_widgets(region))
         if builder._is_fusion_mode(mode):
             live_widgets.append(region["family"])
-    for merge in getattr(builder.app, state["merge_widgets_attr"], []):
+    for merge in state.merges:
         live_widgets.append(merge["method"])
         if merge.get("boundary_position") is not None:
             live_widgets.append(merge["boundary_position"])
@@ -1044,8 +1033,8 @@ def create_sequential_merge_page(builder, mode: str):
 
 
 def on_sequential_apply(builder, mode: str):
-    state = sequential_mode_state(builder, mode)
-    count_input = getattr(builder.app, state["count_input_attr"])
+    state = builder.app.sequential_pages[mode]
+    count_input = state.count_input
     try:
         minimum = (2 if builder.app.inputs["Advanced_hybrid_enabled"].isChecked() else 1) if mode == ADVANCED_ASSEMBLY_MODE else 2
         count = max(minimum, min(10, int(float(count_input.text() or "3"))))

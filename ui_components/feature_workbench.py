@@ -467,7 +467,7 @@ class FeatureWorkbench:
         return self.feature_sources.get(str(self.active_route_key))
 
     def _lock_existing_hybrid_controls(self, source: ExistingHybridSource) -> None:
-        widgets = getattr(self.app, "hybrid_region_widgets", [])
+        widgets = self.app.sequential_pages["Hybrid"].structures
         if not widgets:
             return
         first = widgets[0]
@@ -478,7 +478,7 @@ class FeatureWorkbench:
             self._disable_source_control(first.get(key))
 
     def _unlock_existing_hybrid_controls(self) -> None:
-        widgets = getattr(self.app, "hybrid_region_widgets", [])
+        widgets = self.app.sequential_pages["Hybrid"].structures
         if not widgets:
             return
         first = widgets[0]

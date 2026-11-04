@@ -19,10 +19,9 @@ from mode_catalog import FUSION_GROUPS, FUSION_METHOD_DEFAULTS, TPMS_MODES
 from services.fusion_mode_constants import (
     FUSION_NESTED_DEFAULT_MERGE_DISPLAY,
     FUSION_NESTED_MODE,
-    FUSION_STANDARD_MODE,
     is_fusion_mode,
 )
-from services.model_service_constants import CORE_LAYERS_MODE, DEFAULT_FIELD_THICKNESS_MM
+from services.model_service_constants import DEFAULT_FIELD_THICKNESS_MM
 from ui_components.main_window_state_constants import (
     DEFAULT_ACTION_BUTTON_FONT_SIZE,
     DEFAULT_INPUT_BUTTON_FONT_SIZE,
@@ -104,20 +103,6 @@ class ModePageCoreMixin:
 
         def _is_fusion_mode(self, mode: str) -> bool:
             return is_fusion_mode(mode)
-
-        def _sequential_mode_prefix(self, mode: str) -> str:
-            if mode == "Architecture Regions":
-                return "architecture_regions"
-            if mode in {"Hybrid", "Advanced"}:
-                return mode.lower()
-            if mode == CORE_LAYERS_MODE:
-                return "core_layers"
-            if mode == FUSION_STANDARD_MODE:
-                return "fusion"
-            if self._is_fusion_mode(mode):
-                slug = "".join(ch.lower() if ch.isalnum() else "_" for ch in mode).strip("_")
-                return f"fusion_{slug}"
-            return mode.lower()
 
         def _default_merge_display_for_mode(self, mode: str) -> str:
             if mode == FUSION_NESTED_MODE:

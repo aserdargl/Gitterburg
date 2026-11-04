@@ -200,7 +200,7 @@ def test_assembly_adds_independent_face_attached_parts(window):
     assert controls.parts[1]["attach_to"].currentData() == 1
     window.assembly_feature_stack.set_order(["Gradient", "Hybrid"])
     combined = window._collect_advanced_assembly_values("Advanced")
-    assert len(combined["structures"]) == len(window.advanced_region_widgets) + 2
+    assert len(combined["structures"]) == len(window.sequential_pages["Advanced"].structures) + 2
     assert generate_model("Hybrid", combined, mesh_pts_override=9).faces.size > 0
     window.assembly_feature_stack.set_order([])
     controls.set_parts([])
@@ -267,8 +267,8 @@ def test_assembly_keeps_one_envelope_across_normal_gradient_and_hybrid(window):
     assert window.assembly_feature_stack.order() == ["Gradient", "Hybrid"]
     assert regions.isVisible()
     assert window.advanced_hybrid_body.isVisible()
-    assert isinstance(window.advanced_count_input, NumericStepper)
-    assert isinstance(window.advanced_merge_widgets[0]["boundary_position"], NumericStepper)
+    assert isinstance(window.sequential_pages["Advanced"].count_input, NumericStepper)
+    assert isinstance(window.sequential_pages["Advanced"].merges[0]["boundary_position"], NumericStepper)
     hybrid = window._collect_advanced_assembly_values("Advanced")
     assert generation_mode("Advanced", hybrid) == "Hybrid"
     assert len(hybrid["structures"]) == 2
@@ -327,14 +327,14 @@ def test_assembly_add_feature_menu_controls_order_and_gradient_scope(window):
     values = window._collect_advanced_assembly_values("Advanced")
     assert "advanced_gradient_config" in values["structures"][0]
     assert "advanced_gradient_config" not in values["structures"][1]
-    assert window.advanced_region_widgets[1]["density"].isEnabled()
+    assert window.sequential_pages["Advanced"].structures[1]["density"].isEnabled()
     gradient_first = values
     stack.remove("Gradient")
     actions["Gradient"].trigger()
     assert stack.order() == ["Hybrid", "Gradient"]
     values = window._collect_advanced_assembly_values("Advanced")
     assert all("advanced_gradient_config" in item for item in values["structures"])
-    assert not window.advanced_region_widgets[1]["density"].isEnabled()
+    assert not window.sequential_pages["Advanced"].structures[1]["density"].isEnabled()
     from services.model_service import generate_model
     gradient_then_hybrid = generate_model("Hybrid", gradient_first, mesh_pts_override=17)
     hybrid_then_gradient = generate_model("Hybrid", values, mesh_pts_override=17)

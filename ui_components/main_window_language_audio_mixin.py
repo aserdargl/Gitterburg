@@ -237,10 +237,8 @@ class MainWindowLanguageAudioMixin:
                 btn.setText("" if name in CAMERA_VIEW_BUTTON_ICONS else CAMERA_VIEW_BUTTON_LABELS[name])
             for name, btn in getattr(self, "viewport_view_buttons", {}).items():
                 btn.setText(field_labels.get(name, name))
-            if hasattr(self, "hybrid_count_label"):
-                self.hybrid_count_label.setText(field_labels.get("Number of Regions", "Number of Regions"))
-            if hasattr(self, "hybrid_apply_btn"):
-                self.hybrid_apply_btn.setText("Uygula" if self.current_language == "TR" else "Apply")
+            if self.sequential_pages["Hybrid"].apply_button is not None:
+                self.sequential_pages["Hybrid"].apply_button.setText("Uygula" if self.current_language == "TR" else "Apply")
             if hasattr(self.page_builder, "_refresh_coordinate_selector_texts"):
                 self.page_builder._refresh_coordinate_selector_texts()
             if hasattr(self, "graded_mode_buttons"):

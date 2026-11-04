@@ -215,8 +215,8 @@ if __name__ == "__main__":
 def test_fusion_uses_only_per_structure_size_controls(window):
     window.switch_main_tab("fusion")
     mode = window.current_mode
-    state = window._sequential_mode_state(mode)
-    structures = getattr(window, state["structure_widgets_attr"])
+    state = window.sequential_pages[mode]
+    structures = state.structures
     assert structures
     for structure in structures:
         assert CORE_LAYER_LENGTH_X_KEY in structure
@@ -225,16 +225,16 @@ def test_fusion_uses_only_per_structure_size_controls(window):
         assert "range_to" not in structure
         assert CORE_LAYER_CENTER_X_KEY not in structure
     assert f"{mode}_fusion_coordinates_enabled" not in window.inputs
-    for merge in getattr(window, state["merge_widgets_attr"]):
+    for merge in state.merges:
         assert "boundary_position" not in merge
 
 
 def test_fusion_cards_do_not_restore_manual_boundary_inputs(window):
     window.switch_main_tab("fusion")
-    state = window._sequential_mode_state(window.current_mode)
-    for merge in getattr(window, state["merge_widgets_attr"]):
+    state = window.sequential_pages[window.current_mode]
+    for merge in state.merges:
         assert "boundary_position" not in merge
-    for structure in getattr(window, state["structure_widgets_attr"]):
+    for structure in state.structures:
         assert not structure["layout"].parentWidget().findChildren(CoreBoundaryInput)
 
 
@@ -242,8 +242,8 @@ def test_core_layers_use_volume_controls_not_range_controls(window):
     from services.model_service_constants import CORE_LAYERS_MODE
     window.switch_main_tab("fusion")
     window.switch_sub_tab(CORE_LAYERS_MODE)
-    state = window._sequential_mode_state(CORE_LAYERS_MODE)
-    structures = getattr(window, state["structure_widgets_attr"])
+    state = window.sequential_pages[CORE_LAYERS_MODE]
+    structures = state.structures
     assert structures
     for structure in structures:
         assert isinstance(structure[CORE_LAYER_CENTER_X_KEY], CoreVolumeInput)

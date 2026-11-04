@@ -1,5 +1,6 @@
 import unittest
 from types import SimpleNamespace
+from ui_components.sequential_page_state import SequentialPageState
 
 from ui_components.fusion_pages import sequential_equation_text
 from ui_components.mode_page_equation_mixin import ModePageEquationMixin
@@ -69,8 +70,9 @@ class _HybridDefinitionsHost:
     def __init__(self):
         self.app = SimpleNamespace(
             inputs={"hy_axis": _TextControl("X")},
-            hybrid_region_widgets=_hybrid_structures(),
-            hybrid_merge_widgets=[_hybrid_merge()],
+            sequential_pages={"Hybrid": SequentialPageState(
+                structures=_hybrid_structures(), merges=[_hybrid_merge()],
+            )},
         )
 
     def _family_key_from_text(self, _text: str) -> str:
@@ -82,8 +84,6 @@ class _HybridDefinitionsHost:
     def _selected_merge_display_name(self, combo) -> str:
         return combo.currentData() or combo.currentText()
 
-    def _sequential_mode_prefix(self, _mode: str) -> str:
-        return "hybrid"
 
 
 class DefinitionsEquationDynamicTextTests(unittest.TestCase):
@@ -128,7 +128,7 @@ class DefinitionsEquationDynamicTextTests(unittest.TestCase):
     def test_hybrid_definitions_tolerate_in_progress_decimal_input(self) -> None:
         """Hybrid Definitions must not crash while the user is typing a decimal value."""
         host = _HybridDefinitionsHost()
-        host.app.hybrid_merge_widgets[0]["param_widgets"]["blend_width"] = _TextControl(".")
+        host.app.sequential_pages["Hybrid"].merges[0]["param_widgets"]["blend_width"] = _TextControl(".")
 
         text = sequential_equation_text(host, "Hybrid")
 

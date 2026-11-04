@@ -71,14 +71,17 @@ class MainWindowProjectRestoreMixin:
         merges = state.get("hybrid_merge_regions", [])
         count = max(2, state.get("hybrid_region_count", len(regions) or 3))
         self.page_builder._rebuild_hybrid_regions(count)
-        if hasattr(self, "hybrid_count_input"):
-            self.hybrid_count_input.setText(str(count))
-        self._restore_structure_states(self.hybrid_region_widgets, regions, "S")
-        self._restore_merge_states(getattr(self, "hybrid_merge_widgets", []), merges)
+        if self.sequential_pages["Hybrid"].count_input is not None:
+            self.sequential_pages["Hybrid"].count_input.setText(str(count))
+        self._restore_structure_states(self.sequential_pages["Hybrid"].structures, regions, "S")
+        self._restore_merge_states(self.sequential_pages["Hybrid"].merges, merges)
 
     def _restore_project_inputs(self, state: dict, version: int) -> None:
         self._restore_texture_operation_state(state)
         values = migrate_density_thickness_inputs(state.get("inputs", {}))
+        for mode in self.sequential_pages:
+            if any(key.startswith(f"{mode}_") for key in values):
+                self._ensure_mode_page(mode)
         self._apply_mesh_unit_state(state.get("mesh_units", {}))
         for key, value in values.items():
             if any(key.startswith(f"{mode}_coating_") for mode in ("Pattern", "Texture Studio")):
@@ -212,17 +215,18 @@ class MainWindowProjectRestoreMixin:
                 self._restore_fusion_state(mode, fusion_states.get(mode, {}))
 
     def _restore_fusion_state(self, mode: str, state: dict) -> None:
+        self._ensure_mode_page(mode)
         regions = state.get("regions", [])
         merges = state.get("merge_regions", [])
         count = max(2, state.get("region_count", len(regions) or 3))
         self.page_builder._rebuild_sequential_regions(mode, count)
-        attributes = self._sequential_mode_state(mode)
-        count_input = getattr(self, attributes["count_input_attr"], None)
+        attributes = self.sequential_pages[mode]
+        count_input = attributes.count_input
         if count_input is not None:
             count_input.setText(str(count))
-        widgets = getattr(self, attributes["structure_widgets_attr"], [])
+        widgets = attributes.structures
         self._restore_structure_states(widgets, regions, "Structure ")
-        self._restore_merge_states(getattr(self, attributes["merge_widgets_attr"], []), merges)
+        self._restore_merge_states(attributes.merges, merges)
 
     def _restore_project_navigation(self, state: dict) -> None:
         main_tab = state.get("main_tab_id", "lattice")

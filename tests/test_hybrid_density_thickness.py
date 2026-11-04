@@ -97,7 +97,7 @@ class HybridDensityThicknessTest(unittest.TestCase):
     def test_hybrid_card_renders_shared_mode_control(self):
         w = self.window
         select_mode(w, "lattice", "Hybrid")
-        region = w.hybrid_region_widgets[0]
+        region = w.sequential_pages["Hybrid"].structures[0]
         button = region["density_mode"]
         self.assertTrue(button.isCheckable())
         button.setChecked(False)
@@ -111,7 +111,7 @@ class HybridDensityThicknessTest(unittest.TestCase):
 
         w = self.window
         select_mode(w, "fusion", "Fusion")
-        region = w.fusion_region_widgets[0]
+        region = w.sequential_pages["Fusion"].structures[0]
         density = region["density"]
         cell = region["cell"]
         from source_behavior_fixtures import containing_layout
@@ -133,7 +133,7 @@ class HybridDensityThicknessTest(unittest.TestCase):
     def test_fusion_equation_choice_uses_structure_dropdown(self):
         w = self.window
         select_mode(w, "fusion", "Fusion")
-        region = w.fusion_region_widgets[0]
+        region = w.sequential_pages["Fusion"].structures[0]
         combo = region["tpms"]
         editor = region["eq"]
         self.assertEqual("Equation", combo.itemText(combo.count() - 1))

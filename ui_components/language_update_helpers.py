@@ -32,8 +32,8 @@ TEXTURE_STUDIO_PROJECTION_ITEMS = {
 
 def apply_sequential_region_language(app: Any, ui: dict[str, str], is_tr: bool) -> None:
     """Apply language labels to hybrid and fusion sequential region widgets."""
-    for group_name in _sequential_group_names(app):
-        _apply_region_group_language(app, group_name, is_tr)
+    for mode in _sequential_modes(app):
+        _apply_region_group_language(app, mode, is_tr)
 
 
 def apply_texture_studio_language(app: Any, is_tr: bool) -> None:
@@ -57,10 +57,10 @@ def apply_mode_page_language(app: Any, ui: dict[str, str], section_titles: dict[
         app.page_builder._update_twist_ui_for_mode(mode)
 
 
-def _sequential_group_names(app: Any) -> list[str]:
-    groups = ["hybrid_region_widgets"]
+def _sequential_modes(app: Any) -> list[str]:
+    groups = ["Hybrid"]
     groups.extend(
-        app._sequential_mode_state(mode)["structure_widgets_attr"]
+        mode
         for mode in app.all_modes
         if app._is_fusion_mode(mode) or mode == CORE_LAYERS_MODE
     )
@@ -69,23 +69,23 @@ def _sequential_group_names(app: Any) -> list[str]:
 
 def _apply_region_group_language(
     app: Any,
-    group_name: str,
+    mode: str,
     is_tr: bool,
 ) -> None:
-    for index, region in enumerate(getattr(app, group_name, []), start=1):
-        _apply_region_name_language(region, group_name, index, is_tr)
+    for index, region in enumerate(app.sequential_pages[mode].structures, start=1):
+        _apply_region_name_language(region, mode, index, is_tr)
 
 
-def _apply_region_name_language(region: dict[str, Any], group_name: str, index: int, is_tr: bool) -> None:
+def _apply_region_name_language(region: dict[str, Any], mode: str, index: int, is_tr: bool) -> None:
     current_name = region["name"].text().strip()
-    default_en, default_tr = _region_default_names(group_name, index)
+    default_en, default_tr = _region_default_names(mode, index)
     old_defaults = {default_en, default_tr, f"Structure {index}", f"Yapi {index}"}
     if not current_name or current_name in old_defaults:
         region["name"].setText(default_tr if is_tr else default_en)
 
 
-def _region_default_names(group_name: str, index: int) -> tuple[str, str]:
-    if group_name == "hybrid_region_widgets":
+def _region_default_names(mode: str, index: int) -> tuple[str, str]:
+    if mode == "Hybrid":
         return f"S{index}", f"S{index}"
     return f"Structure {index}", f"Yapi {index}"
 

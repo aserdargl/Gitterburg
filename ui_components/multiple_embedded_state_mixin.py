@@ -146,8 +146,7 @@ class MultipleEmbeddedStateMixin:
     def _rebuild_embedded_sequential_widgets(self, builder, proxy, mode: str, state: dict) -> None:
         count = self._embedded_sequential_count(state)
         builder._rebuild_sequential_regions(mode, count)
-        count_attr = builder._sequential_mode_state(mode)["count_input_attr"]
-        count_input = getattr(proxy, count_attr, None)
+        count_input = proxy.sequential_pages[mode].count_input
         if count_input is not None:
             proxy._write_widget(count_input, count)
 
@@ -157,9 +156,9 @@ class MultipleEmbeddedStateMixin:
         return max(2, int(state.get("region_count", len(regions) or 3)))
 
     def _apply_embedded_sequential_widgets(self, builder, mode: str, state: dict) -> None:
-        attrs = builder._sequential_mode_state(mode)
-        structures = getattr(builder.app, attrs["structure_widgets_attr"], [])
-        merges = getattr(builder.app, attrs["merge_widgets_attr"], [])
+        attrs = builder.app.sequential_pages[mode]
+        structures = attrs.structures
+        merges = attrs.merges
         self._apply_embedded_structure_states(builder.app, structures, state)
         self._apply_embedded_merge_states(builder.app, merges, state)
         builder._refresh_sequential_ui(mode)

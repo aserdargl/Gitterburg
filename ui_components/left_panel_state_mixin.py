@@ -618,15 +618,15 @@ class LeftPanelStateMixin:
         minimum = 1 if mode == "Advanced" else 2
         region_count = max(minimum, int(mode_state.get("region_count", len(regions) or 3)))
         self.page_builder._rebuild_sequential_regions(mode, region_count)
-        state = self._sequential_mode_state(mode)
-        count_input = getattr(self, state["count_input_attr"], None)
+        state = self.sequential_pages[mode]
+        count_input = state.count_input
         if count_input is not None:
             count_input.setText(str(region_count))
 
     def _apply_left_panel_sequential_widgets(self, mode: str, mode_state: dict) -> None:
-        state = self._sequential_mode_state(mode)
-        structures = getattr(self, state["structure_widgets_attr"], [])
-        merges = getattr(self, state["merge_widgets_attr"], [])
+        state = self.sequential_pages[mode]
+        structures = state.structures
+        merges = state.merges
         for index, region_state in enumerate(mode_state.get("regions", [])):
             if index < len(structures):
                 self._apply_left_panel_structure_state(structures[index], region_state, index)
@@ -690,11 +690,11 @@ class LeftPanelStateMixin:
     def _left_panel_sequential_widgets(self, mode: str) -> list:
         if not self._is_left_panel_sequential_mode(mode):
             return []
-        state = self._sequential_mode_state(mode)
-        widgets = [getattr(self, state["count_input_attr"], None)]
-        for region in getattr(self, state["structure_widgets_attr"], []):
+        state = self.sequential_pages[mode]
+        widgets = [state.count_input]
+        for region in state.structures:
             widgets.extend(self._left_panel_structure_widgets(region))
-        for merge in getattr(self, state["merge_widgets_attr"], []):
+        for merge in state.merges:
             widgets.extend(self._left_panel_merge_widgets(merge))
         return [widget for widget in widgets if widget is not None]
 
