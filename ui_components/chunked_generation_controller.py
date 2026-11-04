@@ -64,10 +64,10 @@ class ChunkedGenerationController(QObject):
 
     def attach_to_command_bar(self, layout):
         """Place the toggle at the right end of the bottom command bar."""
-        from ui_components.command_bar_constants import COMMAND_BUTTON_PRIMARY_WIDTH
+        from ui_components.command_bar_constants import COMMAND_BUTTON_PRIMARY_WIDTH, COMMAND_SWITCH
         from ui_components.command_button import configure_command_button
 
-        configure_command_button(self.button, COMMAND_BUTTON_PRIMARY_WIDTH)
+        configure_command_button(self.button, COMMAND_BUTTON_PRIMARY_WIDTH, role=COMMAND_SWITCH)
         layout.addWidget(self.button, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
     def _toggle(self, enabled):

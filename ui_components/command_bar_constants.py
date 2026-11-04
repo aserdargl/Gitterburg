@@ -22,6 +22,8 @@ COMMAND_NEUTRAL = "neutral"
 COMMAND_PRIMARY = "primary"
 COMMAND_PREVIEW = "preview"
 COMMAND_DESTRUCTIVE = "destructive"
+# On/off command: red while off, green while checked.
+COMMAND_SWITCH = "switch"
 INSPECTOR_DEFAULT_WIDTH = 385
 INSPECTOR_WIDTH_STATE_KEY = "inspector_width"
 COMMAND_COMPACT_BREAKPOINT = 1240

@@ -433,7 +433,7 @@ MULTIPLE_VARIANT_BUTTON_WIDTHS = {
 }
 
 # Compact chunked-generation viewport controls.
-PARCALI_BUTTON_LABEL = "Parcali Mod"
-PARCALI_BUTTON_TOOLTIP = "Nesneleri bloklar halinde uretir, RAM kullanimini sinirlar ve bloklari bittikce gosterir."
+PARCALI_BUTTON_LABEL = "Chunked Mode"
+PARCALI_BUTTON_TOOLTIP = "Generates objects in blocks, limits RAM use and shows each block as it finishes."
 PARCALI_RENDER_INTERVAL_MS = 200
 GENERATION_MEASUREMENT_INTERVAL_MS = 500

@@ -28,6 +28,16 @@ def command_button_style(role: str) -> str:
         'QPushButton[headerOutput="true"]:pressed { background: #C8E0F2; }'
         'QPushButton[headerOutput="true"]:disabled { background: #F3F4F6; border-color: #D8DEE6; }'
         + command_menu_indicator_style()
+        + (command_switch_style() if role == "switch" else "")
+    )
+
+
+def command_switch_style() -> str:
+    """Show an on/off command as red while off and green while on."""
+    return (
+        f"QPushButton {{ background: {C_BTN_RED}; color: #FFFFFF; }}"
+        f"QPushButton:checked {{ background: {C_BTN_GREEN}; color: #FFFFFF; border-color: {C_BORDER}; }}"
+        "QPushButton:disabled { background: #F3F4F6; color: #929CAA; border-color: #D8DEE6; }"
     )
 
 
