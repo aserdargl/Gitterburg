@@ -12,6 +12,21 @@ DISPLAY_FACE_BUDGET = 200_000
 TRIANGLE_WIDTH = 3
 
 
+def sampled_progress_chunk(chunk: MeshChunk, face_budget: int) -> MeshChunk:
+    """Sample transient progress with work bounded by budget, not block size.
+
+    Quadric decimation of production blocks can take minutes on the GUI thread.
+    Progress needs only a bounded indication of occupied space; the completed
+    viewport uses the coherent field preview and exports retain every face.
+    """
+    count = min(max(0, int(face_budget)), len(chunk.faces))
+    if not count:
+        return MeshChunk(np.empty((0, 3), np.float32), np.empty((0, 3), np.int32))
+    indices = np.linspace(0, len(chunk.faces) - 1, count, dtype=np.int64)
+    vertices, inverse = np.unique(chunk.faces[indices], return_inverse=True)
+    return MeshChunk(np.array(chunk.vertices[vertices]), inverse.reshape(-1, 3).astype(np.int32))
+
+
 def iter_display_mesh_parts(model):
     """Reduce only disk-backed viewport geometry, preserving production blocks."""
     chunks = getattr(model, "mesh_chunks", ())

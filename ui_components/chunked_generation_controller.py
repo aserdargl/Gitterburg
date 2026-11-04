@@ -116,7 +116,7 @@ class ChunkedGenerationController(QObject):
             if periodic_render_allowed(self.window):
                 return
             self.clear()
-        from services.bounded_mesh_display import DISPLAY_FACE_BUDGET, _reduced_chunk
+        from services.bounded_mesh_display import DISPLAY_FACE_BUDGET, sampled_progress_chunk
         from ui_components.progressive_mesh_buffer import ProgressiveMeshBuffer
 
         self.blocks = (progress.generation_index, progress.generation_total)
@@ -129,7 +129,7 @@ class ChunkedGenerationController(QObject):
         allowance = min(remaining, max(1, remaining // blocks_left))
         if allowance <= 0:
             return
-        part = _reduced_chunk(progress.chunk, allowance)
+        part = sampled_progress_chunk(progress.chunk, allowance)
         if not len(part.faces):
             return
         if self._mesh_buffer is None:

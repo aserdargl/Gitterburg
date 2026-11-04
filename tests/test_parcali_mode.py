@@ -269,7 +269,7 @@ def test_single_actor_grows_reclaims_unused_budget_and_clears(qt_application, mo
     def reduce(chunk, budget):
         allowances.append(budget)
         return MeshChunk(chunk.vertices, chunk.faces[:budget])
-    monkeypatch.setattr(bounded_mesh_display, "_reduced_chunk", reduce)
+    monkeypatch.setattr(bounded_mesh_display, "sampled_progress_chunk", reduce)
     controller.receive_chunk(17, MeshChunkProgress(4, 4, dense, bounds))
     assert allowances == [10]
     controller.flush()
