@@ -10,6 +10,7 @@ from services.file_dialog_history import get_open_file_name
 from services.import_geometry_constants import IMPORT_GEOMETRY_FILTER
 from services.responsiveness_constants import TEXTURE_IMPORT_STATUS, TEXTURE_IMPORT_TASK_ID
 from services.texture.operation_descriptor import TextureOperationDescriptor
+from services.result import Result
 from services.texture.operation_descriptor_factory import build_baked_operation_descriptor
 from services.texture.selection_status import selected_faces_status_text
 from ui_components.message_dialogs import show_question_box
@@ -140,27 +141,38 @@ class TextureSelectionMixin:
         """Restore the next committed Texture operation."""
         self._move_texture_history(self.texture_history.redo, self.texture_operation_tree.redo, "Geometry redone.")
 
-    def _move_texture_history(self, operation, tree_move, status: str) -> bool:
-        if not self._restore_texture_history_state(operation, status):
+    def _move_texture_history(self, operation, tree_move, status: str, on_done=None) -> bool:
+        """Queue restoration; snapshot only after preceding history commits."""
+        self._restore_texture_preview_mesh()
+        if getattr(self, "selection_controller", None) is None or self.current_mesh is None:
             return False
-        tree_move()
-        self._update_texture_history_controls()
+        epoch = getattr(self, "_texture_history_epoch", 0)
+
+        def prepare():
+            mesh = self.current_mesh.copy(deep=True)
+            selected = set(self.selection_controller.selected_face_indices)
+            return lambda: operation(mesh, selected)
+
+        def commit(result):
+            if epoch != getattr(self, "_texture_history_epoch", 0):
+                return
+            if not result.is_success or result.value is None:
+                if not result.is_success:
+                    self.status.setText(f"Texture history unavailable: {result.error}")
+                return
+            self._apply_texture_history_state(result.value, self.selection_controller, status)
+            tree_move()
+            self._update_texture_history_controls()
+            if on_done is not None:
+                on_done()
+
+        self.submit_background("texture-history", lambda: None, commit,
+                               lane="texture-history", latest=False, prepare=prepare,
+                               status="Restoring geometry history...")
         return True
 
     def _restore_texture_history_state(self, operation, status: str) -> bool:
-        self._restore_texture_preview_mesh()
-        controller = getattr(self, "selection_controller", None)
-        if controller is None or self.current_mesh is None:
-            return False
-        result = operation(self.current_mesh, controller.selected_face_indices)
-        if not result.is_success:
-            self.status.setText(f"Texture history unavailable: {result.error}")
-            return False
-        state = result.value
-        if state is None:
-            return False
-        self._apply_texture_history_state(state, controller, status)
-        return True
+        return self._move_texture_history(operation, lambda: None, status)
 
     def _apply_texture_history_state(self, state, controller, status: str) -> None:
         """Publish a restored disk-backed geometry state."""
@@ -178,22 +190,39 @@ class TextureSelectionMixin:
         selected_indices: set[int],
         descriptor: TextureOperationDescriptor | None = None,
     ) -> bool:
-        result = self.texture_history.record(mesh, selected_indices)
-        if not result.is_success:
-            self.status.setText(f"Texture history unavailable: {result.error}")
-            self._update_texture_history_controls()
-            return False
+        snapshot = mesh.copy(deep=True)
+        selected = set(selected_indices)
+        history = self.texture_history
         node = descriptor or build_baked_operation_descriptor("geometry", "Geometry operation")
-        self.texture_operation_tree.record(node)
+        epoch = getattr(self, "_texture_history_epoch", 0)
+
+        def commit(result):
+            if epoch != getattr(self, "_texture_history_epoch", 0):
+                return
+            if not result.is_success:
+                self.status.setText(f"Texture history unavailable: {result.error}")
+            else:
+                self.texture_operation_tree.record(node)
+            self._update_texture_history_controls()
+
+        self.submit_background("texture-history", lambda: history.record(snapshot, selected), commit,
+                               lane="texture-history", latest=False, status="Saving geometry history...")
         self._update_texture_history_controls()
         return True
 
     def _reset_texture_history(self) -> None:
-        """Remove every persisted state for the active Texture mesh."""
-        result = self.texture_history.reset()
-        if not result.is_success:
-            self.status.setText(f"Texture history cleanup failed: {result.error}")
+        """Invalidate pending restores immediately; serialize filesystem cleanup."""
+        self._texture_history_epoch = getattr(self, "_texture_history_epoch", 0) + 1
+        history = self.texture_history
         self.texture_operation_tree.reset()
+
+        def commit(result):
+            if not result.is_success:
+                self.status.setText(f"Texture history cleanup failed: {result.error}")
+            self._update_texture_history_controls()
+
+        self.submit_background("texture-history", history.reset, commit,
+                               lane="texture-history", latest=False, status="Clearing geometry history...")
         self._update_texture_history_controls()
 
     def _update_texture_history_controls(self) -> None:
@@ -216,35 +245,74 @@ class TextureSelectionMixin:
         if not nodes or not self._confirm_texture_nodes_delete(tuple(node.descriptor.title for node in nodes)):
             return
         identifier = nodes[0].identifier
-        if not self._navigate_before_texture_node(identifier):
-            return
-        self.texture_history.discard_redo()
-        self.texture_operation_tree.discard_from(identifier)
-        self.status.setText(f"{len(nodes)} selected operation(s) and dependent descendants deleted.")
-        self._update_texture_history_controls()
+        def discard():
+            self.texture_operation_tree.discard_from(identifier)
+            self._update_texture_history_controls()
+            self.status.setText(f"{len(nodes)} selected operation(s) and dependent descendants deleted.")
+
+        self._navigate_before_texture_node(identifier, discard, discard_redo=True)
 
     def edit_texture_operation_node(self, identifier: str) -> None:
         """Restore one selected operation's source and load its controls."""
         node = self.texture_operation_tree.node(identifier)
         if node is None or not node.descriptor.editable:
             return
-        if not self._navigate_before_texture_node(identifier):
-            return
-        restore_texture_operation_controls(self, node.descriptor)
-        if node.descriptor.kind == "texture":
-            self.preview_texture_operation()
-            self.status.setText("Operation loaded for editing. Apply replaces this branch.")
-            return
-        self.status.setText("Mesh operation loaded. Generate Mesh replaces this branch.")
+        def edit():
+            restore_texture_operation_controls(self, node.descriptor)
+            if node.descriptor.kind == "texture":
+                self.preview_texture_operation()
+                self.status.setText("Operation loaded for editing. Apply replaces this branch.")
+            else:
+                self.status.setText("Mesh operation loaded. Generate Mesh replaces this branch.")
 
-    def _navigate_before_texture_node(self, identifier: str) -> bool:
-        undo_count, redo_count = self.texture_operation_tree.moves_before(identifier)
-        for _index in range(undo_count):
-            if not self._move_texture_history(self.texture_history.undo, self.texture_operation_tree.undo, "Geometry undone."):
-                return False
-        for _index in range(redo_count):
-            if not self._move_texture_history(self.texture_history.redo, self.texture_operation_tree.redo, "Geometry redone."):
-                return False
+        self._navigate_before_texture_node(identifier, edit)
+
+    def _navigate_before_texture_node(self, identifier: str, on_done=None, *, discard_redo=False) -> bool:
+        """Resolve and execute a tree navigation as one ordered history request."""
+        if self.current_mesh is None or getattr(self, "selection_controller", None) is None:
+            return False
+        epoch = getattr(self, "_texture_history_epoch", 0)
+        history = self.texture_history
+
+        def prepare():
+            undo_count, redo_count = self.texture_operation_tree.moves_before(identifier)
+            moves = ("undo",) * undo_count + ("redo",) * redo_count
+            mesh = self.current_mesh.copy(deep=True)
+            selected = set(self.selection_controller.selected_face_indices)
+
+            def compute():
+                current, completed = None, []
+                source, selection = mesh, selected
+                for action in moves:
+                    result = getattr(history, action)(source, selection)
+                    if not result.is_success or result.value is None:
+                        return current, completed, result.error or "History state unavailable."
+                    current = result.value
+                    source, selection = current.mesh, set(current.selected_face_indices)
+                    completed.append(action)
+                if discard_redo:
+                    history.discard_redo()
+                return current, completed, None
+
+            return compute
+
+        def commit(result):
+            if epoch != getattr(self, "_texture_history_epoch", 0):
+                return
+            state, completed, error = result
+            if state is not None:
+                self._apply_texture_history_state(state, self.selection_controller, "Geometry restored.")
+            for action in completed:
+                getattr(self.texture_operation_tree, action)()
+            self._update_texture_history_controls()
+            if error:
+                self.status.setText(f"Texture history unavailable: {error}")
+            elif on_done is not None:
+                on_done()
+
+        self.submit_background("texture-history", lambda: Result.ok(None), commit,
+                               lane="texture-history", latest=False, prepare=prepare,
+                               status="Restoring geometry history...")
         return True
 
     def _confirm_texture_nodes_delete(self, titles: tuple[str, ...]) -> bool:

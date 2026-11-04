@@ -128,7 +128,6 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
 
         def _clear_current_model_state(self) -> None:
             self._reset_texture_history()
-            self.close_background_tasks()
             self._close_main_render_settings()
             self._hide_visual_preview()
             self.current_model = None
@@ -926,13 +925,15 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
             if not state.matches_applied_mesh(self.current_mesh):
                 self.status.setText("The model changed after the pattern operation; use Undo to edit safely.")
                 return
-            if not self._move_texture_history(self.texture_history.undo, self.texture_operation_tree.undo, "Pattern restored for editing."):
-                return
-            self._restore_advanced_brick_controls(state)
-            self._activate_advanced_brick_source(set(state.selected_ids))
-            self._advanced_brick_edit_state = None
-            self._set_advanced_brick_edit_enabled(False)
-            self.status.setText("Applied pattern restored for editing. Preview, then Apply to replace it.")
+            def restored():
+                self._restore_advanced_brick_controls(state)
+                self._activate_advanced_brick_source(set(state.selected_ids))
+                self._advanced_brick_edit_state = None
+                self._set_advanced_brick_edit_enabled(False)
+                self.status.setText("Applied pattern restored for editing. Preview, then Apply to replace it.")
+
+            self._move_texture_history(self.texture_history.undo, self.texture_operation_tree.undo,
+                                       "Pattern restored for editing.", restored)
 
         def _create_advanced_brick_edit_state(self, source_mesh, selected_ids: set[int], pattern, alignment):
             """Preserve the source and settings required to revise an applied pattern."""

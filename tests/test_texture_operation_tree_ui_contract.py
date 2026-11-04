@@ -49,4 +49,5 @@ def test_texture_preview_cannot_record_a_finished_tree_operation():
 def test_reset_clears_disk_history_and_element_tree_together():
     host = HistoryHost()
     host._reset_texture_history()
-    assert host.events == ["disk", "tree", "controls"]
+    assert host.events[:2] == ["tree", "controls"]
+    host.reset_probe()
