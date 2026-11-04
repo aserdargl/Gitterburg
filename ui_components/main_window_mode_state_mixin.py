@@ -93,7 +93,13 @@ class MainWindowModeStateMixin(
             from services.region_project_repository import load_region_project
 
             self.open_region_studio()
-            self.region_studio_project = load_region_project(project_path)
+            self.submit_background(
+                "region-studio-project-open", lambda: load_region_project(project_path),
+                lambda project: self._apply_loaded_studio_project(project_path, project),
+            )
+
+        def _apply_loaded_studio_project(self, project_path, project) -> None:
+            self.region_studio_project = project
             self.page_builder._region_studio_refresh_table()
             self.page_builder._region_contacts_refresh()
             self.page_builder._show_region_import_preview()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from copy import deepcopy
 
 
 from PySide6.QtCore import QPoint, Qt
@@ -223,7 +224,13 @@ class RegionDesignerTableMixin:
             self._render_imported_preview(load_region_import_preview(self.project.regions))
 
         def load_project(self, path: str) -> None:
-            self.project = load_region_project(path)
+            self.submit_background(
+                "region-project-open", lambda: load_region_project(path),
+                lambda project: self._apply_loaded_region_project(path, project),
+            )
+
+        def _apply_loaded_region_project(self, path, project) -> None:
+            self.project = project
             self.project_path = path
             self._populate_table()
 
@@ -236,8 +243,12 @@ class RegionDesignerTableMixin:
                 return
             if not path.lower().endswith(".json"):
                 path += ".json"
-            save_region_project(self.project, path)
-            self.project_path = path
+            project = deepcopy(self.project)
+            self.submit_background(
+                "region-project-save", lambda: save_region_project(project, path),
+                lambda _result: setattr(self, "project_path", path),
+                lane="region-project-files", latest=False,
+            )
 
         def _populate_table(self) -> None:
             self.table.setRowCount(0)
