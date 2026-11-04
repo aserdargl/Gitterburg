@@ -184,35 +184,61 @@ class MainWindowLanguageAudioMixin:
                 set_button_purpose(button, header_icon_purpose(icon, self.current_language))
 
         def apply_language(self) -> None:
+            from ui_components.gui_slices import drain_slices
+
+            drain_slices(self.apply_language_steps())
+
+        def apply_language_steps(self) -> None:
             self.refresh_workspace_object_labels()
+            yield
             ui = UI_LABELS[self.current_language]
+            yield
             section_titles = PAGE_TITLES[self.current_language]
+            yield
             field_labels = FIELD_LABELS.get(self.current_language, {})
+            yield
             is_tr = self.current_language == "TR"
+            yield
             self.setWindowTitle(app_version_title())
+            yield
             self.title_label.setText(self.brand.display_name)
+            yield
             self.subtitle_label.setText(ui["app_subtitle"])
+            yield
             self._refresh_header_icon_purposes()
+            yield
             if hasattr(self, "btn_academics"):
                 self.btn_academics.setText("Science")
+            yield
             if self.imported_geometry is None:
                 self.imported_geometry_label.setText("")
                 self.imported_geometry_label.hide()
             else:
                 self.imported_geometry_label.show()
+            yield
             self.btn_about.setText(self.tr("about"))
+            yield
             self.status.setText(self.tr("ready"))
+            yield
             self.preview_hint.setText(self._empty_preview_text())
+            yield
             self.view_group.setTitle(field_labels.get("View", "View"))
+            yield
             self.display_group.setTitle(f"{ui.get('display_panel', 'Display')} >")
+            yield
             self.gradient_button.setText(ui["gradient_button"])
+            yield
             if hasattr(self, "_update_scalar_palette_button_state"):
                 self._update_scalar_palette_button_state()
+            yield
             if hasattr(self, "csa_button"):
                 self.csa_button.setText("CSA")
+            yield
             if hasattr(self, "field_view_button"):
                 self.field_view_button.setText("Field")
+            yield
             self.section_button.setText("Kesit" if is_tr else "Section")
+            yield
             if hasattr(self, "sticky_generate_btn"):
                 self.sticky_generate_btn.setText(ui["generate"])
                 for button in getattr(self, "surface_mesh_edge_buttons", []) or []:
@@ -220,42 +246,60 @@ class MainWindowLanguageAudioMixin:
                 self.sticky_save_btn.setText(ui["save_stl"])
                 if hasattr(self, "sticky_cad_mesh_btn"):
                     self._style_sticky_cad_mesh_button(bool(getattr(self, "general_cad_mesh_enabled", False)))
+            yield
             if hasattr(self, "status_stop_button"):
                 self.status_stop_button.setText(ui["stop_operation"])
+            yield
             if hasattr(self, "_gradient_helical_button"):
                 self._gradient_helical_button.setText(field_labels.get("Helical", "Helical"))
+            yield
             if hasattr(self, "_gradient_soft_button"):
                 self._gradient_soft_button.setText(field_labels.get("Soft", "Soft"))
+            yield
             self._apply_appearance_dialog_language(ui, field_labels, is_tr)
+            yield
             if self.theme_dialog is not None:
                 self.theme_dialog.setWindowTitle("Tema Ayarlari" if is_tr else "Theme Settings")
                 self._apply_update_alert_styles()
+            yield
             dialog = getattr(self, "section_control_dialog", None)
+            yield
             if dialog is not None:
                 dialog.setWindowTitle("Kesit Ayarlari" if is_tr else "Section Controls")
+            yield
             for name, btn in self.view_buttons.items():
                 btn.setText("" if name in CAMERA_VIEW_BUTTON_ICONS else CAMERA_VIEW_BUTTON_LABELS[name])
+            yield
             for name, btn in getattr(self, "viewport_view_buttons", {}).items():
                 btn.setText(field_labels.get(name, name))
+            yield
             if self.sequential_pages["Hybrid"].apply_button is not None:
                 self.sequential_pages["Hybrid"].apply_button.setText("Uygula" if self.current_language == "TR" else "Apply")
+            yield
             if hasattr(self.page_builder, "_refresh_coordinate_selector_texts"):
                 self.page_builder._refresh_coordinate_selector_texts()
+            yield
             if hasattr(self, "graded_mode_buttons"):
                 self.graded_mode_buttons["mm"].setText("Milimetre" if self.current_language == "TR" else "Millimeters")
                 self.graded_mode_buttons["count"].setText("Unit Cell")
                 self.page_builder._refresh_graded_mode_buttons()
+            yield
             self._update_gradient_button_state()
+            yield
 
             for key, meta in self.input_meta.items():
                 base_text = meta.get("base_text", "")
                 if meta.get("label") is not None:
                     meta["label"].setText(field_labels.get(base_text, base_text))
+            yield
             apply_sequential_region_language(self, ui, is_tr)
+            yield
 
             apply_texture_studio_language(self, is_tr)
+            yield
             apply_mode_page_language(self, ui, section_titles)
-            self._normalize_button_layout()
+            yield
+            yield from self._normalize_button_layout_steps()
 
         def _apply_appearance_dialog_language(self, ui, field_labels, is_tr: bool) -> None:
             if self.appearance_dialog is None:

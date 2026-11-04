@@ -132,12 +132,12 @@ class NavigationBuilder:
     def _on_main_tab_changed(self, index: int) -> None:
         tab_id = self.app.main_tab_bar.tabData(index)
         if tab_id is not None:
-            self.app.switch_main_tab(str(tab_id))
+            getattr(self.app, "request_main_tab_switch", self.app.switch_main_tab)(str(tab_id))
 
     def _on_sub_tab_changed(self, index: int) -> None:
         mode = self.app.sub_tab_bar.tabData(index)
         if mode is not None:
-            self.app.switch_sub_tab(str(mode))
+            getattr(self.app, "request_sub_tab_switch", self.app.switch_sub_tab)(str(mode))
 
     def _refresh_workbench_selection(self) -> None:
         workbench = getattr(self.app, "feature_workbench", None)

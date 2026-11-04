@@ -16,10 +16,11 @@ from services.workspace_objects import object_surface
 
 def _wait(window):
     deadline = time.monotonic() + 30
-    while window._background_tasks and time.monotonic() < deadline:
+    while (window._background_tasks or getattr(window, "_gui_slice_tasks", set())) and time.monotonic() < deadline:
         QApplication.processEvents()
         QTest.qWait(20)
     assert not window._background_tasks, window.status.text()
+    assert not getattr(window, "_gui_slice_tasks", set()), window.status.text()
 
 
 def test_solid_menu_to_texture_and_project_reopen(monkeypatch, tmp_path):

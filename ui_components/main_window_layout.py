@@ -353,6 +353,31 @@ class MainWindowLayoutMixin:
         self._bind_mode_page_state(mode, new_input_keys)
         self._finalize_mode_page_layout(mode)
 
+    def _build_mode_page_incrementally(self, mode, on_done, prepared=None) -> None:
+        from ui_components.gui_slices import GuiSlices
+
+        GuiSlices(self, self._ensure_mode_page_steps(mode, prepared), on_done, self._background_error)
+
+    def _ensure_mode_page_steps(self, mode, prepared=None):
+        if mode in self._created_mode_pages:
+            return
+        previous_keys = set(self.inputs)
+        page = yield from self.page_builder.mode_page_steps(mode, prepared)
+        page.setGeometry(self.stacked_widget.contentsRect())
+        for widget in [page, *page.findChildren(QWidget)]:
+            widget.ensurePolished()
+            if widget.layout() is not None:
+                widget.layout().activate()
+            yield
+        index = self.page_index_by_mode[mode]
+        selected = self.current_mode
+        self._install_mode_page(mode, index, page)
+        self.stacked_widget.setCurrentIndex(self.page_index_by_mode[selected])
+        yield
+        self._bind_mode_page_state(mode, set(self.inputs) - previous_keys)
+        yield
+        self._finalize_mode_page_layout(mode)
+
     def _create_timed_mode_page(self, mode: str) -> tuple[QWidget, set[str]]:
         """Create one lazy mode page and report its construction time."""
         previous_input_keys = set(self.inputs)

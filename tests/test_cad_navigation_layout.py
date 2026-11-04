@@ -45,6 +45,9 @@ class CadNavigationLayoutTest(unittest.TestCase):
         project = object()
         with patch("services.region_project_repository.load_region_project", return_value=project):
             MainWindowModeStateMixin.open_region_studio_project(probe, "sample.json")
+            task, commit = probe.pending
+            self.assertEqual(["studio"], probe.calls)
+            commit(task())
         self.assertIs(project, probe.region_studio_project)
         self.assertEqual(["studio", "regions", "contacts", "preview"], probe.calls)
 
@@ -61,12 +64,15 @@ class _RegionRouteProbe:
         self.modes.append(value)
 
 
-class _RegionProjectRouteProbe(_RegionRouteProbe):
+class _RegionProjectRouteProbe(_RegionRouteProbe, MainWindowModeStateMixin):
     def __init__(self) -> None:
         super().__init__()
         self.calls: list[str] = []
         self.page_builder = _RegionProjectPageBuilder(self.calls)
         self.status = _StatusProbe()
+
+    def submit_background(self, _key, task, commit):
+        self.pending = task, commit
 
     def open_region_studio(self) -> None:
         self.calls.append("studio")

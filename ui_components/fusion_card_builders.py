@@ -221,31 +221,53 @@ def _add_fusion_structure_header_controls(
 
 
 def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
+    from ui_components.gui_slices import drain_slices
+
+    return drain_slices(make_structure_card_steps(builder, mode, index, preserved))
+
+
+def make_structure_card_steps(builder, mode: str, index: int, preserved: dict | None):
     frame = QFrame()
+    yield
     core_controls_enabled = _core_structure_controls_enabled(mode, preserved)
+    yield
     if _is_hybrid_composer(mode) or is_fusion_mode(mode):
         frame.setObjectName("HybridStructureCard")
     else:
         frame.setStyleSheet(
             f"QFrame {{ background: {C_BG_SOFT}; border: 1px solid {C_BORDER}; border-radius: 6px; }}"
         )
+    yield
     fl = QVBoxLayout(frame)
+    yield
     fl.setContentsMargins(8, 6, 8, 6)
+    yield
     fl.setSpacing(FUSION_CARD_SPACING if is_fusion_mode(mode) else 1)
+    yield
 
     header_row = QHBoxLayout()
+    yield
     header_row.setContentsMargins(0, 0, 0, 0)
+    yield
     header_row.setSpacing(8)
+    yield
     # Editable label: double-click to rename the structure inline.
     # widget_info["name"] points here — API-compatible with QLineEdit.
     default_name = f"S{index + 1}" if _is_hybrid_composer(mode) else f"Structure {index + 1}"
+    yield
     header = _EditableLabel((preserved or {}).get("name") or default_name)
+    yield
     structure_color = str((preserved or {}).get("color") or HYBRID_STRUCTURE_COLORS[index % len(HYBRID_STRUCTURE_COLORS)])
+    yield
     if _is_hybrid_composer(mode) or is_fusion_mode(mode):
         frame.setStyleSheet(_hybrid_card_style(builder, structure_color))
+    yield
     color_chip = QPushButton("")
+    yield
     color_chip.setFixedSize(20, 20)
+    yield
     color_chip.setToolTip("Choose sample color")
+    yield
     def _color_chip_style(color: str) -> str:
         qcolor = QColor(color if color else "#FFFFFF")
         if not qcolor.isValid():
@@ -257,24 +279,39 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
             "QPushButton:pressed { padding: 0px; }"
         )
     color_chip.setStyleSheet(_color_chip_style(structure_color))
+    yield
     color_chip.setProperty("structure_color", structure_color)
+    yield
     header_row.addWidget(header)
+    yield
 
     family_key, structure_name = sequential_structure_defaults(builder, mode, index)
+    yield
     if _is_hybrid_composer(mode):
         family_key = builder._family_for_mode("Hybrid")
     else:
         family_key = (preserved or {}).get("family", family_key)
+    yield
     family_combo = builder._make_combo(list(VISIBLE_STRUCTURE_LABELS))
+    yield
     family_combo.setCurrentText(builder._family_label_from_key(family_key))
+    yield
     family_combo.setFixedWidth(builder._combo_width_px())
+    yield
     type_combo = builder._make_combo([])
+    yield
     type_combo.setMinimumWidth(builder._combo_width_px())
+    yield
     type_combo.setMaximumWidth(builder._combo_width_px())
+    yield
     selected_tpms = str((preserved or {}).get("tpms", structure_name))
+    yield
     variant_combo = builder._make_combo(list(LATTICE_VARIANTS))
+    yield
     variant_combo.setCurrentText(str((preserved or {}).get(LATTICE_VARIANT_KEY, "Strut")))
+    yield
     variant_combo.setFixedWidth(72)
+    yield
     builder._replace_combo_items(
         type_combo,
         items_with_equation_choice(
@@ -283,13 +320,20 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
             else hybrid_structure_items(builder)
         ),
     )
+    yield
     type_combo.setCurrentText(selected_tpms)
+    yield
 
     fields = QGridLayout()
+    yield
     fields.setContentsMargins(0, 0, 0, 0)
+    yield
     fields.setHorizontalSpacing(FUSION_CARD_SPACING if is_fusion_mode(mode) else 1)
+    yield
     fields.setVerticalSpacing(FUSION_CARD_SPACING if is_fusion_mode(mode) else 1)
+    yield
     fields.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+    yield
 
     def _field_label(text: str, tooltip: str | None = None, width: int | None = None) -> QLabel:
         label = QLabel(text)
@@ -304,18 +348,31 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
         return label
 
     dens_lbl = _field_label("Density", "Relative density percentage", width=46)
+    yield
     dens_input = QLineEdit(str((preserved or {}).get("density", "30")))
+    yield
     dens_input.setFixedSize(48, STRUCTURE_CONTROL_HEIGHT)
+    yield
     dens_input.setAlignment(Qt.AlignCenter)
+    yield
     v_dens = QDoubleValidator(0.1, 99.9, 2)
+    yield
     v_dens.setLocale(QLocale(QLocale.C))
+    yield
     dens_input.setValidator(v_dens)
+    yield
     dens_input.setStyleSheet(_structure_line_style())
+    yield
     dens_input.setPlaceholderText("Density")
+    yield
     cell_input = _make_structure_cell_input(preserved) if core_controls_enabled else None
+    yield
     cell_lbl = _field_label("Cell", "Unit cell size in millimeters") if cell_input is not None else None
+    yield
     density_mode = _make_structure_density_mode_button(builder, preserved, dens_input, dens_lbl) if _structure_thickness_control_enabled(mode, preserved) else None
+    yield
     variant_label = None
+    yield
 
     if _is_hybrid_composer(mode):
         header.setFixedWidth(44)
@@ -395,10 +452,14 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
             for column in range(next_col + 1):
                 fields.setColumnStretch(column, 0)
         fl.addLayout(fields)
+    yield
 
     eq_editor = create_custom_equation_editor("sin(X)*cos(Y) + sin(Y)*cos(Z) + sin(Z)*cos(X)")
+    yield
     eq_editor.setPlainText(str((preserved or {}).get("custom_equation", "")))
+    yield
     fl.addWidget(eq_editor)
+    yield
 
     def _sync_equation_editor(structure_name):
         sync_structure_equation_editor(structure_name, eq_editor, variant=variant_combo)
@@ -457,15 +518,21 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
             variant_label.setVisible(visible)
 
     type_combo.currentTextChanged.connect(_sync_equation_editor)
+    yield
     color_chip.clicked.connect(_choose_color)
+    yield
     if builder._is_fusion_mode(mode):
         family_combo.currentTextChanged.connect(_on_family_changed)
     else:
         family_combo.setVisible(False)
+    yield
     _sync_equation_editor(type_combo.currentText())
+    yield
     _sync_variant_visibility()
+    yield
     # header (_EditableLabel) is a QLineEdit subclass → textChanged fires on rename
     header.editingFinished.connect(lambda m=mode: builder._refresh_sequential_ui(m))
+    yield
     for widget in [type_combo, variant_combo, dens_input, cell_input, density_mode, eq_editor]:
         if widget is None:
             continue
@@ -477,8 +544,10 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
             widget.toggled.connect(lambda _checked, m=mode: builder._refresh_sequential_ui(m))
         else:
             widget.currentTextChanged.connect(lambda _text, m=mode: builder._refresh_sequential_ui(m))
+    yield
 
     _bind_structure_inline_sliders(builder, mode, dens_lbl, dens_input, cell_lbl, cell_input)
+    yield
     return frame, {
         "header": header,
         "name": header,   # alias: code that reads widget["name"].text() still works
@@ -536,26 +605,45 @@ def _merge_title_font_px(builder, mode: str) -> int:
 
 
 def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
+    from ui_components.gui_slices import drain_slices
+
+    return drain_slices(make_merge_card_steps(builder, mode, index, preserved))
+
+
+def make_merge_card_steps(builder, mode: str, index: int, preserved: dict | None):
     frame = QFrame()
+    yield
     hybrid_style = (
         "QFrame { background: #F4F0E2; border: none; border-radius: 4px; }"
         "QLabel { background: transparent; }"
     )
+    yield
     default_style = f"QFrame {{ background: #FCFBF5; border: 1px solid {C_BORDER}; border-radius: 6px; }}"
+    yield
     frame.setStyleSheet(hybrid_style if _is_hybrid_composer(mode) else default_style)
+    yield
     fl = QVBoxLayout(frame)
+    yield
     fl.setContentsMargins(8, 5, 8, 5)
+    yield
     fl.setSpacing(2)
+    yield
     title = QLabel("")
+    yield
     title.setStyleSheet(
         f"font-size: {_merge_title_font_px(builder, mode)}px; font-weight: 700; "
         "color: #1E2E4A; border: none; background: transparent;"
     )
+    yield
 
     title_row = QHBoxLayout()
+    yield
     title_row.setContentsMargins(0, 0, 0, 0)
+    yield
     title_row.setSpacing(6)
+    yield
     title_column = None
+    yield
     if _is_hybrid_composer(mode):
         title_column = QVBoxLayout()
         title_column.setContentsMargins(0, 0, 0, 0)
@@ -564,29 +652,47 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         title_row.addLayout(title_column)
     else:
         title_row.addWidget(title)
+    yield
 
     method_combo = builder._make_combo([])
+    yield
     for display_name in merge_method_options():
         method_combo.addItem(builder._merge_method_short_label(display_name), display_name)
+    yield
     selected_method = (preserved or {}).get("method_display", builder._default_merge_display_for_mode(mode))
+    yield
     selected_index = method_combo.findData(selected_method)
+    yield
     method_combo.setCurrentIndex(selected_index if selected_index >= 0 else 0)
+    yield
     method_buttons = {}
+    yield
     group_buttons = {}
+    yield
     group_rows = {}
+    yield
     method_combo.setToolTip("Merge Method")
+    yield
     if _is_hybrid_composer(mode):
         title_row.addWidget(method_combo, 0, Qt.AlignTop)
     else:
         title_row.addWidget(method_combo)
+    yield
 
     interphase_btn = None
+    yield
     interphase_thickness = None
+    yield
     interphase_family = None
+    yield
     interphase_structure = None
+    yield
     interphase_cell = None
+    yield
     interphase_density = None
+    yield
     interphase_panel = None
+    yield
     if _is_hybrid_composer(mode):
         interphase_btn = make_display_toggle_button("Interphase", width=85, height=25)
         interphase_btn.setCheckable(True)
@@ -595,14 +701,21 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         interphase_btn.setChecked(interphase_enabled)
 
         title_column.addWidget(interphase_btn, 0, Qt.AlignLeft)
+    yield
 
     title_row.addStretch()
+    yield
     fl.addLayout(title_row)
+    yield
 
     desc = QLabel("")
+    yield
     desc.setWordWrap(True)
+    yield
     desc.setStyleSheet("font-size: 11px; color: #5A5240; border: none; background: transparent;")
+    yield
     fl.addWidget(desc)
+    yield
 
     if _is_hybrid_composer(mode):
         interphase_panel = QFrame()
@@ -723,12 +836,18 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         interphase_density.textChanged.connect(lambda _text, m=mode: builder._refresh_sequential_ui(m))
         _sync_interphase_controls(False)
         fl.addWidget(interphase_panel)
+    yield
 
     params_container = QWidget()
+    yield
     params_layout = QVBoxLayout(params_container)
+    yield
     params_layout.setContentsMargins(0, 0, 0, 0)
+    yield
     params_layout.setSpacing(3)
+    yield
     fl.addWidget(params_container)
+    yield
 
     merge_widget = {
         "title": title,
@@ -748,6 +867,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         "param_widgets": {},
         "param_labels": {},
     }
+    yield
 
     def _on_method_changed(_text):
         method = merge_method_by_display_name(builder._selected_merge_display_name(method_combo))
@@ -761,7 +881,10 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
         builder._refresh_sequential_ui(mode)
 
     method_combo.currentTextChanged.connect(_on_method_changed)
+    yield
     _on_method_changed(method_combo.currentText())
+    yield
     if preserved:
         builder._populate_merge_parameter_panel(mode, merge_widget, preserved)
+    yield
     return frame, merge_widget

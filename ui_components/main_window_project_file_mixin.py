@@ -39,7 +39,15 @@ class MainWindowProjectFileMixin:
 
     def _write_project_file(self, filename: str) -> None:
         project_path = Path(_project_filename(filename))
-        state = self.collect_project_state()
+        from ui_components.gui_slices import GuiSlices
+
+        GuiSlices(
+            self, self.collect_project_state_steps(),
+            lambda state: self._write_project_snapshot(project_path, state),
+            lambda reason: self._report_project_file_error("save", reason),
+        )
+
+    def _write_project_snapshot(self, project_path, state):
         self._start_background_task(
             PROJECT_SAVE_TASK_ID,
             PROJECT_SAVE_STATUS,
@@ -66,10 +74,23 @@ class MainWindowProjectFileMixin:
     def _handle_project_opened(self, result: tuple[Path, dict]) -> None:
         """Apply worker-read project state from the UI thread."""
         project_path, state = result
-        warnings = self.apply_project_state(state)
-        self.current_project_path = str(project_path)
-        status = _project_loaded_status(self.tr("project_loaded"), project_path, warnings)
-        self.status.setText(status)
+        self.submit_background(
+            "project-objects-prepare", lambda: _prepare_project_objects(state),
+            lambda prepared: self._restore_project_in_slices(project_path, state, prepared),
+            lambda reason: self._report_project_file_error("open", reason),
+        )
+
+    def _restore_project_in_slices(self, project_path, state, prepared):
+        from ui_components.gui_slices import GuiSlices
+
+        def finished(warnings):
+            self.current_project_path = str(project_path)
+            self.status.setText(_project_loaded_status(self.tr("project_loaded"), project_path, warnings))
+
+        GuiSlices(
+            self, self.apply_project_state_steps(state, *prepared), finished,
+            lambda reason: self._report_project_file_error("open", reason),
+        )
 
     def _report_project_file_error(self, action: str, error: Exception) -> None:
         message, title, detail = _PROJECT_FILE_ERROR_MESSAGES[action][self.current_language]
@@ -108,3 +129,14 @@ _PROJECT_FILE_ERROR_MESSAGES = {
         "EN": ("Project load failed: {reason}", "Open Error", "Project file could not be opened."),
     },
 }
+
+
+def _prepare_project_objects(state):
+    """Validate and decode object-library geometry on an isolated worker library."""
+    from services.workspace_objects import WorkspaceObjectLibrary, OBJECTS_STATE_KEY
+
+    if any(key.startswith("Texture Studio_") for key in state.get("inputs", {})):
+        from services.mode_page_data import prepare_texture_thumbnails
+        prepare_texture_thumbnails()
+    library = WorkspaceObjectLibrary()
+    return library, library.restore(state.get(OBJECTS_STATE_KEY, []))

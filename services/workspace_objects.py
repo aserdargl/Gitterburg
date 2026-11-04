@@ -43,6 +43,11 @@ class WorkspaceObjectLibrary:
         """Return JSON-compatible project data."""
         return [asdict(item) for item in self._objects.values()]
 
+    def apply_prepared_restore(self, prepared: WorkspaceObjectLibrary) -> None:
+        """Commit a worker-validated library while retaining injected ownership."""
+        self._objects = dict(prepared._objects)
+        self.generation += 1
+
     def restore(self, state: list[dict]) -> Result[None]:
         """Validate the whole library before replacing the current one."""
         if not isinstance(state, list):

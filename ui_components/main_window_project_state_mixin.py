@@ -31,6 +31,33 @@ class MainWindowProjectStateMixin(MainWindowProjectRestoreMixin):
         fusion_states = self._collect_fusion_project_states()
         return self._project_state_payload(inputs, hybrid_state, fusion_states)
 
+    def collect_project_state_steps(self):
+        """Snapshot widgets a row at a time while allowing input events."""
+        inputs = {}
+        for key, widget in tuple(self.inputs.items()):
+            if not (key.startswith("Hybrid_") and key in {"Hybrid_type", "Hybrid_custom_eq"}):
+                value = self._serialize_widget_value(widget)
+                if value is not None:
+                    inputs[key] = value
+            yield
+        hybrid = yield from self._capture_sequential_project_steps("Hybrid")
+        fusion = {}
+        for mode in self.all_modes:
+            if self._is_fusion_mode(mode) or mode == CORE_LAYERS_MODE:
+                fusion[mode] = yield from self._capture_sequential_project_steps(mode)
+        return self._project_state_payload(inputs, hybrid, fusion)
+
+    def _capture_sequential_project_steps(self, mode):
+        state = self.sequential_pages[mode]
+        regions, merges = [], []
+        for index, region in enumerate(tuple(state.structures), start=1):
+            regions.append(self._capture_project_region(region, index))
+            yield
+        for region in tuple(state.merges):
+            merges.append(self._capture_project_merge_region(region))
+            yield
+        return {"region_count": len(regions), "regions": regions, "merge_regions": merges}
+
     def _collect_project_input_values(self) -> dict:
         return {
             key: value

@@ -115,11 +115,20 @@ class TextureStudioPageMixin:
     """Builds the Texture Studio page."""
 
     def _create_texture_studio_page(self):
+        from ui_components.gui_slices import drain_slices
+
+        return drain_slices(self._create_texture_studio_page_steps())
+
+    def _create_texture_studio_page_steps(self):
         mode = "Texture Studio"
+        yield
         scroll, container, layout = self._make_scroll_page()
+        yield
 
         import_btn = self._make_texture_import_button()
+        yield
         live_toggle = self._make_texture_live_toggle()
+        yield
 
         title, subtitle = self._add_mode_page_header(
             layout,
@@ -128,11 +137,15 @@ class TextureStudioPageMixin:
             post_title_widgets=(live_toggle,),
             trailing_title_widgets=(self._texture_header_import_container(import_btn),),
         )
+        yield
         if subtitle is not None:
             subtitle.setMinimumWidth(0)
+        yield
 
         selection_group, _ = self._make_texture_selection_section()
+        yield
         selection_layout = selection_group.layout()
+        yield
 
         def _set_detail_visibility(selection_mode: str) -> None:
             detail_index = {
@@ -147,32 +160,55 @@ class TextureStudioPageMixin:
             selection_layout,
             on_mode_changed=_set_detail_visibility,
         )
+        yield
         brush_btn = selection_controls["brush"]
+        yield
         surface_btn = selection_controls["surface"]
+        yield
         object_btn = selection_controls["object"]
+        yield
         clear_btn = selection_controls["clear"]
+        yield
 
         # Brush Radius Slider Row
         brush_container_widget = QWidget()
+        yield
         brush_slider_layout = QVBoxLayout(brush_container_widget)
+        yield
         brush_slider_layout.setContentsMargins(0, 4, 0, 0)
+        yield
         brush_slider_layout.setSpacing(TEXTURE_COMPACT_ROW_SPACING)
+        yield
 
         brush_header = QHBoxLayout()
+        yield
         brush_lbl = QLabel("Brush Radius")
+        yield
         brush_lbl.setMinimumWidth(TEXTURE_SELECTION_LABEL_WIDTH)
+        yield
         brush_val_lbl = QLabel("10 px")
+        yield
         brush_val_lbl.setFixedWidth(TEXTURE_SELECTION_VALUE_WIDTH)
+        yield
         brush_val_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        yield
         brush_val_lbl.setStyleSheet("font-weight: 700; color: #3A3424;")
+        yield
         brush_header.addWidget(brush_lbl)
+        yield
         brush_header.addWidget(brush_val_lbl)
+        yield
         brush_slider_layout.addLayout(brush_header)
+        yield
 
         brush_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
+        yield
         brush_slider.setFixedHeight(TEXTURE_SLIDER_HEIGHT)
+        yield
         brush_slider.setRange(1, 50)
+        yield
         brush_slider.setValue(10)
+        yield
 
         def _on_brush_radius_changed(val):
             brush_val_lbl.setText(f"{val} px")
@@ -180,68 +216,118 @@ class TextureStudioPageMixin:
                 self.app.on_brush_radius_changed(val)
 
         brush_slider.valueChanged.connect(_on_brush_radius_changed)
+        yield
         brush_header.insertWidget(1, brush_slider, 1)
+        yield
 
         surface_container_widget = QWidget()
+        yield
         surface_layout = QVBoxLayout(surface_container_widget)
+        yield
         surface_layout.setContentsMargins(0, 4, 0, 0)
+        yield
         surface_layout.setSpacing(TEXTURE_COMPACT_ROW_SPACING)
+        yield
         surface_header = QHBoxLayout()
+        yield
         surface_label = QLabel("Edge Angle")
+        yield
         surface_label.setMinimumWidth(TEXTURE_SELECTION_LABEL_WIDTH)
+        yield
         surface_value_label = QLabel(f"{DEFAULT_SURFACE_ANGLE_DEGREES}°")
+        yield
         surface_value_label.setFixedWidth(TEXTURE_SELECTION_VALUE_WIDTH)
+        yield
         surface_value_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        yield
         surface_header.addWidget(surface_label)
+        yield
         surface_header.addWidget(surface_value_label)
+        yield
         surface_layout.addLayout(surface_header)
+        yield
         surface_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
+        yield
         surface_slider.setFixedHeight(TEXTURE_SLIDER_HEIGHT)
+        yield
         surface_slider.setRange(SURFACE_ANGLE_MIN_DEGREES, SURFACE_ANGLE_MAX_DEGREES)
+        yield
         surface_slider.setValue(DEFAULT_SURFACE_ANGLE_DEGREES)
+        yield
         surface_slider.valueChanged.connect(lambda value: self._on_surface_angle_changed(surface_value_label, value))
+        yield
         surface_header.insertWidget(1, surface_slider, 1)
+        yield
         detail_stack = QStackedLayout()
+        yield
         detail_stack.addWidget(brush_container_widget)
+        yield
         detail_stack.addWidget(surface_container_widget)
+        yield
         detail_stack.addWidget(QWidget())
+        yield
         selection_layout.addLayout(detail_stack)
+        yield
 
         layout.addWidget(selection_group)
+        yield
 
         resolution_group, subd_btn, mesh_size = self._make_texture_resolution_group(mode, "Surface Quality")
+        yield
         layout.addWidget(resolution_group)
+        yield
 
         operation_group, operation_buttons = self._make_texture_operation_group()
+        yield
         self.app.inputs.update({f"{mode}_operation_{name}": button for name, button in operation_buttons.items()})
+        yield
         layout.addWidget(operation_group)
+        yield
 
         operation_tree_group = self._make_group("Element Tree")
+        yield
         operation_tree = TextureOperationTreeWidget(
             self.app.edit_texture_operation_node,
             self.app.delete_texture_operation_nodes,
             self.app.undo_texture_operation_node,
         )
+        yield
         operation_tree_group.layout().addWidget(operation_tree)
+        yield
 
         # 4. Displacement Parameters Group
         disp_group = self._make_group("Surface Effect")
+        yield
         disp_layout = disp_group.layout()
+        yield
 
         effect_gallery = TextureEffectGallery(TEXTURE_RELIEF_OPTIONS, TEXTURE_RELIEF_TYPES)
+        yield
         disp_layout.addWidget(effect_gallery)
+        yield
         effect_name = QLabel(effect_gallery.currentText())
+        yield
         effect_name.setProperty("role", "subtle")
+        yield
         disp_layout.addWidget(effect_name)
+        yield
         self.app.texture_effect_name = effect_name
+        yield
 
         load_image_btn = QPushButton("Load Image")
+        yield
         load_image_btn.setFixedSize(TEXTURE_LOAD_IMAGE_BUTTON_WIDTH, TEXTURE_COMMAND_BUTTON_HEIGHT)
+        yield
         set_button_family(load_image_btn, ButtonFamily.NEUTRAL_ACTION)
+        yield
         load_image_btn.setStyleSheet(beige_command_button_style())
+        yield
         load_image_btn.setVisible(False)
+        yield
         load_image_btn.clicked.connect(lambda: self.app.load_image_file() if hasattr(self.app, "load_image_file") else None)
+        yield
         disp_layout.addWidget(load_image_btn)
+        yield
 
         def _on_pattern_changed(index):
             effect_name.setText(effect_gallery.itemText(index))
@@ -250,80 +336,148 @@ class TextureStudioPageMixin:
             gap_control.setEnabled(effect_gallery.selected_type() in GEOMETRIC_TYPES)
 
         effect_gallery.currentIndexChanged.connect(_on_pattern_changed)
+        yield
 
         from services.texture.surface_style_catalog import TEXTURE_PROJECTION_LABELS
+        yield
 
         projection_combo = self._make_combo(list(TEXTURE_PROJECTION_LABELS))
+        yield
         self._add_advanced_brick_row(disp_layout, "Projection", projection_combo)
+        yield
 
         scale_control = CompactDecimalStepper(0.1, 100.0, 3.0, 0.1, TEXTURE_STEPPER_DECIMALS)
+        yield
         depth_control = self._equation_stepper(TEXTURE_EQUATION_DEFAULT_AMPLITUDE_MM)
+        yield
         direction_combo = self._make_combo(list(TEXTURE_EQUATION_DIRECTIONS))
+        yield
         scale_control.setSuffix(" mm")
+        yield
         scale_control.setFixedSize(TEXTURE_STEPPER_WIDTH, TEXTURE_STEPPER_HEIGHT)
+        yield
         self._add_advanced_brick_row(disp_layout, "Feature Size", scale_control)
+        yield
         gap_control = self._mapping_stepper(0.0, 100.0, 1.0, 0.1, " mm")
+        yield
         gap_control.setToolTip("Gap between Circle, Square, Hexagon and Triangle footprints")
+        yield
         gap_control.setEnabled(False)
+        yield
         self._add_advanced_brick_row(disp_layout, "Shape Gap", gap_control)
+        yield
         self.app.inputs[f"{mode}_gap_mm"] = gap_control
+        yield
         gap_control.valueChanged.connect(self.app.schedule_texture_preview)
+        yield
         self._add_advanced_brick_row(disp_layout, "Depth", depth_control)
+        yield
         self._add_advanced_brick_row(disp_layout, "Direction", direction_combo)
+        yield
         history_controls, undo_btn, redo_btn = self._make_texture_history_controls()
+        yield
         operation_tree_group.layout().insertWidget(0, history_controls, alignment=Qt.AlignmentFlag.AlignLeft)
+        yield
 
         layout.addWidget(disp_group)
+        yield
 
         mapping_group = self._make_group("Mapping & Blend")
+        yield
         mapping_controls = self._add_texture_mapping_controls(mapping_group.layout())
+        yield
         layout.addWidget(mapping_group)
+        yield
 
         equation_group = self._make_texture_equation_group()
+        yield
         layout.addWidget(equation_group)
+        yield
         from .texture_coating_controls import build_coating_group
+        yield
         self.app.texture_coating_group = build_coating_group(self)
+        yield
         layout.addWidget(self.app.texture_coating_group)
+        yield
         layout.addWidget(operation_tree_group)
+        yield
         self.app.inputs[f"{mode}_mode_brush"] = brush_btn
+        yield
         self.app.inputs[f"{mode}_mode_surface"] = surface_btn
+        yield
         self.app.inputs[f"{mode}_mode_object"] = object_btn
+        yield
         self.app.inputs[f"{mode}_clear_btn"] = clear_btn
+        yield
         self.app.inputs[f"{mode}_brush_radius"] = brush_slider
+        yield
         self.app.inputs[f"{mode}_surface_angle"] = surface_slider
+        yield
         self.app.inputs[f"{mode}_import_btn"] = import_btn
+        yield
         self.app.inputs[f"{mode}_subdivide_btn"] = subd_btn
+        yield
         self.app.inputs[f"{mode}_mesh_size"] = mesh_size
+        yield
         self.app.inputs[f"{mode}_effect"] = effect_gallery
+        yield
         self.app.inputs[f"{mode}_load_image"] = load_image_btn
+        yield
         self.app.inputs[f"{mode}_projection"] = projection_combo
+        yield
         self.app.inputs[f"{mode}_feature_size"] = scale_control
+        yield
         self.app.inputs[f"{mode}_depth"] = depth_control
+        yield
         self.app.inputs[f"{mode}_direction"] = direction_combo
+        yield
         self.app.inputs[TEXTURE_LIVE_INPUT_KEY] = live_toggle
+        yield
         self.app.inputs.update({f"{mode}_{name}": control for name, control in mapping_controls.items()})
+        yield
         projection_combo.currentIndexChanged.connect(self._sync_texture_projection_effects)
+        yield
         live_toggle.toggled.connect(self.app.set_texture_live_preview_enabled)
+        yield
         self._connect_texture_preview_controls(effect_gallery, projection_combo, scale_control, depth_control, direction_combo, mapping_controls)
+        yield
 
         self.app.input_meta[f"{mode}_mode_brush"] = {"label": None, "unit": None, "base_text": "Brush", "row": None}
+        yield
         self.app.input_meta[f"{mode}_mode_surface"] = {"label": None, "unit": None, "base_text": "Surface", "row": None}
+        yield
         self.app.input_meta[f"{mode}_mode_object"] = {"label": None, "unit": None, "base_text": "Object", "row": None}
+        yield
         self.app.input_meta[f"{mode}_clear_btn"] = {"label": None, "unit": None, "base_text": "Clear", "row": None}
+        yield
         self.app.input_meta[f"{mode}_brush_radius"] = {"label": brush_lbl, "unit": None, "base_text": "Brush Radius", "row": None}
+        yield
         self.app.input_meta[f"{mode}_surface_angle"] = {"label": surface_label, "unit": None, "base_text": "Edge Angle", "row": None}
+        yield
         self.app.input_meta[f"{mode}_import_btn"] = {"label": None, "unit": None, "base_text": "Import", "row": None}
+        yield
         self.app.input_meta[f"{mode}_undo_btn"] = {"label": None, "unit": None, "base_text": "Undo", "row": None}
+        yield
         self.app.input_meta[f"{mode}_redo_btn"] = {"label": None, "unit": None, "base_text": "Redo", "row": None}
+        yield
         self.app.input_meta[f"{mode}_subdivide_btn"] = {"label": None, "unit": None, "base_text": "Subdivide", "row": None}
+        yield
         self.app.input_meta[f"{mode}_adaptive_apply"] = {"label": None, "unit": None, "base_text": "Adaptive Apply", "row": None}
+        yield
         self.app.input_meta[f"{mode}_effect"] = {"label": None, "unit": None, "base_text": "Effect", "row": None}
+        yield
         self.app.input_meta[f"{mode}_load_image"] = {"label": None, "unit": None, "base_text": "Load Image", "row": None}
+        yield
         self.app.input_meta[f"{mode}_projection"] = {"label": None, "unit": None, "base_text": "Projection", "row": None}
+        yield
         self.app.input_meta[f"{mode}_feature_size"] = {"label": None, "unit": None, "base_text": "Feature Size", "row": None}
+        yield
         self.app.input_meta[f"{mode}_depth"] = {"label": None, "unit": None, "base_text": "Depth", "row": None}
+        yield
         self.app.input_meta[TEXTURE_LIVE_INPUT_KEY] = {"label": None, "unit": None, "base_text": TEXTURE_LIVE_TOGGLE_TEXT, "row": None}
+        yield
         self._register_texture_mapping_meta(mode)
+        yield
 
         self.app.page_meta[mode] = {
             "title": title,
@@ -346,18 +500,30 @@ class TextureStudioPageMixin:
                 operation_tree_group,
             ],
         }
+        yield
         self.app.inputs[f"{mode}_undo_btn"] = undo_btn
+        yield
         apply_texture_workflow_titles(self.app, self.app.page_meta[mode])
+        yield
         self.app.inputs[f"{mode}_redo_btn"] = redo_btn
+        yield
         self.app.inputs[f"{mode}_operation_tree"] = operation_tree
+        yield
         self.app._update_texture_history_controls()
+        yield
         groups = (resolution_group, disp_group, mapping_group, equation_group)
+        yield
         self.app.texture_operation_buttons = operation_buttons
+        yield
         self.app.texture_operation_groups = groups
+        yield
         self._connect_texture_operation_buttons(operation_buttons, groups)
-        self._activate_texture_operation(TEXTURE_OPERATION_RELIEF, operation_buttons, groups)
+        yield
+        self._activate_texture_operation(getattr(self.app, "texture_operation", TEXTURE_OPERATION_RELIEF), operation_buttons, groups)
+        yield
 
         layout.addStretch()
+        yield
         return scroll
 
     @staticmethod

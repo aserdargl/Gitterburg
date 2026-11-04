@@ -162,7 +162,13 @@ class MainWindowFormMixin:
             self._normalize_button_layout()
 
         def _normalize_button_layout(self) -> None:
+            from ui_components.gui_slices import drain_slices
+
+            drain_slices(MainWindowFormMixin._normalize_button_layout_steps(self))
+
+        def _normalize_button_layout_steps(self):
             for button in self.findChildren(QPushButton):
+                yield
                 self._sync_3d_button_effect(button)
                 is_navigation_button = False
                 is_header_button = button.property("_gitterburg_header_button") is True

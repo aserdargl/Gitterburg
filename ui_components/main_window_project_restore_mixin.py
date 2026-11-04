@@ -46,6 +46,92 @@ class MainWindowProjectRestoreMixin:
         self.apply_language()
         return warnings
 
+    def apply_project_state_steps(self, state, prepared_library, library_result):
+        """Commit worker-decoded objects and restore controls between event turns."""
+        warnings = []
+        if library_result.is_success:
+            self.workspace_objects.apply_prepared_restore(prepared_library)
+        else:
+            warnings.append(library_result.error)
+        self._reset_texture_history()
+        version = int(state.get("version", 1) or 1)
+        yield
+        language = state.get("language", "EN")
+        if language in {"EN", "TR"}:
+            self.current_language = language
+            yield from self.apply_language_steps()
+        hybrid = {
+            "regions": state.get("hybrid_regions", []),
+            "merge_regions": state.get("hybrid_merge_regions", []),
+            "region_count": state.get("hybrid_region_count", len(state.get("hybrid_regions", [])) or 3),
+        }
+        yield from self._restore_sequential_steps("Hybrid", hybrid, "S")
+        yield from self._ensure_mode_page_steps("Gradient")
+        gradient = state.get("gradient_mode", "density")
+        self._set_gradient_mode(gradient if gradient in {"density", "cell_pitch"} else "density")
+        yield
+        yield from self._restore_project_inputs_steps(state, version)
+        self._restore_coordinate_systems(state)
+        self._restore_imported_geometry(state, warnings)
+        yield
+        fusion = state.get("fusion_sequential_states", {})
+        for mode in self.all_modes:
+            if self._is_fusion_mode(mode) or mode == CORE_LAYERS_MODE:
+                yield from self._restore_sequential_steps(mode, fusion.get(mode, {}), "Structure ")
+        self._restore_project_navigation(state)
+        yield
+        self._restore_project_appearance(state, version)
+        yield
+        self._restore_boundary_controls()
+        yield from self.apply_language_steps()
+        return warnings
+
+    def _restore_sequential_steps(self, mode, state, prefix):
+        from ui_components.fusion_pages import rebuild_sequential_regions_steps
+
+        yield from self._ensure_mode_page_steps(mode)
+        regions = state.get("regions", [])
+        merges = state.get("merge_regions", [])
+        count = max(2, state.get("region_count", len(regions) or 3))
+        attributes = self.sequential_pages[mode]
+        if len(attributes.structures) != count:
+            yield from rebuild_sequential_regions_steps(self.page_builder, mode, count)
+        if attributes.count_input is not None:
+            attributes.count_input.setText(str(count))
+        for index, (widget, values) in enumerate(zip(attributes.structures, regions)):
+            self._restore_structure_state(widget, values, f"{prefix}{index + 1}")
+            yield
+        for widget, values in zip(attributes.merges, merges):
+            self._restore_merge_state(widget, values)
+            yield
+
+    def _restore_project_inputs_steps(self, state, version):
+        has_texture_inputs = any(key.startswith("Texture Studio_") for key in state.get("inputs", {}))
+        if has_texture_inputs or "Texture Studio" in self._created_mode_pages:
+            yield from self._ensure_mode_page_steps("Texture Studio")
+            self._restore_texture_operation_state(state)
+        elif "texture_operation" in state:
+            from services.texture.surface_style_catalog import TEXTURE_OPERATIONS
+
+            if state["texture_operation"] in TEXTURE_OPERATIONS:
+                self.texture_operation = state["texture_operation"]
+                self.custom_img_path = state.get("texture_image_path")
+        values = migrate_density_thickness_inputs(state.get("inputs", {}))
+        for mode in self.sequential_pages:
+            if any(key.startswith(f"{mode}_") for key in values):
+                yield from self._ensure_mode_page_steps(mode)
+        self._apply_mesh_unit_state(state.get("mesh_units", {}))
+        for key, value in values.items():
+            if not any(key.startswith(f"{mode}_coating_") for mode in ("Pattern", "Texture Studio")):
+                widget = self.inputs.get(key)
+                if widget is not None:
+                    self._apply_widget_value(widget, self._restored_input_value(key, value, version))
+            yield
+        from ui_components.texture_coating_controls import restore_coating_inputs
+        from ui_components.sandwich_dimension_controls import restore_sandwich_dimensions
+        restore_coating_inputs(self, values)
+        restore_sandwich_dimensions(self, values)
+
     def _restore_project_values(self, state: dict, version: int, warnings: list[str]) -> None:
         self._restore_project_language(state)
         self._restore_hybrid_state(state)

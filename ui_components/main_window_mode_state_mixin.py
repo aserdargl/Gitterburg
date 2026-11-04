@@ -1,3 +1,4 @@
+from ui_components.main_window_navigation_async_mixin import MainWindowNavigationAsyncMixin
 from services.sandwich_rounding_constants import SANDWICH_ROUNDING_KEY, SANDWICH_ROUNDING_SUFFIX
 from .language_update_helpers import refresh_active_inspector_labels
 from .command_bar_constants import INSPECTOR_DEFAULT_WIDTH
@@ -77,6 +78,7 @@ from ui_components.fdm_background_operations_mixin import FdmBackgroundOperation
 from ui_components.sticky_actions_bar import set_status_action_buttons_visible
 
 class MainWindowModeStateMixin(
+    MainWindowNavigationAsyncMixin,
     CadRegionMeshMixin,
     FdmBackgroundOperationsMixin,
     MainWindowModeValueMixin,
@@ -465,7 +467,9 @@ class MainWindowModeStateMixin(
         def _apply_pending_tpms_default(self, mode: str) -> None:
             """Apply Gyroid after a TPMS page has been created and restored."""
             pending = getattr(self, "_tpms_default_pending_modes", set())
-            if self.current_main_tab != TPMS_MAIN_TAB_ID or mode not in pending:
+            if (self.current_main_tab != TPMS_MAIN_TAB_ID or mode not in pending
+                    or (getattr(self, "_navigation_page_building", False)
+                        and mode not in getattr(self, "_created_mode_pages", set()))):
                 return
             self.page_builder.reset_tpms_mode_selection(mode)
             pending.discard(mode)
@@ -476,8 +480,12 @@ class MainWindowModeStateMixin(
             self.current_mode = mode
             self.live_preview_mode = mode
             record_ui_performance_step(UI_STEP_MODE_STATE_UPDATED)
-            self._ensure_mode_page(mode)
             self.stacked_widget.setCurrentIndex(self.page_index_by_mode[mode])
+            if getattr(self, "_incremental_navigation_requested", False):
+                self._pending_navigation_mode = mode
+                self._start_pending_navigation_page()
+                return
+            self._ensure_mode_page(mode)
             record_ui_performance_step(UI_STEP_ACTIVE_PAGE_SELECTED)
             self._sync_sub_tab_dependencies(mode)
 

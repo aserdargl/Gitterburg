@@ -125,7 +125,27 @@ class ModePageBuilder(
 
 
     def create_mode_page(self, mode):
-        """Build a specialized or standard page for the requested mode."""
+        """Build a page synchronously for startup and explicit state restoration."""
+        from ui_components.gui_slices import drain_slices
+
+        return drain_slices(ModePageBuilder.mode_page_steps(self, mode))
+
+    def mode_page_steps(self, mode, prepared=None):
+        """Yield between construction stages; every widget stays GUI-owned."""
+        yield
+        if self._registry is DEFAULT_MODE_PAGE_REGISTRY:
+            from services.model_service_constants import CORE_LAYERS_MODE
+            from ui_components.fusion_pages import create_sequential_merge_page_steps
+
+            if mode == "Texture Studio":
+                page = yield from self._create_texture_studio_page_steps()
+                self._place_dimensions_first(page)
+                return page
+            sequential = {"Hybrid", "Advanced", "Architecture Regions", CORE_LAYERS_MODE}
+            if mode in sequential or self._is_fusion_mode(mode):
+                page = yield from create_sequential_merge_page_steps(self, mode)
+                self._place_dimensions_first(page)
+                return page
         resolution = self._registry.resolve(self, mode)
         if resolution.matched:
             self._place_dimensions_first(resolution.page)
@@ -133,6 +153,7 @@ class ModePageBuilder(
         scroll, _, layout = self._make_scroll_page()
         existing_input_keys = set(self.app.inputs)
         record_ui_performance_step(UI_STEP_MODE_PAGE_SHELL_CREATED)
+        yield
         title, subtitle = self._add_mode_page_header(
             layout,
             mode,
@@ -140,8 +161,10 @@ class ModePageBuilder(
             coordinate_selector=True,
         )
         record_ui_performance_step(UI_STEP_MODE_PAGE_HEADER_CREATED)
+        yield
 
-        type_items = items_with_equation_choice(self._items_for_mode(mode))
+        catalog_items = prepared["structure_items"] if prepared is not None else self._items_for_mode(mode)
+        type_items = items_with_equation_choice(catalog_items)
         selector_row = QWidget()
         selector_layout = QVBoxLayout(selector_row)
         selector_layout.setContentsMargins(0, 0, 0, 0)
@@ -168,11 +191,13 @@ class ModePageBuilder(
                 type_meta["unit"].hide()
         layout.addWidget(selector_row)
         record_ui_performance_step(UI_STEP_STRUCTURE_SELECTOR_CREATED)
+        yield
 
         parameters = self._make_group(PAGE_TITLES["EN"]["parameters"])
         parameters_layout = parameters.layout()
         self._add_mode_specific_fields(mode, parameters_layout)
         record_ui_performance_step(UI_STEP_MODE_FIELDS_CREATED)
+        yield
         inline_unit_cell_keys = {
             "Normal": "Normal_cell",
             "Gradient": "g_cell",
@@ -202,6 +227,7 @@ class ModePageBuilder(
         self.add_input(sample_layout, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
         sample_layout.addWidget(self._create_sandwich_row(mode, default_thickness=1.0))
         record_ui_performance_step(UI_STEP_DIMENSION_FIELDS_CREATED)
+        yield
         boundary_widget = self.app.inputs[f"{mode}_bound"]
         boundary_widget.currentTextChanged.connect(lambda _, m=mode: self.app.update_radius_state(m))
         if mode in getattr(self.app, "coordinate_system_selectors", {}):
@@ -277,6 +303,7 @@ class ModePageBuilder(
         layout.addWidget(equation_group)
         self._bind_mode_equation(mode, equation_box)
         record_ui_performance_step(UI_STEP_EQUATION_CONTROLS_CREATED)
+        yield
         self.app.page_meta[mode] = {
             "title": title,
             "subtitle": subtitle,
@@ -309,10 +336,13 @@ class ModePageBuilder(
         organize_inspector_sections(self, mode, layout, selector_row, sample, twist_group)
         self.app.update_radius_state(mode)
         record_ui_performance_step(UI_STEP_SEQUENTIAL_CONTROLS_CREATED)
+        yield
         layout.addStretch()
         record_ui_performance_step(UI_STEP_MODE_PAGE_FINALIZED)
+        yield
         self._place_dimensions_first(scroll)
         return scroll
+
 
     def _place_dimensions_first(self, page):
         """Keep dimensions before every other settings group on mode pages."""

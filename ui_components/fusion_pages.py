@@ -67,7 +67,7 @@ from ui_components.hybrid_layout_constants import HYBRID_OPACITY_COLLAPSED_WIDTH
 from ui_components.opacity_control import make_opacity_button, make_opacity_panel, make_opacity_wrap
 
 HYBRID_STRUCTURE_COLORS = ["#E53935", "#1E88E5", "#43A047", "#FDD835", "#8E24AA", "#FB8C00", "#00ACC1", "#3949AB"]
-from .fusion_card_builders import make_structure_card, make_merge_card
+from .fusion_card_builders import make_structure_card as make_structure_card, make_merge_card as make_merge_card
 from ui_components.structure_card_styles import _apply_hybrid_structure_card_color
 from ui_components.assembly_gradient_controls import AssemblyGradientControls
 from ui_components.assembly_feature_stack import AssemblyFeatureStack
@@ -237,32 +237,51 @@ def _sequential_axis_debug_label(builder, mode: str, axis: str) -> str:
 
 
 def rebuild_sequential_regions(builder, mode: str, count: int, prepend: bool = False):
+    from ui_components.gui_slices import drain_slices
+
+    return drain_slices(rebuild_sequential_regions_steps(builder, mode, count, prepend))
+
+
+def rebuild_sequential_regions_steps(builder, mode: str, count: int, prepend: bool = False):
+    from ui_components.fusion_card_builders import make_structure_card_steps, make_merge_card_steps
+
     state = builder.app.sequential_pages[mode]
+    yield
     preserved_structures, preserved_merges = capture_sequential_state(builder, mode)
+    yield
     if prepend and preserved_structures:
         preserved_structures.insert(0, None)
         preserved_merges.insert(0, None)
+    yield
+    retired_widgets = []
     layout = state.layout
+    yield
     container = state.container
+    yield
     container.setMinimumHeight(0)
+    yield
     if mode == ADVANCED_ASSEMBLY_MODE and hasattr(builder.app, "advanced_base_layout"):
         base_layout = builder.app.advanced_base_layout
         while base_layout.count():
             item = base_layout.takeAt(0)
             if item.widget():
                 item.widget().hide()
-                item.widget().deleteLater()
+                retired_widgets.append(item.widget())
         builder.app.assembly_density_note = None
+    yield
     while layout.count():
         item = layout.takeAt(0)
         if item.widget():
             item.widget().hide()
-            item.widget().deleteLater()
+            retired_widgets.append(item.widget())
+    yield
 
     structure_widgets = []
+    yield
     merge_widgets = []
+    yield
     for index in range(count):
-        frame, widget = make_structure_card(
+        frame, widget = yield from make_structure_card_steps(
             builder,
             mode,
             index,
@@ -280,7 +299,7 @@ def rebuild_sequential_regions(builder, mode: str, count: int, prepend: bool = F
         merge_widget = None
         if index < count - 1:
             preserved_merge = preserved_merges[index] if index < len(preserved_merges) else None
-            merge_frame, merge_widget = make_merge_card(
+            merge_frame, merge_widget = yield from make_merge_card_steps(
                 builder,
                 mode,
                 index,
@@ -306,10 +325,17 @@ def rebuild_sequential_regions(builder, mode: str, count: int, prepend: bool = F
             else:
                 layout.addWidget(merge_frame)
             merge_widgets.append(merge_widget)
+        yield
+    yield
 
     layout.addStretch()
+    yield
     state.structures = structure_widgets
+    yield
     state.merges = merge_widgets
+    for retired in retired_widgets:
+        retired.deleteLater()
+    yield
     if mode == CORE_LAYERS_MODE:
         attach_core_structure_volume_controls(structure_widgets)
     elif mode == FUSION_NESTED_MODE:
@@ -320,11 +346,13 @@ def rebuild_sequential_regions(builder, mode: str, count: int, prepend: bool = F
         )
     elif builder._is_fusion_mode(mode):
         attach_fusion_structure_size_controls(structure_widgets)
+    yield
     for region in structure_widgets:
         for widget in _structure_live_widgets(region):
             builder.app.register_live_preview_widget(widget, mode)
         if builder._is_fusion_mode(mode):
             builder.app.register_live_preview_widget(region["family"], mode)
+    yield
     for merge in merge_widgets:
         builder.app.register_live_preview_widget(merge["method"], mode)
         if merge.get("boundary_position") is not None:
@@ -343,14 +371,18 @@ def rebuild_sequential_regions(builder, mode: str, count: int, prepend: bool = F
             builder.app.register_live_preview_widget(merge["interphase_density"], mode)
         for widget in merge.get("param_widgets", {}).values():
             builder.app.register_live_preview_widget(widget, mode)
+    yield
     if mode in {ADVANCED_ASSEMBLY_MODE, ARCHITECTURE_REGIONS_MODE}:
         widgets = [layout.itemAt(index).widget() for index in range(layout.count())]
         heights = [widget.sizeHint().height() for widget in widgets if widget is not None]
         container.setMinimumHeight(sum(heights) + layout.spacing() * max(len(heights) - 1, 0))
+    yield
     builder._refresh_sequential_ui(mode)
+    yield
     if mode == ADVANCED_ASSEMBLY_MODE:
         _sync_assembly_hybrid_ui(builder)
         _sync_assembly_gradient_density_fields(builder)
+    yield
 
 
 def _structure_live_widgets(region: dict) -> list[QWidget]:
@@ -709,27 +741,44 @@ def _structure_density_summary(structure: dict) -> str:
 
 
 def create_sequential_merge_page(builder, mode: str):
+    from ui_components.gui_slices import drain_slices
+
+    return drain_slices(create_sequential_merge_page_steps(builder, mode))
+
+
+def create_sequential_merge_page_steps(builder, mode: str):
     is_fusion = builder._is_fusion_mode(mode)
+    yield
     scroll, _, layout = builder._make_scroll_page()
+    yield
     title, subtitle = builder._add_mode_page_header(
         layout,
         mode,
         builder._subtitle_for_mode(mode),
         coordinate_selector=mode not in {CORE_LAYERS_MODE, ARCHITECTURE_REGIONS_MODE} and not is_fusion,
     )
+    yield
 
     params_title = "Partition" if mode == ARCHITECTURE_REGIONS_MODE else PAGE_TITLES["EN"]["parameters"]
+    yield
     params = None if is_fusion else builder._make_group(params_title)
+    yield
     mesh_state_host = QWidget() if is_fusion else None
+    yield
     if mesh_state_host is not None:
         mesh_state_host.setVisible(False)
+    yield
     pl = QVBoxLayout(mesh_state_host) if mesh_state_host is not None else params.layout()
+    yield
     cell_key = "hy_cell" if mode == "Hybrid" else f"{mode}_cell"
+    yield
     axis_key = "hy_axis" if mode == "Hybrid" else f"{mode}_axis"
+    yield
     if is_fusion:
         builder.add_input(pl, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
     elif mode != CORE_LAYERS_MODE:
         builder.add_input(pl, cell_key, "Unit Cell Size", 1, "mm")
+    yield
     if mode == CORE_LAYERS_MODE:
         builder.add_input(pl, axis_key, CORE_LAYER_SHAPE_LABEL, is_dropdown=True, combo_items=list(CORE_LAYER_COORDINATES), wide=196)
         builder.app.inputs[axis_key].setCurrentText(CORE_LAYER_CARTESIAN)
@@ -737,7 +786,9 @@ def create_sequential_merge_page(builder, mode: str):
     elif not is_fusion:
         builder.add_input(pl, axis_key, CORE_LAYER_AXIS_LABEL, is_dropdown=True, combo_items=AXES_ITEMS, wide=196)
         builder.app.inputs[axis_key].setCurrentText("Z")
+    yield
     unit_cell_group = None
+    yield
     if _is_hybrid_composer(mode):
         cell_row = builder.app.input_meta[cell_key]["row"]
         axis_row = builder.app.input_meta[axis_key]["row"]
@@ -771,16 +822,21 @@ def create_sequential_merge_page(builder, mode: str):
         unit_cell_group = builder._build_unit_cell_group(mode, [cell_key])
         if unit_cell_group is not None:
             layout.addWidget(unit_cell_group)
+    yield
     if params is not None and mode != ADVANCED_ASSEMBLY_MODE:
         layout.addWidget(params)
+    yield
     if mesh_state_host is not None:
         layout.addWidget(mesh_state_host)
+    yield
     if is_fusion:
         placement = builder._make_group("Placement")
         builder._add_z_origin_selector(placement.layout(), mode)
         layout.addWidget(placement)
+    yield
 
     sample = None if is_fusion or mode == ARCHITECTURE_REGIONS_MODE else builder._make_group(PAGE_TITLES["EN"]["sample"])
+    yield
     if sample is not None:
         sl = sample.layout()
         builder.add_input(sl, f"{mode}_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
@@ -797,10 +853,14 @@ def create_sequential_merge_page(builder, mode: str):
         builder.app.inputs[f"{mode}_bound"].currentTextChanged.connect(lambda _, m=mode: builder.app.update_radius_state(m))
         if mode not in {CORE_LAYERS_MODE, ADVANCED_ASSEMBLY_MODE}:
             layout.addWidget(sample)
+    yield
 
     regions_title = "Hybrid Regions" if mode == ADVANCED_ASSEMBLY_MODE else PAGE_TITLES["EN"]["regions"]
+    yield
     regions_group = builder._make_group(regions_title)
+    yield
     rl = regions_group.layout()
+    yield
     if mode == ADVANCED_ASSEMBLY_MODE:
         base_group = builder._make_group("Base Structure")
         builder.app.advanced_base_layout = base_group.layout()
@@ -819,14 +879,22 @@ def create_sequential_merge_page(builder, mode: str):
         region_layout = hybrid_layout
     else:
         region_layout = rl
+    yield
     if _is_hybrid_composer(mode) and not hasattr(builder.app, "hybrid_card_alpha"):
         builder.app.hybrid_card_alpha = 62
+    yield
     count_row = QHBoxLayout()
+    yield
     count_row.setContentsMargins(0, 0, 0, 0)
+    yield
     count_row.setSpacing(5)
+    yield
     count_lbl = QLabel("Number of Structures")
+    yield
     count_lbl.setMinimumWidth(132)
+    yield
     initial_count = 1 if mode == ADVANCED_ASSEMBLY_MODE else 2 if mode == ARCHITECTURE_REGIONS_MODE else 3
+    yield
     if mode == ADVANCED_ASSEMBLY_MODE:
         count_input = _AssemblyCountStepper()
     else:
@@ -837,18 +905,26 @@ def create_sequential_merge_page(builder, mode: str):
         validator = QDoubleValidator(2, 10, 0)
         validator.setLocale(QLocale(QLocale.C))
         count_input.setValidator(validator)
+    yield
     apply_btn = QPushButton("Apply")
+    yield
     apply_btn.setFixedSize(72, 28)
+    yield
     apply_btn.setStyleSheet(
         f"QPushButton {{ background: {C_BTN_BLUE}; color: white; font-weight: 700; font-size: 10px; "
         f"border-radius: 6px; border: none; padding: 0px; }}"
         f"QPushButton:hover {{ border: 1.5px solid rgba(255,255,255,0.40); }}"
         f"QPushButton:pressed {{ padding: 0px; }}"
     )
+    yield
     apply_btn.clicked.connect(lambda: on_sequential_apply(builder, mode))
+    yield
     count_row.addWidget(count_lbl)
+    yield
     count_row.addWidget(count_input)
+    yield
     count_row.addWidget(apply_btn)
+    yield
     if _is_hybrid_composer(mode):
         opacity_btn = make_opacity_button(builder._region_studio_opacity_button_style(False))
         opacity_slider = builder._make_no_scroll_slider(Qt.Orientation.Horizontal) if hasattr(builder, "_make_no_scroll_slider") else None
@@ -885,8 +961,11 @@ def create_sequential_merge_page(builder, mode: str):
         if app is not None:
             app.installEventFilter(opacity_filter)
         builder.app.hybrid_opacity_filter = opacity_filter
+    yield
     count_row.addStretch()
+    yield
     region_layout.addLayout(count_row)
+    yield
     if _is_hybrid_composer(mode):
         opacity_row = QHBoxLayout()
         opacity_row.setContentsMargins(0, HYBRID_OPACITY_ROW_TOP_GAP, 0, 0)
@@ -894,31 +973,53 @@ def create_sequential_merge_page(builder, mode: str):
         opacity_row.addWidget(opacity_wrap)
         opacity_row.addStretch()
         region_layout.addLayout(opacity_row)
+    yield
 
     debug_label = QLabel("")
+    yield
     debug_label.setWordWrap(True)
+    yield
     debug_label.setStyleSheet("font-size: 11px; color: #5A5240; font-weight: 600; border: none; background: transparent;")
+    yield
     region_layout.addWidget(debug_label)
+    yield
 
     sequence_container = QWidget()
+    yield
     sequence_container.setStyleSheet("background: transparent;")
+    yield
     sequence_layout = QVBoxLayout(sequence_container)
+    yield
     sequence_layout.setContentsMargins(0, 1, 0, 1)
+    yield
     sequence_layout.setSpacing(4)
+    yield
     region_layout.addWidget(sequence_container)
+    yield
 
     state = builder.app.sequential_pages[mode]
+    yield
     state.count_input = count_input
+    yield
     state.apply_button = apply_btn
+    yield
     state.container = sequence_container
+    yield
     state.layout = sequence_layout
+    yield
     state.scroll = None
+    yield
     state.structures = []
+    yield
     state.merges = []
-    rebuild_sequential_regions(builder, mode, initial_count)
+    yield
+    yield from rebuild_sequential_regions_steps(builder, mode, initial_count)
+    yield
     if mode == ARCHITECTURE_REGIONS_MODE:
         _add_architecture_regions_activation(builder, layout, regions_group)
+    yield
     twist_group = None if mode == ARCHITECTURE_REGIONS_MODE else builder._add_twist_fields(mode)
+    yield
     if mode == ADVANCED_ASSEMBLY_MODE:
         layout.addWidget(sample)
         layout.addWidget(params)
@@ -948,11 +1049,14 @@ def create_sequential_merge_page(builder, mode: str):
         )
     else:
         layout.addWidget(regions_group)
+    yield
     if mode == CORE_LAYERS_MODE:
         layout.addWidget(sample)
+    yield
 
     if twist_group is not None and mode != ADVANCED_ASSEMBLY_MODE:
         layout.addWidget(twist_group)
+    yield
 
     if not is_fusion and mode in getattr(builder.app, "coordinate_system_selectors", {}):
         coord_note = QLabel("")
@@ -969,10 +1073,13 @@ def create_sequential_merge_page(builder, mode: str):
         builder.app.inputs[f"{mode}_bound"].currentTextChanged.connect(
             lambda _, m=mode: builder._update_coord_note(m)
         )
+    yield
 
     live_widgets = [count_input]
+    yield
     if mode != ARCHITECTURE_REGIONS_MODE:
         live_widgets.append(builder.app.inputs[f"{mode}_mesh"])
+    yield
     if not is_fusion and mode != ARCHITECTURE_REGIONS_MODE:
         live_widgets.extend([
             builder.app.inputs[axis_key], builder.app.inputs[f"{mode}_lx"],
@@ -982,32 +1089,44 @@ def create_sequential_merge_page(builder, mode: str):
         ])
         if mode != CORE_LAYERS_MODE:
             live_widgets.extend([builder.app.inputs[f"{mode}_lz"], builder.app.inputs[cell_key]])
+    yield
     live_widgets.extend(widget for key, widget in builder.app.inputs.items() if key.startswith(f"{mode}_sandwich_size_"))
+    yield
     for region in state.structures:
         live_widgets.extend(_structure_live_widgets(region))
         if builder._is_fusion_mode(mode):
             live_widgets.append(region["family"])
+    yield
     for merge in state.merges:
         live_widgets.append(merge["method"])
         if merge.get("boundary_position") is not None:
             live_widgets.append(merge["boundary_position"])
         live_widgets.extend(merge.get("param_widgets", {}).values())
+    yield
     live_keys = [] if mode == ARCHITECTURE_REGIONS_MODE else [f"{mode}_mesh"] if mode == CORE_LAYERS_MODE or is_fusion else [
         f"{mode}_radius",
         f"{mode}_mesh",
         f"{mode}_lx",
         f"{mode}_ly",
     ]
+    yield
     if mode != CORE_LAYERS_MODE and not is_fusion and mode != ARCHITECTURE_REGIONS_MODE:
         live_keys.append(f"{mode}_lz")
+    yield
     if mode != CORE_LAYERS_MODE and not is_fusion and mode != ARCHITECTURE_REGIONS_MODE:
         live_keys.insert(0, cell_key)
+    yield
     _live_group, live_toggle, _live_controls_layout = builder._add_live_slider_panel(layout, mode, live_keys, live_widgets)
+    yield
     bind_sequential_inline_sliders(builder, mode, live_toggle)
+    yield
 
     equation_group, equation_box = builder._create_equation_group()
+    yield
     layout.addWidget(equation_group)
+    yield
     builder._set_equation_text(equation_box, sequential_equation_text(builder, mode))
+    yield
     builder.app.page_meta[mode] = {
         "title": title,
         "subtitle": subtitle,
@@ -1025,10 +1144,14 @@ def create_sequential_merge_page(builder, mode: str):
         "live_toggle": live_toggle,
         "debug_label": debug_label,
     }
+    yield
     refresh_sequential_ui(builder, mode)
+    yield
     if not is_fusion and mode != ARCHITECTURE_REGIONS_MODE:
         builder.app.update_radius_state(mode)
+    yield
     layout.addStretch()
+    yield
     return scroll
 
 
