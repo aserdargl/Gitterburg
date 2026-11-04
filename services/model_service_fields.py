@@ -17,9 +17,11 @@ from services.lattice_variant_constants import LATTICE_VARIANT_KEY
 from core.libraries import (
     evaluate_custom_equation,
     lattice_library as _lattice_library,
+    lattice_library_cpu,
     lattice_library_with_backend,
     parse_custom_parameters,
     tpms_library as _tpms_library,
+    tpms_library_cpu,
     tpms_library_with_backend,
 )
 from core.advanced_voronoi_field import build_advanced_voronoi_field_with_backend
@@ -35,6 +37,11 @@ from services.core_layer_geometry import (
     core_layer_volume_coordinate,
 )
 from services.custom_equation_evaluator import evaluate_saved_custom_equation
+from services.compute_backend_constants import (
+    COMPUTE_BACKEND_CPU,
+    COMPUTE_BACKEND_CUDA,
+    COMPUTE_BACKEND_OPENCL,
+)
 from services.fusion_volume_contact import build_fusion_volume_contact_context, fusion_contact_merge_parameters
 from services.fusion_field_compute_composition import (
     DEFAULT_FUSION_FIELD_COMPUTE_SERVICE,
@@ -152,6 +159,7 @@ def _evaluate_family_field_with_backend(
     x_grid: np.ndarray,
     y_grid: np.ndarray,
     z_grid: np.ndarray,
+    force_cpu: bool = False,
 ) -> tuple[np.ndarray, str, str]:
     custom = evaluate_saved_custom_equation(family, name, x_grid, y_grid, z_grid)
     if custom is not None:
@@ -159,9 +167,13 @@ def _evaluate_family_field_with_backend(
     if family == "lattice":
         if lattice_library is not _lattice_library:
             return lattice_library(name, x_grid, y_grid, z_grid), MODEL_FIELD_BACKEND_CPU
+        if force_cpu:
+            return lattice_library_cpu(name, x_grid, y_grid, z_grid), MODEL_FIELD_BACKEND_CPU
         return lattice_library_with_backend(name, x_grid, y_grid, z_grid)
     if tpms_library is not _tpms_library:
         return tpms_library(name, x_grid, y_grid, z_grid), MODEL_FIELD_BACKEND_CPU
+    if force_cpu:
+        return tpms_library_cpu(name, x_grid, y_grid, z_grid), MODEL_FIELD_BACKEND_CPU
     return tpms_library_with_backend(name, x_grid, y_grid, z_grid)
 
 def _evaluate_porous_field(
@@ -262,9 +274,16 @@ def _evaluate_structure_field(
         return field, label
     field, backend = _evaluate_family_field_with_backend(
         family, generator_name, x_grid, y_grid, z_grid,
+        force_cpu=_requires_exact_cpu_fallback(compute_backend_preference),
     )
     _report_backend(backend_reporter, backend)
     return _with_structure_variant(structure, field), None
+
+
+def _requires_exact_cpu_fallback(preference: str | None) -> bool:
+    return preference in {
+        COMPUTE_BACKEND_CPU, COMPUTE_BACKEND_CUDA, COMPUTE_BACKEND_OPENCL,
+    }
 
 
 def _family_evaluator_overridden(family: str) -> bool:

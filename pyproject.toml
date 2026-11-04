@@ -9,6 +9,7 @@ dependencies = [
     "matplotlib>=3.10,<4",
     "manifold3d>=3.5,<4",
     "meshio>=5.3,<6",
+    "networkx>=3.6,<4",
     "numexpr>=2.14,<3",
     "numpy>=2.4,<3",
     "packaging>=25",

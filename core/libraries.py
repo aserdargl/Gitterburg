@@ -382,6 +382,16 @@ def tpms_library_with_backend(
     return _fallback_tpms_field(lookup_name, x_grid, y_grid, z_grid), MODEL_FIELD_BACKEND_CPU
 
 
+def tpms_library_cpu(
+    name: str,
+    x_grid: np.ndarray,
+    y_grid: np.ndarray,
+    z_grid: np.ndarray,
+) -> np.ndarray:
+    """Evaluate a TPMS field without optional native acceleration."""
+    return _fallback_tpms_field(_tpms_lookup_name(name), x_grid, y_grid, z_grid)
+
+
 def _fallback_tpms_field(lookup_name, x_grid, y_grid, z_grid) -> np.ndarray:
     ne_expr = _TPMS_NE.get(lookup_name)
     if ne_expr:
@@ -419,6 +429,16 @@ def lattice_library_with_backend(
     if rust_field is not None:
         return rust_field, MODEL_FIELD_BACKEND_RUST
     return _fallback_lattice_field(canonical, x_grid, y_grid, z_grid), MODEL_FIELD_BACKEND_CPU
+
+
+def lattice_library_cpu(
+    name: str,
+    x_grid: np.ndarray,
+    y_grid: np.ndarray,
+    z_grid: np.ndarray,
+) -> np.ndarray:
+    """Evaluate a lattice field without optional native acceleration."""
+    return _fallback_lattice_field(_canonical_surface_name(name), x_grid, y_grid, z_grid)
 
 
 def _fallback_lattice_field(canonical, x_grid, y_grid, z_grid) -> np.ndarray:
