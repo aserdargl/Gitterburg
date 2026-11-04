@@ -31,6 +31,7 @@ class TopologyWorkspace(QObject):
         self.mesh_preview = None
         self.worker = None
         self._closing = False
+        self._preparing = False
         self._optimizer_factory = optimizer_factory or (lambda: TopologyOptimizer(load_topology_backend()))
         self._importer = importer
         self.regions = []
@@ -39,7 +40,7 @@ class TopologyWorkspace(QObject):
 
     @property
     def busy(self):
-        return self.worker is not None
+        return self.worker is not None or self._preparing
 
     @property
     def editing(self):
@@ -78,7 +79,25 @@ class TopologyWorkspace(QObject):
             self.page.status.setText("The imported model is empty.")
             return
         self.cancel_region_edit()
-        self.source = mesh.extract_surface(algorithm="dataset_surface").triangulate().clean()
+        snapshot = mesh.copy(deep=True)
+        self._preparing = True
+
+        def prepare():
+            return snapshot.extract_surface(algorithm="dataset_surface").triangulate().clean()
+
+        def commit(surface):
+            self._preparing = False
+            self._commit_source(surface, name)
+
+        def failed(reason):
+            self._preparing = False
+            self.page.status.setText(f"Source preparation failed: {reason}")
+            self.page.sync_actions()
+
+        self.app.submit_background("topology-source", prepare, commit, failed, status="Preparing topology source...")
+
+    def _commit_source(self, mesh, name):
+        self.source = mesh
         self.picker.set_source(self.source)
         self.output = None
         self.mesh_preview = None
@@ -215,11 +234,11 @@ class TopologyWorkspace(QObject):
         if self.busy or self.editing or self.source is None:
             return
         settings = self.page.settings()
-        source, regions = self.source.copy(deep=True), tuple(self.regions)
+        source, regions = self.source.copy(deep=False), tuple(self.regions)
         self.output = None
         self.page.result_label.setText("Optimization in progress...")
         def operation(progress, cancelled):
-            return self._optimizer_factory().run(source, settings, regions, progress, cancelled)
+            return self._optimizer_factory().run(source.copy(deep=True), settings, regions, progress, cancelled)
         self._start(operation, self._optimization_completed)
 
     def invalidate_mesh(self):
@@ -234,20 +253,48 @@ class TopologyWorkspace(QObject):
         """Prepare the exact solver grid asynchronously, without requiring loads."""
         if self.busy or self.editing or self.source is None:
             return
-        source, settings = self.source.copy(deep=True), self.page.settings()
-        def operation(progress, cancelled):
-            return prepare_topology_mesh(source, settings, progress=progress, cancelled=cancelled)
-        self._start(operation, self._mesh_completed)
+        source, settings = self.source.copy(deep=False), self.page.settings()
+        self._preparing = True
+        self.page.progress.setValue(0)
+        self.page.progress.setFormat("%p%")
+        self.page.reveal_section("Results")
+        self.page.sync_actions()
 
-    def _mesh_completed(self, result):
+        def operation(cancelled, report):
+            def progress(percent, text, _preview):
+                report(f"{percent}|{text}")
+            result = prepare_topology_mesh(source.copy(deep=True), settings, progress=progress, cancelled=cancelled)
+            if not result.is_success:
+                return result, None
+            surface = result.value.mesh.extract_surface(algorithm="dataset_surface")
+            surface.field_data["TopologyMeshPreview"] = [1]
+            return result, surface
+
+        def progress(message):
+            percent, text = message.split("|", 1)
+            self._progress(int(percent), text, None)
+
+        def commit(result):
+            self._preparing = False
+            self._mesh_completed(result)
+            self.page.sync_actions()
+
+        def failed(reason):
+            self._preparing = False
+            self._mesh_completed((Result.fail(reason), None))
+            self.page.sync_actions()
+
+        self.app.submit_background("topology-prepare", operation, commit, failed, progress,
+                                   reports_progress=True, status="Preparing topology mesh...")
+
+    def _mesh_completed(self, prepared):
+        result, surface = prepared
         self.page.reveal_section("Results")
         if not result.is_success:
             self._progress(self.page.progress.value(), result.error, None)
             self.page.progress.setFormat("Cancelled" if "cancelled" in result.error.lower() else "Failed")
             return
         self.mesh_preview = result.value
-        surface = result.value.mesh.extract_surface(algorithm="dataset_surface")
-        surface.field_data["TopologyMeshPreview"] = [1]
         self.viewport.show(surface)
         message = f"Mesh ready: {result.value.mesh.n_cells:,} HEX8 elements | {result.value.mesh.n_points:,} nodes."
         self._progress(100, message, None)
@@ -306,6 +353,12 @@ class TopologyWorkspace(QObject):
 
     def cancel(self):
         """Cancel safely at the next solver/geometry boundary."""
+        if self._preparing:
+            self.app.cancel_background_key("topology-prepare")
+            self.app.cancel_background_key("topology-source")
+            self._preparing = False
+            self.page.status.setText("Topology operation cancelled.")
+            self.page.sync_actions()
         if self.worker is not None:
             self.worker.cancel()
             self.page.status.setText("Cancelling after the current calculation...")
@@ -317,6 +370,9 @@ class TopologyWorkspace(QObject):
         self.cancel_region_edit()
         if not self.busy:
             self.picker.stop()
+            return True
+        if self._preparing and self.worker is None:
+            self.cancel()
             return True
         self._closing = True
         self.cancel()
@@ -338,8 +394,10 @@ class TopologyWorkspace(QObject):
             return
         if Path(path).suffix.lower() != ".stl":
             path += ".stl"
-        try:
-            self.output.surface.save(path)
-            self.page.status.setText(f"Exported {Path(path).name}")
-        except (OSError, ValueError, RuntimeError) as exc:
-            self.page.status.setText(f"Export failed: {exc}")
+        surface = self.output.surface.copy(deep=True)
+        self.app.submit_background(
+            "topology-export", lambda: surface.save(path),
+            lambda _result: self.page.status.setText(f"Exported {Path(path).name}"),
+            lambda reason: self.page.status.setText(f"Export failed: {reason}"),
+            status="Exporting topology solid...",
+        )
