@@ -4,6 +4,8 @@ if TYPE_CHECKING:
     from ui_components.render_host import RenderControlsHost, RenderDisplayHost, RenderViewportHost
 
 
+from services.render_scheduler import request_plotter_render
+
 import logging
 
 
@@ -231,7 +233,7 @@ class RenderCameraSceneMixin:
                 self.plotter.renderer.ResetCameraClippingRange()
             except Exception:
                 logger.warning('Failed to reset camera clipping range', exc_info=True)
-            self.plotter.render()
+            request_plotter_render(self.plotter)
             self._refresh_embedded_preview()
 
         def _sync_camera_pivot_to_bounds(self, bounds: tuple[float, ...]) -> None:
@@ -261,7 +263,7 @@ class RenderCameraSceneMixin:
                 return
             self._sync_camera_pivot_to_bounds(bounds)
             self._apply_camera_projection_policy(ISO_CAMERA_VIEW, bounds)
-            self.plotter.render()
+            request_plotter_render(self.plotter)
             self._refresh_embedded_preview()
 
         def on_surface_mesh_edges_toggled(self, checked: bool) -> None:
@@ -290,7 +292,7 @@ class RenderCameraSceneMixin:
 
         def _render_preview_without_camera_reset(self) -> None:
             try:
-                self.plotter.render()
+                request_plotter_render(self.plotter)
                 self._refresh_embedded_preview()
             except Exception:
                 logger.warning('Failed to render camera update', exc_info=True)
@@ -427,7 +429,7 @@ class RenderCameraSceneMixin:
                     self.plotter.renderer.ResetCameraClippingRange()
                 except Exception:
                     logger.warning('Failed to reset camera clipping after bounds fallback', exc_info=True)
-            self.plotter.render()
+            request_plotter_render(self.plotter)
             self._refresh_embedded_preview()
 
         @display_step("scene_clear_seconds")
@@ -501,7 +503,9 @@ class RenderCameraSceneMixin:
             actors = [getattr(self, "current_mesh_actor", None)]
             actors.extend(getattr(self, "current_region_mesh_actors", []) or [])
             controller.set_enabled(self._surface_interaction_enabled(), render=False)
-            controller.set_targets((actor for actor in actors if actor is not None), render=False)
+            controller.set_targets_async(
+                [actor for actor in actors if actor is not None], self.submit_background,
+            )
 
         def _surface_interaction_enabled(self) -> bool:
             if self.current_mode == "Topology Optimization":
@@ -572,7 +576,7 @@ class RenderCameraSceneMixin:
                 if not self._apply_texture_brick_colors(self.current_vedo_mesh, display_mesh, render_color):
                     self.current_vedo_mesh.c(render_color)
                 self._style_main_mesh_actor(self.current_mesh_actor)
-                self.plotter.render()
+                request_plotter_render(self.plotter)
                 self._refresh_embedded_preview()
                 return True
             except Exception:
@@ -585,6 +589,8 @@ class RenderCameraSceneMixin:
             try:
                 if not self._scalar_overlay_enabled():
                     return self._clear_scalar_actor_colors()
+                if self._schedule_scalar_array_preparation():
+                    return True
                 if self._chunked_scalar_actor_update_available():
                     return self._apply_chunked_scalar_actor_values()
                 values, vmin, vmax = self._cached_gradient_values_for_vertices(display_mesh)
@@ -646,7 +652,7 @@ class RenderCameraSceneMixin:
             mesh = mapper.GetInput()
             if mesh is None or mesh.GetNumberOfPoints() != len(values):
                 return False
-            mesh.GetPointData().SetScalars(self._vtk_scalar_array(values, vmin, vmax))
+            mesh.GetPointData().SetScalars(self._render_scalar_array(values, vmin, vmax))
             self._configure_scalar_mapper(mapper, vmin, vmax)
             return True
 
@@ -698,7 +704,7 @@ class RenderCameraSceneMixin:
         def _render_scalar_actors(self, actors) -> bool:
             for actor in actors:
                 self._style_main_mesh_actor(actor)
-            self.plotter.render()
+            request_plotter_render(self.plotter)
             self._refresh_embedded_preview()
             return True
 
@@ -713,6 +719,11 @@ class RenderCameraSceneMixin:
 
         @display_step("scene_and_render_seconds")
         def apply_render_settings(self, reset_camera: bool) -> None:
+            if not (getattr(self, "_region_render_committing", False)
+                    or getattr(self, "_scalar_arrays_committing", False)):
+                cancel = getattr(self, "cancel_background_key", None)
+                if cancel is not None:
+                    cancel("render-settings")
             if self.current_mode == "Topology Optimization" and hasattr(self, "topology_workspace"):
                 self.topology_workspace.viewport.show(reset_camera=reset_camera)
                 return
@@ -737,6 +748,8 @@ class RenderCameraSceneMixin:
                 self._render_beam_preview_geometry(beam_geometry, render_color, reset_camera)
                 return
 
+            if self._scalar_overlay_enabled() and self._schedule_scalar_array_preparation(reset_camera):
+                return
             if self._chunked_scalar_render_required():
                 self._render_mesh_chunks(render_color, reset_camera)
                 if not self._try_update_scalar_overlay():
@@ -745,15 +758,18 @@ class RenderCameraSceneMixin:
             if self._chunked_render_allowed():
                 self._render_mesh_chunks(render_color, reset_camera)
                 return
-            self._materialize_chunks_for_advanced_render()
+            if self._materialize_chunks_for_advanced_render(reset_camera):
+                return
             display_mesh = self._mesh_for_display()
+            if self._schedule_region_render_preparation(display_mesh, reset_camera):
+                return
             if self._try_update_existing_actor(display_mesh, render_color, reset_camera):
                 return
 
             self._prepare_surface_scene()
 
             if display_mesh is None or display_mesh.n_points == 0:
-                self.plotter.render()
+                request_plotter_render(self.plotter)
                 self._refresh_embedded_preview()
                 return
 
@@ -826,6 +842,89 @@ class RenderCameraSceneMixin:
 
             self._sync_texture_selection_target()
 
+        def _render_scalar_array(self, values, vmin, vmax):
+            prepared = getattr(self, "_prepared_scalar_arrays", {})
+            array = prepared.get(id(values))
+            return array if array is not None else self._vtk_scalar_array(values, vmin, vmax)
+
+        def _schedule_scalar_array_preparation(self, reset_camera=None):
+            cached = getattr(self, "_scalar_overlay_batch_cached_value", None)
+            submit = getattr(self, "submit_background", None)
+            if cached is None or submit is None or getattr(self, "_scalar_arrays_committing", False):
+                return False
+            values, vmin, vmax = cached
+            model, mesh = self.current_model, self.current_mesh
+            build = self._vtk_scalar_array
+
+            def prepare():
+                return {id(value): build(value, vmin, vmax) for value in values}
+
+            def commit(arrays):
+                from PySide6.QtCore import QCoreApplication, QThread
+                if QThread.currentThread() != QCoreApplication.instance().thread():
+                    raise RuntimeError("Scalar commit belongs to the GUI thread.")
+                if self.current_model is not model or self.current_mesh is not mesh:
+                    return
+                self._prepared_scalar_arrays = arrays
+                self._scalar_arrays_committing = True
+                try:
+                    if reset_camera is None and self._try_update_scalar_overlay():
+                        return
+                    self.apply_render_settings(bool(reset_camera))
+                finally:
+                    self._scalar_arrays_committing = False
+                    self._prepared_scalar_arrays = {}
+
+            submit("render-settings", prepare, commit, status="Preparing scalar arrays...")
+            return True
+
+        def _schedule_region_render_preparation(self, display_mesh, reset_camera):
+            """Prepare surfaces and colors while retaining the displayed scene."""
+            from copy import deepcopy
+            from services.render_preparation import prepare_region_surfaces, prepare_wall_layer_surfaces
+            from ui_components.render_color_preparation import prepare_cell_colors
+
+            overlay = self._region_overlay_for_display()
+            sequential = self._sequential_overlay_for_display()
+            layers = getattr(self.current_model, "wall_layer_parts", {})
+            if (overlay is None and sequential is None and not layers) or self._scalar_overlay_enabled():
+                return False
+            if getattr(self, "_region_render_committing", False):
+                return False
+            regions = deepcopy(overlay.get("regions", [])) if overlay is not None else []
+            split = bool(getattr(self, "designer_render_enabled", False)) or any(
+                self._region_invisibility(region) > 0 for region in regions
+            )
+            source = display_mesh.copy(deep=False)
+            overlay, sequential = deepcopy(overlay), deepcopy(sequential)
+            highlight = (getattr(self, "multiple_selection_highlight_enabled", True),
+                         getattr(self, "multiple_selected_index", 0))
+
+            def prepare():
+                owned = source.copy(deep=True)
+                parts = prepare_region_surfaces(owned, regions) if split and regions else None
+                colors = prepare_cell_colors(owned, overlay, sequential, highlight)
+                prepared_layers = prepare_wall_layer_surfaces(layers) if layers else {}
+                return parts, colors, prepared_layers
+
+            def commit(result):
+                from PySide6.QtCore import QCoreApplication, QThread
+                if QThread.currentThread() != QCoreApplication.instance().thread():
+                    raise RuntimeError("Render commit belongs to the GUI thread.")
+                if self.current_mesh is not display_mesh:
+                    return
+                self._prepared_region_parts, self._prepared_cell_colors, self._prepared_wall_layers = result
+                self._region_render_committing = True
+                try:
+                    self.apply_render_settings(reset_camera)
+                finally:
+                    self._region_render_committing = False
+                    self._prepared_region_parts = self._prepared_cell_colors = None
+                    self._prepared_wall_layers = None
+
+            self.submit_background("render-settings", prepare, commit, status="Preparing render geometry...")
+            return True
+
         def _render_periodic_display(self, display, render_color, reset_camera):
             from ui_components.periodic_display_renderer import create_periodic_actors
 
@@ -877,13 +976,30 @@ class RenderCameraSceneMixin:
                 and not self._physical_core_material_overlay_active()
             )
 
-        def _materialize_chunks_for_advanced_render(self) -> None:
+        def _materialize_chunks_for_advanced_render(self, reset_camera=False) -> bool:
+            from copy import copy
+            from services.render_preparation import prepare_materialized_mesh
+
             model = getattr(self, "current_model", None)
             if not getattr(model, "mesh_chunks", ()):
-                return
-            materialize = getattr(self, "_materialize_current_model_mesh", None)
-            if callable(materialize):
-                materialize()
+                return False
+            snapshot = copy(model)
+
+            def commit(result):
+                if self.current_model is not model:
+                    return
+                vertices, faces, mesh = result
+                model.vertices, model.faces, model.mesh_chunks = vertices, faces, ()
+                self.current_mesh = mesh
+                self.current_mesh_parts = [mesh]
+                self.current_solid_mesh = getattr(model, "volume_mesh", None)
+                self.apply_render_settings(reset_camera)
+
+            self.submit_background(
+                "render-settings", lambda: prepare_materialized_mesh(snapshot), commit,
+                status="Preparing render geometry...",
+            )
+            return True
 
         def _render_mesh_chunks(self, render_color: str, reset_camera: bool) -> None:
             self._prepare_chunked_scene()
@@ -1107,12 +1223,18 @@ class RenderCameraSceneMixin:
                     part = parts.get(key)
                     if not part:
                         continue
-                    vertices = np.asarray(part.get("vertices"), dtype=float)
-                    faces = np.asarray(part.get("faces"), dtype=np.int32)
-                    if vertices.size == 0 or faces.size == 0:
-                        continue
-                    padding = np.full((len(faces), 1), 3)
-                    mesh_data = pv.PolyData(vertices, np.hstack([padding, faces]).flatten())
+                    prepared = getattr(self, "_prepared_wall_layers", None)
+                    if prepared is not None:
+                        mesh_data = prepared.get(key)
+                        if mesh_data is None:
+                            continue
+                    else:
+                        vertices = np.asarray(part.get("vertices"), dtype=float)
+                        faces = np.asarray(part.get("faces"), dtype=np.int32)
+                        if vertices.size == 0 or faces.size == 0:
+                            continue
+                        padding = np.full((len(faces), 1), 3)
+                        mesh_data = pv.PolyData(vertices, np.hstack([padding, faces]).flatten())
                     layer_mesh = create_render_mesh(mesh_data, colors.get(key, "#6E8F5B"))
                     self._apply_physical_core_material_colors(layer_mesh, mesh_data)
                     self._style_main_mesh_actor(layer_mesh.actor)
@@ -1154,8 +1276,6 @@ class RenderCameraSceneMixin:
             try:
                 import vtk
 
-                numpy_to_vtk = getattr(importlib.import_module("vtk.util.numpy_support"), "numpy_to_vtk")
-
                 scalar_values, vmin, vmax = self._cached_gradient_values_for_vertices(display_mesh)
                 if scalar_values.size == 0 or not np.isfinite(scalar_values).any():
                     self.status.setText("Scalar field is empty.")
@@ -1169,14 +1289,7 @@ class RenderCameraSceneMixin:
                         mesh.clear_cell_data()
                     except Exception:
                         logger.warning('Failed to clear mesh scalar data after fallback', exc_info=True)
-                values = np.nan_to_num(
-                    scalar_values.astype(np.float32, copy=False),
-                    nan=vmin,
-                    posinf=vmax,
-                    neginf=vmin,
-                )
-                scalar_array = numpy_to_vtk(np.ascontiguousarray(values, dtype=np.float32), deep=True)
-                scalar_array.SetName(SCALAR_ARRAY_NAME)
+                scalar_array = self._render_scalar_array(scalar_values, vmin, vmax)
                 mesh.GetPointData().SetScalars(scalar_array)
                 mesh.GetPointData().SetActiveScalars("ALDScalar")
                 lut = self._vtk_lookup_table(self._active_scalar_cmap(), vmin, vmax)

@@ -50,6 +50,12 @@ class RenderModelHost(Protocol):
 class RenderActorHost(Protocol):
     """Mutable scene actors and render bookkeeping, initially absent or None."""
 
+    _prepared_scalar_arrays: dict | None
+    _scalar_arrays_committing: bool | None
+    _prepared_wall_layers: dict | None
+    _prepared_region_parts: Any | None
+    _prepared_cell_colors: Any | None
+    _region_render_committing: bool | None
     _rendered_display_mesh_id: int | None
     _solid_volume_color_mesh_id: int | None
     _surface_actor_base_opacities: dict[Any, Any] | None
@@ -73,6 +79,8 @@ class RenderDisplayHost(Protocol):
     designer_render_enabled: bool
     field_view_enabled: bool
     gradient_enabled: bool
+    multiple_selection_highlight_enabled: bool | None
+    multiple_selected_index: int | None
     material_opacity: float
     scalar_bar_precision: int
     surface_mesh_edge_color: str
@@ -147,5 +155,6 @@ class RenderPolicyHost(Protocol):
     _schedule_section_area_update: Callable[[Any, Any], None] | None
 
     def _build_pyvista_mesh(self, model: GeneratedModel, allow_periodic: bool = True) -> None: ...
-    def _materialize_current_model_mesh(self, rebuild_viewport: bool = True) -> None: ...
+    def submit_background(self, key, fn, on_done, **kwargs) -> int: ...
+    def cancel_background_key(self, key) -> None: ...
     def _sync_material_color_controls(self, render_color: str | None = None) -> None: ...

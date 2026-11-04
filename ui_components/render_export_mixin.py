@@ -1,4 +1,6 @@
 
+from services.render_scheduler import request_plotter_render
+
 import logging
 
 
@@ -88,7 +90,7 @@ class RenderExportMixin:
             az = np.radians(_slider_to_azimuth(self.light_az_slider.value()))
             el = np.radians(_slider_to_elevation(self.light_el_slider.value()))
             self.key_light.position = preview_light_positions(float(az), float(el))[0]
-            self.plotter.render()
+            request_plotter_render(self.plotter)
 
         def _set_light_preset(self, az: float, el: float) -> None:
             self.light_az_slider.setValue(_azimuth_to_slider(az))
@@ -216,7 +218,7 @@ class RenderExportMixin:
             lights_updated = self._apply_lighting_to_current_lights()
             if not actor_updated and not lights_updated:
                 return False
-            self.plotter.render()
+            request_plotter_render(self.plotter)
             self._refresh_embedded_preview()
             return True
 
@@ -285,7 +287,7 @@ class RenderExportMixin:
             for actor in self._current_material_surface_actors():
                 self._apply_surface_material_without_color(actor, roughness, metallic)
                 actor.GetProperty().SetColor(*rgb)
-            self.plotter.render()
+            request_plotter_render(self.plotter)
 
         def _render_export_scalar_overlay_enabled(self) -> bool:
             provider = getattr(self, "_scalar_overlay_enabled", None)
@@ -303,7 +305,7 @@ class RenderExportMixin:
             metallic = self.metallic_slider.value() / 100.0
             for actor in actors:
                 self._apply_surface_material_without_color(actor, roughness, metallic)
-            self.plotter.render()
+            request_plotter_render(self.plotter)
 
         def _current_material_surface_actors(self) -> list:
             actors = []
@@ -344,7 +346,17 @@ class RenderExportMixin:
                 fmt=fmt,
                 preserve_camera=True,
                 transparent_background=remove_background,
+                submit_write=lambda write: self.submit_background(
+                    "viewport-export", write,
+                    lambda _: self._viewport_export_finished(filepath),
+                    lane="viewport-export", latest=False, status="Exporting viewport...",
+                ),
             )
+
+        def _viewport_export_finished(self, filepath):
+            self.status.setText(f"Exported: {filepath}")
+            if hasattr(self, "_show_export_notification"):
+                self._show_export_notification(filepath)
 
         def open_export_dialog(self) -> None:
             """Show format picker then file-save dialog and export the viewport."""
@@ -455,9 +467,8 @@ class RenderExportMixin:
                 return
             try:
                 self.export_viewport(fmt, filepath, remove_background)
-                self.status.setText(f"Exported: {filepath}")
-                if hasattr(self, "_show_export_notification"):
-                    self._show_export_notification(filepath)
+                if fmt == VIEWPORT_EXPORT_FORMAT_SVG:
+                    self._viewport_export_finished(filepath)
             except Exception as exc:
                 self.status.setText(f"Export failed: {exc}")
 

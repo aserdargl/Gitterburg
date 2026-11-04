@@ -4,6 +4,8 @@ if TYPE_CHECKING:
     from ui_components.render_host import RenderModelHost, RenderViewportHost
 
 
+from services.render_scheduler import request_plotter_render
+
 import logging
 import importlib
 
@@ -291,10 +293,13 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
             mapper = actor.GetMapper()
             dataset = mapper.GetInput()
             target = dataset.GetPointData() if point_data else dataset.GetCellData()
-            rgba = np.ascontiguousarray(colors, dtype=np.uint8)
-            array = numpy_to_vtk(rgba, deep=True, array_type=vtk.VTK_UNSIGNED_CHAR)
-            array.SetName("ALDScalarRGBA")
-            array.SetNumberOfComponents(4)
+            if isinstance(colors, vtk.vtkDataArray):
+                array = colors
+            else:
+                rgba = np.ascontiguousarray(colors, dtype=np.uint8)
+                array = numpy_to_vtk(rgba, deep=True, array_type=vtk.VTK_UNSIGNED_CHAR)
+                array.SetName("ALDScalarRGBA")
+                array.SetNumberOfComponents(4)
             target.SetScalars(array)
             target.SetActiveScalars("ALDScalarRGBA")
             mapper.ScalarVisibilityOn()
@@ -339,7 +344,7 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
             try:
                 if not self._apply_scalar_overlay_colors(self.current_vedo_mesh, self.current_mesh):
                     return False
-                self.plotter.render()
+                request_plotter_render(self.plotter)
                 self._refresh_embedded_preview()
                 return True
             except Exception:
@@ -420,7 +425,8 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
                         continue
                     color = str(region.get("color") or REGION_RENDER_COLORS[index % len(REGION_RENDER_COLORS)])
                     cells = np.arange(start, end, dtype=np.int64)
-                    part = display_mesh.extract_cells(cells).extract_surface(algorithm="dataset_surface").triangulate().clean()
+                    prepared = getattr(self, "_prepared_region_parts", None)
+                    part = prepared[index] if prepared is not None else display_mesh.extract_cells(cells).extract_surface(algorithm="dataset_surface").triangulate().clean()
                     if part.n_points <= 0 or part.n_cells <= 0:
                         continue
                     if not overlay.get(IMPORT_PREVIEW_PRESERVE_COLORS_KEY, False):
@@ -442,6 +448,10 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
                 return False
 
         def _apply_region_cell_colors(self, mesh) -> bool:
+            prepared = getattr(self, "_prepared_cell_colors", None)
+            if prepared is not None:
+                self._set_direct_cell_rgba_colors(mesh, prepared)
+                return True
             overlay = self._region_overlay_for_display()
             if overlay is None:
                 return False
@@ -494,6 +504,10 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
             return indices[(indices >= 0) & (indices < int(face_count))]
 
         def _apply_sequential_structure_cell_colors(self, mesh, display_mesh) -> bool:
+            prepared = getattr(self, "_prepared_cell_colors", None)
+            if prepared is not None and prepared.GetNumberOfTuples() == mesh.ncells:
+                self._set_direct_cell_rgba_colors(mesh, prepared)
+                return True
             overlay = self._sequential_overlay_for_display()
             if overlay is None:
                 return False

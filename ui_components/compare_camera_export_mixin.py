@@ -101,6 +101,10 @@ class CompareCameraExportMixin:
                 return
             from services.render_export import export_render_window_image
             try:
+                owner = getattr(self, "_owner", None)
+                if owner is not None:
+                    owner.export_viewport("PNG", path)
+                    return
                 self._plotter.render()
                 export_render_window_image(
                     render_window=self._plotter.window,

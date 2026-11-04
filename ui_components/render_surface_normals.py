@@ -41,3 +41,55 @@ def restore_render_normals(bindings: dict) -> None:
             else:
                 mapper.SetInputConnection(connection)
     bindings.clear()
+
+
+def prepare_render_normals_async(meshes, bindings, host, on_done):
+    """Snapshot mapper inputs on GUI; compute detached normals in a worker."""
+    import vtk
+
+    snapshots = []
+    for mesh in meshes:
+        mapper = mesh.actor.GetMapper()
+        port = 1 if mapper.IsA("vtkGlyph3DMapper") else 0
+        connection = mapper.GetInputConnection(port, 0)
+        previous = bindings.get(mapper)
+        if previous is not None and connection == previous[1].GetOutputPort():
+            continue
+        data = mapper.GetInputDataObject(port, 0)
+        if connection is None or not isinstance(data, vtk.vtkPolyData):
+            continue
+        snapshot = vtk.vtkPolyData()
+        snapshot.ShallowCopy(data)
+        snapshots.append((mapper, port, connection, snapshot))
+
+    def prepare():
+        prepared = []
+        for _, _, _, snapshot in snapshots:
+            owned = vtk.vtkPolyData()
+            owned.DeepCopy(snapshot)
+            normals = vtk.vtkPolyDataNormals()
+            normals.SetInputData(owned)
+            normals.SetFeatureAngle(45.0)
+            normals.ComputePointNormalsOn()
+            normals.ComputeCellNormalsOff()
+            normals.SplittingOn()
+            normals.ConsistencyOn()
+            normals.Update()
+            prepared.append(normals)
+        return prepared
+
+    def commit(prepared):
+        from PySide6.QtCore import QCoreApplication, QThread
+        if QThread.currentThread() != QCoreApplication.instance().thread():
+            raise RuntimeError("Normals commit belongs to the GUI thread.")
+        for (mapper, port, connection, _), normals in zip(snapshots, prepared):
+            if mapper.GetInputConnection(port, 0) != connection:
+                continue
+            bindings[mapper] = connection, normals
+            if port:
+                mapper.SetSourceConnection(normals.GetOutputPort())
+            else:
+                mapper.SetInputConnection(normals.GetOutputPort())
+        on_done()
+
+    host.submit_background("render-normals", prepare, commit, status="Preparing render normals...")

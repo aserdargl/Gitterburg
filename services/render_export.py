@@ -143,6 +143,7 @@ def export_render_window(
     fmt: str,
     preserve_camera: bool = True,
     transparent_background: bool = False,
+    submit_write=None,
 ) -> None:
     """
     Export a VTK render window while preserving camera state by default.
@@ -151,6 +152,10 @@ def export_render_window(
     """
     import vtk as _vtk
 
+    from PySide6.QtCore import QCoreApplication, QThread
+    app = QCoreApplication.instance()
+    if app is not None and QThread.currentThread() != app.thread():
+        raise RuntimeError("Viewport capture belongs to the GUI thread.")
     normalized = _normalize_render_export_format(fmt)
 
     if transparent_background and normalized != VIEWPORT_EXPORT_FORMAT_PNG:
@@ -187,15 +192,15 @@ def export_render_window(
             image_filter.ReadFrontBufferOff()
             image_filter.Update()
 
-            writer: Any
-            if normalized == "PNG":
-                writer = _vtk.vtkPNGWriter()
+            image = _vtk.vtkImageData()
+            image.DeepCopy(image_filter.GetOutput())
+            def write():
+                write_captured_image(image, filepath, normalized)
+            if submit_write is None:
+                write()
             else:
-                writer = _vtk.vtkJPEGWriter()
-                writer.SetQuality(VIEWPORT_EXPORT_JPEG_QUALITY)
-            writer.SetFileName(str(Path(filepath)))
-            writer.SetInputConnection(image_filter.GetOutputPort())
-            writer.Write()
+                submit_write(write)
+
     finally:
         if transparency_state is not None:
             _restore_transparency_state(render_window, renderer, transparency_state)
@@ -207,3 +212,17 @@ def export_render_window(
 def export_render_window_image(render_window, filepath: str, fmt: str) -> None:
     """Export a VTK render window to PNG or JPEG using a fixed high-quality scale."""
     export_render_window(render_window, filepath, fmt, preserve_camera=True)
+
+
+def write_captured_image(image, filepath: str, fmt: str) -> None:
+    """Encode and write detached image data without accessing a render window."""
+    import vtk
+
+    writer = vtk.vtkPNGWriter() if fmt == "PNG" else vtk.vtkJPEGWriter()
+    if fmt != "PNG":
+        writer.SetQuality(VIEWPORT_EXPORT_JPEG_QUALITY)
+    writer.SetFileName(str(Path(filepath)))
+    writer.SetInputData(image)
+    writer.Write()
+    if writer.GetErrorCode():
+        raise OSError(f"Image export failed: {filepath}")

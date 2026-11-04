@@ -1,5 +1,7 @@
 """Live render controls for the existing main viewport."""
 
+from services.render_scheduler import request_plotter_render
+
 import logging
 
 from PySide6.QtCore import Qt
@@ -36,7 +38,7 @@ from .main_render_settings_constants import (
 )
 from .main_render_preview_state import MainRenderPreviewState
 from .render_mesh_target import RenderMeshTarget
-from .render_surface_normals import prepare_render_normals, restore_render_normals
+from .render_surface_normals import prepare_render_normals_async, restore_render_normals
 from .window_screen_placement import move_window_to_screen_right
 
 from .custom_widgets import _compute_display_color, _NoScrollSlider
@@ -137,12 +139,18 @@ class MainRenderSettingsWindow(
         self._sync_render_target()
         if self._plotter is None or self._vedo_mesh is None:
             return
-        prepare_render_normals(self._render_meshes, self._normal_bindings)
+        prepare_render_normals_async(
+            self._render_meshes, self._normal_bindings, self._owner, self._commit_full_refresh,
+        )
+
+    def _commit_full_refresh(self):
+        if self._preview_state is None:
+            return
         self._configure_main_renderer()
         self._apply_material()
         self._sync_axes_actor()
         self._add_lights()
-        self._plotter.render()
+        request_plotter_render(self._plotter)
 
     def _configure_main_renderer(self) -> None:
         renderer = self._plotter.renderer
@@ -230,13 +238,13 @@ class MainRenderSettingsWindow(
             self._replace_axes_actor()
         else:
             self._remove_axes_actor()
-        self._plotter.render()
+        request_plotter_render(self._plotter)
 
     def _toggle_axis_planes(self, _state: bool) -> None:
         if not self._cb_axes.isChecked():
             return
         self._replace_axes_actor()
-        self._plotter.render()
+        request_plotter_render(self._plotter)
 
     def closeEvent(self, event) -> None:
         """Restore the main viewport before hiding temporary Render settings."""
@@ -260,6 +268,7 @@ class MainRenderSettingsWindow(
     def _restore_preview_session(self) -> None:
         if self._preview_state is None:
             return
+        self._owner.cancel_background_key("render-normals")
         self._remove_axes_actor()
         restore_render_normals(self._normal_bindings)
         self._preview_state.restore(self._owner)

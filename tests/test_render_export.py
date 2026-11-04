@@ -4,7 +4,7 @@ import unittest
 class RenderExportTests(unittest.TestCase):
     def test_viewport_exports_use_shared_scale_helper(self) -> None:
         from types import SimpleNamespace
-        from unittest.mock import Mock, patch
+        from unittest.mock import ANY, Mock, patch
         from ui_components.render_export_mixin import RenderExportMixin
         from ui_components.compare_camera_export_mixin import CompareCameraExportMixin
         from services.render_export import export_render_window_image
@@ -17,7 +17,7 @@ class RenderExportTests(unittest.TestCase):
         host.plotter = SimpleNamespace(window=window)
         with patch("services.render_export.export_render_window") as export:
             host.export_viewport("PNG", "main.png")
-        export.assert_called_once_with(render_window=window, filepath="main.png", fmt="PNG", preserve_camera=True, transparent_background=False)
+        export.assert_called_once_with(render_window=window, filepath="main.png", fmt="PNG", preserve_camera=True, transparent_background=False, submit_write=ANY)
         compare = CompareCameraExportMixin()
         compare._plotter = SimpleNamespace(window=window, render=Mock())
         with patch("ui_components.compare_camera_export_mixin.get_save_file_name", return_value="compare.png"):
@@ -25,6 +25,8 @@ class RenderExportTests(unittest.TestCase):
                 compare._save_figure()
         export.assert_called_once_with(render_window=window, filepath="compare.png", fmt="PNG")
         image_filter, writer = Mock(), Mock()
+        image_filter.GetOutput.return_value = vtk.vtkImageData()
+        writer.GetErrorCode.return_value = 0
         with patch.object(vtk, "vtkWindowToImageFilter", return_value=image_filter), patch.object(vtk, "vtkPNGWriter", return_value=writer):
             export_render_window_image(window, "output.png", "PNG")
         image_filter.SetScale.assert_called_once_with(VIEWPORT_EXPORT_SCALE)
@@ -179,7 +181,8 @@ class RenderExportTests(unittest.TestCase):
             host.export_viewport("PNG", "transparent.png", remove_background=True)
         self.assertIs(True, export.call_args.kwargs["transparent_background"])
         image_filter = Mock()
-        with patch.object(vtk, "vtkWindowToImageFilter", return_value=image_filter), patch.object(vtk, "vtkPNGWriter", return_value=Mock()):
+        image_filter.GetOutput.return_value = vtk.vtkImageData()
+        with patch.object(vtk, "vtkWindowToImageFilter", return_value=image_filter), patch.object(vtk, "vtkPNGWriter", return_value=Mock(GetErrorCode=lambda: 0)):
             export_render_window(window, "transparent.png", "PNG", transparent_background=True)
         image_filter.SetInputBufferTypeToRGBA.assert_called_once()
         image_filter.SetInputBufferTypeToRGB.assert_not_called()
