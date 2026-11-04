@@ -9,11 +9,24 @@ from PySide6.QtCore import Qt, QThread, Slot
 
 from services.advanced_brick_apply_log import log_advanced_brick_apply
 from services.background_task_worker import BackgroundTaskWorker
+from services.task_cancellation import TaskCancelledError
 from ui_components.background_task_progress_relay import BackgroundTaskProgressRelay
 
 
 if TYPE_CHECKING:
     from ui_components.background_task_host import BackgroundTaskHost
+
+
+_RUNNING_THREADS = {}
+MAX_BACKGROUND_TASKS = 2
+
+
+def _release_background_thread(thread):
+    """Release orphaned workers even if their window was destroyed first."""
+    worker = _RUNNING_THREADS.pop(thread, None)
+    if worker is not None:
+        worker.deleteLater()
+        thread.deleteLater()
 
 
 class BackgroundTaskMixin:
@@ -22,7 +35,115 @@ class BackgroundTaskMixin:
     def _init_background_task_state(self) -> None:
         """Initialize the task registry before the UI is built."""
         self._background_tasks: dict[str, tuple[QThread, BackgroundTaskWorker, tuple, Callable, Callable | None]] = {}
-        self._background_progress_relay = BackgroundTaskProgressRelay(self._handle_background_progress, self)
+        self._background_pending = []
+        self._background_preparations = {}
+        self._background_committing_lanes = set()
+        self._background_revisions = {}
+        self._background_key_tasks = {}
+        self._background_lanes = {}
+        self._background_closed = False
+        self._background_progress_callbacks = {}
+        self._background_progress_relay = BackgroundTaskProgressRelay(self._handle_background_progress, self, self._finish_background_task)
+
+    def submit_background(
+        self, key, fn, on_done, on_error=None, progress=None, *,
+        status="Calculating...", cancellable=False, reports_progress=False,
+        lane=None, latest=True, prepare=None,
+    ) -> int:
+        """Submit a GUI-snapshotted callable; workers must own all input data.
+
+        Same-key submissions supersede by default. A named lane with latest=False
+        preserves every mutation in FIFO order, including its GUI commit.
+        Cancellation-aware callables accept is_cancelled (and report_progress).
+        """
+        if self._background_closed:
+            return -1
+        if QThread.currentThread() != self._background_progress_relay.thread():
+            raise RuntimeError("Background submissions and snapshots belong to the GUI thread.")
+        revision = self._background_revisions.get(key, 0) + 1
+        if latest:
+            self.cancel_background_key(key)
+        self._background_revisions[key] = revision
+        task_id = f"key:{key}:{revision}"
+        self._background_key_tasks[task_id] = (key, revision, latest)
+        self._background_lanes[task_id] = lane
+        if prepare is not None:
+            def prepare_task():
+                nonlocal fn
+                fn = prepare()
+                return execute
+            self._background_preparations[task_id] = prepare_task
+        self._background_progress_callbacks[task_id] = progress
+
+        def deliver(callback, value):
+            if not self._background_closed and (not latest or self._background_revisions.get(key) == revision):
+                callback(value)
+
+        failure = on_error or self._background_error
+
+        def execute(cancelled, report):
+            if cancelled():
+                raise TaskCancelledError()
+            if reports_progress:
+                result = fn(cancelled, report)
+            else:
+                result = fn(cancelled) if cancellable else fn()
+            if cancelled():
+                raise TaskCancelledError()
+            return result
+
+        self._start_background_task(
+            task_id, status, execute, lambda value: deliver(on_done, value),
+            lambda reason: deliver(failure, reason), cancellable=True,
+            reports_progress=True,
+        )
+        return revision
+
+    def _background_error(self, reason):
+        self.status.setText(f"Operation failed: {reason}")
+
+    def cancel_background_key(self, key):
+        """Cancel queued and running work for a key without waiting."""
+        self._background_revisions[key] = self._background_revisions.get(key, 0) + 1
+        for task_id, state in tuple(self._background_key_tasks.items()):
+            if state[0] != key:
+                continue
+            if task_id in self._background_tasks:
+                self._background_tasks[task_id][1].request_cancel()
+            self._background_pending = [args for args in self._background_pending if args[0] != task_id]
+            if task_id not in self._background_tasks:
+                self._forget_background_task(task_id)
+
+    def _forget_background_task(self, task_id):
+        self._background_key_tasks.pop(task_id, None)
+        self._background_lanes.pop(task_id, None)
+        self._background_progress_callbacks.pop(task_id, None)
+        self._background_preparations.pop(task_id, None)
+
+    def close_background_tasks(self):
+        """Reject future delivery and cancel work without blocking Qt shutdown."""
+        self._background_closed = True
+        self._background_pending.clear()
+        self._background_preparations.clear()
+        for state in self._background_tasks.values():
+            state[1].request_cancel()
+
+    def _drain_background_tasks(self):
+        if self._background_closed:
+            return
+        active_lanes = self._background_committing_lanes | {self._background_lanes.get(key) for key in self._background_tasks}
+        for args in tuple(self._background_pending):
+            if args not in self._background_pending:
+                continue
+            if len(self._background_tasks) >= MAX_BACKGROUND_TASKS:
+                break
+            lane = self._background_lanes.get(args[0])
+            if lane is not None and lane in active_lanes:
+                continue
+            self._background_pending.remove(args)
+            self._launch_background_task(*args)
+            if args[0] in self._background_tasks:
+                active_lanes.add(lane)
 
     def _start_background_task(
         self,
@@ -36,10 +157,13 @@ class BackgroundTaskMixin:
         reports_progress: bool = False,
     ) -> bool:
         """Start one task and keep the window responsive until it completes."""
-        if task_id in self._background_tasks:
+        if self._background_closed:
+            return False
+        if task_id in self._background_tasks or any(args[0] == task_id for args in self._background_pending):
             self.status.setText(f"{status} Already running.")
             return False
-        self._launch_background_task(task_id, status, task, on_success, on_failure, busy_widgets, cancellable, reports_progress)
+        self._background_pending.append((task_id, status, task, on_success, on_failure, busy_widgets, cancellable, reports_progress))
+        self._drain_background_tasks()
         return True
 
     def _launch_background_task(
@@ -50,11 +174,24 @@ class BackgroundTaskMixin:
         self._set_background_task_widgets(busy_widgets, False)
         self.status.setText(status)
         self._show_background_task_progress()
-        thread = QThread(self)
+        prepare = self._background_preparations.pop(task_id, None)
+        if prepare is not None:
+            try:
+                task = prepare()
+            except Exception as exc:
+                (on_failure or self._background_error)(str(exc))
+                self._forget_background_task(task_id)
+                self._set_background_task_widgets(busy_widgets, True)
+                self._hide_background_task_progress()
+                return
+        thread = QThread()
         worker = BackgroundTaskWorker(task_id, task, cancellable, reports_progress)
+        _RUNNING_THREADS[thread] = worker
+
         self._background_tasks[task_id] = (thread, worker, busy_widgets, on_success, on_failure)
         worker.moveToThread(thread)
         self._connect_background_task(thread, worker)
+        thread.finished.connect(lambda: _release_background_thread(thread), Qt.ConnectionType.QueuedConnection)
         thread.start()
 
     def _connect_background_task(self, thread: QThread, worker: BackgroundTaskWorker) -> None:
@@ -64,14 +201,18 @@ class BackgroundTaskMixin:
         worker.failed.connect(thread.quit)
         worker.cancelled.connect(thread.quit)
         worker.progress.connect(self._background_progress_relay.deliver, Qt.ConnectionType.QueuedConnection)
-        thread.finished.connect(self._finish_background_task)
+        thread.finished.connect(self._background_progress_relay.finished, Qt.ConnectionType.QueuedConnection)
 
     @Slot(str, str)
     def _handle_background_progress(self: BackgroundTaskHost, task_id: str, message: str) -> None:
         """Display worker progress on the UI thread while its task is active."""
         state = self._background_tasks.get(task_id)
-        if state is not None and not state[1].is_cancel_requested():
-            self.status.setText(message)
+        if not self._background_closed and state is not None and not state[1].is_cancel_requested():
+            callback = self._background_progress_callbacks.get(task_id)
+            if callback:
+                callback(message)
+            else:
+                self.status.setText(message)
 
     @Slot()
     def _finish_background_task(self) -> None:
@@ -80,7 +221,14 @@ class BackgroundTaskMixin:
             task_id for task_id, state in self._background_tasks.items() if state[0].isFinished()
         )
         for task_id in task_ids:
-            self._deliver_finished_background_task(task_id)
+            lane = self._background_lanes.get(task_id)
+            self._background_committing_lanes.add(lane)
+            try:
+                self._deliver_finished_background_task(task_id)
+            finally:
+                self._forget_background_task(task_id)
+                self._background_committing_lanes.discard(lane)
+        self._drain_background_tasks()
 
     def _deliver_finished_background_task(self, task_id: str) -> None:
         """Deliver one completed task without relying on Qt sender identity."""
@@ -90,19 +238,31 @@ class BackgroundTaskMixin:
         task_thread, worker, busy_widgets, on_success, on_failure = task_state
         outcome = worker.task_outcome()
         self._log_finished_background_task(task_id, outcome)
+        _RUNNING_THREADS.pop(task_thread, None)
+        worker.deleteLater()
+        task_thread.deleteLater()
+        if self._background_closed:
+            return
         self._set_background_task_widgets(busy_widgets, True)
         self._hide_background_task_progress()
-        task_thread.deleteLater()
+        keyed = self._background_key_tasks.get(task_id)
+        if keyed is not None and keyed[2] and self._background_revisions.get(keyed[0]) != keyed[1]:
+            return
         if outcome is None:
             self.status.setText("Operation ended without a result.")
             return
         succeeded, result = outcome
         if succeeded:
-            on_success(result)
+            try:
+                on_success(result)
+            except Exception as exc:
+                (on_failure or self._background_error)(str(exc))
         elif result is None:
             self.status.setText("Operation stopped.")
         elif on_failure is not None:
             on_failure(str(result))
+        else:
+            self._background_error(str(result))
 
     def _log_finished_background_task(self, task_id: str, outcome: object) -> None:
         """Record advanced brick apply result handoff diagnostics only."""
@@ -111,8 +271,20 @@ class BackgroundTaskMixin:
 
     def cancel_active_background_tasks(self: BackgroundTaskHost) -> bool:
         """Request cancellation of every cooperative background task."""
-        workers = tuple(state[1] for state in self._background_tasks.values())
-        if not workers:
+        pending = bool(self._background_pending)
+        for key in tuple(self._background_revisions):
+            if key not in {"texture-history", "region-result"}:
+                self.cancel_background_key(key)
+        retained = []
+        for args in self._background_pending:
+            if self._background_lanes.get(args[0]) in {"texture-history", "region-result"}:
+                retained.append(args)
+            else:
+                self._forget_background_task(args[0])
+        self._background_pending = retained
+        workers = tuple(state[1] for key, state in self._background_tasks.items()
+                        if self._background_lanes.get(key) not in {"texture-history", "region-result"})
+        if not workers and not pending:
             return False
         for worker in workers:
             worker.request_cancel()
@@ -134,7 +306,7 @@ class BackgroundTaskMixin:
 
     def _hide_background_task_progress(self: BackgroundTaskHost) -> None:
         """Hide task feedback after the final background task finishes."""
-        if self._background_tasks or not hasattr(self, "spinner"):
+        if self._background_tasks or self._background_pending or not hasattr(self, "spinner"):
             return
         self.spinner.setRange(0, 100)
         self.spinner.setValue(0)

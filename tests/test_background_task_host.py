@@ -41,7 +41,9 @@ def test_real_app_mro_provides_background_task_host_state():
                     and isinstance(n.args[0], ast.Name) and n.args[0].id == 'self'
                     and isinstance(n.args[1], ast.Constant))
     methods = {n.name for n in tree.body[0].body if isinstance(n, ast.FunctionDef)}
-    assert accesses - methods == set(expected)
+    internal = {"_background_committing_lanes", "_background_preparations", "_background_pending", "_background_revisions", "_background_key_tasks",
+                "_background_lanes", "_background_closed", "_background_progress_callbacks"}
+    assert accesses - methods == set(expected) | internal
 
 
 def test_duplicate_task_preserves_registry_and_sets_existing_status(qt_application):

@@ -20,6 +20,7 @@ class BackgroundTaskWorker(QObject):
 
     def __init__(self, task_id: str, task: Callable, cancellable: bool = False, reports_progress: bool = False) -> None:
         super().__init__()
+        self._result_thread = self.thread()
         self._task_id = task_id
         self._task = task
         self._cancellable = cancellable
@@ -50,6 +51,12 @@ class BackgroundTaskWorker(QObject):
             self._finish_cancelled()
         except Exception as exc:
             self._finish_failed(str(exc))
+        finally:
+            # Return the data-only QObject to its creator before thread teardown.
+            # This permits deferred deletion after GUI result delivery as well as
+            # orphan cleanup when a window is destroyed during execution.
+            if self.thread() != self._result_thread:
+                self.moveToThread(self._result_thread)
 
     def _finish_successfully(self, result) -> None:
         self._outcome = (True, result)

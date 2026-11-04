@@ -128,6 +128,7 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
 
         def _clear_current_model_state(self) -> None:
             self._reset_texture_history()
+            self.close_background_tasks()
             self._close_main_render_settings()
             self._hide_visual_preview()
             self.current_model = None
@@ -978,6 +979,7 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
             if topology is not None and not topology.prepare_close():
                 event.ignore()
                 return
+            self.close_background_tasks()
             self._close_main_render_settings()
             self.stop_active_operations()
             self.generation_lifecycle.stop_thread_for_shutdown()

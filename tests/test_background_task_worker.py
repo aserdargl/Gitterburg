@@ -64,6 +64,14 @@ def test_background_task_delivery_reads_worker_outcome_after_thread_finish() -> 
     thread = Mock()
     thread.isFinished.return_value = False
     host = SimpleNamespace(_background_tasks={"export": (thread, worker, (), delivered.append, None)})
+    host._background_closed = False
+    host._background_committing_lanes = set()
+    host._forget_background_task = Mock()
+    host._background_key_tasks = {}
+    host._background_revisions = {}
+    host._background_lanes = {}
+    host._background_progress_callbacks = {}
+    host._drain_background_tasks = Mock()
     host._deliver_finished_background_task = lambda key: BackgroundTaskMixin._deliver_finished_background_task(host, key)
     host._log_finished_background_task = Mock()
     host._set_background_task_widgets = Mock()
