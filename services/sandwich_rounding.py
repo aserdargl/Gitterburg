@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 from scipy.ndimage import binary_erosion, distance_transform_edt
 
-from services.sandwich_rounding_constants import ROUNDING_HALF_CELL
+from services.sandwich_rounding_constants import ROUNDING_HALF_CELL, ROUNDING_WINDOW_EXTRA_CELLS
 
 
 def rounded_sandwich_union(
@@ -16,13 +16,42 @@ def rounded_sandwich_union(
     if radius <= 0 or not np.any(core < 0):
         return combined
     spacing = _grid_spacing(coordinates)
+    window = _rounding_window(panel, radius, spacing)
+    if window is None:
+        return combined
+    core, panel = core[window], panel[window]
+    if not np.any(core < 0):
+        return combined
     distance = distance_transform_edt(core >= 0, sampling=spacing)
     distance = np.maximum(distance - min(spacing) * ROUNDING_HALF_CELL, 0)
     corridor = (core >= 0) & (panel >= 0) & (distance < radius) & (panel < radius)
     fillet = radius - np.hypot(radius - distance, radius - panel)
     if footprint is not None:
-        fillet = np.maximum(fillet, footprint)
-    return np.where(corridor, np.minimum(combined, fillet), combined).astype(combined.dtype)
+        fillet = np.maximum(fillet, np.broadcast_to(footprint, combined.shape)[window])
+    local = combined[window]
+    combined[window] = np.where(corridor, np.minimum(local, fillet), local).astype(combined.dtype)
+    return combined
+
+
+def _rounding_window(panel: np.ndarray, radius: float, spacing: tuple) -> tuple | None:
+    """Return the box where fillets can form, or None when no voxel is near a panel.
+
+    Fillets only exist where panel < radius, and they depend only on core solids
+    closer than radius plus half a cell. Expanding the near-panel bounding box by
+    radius plus one cell per axis therefore gives the same distances (and the same
+    result) as transforming the whole block, while blocks away from the panels
+    skip the distance transform entirely.
+    """
+    near = panel < radius
+    window = []
+    for axis in range(near.ndim):
+        others = tuple(index for index in range(near.ndim) if index != axis)
+        hits = np.flatnonzero(np.any(near, axis=others))
+        if hits.size == 0:
+            return None
+        margin = int(np.ceil((radius + max(spacing)) / spacing[axis])) + ROUNDING_WINDOW_EXTRA_CELLS
+        window.append(slice(max(int(hits[0]) - margin, 0), min(int(hits[-1]) + 1 + margin, near.shape[axis])))
+    return tuple(window)
 
 
 def _connected_union(core, panel, coordinates):

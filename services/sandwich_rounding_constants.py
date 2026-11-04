@@ -8,3 +8,5 @@ ROUNDING_DECIMALS = 3
 ROUNDING_HALF_CELL = 0.5
 ROUNDING_LABEL = "Rounding"
 ROUNDING_TOOLTIP = "Panel-to-core corner radius in mm; 0 keeps sharp corners. Accuracy depends on mesh spacing."
+# Extra cells around the near-panel box so its distance transform matches the full block.
+ROUNDING_WINDOW_EXTRA_CELLS = 1

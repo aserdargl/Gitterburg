@@ -31,6 +31,7 @@ def union_node_junctions(signed: np.ndarray, values: dict, coordinates: tuple) -
     if not node_junctions_enabled(values):
         return signed
     phase = transform_lattice_phase_coordinates(values, *shifted_phase_coordinates(values, coordinates))
+    phase = _separable_axes(phase)
     periods = _physical_periods(values)
     junction = np.full(signed.shape, np.inf, dtype=np.float64)
     for node in lattice_junction_nodes(str(values["tpms"])):
@@ -54,7 +55,27 @@ def _junction_field(deltas: tuple, values: dict) -> np.ndarray:
     return np.sqrt(sum(delta ** 2 for delta in deltas)) - size * NODE_SPHERE_HALF
 
 
+def _separable_axes(phase: tuple) -> tuple:
+    """Replace full 3D phase grids by broadcastable axis lines when that is exact.
+
+    On axis-aligned unit cells each phase grid varies only along its own axis.
+    The per-element arithmetic below is then identical on a (n, 1, 1) line, but
+    runs on hundreds of values instead of millions; rotated or sheared cells,
+    where the check fails, keep the full grids.
+    """
+    if len(phase) != 3 or any(np.ndim(axis) != 3 for axis in phase):
+        return phase
+    lines = []
+    for index, axis in enumerate(phase):
+        line = axis[tuple(slice(None) if other == index else slice(0, 1) for other in range(3))]
+        if not np.array_equal(axis, np.broadcast_to(line, axis.shape)):
+            return phase
+        lines.append(line)
+    return tuple(lines)
+
+
 def _rounded_cube_field(deltas: tuple, size: float) -> np.ndarray:
+    deltas = np.broadcast_arrays(*deltas)
     radius = size * NODE_ROUNDED_CUBE_RADIUS_RATIO
     offsets = np.stack([np.abs(delta) - size * NODE_SPHERE_HALF + radius for delta in deltas], axis=-1)
     outside = np.linalg.norm(np.maximum(offsets, 0.0), axis=-1)
