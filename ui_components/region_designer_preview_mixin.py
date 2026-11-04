@@ -543,16 +543,25 @@ class RegionDesignerPreviewMixin:
                     logger.warning('Failed to render preview after camera fallback', exc_info=True)
 
         def _render_model(self, model) -> None:
+            from services.region_preview_geometry import prepare_region_preview
+
+            section = (self.preview_section_enabled, self.preview_section_axis, self.preview_section_position)
+            overlay = deepcopy(getattr(model, "overlay_info", None))
+            self.submit_background(
+                "region-section-preview",
+                lambda: prepare_region_preview(model.vertices, model.faces, overlay, section),
+                lambda prepared: self._commit_region_preview(prepared),
+            )
+
+        def _commit_region_preview(self, prepared) -> None:
+            """Attach prepared geometry to the GUI-owned viewport."""
             self._ensure_preview_viewport()
-            import numpy as np
             import vedo
 
-            vertices = model.vertices
-            faces = model.faces
             self.preview_plotter.clear()
-            self.preview_mesh = None
-            self.preview_meshes = []
-            meshes = self._region_preview_meshes(vedo, np.asarray(vertices), np.asarray(faces), getattr(model, "overlay_info", None))
+            meshes = [self._make_preview_mesh(vedo, vertices, faces, self._region_color(index))
+                      for index, vertices, faces in prepared]
+            self.preview_mesh = meshes[0] if meshes else None
             self.preview_meshes = meshes
             for mesh in meshes:
                 self.preview_plotter.add(mesh)
@@ -603,36 +612,12 @@ class RegionDesignerPreviewMixin:
             return meshes
 
         def _section_preview_geometry(self, vertices, faces):
-            if not self.preview_section_enabled or faces.size == 0:
-                return vertices, faces
-            try:
-                import numpy as np
-                import pyvista as pv
+            from services.region_preview_geometry import section_preview_geometry
 
-                axis_index = {"X": 0, "Y": 1, "Z": 2}.get(self.preview_section_axis, 2)
-                mins = np.min(vertices, axis=0)
-                maxs = np.max(vertices, axis=0)
-                center = (mins + maxs) * 0.5
-                half_span = max(float(maxs[axis_index] - mins[axis_index]) * 0.5, 1e-6)
-                origin = center.astype(float)
-                origin[axis_index] = float(center[axis_index] + half_span * (self.preview_section_position / 100.0))
-                normal = [0.0, 0.0, 0.0]
-                normal[axis_index] = 1.0
-                pv_faces = np.column_stack([np.full(len(faces), 3, dtype=np.int32), faces.astype(np.int32)]).ravel()
-                sliced = pv.PolyData(np.asarray(vertices, dtype=np.float32), pv_faces).slice(
-                    normal=normal,
-                    origin=tuple(float(value) for value in origin),
-                    generate_triangles=True,
-                ).triangulate()
-                if sliced.n_cells == 0 or sliced.n_points == 0:
-                    return np.empty((0, 3), dtype=np.float32), np.empty((0, 3), dtype=np.int32)
-                sliced = sliced.clean()
-                if sliced.n_cells == 0 or sliced.n_points == 0:
-                    return np.empty((0, 3), dtype=np.float32), np.empty((0, 3), dtype=np.int32)
-                sliced_faces = np.asarray(sliced.faces, dtype=np.int32).reshape(-1, 4)[:, 1:4]
-                return np.asarray(sliced.points, dtype=np.float32), sliced_faces
-            except Exception:
-                return np.empty((0, 3), dtype=np.float32), np.empty((0, 3), dtype=np.int32)
+            return section_preview_geometry(
+                vertices, faces, self.preview_section_enabled,
+                self.preview_section_axis, self.preview_section_position,
+            )
 
         @staticmethod
         def _make_preview_mesh(vedo, vertices, faces, color: str):
