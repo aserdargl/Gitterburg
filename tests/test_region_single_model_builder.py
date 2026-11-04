@@ -87,6 +87,13 @@ class RegionSingleModelBuilderTest(unittest.TestCase):
         raw, integrated, input_data = Model(), Model(), _input(None)
         with tempfile.NamedTemporaryFile() as output:
             host.app = SimpleNamespace(_region_generation_output_path=output.name, _region_generation_single_input=input_data, _region_generation_preview=True, region_single_model_builder=Mock(), product_action_queue=Mock(), _gradient_data_available=lambda mode: False, _render_current_model=Mock())
+            from tests.test_keyed_background_tasks import TaskHost
+            from tests.qt_heartbeat import measure_operation
+            from services.region_model_cache_loader import RegionModelCacheLoader
+            scheduler = TaskHost()
+            scheduler.__dict__.update(vars(host.app))
+            scheduler.region_model_cache_loader = RegionModelCacheLoader()
+            host.app = scheduler
             host.app.region_single_model_builder.integrate_generated_model.return_value = integrated
             host._qobject_is_valid = lambda obj: False
             host._region_studio_set_status = Mock()
@@ -94,7 +101,8 @@ class RegionSingleModelBuilderTest(unittest.TestCase):
             host._region_studio_show_generation_warnings = Mock()
             host._region_studio_generation_cleanup = Mock()
             with patch.object(module, "load_generated_model_npz", return_value=raw):
-                host._region_studio_generation_finished(None, 0, QProcess.ExitStatus.NormalExit, [])
+                measure_operation(lambda: host._region_studio_generation_finished(None, 0, QProcess.ExitStatus.NormalExit, []),
+                                  lambda: not host.app._background_tasks and not host.app._background_pending)
         host.app.region_single_model_builder.integrate_generated_model.assert_called_once_with(input_data, raw)
         self.assertIs(integrated, host.app.current_model)
         host.app._render_current_model.assert_called_once_with("Region Studio", preview=True)

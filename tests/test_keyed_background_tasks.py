@@ -2,7 +2,7 @@
 from time import sleep
 from threading import Lock, Event
 
-from PySide6.QtCore import QThread, QTimer
+from PySide6.QtCore import QThread
 from PySide6.QtWidgets import QLabel, QWidget
 
 from tests.qt_heartbeat import measure_operation
@@ -60,12 +60,8 @@ def test_latest_wins_and_cooperative_cancel():
 
     def start():
         host.submit_background("same", old, done.append, cancellable=True)
-        def submit_new():
-            if started.is_set():
-                host.submit_background("same", lambda: "new", done.append)
-            else:
-                QTimer.singleShot(5, submit_new)
-        QTimer.singleShot(5, submit_new)
+        assert started.wait(1)
+        host.submit_background("same", lambda: "new", done.append)
 
     measure_operation(start, lambda: bool(done) and not host._background_tasks)
     assert done == ["new"]
@@ -128,7 +124,7 @@ def test_bounded_concurrency_and_fifo_lane():
 
 
 def test_destroyed_window_drops_delivery_and_releases_worker(qt_application):
-    from ui_components.background_task_mixin import _RUNNING_THREADS
+    from ui_components.background_task_mixin import _RUNNING_TASKS
     import shiboken6
     host = TaskHost()
     delivered = []
@@ -143,7 +139,7 @@ def test_destroyed_window_drops_delivery_and_releases_worker(qt_application):
         host.submit_background("destroy", work, delivered.append)
         shiboken6.delete(host)
 
-    measure_operation(start, lambda: started.is_set() and not _RUNNING_THREADS)
+    measure_operation(start, lambda: started.is_set() and not _RUNNING_TASKS)
     assert delivered == []
 
 
@@ -175,3 +171,60 @@ def test_commit_failure_and_snapshot_failure_are_reported():
     host.submit_background("snapshot", lambda: 1, fail, errors.append, prepare=fail)
     assert errors == ["expected"]
     assert not host._background_tasks and not host._background_key_tasks
+
+
+def test_heartbeat_waits_for_submission():
+    host = TaskHost()
+    done = []
+    measure_operation(lambda: host.submit_background("delayed", lambda: 42, done.append),
+                      lambda: not host._background_tasks and not host._background_pending,
+                      start_delay_ms=30)
+    assert done == [42]
+
+
+def test_many_workers_release_without_affinity_errors():
+    from ui_components.background_task_mixin import _RUNNING_TASKS
+    host = TaskHost()
+    done = []
+
+    def start():
+        for index in range(50):
+            host.submit_background(str(index), lambda index=index: index, done.append)
+
+    measure_operation(start, lambda: len(done) == 50 and not _RUNNING_TASKS)
+    assert sorted(done) == list(range(50))
+
+
+def test_main_window_close_waits_asynchronously(qt_application):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from ui_components.main_window_geometry_project_mixin import MainWindowGeometryProjectMixin
+    from ui_components.background_task_mixin import _RUNNING_TASKS
+
+    class MainHost(MainWindowGeometryProjectMixin, TaskHost):
+        pass
+
+    host = MainHost()
+    host._close_main_render_settings = Mock()
+    host._save_left_panel_state = Mock()
+    host.stop_active_operations = Mock()
+    host.generation_lifecycle = SimpleNamespace(stop_thread_for_shutdown=Mock())
+    delivered = []
+    previous = qt_application.quitOnLastWindowClosed()
+    qt_application.setQuitOnLastWindowClosed(False)
+
+    def start():
+        host.show()
+        host.submit_background("close", lambda: sleep(.3), delivered.append)
+        host.close()
+        assert not host.isVisible()
+        assert host._background_closed
+        assert _RUNNING_TASKS
+
+    try:
+        maximum, _ = measure_operation(start, lambda: not _RUNNING_TASKS and host._background_shutdown_timer is None)
+        assert maximum < 100
+        assert delivered == []
+        host._save_left_panel_state.assert_called_once()
+    finally:
+        qt_application.setQuitOnLastWindowClosed(previous)

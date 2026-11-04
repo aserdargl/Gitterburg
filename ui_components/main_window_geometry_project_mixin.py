@@ -981,6 +981,10 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
                 event.ignore()
                 return
             self.close_background_tasks()
+            if self.defer_background_shutdown():
+                self.stop_active_operations()
+                event.ignore()
+                return
             self._close_main_render_settings()
             self.stop_active_operations()
             self.generation_lifecycle.stop_thread_for_shutdown()

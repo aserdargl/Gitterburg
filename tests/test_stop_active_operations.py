@@ -17,6 +17,8 @@ def test_clear_and_close_use_shared_stop_path():
     calls = []
     host.stop_active_operations = lambda: calls.append("stop") or True
     host._clear_current_model_state = lambda: calls.append("clear")
+    host.close_background_tasks = Mock()
+    host.defer_background_shutdown = Mock(return_value=False)
     host._close_main_render_settings = Mock()
     host._save_left_panel_state = Mock()
     host.generation_lifecycle = SimpleNamespace(stop_thread_for_shutdown=Mock())
@@ -48,7 +50,7 @@ def test_fdm_stop_does_not_bypass_shared_stop_path():
 
 def test_region_clear_stops_work_before_clearing():
     calls = []
-    app = SimpleNamespace(stop_active_operations=lambda: calls.append("stop"), current_mode="Region Studio",
+    app = SimpleNamespace(cancel_background_key=Mock(), stop_active_operations=lambda: calls.append("stop"), current_mode="Region Studio",
                           region_live_preview_scheduler=SimpleNamespace(cancel_all=lambda: calls.append("cancel")),
                           _clear_current_model_state=lambda: calls.append("clear"), region_studio_status=Mock(), status=Mock())
     host = SimpleNamespace(app=app, _region_studio_refresh_table=lambda: calls.append("table"), _region_contacts_refresh=Mock())

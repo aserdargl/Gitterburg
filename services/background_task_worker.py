@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QObject, QRunnable, Signal, Slot
+from threading import Event
 
 from services.advanced_brick_apply_log import log_advanced_brick_apply
 from services.task_cancellation import TaskCancelledError
@@ -20,7 +21,6 @@ class BackgroundTaskWorker(QObject):
 
     def __init__(self, task_id: str, task: Callable, cancellable: bool = False, reports_progress: bool = False) -> None:
         super().__init__()
-        self._result_thread = self.thread()
         self._task_id = task_id
         self._task = task
         self._cancellable = cancellable
@@ -51,12 +51,6 @@ class BackgroundTaskWorker(QObject):
             self._finish_cancelled()
         except Exception as exc:
             self._finish_failed(str(exc))
-        finally:
-            # Return the data-only QObject to its creator before thread teardown.
-            # This permits deferred deletion after GUI result delivery as well as
-            # orphan cleanup when a window is destroyed during execution.
-            if self.thread() != self._result_thread:
-                self.moveToThread(self._result_thread)
 
     def _finish_successfully(self, result) -> None:
         self._outcome = (True, result)
@@ -85,3 +79,38 @@ class BackgroundTaskWorker(QObject):
         """Log only the advanced brick apply task to avoid unrelated task noise."""
         if self._task_id == "advanced-brick-apply":
             log_advanced_brick_apply(message, *args)
+
+
+class BackgroundTaskHandle:
+    """Track runnable completion without owning a disposable native thread."""
+
+    def __init__(self, worker):
+        self.worker = worker
+        self.completed = Event()
+
+    def isFinished(self):
+        return self.completed.is_set()
+
+    def deleteLater(self):
+        """Compatibility with the original task registry's lifecycle hook."""
+
+    def quit(self):
+        self.worker.request_cancel()
+
+    def wait(self, milliseconds):
+        return self.completed.wait(milliseconds / 1000)
+
+
+class BackgroundTaskRunnable(QRunnable):
+    """Execute the existing worker on a bounded, reusable Qt pool thread."""
+
+    def __init__(self, handle, completion_relay, completion):
+        super().__init__()
+        self._handle = handle
+        self._relay = completion_relay
+        self._completion = completion
+
+    def run(self):
+        self._handle.worker.run()
+        self._handle.completed.set()
+        self._relay.completed.emit(self._completion)

@@ -6,9 +6,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QThread
-
-    from services.background_task_worker import BackgroundTaskWorker
+    from services.background_task_worker import BackgroundTaskHandle, BackgroundTaskWorker
     from ui_components.background_task_progress_relay import BackgroundTaskProgressRelay
 
 
@@ -47,6 +45,6 @@ class BackgroundTaskHost(Protocol):
     spinner: TaskProgress
     generation_lifecycle: TaskGenerationLifecycle | None
     _background_tasks: dict[
-        str, tuple[QThread, BackgroundTaskWorker, tuple, Callable, Callable | None]
+        str, tuple[BackgroundTaskHandle, BackgroundTaskWorker, tuple, Callable, Callable | None]
     ]
     _background_progress_relay: BackgroundTaskProgressRelay

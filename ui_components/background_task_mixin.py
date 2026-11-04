@@ -5,25 +5,28 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt, QThread, Slot
+from PySide6.QtCore import Qt, QThread, QThreadPool, QTimer, QCoreApplication, Slot
+from weakref import WeakMethod
 
 from services.advanced_brick_apply_log import log_advanced_brick_apply
-from services.background_task_worker import BackgroundTaskWorker
+from services.background_task_worker import BackgroundTaskHandle, BackgroundTaskRunnable, BackgroundTaskWorker
 from services.task_cancellation import TaskCancelledError
-from ui_components.background_task_progress_relay import BackgroundTaskProgressRelay
+from ui_components.background_task_progress_relay import BackgroundTaskCompletionRelay, BackgroundTaskProgressRelay
 
 
 if TYPE_CHECKING:
     from ui_components.background_task_host import BackgroundTaskHost
 
 
-_RUNNING_THREADS = {}
+_RUNNING_TASKS = {}
+_BACKGROUND_POOL = None
+_COMPLETION_RELAY = None
 MAX_BACKGROUND_TASKS = 2
 
 
-def _release_background_thread(thread):
+def _release_background_task(thread):
     """Release orphaned workers even if their window was destroyed first."""
-    worker = _RUNNING_THREADS.pop(thread, None)
+    worker = _RUNNING_TASKS.pop(thread, None)
     if worker is not None:
         worker.deleteLater()
         thread.deleteLater()
@@ -34,7 +37,7 @@ class BackgroundTaskMixin:
 
     def _init_background_task_state(self) -> None:
         """Initialize the task registry before the UI is built."""
-        self._background_tasks: dict[str, tuple[QThread, BackgroundTaskWorker, tuple, Callable, Callable | None]] = {}
+        self._background_tasks: dict[str, tuple[BackgroundTaskHandle, BackgroundTaskWorker, tuple, Callable, Callable | None]] = {}
         self._background_pending = []
         self._background_preparations = {}
         self._background_committing_lanes = set()
@@ -43,7 +46,7 @@ class BackgroundTaskMixin:
         self._background_lanes = {}
         self._background_closed = False
         self._background_progress_callbacks = {}
-        self._background_progress_relay = BackgroundTaskProgressRelay(self._handle_background_progress, self, self._finish_background_task)
+        self._background_progress_relay = BackgroundTaskProgressRelay(self._handle_background_progress, self)
 
     def submit_background(
         self, key, fn, on_done, on_error=None, progress=None, *,
@@ -128,6 +131,27 @@ class BackgroundTaskMixin:
         for state in self._background_tasks.values():
             state[1].request_cancel()
 
+    def defer_background_shutdown(self) -> bool:
+        """Hide immediately and retry final close after all workers release data."""
+        if not _RUNNING_TASKS:
+            return False
+        if getattr(self, "_background_shutdown_timer", None) is None:
+            timer = QTimer(self)
+            timer.setInterval(20)
+
+            def retry():
+                if not _RUNNING_TASKS:
+                    timer.stop()
+                    timer.deleteLater()
+                    self._background_shutdown_timer = None
+                    self.close()
+
+            timer.timeout.connect(retry)
+            self._background_shutdown_timer = timer
+            timer.start()
+        self.hide()
+        return True
+
     def _drain_background_tasks(self):
         if self._background_closed:
             return
@@ -184,24 +208,23 @@ class BackgroundTaskMixin:
                 self._set_background_task_widgets(busy_widgets, True)
                 self._hide_background_task_progress()
                 return
-        thread = QThread()
         worker = BackgroundTaskWorker(task_id, task, cancellable, reports_progress)
-        _RUNNING_THREADS[thread] = worker
+        thread = BackgroundTaskHandle(worker)
+        _RUNNING_TASKS[thread] = worker
 
         self._background_tasks[task_id] = (thread, worker, busy_widgets, on_success, on_failure)
-        worker.moveToThread(thread)
         self._connect_background_task(thread, worker)
-        thread.finished.connect(lambda: _release_background_thread(thread), Qt.ConnectionType.QueuedConnection)
-        thread.start()
+        global _BACKGROUND_POOL, _COMPLETION_RELAY
+        if _BACKGROUND_POOL is None:
+            _BACKGROUND_POOL = QThreadPool(QCoreApplication.instance())
+            _BACKGROUND_POOL.setMaxThreadCount(MAX_BACKGROUND_TASKS)
+            _COMPLETION_RELAY = BackgroundTaskCompletionRelay()
+        completion = (WeakMethod(self._finish_background_task), lambda: _release_background_task(thread))
+        _BACKGROUND_POOL.start(BackgroundTaskRunnable(thread, _COMPLETION_RELAY, completion))
 
-    def _connect_background_task(self, thread: QThread, worker: BackgroundTaskWorker) -> None:
+    def _connect_background_task(self, thread: BackgroundTaskHandle, worker: BackgroundTaskWorker) -> None:
         """Wire a task worker lifecycle without direct UI calls from its thread."""
-        thread.started.connect(worker.run)
-        worker.finished.connect(thread.quit)
-        worker.failed.connect(thread.quit)
-        worker.cancelled.connect(thread.quit)
         worker.progress.connect(self._background_progress_relay.deliver, Qt.ConnectionType.QueuedConnection)
-        thread.finished.connect(self._background_progress_relay.finished, Qt.ConnectionType.QueuedConnection)
 
     @Slot(str, str)
     def _handle_background_progress(self: BackgroundTaskHost, task_id: str, message: str) -> None:
@@ -238,7 +261,7 @@ class BackgroundTaskMixin:
         task_thread, worker, busy_widgets, on_success, on_failure = task_state
         outcome = worker.task_outcome()
         self._log_finished_background_task(task_id, outcome)
-        _RUNNING_THREADS.pop(task_thread, None)
+        _RUNNING_TASKS.pop(task_thread, None)
         worker.deleteLater()
         task_thread.deleteLater()
         if self._background_closed:

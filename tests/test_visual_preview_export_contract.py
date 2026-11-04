@@ -74,6 +74,14 @@ class VisualPreviewExportContractTest(unittest.TestCase):
                     product_action_queue=Mock(), _gradient_data_available=lambda _: False,
                     _render_current_model=Mock(), record_last_generated_product=Mock(),
                     _complete_product_action=Mock(), current_mode="Region Studio")
+                from tests.test_keyed_background_tasks import TaskHost
+                from tests.qt_heartbeat import measure_operation
+                from services.region_model_cache_loader import RegionModelCacheLoader
+                scheduler = TaskHost()
+                scheduler.__dict__.update(vars(app))
+                scheduler.region_model_cache_loader = RegionModelCacheLoader()
+                scheduler.region_single_model_builder = Mock()
+                app = scheduler
                 host = RegionStudioGenerationMixin()
                 host.app = app
                 host._qobject_is_valid = lambda process: False
@@ -82,7 +90,8 @@ class VisualPreviewExportContractTest(unittest.TestCase):
                 host._region_studio_model_status = Mock(return_value="ready")
                 host._region_studio_show_generation_warnings = Mock()
                 with patch("ui_components.region_studio_generation_mixin.load_generated_model_npz", return_value=object()):
-                    host._region_studio_generation_finished(None, 0, QProcess.NormalExit, [])
+                    measure_operation(lambda: host._region_studio_generation_finished(None, 0, QProcess.NormalExit, []),
+                                      lambda: not app._background_tasks and not app._background_pending)
                 self.assertEqual(int(not preview and not cancelled), app._complete_product_action.call_count)
                 if cancelled:
                     app.product_action_queue.cancel.assert_called_once_with(REGION_PRODUCT_CACHE_KEY)

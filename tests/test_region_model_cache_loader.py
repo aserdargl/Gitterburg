@@ -56,7 +56,13 @@ class RegionModelCacheLoaderTest(unittest.TestCase):
         loaded = SimpleNamespace(cache={"R1": object()}, signature="sig")
         host.app = SimpleNamespace(region_model_cache_loader=Mock(), _region_generation_cache_dir="cache", _region_generation_region_signature="sig")
         host.app.region_model_cache_loader.load.return_value = Result.ok(loaded)
-        host._region_studio_load_region_model_cache()
+        from tests.test_keyed_background_tasks import TaskHost
+        from tests.qt_heartbeat import measure_operation
+        scheduler = TaskHost()
+        scheduler.__dict__.update(vars(host.app))
+        host.app = scheduler
+        measure_operation(host._region_studio_load_region_model_cache,
+                          lambda: not host.app._background_tasks and not host.app._background_pending)
         host.app.region_model_cache_loader.load.assert_called_once_with("cache", "sig")
         self.assertIs(loaded.cache, host.app.region_studio_region_model_cache)
         self.assertEqual("sig", host.app.region_studio_region_model_cache_signature)

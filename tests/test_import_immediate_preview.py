@@ -118,11 +118,18 @@ def test_all_geometry_import_surfaces_use_immediate_preview_route(
     )
     region._region_studio_refresh_table = Mock()
     region._region_contacts_refresh = Mock()
-    region._show_region_import_preview = Mock()
+    from tests.test_keyed_background_tasks import TaskHost
+    from tests.qt_heartbeat import measure_operation
+    scheduler = TaskHost()
+    scheduler.__dict__.update(vars(region.app))
+    region.app = scheduler
+    region._commit_region_import_preview = Mock()
     monkeypatch.setattr(studio, "get_open_file_names", lambda *args: [str(path)])
-    region._region_studio_import()
+    measure_operation(region._region_studio_import,
+                      lambda: not region.app._background_tasks and not region.app._background_pending)
     assert len(region.app.region_studio_project.regions) == 1
-    region._show_region_import_preview.assert_called_once_with()
+    region._commit_region_import_preview.assert_called_once()
+    assert region._commit_region_import_preview.call_args.args[0].mesh.n_cells == 12
     host = designer.RegionDesignerTableMixin()
     host.project = SimpleNamespace(regions=[], transitions=[])
     host._populate_table = Mock()

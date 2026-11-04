@@ -2,26 +2,47 @@
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QObject, Slot
+from PySide6.QtCore import QObject, QCoreApplication, Signal, Slot
+from weakref import WeakMethod
+from shiboken6 import isValid
 
 
 class BackgroundTaskProgressRelay(QObject):
     """Deliver progress through a real QObject slot, including dynamic mixins."""
 
-    def __init__(self, callback: Callable[[str, str], None], parent: QObject, on_finished=None) -> None:
+    def __init__(self, callback: Callable[[str, str], None], parent: QObject) -> None:
         """Bind the UI callback and inherit its owning thread from the parent."""
         super().__init__(parent)
-        self._callback = callback
-        self._on_finished = on_finished
+        try:
+            self._callback = WeakMethod(callback)
+        except TypeError:
+            self._callback = lambda: callback
 
     @Slot(str, str)
     def deliver(self, task_id: str, message: str) -> None:
         """Invoke the injected callback on this receiver's UI thread."""
-        self._callback(task_id, message)
+        callback = self._callback()
+        if callback is not None:
+            callback(task_id, message)
 
 
-    @Slot()
-    def finished(self) -> None:
-        """Deliver thread completion through an explicit GUI-thread receiver."""
-        if self._on_finished is not None:
-            self._on_finished()
+
+class BackgroundTaskCompletionRelay(QObject):
+    """Keep one signal sender alive throughout the application's pool lifetime."""
+
+    completed = Signal(object)
+
+    def __init__(self) -> None:
+        super().__init__(QCoreApplication.instance())
+        from PySide6.QtCore import Qt
+        self.completed.connect(self.deliver, Qt.ConnectionType.QueuedConnection)
+
+    @Slot(object)
+    def deliver(self, completion) -> None:
+        """Finish on the GUI thread, or clean up a destroyed owner's data."""
+        owner_callback, orphan_cleanup = completion
+        callback = owner_callback()
+        if callback is not None and isValid(callback.__self__):
+            callback()
+        else:
+            orphan_cleanup()
