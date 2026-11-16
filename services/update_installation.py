@@ -29,7 +29,7 @@ def replace_application(source: Path, target: Path) -> None:
             shutil.copytree(source, staged)
         backup.mkdir()
         _replace_files(staged, target, backup)
-    except OSError:
+    except (OSError, subprocess.SubprocessError):
         # Never remove the last good copy if rollback itself was blocked.
         if backup.exists() and any(backup.iterdir()):
             raise
@@ -50,7 +50,9 @@ def _replace_files(staged: Path, target: Path, backup: Path) -> None:
                 saved.append(name)
             (staged / name).rename(existing)
             installed.append(name)
-    except OSError:
+            if os.name == "nt":
+                _inherit_installation_permissions(existing)
+    except (OSError, subprocess.SubprocessError):
         for name in reversed(installed):
             _remove_path(target / name)
         for name in reversed(saved):
@@ -65,6 +67,12 @@ def _remove_path(path: Path) -> None:
         path.unlink(missing_ok=True)
 
 
+def _inherit_installation_permissions(path: Path) -> None:
+    """Discard staging ACLs so installed files inherit the destination access."""
+    subprocess.run(["icacls.exe", str(path), "/reset", "/T", "/Q"],
+                   check=True, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+
+
 def register_update_task(target: Path, script_source: Path) -> bool:
     """Register an hourly elevated task only for a protected installation."""
     if not is_protected_installation(target):
@@ -73,16 +81,24 @@ def register_update_task(target: Path, script_source: Path) -> bool:
         raise ValueError("The protected installation must not contain redirected paths.")
     script = target / UPDATE_SCRIPT_NAME
     shutil.copy2(script_source, script)
+    # TAKEOWN enables the ownership privilege needed by an elevated administrator.
+    # ICACLS /setowner can fail with access denied despite an elevated token.
+    subprocess.run(["takeown.exe", "/F", str(target), "/A", "/R"],
+                   check=True, capture_output=True, stdin=subprocess.DEVNULL,
+                   creationflags=subprocess.CREATE_NO_WINDOW)
     # Administrators and SYSTEM own every input consumed by this elevated task.
-    subprocess.run(["icacls.exe", str(target), "/reset", "/T", "/Q"],
+    subprocess.run(["icacls.exe", str(target), "/reset", "/Q"],
                    check=True, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
     subprocess.run([
         "icacls.exe", str(target), "/inheritance:r", "/grant:r",
         "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX",
-        "/T", "/Q",
+        "/Q",
     ], check=True, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
-    subprocess.run(["icacls.exe", str(target), "/setowner", "*S-1-5-32-544", "/T", "/Q"],
-                   check=True, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    # Recursive inheritance removal leaves regular files with an empty ACL:
+    # (OI)/(CI) grants apply to directories. Reset children only after the root
+    # has its final ACL, preserving both normal launch and protected updates.
+    for child in target.iterdir():
+        _inherit_installation_permissions(child)
     action = subprocess.list2cmdline([
         "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
         "-WindowStyle", "Hidden", "-File", str(script),

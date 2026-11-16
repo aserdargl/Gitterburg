@@ -1,6 +1,10 @@
 AUTO_MESH_CELL_SAMPLE_COUNT = 30
 AUTO_MESH_THICKNESS_SAMPLE_COUNT = 4
 AUTO_MESH_ACTIVE_KEY = "_auto_mesh_active"
+AUTO_MESH_QUALITY_KEY = "auto_mesh_quality"
+AUTO_MESH_DEFAULT_QUALITY = "moderate"
+AUTO_MESH_QUALITY_ITEMS = (("Fine", "fine"), ("Moderate", "moderate"), ("Coarse", "coarse"))
+AUTO_MESH_QUALITY_SPACING_FACTORS = {"fine": 0.75, "moderate": 1.0, "coarse": 1.5}
 AUTO_MESH_ESTIMATED_POINTS_KEY = "_auto_mesh_estimated_points"
 AUTO_MESH_FEATURE_LIMITED_KEY = "_auto_mesh_feature_limited"
 AUTO_MESH_WARNING_TEMPLATE = (

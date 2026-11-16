@@ -1,241 +1,354 @@
+"""Compact classic SetupMaker window with an asynchronous build worker."""
 from __future__ import annotations
 
+import codecs
 import json
-import re
-import subprocess
-import sys
-import threading
+from datetime import datetime
 from pathlib import Path
-from tkinter import BooleanVar, IntVar, StringVar, Tk, messagebox, ttk
+
+from PySide6.QtCore import QProcess, QProcessEnvironment, QSignalBlocker, Qt, QUrl
+from PySide6.QtGui import QCloseEvent, QDesktopServices
+from PySide6.QtWidgets import (
+    QCheckBox, QFileDialog, QGridLayout, QGroupBox, QHBoxLayout,
+    QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QProgressBar,
+    QSizePolicy, QSpinBox, QVBoxLayout, QWidget,
+)
+
+from setup_builder_support import (
+    CONTROL_HEIGHT, MINIMUM_SIZE, WINDOW_SIZE, button, configure_application,
+    find_project_root, python_executable, start_build_process,  # noqa: F401
+)
+from setup_builder_support import REPO_PATTERN, read_version, validate_project, write_json
+from setup_release_version import compose_version_name, split_version_name
+
+MAX_MAJOR_VERSION = 9999
+MINOR_VERSION_BASE = 10
 
 
-APP_NAME = "Gitterburg"
-BUILDER_NAME = "SetUpMaker"
-BUILD_OUTPUT_ENCODING = "utf-8"
-BUILD_OUTPUT_ERRORS = "replace"
-SETUP_NAME_PREFIX = "SetUp_Gitterburg"
-SETUP_PAYLOAD_DIR = "GitterburgSetUpFiles"
-VERSION_PATTERN = re.compile(r"V?(\d+)(?:\.(\d+))?", re.IGNORECASE)
+class SetupBuilderWindow(QMainWindow):
+    """Receive paths from the composition root; run builds outside the UI thread."""
 
+    def __init__(self, project: Path | None = None, settings_path: Path | None = None):
+        super().__init__()
+        project = project or find_project_root()
+        self.settings_path = settings_path or project / "setupmaker_settings.json"
+        self.job = None
+        self.current_version = ""
+        self.log_path = None
+        self.line_buffer = ""
+        self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        self.process = QProcess(self)
+        self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self.process.readyReadStandardOutput.connect(self._read_output)
+        self.process.finished.connect(self._finished)
+        self.process.errorOccurred.connect(self._process_error)
+        self.setObjectName("SetupBuilderWindow")
+        self.setWindowTitle("Gitterburg SetUpMaker")
+        self.setMinimumSize(*MINIMUM_SIZE)
+        self.resize(*WINDOW_SIZE)
+        self._create_ui(project)
+        self._restore()
+        self.refresh()
 
-def app_base_path() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
-    return Path(__file__).resolve().parent
+    def _create_ui(self, project: Path) -> None:
+        central = QWidget()
+        self.setCentralWidget(central)
+        layout = QVBoxLayout(central)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(6)
+        self.inputs = QWidget()
+        inputs = QVBoxLayout(self.inputs)
+        inputs.setContentsMargins(0, 0, 0, 0)
+        inputs.setSpacing(6)
+        inputs.addWidget(self._project_group(project))
+        inputs.addWidget(self._version_group())
+        inputs.addWidget(self._github_group())
+        layout.addWidget(self.inputs)
+        self.status = QLabel("Hazir")
+        self.status.setWordWrap(True)
+        self.status.setFixedHeight(36)
+        layout.addWidget(self.status)
+        self.progress = QProgressBar()
+        self.progress.setFixedHeight(20)
+        layout.addWidget(self.progress)
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setMaximumBlockCount(3000)
+        self.log.setPlaceholderText("Islem gunlugu")
+        layout.addWidget(self.log, 1)
+        actions = QHBoxLayout()
+        actions.addWidget(button("Klasoru ac", self._open_output, 90))
+        self.refresh_button = button("Yenile", self.refresh, 70)
+        actions.addWidget(self.refresh_button)
+        actions.addStretch()
+        self.build_button = button("Kurulum olustur", self._start_build, 120, primary=True)
+        actions.addWidget(self.build_button)
+        layout.addLayout(actions)
 
+    def _project_group(self, project: Path) -> QGroupBox:
+        group = QGroupBox("Proje")
+        layout = QGridLayout(group)
+        self.project = QLineEdit(str(project))
+        self.project.setFixedHeight(CONTROL_HEIGHT)
+        self.project.editingFinished.connect(self.refresh)
+        layout.addWidget(QLabel("Kaynak klasoru"), 0, 0)
+        layout.addWidget(self.project, 0, 1)
+        layout.addWidget(button("Gozat...", self._browse), 0, 2)
+        self.health = QLabel()
+        self.health.setWordWrap(True)
+        layout.addWidget(self.health, 1, 1, 1, 2)
+        return group
 
-def find_project_root() -> Path:
-    for candidate in (Path.cwd(), app_base_path(), app_base_path().parent):
-        root = candidate.resolve()
-        if (root / "build_setup.py").exists() and (root / "Gitterburg.spec").exists():
-            return root
-    raise RuntimeError("Gitterburg project folder could not be found.")
+    def _version_group(self) -> QGroupBox:
+        group = QGroupBox("Surum")
+        layout = QGridLayout(group)
+        row = QHBoxLayout()
+        self.prefix = self._name_input("On ek", "Surum adinin basina eklenecek metin")
+        self.suffix = self._name_input("Son ek", "Surum adinin sonuna eklenecek metin")
+        self.major_spin, self.minor_spin = QSpinBox(), QSpinBox()
+        row.addWidget(self.prefix, 1)
+        for title, spin, maximum in (("Major", self.major_spin, MAX_MAJOR_VERSION),
+                                     ("Minor", self.minor_spin, MINOR_VERSION_BASE)):
+            spin.setRange(0, maximum)
+            spin.setFixedSize(75, CONTROL_HEIGHT)
+            spin.setToolTip(title)
+            spin.setAccessibleName(title)
+            spin.setKeyboardTracking(False)
+            spin.valueChanged.connect(self._select_numeric_version)
+            row.addWidget(spin)
+        row.addWidget(self.suffix, 1)
+        layout.addLayout(row, 0, 0)
+        self.target = QLabel()
+        self.target.setTextFormat(Qt.TextFormat.PlainText)
+        self.target.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.target.setMinimumWidth(100)
+        layout.addWidget(self.target, 1, 0)
+        return group
 
+    def _name_input(self, placeholder: str, tooltip: str) -> QLineEdit:
+        field = QLineEdit()
+        field.setPlaceholderText(placeholder)
+        field.setToolTip(tooltip)
+        field.setAccessibleName(placeholder)
+        field.setFixedHeight(CONTROL_HEIGHT)
+        field.textChanged.connect(self._preview)
+        return field
 
-def python_executable(root: Path) -> str:
-    candidate = root / ".venv" / "Scripts" / "python.exe"
-    return str(candidate) if candidate.exists() else sys.executable
+    def _select_numeric_version(self) -> None:
+        with QSignalBlocker(self.major_spin), QSignalBlocker(self.minor_spin):
+            maximum = MINOR_VERSION_BASE - 1 if self.major_spin.value() == MAX_MAJOR_VERSION else MINOR_VERSION_BASE
+            self.minor_spin.setMaximum(maximum)
+            if self.minor_spin.value() == MINOR_VERSION_BASE:
+                self.major_spin.setValue(self.major_spin.value() + 1)
+                self.minor_spin.setValue(0)
+        self._preview()
 
+    def _github_group(self) -> QGroupBox:
+        group = QGroupBox("GitHub Release")
+        layout = QGridLayout(group)
+        self.publish = QCheckBox("Kurulumdan sonra GitHub'a yukle")
+        self.publish.setChecked(True)
+        layout.addWidget(self.publish, 0, 0, 1, 2)
+        self.repo = QLineEdit()
+        self.repo.setPlaceholderText("kullanici/depo")
+        self.repo.setFixedHeight(CONTROL_HEIGHT)
+        layout.addWidget(QLabel("Hedef depo"), 1, 0)
+        layout.addWidget(self.repo, 1, 1)
+        self.notes = QPlainTextEdit()
+        self.notes.setPlaceholderText("Bu surumde neler degisti?")
+        self.notes.setFixedHeight(55)
+        layout.addWidget(QLabel("Yayin notlari"), 2, 0)
+        layout.addWidget(self.notes, 2, 1)
+        return group
 
-def read_version(root: Path) -> str:
-    version_file = root / "version.txt"
-    return version_file.read_text(encoding="utf-8").strip() if version_file.exists() else "-"
+    def root(self) -> Path:
+        return Path(self.project.text().strip()).expanduser().resolve()
 
+    def _restore(self) -> None:
+        try:
+            values = json.loads(self.settings_path.read_text(encoding="utf-8"))
+            self.project.setText(values.get("root", self.project.text()))
+            self.repo.setText(values.get("repo", ""))
+            self.notes.setPlainText(values.get("notes", ""))
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
 
-def load_publish_config(root: Path) -> dict:
-    config_path = root / "update_publish_config.json"
-    if not config_path.exists():
-        return {}
-    return json.loads(config_path.read_text(encoding="utf-8"))
-
-
-def setup_name_for_version(version: str) -> str:
-    return f"V{version} {SETUP_NAME_PREFIX}.exe"
-
-
-def start_build_process(command: list[str], root: Path) -> subprocess.Popen:
-    """Start the setup build with deterministic UTF-8 output decoding."""
-    return subprocess.Popen(
-        command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        text=True, encoding=BUILD_OUTPUT_ENCODING, errors=BUILD_OUTPUT_ERRORS,
-        bufsize=1,
-    )
-
-
-def version_parts(version: str) -> tuple[int, int]:
-    match = VERSION_PATTERN.search(version or "")
-    if not match:
-        return (1, 0)
-    return (int(match.group(1)), int(match.group(2) or 0))
-
-
-class SetupBuilderWindow:
-    def __init__(self):
-        self.root_dir = find_project_root()
-        major, minor = version_parts(read_version(self.root_dir))
-        self.config = load_publish_config(self.root_dir)
-        self.window = Tk()
-        self.window.title(BUILDER_NAME)
-        self.window.geometry("620x500")
-        self.window.resizable(False, False)
-        self.status = StringVar(value="Hazir. Setup'u kurmak icin butona basin.")
-        self.detail = StringVar(value="Islem ayrintilari burada gorunecek.")
-        self.percent = StringVar(value="0%")
-        self.version = StringVar(value=f"Mevcut versiyon: V{read_version(self.root_dir)}")
-        self.output = StringVar(value=f"Proje: {self.root_dir}")
-        self.bump_minor = BooleanVar(value=False)
-        self.bump_major = BooleanVar(value=False)
-        self.manual_version = BooleanVar(value=False)
-        self.major_value = IntVar(value=major)
-        self.minor_value = IntVar(value=minor)
-        self.publish_github = BooleanVar(value=False)
-        self.delete_old_releases = BooleanVar(value=False)
-        self.build_layout()
-
-    def build_layout(self) -> None:
-        container = ttk.Frame(self.window, padding=18)
-        container.pack(fill="both", expand=True)
-        ttk.Label(container, text="Gitterburg SetUpMaker", font=("Segoe UI", 16, "bold")).pack(anchor="w")
-        ttk.Label(container, textvariable=self.version, font=("Segoe UI", 10)).pack(anchor="w", pady=(8, 0))
-        ttk.Label(container, textvariable=self.output, font=("Segoe UI", 9), wraplength=575).pack(anchor="w", pady=(8, 16))
-        self.build_version_options(container)
-        ttk.Checkbutton(container, text="GitHub'a aktar (buyuk dosya, uzun surebilir)", variable=self.publish_github).pack(anchor="w", pady=(0, 4))
-        ttk.Checkbutton(container, text="GitHub'daki gecmis surumleri sil", variable=self.delete_old_releases).pack(anchor="w", pady=(0, 10))
-        ttk.Label(container, textvariable=self.status, font=("Segoe UI", 10)).pack(anchor="w", pady=(0, 6))
-        ttk.Label(container, textvariable=self.detail, font=("Segoe UI", 9), wraplength=575).pack(anchor="w", pady=(0, 6))
-        ttk.Label(container, textvariable=self.percent, font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(0, 6))
-        self.progress = ttk.Progressbar(container, mode="determinate", maximum=100)
-        self.progress.pack(fill="x", pady=(0, 18))
-        self.build_buttons(container)
-
-    def build_version_options(self, parent) -> None:
-        group = ttk.LabelFrame(parent, text="Versiyon")
-        group.pack(fill="x", pady=(0, 10))
-        ttk.Checkbutton(group, text="Minor versiyonu arttir", variable=self.bump_minor, command=self.select_minor_bump).pack(anchor="w", padx=8, pady=(6, 2))
-        ttk.Checkbutton(group, text="Major versiyonu arttir", variable=self.bump_major, command=self.select_major_bump).pack(anchor="w", padx=8, pady=2)
-        ttk.Checkbutton(group, text="Manuel versiyon gir", variable=self.manual_version, command=self.sync_version_controls).pack(anchor="w", padx=8, pady=2)
-        self.build_version_steppers(group)
-        self.sync_version_controls()
-
-    def build_version_steppers(self, parent) -> None:
-        row = ttk.Frame(parent)
-        row.pack(anchor="w", padx=8, pady=(4, 8))
-        self.major_spin = self.version_spinbox(row, "Major", self.major_value)
-        self.minor_spin = self.version_spinbox(row, "Minor", self.minor_value)
-
-    def version_spinbox(self, parent, label: str, variable: IntVar):
-        frame = ttk.Frame(parent)
-        frame.pack(side="left", padx=(0, 10))
-        ttk.Label(frame, text=label).pack(anchor="w")
-        spinbox = ttk.Spinbox(frame, from_=0, to=99, width=6, textvariable=variable)
-        spinbox.pack(anchor="w")
-        return spinbox
-
-    def sync_version_controls(self) -> None:
-        manual_state = "normal" if self.manual_version.get() else "disabled"
-        self.major_spin.configure(state=manual_state)
-        self.minor_spin.configure(state=manual_state)
-
-    def select_minor_bump(self) -> None:
-        """Keep minor and major version increments mutually exclusive."""
-        if self.bump_minor.get():
-            self.bump_major.set(False)
-
-    def select_major_bump(self) -> None:
-        """Keep major and minor version increments mutually exclusive."""
-        if self.bump_major.get():
-            self.bump_minor.set(False)
-
-    def selected_manual_version(self) -> str:
-        major = max(0, int(self.major_value.get()))
-        minor = max(0, int(self.minor_value.get()))
-        return f"V{major}.{minor}"
-
-    def build_buttons(self, parent) -> None:
-        row = ttk.Frame(parent)
-        row.pack(fill="x")
-        self.start_button = ttk.Button(row, text="Setup'u Kur", command=self.start_build)
-        self.start_button.pack(side="left")
-        self.close_button = ttk.Button(row, text="Kapat", command=self.window.destroy)
-        self.close_button.pack(side="right")
-
-    def start_build(self) -> None:
-        if getattr(self, "is_building", False):
+    def refresh(self) -> None:
+        if self.job:
             return
-        self.is_building = True
-        self.start_button.config(state="disabled")
-        self.close_button.config(state="disabled")
-        self.set_progress(0, "Setup yeniden olusturuluyor...")
-        threading.Thread(target=self.run_build, daemon=True).start()
+        try:
+            errors = validate_project(self.root())
+            self.health.setText(" | ".join(errors) if errors else "Proje hazir")
+            self.current_version = read_version(self.root())
+            prefix, major, minor, suffix = split_version_name(self.current_version)
+            with QSignalBlocker(self.prefix), QSignalBlocker(self.suffix), QSignalBlocker(self.major_spin), QSignalBlocker(self.minor_spin):
+                self.prefix.setText(prefix)
+                self.suffix.setText(suffix)
+                self.major_spin.setValue(major)
+                self.minor_spin.setMaximum(MINOR_VERSION_BASE - 1 if major >= MAX_MAJOR_VERSION else MINOR_VERSION_BASE)
+                self.minor_spin.setValue(minor)
+            config = self.root() / "update_publish_config.json"
+            if config.is_file() and not self.repo.text():
+                values = json.loads(config.read_text(encoding="utf-8"))
+                repo = values.get("github_repo", "Gitterburg-Releases")
+                self.repo.setText(repo if "/" in repo else f"{values.get('github_owner', 'aserdargl')}/{repo}")
+        except (OSError, ValueError, TypeError) as error:
+            self.current_version = ""
+            self.health.setText(str(error))
+        self._preview()
 
-    def set_progress(self, percent: int, message: str) -> None:
-        value = max(0, min(100, int(percent)))
-        self.progress["value"] = value
-        self.percent.set(f"{value}%")
-        self.status.set(message)
-
-    def handle_build_output(self, line: str) -> None:
-        if line.startswith("DETAIL|"):
-            message = line.strip().split("|", 1)[1]
-            self.window.after(0, lambda: self.detail.set(message))
+    def _preview(self) -> None:
+        if not hasattr(self, "target"):
             return
-        if not line.startswith("PROGRESS|"):
-            return
-        parts = line.strip().split("|", 2)
-        if len(parts) == 3 and parts[1].isdigit():
-            self.window.after(0, lambda: self.set_progress(int(parts[1]), parts[2]))
+        try:
+            self.target.setText(compose_version_name(self.prefix.text(), self.major_spin.value(),
+                                                     self.minor_spin.value(), self.suffix.text()))
+        except ValueError:
+            self.target.setText("-")
+        self.target.setToolTip(self.target.text())
+        if hasattr(self, "build_button"):
+            self.build_button.setEnabled(not self.job and self.target.text() != "-"
+                                         and not validate_project(self.root()))
 
-    def build_command(self) -> list[str]:
-        command = [python_executable(self.root_dir), "build_setup.py"]
-        if self.manual_version.get():
-            command.extend(["--version", self.selected_manual_version()])
-        elif self.bump_major.get():
-            command.append("--bump-major")
-        elif self.bump_minor.get():
-            command.append("--bump-minor")
-        if self.publish_github.get():
-            command.append("--publish-github")
-        if self.publish_github.get() and self.delete_old_releases.get():
-            command.append("--delete-old-releases")
+    def _browse(self) -> None:
+        selected = QFileDialog.getExistingDirectory(self, "Kaynak klasoru", self.project.text())
+        if selected:
+            self.project.setText(selected)
+            self.repo.clear()
+            self.refresh()
+
+    def _open_output(self) -> None:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.root() / "dist_installer")))
+
+    def _start_build(self) -> None:
+        if self.target.text() == "-":
+            self.status.setText("Gecerli bir surum girin.")
+            return
+        repo = self.repo.text().strip()
+        if (repo or self.publish.isChecked()) and not REPO_PATTERN.fullmatch(repo):
+            self.status.setText("Hedef depoyu kullanici/depo biciminde yazin.")
+            return
+        self.start_job({"action": "build", "version": self.target.text(), "expected_version": self.current_version,
+                        "publish": self.publish.isChecked(), "repo": repo, "notes": self.notes.toPlainText().strip()})
+
+    def start_job(self, job: dict, save_settings: bool = True) -> None:
+        """Validate and save the job before starting the project interpreter."""
+        if self.job:
+            return
+        try:
+            errors = validate_project(self.root())
+            if errors:
+                self.status.setText(" | ".join(errors))
+                return
+            if save_settings:
+                write_json(self.settings_path, {"root": str(self.root()), "repo": self.repo.text().strip(),
+                                                "notes": self.notes.toPlainText()})
+            stem = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+            runs = self.root() / "artifacts/setupmaker/logs"
+            job_path = runs / f"{stem}.json"
+            self.log_path = runs / f"{stem}.log"
+            write_json(job_path, {**job, "root": str(self.root())})
+            notes_path = runs / f"{stem}.notes.txt"
+            notes_path.write_text(job["notes"], encoding="utf-8")
+            command = self.build_command(job, notes_path)
+        except OSError as error:
+            self.status.setText(str(error))
+            return
+        self.job = job
+        self.inputs.setEnabled(False)
+        self.build_button.setEnabled(False)
+        self.refresh_button.setEnabled(False)
+        self.progress.setValue(0)
+        self.status.setText("Islem baslatiliyor...")
+        self.log.clear()
+        self.line_buffer = ""
+        self.decoder.reset()
+        environment = QProcessEnvironment.systemEnvironment()
+        environment.insert("PYTHONIOENCODING", "utf-8")
+        environment.insert("PYTHONUNBUFFERED", "1")
+        self.process.setProcessEnvironment(environment)
+        self.process.setWorkingDirectory(str(self.root()))
+        self.process.start(python_executable(self.root()),
+                           command)
+
+    def build_command(self, job: dict, notes_path: Path) -> list[str]:
+        """Pass the reviewed version and publication options as literal arguments."""
+        command = ["-u", "build_setup.py", "--version", job["version"]]
+        if job["publish"]:
+            command.extend(["--publish-github", "--github-repo", job["repo"],
+                            "--release-notes-file", str(notes_path)])
         return command
 
-    def run_build(self) -> None:
-        try:
-            process = start_build_process(self.build_command(), self.root_dir)
-            tail: list[str] = []
-            assert process.stdout is not None
-            for line in process.stdout:
-                tail = (tail + [line])[-80:]
-                self.handle_build_output(line)
-            if process.wait() != 0:
-                raise RuntimeError("".join(tail)[-3000:] or "Build failed.")
-            self.window.after(0, self.finish_success)
-        except Exception as exc:
-            error_message = str(exc)
-            self.window.after(0, lambda: self.finish_error(error_message))
+    def _read_output(self) -> None:
+        chunk = self.decoder.decode(bytes(self.process.readAllStandardOutput()))
+        if self.log_path and chunk:
+            try:
+                with self.log_path.open("a", encoding="utf-8") as stream:
+                    stream.write(chunk)
+            except OSError:
+                pass
+        self.line_buffer += chunk
+        while "\n" in self.line_buffer:
+            line, self.line_buffer = self.line_buffer.split("\n", 1)
+            self._line(line.rstrip("\r"))
 
-    def finish_success(self) -> None:
-        self.is_building = False
-        self.start_button.config(state="normal")
-        self.close_button.config(state="normal")
-        version = read_version(self.root_dir)
-        setup_path = self.root_dir / "dist_installer" / setup_name_for_version(version)
-        payload_path = self.root_dir / "dist_installer" / SETUP_PAYLOAD_DIR
-        self.version.set(f"Mevcut versiyon: V{version}")
-        self.set_progress(100, "Setup guncellendi.")
-        self.output.set(f"Hazir setup: {setup_path}\nDosyalar: {payload_path}")
-        messagebox.showinfo(BUILDER_NAME, f"Setup guncellendi.\n\n{setup_path}\n{payload_path}")
+    def _line(self, line: str) -> None:
+        self.log.appendPlainText(line)
+        if line.startswith("DETAIL|"):
+            self.status.setText(line.split("|", 1)[1])
+        if line.startswith("PROGRESS|"):
+            parts = line.split("|", 2)
+            try:
+                self.progress.setValue(max(0, min(100, int(parts[1]))))
+                self.status.setText(parts[2])
+            except (ValueError, IndexError):
+                pass
 
-    def finish_error(self, message: str) -> None:
-        self.is_building = False
-        self.start_button.config(state="normal")
-        self.close_button.config(state="normal")
-        self.status.set("Setup guncellenemedi.")
-        messagebox.showerror(BUILDER_NAME, f"Setup guncellenemedi:\n{message}")
+    def _finished(self, code: int, exit_status) -> None:
+        self._read_output()
+        if self.line_buffer:
+            self._line(self.line_buffer)
+            self.line_buffer = ""
+        success = code == 0 and exit_status == QProcess.ExitStatus.NormalExit
+        completed = "Tamamlandi. Dosyalar hazir."
+        self.status.setText(completed if success else "Islem tamamlanamadi. Gunlugu inceleyin.")
+        if success:
+            self.progress.setValue(100)
+        self._unlock()
 
-    def run(self) -> None:
-        self.window.mainloop()
+    def _unlock(self) -> None:
+        self.job = None
+        self.inputs.setEnabled(True)
+        self.refresh_button.setEnabled(True)
+        self.refresh()
+
+    def _process_error(self, _error) -> None:
+        self.status.setText(f"Islem hatasi: {self.process.errorString()}")
+        if self.process.state() == QProcess.ProcessState.NotRunning:
+            self._unlock()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self.job:
+            self.status.setText("Islem devam ediyor. Tamamlaninca pencereyi kapatabilirsiniz.")
+            event.ignore()
+        else:
+            event.accept()
+
+
+BUILDER_NAME = "SetUpMaker"
+
+
+def main() -> None:
+    """Launch the standalone Gitterburg SetUpMaker."""
+    from PySide6.QtWidgets import QApplication
+    import sys
+
+    app = QApplication(sys.argv)
+    configure_application(app)
+    window = SetupBuilderWindow()
+    window.show()
+    sys.exit(app.exec())
 
 
 if __name__ == "__main__":
-    SetupBuilderWindow().run()
+    main()

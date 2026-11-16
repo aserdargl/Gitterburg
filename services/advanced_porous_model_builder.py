@@ -288,12 +288,15 @@ def _extract_mesh(
     profile: dict[str, float],
 ) -> tuple[np.ndarray, np.ndarray]:
     start = perf_counter()
-    vertices, faces = extract_partitioned_solid_mesh(
-        field_geometry.signed_field,
-        field_geometry.real_x,
-        field_geometry.real_y,
-        field_geometry.real_z,
-    )
+    from services.progressive_generation import progressive_mesh_transform
+
+    with progressive_mesh_transform(lambda vertices: quantize_vertices_to_fdm_layers(vertices, values)):
+        vertices, faces = extract_partitioned_solid_mesh(
+            field_geometry.signed_field,
+            field_geometry.real_x,
+            field_geometry.real_y,
+            field_geometry.real_z,
+        )
     vertices = quantize_vertices_to_fdm_layers(vertices, values)
     profile[MESH_EXTRACT_KEY] = perf_counter() - start
     return vertices, faces

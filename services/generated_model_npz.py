@@ -21,10 +21,16 @@ METADATA_KEY = "metadata"
 VISUALIZATION_FIELD_KEY = "visualization_field"
 STEP_NATIVE_SOURCE_KEY = "step_native_source"
 STEP_NATIVE_PAYLOAD_KEY = "step_native_payload"
+WORKER_FIELD_BLOCK_POINTS = 2_000_000
 
 
 def save_generated_model_npz(model: GeneratedModel, path: str | Path) -> None:
-    """Persist a generated model as a compressed NPZ payload."""
+    """Persist arrays; chunked worker handoffs use raw, streamed NPY entries."""
+    chunks=getattr(model,"mesh_chunks",())
+    if chunks or any(getattr(model,name,None) is not None for name in (
+            "solid_field_store","raw_field_store","threshold_field_store")):
+        _save_chunked_model(model,path,chunks)
+        return
     vertices, faces = materialize_model_mesh(model)
     np.savez_compressed(
         path,
@@ -43,7 +49,95 @@ def load_generated_model_npz(path: str | Path) -> GeneratedModel:
     """Load a generated model from a compressed NPZ payload."""
     with np.load(path, allow_pickle=False) as data:
         metadata = json.loads(str(data[METADATA_KEY].item()))
-        return _generated_model_from_payload(data, metadata)
+        model=_generated_model_from_payload(data, metadata)
+        count=int(metadata.get("mesh_chunk_count",0))
+        if count:
+            from services.disk_mesh_chunks import DiskMeshChunks
+            from services.mesh_chunk import MeshChunk
+
+            chunks=DiskMeshChunks()
+            try:
+                for index in range(count):
+                    chunks.append(MeshChunk(data[f"chunk-{index}-vertices"],data[f"chunk-{index}-faces"]))
+                model.mesh_chunks=chunks
+            except BaseException:
+                chunks.close()
+                raise
+        for attribute, prefix in (("solid_field_store", "solid-store"),
+                                  ("raw_field_store", "raw-store"),
+                                  ("threshold_field_store", "threshold-store")):
+            full=metadata.get(attribute)
+            if not isinstance(full,dict):
+                continue
+            from services.disk_scalar_field import DiskScalarField
+
+            store=DiskScalarField(tuple(full["shape"]))
+            try:
+                for index in range(int(full["blocks"])):
+                    store.volume.flat_write(index*int(full["block_size"]),data[f"{prefix}-{index}"])
+                setattr(model,attribute,store)
+            except BaseException:
+                store.close()
+                if hasattr(model.mesh_chunks,"close"):
+                    model.mesh_chunks.close()
+                for name in ("solid_field_store", "raw_field_store", "threshold_field_store"):
+                    previous=getattr(model,name,None)
+                    if previous is not None:
+                        previous.close()
+                raise
+        return model
+
+
+def _save_chunked_model(model,path,chunks):
+    from zipfile import ZipFile, ZIP_STORED
+    from tempfile import NamedTemporaryFile
+    from services.work_directory import disk_write_guard
+
+    if not str(path).endswith(".npz"):
+        path=Path(str(path)+".npz")
+    metadata=_metadata_payload(model)
+    metadata["mesh_chunk_count"]=len(chunks)
+    stores=[(name,prefix,getattr(model,name,None)) for name,prefix in (
+        ("solid_field_store","solid-store"),("raw_field_store","raw-store"),
+        ("threshold_field_store","threshold-store"))]
+    for name,prefix,store in stores:
+        if store is None:
+            continue
+        metadata[name]={"shape":store.shape,"block_size":WORKER_FIELD_BLOCK_POINTS,
+                       "blocks":(store.volume.size+WORKER_FIELD_BLOCK_POINTS-1)//WORKER_FIELD_BLOCK_POINTS}
+    fields={"vertices":np.empty((0,3),np.float64) if chunks else np.asarray(model.vertices,np.float32),
+            "faces":np.empty((0,3),np.int32) if chunks else np.asarray(model.faces,np.int32),
+            "stats":_stats_payload(model),"visualization_field":_field_payload(model.visualization_field)[1],
+            "field_view_field":_field_payload(getattr(model,FIELD_VIEW_FIELD_KEY,None))[1],
+            "solid_signed_field":_field_payload(getattr(model,SIGNED_FIELD_ATTRIBUTE,None))[1],
+            "step_native_payload":_step_native_payload(model),
+            "metadata":np.asarray(json.dumps(metadata),dtype=np.str_)}
+    path = Path(path)
+    with disk_write_guard(path.parent, 0):
+        with NamedTemporaryFile(prefix=".gitterburg-model-", suffix=".npz", dir=path.parent,
+                                delete=False) as temporary:
+            staged = Path(temporary.name)
+    try:
+        with staged.open("w+b", buffering=4 * 1024**2) as output, \
+                ZipFile(output, "w", compression=ZIP_STORED, allowZip64=True) as archive:
+            def write(name,array):
+                with disk_write_guard(path.parent, array.nbytes + 512):
+                    with archive.open(name+".npy", "w", force_zip64=True) as stream:
+                        np.save(stream, array, allow_pickle=False)
+
+            for name,array in fields.items():
+                write(name,array)
+            for index,chunk in enumerate(chunks):
+                write(f"chunk-{index}-vertices",np.asarray(chunk.vertices,np.float64))
+                write(f"chunk-{index}-faces",np.asarray(chunk.faces,np.int32))
+            for name,prefix,store in stores:
+                if store is None:
+                    continue
+                for index,start in enumerate(range(0,store.volume.size,WORKER_FIELD_BLOCK_POINTS)):
+                    write(f"{prefix}-{index}",store.volume.flat_read(start,min(start+WORKER_FIELD_BLOCK_POINTS,store.volume.size)))
+        staged.replace(path)
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def _generated_model_from_payload(data: Any, metadata: dict[str, Any]) -> GeneratedModel:

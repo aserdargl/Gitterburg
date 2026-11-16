@@ -356,7 +356,7 @@ class TextureSelectionControllerTest(unittest.TestCase):
 
     def test_texture_page_does_not_restore_its_legacy_selection_builder(self) -> None:
         """Texture and Pattern pages must use the same selection-control source."""
-        source = open("ui_components/texture_studio_mixin.py", encoding="utf-8").read()
+        source = open("modules/texture/pages.py", encoding="utf-8").read()
         texture_page = source.split("def _create_texture_studio_page", 1)[1].split("def _create_pattern_page", 1)[0]
         pattern_page = source.split("def _create_pattern_page", 1)[1].split("def _make_texture_operation_group", 1)[0]
         selection_builder = source.split("def _add_texture_selection_controls", 1)[1].split("def _register_texture_selection_controls", 1)[0]
@@ -368,7 +368,7 @@ class TextureSelectionControllerTest(unittest.TestCase):
 
     def test_shared_selection_controls_expose_only_requested_actions(self) -> None:
         """The removed Face and legacy Feature paths must not return."""
-        source = open("ui_components/texture_studio_mixin.py", encoding="utf-8").read()
+        source = open("modules/texture/pages.py", encoding="utf-8").read()
         builder = source.split("def _texture_selection_buttons", 1)[1].split("def _connect_texture_selection", 1)[0]
 
         self.assertIn('{"brush": "Brush", "surface": "Surface", "object": "Object", "clear": "Clear"}', builder)
@@ -377,7 +377,7 @@ class TextureSelectionControllerTest(unittest.TestCase):
 
     def test_local_clear_routes_to_the_shared_selection_command(self) -> None:
         """The Surface Selection Clear button must use the persistent Clear mode."""
-        source = open("ui_components/texture_studio_mixin.py", encoding="utf-8").read()
+        source = open("modules/texture/pages.py", encoding="utf-8").read()
         connection = source.split("def _connect_texture_selection", 1)[1].split("def _set_texture_selection", 1)[0]
         clear = source.split("def _clear_texture_selection", 1)[1].split("def _register_texture_selection_controls", 1)[0]
 
@@ -387,7 +387,7 @@ class TextureSelectionControllerTest(unittest.TestCase):
 
     def test_object_button_activates_the_shared_object_selection_mode(self) -> None:
         """Object must be a checkable mode and must not call Select All."""
-        source = open("ui_components/texture_studio_mixin.py", encoding="utf-8").read()
+        source = open("modules/texture/pages.py", encoding="utf-8").read()
         connection = source.split("def _connect_texture_selection", 1)[1].split("def _set_texture_selection", 1)[0]
 
         self.assertIn('"object": SELECTION_MODE_OBJECT', connection)

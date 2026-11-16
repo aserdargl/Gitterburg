@@ -73,6 +73,7 @@ from ui_components.assembly_gradient_controls import AssemblyGradientControls
 from ui_components.assembly_feature_stack import AssemblyFeatureStack
 from ui_components.assembly_part_controls import AssemblyPartControls
 from ui_components.numeric_stepper import NumericStepper
+from ui_components.compact_inspector import SAMPLE_CONTROL, STRUCTURE_CONTROL
 
 
 def _is_hybrid_composer(mode: str) -> bool:
@@ -499,15 +500,26 @@ def _sync_assembly_feature_controls(builder) -> None:
     builder.app.inputs["Advanced_twist_after_generated"].setChecked("Twist" in order and not field_twist)
 
 
+def _structure_control_layout(parent_layout):
+    host = QWidget()
+    host.setProperty(STRUCTURE_CONTROL, True)
+    layout = QVBoxLayout(host)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(parent_layout.spacing())
+    parent_layout.addWidget(host)
+    return layout
+
+
 def _add_architecture_regions_activation(builder, layout, regions_group) -> None:
     """Keep region editing closed until a generated Normal sample is selected."""
+    controls = _structure_control_layout(layout)
     row = QHBoxLayout()
     button = QPushButton("Divide Generated Sample")
     summary = QLabel("Generate a Normal sample first.")
     summary.setWordWrap(True)
     row.addWidget(button)
-    layout.addLayout(row)
-    layout.addWidget(summary)
+    controls.addLayout(row)
+    controls.addWidget(summary)
     builder.app.architecture_regions_source_label = summary
     regions_group.hide()
 
@@ -1023,6 +1035,7 @@ def create_sequential_merge_page_steps(builder, mode: str):
     if mode == ADVANCED_ASSEMBLY_MODE:
         layout.addWidget(sample)
         layout.addWidget(params)
+        base_group.setProperty(STRUCTURE_CONTROL, True)
         layout.addWidget(base_group)
         gradient_group = _create_advanced_assembly_controls(builder, mode)
         builder.app.advanced_hybrid_group = regions_group
@@ -1037,15 +1050,16 @@ def create_sequential_merge_page_steps(builder, mode: str):
         twist_group.layout().addWidget(twist_feature_toggle)
         for key in ("Advanced_twist_enabled", "Advanced_twist_after_generated"):
             builder.app.inputs[key].hide()
+        controls = _structure_control_layout(layout)
         builder.app.assembly_feature_stack = AssemblyFeatureStack(
-            builder.app, layout,
+            builder.app, controls,
             {"Gradient": gradient_group, "Hybrid": regions_group, "Twist": twist_group},
             {"Gradient": builder.app.assembly_gradient_controls.enabled,
              "Hybrid": hybrid_toggle, "Twist": twist_feature_toggle},
             lambda: _sync_assembly_feature_controls(builder),
         )
         builder.app.assembly_part_controls = AssemblyPartControls(
-            builder, layout, builder.app.assembly_feature_stack.button_row,
+            builder, controls, builder.app.assembly_feature_stack.button_row,
         )
     else:
         layout.addWidget(regions_group)
@@ -1060,6 +1074,7 @@ def create_sequential_merge_page_steps(builder, mode: str):
 
     if not is_fusion and mode in getattr(builder.app, "coordinate_system_selectors", {}):
         coord_note = QLabel("")
+        coord_note.setProperty(SAMPLE_CONTROL, True)
         coord_note.setWordWrap(True)
         coord_note.setVisible(False)
         coord_note.setStyleSheet(
@@ -1144,6 +1159,8 @@ def create_sequential_merge_page_steps(builder, mode: str):
         "live_toggle": live_toggle,
         "debug_label": debug_label,
     }
+    if is_fusion:
+        builder.app.page_meta[mode]["inspector_sections"] = {"sample": placement}
     yield
     refresh_sequential_ui(builder, mode)
     yield

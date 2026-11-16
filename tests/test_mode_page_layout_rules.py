@@ -115,10 +115,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
 
     def test_mode_page_title_and_negative_fonts_are_centralized(self):
         from ui_components.mode_page_core_mixin import MODE_PAGE_TITLE_FONT_PX
-        from ui_components.mode_pages import (
-            NEGATIVE_TOGGLE_FONT_PX,
-            NEGATIVE_TOGGLE_COLUMN_MIN_WIDTH,
-        )
+        from ui_components.icon_button_constants import COORDINATE_ICON_BUTTON_SIZE
 
         for mode in ("Normal", "Gradient"):
             self.page(mode=mode)
@@ -129,16 +126,14 @@ class ModePageLayoutRulesTest(unittest.TestCase):
             self.assertTrue(title.font().bold())
             toggle = self.window.negative_generation_buttons[mode]
             toggle.ensurePolished()
+            self.assertTrue(toggle.isCheckable())
+            self.assertTrue(toggle.text() == "")
+            self.assertFalse(toggle.icon().isNull())
+            self.assertEqual(COORDINATE_ICON_BUTTON_SIZE, toggle.width())
             self.assertEqual(
-                NEGATIVE_TOGGLE_FONT_PX,
-                toggle.font().pixelSize(),
-                f"Production bug: {mode} Negative font must remain {NEGATIVE_TOGGLE_FONT_PX}px after startup; actual {toggle.font().pixelSize()}px",
+                self.window.coordinate_system_selectors[mode].button("cartesian").height(),
+                toggle.height(),
             )
-            self.assertIn("font-weight:", toggle.styleSheet())
-            self.assertGreaterEqual(
-                toggle.minimumWidth(), NEGATIVE_TOGGLE_COLUMN_MIN_WIDTH
-            )
-            self.assertNotEqual(18, toggle.maximumHeight())
 
     def test_mode_input_font_size_does_not_restore_large_settings_floor(self):
         from ui_components.main_window_state_constants import (
@@ -195,7 +190,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.page("lattice")
         self.assertIsNotNone(w.page_meta["Normal"]["unit_cell_geometry"]["group"])
 
-    def test_coordinate_icons_are_inline_below_mode_title(self):
+    def test_coordinate_icons_are_inline_beside_mode_title(self):
         from ui_components.coordinate_system_selector import CoordinateSystemSelector
         from source_behavior_fixtures import containing_layout
 
@@ -206,12 +201,12 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         row = selector.parentWidget()
         layout = page.widget().layout()
         title_row = w.page_builder._mode_header_layouts["Normal"]
-        self.assertGreater(layout.indexOf(row), layout.indexOf(title_row))
+        self.assertEqual(title_row.indexOf(row), 1)
         self.assertGreaterEqual(
             containing_layout(row.layout(), selector).indexOf(selector), 0
         )
 
-    def test_coordinate_dropdown_aligns_with_lattice_dropdown(self):
+    def test_coordinate_buttons_share_row_with_spaced_mode_toggles(self):
         from source_behavior_fixtures import containing_layout
         from PySide6.QtCore import QPoint
 
@@ -219,7 +214,14 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         w = self.window
         selector = w.coordinate_system_selectors["Normal"]
         combo = w.inputs["Normal_type"]
-        self.assertEqual(selector.mapTo(w, QPoint()).x(), combo.mapTo(w, QPoint()).x())
+        live = w.page_meta["Normal"]["live_toggle"]
+        negative = w.negative_generation_buttons["Normal"]
+        self.assertIs(live.parentWidget(), selector.parentWidget())
+        self.assertIs(negative.parentWidget(), selector.parentWidget())
+        self.assertEqual(live.mapTo(w, QPoint()).y(), negative.mapTo(w, QPoint()).y())
+        from ui_components.mode_pages import COORDINATE_TOGGLE_GROUP_GAP
+        gap = selector.mapTo(w, QPoint()).x() - negative.mapTo(w, QPoint()).x() - negative.width()
+        self.assertGreaterEqual(gap, COORDINATE_TOGGLE_GROUP_GAP)
         row = containing_layout(w.input_meta["Normal_type"]["row"].layout(), combo)
         self.assertEqual(w.page_builder._form_row_spacing_px(), row.spacing())
         self.assertGreaterEqual(
@@ -535,7 +537,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         w = self.window
         toggle = w.page_meta["Normal"]["live_toggle"]
         self.assertIs(
-            toggle, w.page_builder._mode_header_layouts["Normal"].itemAt(1).widget()
+            toggle, w.page_builder._mode_control_layouts["Normal"].itemAt(0).widget()
         )
         with patch.object(
             w.inline_live_slider_controller, "set_mode_enabled"
@@ -567,7 +569,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
             toggle = self.window.page_meta[mode]["live_toggle"]
             self.assertIs(
                 toggle,
-                self.window.page_builder._mode_header_layouts[mode].itemAt(1).widget(),
+                self.window.page_builder._mode_control_layouts[mode].itemAt(0).widget(),
             )
             self.assertIs(toggle, self.window.inputs[f"{mode}_live_preview"])
 

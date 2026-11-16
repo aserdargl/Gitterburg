@@ -71,3 +71,40 @@ class WindowSizePersistenceTests(unittest.TestCase):
         event = QEvent(QEvent.Type.Resize)
 
         self.assertFalse(controller.eventFilter(watched, event))
+
+    def test_position_and_maximized_state_preserve_normal_bounds(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state_file = Path(temp_dir) / "geometry.json"
+            window = QWidget()
+            window.resize(500, 350)
+            window.move(70, 80)
+            bind_window_size_state(window, "geometry", state_file)
+            window.show()
+            QApplication.processEvents()
+            normal = window.geometry()
+            window.showMaximized()
+            QApplication.processEvents()
+            window.close()
+            reopened = QWidget()
+            bind_window_size_state(reopened, "geometry", state_file)
+            reopened.show()
+            QApplication.processEvents()
+            self.assertTrue(reopened.isMaximized())
+            reopened.showNormal()
+            QApplication.processEvents()
+            self.assertEqual(reopened.size(), normal.size())
+            self.assertEqual(reopened.geometry().topLeft(), normal.topLeft())
+            reopened.close()
+
+    def test_restored_offscreen_window_is_visible(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state_file = Path(temp_dir) / "geometry.json"
+            window = QWidget()
+            window.resize(500, 350)
+            bind_window_size_state(window, "geometry", state_file)
+            window.move(-20000, -20000)
+            window.close()
+            reopened = QWidget()
+            bind_window_size_state(reopened, "geometry", state_file)
+            self.assertTrue(reopened.screen().availableGeometry().contains(reopened.frameGeometry()))
+            reopened.close()

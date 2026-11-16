@@ -1,48 +1,32 @@
-from .inspector_sections import organize_inspector_sections_steps, prepend_cell_rows, prepare_advanced_section
+from .inspector_sections import prepend_cell_rows
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QCheckBox, QGroupBox, QLabel, QLineEdit,
     QHBoxLayout, QPushButton, QVBoxLayout, QWidget,
 )
 
-from constants import CUSTOM_STRUT_EDIT_BUTTON_TEXT, CUSTOM_STRUT_ITEM
-from localization import PAGE_TITLES, UI_LABELS
-from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X_LABEL, SAMPLE_WIDTH_Y_LABEL
+from localization import PAGE_TITLES
 from services.negative_geometry_constants import NEGATIVE_BUTTON_LABEL
 from services.structure_item_catalog import structure_items_for_family
-from services.structure_equation_choice import items_with_equation_choice
-from ui_components.node_sphere_controls import add_node_sphere_control
-from services.lattice_variant_constants import LATTICE_VARIANT_KEY, LATTICE_VARIANTS
-from services.ui_performance_constants import (
-    UI_STEP_DIMENSION_FIELDS_CREATED,
-    UI_STEP_EQUATION_CONTROLS_CREATED,
-    UI_STEP_MODE_FIELDS_CREATED,
-    UI_STEP_MODE_PAGE_FINALIZED,
-    UI_STEP_MODE_PAGE_HEADER_CREATED,
-    UI_STEP_MODE_PAGE_SHELL_CREATED,
-    UI_STEP_SEQUENTIAL_CONTROLS_CREATED,
-    UI_STEP_STRUCTURE_SELECTOR_CREATED,
-)
-from services.ui_performance_log import record_ui_performance_step
 from .advanced_pages import AdvancedPageMixin
 from .custom_pages import CustomPageMixin
 from .plate_pages import create_plate_page as _create_plate_page_helper, plate_equation_text as _plate_equation_text_helper
-from .porous_pages import PorousPageMixin
-from .region_studio_mixin import RegionStudioMixin
-from .texture_studio_mixin import TextureStudioPageMixin
-from .fdm_printing_page import FdmPrintingPageMixin
+from modules.porous.pages import PorousPageMixin
+from modules.truss.pages import TrussPageMixin, page_steps as truss_page_steps
+from modules.tpms.pages import page_steps as tpms_page_steps
+from modules.truss.catalog import MODES as TRUSS_MODES
+from modules.tpms.catalog import MODES as TPMS_MODES
+from modules.cad.pages import RegionStudioMixin
+from modules.texture.pages import TextureStudioPageMixin
+from modules.printing.pages import FdmPrintingPageMixin
 from .mesh_workspace_page import MeshWorkspacePageMixin
-from .topology_page import TopologyPageMixin
+from modules.topology.pages import TopologyPageMixin
 from .multiple_page import MultiplePageMixin
 from .button_styles import (
     action_button_style,
     header_button_style,
 )
-from .equation_editor_factory import create_custom_equation_editor
-from .custom_strut_editor_dialog import show_custom_strut_editor
-from .coordinate_system_selector import CoordinateSystemSelector
-from .gradient_spatial_profile_editor import connect_gradient_spatial_profile_dimensions
-from .structure_equation_selection import sync_structure_equation_editor
+from .coordinate_system_selector import CoordinateSystemSelector, create_mode_text_toggle
 
 _SLIDER_MIN = -500   # → -5.00
 _SLIDER_MAX = 500    # →  5.00
@@ -58,11 +42,8 @@ from .mode_page_variant_mixin import ModePageVariantMixin
 from .mode_page_fields_mixin import ModePageFieldsMixin
 from .mode_page_registry import DEFAULT_MODE_PAGE_REGISTRY, ModePageRegistry
 
-NEGATIVE_TOGGLE_FONT_PX = 12
-NEGATIVE_TOGGLE_HEIGHT = 20
-NEGATIVE_TOGGLE_COLUMN_MIN_WIDTH = FORM_LABEL_MIN_WIDTH
-NEGATIVE_TOGGLE_STYLE = "QCheckBox { color: #18212F; font-size: 12px; font-weight: 400; spacing: 6px; }"
-COORDINATE_SELECTOR_ROW_SPACING = FORM_ROW_SPACING
+COORDINATE_SELECTOR_ROW_SPACING = 3
+COORDINATE_TOGGLE_GROUP_GAP = 6
 DEFAULT_UI_LANGUAGE = "EN"
 COORDINATE_SYSTEM_LABELS = {
     "EN": {
@@ -99,6 +80,7 @@ COORDINATE_VIEWPORT_NOTE_TEMPLATES = {
 
 
 class ModePageBuilder(
+    TrussPageMixin,
     AdvancedPageMixin,
     ModePageVariantMixin,
     ModePageFieldsMixin,
@@ -122,6 +104,7 @@ class ModePageBuilder(
         self.app = app
         self._registry = registry
         self._mode_header_layouts = {}
+        self._mode_control_layouts = {}
 
 
     def create_mode_page(self, mode):
@@ -134,6 +117,11 @@ class ModePageBuilder(
         """Yield between construction stages; every widget stays GUI-owned."""
         yield
         if self._registry is DEFAULT_MODE_PAGE_REGISTRY:
+            family = getattr(self.app, "current_main_tab", None)
+            if family == "lattice" and mode in TRUSS_MODES:
+                return (yield from truss_page_steps(self, mode, prepared))
+            if family == "tpms" and mode in TPMS_MODES:
+                return (yield from tpms_page_steps(self, mode, prepared))
             from services.model_service_constants import CORE_LAYERS_MODE
             from ui_components.fusion_pages import create_sequential_merge_page_steps
 
@@ -146,6 +134,9 @@ class ModePageBuilder(
                 page = yield from create_sequential_merge_page_steps(self, mode)
                 self._place_dimensions_first(page)
                 return page
+        return (yield from ModePageBuilder._registered_mode_page_steps(self, mode, prepared))
+
+    def _registered_mode_page_steps(self, mode, prepared=None):
         yield
         resolution = self._registry.resolve(self, mode)
         yield
@@ -153,235 +144,9 @@ class ModePageBuilder(
             self._place_dimensions_first(resolution.page)
             return resolution.page
         yield
-        scroll, _, layout = self._make_scroll_page()
-        yield
-        existing_input_keys = set(self.app.inputs)
-        record_ui_performance_step(UI_STEP_MODE_PAGE_SHELL_CREATED)
-        title, subtitle = yield from self._add_mode_page_header_steps(
-            layout,
-            mode,
-            self._subtitle_for_mode(mode),
-            coordinate_selector=True,
-        )
-        yield
-        record_ui_performance_step(UI_STEP_MODE_PAGE_HEADER_CREATED)
+        from modules.structures.pages import standard_page_steps
 
-        catalog_items = prepared["structure_items"] if prepared is not None else self._items_for_mode(mode)
-        type_items = items_with_equation_choice(catalog_items)
-        selector_row = QWidget(layout.parentWidget())
-        yield
-        selector_layout = QVBoxLayout(selector_row)
-        yield
-        selector_layout.setContentsMargins(0, 0, 0, 0)
-        selector_layout.setSpacing(4)
-        yield from self.add_input_steps(selector_layout, f"{mode}_type", self._structure_selector_label(mode), is_dropdown=True, combo_items=type_items, wide=196)
-        self._place_tpms_morphology_next_to_structure(mode)
-        yield
-        yield from self.add_input_steps(
-            selector_layout,
-            f"{mode}_{LATTICE_VARIANT_KEY}",
-            "Form",
-            is_dropdown=True,
-            combo_items=list(LATTICE_VARIANTS),
-            wide=196,
-        )
-        variant_row = self.app.input_meta[f"{mode}_{LATTICE_VARIANT_KEY}"]["row"]
-        variant_row.setVisible(self._family_for_mode(mode) == "lattice")
-        yield
-        add_node_sphere_control(self, selector_layout, mode)
-        yield
-        self._add_custom_strut_editor_button(selector_layout, mode)
-        yield
-        if mode == "Graded":
-            type_meta = self.app.input_meta.get(f"{mode}_type", {})
-            if type_meta.get("label") is not None:
-                type_meta["label"].hide()
-            if type_meta.get("unit") is not None:
-                type_meta["unit"].hide()
-        yield
-        layout.addWidget(selector_row)
-        yield
-        record_ui_performance_step(UI_STEP_STRUCTURE_SELECTOR_CREATED)
-
-        parameters = self._make_group(PAGE_TITLES["EN"]["parameters"])
-        yield
-        parameters_layout = parameters.layout()
-        yield from self._add_mode_specific_fields_steps(mode, parameters_layout)
-        record_ui_performance_step(UI_STEP_MODE_FIELDS_CREATED)
-        inline_unit_cell_keys = {
-            "Normal": "Normal_cell",
-            "Gradient": "g_cell",
-            "Shift": "Shift_cell",
-        }
-        inline_unit_cell_key = inline_unit_cell_keys.get(mode)
-        if inline_unit_cell_key and inline_unit_cell_key in self.app.input_meta:
-            selector_layout.addWidget(self.app.input_meta[inline_unit_cell_key]["row"])
-        yield
-
-        inline_density_keys = {
-            "Normal": "Normal_dens",
-            "Shift": "Shift_dens",
-        }
-        inline_density_key = inline_density_keys.get(mode)
-        if inline_density_key and inline_density_key in self.app.input_meta:
-            selector_layout.addWidget(self.app.input_meta[inline_density_key]["row"])
-        yield
-
-        sample = self._make_group(PAGE_TITLES["EN"]["dimensions"])
-        yield
-        sample_layout = sample.layout()
-        yield from self.add_input_steps(sample_layout, f"{mode}_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
-        yield from self.add_input_steps(sample_layout, f"{mode}_radius", "Radius", 1, "mm")
-        yield from self.add_input_steps(sample_layout, f"{mode}_lx", SAMPLE_LENGTH_X_LABEL, 5, "mm")
-        yield from self.add_input_steps(sample_layout, f"{mode}_ly", SAMPLE_WIDTH_Y_LABEL, 5, "mm")
-        yield from self.add_input_steps(sample_layout, f"{mode}_lz", SAMPLE_HEIGHT_Z_LABEL, 5, "mm")
-        if mode == "Gradient":
-            connect_gradient_spatial_profile_dimensions(self.app)
-        yield
-        yield from self.add_input_steps(sample_layout, f"{mode}_mesh", "Mesh Spacing", 0.05, "mm")
-        yield
-        sandwich = yield from self._create_sandwich_row_steps(mode, parent=sample_layout.parentWidget())
-        sample_layout.addWidget(sandwich)
-        yield
-        record_ui_performance_step(UI_STEP_DIMENSION_FIELDS_CREATED)
-        boundary_widget = self.app.inputs[f"{mode}_bound"]
-        boundary_widget.currentTextChanged.connect(lambda _, m=mode: self.app.update_radius_state(m))
-        if mode in getattr(self.app, "coordinate_system_selectors", {}):
-            coord_note = QLabel("")
-            coord_note.setWordWrap(True)
-            coord_note.setVisible(False)
-            coord_note.setStyleSheet(
-                "QLabel { font-size: 10px; color: #6B4A00; background: #FFF8DC; "
-                "border: 1px solid #D4AF37; border-radius: 4px; padding: 3px 7px; }"
-            )
-            if not hasattr(self.app, "_coord_notes"):
-                self.app._coord_notes = {}
-            self.app._coord_notes[mode] = coord_note
-            if mode == "Gradient":
-                self.app._gradient_coord_note = coord_note
-            layout.addWidget(coord_note)
-            boundary_widget.currentTextChanged.connect(lambda _, m=mode: self._update_coord_note(m))
-        yield
-
-        custom_group = self._make_group(PAGE_TITLES["EN"]["custom"])
-        yield
-        custom_group.setVisible(False)
-        yield
-        custom_layout = custom_group.layout()
-        custom_editor = create_custom_equation_editor(UI_LABELS["EN"]["custom_placeholder"])
-        custom_editor.setEnabled(False)
-        custom_editor.setVisible(False)
-        yield
-
-        def on_structure_changed(structure_name):
-            sync_structure_equation_editor(structure_name, custom_editor, custom_group)
-
-        structure_selector = self.app.inputs[f"{mode}_type"]
-        structure_selector.currentTextChanged.connect(on_structure_changed)
-        on_structure_changed(structure_selector.currentText())
-        yield
-
-        self.app.inputs[f"{mode}_custom_eq"] = custom_editor
-        custom_layout.addWidget(custom_editor)
-        yield
-
-        unit_cell_keys = {
-            "Normal": [],
-            "Gradient": [],
-            "Anisotropic": ["aniso_cx", "aniso_cy", "aniso_cz"],
-            "Shift": [],
-            "Hierarchic": ["hi_c1", "hi_c2"],
-        }.get(mode, [])
-        unit_cell_group = self._build_unit_cell_group(mode, unit_cell_keys)
-        yield
-        if unit_cell_group is not None:
-            layout.addWidget(unit_cell_group)
-        yield
-        if parameters_layout.count() > 0:
-            layout.addWidget(parameters)
-        yield
-        if mode == "Gradient" and hasattr(self.app, "_gradient_parameter_host"):
-            layout.addWidget(self.app._gradient_parameter_host)
-        yield
-        layout.addWidget(sample)
-        yield
-        if mode in getattr(self.app, "coordinate_system_selectors", {}):
-            layout.addWidget(coord_note)
-        yield
-        layout.addWidget(custom_group)
-        yield
-        advanced_group = prepare_advanced_section(mode, layout)
-        twist_group = self._add_twist_fields(mode, advanced_group)
-        yield
-        twist_toggle = self.app.inputs.get(f"{mode}_twist_enabled")
-        generated_toggle = self.app.inputs.get(f"{mode}_twist_after_generated")
-        if twist_toggle is not None:
-            twist_toggle.toggled.connect(lambda _checked, m=mode: self._refresh_sequential_ui(m))
-        yield
-        if generated_toggle is not None:
-            generated_toggle.toggled.connect(lambda _checked, m=mode: self._refresh_sequential_ui(m))
-        yield
-        (advanced_group.layout() if advanced_group is not None else layout).addWidget(twist_group)
-        yield
-
-        live_keys = [
-            key for key in self.app.inputs
-            if key not in existing_input_keys and isinstance(self.app.inputs[key], QLineEdit)
-        ]
-        live_widgets = [self.app.inputs[key] for key in self.app.inputs if key not in existing_input_keys]
-        _live_group, live_toggle, _live_controls_layout = self._add_live_slider_panel(
-            layout, mode, live_keys, live_widgets
-        )
-        yield
-
-        equation_group, equation_box = self._create_equation_group()
-        yield
-        layout.addWidget(equation_group)
-        yield
-        self._bind_mode_equation(mode, equation_box)
-        yield
-        record_ui_performance_step(UI_STEP_EQUATION_CONTROLS_CREATED)
-        self.app.page_meta[mode] = {
-            "title": title,
-            "subtitle": subtitle,
-            "custom_editor": custom_editor,
-            "section_titles": {
-                "custom": custom_group,
-                "unit_cell": unit_cell_group,
-                "parameters": parameters,
-                "sample": sample,
-                "twist": twist_group,
-                "equation": equation_group,
-            },
-            "groups": [
-                g for g in (
-                    [unit_cell_group, sample, parameters, custom_group, twist_group, equation_group]
-                    if mode == "Gradient"
-                    else [unit_cell_group, parameters, sample, custom_group, twist_group, equation_group]
-                ) if g is not None
-            ],
-            "equation_group": equation_group,
-            "equation_box": equation_box,
-            "live_toggle": live_toggle,
-            "unit_cell_geometry": {
-                "before": twist_group if advanced_group is not None else sample,
-                "group": None,
-                "layout": advanced_group.layout() if advanced_group is not None else layout,
-            },
-        }
-        if advanced_group is not None:
-            self.app.page_meta[mode]["advanced_group"] = advanced_group
-        yield from self._sync_unit_cell_geometry_group_steps(mode)
-        yield from organize_inspector_sections_steps(self, mode, layout, selector_row, sample, twist_group)
-        self.app.update_radius_state(mode)
-        yield
-        record_ui_performance_step(UI_STEP_SEQUENTIAL_CONTROLS_CREATED)
-        layout.addStretch()
-        record_ui_performance_step(UI_STEP_MODE_PAGE_FINALIZED)
-        self._place_dimensions_first(scroll)
-        yield
-        return scroll
-
+        return (yield from standard_page_steps(self, mode, prepared))
 
     def _place_dimensions_first(self, page):
         """Keep dimensions before every other settings group on mode pages."""
@@ -418,20 +183,10 @@ class ModePageBuilder(
             sections["unit_cell"] = None
             meta["groups"] = [group for group in meta.get("groups", []) if group is not cell]
             cell.hide()
+            cell.setParent(None)
             cell.deleteLater()
             return
 
-    def _add_custom_strut_editor_button(self, layout, mode: str) -> None:
-        if self._family_for_mode(mode) != "lattice":
-            return
-        combo = self.app.inputs[f"{mode}_type"]
-        button = QPushButton(CUSTOM_STRUT_EDIT_BUTTON_TEXT)
-        button.clicked.connect(lambda: show_custom_strut_editor(self.app))
-        button.setVisible(combo.currentText() == CUSTOM_STRUT_ITEM)
-        combo.currentTextChanged.connect(
-            lambda text: button.setVisible(text == CUSTOM_STRUT_ITEM)
-        )
-        layout.addWidget(button)
 
     def _plate_equation_text(self, mode: str) -> str:
         return _plate_equation_text_helper(self, mode)
@@ -480,7 +235,9 @@ class ModePageBuilder(
         selector_row_layout = QHBoxLayout(selector_row)
         selector_row_layout.setContentsMargins(0, 0, 0, 0)
         selector_row_layout.setSpacing(COORDINATE_SELECTOR_ROW_SPACING)
+        self._mode_control_layouts[mode] = selector_row_layout
         selector_row_layout.addWidget(self._create_negative_toggle(mode))
+        selector_row_layout.addSpacing(COORDINATE_TOGGLE_GROUP_GAP)
         selector = self._create_coordinate_system_selector(mode, active_system)
         self.app.coordinate_system_selectors[mode] = selector
         if mode == "Gradient":
@@ -496,25 +253,13 @@ class ModePageBuilder(
         selector.systemChanged.connect(lambda system, selected_mode=mode: self._on_coordinate_selector_clicked(selected_mode, system))
         return selector
 
-    def _create_negative_toggle(self, mode: str) -> QCheckBox:
-        """Create the compact Negative checkbox for coordinate-enabled pages."""
-        toggle = QCheckBox(NEGATIVE_BUTTON_LABEL)
-        self._configure_negative_toggle(toggle)
+    def _create_negative_toggle(self, mode: str) -> QPushButton:
+        """Create the labeled Negative button beside coordinate controls."""
+        toggle = create_mode_text_toggle("Negative", NEGATIVE_BUTTON_LABEL)
         if not hasattr(self.app, "negative_generation_buttons"):
             self.app.negative_generation_buttons = {}
         self.app.negative_generation_buttons[mode] = toggle
         return toggle
-
-    @staticmethod
-    def _configure_negative_toggle(toggle: QCheckBox) -> None:
-        """Apply the shared compact font for the Negative title-row checkbox."""
-        font = toggle.font()
-        font.setPixelSize(NEGATIVE_TOGGLE_FONT_PX)
-        font.setWeight(QFont.Weight.Normal)
-        toggle.setFont(font)
-        toggle.setMinimumWidth(NEGATIVE_TOGGLE_COLUMN_MIN_WIDTH)
-        toggle.setFixedHeight(NEGATIVE_TOGGLE_HEIGHT)
-        toggle.setStyleSheet(NEGATIVE_TOGGLE_STYLE)
 
     def _on_coordinate_selector_clicked(self, mode, system):
         if mode == "Gradient":

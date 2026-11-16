@@ -23,10 +23,16 @@ def test_large_machine_keeps_twelve_gib_in_ram():
     assert _limit_with_total(64 * _GIB) == 12 * _GIB
 
 
-def test_small_machine_is_limited_to_half_of_physical_ram():
-    assert _limit_with_total(16 * _GIB) == 8 * _GIB
+def test_small_machine_reserves_os_and_active_workers():
+    assert _limit_with_total(16 * _GIB) == 3 * _GIB
 
 
-def test_unknown_physical_memory_falls_back_to_cap():
+def test_unknown_physical_memory_uses_small_safe_cache():
     with patch.object(policy, "current_system_resources", side_effect=OSError):
-        assert policy.streamed_field_cache_limit_bytes() == 12 * _GIB
+        assert policy.streamed_field_cache_limit_bytes() == 64 * 1024**2
+
+
+def test_memory_pressure_spills_instead_of_using_minimum_ram():
+    resources = SystemResources(32, 64 * _GIB, _GIB)
+    with patch.object(policy, "current_system_resources", return_value=resources):
+        assert policy.streamed_field_cache_limit_bytes() == 0

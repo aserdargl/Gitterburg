@@ -12,6 +12,11 @@ def rounded_sandwich_union(
     radius: float, footprint: np.ndarray | None = None,
 ) -> np.ndarray:
     """Fuse touching solids and add fillets without removing existing material."""
+    from core.tiled_generation_context import tiled_generation_state
+
+    tiled=tiled_generation_state()
+    if tiled is not None:
+        return tiled.rounded_union(core,panel,coordinates,radius,footprint)
     combined = _connected_union(core, panel, coordinates)
     if radius <= 0 or not np.any(core < 0):
         return combined

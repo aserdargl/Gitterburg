@@ -69,6 +69,8 @@ def run_main_window(
     if region_project_path:
         window.open_region_studio_project(region_project_path)
     app.aboutToQuit.connect(window.texture_history.close)
+    from ui_components.usage_tracking import attach_usage_tracking
+    attach_usage_tracking(window, app_version)
     window.show()
     record_startup_step("main_window_shown")
     QTimer.singleShot(
@@ -137,14 +139,34 @@ def collect_worker_arguments(arguments: Sequence[str], flag: str) -> list[str] |
 
 def build_application(arguments: Sequence[str]) -> QApplication:
     """Build the Qt application after applying process-level configuration."""
+    configure_windows_taskbar_identity()
     configure_surface_format()
     app = QApplication(list(arguments))
     install_text_selection(app)
+    from ui_components.datenburg_theme import install_button_shadows
+    install_button_shadows(app)
     app.setApplicationName(active_brand().display_name)
     app.setApplicationDisplayName(active_brand().display_name)
     _apply_classic_windows_style(app)
     apply_application_icon(app)
     return app
+
+
+def configure_windows_taskbar_identity() -> None:
+    """Use the brand's taskbar icon even when launched through Python."""
+    if sys.platform != "win32":
+        return
+
+    from ctypes import WinDLL, c_long, c_wchar_p
+
+    set_app_id = WinDLL("shell32").SetCurrentProcessExplicitAppUserModelID
+    set_app_id.argtypes = [c_wchar_p]
+    set_app_id.restype = c_long
+    result = set_app_id(f"Gitterburg.{active_brand().key}")
+    if result != 0:
+        import logging
+
+        logging.getLogger(__name__).warning("Could not set taskbar application identity: %s", result)
 
 
 def _apply_classic_windows_style(app: QApplication) -> None:

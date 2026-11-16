@@ -90,11 +90,21 @@ def extract_model_mesh(input_data: MeshExtractionInput, dependencies: MeshExtrac
     _raise_if_cancelled(input_data.cancel_check)
     signed_field = _apply_sandwich(signed_field, input_data, dependencies)
     _raise_if_cancelled(input_data.cancel_check)
-    signed_field, wall_layer_parts = _apply_wall_layers(signed_field, input_data, dependencies)
+    from core.surface_extraction_context import active_surface_extractor, use_surface_extractor
+    from services.progressive_generation import ProgressiveSurfaceExtractor
+
+    active = active_surface_extractor()
+    # Layer meshes are intermediate metadata; publish only the combined surface.
+    silent = ProgressiveSurfaceExtractor(None, input_data.cancel_check, active.target) if active is not None else None
+    with use_surface_extractor(silent):
+        signed_field, wall_layer_parts = _apply_wall_layers(signed_field, input_data, dependencies)
     if input_data.values.get(NEGATIVE_GEOMETRY_KEY):
         signed_field = complement_signed_field(signed_field, input_data.boundary_field)
         wall_layer_parts = None
-    vertices, faces = dependencies.extract_solid_mesh(signed_field, input_data.real_x, input_data.real_y, input_data.real_z)
+    from services.progressive_generation import progressive_mesh_transform
+
+    with progressive_mesh_transform(lambda points: _progress_vertices(points, input_data, dependencies)):
+        vertices, faces = dependencies.extract_solid_mesh(signed_field, input_data.real_x, input_data.real_y, input_data.real_z)
     vertices = _apply_generated_twist(vertices, wall_layer_parts, input_data, dependencies)
     vertices = _apply_fdm_layers(vertices, wall_layer_parts, input_data)
     return MeshExtractionResult(signed_field, vertices, faces, wall_layer_parts)
@@ -104,13 +114,21 @@ def _extract_zero_thickness_surface(
     input_data: MeshExtractionInput, dependencies: MeshExtractionDependencies,
 ) -> MeshExtractionResult:
     surface_field = _surface_source_field(input_data)
-    vertices, faces = dependencies.extract_surface_mesh(
-        surface_field, input_data.boundary_field,
-        input_data.real_x, input_data.real_y, input_data.real_z,
-    )
+    from services.progressive_generation import progressive_mesh_transform
+
+    with progressive_mesh_transform(lambda points: _progress_vertices(points, input_data, dependencies)):
+        vertices, faces = dependencies.extract_surface_mesh(
+            surface_field, input_data.boundary_field,
+            input_data.real_x, input_data.real_y, input_data.real_z,
+        )
     vertices = _apply_generated_twist(vertices, None, input_data, dependencies)
     vertices = _apply_fdm_layers(vertices, None, input_data)
     return MeshExtractionResult(surface_field, vertices, faces, None)
+
+
+def _progress_vertices(vertices, input_data, dependencies):
+    vertices = _apply_generated_twist(vertices, None, input_data, dependencies)
+    return _apply_fdm_layers(vertices, None, input_data)
 
 
 def _surface_source_field(input_data: MeshExtractionInput) -> np.ndarray:

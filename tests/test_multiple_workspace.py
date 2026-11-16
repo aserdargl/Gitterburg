@@ -27,6 +27,8 @@ def _layout_widgets(layout):
         item = layout.itemAt(index)
         if item.widget() is not None:
             result.append(item.widget())
+            if item.widget().layout() is not None:
+                result.extend(_layout_widgets(item.widget().layout()))
         elif item.layout() is not None:
             result.extend(_layout_widgets(item.layout()))
     return result
@@ -96,12 +98,13 @@ def test_multiple_variant_controls_precede_equations(multiple_window):
     from services.multiple_design_constants import MULTIPLE_SAMPLE_VARIANTS
 
     app = multiple_window
-    layout = app.multiple_variant_button_row.parentWidget().layout()
+    page = app.stacked_widget.currentWidget()
+    widgets = _layout_widgets(page.widget().layout())
     equation = app.page_meta[MULTIPLE_MODE]["equation_group"]
     assert tuple(app.multiple_variant_buttons) == MULTIPLE_SAMPLE_VARIANTS
     assert tuple(app.multiple_variant_buttons) == ("Gradient", "Hybrid", "Anisotropic", "Hierarchic")
-    assert layout.indexOf(app.multiple_variant_button_row) < layout.indexOf(equation)
-    assert all(layout.indexOf(group) < layout.indexOf(equation) for group in app.multiple_variant_groups.values())
+    assert widgets.index(app.multiple_variant_button_row) < widgets.index(equation)
+    assert all(widgets.index(group) < widgets.index(equation) for group in app.multiple_variant_groups.values())
 
 
 def test_multiple_variant_content_reuses_mode_pages(multiple_window):
@@ -765,6 +768,24 @@ class MultipleWorkspaceTest(unittest.TestCase):
 
         generate_multiple_model({MULTIPLE_SAMPLE_VALUES_KEY: samples}, generate)
         self.assertEqual([0.04, 0.06], calls)
+
+    def test_auto_mesh_quality_reaches_every_multiple_sample(self) -> None:
+        samples = [_named_sample("A"), _named_sample("B") | {"cell": 0.5}]
+        for quality in ("fine", "moderate", "coarse"):
+            calls = []
+
+            def generate(mode, values, *args):
+                self.assertEqual(quality, values["auto_mesh_quality"])
+                expected = with_auto_mesh_resolution(values, quality=quality)["mesh"]
+                self.assertAlmostEqual(expected, values["mesh"])
+                calls.append(values["mesh"])
+                return _model()
+
+            generate_multiple_model(
+                {MULTIPLE_SAMPLE_VALUES_KEY: samples, AUTO_MESH_ACTIVE_KEY: True,
+                 "auto_mesh_quality": quality}, generate,
+            )
+            self.assertEqual(2, len(calls))
 
     def test_multiple_generation_reports_current_sample_stage(self) -> None:
         """Sequential Multiple generation should expose the active sample index."""

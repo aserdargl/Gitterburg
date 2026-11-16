@@ -15,6 +15,18 @@ from services import region_project_interphase_runner
 class RegionProjectInterphaseRunnerTests(unittest.TestCase):
     """Regression tests for the isolated interphase worker runner."""
 
+    def test_payload_transports_both_button_states(self) -> None:
+        from unittest.mock import patch
+        from services.model_service_constants import STREAMED_GENERATION_REQUESTED_KEY
+
+        for selected in (False, True):
+            with patch("services.streamed_generation_settings._enabled", selected):
+                payload = region_project_interphase_runner._payload("Normal", {}, 8, 100)
+            self.assertEqual(payload["values"][STREAMED_GENERATION_REQUESTED_KEY], selected)
+            with patch("services.streamed_generation_settings._enabled", not selected):
+                nested = region_project_interphase_runner._payload("Normal", payload["values"], 8, 100)
+            self.assertEqual(nested["values"][STREAMED_GENERATION_REQUESTED_KEY], selected)
+
     def setUp(self) -> None:
         self._original_run_command = region_project_interphase_runner._run_command
 

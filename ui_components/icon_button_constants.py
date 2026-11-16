@@ -16,6 +16,8 @@ class IconName(str, Enum):
     OBJECTS = "objects_add.svg"
     NEW_PROJECT = "project_new.svg"
     SETTINGS = "settings.svg"
+    LIVE = "preview_live.svg"
+    NEGATIVE = "geometry_negative.svg"
 
 
 COORDINATE_SYSTEM_ICONS = {
@@ -26,7 +28,7 @@ COORDINATE_SYSTEM_ICONS = {
 HEADER_ICON_BUTTON_SIZE = 34
 HEADER_ICON_SIZE = 19
 COORDINATE_ICON_BUTTON_SIZE = 30
-COORDINATE_ICON_SIZE = 18
+COORDINATE_ICON_SIZE = 20
 ICON_BUTTON_MARKER = "_gitterburg_icon_button"
 COORDINATE_SYSTEM_PROPERTY = "coordinateSystem"
 COORDINATE_SELECTOR_SPACING = 3

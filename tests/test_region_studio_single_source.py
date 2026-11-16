@@ -7,10 +7,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MODE_PAGES_PATH = ROOT / "ui_components" / "mode_pages.py"
-MIXIN_PATH = ROOT / "ui_components" / "region_studio_mixin.py"
-GENERATION_MIXIN_PATH = ROOT / "ui_components" / "region_studio_generation_mixin.py"
-TEXTURE_MIXIN_PATH = ROOT / "ui_components" / "texture_studio_mixin.py"
-FDM_PRINTING_MIXIN_PATH = ROOT / "ui_components" / "fdm_printing_page.py"
+MIXIN_PATH = ROOT / "modules" / "cad" / "pages.py"
+GENERATION_MIXIN_PATH = ROOT / "modules" / "cad" / "generation.py"
+TEXTURE_MIXIN_PATH = ROOT / "modules" / "texture" / "pages.py"
+FDM_PRINTING_MIXIN_PATH = ROOT / "modules" / "printing" / "pages.py"
 
 
 def _parse(path: Path) -> ast.Module:

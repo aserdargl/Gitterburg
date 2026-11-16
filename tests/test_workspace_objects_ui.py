@@ -62,13 +62,11 @@ def test_solid_menu_to_texture_and_project_reopen(monkeypatch, tmp_path):
         assert opened_menus == [True]
         window.switch_main_tab("lattice")
         app.processEvents()
-        for shortcut in (window.header_objects_plus_button, window.generate_objects_plus_button):
-            assert shortcut.isVisible()
-            assert not shortcut.icon().isNull()
-            QTimer.singleShot(200, close_objects_menu)
-            QTest.mouseClick(shortcut, Qt.MouseButton.LeftButton)
-            QTest.qWait(250)
-        assert opened_menus == [True, True, True]
+        for output in (window.header_output_button, window.sticky_output_btn):
+            assert output.menu().actions()[-2].menu() is window.workspace_objects_menu
+            assert output.menu().actions()[-1].objectName() == "sampleSettingsAction"
+        assert not window.findChildren(QPushButton, "workspaceObjectsPlusButton")
+        assert not window.findChildren(QPushButton, "sampleNamingButton")
         window.switch_main_tab("texture")
         window.switch_sub_tab("Texture Studio")
         seen = []

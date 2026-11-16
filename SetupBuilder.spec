@@ -1,5 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+from pathlib import Path
+
 
 a = Analysis(
     ["setup_builder_ui.py"],
@@ -14,6 +16,11 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+# Qt on Windows uses system ICU. PATH may contain incompatible third-party ICU
+# builds (for example Poppler); bundling those breaks QtCore on startup.
+a.binaries = [entry for entry in a.binaries
+              if not (Path(entry[0]).name.lower().startswith("icu")
+                      and entry[0].lower().endswith(".dll"))]
 pyz = PYZ(a.pure)
 
 exe = EXE(

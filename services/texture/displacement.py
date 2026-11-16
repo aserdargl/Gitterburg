@@ -41,6 +41,16 @@ def apply_displacement(
     gap_mm: float = 1.0,
 ):
     """Displace selected mesh vertices through the canonical texture pipeline."""
+    parameters = (strength, scale, scale_u, scale_v, offset_u, offset_v,
+                  rotation_degrees, texture_smoothing, transition_smoothing, mask_smoothing, gap_mm)
+    if not np.isfinite(parameters).all():
+        raise ValueError("Texture parameters must be finite.")
+    if strength < 0 or scale <= 0 or scale_u <= 0 or scale_v <= 0 or texture_smoothing < 0 or gap_mm < 0:
+        raise ValueError("Depth, blur and gap must be nonnegative; texture scales must be positive.")
+    if direction not in {"Raised", "Engraved", "Both"}:
+        raise ValueError(f"Unsupported texture direction: {direction}")
+    if feature_size_mm is not None and (not np.isfinite(feature_size_mm) or feature_size_mm <= 0):
+        raise ValueError("Feature size must be finite and positive.")
     displaced = mesh.copy()
     selected_faces = valid_face_indices(displaced, selected_face_indices)
     vertex_ids, mask_weights = selected_vertex_weights(
@@ -50,7 +60,10 @@ def apply_displacement(
         return displaced
     normals = _surface_normals(displaced, selected_faces)
     heights = _sample_heights(displaced, vertex_ids, normals, texture_type, proj_mode, scale, custom_img_path, _transform(scale_u, scale_v, offset_u, offset_v, rotation_degrees), texture_smoothing, transition_smoothing, feature_size_mm, gap_mm)
-    points = np.asarray(displaced.points).copy()
+    if not np.isfinite(heights).all():
+        raise ValueError("Texture produced non-finite heights.")
+    heights = np.clip(heights, 0.0, 1.0)
+    points = np.asarray(displaced.points, dtype=float).copy()
     points[vertex_ids] += normals[vertex_ids] * (_directed_offsets(heights, strength, direction) * mask_weights)[:, None]
     displaced.points = points
     displaced.compute_normals(cell_normals=False, point_normals=True, inplace=True)

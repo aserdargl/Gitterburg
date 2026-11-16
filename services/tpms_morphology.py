@@ -59,6 +59,11 @@ def morphology_density_threshold(
     field: np.ndarray, mask: np.ndarray, density_pct: float, morphology: str, phase: str,
 ) -> float:
     """Return the morphology-specific threshold for a target solid fraction."""
+    from core.tiled_generation_context import tiled_generation_state
+
+    tiled = tiled_generation_state()
+    if tiled is not None:
+        return tiled.threshold(field, mask, density_pct, morphology, phase)
     if density_pct <= 0.0 or density_pct >= 100.0:
         raise ValueError("Relative density must be between 0 and 100.")
     if morphology == TPMS_SURFACE:

@@ -288,6 +288,12 @@ def build_grid(
     live-preview triggers with unchanged geometry settings) return the cached
     grid without recomputation.
     """
+    from core.tiled_generation_context import tiled_generation_state
+
+    tiled = tiled_generation_state()
+    if tiled is not None:
+        return tiled.grid(cell_size, dims, mesh_pts, boundary_type, radius_value,
+                          max_total_points, target_spacing_mm)
     cell_size = _coerce_cell_size(cell_size)
     dims = np.array(dims, dtype=float)
 
@@ -326,6 +332,12 @@ def build_graded_grid(
     that the spatial frequency matches the local cell size at every point.
     Results are cached by input parameters.
     """
+    from core.tiled_generation_context import tiled_generation_state
+
+    tiled = tiled_generation_state()
+    if tiled is not None:
+        return tiled.graded_grid(cell_start, cell_end, lengths, mesh_pts, boundary_type,
+                                 radius_value, max_total_points, target_spacing_mm, cell_middle)
     lengths = np.array(lengths, dtype=float)
     cell_start = _coerce_cell_size(cell_start)
     cell_end = _coerce_cell_size(cell_end)

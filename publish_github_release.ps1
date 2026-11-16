@@ -3,6 +3,7 @@ param(
     [string]$Repo = "Gitterburg-Releases",
     [string]$Version = "",
     [string]$InstallerPath = "",
+    [string]$ReleaseNotesFile = "",
     [int]$UpdateSequence = -1,
     [switch]$Draft,
     [switch]$DeleteOldReleases
@@ -37,7 +38,10 @@ function Run-Gh {
 
 function Normalize-Version {
     param([string]$Value)
-    return ($Value.Trim() -replace "^[vV]", "")
+    $python = Join-Path $root ".venv\Scripts\python.exe"
+    $identity = & $python -c 'import json,sys; from setup_release_version import normalize_release_version,selected_version_label,artifact_label,installer_basename; v=normalize_release_version(sys.argv[1]); print(json.dumps(dict(version=selected_version_label(sys.argv[1]),tag=artifact_label(v,tag=True),filename=installer_basename(sys.argv[1])+".exe")))' $Value
+    if ($LASTEXITCODE -ne 0) { throw "Invalid release name." }
+    return ($identity | ConvertFrom-Json)
 }
 
 function Read-BuildSequence {
@@ -54,8 +58,10 @@ function Read-BuildSequence {
 
 function Release-Notes {
     param([string]$VersionValue, [int]$SequenceValue, [bool]$SilentUpdate)
-    $text = "Gitterburg V$VersionValue setup release.`n`nupdateSequence: $SequenceValue"
+    $label = ConvertTo-Json -InputObject $VersionValue -Compress
+    $text = "Gitterburg $VersionValue setup release.`n`nupdateSequence: $SequenceValue`nreleaseLabel: $label"
     if ($SilentUpdate) { $text += "`nsilentUpdate: 1" }
+    if ($ReleaseNotesFile) { $text = (Get-Content -LiteralPath $ReleaseNotesFile -Raw) + "`n`n" + $text }
     return $text
 }
 
@@ -93,7 +99,8 @@ if (-not $Version) {
 if (-not $Version) {
     throw "Version is empty."
 }
-$Version = Normalize-Version $Version
+$identity = Normalize-Version $Version
+$Version = $identity.version
 if ($UpdateSequence -lt 0) {
     $UpdateSequence = Read-BuildSequence
 }
@@ -101,9 +108,7 @@ if ($UpdateSequence -lt 0) {
 $installer = if ($InstallerPath) {
     Get-Item -LiteralPath $InstallerPath
 } else {
-    Get-ChildItem -LiteralPath (Join-Path $root "dist_installer") -Filter "V$Version SetUp_Gitterburg.exe" |
-        Sort-Object LastWriteTime -Descending |
-        Select-Object -First 1
+    Get-Item -LiteralPath (Join-Path (Join-Path $root "dist_installer") $identity.filename) -ErrorAction SilentlyContinue
 }
 if (-not $installer) {
     throw "Installer not found for version $Version. Build setup first."
@@ -113,7 +118,7 @@ Assert-ReleaseSourceBranch
 
 $gh = Find-GitHubCli
 $repoFullName = "$Owner/$Repo"
-$tag = "V$Version"
+$tag = $identity.tag
 $manifestPath = [IO.Path]::ChangeExtension($installer.FullName, '.update.json')
 $silentUpdate = $false
 if (Test-Path -LiteralPath $manifestPath) {
@@ -172,7 +177,7 @@ if ($DeleteOldReleases) {
 if (Test-GhSuccess @("release", "view", $tag, "--repo", $repoFullName)) {
     Write-Host "Updating release $tag..."
     Run-Gh @("release", "upload", $tag, $installer.FullName, "--repo", $repoFullName, "--clobber")
-    Run-Gh @("release", "edit", $tag, "--repo", $repoFullName, "--notes", $notes)
+    Run-Gh @("release", "edit", $tag, "--repo", $repoFullName, "--title", "Gitterburg $Version", "--notes", $notes)
 } else {
     Write-Host "Creating release $tag..."
     $args = @(
@@ -188,4 +193,4 @@ if (Test-GhSuccess @("release", "view", $tag, "--repo", $repoFullName)) {
 }
 
 Write-Host "Uploaded $($installer.FullName)"
-Write-Host "Release URL: https://github.com/$repoFullName/releases/tag/$tag"
+Write-Host "Release URL: https://github.com/$repoFullName/releases/tag/$([Uri]::EscapeDataString($tag))"

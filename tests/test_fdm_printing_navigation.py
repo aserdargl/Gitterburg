@@ -23,7 +23,7 @@ from ui_components.main_window_mode_state_mixin import MainWindowModeStateMixin
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FDM_PAGE_PATH = ROOT / "ui_components" / "fdm_printing_page.py"
+FDM_PAGE_PATH = ROOT / "modules" / "printing" / "pages.py"
 MODE_STATE_PATH = ROOT / "ui_components" / "main_window_mode_state_mixin.py"
 
 
@@ -101,7 +101,9 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         self.assertFalse(w.sticky_actions_group.isHidden())
 
     def test_fdm_page_keeps_upper_content_compact_above_actions(self):
-        from PySide6.QtWidgets import QSizePolicy
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QApplication, QSizePolicy
+        from source_behavior_fixtures import containing_layout
 
         w = self.window
         select_mode(w, "printing", "FDM")
@@ -116,10 +118,25 @@ class FdmPrintingNavigationTest(unittest.TestCase):
                 w.page_meta["FDM"][key].sizePolicy().verticalPolicy(),
             )
         self.assertTrue(layout.itemAt(layout.count() - 1).spacerItem())
-        self.assertGreater(
-            layout.indexOf(w.page_meta["FDM"]["groups"][1]),
-            layout.indexOf(w.page_meta["FDM"]["title"]),
-        )
+        meta = w.page_meta["FDM"]
+        sections = meta["inspector_sections"]
+        controls = (meta["title"], sections["target"], sections["parameters"])
+        original_size = w.size()
+        try:
+            for width, height in ((1360, 880), (1120, 700)):
+                with self.subTest(width=width, height=height):
+                    w.resize(width, height)
+                    QApplication.processEvents()
+                    for widget in controls:
+                        self.assertIsNotNone(containing_layout(layout, widget))
+                        self.assertTrue(widget.isVisibleTo(page.widget()))
+                    for above, below in zip(controls, controls[1:]):
+                        bottom = above.mapTo(page.widget(), QPoint(0, above.height())).y()
+                        top = below.mapTo(page.widget(), QPoint()).y()
+                        self.assertLessEqual(bottom, top)
+        finally:
+            w.resize(original_size)
+            QApplication.processEvents()
         command = w.feature_workbench.command_bar.layout()
         self.assertEqual(command.count() - 2, command.indexOf(w.fdm_actions_group))
 

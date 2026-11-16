@@ -77,12 +77,12 @@ class ModelGenerationSettingsTest(unittest.TestCase):
         ):
             self.assertEqual(32_000_000, _slab_target_voxels({}))
 
-    def test_preview_always_requests_streaming_without_size_threshold(self) -> None:
-        """P must never restore the legacy single-volume generation path."""
-        self.assertTrue(
+    def test_preview_does_not_enable_chunked_mode(self) -> None:
+        """Preview quality and memory flags must not override the toggle."""
+        self.assertFalse(
             _requested_streaming({}, None, None, is_preview=True),
         )
-        self.assertTrue(_requested_streaming(
+        self.assertFalse(_requested_streaming(
             {PREVIEW_MEMORY_OPTIMIZED_KEY: True}, None, None,
         ))
 
@@ -103,12 +103,12 @@ class ModelGenerationSettingsTest(unittest.TestCase):
         self.assertTrue(_requested_streaming(values, 1.0, None, preview_target))
         self.assertTrue(_requested_streaming(values, 1.0, None, generate_target))
 
-    def test_large_generate_streams_without_a_hidden_request_flag(self) -> None:
-        """Large Generate requests must select partitioning from their size."""
+    def test_large_generate_does_not_enable_chunked_mode(self) -> None:
+        """Large grids must not override the toggle."""
         values = _browser_values(129.0, 1.0)
         values.pop(STREAMED_GENERATION_REQUESTED_KEY)
 
-        self.assertTrue(_requested_streaming(
+        self.assertFalse(_requested_streaming(
             values,
             1.0,
             None,
@@ -116,10 +116,12 @@ class ModelGenerationSettingsTest(unittest.TestCase):
         ))
 
     def test_browser_preview_streams_with_coarse_spacing(self) -> None:
-        """Large browser Preview must stream its centrally coarsened geometry."""
+        """The slab route must use centrally coarsened Preview geometry."""
+        from services.model_service import _generate_model
+
         marker = object()
         with patch("services.model_service.generate_model_streamed", return_value=marker) as streamed:
-            result = generate_model(
+            result = _generate_model(
                 "Normal",
                 _browser_values(100.0, 0.07),
                 point_budget=350_000,

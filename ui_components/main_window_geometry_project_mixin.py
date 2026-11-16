@@ -40,9 +40,10 @@ from ui_components.mesh_export_dialog import select_mesh_export_path
 from ui_components.render_style_constants import SURFACE_MESH_EDGE_OPACITY
 
 from app_version_fallback import APP_VERSION
+from ui_components.rustmech_transfer_mixin import RustMechTransferMixin
 
 
-class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgroundCallbacksMixin, TexturePreviewAsyncMixin, TextureSelectionMixin, MainWindowProjectStateMixin, MainWindowProjectFileMixin, LeftPanelStateMixin):
+class MainWindowGeometryProjectMixin(RustMechTransferMixin, AdvancedBrickPreviewMixin, GeometryBackgroundCallbacksMixin, TexturePreviewAsyncMixin, TextureSelectionMixin, MainWindowProjectStateMixin, MainWindowProjectFileMixin, LeftPanelStateMixin):
         def _load_imported_geometry_from_path(self, path: str, brep_deflection: float | None = None) -> None:
             """Load imported boundary geometry without blocking the UI thread."""
             self._start_background_task(
@@ -120,6 +121,10 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
 
         def stop_active_operations(self) -> bool:
             """Stop any active generation owned by the main window."""
+            batch = getattr(self, "_sample_batch_worker", None)
+            batch_stopped = batch is not None and batch.isRunning()
+            if batch_stopped:
+                batch.cancel()
             topology = getattr(self, "topology_workspace", None)
             if topology is not None:
                 topology.cancel()
@@ -127,9 +132,10 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
             stopped = self.cancel_active_background_tasks() or stopped
             if hasattr(self, "page_builder"):
                 stopped = self.page_builder.cancel_region_generation() or stopped
-            return stopped
+            return stopped or batch_stopped
 
         def _clear_current_model_state(self) -> None:
+            self._sample_naming_product = None
             self._reset_texture_history()
             self._close_main_render_settings()
             self._hide_visual_preview()
@@ -228,6 +234,10 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
 
         def _lattice_export_filename(self, fallback: str) -> str:
             """Return an export filename derived from the selected lattice."""
+            naming = getattr(self, "_configured_sample_name", None)
+            name = naming() if naming else ""
+            if name:
+                return name + Path(fallback).suffix
             selector = getattr(self, "inputs", {}).get(f"{self.current_mode}_type")
             model = getattr(self, "current_model", None)
             lattice_name = selector.currentText() if selector is not None else getattr(model, "title", "")
@@ -974,6 +984,22 @@ class MainWindowGeometryProjectMixin(AdvancedBrickPreviewMixin, GeometryBackgrou
             self._report_error("Brick apply failed: {reason}", "Brick Apply Error", "Unable to append brick shells to the STL mesh.", reason)
 
         def closeEvent(self, event) -> None:
+            sample_batch = getattr(self, "_sample_batch_worker", None)
+            if sample_batch is not None and sample_batch.isRunning():
+                sample_batch.cancel()
+                if not getattr(self, "_sample_batch_close_pending", False):
+                    self._sample_batch_close_pending = True
+                    sample_batch.finished.connect(self.close)
+                event.ignore()
+                return
+            morph_batch = getattr(self, "_morph_batch_worker", None)
+            if morph_batch is not None and morph_batch.isRunning():
+                morph_batch.cancelled.set()
+                if not getattr(self, "_morph_close_pending", False):
+                    self._morph_close_pending = True
+                    morph_batch.finished.connect(self.close)
+                event.ignore()
+                return
             topology = getattr(self, "topology_workspace", None)
             if topology is not None and not topology.prepare_close():
                 event.ignore()

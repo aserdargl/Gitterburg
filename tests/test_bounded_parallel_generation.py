@@ -162,7 +162,9 @@ def test_generate_model_selects_parallel_workers_automatically():
     from services.model_service import generate_model
     values = dict(length=6., width=6., height=6., mesh=.1, boundary="Cuboid",
                   radius=0., cell=2., density=30., tpms="Gyroid", lattice_family="tpms")
-    with patch("services.model_service.current_generation_target_voxels", return_value=100_000):
+    from services.model_service_constants import STREAMED_GENERATION_REQUESTED_KEY
+    values[STREAMED_GENERATION_REQUESTED_KEY] = True
+    with patch("services.performance_runtime.current_generation_target_voxels", return_value=100_000):
         model = generate_model("Normal", values)
     try:
         assert isinstance(model.mesh_chunks, DiskMeshChunks)

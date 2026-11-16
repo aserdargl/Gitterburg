@@ -8,6 +8,18 @@ from services.result import Result
 from services.streaming_safety_constants import FULL_GRID_FALLBACK_ERROR
 
 
+def full_grid_memory_point_limit() -> int:
+    """Normal Mode uses the full-grid RAM budget, not a streamed block limit."""
+    from services.performance_constants import GENERATION_BYTES_PER_VOXEL_ESTIMATE, MEMORY_RESERVE_BYTES
+    from services.performance_runtime import current_performance_settings
+    from services.system_resources import current_system_resources
+
+    settings = current_performance_settings()
+    resources = current_system_resources()
+    usable = max(0, resources.available_memory_bytes - MEMORY_RESERVE_BYTES)
+    return min(settings.cache_byte_limit, usable) // GENERATION_BYTES_PER_VOXEL_ESTIMATE
+
+
 def validate_full_grid_fallback(
     values: dict[str, Any], spacing_mm: float | None,
     point_budget: int | None, target_voxels: int,

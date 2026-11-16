@@ -58,6 +58,11 @@ def assemble_region_project_model(
     interphase_models: list[dict[str, Any]],
 ) -> GeneratedModel:
     """Assemble generated region and interphase models into one project model."""
+    sources=list(region_models.values())+[item["model"] for item in interphase_models]
+    if any(getattr(model,"mesh_chunks",()) for model in sources) or sum(len(model.faces) for model in sources)>250_000:
+        from services.chunked_region_assembly import assemble_chunked_regions
+
+        return assemble_chunked_regions(project,region_models,interphase_models)
     parts = _combined_parts(project, region_models, interphase_models)
     arrays = _combined_arrays(project, parts)
     return GeneratedModel(**_project_model_payload(project, region_models, interphase_models, parts, arrays))
@@ -70,6 +75,10 @@ def replace_region_in_project_model(
     region_model: GeneratedModel,
 ) -> GeneratedModel:
     """Replace a single region mesh inside an assembled region project model."""
+    if getattr(current_model,"mesh_chunks",()) or getattr(region_model,"mesh_chunks",()):
+        from services.chunked_region_assembly import replace_chunked_region
+
+        return replace_chunked_region(current_model,project,region_index,region_model)
     ranges = _replaceable_ranges(current_model, project, region_index)
     parts = _replacement_parts(current_model, project, region_index, region_model, ranges)
     arrays = _replacement_arrays(parts)
@@ -77,6 +86,8 @@ def replace_region_in_project_model(
 
 
 def _clone_payload(model: GeneratedModel) -> dict[str, Any]:
+    from services.chunked_region_assembly import copied_mesh_chunks
+
     return {
         "vertices": np.asarray(model.vertices, dtype=np.float32).copy(),
         "faces": np.asarray(model.faces, dtype=np.int32).copy(),
@@ -84,6 +95,10 @@ def _clone_payload(model: GeneratedModel) -> dict[str, Any]:
         "thickness_field": getattr(model, "thickness_field", 0.0),
         "visualization_field": _copied_optional_array(getattr(model, "visualization_field", None)),
         "visualization_label": str(getattr(model, "visualization_label", "") or ""),
+        "mesh_chunks":copied_mesh_chunks(model),
+        "solid_field_store":getattr(model,"solid_field_store",None),
+        "raw_field_store":getattr(model,"raw_field_store",None),
+        "threshold_field_store":getattr(model,"threshold_field_store",None),
         **_clone_metadata_payload(model),
     }
 

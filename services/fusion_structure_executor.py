@@ -31,7 +31,9 @@ def evaluate_fusion_structures(
     task: StructureTask,
 ) -> FusionStructureBatch:
     """Evaluate structures in stable input order with bounded CPU workers."""
-    workers = fusion_structure_workers(len(structures), voxel_count)
+    from core.tiled_generation_context import tiled_generation_state
+
+    workers = 1 if tiled_generation_state() is not None else fusion_structure_workers(len(structures), voxel_count)
     started = perf_counter()
     results = _ordered_results(structures, task, workers)
     elapsed = perf_counter() - started

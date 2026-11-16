@@ -21,6 +21,7 @@ from services.structure_item_catalog import canonical_structure_item
 from services.structure_equation_choice import items_with_equation_choice
 from services.lattice_variant_constants import LATTICE_VARIANT_KEY
 from services.z_origin import z_origin_input_key
+from .inspector_control_heights import FORM_LABEL_MIN_WIDTH
 from services.z_origin_constants import (
     Z_ORIGIN_LABEL,
     Z_ORIGIN_OPTIONS,
@@ -900,7 +901,9 @@ class ModePageFieldsMixin:
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(self._form_row_spacing_px())
             label = QLabel(label_text, row_widget)
-            label.setMinimumWidth(self._form_label_min_width_px())
+            label_width = self._form_label_min_width_px()
+            label.setProperty(FORM_LABEL_MIN_WIDTH, label_width)
+            label.setMinimumWidth(label_width)
 
             if is_dropdown:
                 widget = QComboBox(row_widget)

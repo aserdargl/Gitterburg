@@ -51,6 +51,7 @@ installer_assets/solidworks_addin/
 viewport.jpeg
 
 artifacts/
+setupmaker_settings.json
 
 # MemPalace per-project files (issue #185)
 mempalace.yaml

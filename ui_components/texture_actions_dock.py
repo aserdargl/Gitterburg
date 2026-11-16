@@ -11,8 +11,11 @@ def sync_workspace_preview_label(owner) -> None:
 
     button = owner.sticky_preview_btn
     label = "Onizleme" if owner.current_language == "TR" else "Preview"
-    button.setProperty(COMMAND_TEXT_OPTIONS_PROPERTY, (STICKY_PREVIEW_BUTTON_TEXT, "Preview", "Onizleme"))
-    button.setText(label if owner.current_mode == PATTERN_MODE else STICKY_PREVIEW_BUTTON_TEXT)
+    # Keep this shared slot compact so naming stays accessible beside Objects.
+    button.setProperty(COMMAND_TEXT_OPTIONS_PROPERTY, (STICKY_PREVIEW_BUTTON_TEXT,))
+    button.setText(STICKY_PREVIEW_BUTTON_TEXT)
+    if owner.current_mode == PATTERN_MODE:
+        button.setToolTip(label)
     button.setAccessibleName(label)
     button.setFixedWidth(command_button_width(button, bool(button.property("commandCompact"))))
 

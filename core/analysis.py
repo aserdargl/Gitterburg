@@ -36,6 +36,11 @@ def find_density_threshold(
     density_pct: float,
 ) -> float:
     """Return the exact discrete threshold for *density_pct* % solid voxels."""
+    from core.tiled_generation_context import tiled_generation_state
+
+    tiled = tiled_generation_state()
+    if tiled is not None:
+        return tiled.threshold(field_values, mask, density_pct, "Sheet", "Phase A")
     if density_pct <= 0 or density_pct >= 100:
         raise ValueError("Relative density must be between 0 and 100.")
     rust_threshold = _RUST_ANALYSIS_BACKEND.find_density_threshold(field_values, mask, density_pct)
@@ -78,6 +83,11 @@ def extract_solid_mesh(
     real_z: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Extract a solid surface, recontouring when fast cleanup damages connectivity."""
+    from core.surface_extraction_context import active_surface_extractor
+
+    extractor = active_surface_extractor()
+    if extractor is not None:
+        return extractor(signed_field, real_x, real_y, real_z)
     return _extract_solid_mesh_vtk(signed_field, real_x, real_y, real_z)
 
 
@@ -254,6 +264,11 @@ def extract_partitioned_solid_mesh(
     worker_count: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Extract an exact surface using the measured worker policy."""
+    from core.surface_extraction_context import active_surface_extractor
+
+    extractor = active_surface_extractor()
+    if extractor is not None:
+        return extractor(signed_field, real_x, real_y, real_z)
     slab_bounds = _surface_slab_bounds(signed_field.shape[2], worker_count)
     if len(slab_bounds) <= 1:
         return _extract_solid_mesh_vtk(signed_field, real_x, real_y, real_z)

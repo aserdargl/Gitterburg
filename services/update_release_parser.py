@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import json
 import re
 
 from services.result import Result
 from services.update_info import UpdateInfo
-from services.update_service_constants import SETUP_ASSET_PREFIX
 from services.update_version import is_newer_version
+from setup_release_version import installer_basename
 
 
 def parse_latest_update(
@@ -23,6 +24,11 @@ def parse_latest_update(
 def _parse_payload(payload: dict, current_version: str, current_sequence: int) -> Result[UpdateInfo | None]:
     tag_name = str(payload.get("tag_name") or "")
     release_version = tag_name.lstrip("vV") or str(payload.get("name") or "")
+    label_match = re.search(r'^releaseLabel:\s*(".*")\s*$', str(payload.get("body") or ""), re.MULTILINE)
+    if label_match:
+        label = json.loads(label_match.group(1))
+        if isinstance(label, str) and label.strip() and all(char.isprintable() for char in label):
+            release_version = label
     update_sequence = parse_update_sequence(payload)
     if not is_update_available(release_version, current_version, update_sequence, current_sequence):
         return Result.ok(None)
@@ -54,7 +60,7 @@ def parse_update_sequence(payload: dict) -> int:
 def _find_installer_asset(payload: dict) -> dict | None:
     for asset in payload.get("assets") or []:
         name = str(asset.get("name") or "")
-        if name.lower().endswith(".exe") and "setup" in name.lower():
+        if name.lower().endswith(".exe") and ("setup" in name.lower() or name.lower().endswith(" gitterburg.exe")):
             return asset
     return None
 
@@ -78,5 +84,5 @@ def _build_update_info(
 
 
 def _fallback_name(release_version: str) -> str:
-    return f"V{release_version} {SETUP_ASSET_PREFIX}.exe"
+    return f"{installer_basename(release_version)}.exe"
 

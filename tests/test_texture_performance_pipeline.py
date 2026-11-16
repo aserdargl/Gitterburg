@@ -112,7 +112,7 @@ def test_large_preview_task_returns_exact_worker_owned_geometry() -> None:
 
 def test_texture_page_uses_thumbnail_gallery_and_direct_effect_preview() -> None:
     """Effect choices preview directly while numeric changes remain Live-gated."""
-    source = open("ui_components/texture_studio_mixin.py", encoding="utf-8").read()
+    source = open("modules/texture/pages.py", encoding="utf-8").read()
     action_source = open("ui_components/texture_preview_async_mixin.py", encoding="utf-8").read()
     state_source = open("ui_components/main_window_state.py", encoding="utf-8").read()
     assert "effect_gallery = TextureEffectGallery" in source
@@ -128,7 +128,7 @@ def test_texture_page_uses_thumbnail_gallery_and_direct_effect_preview() -> None
 
 def test_texture_page_uses_requested_action_and_history_layout() -> None:
     """History stays in the form while actions live in the fixed dock."""
-    source = open("ui_components/texture_studio_mixin.py", encoding="utf-8").read()
+    source = open("modules/texture/pages.py", encoding="utf-8").read()
     dock = open("ui_components/texture_actions_dock.py", encoding="utf-8").read()
     assert "operation_tree_group.layout().insertWidget(0, history_controls" in source
     assert "_make_texture_actions_group" not in source

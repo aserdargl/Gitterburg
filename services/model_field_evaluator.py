@@ -195,7 +195,11 @@ def _implicit_axis_derivative(equation, parameters, grids, axis, epsilon) -> np.
 
 
 def _implicit_distance_approximation(field: np.ndarray, lengths: list[float]) -> np.ndarray:
-    spacing = [length / max(size - 1, 1) for length, size in zip(lengths, field.shape)]
+    from core.tiled_generation_context import tiled_generation_state
+
+    tiled = tiled_generation_state()
+    shape = field.shape if tiled is None else tiled.shape
+    spacing = [length / max(size - 1, 1) for length, size in zip(lengths, shape)]
     gradients = np.gradient(np.asarray(field, dtype=np.float64), *spacing)
     gradient_norm = np.sqrt(sum(component * component for component in gradients))
     distance = np.abs(field) / np.maximum(gradient_norm, 1e-9)

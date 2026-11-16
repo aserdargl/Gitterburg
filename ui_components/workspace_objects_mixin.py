@@ -14,6 +14,26 @@ from ui_components.icon_button_constants import HEADER_ICON_SIZE, IconName
 class WorkspaceObjectsMixin:
     """Connect complete product generation to reusable, independent surfaces."""
 
+    def build_sample_naming_button(self):
+        button = QPushButton("R")
+        button.setObjectName("sampleNamingButton")
+        button.setToolTip("Numune adlandirma / Sample naming")
+        button.setAccessibleName("Sample naming")
+        configure_command_button(button, COMMAND_BUTTON_HEIGHT)
+        button.clicked.connect(self.open_sample_settings)
+        return button
+
+    def open_sample_settings(self):
+        from ui_components.sample_naming import SampleNamingDialog
+        SampleNamingDialog(self).exec()
+
+    def _configured_sample_name(self):
+        from ui_components.sample_naming import configured_name
+        snapshot = getattr(self, "_sample_naming_product", None)
+        if snapshot and snapshot[0] == id(getattr(self, "current_model", None)):
+            return configured_name(self, snapshot[1])
+        return configured_name(self)
+
     def build_workspace_objects_plus_button(self) -> QPushButton:
         """Build a compact shortcut to the same object commands."""
         button = QPushButton()
@@ -58,6 +78,17 @@ class WorkspaceObjectsMixin:
 
     def add_workspace_object(self, send_to_texture: bool = False) -> None:
         """Ask for a name, then snapshot the complete current product."""
+        if self._configured_sample_name():
+            def automatic_capture():
+                from services.sample_naming import unique_name
+                name = unique_name(self._configured_sample_name(),
+                                   [item.name for item in self.workspace_objects.objects()])
+                self._capture_workspace_object(name, send_to_texture)
+            if self._has_independent_step_product():
+                automatic_capture()
+            else:
+                self.ensure_product_for_action(automatic_capture)
+            return
         tr = self.current_language == "TR"
         name, accepted = QInputDialog.getText(
             self, "Nesnelere ekle" if tr else "Add to Objects",

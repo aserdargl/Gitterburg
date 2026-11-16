@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QApplication, QTabBar
 
 from ui_components.feature_catalog import build_feature_routes
 from ui_components.navigation import NavigationBuilder
-from constants import C_BTN_BLUE
+from ui_components.navigation_styles import C_BTN_BLUE
 from ui_components.navigation_constants import MAIN_MODE_TAB_BACKGROUND
 
 

@@ -1002,9 +1002,20 @@ class RenderCameraSceneMixin:
             return True
 
         def _render_mesh_chunks(self, render_color: str, reset_camera: bool) -> None:
+            from ui_components.render_color_preparation import prepare_chunk_cell_colors
+
             self._prepare_chunked_scene()
             meshes = [create_render_mesh(part, render_color) for part in self.current_mesh_parts]
-            for mesh in meshes:
+            offset=0
+            bounds=self._chunked_bounds()
+            highlight=(getattr(self,"multiple_selection_highlight_enabled",True),
+                       getattr(self,"multiple_selected_index",0))
+            for mesh,part in zip(meshes,self.current_mesh_parts):
+                if not self._scalar_overlay_enabled():
+                    colors=prepare_chunk_cell_colors(part,self.current_model,offset,bounds,highlight)
+                    if colors is not None:
+                        self._set_direct_cell_rgba_colors(mesh,colors)
+                offset+=part.n_cells
                 self._style_main_mesh_actor(mesh.actor)
                 self._mark_actor_geometry_static(mesh.actor)
                 self.plotter.add(mesh)

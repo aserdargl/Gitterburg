@@ -145,6 +145,8 @@ def _points_inside_model(points: np.ndarray, model: GeneratedModel) -> np.ndarra
         return None
 
 def _contact_axis(left_model: GeneratedModel, right_model: GeneratedModel) -> np.ndarray | None:
+    if getattr(left_model,"mesh_chunks",()) or getattr(right_model,"mesh_chunks",()):
+        return _chunked_contact_axis(left_model,right_model)
     left_vertices = np.asarray(left_model.vertices, dtype=np.float32)
     right_vertices = np.asarray(right_model.vertices, dtype=np.float32)
     if left_vertices.size == 0 or right_vertices.size == 0:
@@ -187,11 +189,50 @@ def _penetrating_region_selection(
     return "left" if left_volume <= right_volume else "right"
 
 def _model_bbox_volume(model: GeneratedModel) -> float:
+    if getattr(model,"mesh_chunks",()):
+        from services.model_mesh_parts import model_mesh_bounds
+
+        lower,upper=model_mesh_bounds(model)
+        return float(np.prod(np.maximum(upper-lower,1e-6)))
     vertices = np.asarray(model.vertices, dtype=np.float32)
     if vertices.size == 0:
         return 0.0
     spans = np.maximum(np.max(vertices, axis=0) - np.min(vertices, axis=0), 1e-6)
     return float(np.prod(spans))
+
+
+def _chunked_contact_axis(left,right):
+    from services.model_mesh_parts import iter_model_mesh_parts,model_mesh_bounds
+
+    best=np.inf
+    direction=None
+    for a in iter_model_mesh_parts(left):
+        if not len(a.faces):
+            continue
+        lo,hi=a.vertices.min(axis=0),a.vertices.max(axis=0)
+        for b in iter_model_mesh_parts(right):
+            if not len(b.faces):
+                continue
+            blo,bhi=b.vertices.min(axis=0),b.vertices.max(axis=0)
+            gap=np.maximum(np.maximum(lo-bhi,blo-hi),0)
+            if np.linalg.norm(gap)>best:
+                continue
+            pa,pb=_closest_surface_points(a.vertices,a.faces,b.vertices,b.faces)
+            delta=np.asarray(pb-pa,np.float64)
+            distance=float(np.linalg.norm(delta))
+            if distance<best:
+                best=distance;direction=delta
+            if best<=1e-6:
+                break
+        if best<=1e-6:
+            break
+    if direction is None or best<=1e-6:
+        a=model_mesh_bounds(left);b=model_mesh_bounds(right)
+        direction=(b[0]+b[1]-a[0]-a[1])*.5
+        best=float(np.linalg.norm(direction))
+    if best<=1e-6:
+        return np.array([1.,0.,0.],np.float32)
+    return np.asarray(direction/best,np.float32)
 
 def _penetrate_model_vertices(
     model: GeneratedModel,
@@ -201,8 +242,33 @@ def _penetrate_model_vertices(
     params: dict[str, Any],
     *,
     positive_side: bool,
+    _projection_bounds=None,
 ) -> None:
     if method_key == NO_MERGE_KEY:
+        return
+    if getattr(model,"mesh_chunks",()):
+        from dataclasses import replace
+        from services.disk_mesh_chunks import DiskMeshChunks
+        from services.mesh_chunk import MeshChunk
+
+        axis=np.asarray(axis,np.float32)
+        axis=axis/max(float(np.linalg.norm(axis)),1e-6)
+        low,high=np.inf,-np.inf
+        for part in model.mesh_chunks:
+            if len(part.vertices):
+                projection=part.vertices@axis
+                low=min(low,float(projection.min()));high=max(high,float(projection.max()))
+        chunks=DiskMeshChunks()
+        try:
+            for part in model.mesh_chunks:
+                local=replace(model,vertices=part.vertices,faces=part.faces,mesh_chunks=())
+                _penetrate_model_vertices(local,axis,tolerance,method_key,params,
+                                          positive_side=positive_side,_projection_bounds=(low,high))
+                chunks.append(MeshChunk(local.vertices,local.faces))
+            model.mesh_chunks=chunks
+        except BaseException:
+            chunks.close()
+            raise
         return
     vertices = np.asarray(model.vertices, dtype=np.float32)
     if vertices.size == 0:
@@ -210,15 +276,16 @@ def _penetrate_model_vertices(
     axis = np.asarray(axis, dtype=np.float32)
     axis = axis / max(float(np.linalg.norm(axis)), 1e-6)
     projections = vertices @ axis
-    span = float(np.max(projections) - np.min(projections))
+    minimum,maximum=(float(np.min(projections)),float(np.max(projections))) if _projection_bounds is None else _projection_bounds
+    span = maximum-minimum
     if span <= 1e-6:
         return
     band, strength, center_shift, profile_power = _penetration_profile_settings(method_key, params, span, tolerance)
     if positive_side:
-        distance_from_contact_side = float(np.max(projections)) - projections - center_shift
+        distance_from_contact_side = maximum - projections - center_shift
         direction = axis
     else:
-        distance_from_contact_side = projections - float(np.min(projections)) - center_shift
+        distance_from_contact_side = projections - minimum - center_shift
         direction = -axis
     t = np.clip(1.0 - (distance_from_contact_side / max(band, 1e-6)), 0.0, 1.0)
     weights = _penetration_weights(t, method_key, params, profile_power)
@@ -534,8 +601,13 @@ def generate_merged_region_project(project: RegionProject, preview: bool = False
         "merge_axis": axis,
     }
 
-    model = _generate_model("Hybrid", values, mesh_pts_override=None, point_budget=None)
-    model.vertices = np.asarray(model.vertices, dtype=np.float32) + origin
+    from services.progressive_generation import progressive_mesh_transform
+
+    with progressive_mesh_transform(lambda vertices: vertices + origin):
+        model = _generate_model("Hybrid", values, mesh_pts_override=None, point_budget=None)
+    from services.model_mesh_parts import translate_model_mesh
+
+    translate_model_mesh(model,origin)
     model.title = "Region Designer Merge"
     model.description = " | ".join(
         f"{region.name}={region.family}:{region.structure}" for region in project.regions

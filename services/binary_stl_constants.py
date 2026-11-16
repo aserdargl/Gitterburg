@@ -5,7 +5,8 @@ import numpy as np
 
 BINARY_STL_HEADER_BYTES = 80
 BINARY_STL_COUNT_BYTES = 4
-BINARY_STL_MIN_NORMAL_LENGTH = 1.0e-12
+# A positive area cutoff punches holes in otherwise closed fine-resolution meshes.
+BINARY_STL_MIN_NORMAL_LENGTH = 0.0
 BINARY_STL_TRIANGLE_DTYPE = np.dtype(
     [
         ("normal", "<f4", (3,)),

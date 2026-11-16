@@ -68,6 +68,11 @@ def stochastic_foam_field(
     smoothing_sigma: float,
     rng_seed: int,
 ) -> np.ndarray:
+    from core.tiled_generation_context import tiled_generation_state
+
+    tiled = tiled_generation_state()
+    if tiled is not None:
+        return tiled.foam(smoothing_sigma,rng_seed)
     rng = np.random.default_rng(int(rng_seed))
     noise = rng.standard_normal(shape, dtype=np.float32)
     sigma = max(float(smoothing_sigma), 0.25)

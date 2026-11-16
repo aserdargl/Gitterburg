@@ -4,23 +4,26 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
 
 from constants import (
-    C_BG_PANEL, C_BG_SOFT, C_BORDER, C_TEXT_BLUE, COLLAPSIBLE_GROUP_TITLE_CLICK_HEIGHT,
+    C_TEXT_BLUE, COLLAPSIBLE_GROUP_TITLE_CLICK_HEIGHT,
     COLLAPSIBLE_GROUP_TITLE_TEXT_COLOR,
 )
 from .section_header_constants import (
+    COMPACT_HEADER_HEIGHT,
     HEADER_ARROW_CENTER, HEADER_ARROW_HALF_SIZE, HEADER_BORDER_INSET,
     HEADER_END_INSET, HEADER_FONT_SIZE, HEADER_PEN_WIDTH, HEADER_RADIUS,
     HEADER_TEXT_INSET,
 )
+from .inspector_typography import INSPECTOR_MIN_FONT_PT
 
 
-def paint_section_header(group, title: str, hovered: bool, *, show_arrow: bool = True) -> None:
+def paint_section_header(group, title: str, hovered: bool, *, show_arrow: bool = True, compact: bool = False) -> None:
     """Draw a stable header with disclosure, elided text, and keyboard focus."""
     painter = QPainter(group)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    rect = QRectF(0, 0, group.width(), COLLAPSIBLE_GROUP_TITLE_CLICK_HEIGHT)
-    painter.setPen(QPen(QColor(C_BORDER), HEADER_BORDER_INSET))
-    painter.setBrush(QColor(C_BG_SOFT if hovered else C_BG_PANEL))
+    height = COMPACT_HEADER_HEIGHT if compact else COLLAPSIBLE_GROUP_TITLE_CLICK_HEIGHT
+    rect = QRectF(0, 0, group.width(), height)
+    painter.setPen(QPen(QColor("#3978BE" if hovered else "#A6B8CA"), HEADER_BORDER_INSET))
+    painter.setBrush(QColor("#DCEEFF" if hovered else "#E5ECF4"))
     inset = HEADER_BORDER_INSET
     painter.drawRoundedRect(rect.adjusted(inset, inset, -inset, -inset), HEADER_RADIUS, HEADER_RADIUS)
     _paint_label(painter, rect, title)
@@ -33,7 +36,8 @@ def paint_section_header(group, title: str, hovered: bool, *, show_arrow: bool =
 
 def _paint_label(painter, rect, title):
     font = painter.font()
-    font.setPixelSize(HEADER_FONT_SIZE)
+    points = font.pointSizeF() if font.pointSizeF() > 0 else font.pixelSize() * 72.0 / painter.device().logicalDpiY()
+    font.setPointSizeF(max(INSPECTOR_MIN_FONT_PT, points, HEADER_FONT_SIZE * 72.0 / painter.device().logicalDpiY()))
     font.setWeight(QFont.Weight.DemiBold)
     painter.setFont(font)
     painter.setPen(QColor(COLLAPSIBLE_GROUP_TITLE_TEXT_COLOR))

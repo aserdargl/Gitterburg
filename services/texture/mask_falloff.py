@@ -17,12 +17,23 @@ def selected_vertex_weights(
     selected = valid_face_indices(mesh, face_indices)
     if not selected:
         return np.empty(0, dtype=np.int64), np.empty(0, dtype=float)
-    triangles = np.asarray(mesh.faces).reshape(-1, 4)[:, 1:][sorted(selected)]
+    all_triangles = np.asarray(mesh.faces).reshape(-1, 4)[:, 1:]
+    triangles = all_triangles[sorted(selected)]
     vertices, weights = _falloff_weights(triangles, max(1, int(smooth_rings)))
+    # A vertex can touch an unselected face even without a shared boundary edge.
+    # Pin every such vertex, including in coarse-patch fallback mode.
+    shared = np.zeros(len(vertices), dtype=bool)
+    if len(selected) < len(all_triangles):
+        unselected = np.ones(len(all_triangles), dtype=bool)
+        unselected[list(selected)] = False
+        used_by_unselected = np.zeros(mesh.n_points, dtype=bool)
+        used_by_unselected[all_triangles[unselected]] = True
+        shared = used_by_unselected[vertices]
+        weights[shared] = 0.0
     movable = weights > 0.0
     if np.any(movable) or not allow_boundary_fallback:
         return vertices[movable], weights[movable]
-    return vertices, np.ones(len(vertices), dtype=float)
+    return vertices[~shared], np.ones(np.count_nonzero(~shared), dtype=float)
 
 
 def _falloff_weights(triangles: np.ndarray, rings: int) -> tuple[np.ndarray, np.ndarray]:
@@ -55,7 +66,8 @@ def _propagate_weights(edges: np.ndarray, frontier: np.ndarray, weights: np.ndar
         frontier[:] = False
         frontier[next_vertices] = True
         visited[next_vertices] = True
-        weights[next_vertices] = distance / rings
+        fraction = distance / rings
+        weights[next_vertices] = fraction * fraction * (3.0 - 2.0 * fraction)
 
 
 def _boundary_vertices(triangles: np.ndarray) -> np.ndarray:

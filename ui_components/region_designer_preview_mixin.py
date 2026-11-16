@@ -696,5 +696,7 @@ def _generate_and_export_region_project(project, path: str, mesh_format: str) ->
     from services.region_project_generation import generate_region_project
 
     model = generate_region_project(project, preview=False)
-    export_mesh(path, model.vertices, model.faces, mesh_format)
+    from services.mesh_exporter import export_model_mesh
+
+    export_model_mesh(path,model,mesh_format)
     return path

@@ -30,7 +30,7 @@ def prepare_adaptive_texture_mesh(mesh, selected_faces, resolution_mm: float, ma
     selected = valid_face_indices(mesh, selected_faces)
     if not selected:
         return Result.fail("Select one or more valid surface faces.")
-    if resolution_mm <= 0.0:
+    if not np.isfinite(resolution_mm) or resolution_mm <= 0.0 or max_faces <= 0:
         return Result.fail("Adaptive Texture limits are invalid.")
     try:
         prepared = _unrefined(mesh, selected) if max_faces <= mesh.n_cells else _prepare(mesh, selected, resolution_mm, max_faces)

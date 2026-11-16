@@ -2,6 +2,7 @@
 import logging
 from PySide6.QtWidgets import QGroupBox, QScrollArea
 from .button_styles import axis_button_style
+from .compact_inspector import CompactInspector
 from .compact_button_tooltips import set_axis_view_purpose
 from .render_camera_constants import CAMERA_VIEW_BUTTON_ICONS, CAMERA_VIEW_BUTTON_LABELS, CAMERA_VIEW_BUTTON_NAMES, CAMERA_VIEW_CONTROL_WIDTH, CAMERA_VIEW_ICON_SIZE, CAMERA_VIEW_PAIR_SPACING, RENDER_VIEW_BUTTON_LABEL, RENDER_VIEW_BUTTON_TOOLTIP
 from .right_toolbar_controls import CameraViewButton, ClickableGroupBox, RIGHT_TOOLBAR_CONTROLS_OBJECT_NAME, RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN, RIGHT_TOOLBAR_SCROLL_OBJECT_NAME, fit_group_box_to_contents, right_toolbar_background_style
@@ -10,6 +11,7 @@ from importlib import metadata
 
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QIcon
+from shiboken6 import isValid
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton,
     QSizePolicy, QSplitter, QStackedWidget, QStyle, QVBoxLayout, QWidget,
@@ -334,6 +336,7 @@ class MainWindowLayoutMixin:
         self.stacked_widget = QStackedWidget()
         self.page_index_by_mode = {}
         self._created_mode_pages = set()
+        self._grouped_inspectors = {}
         for mode in self.all_modes:
             self.page_index_by_mode[mode] = self.stacked_widget.count()
             self.stacked_widget.addWidget(QWidget())
@@ -370,6 +373,9 @@ class MainWindowLayoutMixin:
             self.page_builder._incremental_page_container = None
         page.setGeometry(self.stacked_widget.contentsRect())
         for widget in [page, *page.findChildren(QWidget)]:
+            # Deferred removals can complete between GUI slices.
+            if not isValid(widget):
+                continue
             widget.ensurePolished()
             if widget.layout() is not None:
                 widget.layout().activate()
@@ -390,6 +396,10 @@ class MainWindowLayoutMixin:
 
     def _install_mode_page(self, mode: str, index: int, page: QWidget, *, select=True) -> None:
         """Replace a lazy placeholder with its completed mode page."""
+        if isinstance(page, QScrollArea):
+            self._grouped_inspectors[mode] = CompactInspector(
+                page, self.page_meta.get(mode, {}), self.current_language, mode,
+            )
         old_widget = self.stacked_widget.widget(index)
         # Removing the active placeholder first would show another page and
         # lay out its entire tree before immediately hiding it again.

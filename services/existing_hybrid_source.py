@@ -26,9 +26,13 @@ class ExistingHybridSource:
         cls, model: object, base_values: dict[str, Any], fingerprint: str
     ) -> "ExistingHybridSource":
         """Build and validate a conversion source from a generated model."""
-        raw = _field_array(getattr(model, "field_view_field", None), "implicit field")
-        signed = _field_array(getattr(model, "solid_signed_field", None), "signed field")
-        threshold = _threshold_array(getattr(model, "thickness_field", None), raw.shape)
+        raw_store=getattr(model,"raw_field_store",None)
+        signed_store=getattr(model,"solid_field_store",None)
+        threshold_store=getattr(model,"threshold_field_store",None)
+        raw = _field_array(raw_store if raw_store is not None else getattr(model, "field_view_field", None), "implicit field")
+        signed = _field_array(signed_store if signed_store is not None else getattr(model, "solid_signed_field", None), "signed field")
+        threshold = _threshold_array(threshold_store if threshold_store is not None else getattr(model, "thickness_field", None),
+                                     raw.shape,lazy=raw_store is not None)
         _require_matching_shapes(raw, threshold, signed)
         density = _density_percent(model, signed)
         return cls(
@@ -51,15 +55,25 @@ class ExistingHybridSource:
 
 
 def _field_array(value: object, label: str) -> np.ndarray:
+    from services.disk_scalar_field import DiskScalarField
+
+    if isinstance(value,DiskScalarField):
+        return value
     if value is None or np.isscalar(value):
         raise ValueError(f"The generated model has no reusable {label}.")
     return np.asarray(value, dtype=np.float32)
 
 
-def _threshold_array(value: object, shape: tuple[int, ...]) -> np.ndarray:
+def _threshold_array(value: object, shape: tuple[int, ...],*,lazy=False) -> np.ndarray:
+    from services.disk_scalar_field import DiskScalarField,ConstantScalarField
+
+    if isinstance(value,DiskScalarField):
+        return value
     if value is None:
         raise ValueError("The generated model has no reusable threshold field.")
     if np.isscalar(value):
+        if lazy:
+            return ConstantScalarField(value,shape)
         return np.full(shape, float(value), dtype=np.float32)
     return np.asarray(value, dtype=np.float32)
 

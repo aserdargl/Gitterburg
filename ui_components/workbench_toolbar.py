@@ -4,14 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton
 
 from constants import C_BTN_BEIGE, C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED
 from services.application_edition_constants import PUBLIC_RELEASE_CAD_MAIN_TAB_ID
 from services.application_edition_policy import is_main_tab_available
 from .compact_button_tooltips import set_language_button_purpose
 from .feature_workbench_constants import (
-    VIEW_FIT_ZOOM_FACTOR,
     WORKBENCH_PROJECT_ICON_BUTTON_WIDTH,
     WORKBENCH_TOOLBAR_HEIGHT,
 )
@@ -20,6 +19,7 @@ from .navigation_constants import MAIN_MODE_TAB_HEIGHT, MAIN_MODE_TAB_TOTAL_WIDT
 from .navigation_styles import main_tab_action_style
 from .workbench_styles import workbench_stylesheet
 from .sticky_actions_bar import build_output_button
+from .window_pin import install_window_pin
 
 
 class WorkbenchToolbar:
@@ -29,8 +29,9 @@ class WorkbenchToolbar:
         self.app = app
 
     def build(self) -> QFrame:
-        """Build the menu and command bar."""
-        self._build_menu_bar()
+        """Build the command bar without a separate menu row."""
+        self._build_objects_menu(QMenu("Objects", self.app))
+        install_window_pin(self.app)
         frame = self._frame()
         layout = self._layout(frame)
         self._create_compatibility_labels()
@@ -67,7 +68,6 @@ class WorkbenchToolbar:
         self.app.btn_upload_geometry = self._project_icon_button(IconName.UPLOAD_GEOMETRY, C_BTN_GREEN, self.app.upload_custom_geometry)
         self.app.header_output_button = build_output_button(self.app, WORKBENCH_PROJECT_ICON_BUTTON_WIDTH)
         self.app.header_output_button.setProperty("headerOutput", True)
-        self.app.header_objects_plus_button = self.app.build_workspace_objects_plus_button()
         self.app.btn_clear_geometry = self._project_icon_button(IconName.NEW_PROJECT, C_BTN_RED, self.app.clear_active_workspace)
         self._create_secondary_actions()
 
@@ -124,7 +124,6 @@ class WorkbenchToolbar:
             self.app.btn_save_project,
             self.app.btn_upload_geometry,
             self.app.header_output_button,
-            self.app.header_objects_plus_button,
         )
 
     def _add_utility_actions(self, layout: QHBoxLayout) -> None:
@@ -138,58 +137,14 @@ class WorkbenchToolbar:
             layout.addWidget(self.app.btn_region_designer)
         layout.addWidget(self.app.btn_about)
         layout.addWidget(self.app.btn_settings)
+        if not self.app.window_pin_button.isWindow():
+            layout.addWidget(self.app.window_pin_button)
 
     def _add_separator(self, layout: QHBoxLayout) -> None:
         separator = QFrame()
         separator.setFrameShape(QFrame.Shape.VLine)
         separator.setFrameShadow(QFrame.Shadow.Sunken)
         layout.addWidget(separator)
-
-    def _fit_view(self) -> None:
-        plotter = getattr(self.app, "plotter", None)
-        if plotter is not None:
-            plotter.reset_camera()
-            plotter.camera.Zoom(VIEW_FIT_ZOOM_FACTOR)
-            plotter.render()
-
-    def _build_menu_bar(self) -> None:
-        menu_bar = self.app.menuBar()
-        menu_bar.clear()
-        self._build_file_menu(menu_bar.addMenu("File"))
-        self._build_edit_menu(menu_bar.addMenu("Edit"))
-        self._build_view_menu(menu_bar.addMenu("View"))
-        self._build_tools_menu(menu_bar.addMenu("Tools"))
-        self._build_objects_menu(menu_bar.addMenu("Objects"))
-        self._build_help_menu(menu_bar.addMenu("Help"))
-
-    def _build_file_menu(self, menu) -> None:
-        menu.addAction("New", self.app.clear_active_workspace)
-        menu.addAction("Open...", self.app.open_project)
-        menu.addAction("Save", self.app.save_project)
-        menu.addAction("Import Geometry...", self.app.upload_custom_geometry)
-        menu.addSeparator()
-        menu.addAction("Exit", self.app.close)
-
-    def _build_edit_menu(self, menu) -> None:
-        undo = menu.addAction("Undo")
-        redo = menu.addAction("Redo")
-        undo.setEnabled(False)
-        redo.setEnabled(False)
-
-    def _build_view_menu(self, menu) -> None:
-        menu.addAction("Fit", self._fit_view)
-        menu.addAction("Isometric", lambda: self.app.set_camera_view("Iso"))
-        menu.addAction("Top", lambda: self.app.set_camera_view("Top"))
-        menu.addAction("Front", lambda: self.app.set_camera_view("Front"))
-
-    def _build_tools_menu(self, menu) -> None:
-        menu.addAction("Settings...", self.app.open_theme_dialog)
-        if is_main_tab_available(PUBLIC_RELEASE_CAD_MAIN_TAB_ID):
-            menu.addAction("Region Studio", self.app.open_region_studio)
-
-    def _build_help_menu(self, menu) -> None:
-        menu.addAction("Science", self.app.show_academics)
-        menu.addAction("About", self.app.show_about)
 
     def _build_objects_menu(self, menu) -> None:
         self.app.workspace_objects_menu = menu

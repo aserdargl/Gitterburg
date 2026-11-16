@@ -50,7 +50,6 @@ from services.multiple_design_constants import (
     MULTIPLE_DEFAULT_SAMPLE_COUNT,
     MULTIPLE_DEFAULT_SEED_COUNT,
     MULTIPLE_DEFAULT_SMOOTHING_SIGMA,
-    MULTIPLE_DEFAULT_SPACING_MM,
     MULTIPLE_DEFAULT_WIDTH_MM,
     MULTIPLE_FAMILY_LABELS,
     MULTIPLE_FAMILY_LATTICE,
@@ -75,7 +74,6 @@ from services.multiple_design_constants import (
     MULTIPLE_SAMPLE_ORIGIN_X_KEY,
     MULTIPLE_SAMPLE_ORIGIN_Y_KEY,
     MULTIPLE_SAMPLE_ORIGIN_Z_KEY,
-    MULTIPLE_SAMPLE_SPACING_KEY,
     MULTIPLE_SAMPLE_STRUCTURE_KEY,
     MULTIPLE_SELECTION_HIGHLIGHT_INPUT_KEY,
     MULTIPLE_SELECTION_HIGHLIGHT_TOOLTIP,
@@ -108,9 +106,6 @@ from ui_components.multiple_grid_state_mixin import MultipleGridStateMixin
 from ui_components.multiple_chain_dialog_mixin import MultipleChainDialogMixin
 from services.structure_item_catalog import canonical_structure_item, structure_items_for_family
 from ui_components.structure_combo_tooltips import apply_structure_item_tooltips
-
-
-_LEFT_PANEL_RESTORED_MULTIPLE_ATTR = "_left_panel_restored_multiple_state"
 
 
 def _is_live_qt_widget(widget: object) -> bool:
@@ -161,44 +156,20 @@ class MultiplePageMixin(MultipleEmbeddedStateMixin, MultipleGridStateMixin, Mult
             self._default_multiple_sample(index) for index in range(MULTIPLE_DEFAULT_SAMPLE_COUNT)
         ]
 
-    def _sync_pending_multiple_spacing(self) -> None:
-        pending = self._pending_multiple_state()
-        if pending:
-            spacing = self._pending_multiple_spacing()
-            self.app.multiple_sample_spacing = spacing
-            self._write_pending_multiple_spacing_widget(spacing)
-
-    def _write_pending_multiple_spacing_widget(self, spacing: float) -> None:
-        widget = getattr(self.app, "inputs", {}).get(MULTIPLE_SPACING_INPUT_KEY)
-        if widget is not None and hasattr(widget, "setText"):
-            if hasattr(widget, "blockSignals"):
-                widget.blockSignals(True)
-            widget.setText(str(spacing))
-            if hasattr(widget, "blockSignals"):
-                widget.blockSignals(False)
-
-    def _pending_multiple_spacing(self) -> float:
-        state = self._pending_multiple_state()
-        try:
-            return float(state.get(MULTIPLE_SAMPLE_SPACING_KEY, MULTIPLE_DEFAULT_SPACING_MM))
-        except (TypeError, ValueError):
-            return float(MULTIPLE_DEFAULT_SPACING_MM)
-
-    def _pending_multiple_state(self) -> dict:
-        state = getattr(self.app, _LEFT_PANEL_RESTORED_MULTIPLE_ATTR, {})
-        return state if isinstance(state, dict) else {}
-
     def _add_multiple_header(self, layout) -> None:
         title, subtitle = self._add_mode_page_header(
             layout,
             MULTIPLE_MODE,
             "Build side-by-side sample variants in one drawing workspace.",
         )
-        self.app.page_meta[MULTIPLE_MODE] = {"title": title, "subtitle": subtitle, "groups": []}
+        self.app.page_meta[MULTIPLE_MODE] = {
+            "title": title, "subtitle": subtitle, "groups": [], "inspector_sections": {},
+        }
 
     def _add_multiple_properties_group(self, layout) -> None:
         group = self._make_group("Multiple Properties")
         group.setObjectName("MultiplePropertiesGroup")
+        self.app.page_meta[MULTIPLE_MODE]["inspector_sections"]["workspace"] = group
         group_layout = group.layout()
         self._add_multiple_grid_tools(group_layout)
         self._add_multiple_sample_tools(group_layout)
@@ -317,6 +288,7 @@ class MultiplePageMixin(MultipleEmbeddedStateMixin, MultipleGridStateMixin, Mult
 
     def _add_multiple_structure_group(self, layout) -> None:
         group = self._make_group(PAGE_TITLES["EN"]["parameters"])
+        self.app.page_meta[MULTIPLE_MODE]["inspector_sections"]["parameters"] = group
         group_layout = group.layout()
         self._add_multiple_shared_geometry_toggle(group_layout)
         self.add_input(group_layout, "Multiple_name", "Sample Name", "S1", "")
@@ -358,6 +330,7 @@ class MultiplePageMixin(MultipleEmbeddedStateMixin, MultipleGridStateMixin, Mult
 
     def _add_multiple_porous_group(self, layout) -> None:
         group = self._make_group("Porous Parameters")
+        self.app.page_meta[MULTIPLE_MODE]["inspector_sections"]["porous"] = group
         group_layout = group.layout()
         self.add_input(group_layout, "Multiple_seed_count", "Seed Count", MULTIPLE_DEFAULT_SEED_COUNT, "")
         self.add_input(group_layout, "Multiple_random_seed", "Random Seed", MULTIPLE_DEFAULT_RANDOM_SEED, "")
@@ -375,6 +348,7 @@ class MultiplePageMixin(MultipleEmbeddedStateMixin, MultipleGridStateMixin, Mult
             row.addWidget(self._multiple_variant_button(label))
         row.addStretch()
         self.app.multiple_variant_button_row = row_widget
+        self.app.page_meta[MULTIPLE_MODE]["inspector_sections"]["variant_buttons"] = row_widget
         layout.addWidget(row_widget)
 
     def _multiple_variant_button(self, label: str) -> QPushButton:
@@ -422,6 +396,7 @@ class MultiplePageMixin(MultipleEmbeddedStateMixin, MultipleGridStateMixin, Mult
             self._add_embedded_variant_page(content_layout, label)
         host.setVisible(True)
         self.app.multiple_variant_content = host
+        self.app.page_meta[MULTIPLE_MODE]["inspector_sections"]["variants"] = host
         self.app.multiple_variant_content_layout = content_layout
         layout.addWidget(host)
 

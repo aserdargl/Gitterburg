@@ -8,7 +8,9 @@ import numpy as np
 
 from core.libraries import evaluate_custom_equation
 from services.result import Result
-from services.texture.face_selection import movable_selected_vertex_indices, valid_face_indices
+from services.texture.face_selection import valid_face_indices
+from services.texture.mask_falloff import selected_vertex_weights
+from services.texture.displacement import _surface_normals
 
 
 def apply_equation_displacement(
@@ -20,7 +22,7 @@ def apply_equation_displacement(
     direction: str,
 ) -> Result[object]:
     """Displace selected vertices along their normals using a safe U,V equation."""
-    validation = _validate_inputs(mesh, selected_ids, expression, amplitude_mm, wavelength_mm)
+    validation = _validate_inputs(mesh, selected_ids, expression, amplitude_mm, wavelength_mm, direction)
     if not validation.is_success:
         return Result.fail(str(validation.error))
     try:
@@ -29,15 +31,17 @@ def apply_equation_displacement(
         return Result.fail(str(error))
 
 
-def _validate_inputs(mesh, selected_ids, expression, amplitude_mm, wavelength_mm) -> Result[set[int]]:
+def _validate_inputs(mesh, selected_ids, expression, amplitude_mm, wavelength_mm, direction) -> Result[set[int]]:
     """Validate equation displacement inputs and return stable selected ids."""
     selected = valid_face_indices(mesh, selected_ids)
     if not selected:
         return Result.fail("Select at least one valid surface face.")
     if not str(expression or "").strip():
         return Result.fail("Texture equation is empty.")
-    if float(amplitude_mm) < 0.0 or float(wavelength_mm) <= 0.0:
+    if not np.isfinite((amplitude_mm, wavelength_mm)).all() or float(amplitude_mm) < 0.0 or float(wavelength_mm) <= 0.0:
         return Result.fail("Amplitude must be non-negative and wavelength must be positive.")
+    if direction not in {"Raised", "Engraved", "Both"}:
+        return Result.fail(f"Unsupported texture direction: {direction}")
     return Result.ok(selected)
 
 
@@ -45,18 +49,22 @@ def _displaced_mesh(mesh, selected, expression, amplitude, wavelength, direction
     """Build the displaced mesh after validation succeeds."""
     output = mesh.copy(deep=True)
     vertex_ids = _selected_vertex_ids(output, selected)
+    if not len(vertex_ids):
+        raise ValueError("Selected surface needs subdivision before equation displacement.")
     coordinates = np.asarray(output.points[vertex_ids], dtype=float)
     u_values, v_values = _surface_coordinates(output, selected, coordinates)
     heights = _equation_heights(expression, u_values, v_values, wavelength, direction)
-    normals = np.asarray(output.point_normals[vertex_ids], dtype=float)
-    output.points[vertex_ids] = coordinates + normals * (heights * float(amplitude))[:, None]
+    normals = _surface_normals(output, selected)[vertex_ids]
+    points = np.asarray(output.points, dtype=float).copy()
+    points[vertex_ids] = coordinates + normals * (heights * float(amplitude))[:, None]
+    output.points = points
     output.compute_normals(cell_normals=False, point_normals=True, inplace=True)
     return output
 
 
 def _selected_vertex_ids(mesh, selected: set[int]) -> np.ndarray:
     """Return movable selected points without changing the patch boundary."""
-    return movable_selected_vertex_indices(mesh, selected)
+    return selected_vertex_weights(mesh, selected, 1, allow_boundary_fallback=True)[0]
 
 
 def _surface_coordinates(mesh, selected: set[int], points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

@@ -28,9 +28,9 @@ class ModelGenerationWorker(QObject):
         self.runtime_configurator = runtime_configurator
         self._chunk_slots = None
         self.cancel_requested = False
-        from services.streamed_generation_settings import streamed_generation_enabled
+        from services.streamed_generation_settings import streamed_generation_requested
 
-        self.chunked_enabled = streamed_generation_enabled()
+        self.chunked_enabled = streamed_generation_requested(request.values)
 
     def cancel(self) -> None:
         """Request cancellation of the active generation."""

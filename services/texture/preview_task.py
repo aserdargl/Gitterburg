@@ -69,7 +69,10 @@ def _displace(mesh, selected_faces, operation, options) -> Result:
         return apply_geometry_coating(mesh, selected_faces, **options)
     if operation == TEXTURE_OPERATION_EQUATION:
         return apply_equation_displacement(mesh, set(selected_faces), **options)
-    return Result.ok(apply_displacement(mesh, selected_faces, **options))
+    try:
+        return Result.ok(apply_displacement(mesh, selected_faces, **options))
+    except (OSError, ValueError, TypeError, RuntimeError, FloatingPointError) as error:
+        return Result.fail(str(error))
 
 
 def _task_result(preview, proxy, selected_faces) -> TexturePreviewTaskResult:

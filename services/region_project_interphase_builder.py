@@ -446,12 +446,53 @@ def _positioned_structured_model(
     frame: _StructuredFrame,
     spec: _StructuredSpec,
 ) -> GeneratedModel:
-    model.vertices = _global_vertices(np.asarray(model.vertices, dtype=np.float32), context.bounds, frame.axes_map)
+    _position_mesh_and_fields(model,context.bounds,frame.axes_map)
     model.title = STRUCTURED_INTERPHASE_TITLE
     model.description = f"{context.family}:{spec.values['tpms']} {frame.shape} interphase"
     if spec.lighten_info:
         model.debug_label = json.dumps({"interphase_auto_lighten": spec.lighten_info}, ensure_ascii=False)
     return model
+
+
+def _position_mesh_and_fields(model, bounds, axes_map):
+    from services.disk_mesh_chunks import DiskMeshChunks
+    from services.mesh_chunk import MeshChunk
+    from services.model_mesh_parts import iter_model_mesh_parts
+
+    if getattr(model,"mesh_chunks",()):
+        chunks=DiskMeshChunks()
+        try:
+            for part in iter_model_mesh_parts(model):
+                chunks.append(MeshChunk(_global_vertices(part.vertices,bounds,axes_map),part.faces))
+            model.mesh_chunks=chunks
+        except BaseException:
+            chunks.close()
+            raise
+    else:
+        model.vertices=_global_vertices(np.asarray(model.vertices,dtype=np.float32),bounds,axes_map)
+    order=tuple(axes_map.index(axis) for axis in range(3))
+    for name in ("solid_field_store","raw_field_store","threshold_field_store"):
+        store=getattr(model,name,None)
+        if store is not None and order!=(0,1,2):
+            from services.disk_scalar_field import DiskScalarField
+            from services.disk_volume import volume_tiles
+
+            positioned=DiskScalarField(tuple(store.shape[axis] for axis in order))
+            try:
+                for selection in volume_tiles(store.shape,250_000):
+                    destination=tuple(selection[axis] for axis in order)
+                    positioned[destination]=store.volume.read(selection).transpose(order)
+                setattr(model,name,positioned)
+            except BaseException:
+                positioned.close()
+                raise
+    for name in ("solid_signed_field","field_view_field","visualization_field","thickness_field"):
+        field=getattr(model,name,None)
+        if isinstance(field,np.ndarray) and field.ndim==3:
+            setattr(model,name,field.transpose(order))
+    model.grid_min=tuple(_global_vertices(np.asarray([model.grid_min]),bounds,axes_map)[0])
+    model.grid_max=tuple(_global_vertices(np.asarray([model.grid_max]),bounds,axes_map)[0])
+    model.grid_shape=tuple(model.grid_shape[axis] for axis in order)
 
 
 def _global_vertices(local_vertices: np.ndarray, bounds: np.ndarray, axes_map: tuple[int, int, int]) -> np.ndarray:
@@ -505,4 +546,6 @@ def _interphase_title(index: int) -> str:
 
 
 def _model_is_empty(model: GeneratedModel) -> bool:
+    if getattr(model,"mesh_chunks",()):
+        return not any(len(part.faces) for part in model.mesh_chunks)
     return len(np.asarray(model.vertices)) == 0 or len(np.asarray(model.faces)) == 0

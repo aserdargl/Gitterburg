@@ -11,6 +11,58 @@ import application_bootstrap
 class ApplicationBootstrapTest(unittest.TestCase):
     """Regression tests for keeping process bootstrap outside the main UI."""
 
+    def test_taskbar_identity_is_set_before_qt_application_creation(self) -> None:
+        from unittest.mock import Mock, patch
+
+        order = Mock()
+        with patch.object(application_bootstrap, "configure_windows_taskbar_identity", order.identity):
+            with patch.object(application_bootstrap, "configure_surface_format"):
+                with patch.object(application_bootstrap, "QApplication", order.qt):
+                    with patch.object(application_bootstrap, "install_text_selection"):
+                        with patch.object(application_bootstrap, "_apply_classic_windows_style"):
+                            with patch.object(application_bootstrap, "apply_application_icon"):
+                                application_bootstrap.build_application(["launch_gitterburg.py"])
+        self.assertEqual("identity", order.mock_calls[0][0])
+        self.assertEqual("qt", order.mock_calls[1][0])
+
+    def test_taskbar_identity_is_ignored_outside_windows(self) -> None:
+        from unittest.mock import patch
+
+        with patch.object(application_bootstrap.sys, "platform", "linux"):
+            with patch.object(application_bootstrap, "active_brand") as brand:
+                application_bootstrap.configure_windows_taskbar_identity()
+        brand.assert_not_called()
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows taskbar API")
+    def test_source_launch_has_native_taskbar_identity_and_window_icon(self) -> None:
+        command = """
+import ctypes
+from application_bootstrap import build_application
+from branding import active_brand
+from PySide6.QtWidgets import QMainWindow
+app = build_application(['launch_gitterburg.py'])
+shell = ctypes.WinDLL('shell32')
+get_id = shell.GetCurrentProcessExplicitAppUserModelID
+get_id.argtypes = [ctypes.POINTER(ctypes.c_wchar_p)]
+get_id.restype = ctypes.c_long
+app_id = ctypes.c_wchar_p()
+assert get_id(ctypes.byref(app_id)) == 0
+try:
+    assert app_id.value == f'Gitterburg.{active_brand().key}'
+finally:
+    free = ctypes.WinDLL('ole32').CoTaskMemFree
+    free.argtypes = [ctypes.c_void_p]
+    free.restype = None
+    free(ctypes.cast(app_id, ctypes.c_void_p))
+window = QMainWindow()
+window.show()
+app.processEvents()
+assert not app.windowIcon().isNull()
+assert not window.windowIcon().isNull()
+window.close()
+"""
+        subprocess.run([sys.executable, "-c", command], capture_output=True, text=True, check=True)
+
     def test_main_ui_delegates_application_bootstrap(self) -> None:
         """Main UI must not own the full Qt startup flow."""
         main_source = Path("main_ui.py").read_text(encoding="utf-8")
@@ -95,9 +147,11 @@ class ApplicationBootstrapTest(unittest.TestCase):
         from unittest.mock import Mock, patch
         app, window, splash = Mock(), Mock(), Mock()
         app.exec.return_value = 17
-        with patch.object(application_bootstrap, "show_splash_screen", return_value=splash):
-            with patch.object(application_bootstrap, "build_measured_main_window", return_value=window):
-                result = application_bootstrap.run_main_window(app, lambda: window, "1.0", "sample.json")
+        with patch("ui_components.usage_tracking.attach_usage_tracking") as tracking:
+            with patch.object(application_bootstrap, "show_splash_screen", return_value=splash):
+                with patch.object(application_bootstrap, "build_measured_main_window", return_value=window):
+                    result = application_bootstrap.run_main_window(app, lambda: window, "1.0", "sample.json")
+        tracking.assert_called_once_with(window, "1.0")
         self.assertEqual(17, result)
         window.open_region_studio_project.assert_called_once_with("sample.json")
         window.show.assert_called_once_with()

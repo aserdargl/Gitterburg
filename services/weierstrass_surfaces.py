@@ -56,7 +56,13 @@ def parametric_distance_field(
     from scipy.spatial import cKDTree
 
     points = sample_parametric_surface(surface_name, parameter_min, parameter_max, parameter_samples, scale)
-    bounds = tuple((float(np.min(grid)), float(np.max(grid))) for grid in (x_grid, y_grid, z_grid))
+    from core.tiled_generation_context import tiled_generation_state
+    from types import SimpleNamespace
+
+    tiled = tiled_generation_state()
+    bounds = tuple((float(np.min(grid)), float(np.max(grid))) if tiled is None else
+                   tiled.axis_bounds(SimpleNamespace(key=f"parametric_{axis}",coordinate=grid))
+                   for axis,grid in enumerate((x_grid,y_grid,z_grid)))
     points = repeated_surface_points(points, bounds, repeat_counts)
     queries = np.column_stack((x_grid.ravel(), y_grid.ravel(), z_grid.ravel()))
     distances, _indices = cKDTree(points).query(queries, workers=-1)

@@ -18,6 +18,20 @@ from services.mesh_export_constants import (
 from services.three_mf_package import build_3mf_package
 
 
+def export_model_mesh(filename, model, mesh_format):
+    """Export retained disk parts without consolidating the complete mesh."""
+    if not getattr(model,"mesh_chunks",()):
+        return export_mesh(filename,model.vertices,model.faces,mesh_format)
+    path=_path_with_extension(filename,mesh_format)
+    if mesh_format==MESH_EXPORT_FORMAT_STL:
+        from services.export_stl import export_model_stl
+
+        return export_model_stl(str(path),model)
+    from services.chunked_mesh_export import export_chunked_mesh
+
+    return export_chunked_mesh(path,model,mesh_format)
+
+
 def export_mesh(filename: str, vertices: np.ndarray, faces: np.ndarray, mesh_format: str) -> None:
     """Write triangle mesh data to one supported export format."""
     path = _path_with_extension(filename, mesh_format)
@@ -39,7 +53,11 @@ def export_mesh_path(filename: str, mesh_format: str) -> str:
 def _path_with_extension(filename: str, mesh_format: str) -> Path:
     extension = MESH_EXPORT_EXTENSION_BY_FORMAT[mesh_format]
     path = Path(filename)
-    return path if path.suffix.lower() == extension else path.with_suffix(extension)
+    if path.suffix.lower() == extension:
+        return path
+    if path.suffix.lower() in MESH_EXPORT_EXTENSION_BY_FORMAT.values():
+        return path.with_suffix(extension)
+    return Path(f"{path}{extension}")
 
 
 def _mesh_arrays(vertices: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

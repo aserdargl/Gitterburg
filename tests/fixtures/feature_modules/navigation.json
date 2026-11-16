@@ -1,0 +1,165 @@
+{
+  "MAIN_TABS": [
+    [
+      "lattice",
+      "Truss Lattice"
+    ],
+    [
+      "tpms",
+      "TPMS"
+    ],
+    [
+      "porous",
+      "Porous"
+    ],
+    [
+      "multiple",
+      "Multiple"
+    ],
+    [
+      "fusion",
+      "Fusion"
+    ],
+    [
+      "advanced",
+      "Advanced"
+    ],
+    [
+      "regions",
+      "CAD"
+    ],
+    [
+      "topology",
+      "Topology"
+    ],
+    [
+      "texture",
+      "Texture"
+    ],
+    [
+      "printing",
+      "3D Printing"
+    ]
+  ],
+  "SUB_TABS": {
+    "topology": [
+      "Topology Optimization"
+    ],
+    "advanced": [
+      "Equation",
+      "Weierstrass Parametric",
+      "Weierstrass Implicit"
+    ],
+    "regions": [
+      "Region Studio",
+      "Contacts"
+    ],
+    "texture": [
+      "Texture Studio",
+      "Pattern"
+    ],
+    "printing": [
+      "FDM"
+    ],
+    "lattice": [
+      "Normal",
+      "Gyroid-Diamond Morphing",
+      "Gradient",
+      "Hybrid",
+      "Anisotropic",
+      "Graded",
+      "Shift",
+      "Hierarchic",
+      "Wall Layers",
+      "Architecture Regions",
+      "Advanced"
+    ],
+    "tpms": [
+      "Normal",
+      "Gradient",
+      "Hybrid",
+      "Anisotropic",
+      "Graded",
+      "Shift",
+      "Hierarchic",
+      "Wall Layers",
+      "Core Layers",
+      "Gyroid-Diamond Morphing",
+      "Custom Field",
+      "Architecture Regions",
+      "Advanced"
+    ],
+    "porous": [
+      "Stochastic Foam",
+      "Gaussian Random Field",
+      "Reaction-Diffusion",
+      "Voronoi Cell",
+      "Advanced Voronoi",
+      "Wang Tile",
+      "Stochastic Reconstruction",
+      "Spinodal / Cahn-Hilliard"
+    ],
+    "multiple": [
+      "Multiple"
+    ],
+    "fusion": [
+      "Fusion",
+      "Nested"
+    ]
+  },
+  "MODE_TITLES": {
+    "Gyroid-Diamond Morphing": "TPMS Morph",
+    "Topology Optimization": "Topology",
+    "Texture Studio": "Texture",
+    "Pattern": "Architecture",
+    "FDM": "FDM",
+    "Region Studio": "Studio",
+    "Contacts": "Contacts",
+    "Equation": "Equation",
+    "Weierstrass Parametric": "W. Parametric",
+    "Weierstrass Implicit": "W. Implicit",
+    "Normal": "Normal",
+    "Gradient": "Gradient",
+    "Hybrid": "Hybrid",
+    "Anisotropic": "Anisotropic",
+    "Graded": "Cell Size",
+    "Shift": "Shift",
+    "Hierarchic": "Hierarchic",
+    "Wall Layers": "Wall Layers",
+    "Voronoi Cell": "Voronoi",
+    "Advanced Voronoi": "Adv. Voronoi",
+    "Stochastic Foam": "Stochastik F.",
+    "Gaussian Random Field": "Gaussian RF",
+    "Reaction-Diffusion": "RD",
+    "Wang Tile": "Wang Tile",
+    "Stochastic Reconstruction": "Stochastic R.",
+    "Spinodal / Cahn-Hilliard": "Spinodal / CH",
+    "Multiple": "Multiple",
+    "Custom Field": "Custom Field",
+    "Fusion": "Fusion",
+    "Nested": "Nested",
+    "Linear": "Linear",
+    "Sigmoid": "Sigmoid",
+    "Radial": "Radial",
+    "Periodic": "Periodic",
+    "IQ Smooth Min": "IQ Smooth Min",
+    "Threshold Grading": "Threshold Grading",
+    "R-Function": "R-Function",
+    "Core Layers": "Core Layers",
+    "Architecture Regions": "Regions",
+    "Advanced": "Assembly",
+    "Union": "Union",
+    "Intersection": "Intersection",
+    "Difference": "Difference",
+    "Masking / Spatial Partitioning": "Masking / Spatial Partitioning"
+  },
+  "PLACEHOLDER_MODES": [
+    "FDM"
+  ],
+  "NON_GENERATIVE_MODES": [
+    "FDM",
+    "Pattern",
+    "Texture Studio",
+    "Topology Optimization"
+  ]
+}

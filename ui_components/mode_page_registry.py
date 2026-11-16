@@ -4,7 +4,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from services.advanced_porous_registry import ADVANCED_POROUS_MODES
+from modules.porous.catalog import STANDARD_MODES as POROUS_MODES
+from modules.porous.routes import page_routes as porous_page_routes
+from modules.tpms.routes import page_routes as tpms_page_routes
+from modules.printing.routes import page_routes as printing_page_routes
+from modules.texture.routes import page_routes as texture_page_routes
+from modules.topology.routes import page_routes as topology_page_routes
+from modules.cad.routes import page_routes as cad_page_routes
 from services.model_service_constants import CORE_LAYERS_MODE
 from services.multiple_design_constants import MULTIPLE_MODE
 from services.texture.surface_style_catalog import PATTERN_MODE
@@ -15,11 +21,6 @@ PLATE_MODES = frozenset({
     "Waffle Slabs",
     "Folded Plate Structures",
     "Shell Structures",
-})
-POROUS_MODES = frozenset({
-    "Voronoi Cell",
-    "Advanced Voronoi",
-    "Stochastic Foam",
 })
 WEIERSTRASS_MODES = frozenset({
     "Weierstrass Parametric",
@@ -94,13 +95,11 @@ def family_route(modes: frozenset[str], method_name: str) -> ModePageRoute:
 
 
 DEFAULT_MODE_PAGE_REGISTRY = ModePageRegistry((
-    exact_route("Topology Optimization", "_create_topology_page"),
-    exact_route("Texture Studio", "_create_texture_studio_page"),
-    exact_route(PATTERN_MODE, "_create_pattern_page"),
-    exact_route("FDM", "_create_fdm_printing_page"),
+    *topology_page_routes(exact_route),
+    *texture_page_routes(exact_route),
+    *printing_page_routes(exact_route),
     exact_route(MULTIPLE_MODE, "_create_multiple_page"),
-    exact_route("Region Studio", "_create_region_studio_page"),
-    exact_route("Contacts", "_create_region_contacts_page"),
+    *cad_page_routes(exact_route),
     exact_route("Equation", "_create_advanced_equation_page"),
     family_route(WEIERSTRASS_MODES, "_create_weierstrass_page"),
     family_route(frozenset({CORE_LAYERS_MODE}), "_create_sequential_merge_page"),
@@ -109,16 +108,12 @@ DEFAULT_MODE_PAGE_REGISTRY = ModePageRegistry((
         lambda owner, mode: owner._create_sequential_merge_page(mode),
     ),
     family_route(PLATE_MODES, "_create_plate_page"),
-    family_route(
-        frozenset(ADVANCED_POROUS_MODES),
-        "_create_advanced_porous_page",
-    ),
-    family_route(POROUS_MODES, "_create_porous_page"),
+    *porous_page_routes(family_route),
     ModePageRoute(
         lambda owner, mode: mode in getattr(owner.app, "placeholder_modes", set()),
         lambda owner, mode: owner._create_placeholder_page(mode),
     ),
-    exact_route("Custom Field", "_create_custom_field_page"),
+    *tpms_page_routes(exact_route),
     exact_route(ADVANCED_ASSEMBLY_MODE, "_create_advanced_assembly_page"),
     exact_route(ARCHITECTURE_REGIONS_MODE, "_create_architecture_regions_page"),
     exact_route("Hybrid", "_create_hybrid_page"),

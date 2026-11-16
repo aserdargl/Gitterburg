@@ -3,6 +3,8 @@ from __future__ import annotations
 from PySide6.QtCore import QThread, QTimer, Slot
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from version_display import display_version
+
 from services.update_installer_launcher import launch_installer_after_current_process_exits
 from services.automatic_update_task import request_automatic_update
 from services.update_service import UpdateInfo
@@ -14,12 +16,12 @@ CHECKING_FOR_UPDATES_MESSAGE = "Checking for updates..."
 NO_UPDATE_FOUND_MESSAGE = "No update found."
 UPDATE_FAILED_TEMPLATE = "{title} failed:\n{message}"
 UPDATE_STATUS_MESSAGE = "Download {title} setup now..."
-UPDATE_AVAILABLE_MESSAGE = "Update V{version} is available."
+UPDATE_AVAILABLE_MESSAGE = "Update {version} is available."
 SETUP_DOWNLOADED_MESSAGE = "Update setup downloaded: {path}"
 SILENT_DOWNLOAD_FAILED_MESSAGE = "Update download failed."
-UP_TO_DATE_TEMPLATE = "{brand} V{version} is up to date."
-DOWNLOAD_SETUP_PROMPT = "{brand} V{version} is available.\n\nDownload setup now?"
-RUN_SETUP_PROMPT = "{brand} V{version} is ready.\n\nClose {brand} and run setup now?"
+UP_TO_DATE_TEMPLATE = "{brand} {version} is up to date."
+DOWNLOAD_SETUP_PROMPT = "{brand} {version} is available.\n\nDownload setup now?"
+RUN_SETUP_PROMPT = "{brand} {version} is ready.\n\nClose {brand} and run setup now?"
 UPDATE_CHECK_TITLE = "Update Check"
 SETUP_DOWNLOAD_TITLE = "Setup Download"
 UPDATE_AVAILABLE_TITLE = "Update Available"
@@ -134,14 +136,14 @@ class UpdateMixin:
             if self._update_check_show_no_update:
                 message = UP_TO_DATE_TEMPLATE.format(
                     brand=self.brand.display_name,
-                    version=self._app_version,
+                    version=display_version(self._app_version),
                 )
                 show_info_box(self, UPDATE_CHECK_TITLE, message)
                 self.status.setText(NO_UPDATE_FOUND_MESSAGE)
             return
         self._last_update_info = update
         self._set_update_alert(update)
-        self.status.setText(UPDATE_AVAILABLE_MESSAGE.format(version=update.version))
+        self.status.setText(UPDATE_AVAILABLE_MESSAGE.format(version=display_version(update.version)))
         if self._update_check_show_no_update:
             self._prompt_update_download(update)
         elif self.brand.display_name == "Gitterburg":
@@ -164,7 +166,7 @@ class UpdateMixin:
             UPDATE_AVAILABLE_TITLE,
             DOWNLOAD_SETUP_PROMPT.format(
                 brand=self.brand.display_name,
-                version=update.version,
+                version=display_version(update.version),
             ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,
@@ -226,7 +228,7 @@ class UpdateMixin:
                 self._settings_update_button_style(flash, update_available)
             )
             settings_update_button.setText(
-                f"Update V{update.version}" if update is not None else "Check Updates"
+                f"Update {display_version(update.version)}" if update is not None else "Check Updates"
             )
         except RuntimeError:
             self.settings_update_button = None
@@ -236,7 +238,7 @@ class UpdateMixin:
         if self._update_download_thread is not None:
             return
         self._update_download_show_errors = self._update_check_show_no_update
-        self.status.setText(UPDATE_STATUS_MESSAGE.format(title=f"V{update.version}"))
+        self.status.setText(UPDATE_STATUS_MESSAGE.format(title=display_version(update.version)))
         self._update_download_thread = QThread(self)
         self._update_download_worker = self.worker_factory.create_update_download_worker(update)
         self._update_download_worker.moveToThread(self._update_download_thread)
@@ -298,7 +300,7 @@ class UpdateMixin:
             UPDATE_AVAILABLE_TITLE,
             RUN_SETUP_PROMPT.format(
                 brand=self.brand.display_name,
-                version=version,
+                version=display_version(version),
             ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,

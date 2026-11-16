@@ -65,6 +65,7 @@ Use these first. Add new colors only when the existing palette cannot express a 
 
 ## Text
 
+- Keep all left-inspector text at a minimum of 10 pt, including labels, fields, buttons, popup lists, and section headers. Preserve larger sizes and size compact rows to avoid clipping.
 - Use concise labels.
 - Prefer section headings over explanatory paragraphs inside the app.
 - Text must not overlap neighboring controls at the minimum window size.

@@ -57,15 +57,13 @@ class GeometryBackgroundCallbacksMixin:
         self._report_error("Geometry import failed: {reason}", "Import Error", "Custom geometry could not be loaded.", reason)
 
     def _export_current_mesh_files(self, filename: str, model, mesh, mesh_format: str) -> list[str]:
-        """Materialize and write a surface entirely in the worker."""
+        """Write a surface in the worker, retaining disk parts when present."""
         from services.disk_mesh_chunks import DiskMeshChunks
-        from services.export_stl import export_model_stl
-        from services.mesh_export_constants import MESH_EXPORT_FORMAT_STL
-        from services.mesh_exporter import export_mesh_path
+        from services.mesh_exporter import export_mesh_path,export_model_mesh
 
-        if mesh_format == MESH_EXPORT_FORMAT_STL and isinstance(getattr(model, "mesh_chunks", None), DiskMeshChunks):
+        if isinstance(getattr(model, "mesh_chunks", None), DiskMeshChunks):
             path = export_mesh_path(filename, mesh_format)
-            export_model_stl(path, model)
+            export_model_mesh(path, model, mesh_format)
             return [path]
         vertices, faces = self._export_mesh_arrays(model, mesh)
         wall_parts = getattr(model, "wall_layer_parts", None) or {}

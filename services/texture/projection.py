@@ -80,9 +80,12 @@ def _reference_length(bounds) -> float:
 
 def _axis_weights(normals, mode, smoothing):
     exponent = _blend_exponent(mode, smoothing)
-    weights = np.power(np.abs(normals), exponent)
+    absolute = np.abs(np.asarray(normals, dtype=float))
+    largest = np.max(absolute, axis=1, keepdims=True)
+    # Remove normal magnitude before exponentiation to avoid overflow/underflow.
+    weights = np.power(absolute / np.where(largest > 0.0, largest, 1.0), exponent)
     totals = np.sum(weights, axis=1, keepdims=True)
-    return weights / np.where(totals > 0.0, totals, 1.0)
+    return np.divide(weights, totals, out=np.full_like(weights, 1.0 / 3.0), where=totals > 0.0)
 
 
 def _blend_exponent(mode: str, smoothing: float) -> float:
@@ -98,7 +101,9 @@ def _single_projection(points, bounds, mode):
     if mode == "spherical":
         return _spherical_coordinates(points, bounds)
     coordinates = _axis_coordinates(points, bounds)
-    return coordinates[{"x": 0, "y": 1, "z": 2}.get(mode, 2)]
+    if mode not in {"x", "y", "z"}:
+        raise ValueError(f"Unsupported texture projection: {mode}")
+    return coordinates[{"x": 0, "y": 1, "z": 2}[mode]]
 
 
 def _cylindrical_coordinates(points, bounds):

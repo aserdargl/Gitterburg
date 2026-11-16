@@ -206,6 +206,8 @@ class MainWindowLanguageAudioMixin:
             self.subtitle_label.setText(ui["app_subtitle"])
             yield
             self._refresh_header_icon_purposes()
+            if hasattr(self, "window_pin_button"):
+                self.window_pin_button.refresh_language()
             yield
             if hasattr(self, "btn_academics"):
                 self.btn_academics.setText("Science")
@@ -260,6 +262,10 @@ class MainWindowLanguageAudioMixin:
             yield
             if self.theme_dialog is not None:
                 self.theme_dialog.setWindowTitle("Tema Ayarlari" if is_tr else "Theme Settings")
+                usage_group = getattr(self, "usage_statistics_group", None)
+                if usage_group is not None:
+                    from ui_components.usage_tracking import refresh_usage_settings_language
+                    refresh_usage_settings_language(usage_group, is_tr)
                 self._apply_update_alert_styles()
             yield
             dialog = getattr(self, "section_control_dialog", None)
@@ -298,6 +304,8 @@ class MainWindowLanguageAudioMixin:
             apply_texture_studio_language(self, is_tr)
             yield
             apply_mode_page_language(self, ui, section_titles)
+            for inspector in self._grouped_inspectors.values():
+                inspector.set_language(self.current_language)
             yield
             yield from self._normalize_button_layout_steps()
 

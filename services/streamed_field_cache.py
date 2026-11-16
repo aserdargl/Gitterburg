@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import os
 import logging
+from weakref import WeakValueDictionary
 from pathlib import Path
 from services.work_directory import temporary_work_directory, disk_write_guard
 
@@ -50,6 +50,7 @@ class StreamedFieldCache:
     _spills: dict = field(default_factory=dict)
     _temporary: Any = None
     _lock: RLock = field(default_factory=RLock)
+    _mappings: Any = field(default_factory=WeakValueDictionary)
 
     def __post_init__(self) -> None:
         PERSISTENT_STREAMED_FIELD_STORE.configure(self.limit_bytes)
@@ -79,26 +80,26 @@ class StreamedFieldCache:
         self._persist(partition_index, cached)
         return True
 
-    def take(self, partition_index: int) -> CachedStreamedField | None:
-        """Remove and return one cached field while recording reuse statistics."""
+    def take(self, partition_index: int, *, borrow: bool = False) -> CachedStreamedField | None:
+        """Transfer a field; explicit borrowed mappings expire at cache close."""
         with self._lock:
             values = self._fields.pop(int(partition_index), None)
             if values is not None:
                 self.ram_bytes -= retained_array_bytes(values.values)
             else:
-                values = self._read_spill(partition_index, consume=True)
+                values = self._read_spill(partition_index, consume=True, borrow=borrow)
         if values is None:
             return self._persistent_value(partition_index)
         with self._lock:
             self.hits += 1
         return values
 
-    def peek(self, partition_index: int) -> CachedStreamedField | None:
-        """Return a cached partition without consuming it or changing metrics."""
+    def peek(self, partition_index: int, *, borrow: bool = False) -> CachedStreamedField | None:
+        """Return an owned value, or an explicit mapping valid until cache close."""
         with self._lock:
             local = self._fields.get(int(partition_index))
             if local is None:
-                local = self._read_spill(partition_index, consume=False)
+                local = self._read_spill(partition_index, consume=False, borrow=borrow)
         if local is not None or self.namespace is None:
             return local
         return PERSISTENT_STREAMED_FIELD_STORE.get(
@@ -130,22 +131,25 @@ class StreamedFieldCache:
         self.stored_bytes += cached.values.nbytes
         return True
 
-    def _read_spill(self, index: int, *, consume: bool):
+    def _read_spill(self, index: int, *, consume: bool, borrow: bool = False):
         entry = self._spills.get(int(index))
         if entry is None:
             return None
         path, accelerated = entry
         try:
             values = np.load(path, mmap_mode="r", allow_pickle=False)
-            if os.name == "nt":
+            if borrow:
+                self._mappings[id(values._mmap)] = values._mmap
+            else:
                 mapped = values
-                values = mapped.copy()
+                values = np.array(mapped, copy=True)
                 mapped._mmap.close()
             if consume:
-                # Windows cannot unlink an open mapped file. Release the mapping
-                # after a partition-sized copy; consumers own that transient field.
-                path.unlink()
+                # Keep the file until run teardown: Windows cannot unlink a
+                # borrowed mapping. Avoid copying every spilled block into RAM.
                 self._spills.pop(int(index))
+                if not borrow:
+                    path.unlink()
             return CachedStreamedField(values, accelerated, None)
         except (OSError, ValueError):
             return None
@@ -156,6 +160,9 @@ class StreamedFieldCache:
             self._fields.clear()
             self._spills.clear()
             self.ram_bytes = 0
+            for mapping in list(self._mappings.values()):
+                mapping.close()
+            self._mappings.clear()
             if self._temporary is not None:
                 self._temporary.cleanup()
                 self._temporary = None

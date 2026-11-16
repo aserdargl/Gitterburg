@@ -103,13 +103,13 @@ class ModePageSequentialMixin:
                 container.setVisible(False)
                 return
 
-            max_columns = 6
-            compact_width = 54
+            max_columns = 4
+            compact_width = 74
             input_width = 54
-            label_height = 16
+            label_height = 18
             control_height = 24
-            unit_height = 12
-            label_style = "font-size: 10px; font-weight: 600; color: #5A5240; border: none; background: transparent;"
+            unit_height = 18
+            label_style = "font-size: 10pt; font-weight: 600; color: #5A5240; border: none; background: transparent;"
 
             choice_defs = [p for p in definitions if p.kind == "choice"]
             grid_defs = [p for p in definitions if p.kind != "choice"]

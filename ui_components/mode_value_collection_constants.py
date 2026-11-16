@@ -1,17 +1,18 @@
 """Mode-to-collector registrations for main-window value collection."""
 
+from modules.porous.catalog import VALUE_COLLECTOR_METHODS
+from modules.tpms.catalog import VALUE_COLLECTOR_METHODS as TPMS_VALUE_COLLECTOR_METHODS
+
 SPECIAL_MODE_COLLECTOR_METHODS = {
+    **VALUE_COLLECTOR_METHODS,
+    **TPMS_VALUE_COLLECTOR_METHODS,
     "Equation": "_collect_equation_values",
     "Weierstrass Parametric": "_collect_weierstrass_values",
     "Weierstrass Implicit": "_collect_weierstrass_values",
     "Waffle Slabs": "_collect_waffle_values",
     "Folded Plate Structures": "_collect_folded_plate_values",
     "Shell Structures": "_collect_shell_values",
-    "Custom Field": "_collect_custom_field_values",
     "Wall Layers": "_collect_wall_layer_values",
-    "Voronoi Cell": "_collect_voronoi_values",
-    "Advanced Voronoi": "_collect_advanced_voronoi_values",
-    "Stochastic Foam": "_collect_stochastic_foam_values",
     "Architecture Regions": "_collect_architecture_regions_values",
 }
 

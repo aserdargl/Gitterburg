@@ -103,8 +103,13 @@ class CollapsibleModeGroupsTest(unittest.TestCase):
         """Architecture: page factories must use the shared group owner."""
         import ast
         paths = ("advanced_pages.py", "custom_pages.py", "fusion_pages.py", "mode_page_core_mixin.py", "mode_page_equation_mixin.py", "mode_pages.py", "multiple_page.py", "porous_pages.py", "texture_studio_mixin.py")
-        for name in paths:
-            tree = ast.parse((ROOT / "ui_components" / name).read_text(encoding="utf-8"))
+        source_paths = [ROOT / "ui_components" / name for name in paths]
+        source_paths.extend(ROOT / "modules" / family / "pages.py" for family in (
+            "cad", "topology", "texture", "printing", "porous", "tpms", "truss", "structures",
+        ))
+        for path in source_paths:
+            name = str(path.relative_to(ROOT))
+            tree = ast.parse(path.read_text(encoding="utf-8"))
             calls = [node.func for node in ast.walk(tree) if isinstance(node, ast.Call)]
             self.assertFalse(any(isinstance(call, ast.Name) and call.id == "QGroupBox" for call in calls), name)
 
@@ -148,3 +153,96 @@ def test_unit_cell_geometry_is_a_standalone_parameter_group(window):
     assert geometry["layout"].indexOf(group) >= 0
     parameters = window.page_meta["Normal"]["section_titles"]["parameters"]
     assert not parameters.isAncestorOf(group)
+
+
+def test_grouped_inspector_preserves_inputs_and_disclosure_across_navigation(window):
+    from ui_components.compact_inspector import SAMPLE, STRUCTURE
+
+    window.switch_main_tab("lattice")
+    window.switch_sub_tab("Normal")
+    inspector = window._grouped_inspectors["Normal"]
+    cell = window.inputs["Normal_cell"]
+    cell.setText("2.5")
+    sample = window.page_meta["Normal"]["section_titles"]["sample"]
+    cell_row = window.input_meta["Normal_cell"]["row"]
+    sample.setChecked(False)
+    assert cell_row.parentWidget() is inspector.panels[STRUCTURE].parentWidget()
+    assert sample.parentWidget() is inspector.panels[SAMPLE].parentWidget()
+
+    window.switch_sub_tab("Hybrid")
+    window.switch_sub_tab("Normal")
+    window.switch_main_tab("tpms")
+    assert window._grouped_inspectors["Normal"] is inspector
+    assert inspector.panels[STRUCTURE].parentWidget().isAncestorOf(cell_row)
+    assert not cell_row.isHidden()
+    assert not sample.isChecked()
+    assert window.inputs["Normal_cell"] is cell
+    assert cell.text() == "2.5"
+
+
+def test_grouped_inspector_uses_workspace_sections_and_preserves_controls(window, monkeypatch):
+    from ui_components.topology_viewport import TopologyViewport
+
+    monkeypatch.setattr(TopologyViewport, "enter", lambda self: None)
+    for workspace, mode, caption, section_key in (
+        ("porous", "Stochastic Foam", "Generation", "parameters"),
+        ("multiple", "Multiple", "Workspace", "workspace"),
+        ("advanced", "Equation", "Equation", "equation"),
+        ("regions", "Region Studio", "Source", "source"),
+        ("texture", "Texture Studio", "Setup", "selection"),
+        ("printing", "FDM", "Target", "target"),
+        ("topology", "Topology Optimization", "Setup", "Geometry"),
+    ):
+        window.switch_main_tab(workspace)
+        window.switch_sub_tab(mode)
+        meta = window.page_meta[mode]
+        sections = meta.get("inspector_sections", {}) | meta.get("section_titles", {})
+        control = sections[section_key]
+        inspector = window._grouped_inspectors[mode]
+        assert inspector.headings[0].text() == caption
+        assert inspector.panels[0].parentWidget().isAncestorOf(control)
+
+
+def test_grouped_assembly_keeps_dynamic_features_inside_structure(window):
+    from ui_components.compact_inspector import STRUCTURE
+
+    window.switch_main_tab("lattice")
+    window.switch_sub_tab("Advanced")
+    panel = window._grouped_inspectors["Advanced"].panels[STRUCTURE].parentWidget()
+    stack = window.assembly_feature_stack
+    parts = window.assembly_part_controls
+
+    stack.add("Twist")
+    parts.add_part()
+    assert panel.isAncestorOf(stack.groups["Twist"])
+    assert panel.isAncestorOf(parts.container)
+    assert parts.layout.count() == 1
+
+    window.switch_sub_tab("Normal")
+    window.switch_sub_tab("Advanced")
+    assert stack.order() == ["Twist"]
+    assert parts.layout.count() == 1
+    assert stack.groups["Twist"].parentWidget() is stack.layout.parentWidget()
+
+
+def test_grouped_controls_share_height(window):
+    from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QLineEdit, QPushButton
+    from PySide6.QtTest import QTest
+
+    from ui_components.inspector_control_heights import INSPECTOR_CONTROL_HEIGHT
+
+    window.switch_main_tab("lattice")
+    window.switch_sub_tab("Advanced")
+    window.assembly_part_controls.add_part()
+    QTest.qWait(100)
+    inspector = window._grouped_inspectors["Advanced"]
+    for control_type in (QAbstractSpinBox, QComboBox, QLineEdit, QPushButton):
+        widgets = inspector.host.findChildren(control_type)
+        widgets = [widget for widget in widgets if not inspector.control_heights._is_internal_editor(widget)]
+        assert widgets
+        mismatches = [
+            (type(widget).__name__, widget.objectName(), widget.minimumHeight())
+            for widget in widgets if widget.minimumHeight() != INSPECTOR_CONTROL_HEIGHT
+            or widget.maximumHeight() != INSPECTOR_CONTROL_HEIGHT
+        ]
+        assert not mismatches

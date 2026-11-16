@@ -19,6 +19,8 @@ from constants import (
 from localization import UI_LABELS
 from services.mesh_representation import TETRAHEDRAL_VOLUME
 from services.mesh_spacing import mesh_spacing_unit_items
+from services.mesh_auto_spacing_constants import AUTO_MESH_DEFAULT_QUALITY, AUTO_MESH_QUALITY_ITEMS, AUTO_MESH_QUALITY_KEY
+from ui_components import _NoScrollComboBox
 from services.tetra_interior_policy import (
     ADAPTIVE_TETRA_INTERIOR_KEY,
     DEFAULT_ADAPTIVE_TETRA_INTERIOR,
@@ -38,6 +40,7 @@ from ui_components.sticky_actions_bar_constants import (
     STICKY_MESH_LINE_EDIT_STYLE,
     STICKY_MESH_SPINBOX_STYLE,
     STICKY_MESH_UNIT_COMBO_STYLE,
+    STICKY_MESH_UNIT_TEXT_STYLE,
     STICKY_REPRESENTATION_COMBO_WIDTH,
     STICKY_REPRESENTATION_ITEMS,
     STICKY_REPRESENTATION_TOOLTIP,
@@ -56,8 +59,8 @@ from .command_button import configure_command_button
 from .icon_catalog import load_icon
 from .icon_button_constants import HEADER_ICON_SIZE, IconName
 from .command_bar_constants import (
-    COMMAND_BAR_SPACING, COMMAND_CONTROL_PROPERTY, COMMAND_GENERATION_SPACING, COMMAND_NEUTRAL, COMMAND_OUTPUT_WIDTH, COMMAND_OPTIONS_WIDTH, COMMAND_OPTIONS_TEXT, COMMAND_BUTTON_PRIMARY_WIDTH,
-    COMMAND_BUTTON_SMALL_WIDTH, COMMAND_PRIMARY, COMMAND_PREVIEW,
+    COMMAND_BAR_SPACING, COMMAND_CONTROL_PROPERTY, COMMAND_GENERATION_SPACING, COMMAND_NEUTRAL, COMMAND_OUTPUT_WIDTH, COMMAND_OPTIONS_WIDTH, COMMAND_OPTIONS_TEXT,
+    COMMAND_BUTTON_SMALL_WIDTH, COMMAND_BUTTON_WIDTH, COMMAND_MINIMUM_WIDTH, COMMAND_BAR_COMPACT_SPACING, COMMAND_PRIMARY, COMMAND_PREVIEW,
     COMMAND_SEPARATOR_WIDTH, COMMAND_SEPARATOR_HEIGHT,
 )
 from .workbench_styles import workbench_stylesheet
@@ -75,6 +78,9 @@ class StickyActionOwner(Protocol):
 
     def _on_sticky_mesh_auto_toggled(self, checked: bool) -> None:
         """Handle Auto Mesh state changes."""
+
+    def _on_auto_mesh_quality_changed(self, index: int) -> None:
+        """Refresh automatic spacing after a quality selection."""
 
     def _on_sticky_mesh_changed(self, value: float) -> None:
         """Handle sticky mesh value changes."""
@@ -132,7 +138,7 @@ def _add_generation_group(owner: StickyActionOwner, layout: QHBoxLayout) -> None
     generation = QHBoxLayout(owner.generation_actions_group)
     generation.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
     generation.setContentsMargins(0, 0, 0, 0)
-    generation.setSpacing(COMMAND_GENERATION_SPACING)
+    generation.setSpacing(min(COMMAND_GENERATION_SPACING, COMMAND_BAR_COMPACT_SPACING))
     _add_action_buttons(owner, generation)
     layout.addWidget(owner.generation_actions_group)
 
@@ -165,11 +171,10 @@ def _make_dock() -> QWidget:
 
 def _add_action_buttons(owner: StickyActionOwner, layout: QHBoxLayout) -> None:
     for button, width, role in (
-        (owner.sticky_preview_btn, COMMAND_BUTTON_SMALL_WIDTH, COMMAND_PREVIEW),
-        (owner.sticky_generate_btn, COMMAND_BUTTON_PRIMARY_WIDTH, COMMAND_PRIMARY),
+        (owner.sticky_preview_btn, COMMAND_MINIMUM_WIDTH, COMMAND_PREVIEW),
+        (owner.sticky_generate_btn, COMMAND_BUTTON_WIDTH, COMMAND_PRIMARY),
         (owner.production_model_btn, PRODUCTION_BUTTON_WIDTH, COMMAND_NEUTRAL),
-        (owner.generate_objects_plus_button, COMMAND_BUTTON_SMALL_WIDTH, COMMAND_NEUTRAL),
-        (owner.sticky_output_btn, COMMAND_OUTPUT_WIDTH, COMMAND_NEUTRAL),
+        (owner.sticky_output_btn, COMMAND_BUTTON_SMALL_WIDTH, COMMAND_NEUTRAL),
     ):
         configure_command_button(button, width, role)
         layout.addWidget(button)
@@ -181,12 +186,29 @@ def _add_secondary_controls(owner: StickyActionOwner, row: QHBoxLayout) -> None:
     row.addWidget(_separator())
     configure_command_button(owner.sticky_mesh_auto_btn)
     row.addWidget(owner.sticky_mesh_auto_btn)
+    row.addWidget(_make_auto_mesh_quality_combo(owner))
     row.addWidget(_make_mesh_input(owner))
     row.addWidget(_make_mesh_unit_combo(owner))
     row.addWidget(_make_representation_combo(owner))
     row.addWidget(_make_mesh_options(owner))
     configure_command_button(owner.sticky_cad_mesh_btn)
     row.addWidget(owner.sticky_cad_mesh_btn)
+
+
+def _make_auto_mesh_quality_combo(owner: StickyActionOwner) -> QComboBox:
+    combo = _NoScrollComboBox()
+    combo.setProperty(COMMAND_CONTROL_PROPERTY, True)
+    for label, value in AUTO_MESH_QUALITY_ITEMS:
+        combo.addItem(label, value)
+    combo.setCurrentIndex(combo.findData(AUTO_MESH_DEFAULT_QUALITY))
+    combo.setFixedSize(90, STICKY_HEADER_CONTROL_HEIGHT)
+    combo.setAccessibleName("Auto Mesh quality")
+    combo.setToolTip("Auto Mesh quality: Fine gives more detail; Coarse uses fewer mesh points.")
+    owner.sticky_mesh_quality_combo = combo
+    owner.inputs[AUTO_MESH_QUALITY_KEY] = combo
+    combo.currentIndexChanged.connect(owner._on_auto_mesh_quality_changed)
+    owner._bind_left_panel_state_save_widget(combo)
+    return combo
 
 
 def _make_mesh_options(owner: StickyActionOwner) -> QPushButton:
@@ -273,7 +295,7 @@ def _make_mesh_unit_combo(owner: StickyActionOwner) -> QComboBox:
     owner.sticky_mesh_unit_combo.addItems(list(mesh_spacing_unit_items()))
     owner.sticky_mesh_unit_combo.setCurrentText(STICKY_MESH_DEFAULT_UNIT)
     owner.sticky_mesh_unit_combo.setFixedSize(MESH_UNIT_COMBO_WIDTH, STICKY_HEADER_CONTROL_HEIGHT)
-    owner.sticky_mesh_unit_combo.setStyleSheet(STICKY_MESH_UNIT_COMBO_STYLE)
+    owner.sticky_mesh_unit_combo.setStyleSheet(STICKY_MESH_UNIT_TEXT_STYLE)
     owner.sticky_mesh_unit_combo.currentTextChanged.connect(owner._on_sticky_mesh_unit_changed)
     return owner.sticky_mesh_unit_combo
 
@@ -281,7 +303,6 @@ def _make_mesh_unit_combo(owner: StickyActionOwner) -> QComboBox:
 def _create_generation_buttons(owner: StickyActionOwner) -> None:
     owner.sticky_preview_btn = _make_preview_button(owner)
     owner.sticky_generate_btn = owner.page_builder._make_action_button(UI_LABELS["EN"]["generate"], C_BTN_GREEN)
-    owner.generate_objects_plus_button = owner.build_workspace_objects_plus_button()
     owner.sticky_save_btn = owner.page_builder._make_action_button(STICKY_SURFACE_EXPORT_BUTTON_TEXT, C_BTN_BLUE)
     owner.sticky_save_btn.setToolTip(STICKY_SURFACE_EXPORT_BUTTON_TOOLTIP)
     owner.sticky_fem_mesh_btn = owner.page_builder._make_action_button(STICKY_FEM_MESH_BUTTON_TEXT, C_BTN_BEIGE)
@@ -329,6 +350,14 @@ def _make_output_menu(owner: StickyActionOwner, button) -> QMenu:
     menu.addAction(STICKY_3MF_EXPORT_BUTTON_TEXT, owner.save_current_3mf_mesh)
     menu.addAction(STICKY_FEM_MESH_BUTTON_TEXT, owner.open_fem_mesh_dialog)
     menu.addAction(STICKY_STEP_SOLID_BUTTON_TEXT, owner.save_current_step_solid)
+    menu.addSeparator()
+    label = "RustMech'e gonder" if getattr(owner, "current_language", "EN") == "TR" else "Send to RustMech"
+    action = menu.addAction(label, lambda: owner.send_to_rustmech())
+    action.setObjectName("sendToRustMechAction")
+    menu.addSeparator()
+    menu.addMenu(owner.workspace_objects_menu)
+    settings = menu.addAction("DoE", owner.open_sample_settings)
+    settings.setObjectName("sampleSettingsAction")
     return menu
 
 
@@ -347,4 +376,4 @@ def _connect_generation_buttons(owner: StickyActionOwner) -> None:
 
 
 def _action_buttons(owner: StickyActionOwner) -> tuple[Any, ...]:
-    return (owner.sticky_preview_btn, owner.sticky_generate_btn, owner.generate_objects_plus_button, owner.sticky_output_btn, owner.production_model_btn)
+    return (owner.sticky_preview_btn, owner.sticky_generate_btn, owner.sticky_output_btn, owner.production_model_btn)

@@ -1,11 +1,9 @@
 """Organize standard mode inputs into the shared compact inspector hierarchy."""
 
-from PySide6.QtWidgets import QFrame
-
-from constants import C_BORDER
 from services.node_sphere_constants import NODE_SPHERE_DIAMETER_KEY, NODE_SPHERE_MODES
 
 from .collapsible_group_box import create_collapsible_group_box
+from .compact_inspector import CELL_CONTROL
 from .inspector_section_constants import (
     CELL_INPUT_KEYS,
     INSPECTOR_SECTION_LABELS,
@@ -45,25 +43,17 @@ def organize_inspector_sections_steps(builder, mode, layout, selector, sample, t
 
 
 def prepend_cell_rows(sample, rows):
-    """Place cell controls above sample controls with one shared divider."""
+    """Mark cell rows for placement in the Structure panel."""
     from ui_components.gui_slices import drain_slices
 
     drain_slices(prepend_cell_rows_steps(sample, rows))
 
 
 def prepend_cell_rows_steps(sample, rows):
-    if not rows:
-        return
-    separator = QFrame(sample)
-    separator.setObjectName("CellSampleSeparator")
-    separator.setFrameShape(QFrame.Shape.HLine)
-    separator.setFixedHeight(1)
-    separator.setStyleSheet(f"background-color: {C_BORDER}; border: none;")
     for index, row in enumerate(rows):
+        row.setProperty(CELL_CONTROL, True)
         sample.layout().insertWidget(index, row)
         yield
-    sample.layout().insertWidget(len(rows), separator)
-    yield
 
 
 def _cell_input_keys(builder, mode):

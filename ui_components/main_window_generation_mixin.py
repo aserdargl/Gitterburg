@@ -753,9 +753,12 @@ class MainWindowGenerationMixin:
             if not native_cad:
                 self._remember_expensive_mesh_warning(values, preview or direct_geometry)
             from services.advanced_assembly_constants import generation_mode
-            return self.generation_request_builder.build(
+            request = self.generation_request_builder.build(
                 self._generation_request_build_input(generation_mode(mode, values), preview, values, direct_geometry)
             )
+            from dataclasses import replace
+            from ui_components.sample_naming import naming_snapshot
+            return replace(request, naming_snapshot=naming_snapshot(self))
 
         def _apply_new_way_source(self, mode: str, values: dict) -> dict:
             if mode == "Architecture Regions":
@@ -825,7 +828,7 @@ class MainWindowGenerationMixin:
             if key not in self.inputs or not self._is_auto_mesh_enabled(key):
                 return values
             dimensions = self._auto_mesh_dimensions_for_key(key)
-            result = with_auto_mesh_resolution(values, dimensions)
+            result = with_auto_mesh_resolution(values, dimensions, self._auto_mesh_quality())
             self._set_mesh_value_mm(key, float(result["mesh"]))
             return result
 
@@ -904,6 +907,11 @@ class MainWindowGenerationMixin:
             if cached_model is None:
                 return False
             self.current_model = cached_model
+            if request.naming_snapshot:
+                self._sample_naming_product = (id(cached_model), request.naming_snapshot)
+                if not request.preview:
+                    from ui_components.sample_naming import record_doe_snapshot
+                    record_doe_snapshot(self, request.naming_snapshot)
             if request.preview:
                 self.live_input_validation_controller.clear(request.mode)
             self.current_solid_mesh = None
@@ -956,6 +964,11 @@ class MainWindowGenerationMixin:
             if preview:
                 self.live_input_validation_controller.clear(mode)
             self.current_model = model
+            if request is not None and request.naming_snapshot:
+                self._sample_naming_product = (id(model), request.naming_snapshot)
+                if not preview:
+                    from ui_components.sample_naming import record_doe_snapshot
+                    record_doe_snapshot(self, request.naming_snapshot)
             self.current_solid_mesh = None
             self._mark_current_model_kind(preview, cache_key, direct_geometry)
             if mode == "Normal" and not preview and not direct_geometry and request is not None:
@@ -1117,7 +1130,18 @@ class MainWindowGenerationMixin:
             ))
             self.spinner.hide()
 
+        def _defer_generation_until_navigation_ready(self, mode: str, action) -> bool:
+            """Read inputs only after lazy construction and saved-state restoration."""
+            if not getattr(self, "_navigation_page_building", False):
+                return False
+            self._pending_navigation_generation = (self.current_main_tab, mode, action)
+            return True
+
         def run_generator(self, mode: str, preview: bool = False, negative: bool | None = None) -> None:
+            if self._defer_generation_until_navigation_ready(
+                mode, lambda: self.run_generator(mode, preview, negative)
+            ):
+                return
             submitted_at = perf_counter()
             if negative is None:
                 negative = self._negative_generation_enabled(mode)
@@ -1143,6 +1167,13 @@ class MainWindowGenerationMixin:
 
         def run_parametric_generator(self, mode: str) -> None:
             """Generate a mesh-free direct representation for the active model."""
+            if self._defer_generation_until_navigation_ready(
+                mode, lambda: self.run_parametric_generator(mode)
+            ):
+                return
+            if mode == "Gyroid-Diamond Morphing":
+                self.run_generator(mode, preview=True)
+                return
             from services.cad_production_policy import cad_production_requested
 
             if cad_production_requested(vars(self)):

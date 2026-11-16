@@ -7,6 +7,8 @@ from constants import (
     SECTION_ADVANCED_AXIS_MENU_BUTTON_WIDTH,
 )
 from resources import image_asset_path
+from ui_components.datenburg_theme import datenburg_stylesheet
+from ui_components.dropdown_styles import standard_dropdown_popup_style
 from tooltip_style import tooltip_stylesheet_rule
 
 
@@ -178,37 +180,7 @@ def get_global_stylesheet(theme: dict | None = None) -> str:
             border: 0px;
             margin-right: 0px;
         }}
-        QComboBox QAbstractItemView, QComboBox QListView {{
-            background-color: {popup_bg} !important;
-            background: {popup_bg} !important;
-            color: {text_primary} !important;
-            border: 1px solid {c_border};
-            border-radius: 4px;
-            padding: 4px;
-            selection-background-color: {popup_selected};
-            selection-color: {text_heading} !important;
-            outline: none;
-        }}
-        QComboBox QAbstractItemView::viewport {{
-            background: {popup_bg} !important;
-            background-color: {popup_bg} !important;
-        }}
-        QComboBox QAbstractItemView::item {{
-            background: {popup_bg};
-            min-height: 24px;
-            padding: 4px 10px;
-            border-radius: 8px;
-            margin: 2px;
-            font-size: 10pt;
-        }}
-        QComboBox QAbstractItemView::item:selected {{
-            background: {popup_selected};
-            color: {text_heading};
-        }}
-        QComboBox QAbstractItemView::item:hover {{
-            background: {popup_hover};
-            color: {text_heading};
-        }}
+        {standard_dropdown_popup_style()}
 
         QPlainTextEdit {{ min-height: 74px; }}
 
@@ -356,7 +328,7 @@ def get_global_stylesheet(theme: dict | None = None) -> str:
         }}
 
         {tooltip_stylesheet_rule()}
-        """
+        """ + datenburg_stylesheet()
 
 
 def get_section_control_stylesheet(theme: dict | None = None) -> str:

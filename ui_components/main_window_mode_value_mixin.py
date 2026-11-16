@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from services.advanced_porous_registry import ADVANCED_POROUS_MODES, get_advanced_porous_generator
+from modules.porous.catalog import ADVANCED_POROUS_MODES
+from modules.porous.values import PorousValueMixin
 from services.core_layer_cell_size import core_layer_grid_cell_size
 from services.mesh_spacing import normalized_mesh_spacing
 from services.model_service_constants import (
@@ -54,7 +55,6 @@ from ui_components.mode_value_collectors import (
     collect_boundary_base_values,
     collect_core_layer_boundary_base_values,
     collect_cuboid_base_values,
-    collect_density_boundary_base_values,
     collect_merge_region_values,
     collect_structure_values,
     family_from_main_tab,
@@ -73,7 +73,11 @@ from services.generation_format import GENERATION_FORMAT_KEY, generation_backend
 from services.cad_surface_constants import CAD_SURFACE_TOLERANCE_KEY
 
 
-class MainWindowModeValueMixin:
+from modules.tpms.values import TPMSValueMixin
+from modules.truss.values import TrussValueMixin
+
+
+class MainWindowModeValueMixin(PorousValueMixin, TPMSValueMixin, TrussValueMixin):
     """Collect generation values from mode-owned UI controls."""
 
     def _collect_mode_values(self, mode: str) -> dict:
@@ -108,15 +112,6 @@ class MainWindowModeValueMixin:
         values[Z_ORIGIN_MODE_KEY] = normalized_z_origin(selected)
         return values
 
-    def _with_tpms_morphology(self, values: dict) -> dict:
-        """Attach the shared morphology only to TPMS-tab generation."""
-        if self.current_main_tab != "tpms":
-            return values
-        values[TPMS_MORPHOLOGY_KEY] = self.tpms_morphology
-        values[TPMS_SOLID_PHASE_KEY] = self.tpms_solid_phase
-        for structure in values.get("structures", []):
-            structure.update({TPMS_MORPHOLOGY_KEY: self.tpms_morphology, TPMS_SOLID_PHASE_KEY: self.tpms_solid_phase})
-        return values
 
     def _collect_equation_values(self, mode: str) -> dict:
         values = collect_boundary_base_values(mode, self.get_val, self.inputs)
@@ -196,17 +191,6 @@ class MainWindowModeValueMixin:
             "pattern_repeat_y": self.get_val(f"{mode}_pattern_repeat_y"),
         }
 
-    def _collect_custom_field_values(self, mode: str) -> dict:
-        values = collect_boundary_base_values(mode, self.get_val, self.inputs)
-        values.update({
-            "cell": self.get_val("cf_cell"), "density": self.get_val("cf_density"),
-            "tpms": mode, "custom_name": self.inputs["cf_name"].text().strip() or mode,
-            "custom_enabled": True,
-            "custom_equation": self.inputs["Custom Field_custom_eq"].toPlainText().strip(),
-            "custom_parameters": self.inputs["cf_params"].toPlainText(),
-        })
-        values = self._with_density_thickness_control(mode, values, "cf_density")
-        return self._with_generation_layers(mode, values)
 
     def _collect_wall_layer_values(self, mode: str) -> dict:
         values = collect_boundary_base_values(mode, self.get_val, self.inputs)
@@ -220,42 +204,6 @@ class MainWindowModeValueMixin:
         values = self._with_sandwich(mode, self._with_density_thickness_control(mode, values, "Wall Layers_dens"))
         values.update({CENTER_GAP_ENABLED_KEY: True, CENTER_GAP_MM_KEY: self.get_val(f"{mode}{CENTER_GAP_INPUT_SUFFIX}"), "wall_layers_enabled": False})
         return self._apply_boundary_dimensions(self._with_boundary_layers(mode, values))
-
-    def _collect_voronoi_values(self, mode: str) -> dict:
-        values = self._porous_base_values(mode)
-        values.update({
-            "cell": self.get_val(f"{mode}_cell"),
-            "seed_count": self.get_val("Voronoi_seed_count"),
-            "random_seed": self.get_val("Voronoi_random_seed"),
-        })
-        return self._with_generation_layers(mode, values)
-
-    def _collect_advanced_voronoi_values(self, mode: str) -> dict:
-        values = self._porous_base_values(mode)
-        values.update({
-            "cell": self.get_val(f"{mode}_cell"),
-            "seed_count": self.get_val("Advanced Voronoi_seed_count"),
-            "random_seed": self.get_val("Advanced Voronoi_random_seed"),
-            "weight_scale": self.get_val("Advanced Voronoi_weight_scale"),
-            "centroidal_iterations": self.get_val("Advanced Voronoi_centroidal_iterations"),
-            "weighted_voronoi": self.inputs["Advanced Voronoi_weighted"].isChecked(),
-            "centroidal_voronoi": self.inputs["Advanced Voronoi_centroidal"].isChecked(),
-        })
-        return self._with_generation_layers(mode, values)
-
-    def _collect_stochastic_foam_values(self, mode: str) -> dict:
-        values = self._porous_base_values(mode)
-        values.update({
-            "cell": self.get_val(f"{mode}_cell"),
-            "foam_sigma": self.get_val("Stochastic_sigma"),
-            "random_seed": self.get_val("Stochastic_random_seed"),
-        })
-        return self._with_generation_layers(mode, values)
-
-    def _porous_base_values(self, mode: str) -> dict:
-        values = collect_density_boundary_base_values(mode, self.get_val, self.inputs)
-        values.update({"tpms": mode, "lattice_family": "porous"})
-        return values
 
     def _with_generation_layers(self, mode: str, values: dict) -> dict:
         values = self._with_sandwich(mode, values)
@@ -313,20 +261,6 @@ class MainWindowModeValueMixin:
             }
         return collect_boundary_base_values(mode, self.get_val, self.inputs)
 
-    def _collect_advanced_porous_values(self, mode: str) -> dict:
-        values = self._with_generation_layers(mode, self._porous_base_values(mode))
-        for parameter in get_advanced_porous_generator(mode).parameter_definitions():
-            widget = self.inputs[f"{mode}_{parameter.key}"]
-            values[parameter.key] = self._advanced_porous_parameter_value(widget, parameter, mode)
-            values[f"advanced_param_{parameter.key}"] = values[parameter.key]
-        return values
-
-    def _advanced_porous_parameter_value(self, widget, parameter, mode: str):
-        if parameter.choices:
-            data = widget.currentData()
-            return data if data is not None else widget.currentText()
-        return self.get_val(f"{mode}_{parameter.key}")
-
     def _collect_family_mode_values(self, mode: str) -> dict:
         values = collect_boundary_base_values(mode, self.get_val, self.inputs)
         family = self._family_for_mode(mode)
@@ -351,10 +285,7 @@ class MainWindowModeValueMixin:
         if type_widget is not None:
             values["tpms"] = type_widget.currentText()
         if family == "lattice":
-            variant = self.inputs.get(f"{mode}_{LATTICE_VARIANT_KEY}")
-            values[LATTICE_VARIANT_KEY] = variant.currentText() if variant is not None else "Strut"
-            values.update(collect_unit_cell_metric(self, mode))
-            values.update(collect_node_sphere_control(self, mode))
+            self._add_truss_type_values(values, mode)
 
     def _add_custom_equation_values(self, values: dict, mode: str) -> None:
         structure = self.inputs.get(f"{mode}_type")

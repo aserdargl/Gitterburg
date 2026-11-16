@@ -26,6 +26,17 @@ function Get-InstallerHash {
     }
 }
 
+function Restore-InstallationInheritance {
+    # Moved update files retain staging ACLs until reset under the protected root.
+    foreach ($child in Get-ChildItem -LiteralPath $installDir -Force) {
+        if ($child.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Installed paths must not be junctions or symbolic links.'
+        }
+        & icacls.exe $child.FullName /reset /T /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Could not restore installed file access: $($child.Name)" }
+    }
+}
+
 function Invoke-AutomaticUpdate {
     if (-not (Test-Path -LiteralPath $application) -or -not (Test-Path -LiteralPath $statePath)) { return }
     foreach ($protectedPath in @($installDir, $statePath, $cache)) {
@@ -42,7 +53,7 @@ function Invoke-AutomaticUpdate {
     $sequence = [int]$Matches[1]
     if ($sequence -le [int]$current.sequence) { return }
     $asset = $release.assets | Where-Object {
-        $_.name -match '^V[0-9.]+ SetUp_Gitterburg\.exe$' -and
+        $_.name -match '^(?:[^<>:"/\\|?*\x00-\x1F]+ Gitterburg|V[0-9.]+ SetUp_Gitterburg)\.exe$' -and
         $_.browser_download_url.StartsWith($assetPrefix, [StringComparison]::Ordinal) -and
         $_.digest -match '^sha256:[a-fA-F0-9]{64}$'
     } | Select-Object -First 1
@@ -74,6 +85,7 @@ function Invoke-AutomaticUpdate {
     $arguments = '--silent-update "{0}"' -f $installDir
     $process = Start-Process -FilePath $installer -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
     if ($process.ExitCode -ne 0) { throw "Silent setup failed: $($process.ExitCode)" }
+    Restore-InstallationInheritance
     # The installer writes its own embedded sequence only after replacement succeeds.
     Remove-Item -LiteralPath $installer -Force
 }

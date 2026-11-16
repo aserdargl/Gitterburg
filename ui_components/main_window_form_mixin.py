@@ -1,10 +1,8 @@
 import re
 
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
-    QGraphicsDropShadowEffect,
     QLineEdit,
     QMessageBox,
     QPushButton,
@@ -14,12 +12,11 @@ from PySide6.QtWidgets import (
 )
 from constants import C_BTN_RED, MESH_UNIT_COMBO_COMPACT_PROPERTY
 
-from resources import image_asset_path
 from tooltip_style import apply_tooltip_palette, merge_tooltip_stylesheet
 from ui_components import (
     _fit_combo_popup_width,
 )
-from ui_components.dropdown_styles import standard_dropdown_popup_style
+from ui_components.dropdown_styles import STANDARD_DROPDOWN_WIDTH, standard_dropdown_popup_style, apply_dropdown_popup_style
 from ui_components.command_bar_constants import COMMAND_BUTTON_HEIGHT, COMMAND_CONTROL_PROPERTY
 from ui_components.button_layout import (
     apply_standard_button_font,
@@ -86,58 +83,42 @@ class MainWindowFormMixin:
             )
             self._show_error_popup(window_title, headline, error)
 
-        def _global_dropdown_style(self, control_height: int = 28) -> str:
-            arrow_path = image_asset_path("dropdown_chevron.xpm").as_posix()
-            return (
-                "QComboBox { background: #FFFFFF; color: #18212F; "
-                "border: 1px solid #B8C3D1; border-radius: 4px; "
-                "padding: 2px 0px 2px 6px; font-size: 10pt; "
-                f"min-height: {control_height - 6}px; max-height: {control_height - 6}px; }}"
-                "QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; "
-                "width: 18px; border: none; background: transparent; }"
-                f"QComboBox::down-arrow {{ image: url(\"{arrow_path}\"); border: 0px; "
-                "width: 12px; height: 12px; margin-right: 4px; }}"
-                "QComboBox:hover { background: #FFFFFF; border: 1px solid #909EB1; }"
-                "QComboBox::drop-down:hover { background: transparent; }"
-                "QComboBox:focus { border: 1px solid #7F8B9D; background: #FCFDFF; }"
-                f'QComboBox[liveInputInvalid="true"] {{ border: 1px solid {C_BTN_RED}; }}'
-                "QComboBox:disabled { background: #ECF1F7; color: #8B98A9; "
-                "border: 1px solid #D5DFEA; }"
-                "QComboBox:disabled::drop-down { background: transparent; }"
-                + standard_dropdown_popup_style()
+        def _datenburg_form_stylesheet(self) -> str:
+            from ui_components.datenburg_theme import datenburg_stylesheet
+            font_px = int(getattr(self, "input_text_font_size", 12))
+            return datenburg_stylesheet() + (
+                f"QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox {{ font-size: {font_px}px; }}"
+                f"QComboBox QAbstractItemView {{ font-size: {font_px}px; }}"
+                f'QWidget[liveInputInvalid="true"] {{ border-color: {C_BTN_RED}; }}'
             )
+
+        def _global_dropdown_style(self, control_height: int = 25) -> str:
+            return self._datenburg_form_stylesheet()
 
         def _global_line_edit_style(self) -> str:
-            return (
-                "QLineEdit { background: #FFFFFF; color: #18212F; border: 1px solid #B8C3D1; "
-                "border-radius: 4px; padding: 0px; font-size: 10pt; "
-                "selection-background-color: #DBEAFE; min-height: 18px; max-height: 18px; }"
-                "QLineEdit:focus { background: #FCFDFF; border: 1px solid #7F8B9D; }"
-                f'QLineEdit[liveInputInvalid="true"] {{ border: 1px solid {C_BTN_RED}; }}'
-                "QLineEdit:disabled { background: #ECF1F7; color: #8B98A9; border: 1px solid #D5DFEA; }"
-            )
+            return self._datenburg_form_stylesheet()
 
         def _global_spinbox_style(self) -> str:
-            return (
-                "QSpinBox { background: #FFFFFF; color: #18212F; border: 1px solid #B8C3D1; "
-                "border-radius: 4px; padding: 0px 10px; font-size: 10pt; min-height: 20px; max-height: 20px; }"
-                "QSpinBox:focus { background: #FCFDFF; border: 1px solid #7F8B9D; }"
-                f'QSpinBox[liveInputInvalid="true"] {{ border: 1px solid {C_BTN_RED}; }}'
-                "QSpinBox::up-button, QSpinBox::down-button { width: 0px; border: none; }"
-            )
+            return self._datenburg_form_stylesheet()
 
         def _apply_global_form_control_style(self) -> None:
             dropdown_style = self._global_dropdown_style()
             for combo in self.findChildren(QComboBox):
+                apply_dropdown_popup_style(combo)
                 if combo.property(MESH_UNIT_COMBO_COMPACT_PROPERTY) is True:
                     combo.setStyleSheet(combo.styleSheet() + standard_dropdown_popup_style())
                     _fit_combo_popup_width(combo)
                     continue
                 is_command = combo.property(COMMAND_CONTROL_PROPERTY) is True
                 combo.setStyleSheet(self._global_dropdown_style(COMMAND_BUTTON_HEIGHT) if is_command else dropdown_style)
+                height = COMMAND_BUTTON_HEIGHT if is_command else 25
+                width = STANDARD_DROPDOWN_WIDTH
+                if is_command:
+                    text_width = max((combo.fontMetrics().horizontalAdvance(combo.itemText(i))
+                                      for i in range(combo.count())), default=0)
+                    width = max(width, min(text_width + 26, 100))
+                combo.setFixedSize(width, height)
                 _fit_combo_popup_width(combo)
-                height = COMMAND_BUTTON_HEIGHT if is_command else 28
-                combo.setFixedSize(108, height)
                 combo.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             navigation_buttons = set()
             for button in self.findChildren(QPushButton):
@@ -147,17 +128,19 @@ class MainWindowFormMixin:
                     button.setFixedHeight(standard_button_height(button))
             line_edit_style = self._global_line_edit_style()
             for line_edit in self.findChildren(QLineEdit):
+                if line_edit.parentWidget() is getattr(self, "sticky_mesh_input", None):
+                    continue
                 if hasattr(line_edit, "_apply_label_style") and hasattr(line_edit, "_is_editing"):
                     if not getattr(line_edit, "_is_editing", False):
                         line_edit._apply_label_style()
                     continue
-                line_edit.setMinimumHeight(22)
-                line_edit.setMaximumHeight(22)
+                line_edit.setMinimumHeight(25)
+                line_edit.setMaximumHeight(25)
                 line_edit.setStyleSheet(line_edit_style)
             spinbox_style = self._global_spinbox_style()
             for spinbox in self.findChildren(QSpinBox):
-                spinbox.setMinimumHeight(22)
-                spinbox.setMaximumHeight(22)
+                spinbox.setMinimumHeight(25)
+                spinbox.setMaximumHeight(25)
                 spinbox.setStyleSheet(spinbox_style)
             self._normalize_button_layout()
 
@@ -223,27 +206,30 @@ class MainWindowFormMixin:
             )
             if "text-align" not in normalized.lower():
                 normalized = (normalized + "\nQPushButton { text-align: center; padding: 0px; }").strip()
-            return normalized
+            frame = "QPushButton { border-radius: 4px; border: 1px solid #6A8FB5; font-weight: 600; } QPushButton:hover { border-color: #3978BE; } QPushButton:focus { border: 1px solid #245A92; }"
+            return normalized if frame in normalized else normalized + frame
 
         def _sync_3d_button_effect(self, button: QPushButton) -> None:
-            if bool(button.property("_custom_ui_3d_enabled")):
+            if button.property("_custom_ui_3d_enabled") is not None:
                 return
-            if button.graphicsEffect() is not None:
-                button.setGraphicsEffect(None)
-            button.setProperty("_gitterburg_3d_button", False)
+            from ui_components.button_styles import BUTTON_FAMILY_PROPERTY, ButtonFamily
+
+            family = button.property(BUTTON_FAMILY_PROPERTY)
+            if family in {ButtonFamily.COORDINATE_OPTION.value}:
+                return
+            if family or button.property("workbenchCommand") or button.property("_gitterburg_header_button"):
+                self._apply_3d_button_effect(button)
 
         def _apply_3d_button_effect(self, button: QPushButton) -> None:
             if button.property("_gitterburg_3d_button") is True:
                 return
             button.setProperty("_gitterburg_3d_button", True)
-            self._set_3d_button_shadow(button, pressed=False)
+            self._set_3d_button_shadow(button, pressed=button.isChecked() or button.isDown())
             button.pressed.connect(lambda b=button: self._set_3d_button_shadow(b, pressed=True))
-            button.released.connect(lambda b=button: self._set_3d_button_shadow(b, pressed=False))
+            button.released.connect(lambda b=button: self._set_3d_button_shadow(b, pressed=b.isChecked()))
             button.toggled.connect(lambda checked, b=button: self._set_3d_button_shadow(b, pressed=checked))
 
         def _set_3d_button_shadow(self, button: QPushButton, pressed: bool = False) -> None:
-            effect = QGraphicsDropShadowEffect(button)
-            effect.setBlurRadius(5 if pressed else 8)
-            effect.setOffset(0, 1 if pressed else 2)
-            effect.setColor(QColor(0, 0, 0, 80 if pressed else 115))
-            button.setGraphicsEffect(effect)
+            from ui_components.datenburg_theme import configure_button_shadow
+
+            configure_button_shadow(button, enabled=False)

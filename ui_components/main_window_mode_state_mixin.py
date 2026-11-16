@@ -15,6 +15,7 @@ from services.application_edition_constants import (
 )
 from services.application_edition_policy import is_main_tab_available
 from services.mesh_auto_spacing import auto_mesh_resolution, auto_mesh_spacing
+from services.mesh_auto_spacing_constants import AUTO_MESH_DEFAULT_QUALITY
 from services.mesh_spacing import (
     mesh_spacing_from_mm,
     mesh_spacing_text,
@@ -155,7 +156,18 @@ class MainWindowModeStateMixin(
             return auto_mesh_resolution(
                 self._auto_mesh_preview_values(key),
                 self._auto_mesh_dimensions_for_key(key),
+                self._auto_mesh_quality(),
             ).spacing_mm
+
+        def _auto_mesh_quality(self) -> str:
+            combo = getattr(self, "sticky_mesh_quality_combo", None)
+            return combo.currentData() if combo is not None else AUTO_MESH_DEFAULT_QUALITY
+
+        def _on_auto_mesh_quality_changed(self, _index: int) -> None:
+            for key in self.input_meta:
+                if key.endswith("_mesh") and self._is_auto_mesh_enabled(key):
+                    self.page_builder._refresh_auto_mesh_value(key)
+            self._sync_sticky_mesh_control()
 
         def _auto_mesh_dimensions_for_key(self, key: str) -> tuple[object, object, object]:
             return tuple(self._input_text(item) for item in self._auto_mesh_dimension_keys(key))
@@ -273,6 +285,10 @@ class MainWindowModeStateMixin(
             button.setChecked(bool(checked))
             button.blockSignals(False)
             self._style_sticky_mesh_auto_button(bool(checked))
+            combo = getattr(self, "sticky_mesh_quality_combo", None)
+            if combo is not None:
+                combo.setVisible(bool(visible))
+                combo.setEnabled(bool(checked))
 
         def _style_sticky_mesh_auto_button(self, active: bool) -> None:
             button = getattr(self, "sticky_mesh_auto_btn", None)

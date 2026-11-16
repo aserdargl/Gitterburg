@@ -28,7 +28,15 @@ def _run(argv: list[str]) -> int:
     project = region_project_from_dict(dict(payload["project"]))
     preview = bool(payload.get("preview", False))
     force_large_grid = bool(payload.get("force_large_grid", False))
-    model = generate_region_project(project, preview=preview, force_large_grid=force_large_grid)
+    from services.progressive_generation import progressive_generation
+    from services.process_mesh_progress import ProcessMeshReporter
+    from services.streamed_generation_settings import set_streamed_generation_enabled
+
+    chunked = bool(payload.get("chunked_generation", False))
+    set_streamed_generation_enabled(chunked)
+    reporter = ProcessMeshReporter(output_path.parent, sys.stdout) if chunked else None
+    with progressive_generation({}, reporter, enabled=chunked):
+        model = generate_region_project(project, preview=preview, force_large_grid=force_large_grid)
     _attach_requested_brep(model, payload)
     save_generated_model_npz(model, output_path)
     return 0

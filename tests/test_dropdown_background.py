@@ -7,16 +7,17 @@ from ui_components.dropdown_styles import standard_dropdown_popup_style
 
 
 class DropdownBackgroundTest(unittest.TestCase):
-    """Protect the shared white dropdown interior rule."""
+    """Protect closed controls and the compact GraphCalc popup separately."""
 
-    def test_global_dropdown_and_popup_interiors_are_white(self) -> None:
-        """Global controls, popup viewports, and popup items must be white."""
+    def test_global_dropdown_keeps_its_fill_and_popup_uses_graphcalc_surface(self) -> None:
+        """The popup uses the reference surface and compact, transparent rows."""
         global_style = get_global_stylesheet()
         popup_style = standard_dropdown_popup_style()
 
         self.assertIn(f"background: {DROPDOWN_BACKGROUND} !important", global_style)
-        self.assertIn(f"viewport {{ background: {DROPDOWN_BACKGROUND}; }}", popup_style)
-        self.assertIn(f"item {{ background: {DROPDOWN_BACKGROUND};", popup_style)
+        self.assertIn("background: #F8FAFC", popup_style)
+        self.assertIn("background: transparent", popup_style)
+        self.assertIn("padding: 2px; margin: 0px", popup_style)
 
     def test_specialized_dropdowns_do_not_restore_tinted_backgrounds(self) -> None:
         """Specialized section and core-volume combos must keep the shared white fill."""
