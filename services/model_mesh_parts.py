@@ -36,6 +36,32 @@ def model_uses_mesh_chunks(model: Any) -> bool:
     return bool(getattr(model, "mesh_chunks", ()))
 
 
+def model_mesh_bounds(model):
+    lower,upper=np.full(3,np.inf),np.full(3,-np.inf)
+    for part in iter_model_mesh_parts(model):
+        if len(part.vertices):
+            lower=np.minimum(lower,part.vertices.min(axis=0))
+            upper=np.maximum(upper,part.vertices.max(axis=0))
+    return (lower,upper) if np.isfinite(lower).all() else (np.asarray(model.grid_min),np.asarray(model.grid_max))
+
+
+def translate_model_mesh(model,offset):
+    offset=np.asarray(offset,dtype=np.float64)
+    if model_uses_mesh_chunks(model):
+        shifted=DiskMeshChunks()
+        try:
+            for part in iter_model_mesh_parts(model):
+                shifted.append(MeshChunk(np.asarray(part.vertices,np.float64)+offset,part.faces))
+            model.mesh_chunks=shifted
+        except BaseException:
+            shifted.close()
+            raise
+    else:
+        model.vertices=np.asarray(model.vertices)+offset
+    model.grid_min=tuple(np.asarray(model.grid_min)+offset)
+    model.grid_max=tuple(np.asarray(model.grid_max)+offset)
+
+
 def materialize_model_mesh(model: Any) -> tuple[np.ndarray, np.ndarray]:
     """Consolidate model chunks only when an operation requires one mesh."""
     precise = isinstance(getattr(model, "mesh_chunks", None), DiskMeshChunks)

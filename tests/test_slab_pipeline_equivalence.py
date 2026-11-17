@@ -142,7 +142,7 @@ class SlabPipelineEquivalenceTests(unittest.TestCase):
             STREAMED_GENERATION_REQUESTED_KEY: True,
         }
         marker = object()
-        with patch("services.model_service.generate_model_streamed", return_value=marker) as streamed:
+        with patch("services.tiled_model_generation.maybe_generate_tiled_model", return_value=marker) as streamed:
             with patch("services.model_service.build_model_grid", side_effect=AssertionError("old full-grid path")):
                 model = generate_model("Gradient", values, is_preview=False)
         self.assertIs(marker, model)

@@ -15,6 +15,10 @@ class PorousFieldComputeService:
 
     def evaluate(self, request: PorousFieldRequest) -> PorousFieldResult:
         """Evaluate through the selected backend and fall back to CPU."""
+        from core.tiled_generation_context import tiled_generation_state
+
+        if tiled_generation_state() is not None and request.mode == "Stochastic Foam":
+            return PorousFieldResult(_cpu_field(request),CPU_STREAMED_COMPUTE_BACKEND)
         backend = self._selector.select(request.mode, request.values)
         if backend is not None:
             result = backend.evaluate(request)

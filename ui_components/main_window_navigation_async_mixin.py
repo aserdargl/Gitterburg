@@ -27,6 +27,13 @@ class MainWindowNavigationAsyncMixin:
             self._navigation_page_building = False
             if self._pending_navigation_mode != mode:
                 self._start_pending_navigation_page()
+                return
+            pending = getattr(self, "_pending_navigation_generation", None)
+            self._pending_navigation_generation = None
+            if pending is not None:
+                family, requested_mode, action = pending
+                if (family, requested_mode) == (self.current_main_tab, self.current_mode):
+                    action()
 
         def finished(_result):
             from ui_components.gui_slices import GuiSlices
@@ -52,6 +59,7 @@ class MainWindowNavigationAsyncMixin:
 
     def _navigation_page_failed(self, reason):
         self._navigation_page_building = False
+        self._pending_navigation_generation = None
         self._background_error(reason)
 
 
@@ -70,7 +78,7 @@ class MainWindowNavigationAsyncMixin:
         yield
         if self.current_mode != mode:
             return
-        yield from self.page_builder.refresh_lattice_family_ui_steps()
+        yield from self.page_builder.refresh_lattice_family_ui_steps(active_only=True)
         self._sync_tpms_morphology_selector_visibility()
         yield
         if self.current_mode != mode:
@@ -84,7 +92,7 @@ class MainWindowNavigationAsyncMixin:
         yield
         if self.current_mode != mode:
             return
-        yield from self._normalize_button_layout_steps()
+        yield from self._normalize_button_layout_steps(self.stacked_widget.currentWidget())
         if self.current_mode != mode:
             return
         self._apply_pending_tpms_default(mode)

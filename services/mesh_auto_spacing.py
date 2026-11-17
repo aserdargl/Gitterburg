@@ -9,6 +9,9 @@ from constants import MESH_AUTO_TARGET_POINTS
 from services.mesh_spacing import normalized_mesh_spacing
 from services.mesh_auto_spacing_constants import (
     AUTO_MESH_CELL_KEYS,
+    AUTO_MESH_DEFAULT_QUALITY,
+    AUTO_MESH_QUALITY_KEY,
+    AUTO_MESH_QUALITY_SPACING_FACTORS,
     AUTO_MESH_CELL_SAMPLE_COUNT,
     AUTO_MESH_THICKNESS_KEYS,
     AUTO_MESH_THICKNESS_SAMPLE_COUNT,
@@ -40,13 +43,16 @@ def auto_mesh_spacing(
 def auto_mesh_resolution(
     values: Mapping[str, Any],
     dimensions: Sequence[object] | None = None,
+    quality: str | None = None,
 ) -> AutoMeshResolution:
     """Resolve topology-aware spacing and its estimated grid workload."""
     lengths = _dimensions(values, dimensions)
     volume_spacing = _volume_spacing(lengths)
     feature_spacing = _feature_spacing(values)
     spacing = min(volume_spacing, feature_spacing or volume_spacing)
-    normalized = normalized_mesh_spacing(spacing)
+    selected = quality or values.get(AUTO_MESH_QUALITY_KEY, AUTO_MESH_DEFAULT_QUALITY)
+    factor = AUTO_MESH_QUALITY_SPACING_FACTORS.get(selected, 1.0)
+    normalized = normalized_mesh_spacing(spacing * factor)
     return AutoMeshResolution(
         normalized,
         _estimated_points(lengths, normalized),

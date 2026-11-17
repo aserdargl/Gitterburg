@@ -2,7 +2,7 @@
 
 from PySide6.QtCore import QEvent
 from PySide6.QtGui import QFont, QFontMetrics
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QComboBox
 
 from .command_bar_constants import (
     COMMAND_BAR_NAME, COMMAND_BUTTON_PROPERTY, COMMAND_COMPACT_BREAKPOINT, COMMAND_FONT_PX, COMMAND_FONT_FAMILY,
@@ -27,6 +27,15 @@ class CommandBar(QFrame):
 
     def _fit_commands(self):
         compact = self.width() < COMMAND_COMPACT_BREAKPOINT
+        for combo in self.findChildren(QComboBox):
+            if combo.accessibleName() == "Auto Mesh quality":
+                target = 72 if compact else 90
+            elif combo.toolTip().startswith("Generate a triangle surface"):
+                target = 80 if compact else 100
+            else:
+                continue
+            if combo.width() != target:
+                combo.setFixedWidth(target)
         for layout in self.findChildren(QHBoxLayout):
             spacing = layout.property("commandNormalSpacing")
             if spacing is None:
@@ -37,6 +46,12 @@ class CommandBar(QFrame):
                 layout.setSpacing(target)
         for button in self.findChildren(QPushButton):
             if button.property(COMMAND_BUTTON_PROPERTY):
+                full = button.property("commandFullLabel")
+                if full:
+                    short = {"Add Feature": "Add", "Select Surface": "Select", "Auto Mesh": "Auto", "Output": "Out"}.get(full, full)
+                    label = short if compact else full
+                    if button.text() != label:
+                        button.setText(label)
                 if button.property("commandCompact") != compact:
                     button.setProperty("commandCompact", compact)
                 target = command_button_width(button, compact)
@@ -54,5 +69,7 @@ def command_button_width(button, compact):
     text_width = max(QFontMetrics(font).horizontalAdvance(text) for text in labels) + COMMAND_TEXT_PADDING
     if button.menu() is not None:
         text_width += COMMAND_MENU_PADDING
+    if button.property("commandFixedSlot"):
+        return preferred
     return max(COMMAND_MINIMUM_WIDTH, text_width, preferred - reduction)
 

@@ -558,11 +558,21 @@ def _normalized_axis(
     if not _soft_helical(values, axis):
         return normalized.astype(np.float32, copy=False)
     sigma = max(float(values.get("gradient_helical_softness", DEFAULT_HELICAL_SOFTNESS)), 0.1)
+    from core.tiled_generation_context import tiled_generation_state
+
+    tiled=tiled_generation_state()
+    if tiled is not None:
+        return tiled.smooth_normalized(normalized,sigma,"nearest")
     softened = gaussian_filter(normalized.astype(np.float32), sigma=sigma, mode="nearest")
     return _renormalized(softened)
 
 
 def _axis_bounds(axis: GradientAxis, bounds: CoordinateBounds | None) -> tuple[float, float]:
+    from core.tiled_generation_context import tiled_generation_state
+
+    tiled = tiled_generation_state()
+    if tiled is not None:
+        return tiled.axis_bounds(axis)
     if bounds is not None and axis.key in bounds:
         return bounds[axis.key]
     return _finite_bounds(axis.coordinate)

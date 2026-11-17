@@ -30,7 +30,7 @@ class DataWertStyleSetupTests(unittest.TestCase):
         self.builder_source = (ROOT / "setup_builder_ui.py").read_text(encoding="utf-8")
 
     def test_build_uses_datawert_style_python_setup_not_inno(self):
-        self.assertIn('SETUP_NAME_PREFIX = "SetUp_Gitterburg"', self.build_source)
+        self.assertEqual("Tesla 1.0 Gitterburg", build_setup.setup_name_for_version("Tesla 1.0"))
         self.assertIn('SETUP_PAYLOAD_DIR = "GitterburgSetUpFiles"', self.build_source)
         self.assertIn("SETUP_WIZARD_SOURCE = r'''", self.build_source)
         self.assertIn('"--onefile"', self.build_source)
@@ -69,7 +69,8 @@ class DataWertStyleSetupTests(unittest.TestCase):
         self.assertIn('BUILDER_NAME = "SetUpMaker"', self.builder_source)
         self.assertIn("Gitterburg SetUpMaker", self.builder_source)
         self.assertIn('"--publish-github"', self.builder_source)
-        self.assertIn("uzun surebilir", self.builder_source)
+        self.assertIn("QPlainTextEdit", self.builder_source)
+        self.assertIn("--release-notes-file", self.builder_source)
         self.assertNotIn("build_installer.ps1", self.builder_source)
 
     def test_pyinstaller_output_has_user_facing_build_details(self):
@@ -277,7 +278,7 @@ class DataWertStyleSetupTests(unittest.TestCase):
         """The implicit auto-bump command path must not return."""
         self.assertNotIn("--no-version-increment", self.build_source)
         self.assertNotIn("--no-version-bump", self.build_source)
-        self.assertIn('command.append("--bump-minor")', self.builder_source)
+        self.assertEqual("V3.4", build_setup.resolve_build_version("V3.3", True, False, None))
 
     def test_versions_are_always_two_component(self):
         self.assertEqual("V1.0", build_setup.normalize_version("V1.0.2"))

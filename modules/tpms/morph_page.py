@@ -1,0 +1,209 @@
+"""Compact inspector for the TPMS morph workspace; shared commands generate/export."""
+
+from typing import Any, Callable
+
+from PySide6.QtWidgets import QCheckBox, QLabel
+
+from core.libraries import TPMS_FUNCTIONS
+from constants import SCHWARZ_DIAMOND_NAME
+from services.tpms_morph_field import MORPH_MODE, VARIANTS
+
+PREFIX = "morph_"
+
+
+def field_key(key):
+    suffix = {"length": "lx", "width": "ly", "height": "lz", "mesh": "mesh", "cell": "cell"}.get(key)
+    return f"{MORPH_MODE}_{suffix}" if suffix else PREFIX + key
+
+
+def collect_morph_values(app):
+    fixed_blend = app.inputs["morph_blend_mode"].currentIndex() == 1
+    numeric = {key: ((0. if key == "start" else 1.) if fixed_blend and key in ("start", "end")
+                     else app.get_val(field_key(key))) for key in (
+        "length", "width", "height", "cell", "start", "end", "amplitude", "density", "mesh", "thickness")}
+    return {
+        **{k: numeric[k] for k in ("length", "width", "height", "cell", "density", "mesh")},
+        **{PREFIX + k: numeric[k] for k in ("start", "end", "amplitude", "thickness")},
+        **{f"morph_phase_{axis}": app.get_val(f"morph_phase_{axis}") for axis in "xyz"},
+        "morph_phase_target": app.inputs["morph_phase_target"].currentIndex() + 1,
+        "morph_fixed_blend": fixed_blend,
+        "morph_blend_ratio": app.get_val("morph_blend_ratio") if fixed_blend else 50.,
+        "morph_axis": app.inputs["morph_axis"].currentText(),
+        "morph_variant": VARIANTS[app.inputs["morph_variant"].currentIndex()],
+        "morph_phase_enabled": app.inputs["morph_phase_enabled"].isChecked(),
+        "morph_match_density": app.inputs["morph_match_density"].isChecked(),
+        "morph_full_transition": app.inputs["morph_extent"].currentIndex() == 1,
+        "morph_material_1": app.inputs["morph_material_1"].currentText(),
+        "morph_material_2": app.inputs["morph_material_2"].currentText(),
+        "morph_cell_2": numeric["cell"],
+        "tpms": app.inputs["morph_material_1"].currentText(), "lattice_family": "tpms", "boundary": "Cuboid", "radius": 0.,
+    }
+
+
+class MorphPageMixin:
+    app: Any
+    _make_scroll_page: Callable[..., Any]
+    _add_mode_page_header: Callable[..., Any]
+    _make_group: Callable[..., Any]
+    add_input: Callable[..., Any]
+
+    def _create_morph_page(self):
+        def set_field_tooltip(key, text):
+            self.app.inputs[key].setToolTip(text)
+            # Keep help reachable on the label/row when the input is disabled.
+            meta = self.app.input_meta.get(key, {})
+            for part in ("label", "unit", "row"):
+                widget = meta.get(part)
+                if widget is not None:
+                    widget.setToolTip(text)
+
+        scroll, _, layout = self._make_scroll_page()
+        title, subtitle = self._add_mode_page_header(
+            layout, MORPH_MODE, "Transition between two selected TPMS materials.")
+        title.setText("Morph")
+        materials = self._make_group("Dimensions")
+        for index, default in ((1, "Gyroid"), (2, SCHWARZ_DIAMOND_NAME)):
+            self.add_input(materials.layout(), f"morph_material_{index}", f"Material {index}",
+                           is_dropdown=True, combo_items=list(TPMS_FUNCTIONS), wide=172)
+            self.app.inputs[f"morph_material_{index}"].setCurrentText(default)
+        layout.addWidget(materials)
+        sample = materials
+        form = sample.layout()
+        for key, label, value in (("length", "Length X", 30), ("width", "Width Y", 30),
+                                  ("height", "Height Z", 30), ("mesh", "Mesh spacing", .2)):
+            self.add_input(form, field_key(key), label, value, "mm")
+        self.app.inputs["morph_mesh_auto"] = self.app.input_meta[field_key("mesh")]["auto"]
+        self.app.inputs["morph_mesh_auto"].setChecked(False)
+        self.app.inputs[field_key("mesh")].setText("0.20")
+        geometry = self._make_group("Morphing")
+        form = geometry.layout()
+        self.add_input(sample.layout(), field_key("cell"), "Unit-cell size", 10, "mm")
+        self.add_input(form, "morph_blend_mode", "Blend mode", is_dropdown=True,
+                       combo_items=["Graded transition", "Fixed blend"], wide=172)
+        self.add_input(form, "morph_blend_ratio", "Blend ratio", 50, "%")
+        set_field_tooltip("morph_blend_ratio",
+                          "Contribution of the second selected TPMS, uniform throughout the specimen. "
+                          "50% means equal field weights; this is not a material volume fraction.")
+        blend_summary = QLabel()
+        blend_summary.setObjectName("morph_blend_summary")
+        blend_summary.setWordWrap(True)
+        form.addWidget(blend_summary)
+
+        def update_blend_summary():
+            try:
+                ratio = float(self.app.inputs["morph_blend_ratio"].text())
+                if not 0 <= ratio <= 100:
+                    raise ValueError()
+                first = self.app.inputs["morph_material_1"].currentText()
+                second = self.app.inputs["morph_material_2"].currentText()
+                blend_summary.setText(f"{first}: {100 - ratio:g}% / {second}: {ratio:g}%")
+            except ValueError:
+                blend_summary.setText("Enter a blend ratio from 0 to 100%.")
+
+        self.app.inputs["morph_blend_ratio"].textChanged.connect(update_blend_summary)
+        for index in (1, 2):
+            self.app.inputs[f"morph_material_{index}"].currentTextChanged.connect(update_blend_summary)
+        update_blend_summary()
+        self.add_input(form, "morph_variant", "Geometry mode", is_dropdown=True,
+                       combo_items=["Normal", "Persistent phase", "Local phase"], wide=172)
+        mode_hints = (
+            "Normal: only fixed X/Y/Z phase shifts; Phase amplitude is inactive.",
+            "Persistent phase: extra phase modulation grows toward the selected structure and persists beyond the transition.",
+            "Local phase: extra phase modulation peaks within the transition and vanishes outside it. "
+            "In Fixed blend, modulation is applied throughout the specimen.",
+        )
+        set_field_tooltip("morph_variant", "\n".join(mode_hints))
+        for index, hint in enumerate(mode_hints):
+            self.app.inputs["morph_variant"].setItemData(index, hint, 3)
+        self.add_input(form, "morph_phase_target", "Apply phase to", is_dropdown=True,
+                       combo_items=["Gyroid", SCHWARZ_DIAMOND_NAME], wide=172)
+        self.app.inputs["morph_phase_target"].setCurrentIndex(1)
+        set_field_tooltip("morph_phase_target",
+                          "Choose which structure receives the fixed X/Y/Z shifts and extra phase modulation.")
+
+        def update_phase_targets():
+            target = self.app.inputs["morph_phase_target"]
+            for index in range(2):
+                name = self.app.inputs[f"morph_material_{index + 1}"].currentText()
+                target.setItemText(index, name)
+                target.setItemData(index, f"{name} - {'start' if index == 0 else 'end'} structure", 3)
+
+        for index in (1, 2):
+            self.app.inputs[f"morph_material_{index}"].currentTextChanged.connect(update_phase_targets)
+        for axis in "xyz":
+            self.add_input(form, f"morph_phase_{axis}", f"Phase shift {axis.upper()}", 0, "%")
+            set_field_tooltip(f"morph_phase_{axis}",
+                f"Fixed phase shift along {axis.upper()} for the selected structure, independent of the other axes.\n"
+                "25% = quarter unit cell; 100% = one full period; 0% = no shift. Negative values reverse the shift.\n"
+                "Works in all modes, even when phase modulation is off; separate from Phase amplitude.")
+        self.add_input(form, "morph_axis", "Transition direction", is_dropdown=True, combo_items=["Z", "X", "Y"])
+        set_field_tooltip("morph_axis",
+                          "Direction of the transition from material 1 to material 2; independent of the phase shift axes.")
+        self.add_input(form, "morph_extent", "Transition extent", is_dropdown=True,
+                       combo_items=["Custom", "Full specimen"])
+        self.app.inputs["morph_extent"].setToolTip(
+            "Full specimen: the complete sample is a smooth material 1 to material 2 transition. "
+            "Start and End track the selected axis length. Edit either endpoint to return to Custom.")
+        for key, label, value, unit in (
+            ("start", "Transition start", 10, "mm"), ("end", "Transition end", 20, "mm"),
+            ("amplitude", "Phase amplitude", .6, "rad"),
+        ):
+            self.add_input(form, PREFIX + key, label, value, unit)
+        for key, text in (("phase_enabled", "Enable phase modulation"),
+                          ("match_density", "Match relative density")):
+            check = QCheckBox(text)
+            check.setChecked(True)
+            self.app.inputs[PREFIX + key] = check
+            (form if key == "phase_enabled" else sample.layout()).addWidget(check)
+        self.app.inputs["morph_phase_enabled"].setToolTip(
+            "Enable extra spatial phase modulation in Persistent phase or Local phase mode.\n"
+            "Fixed X/Y/Z phase shifts remain active when unchecked. Normal mode has no extra modulation.")
+        self.add_input(sample.layout(), "morph_density", "Target density", 30, "%")
+        self.add_input(sample.layout(), "morph_thickness", "Sheet thickness", 1, "mm")
+        self.app.inputs["morph_thickness"].setToolTip("First-order distance approximation; used when density matching is disabled.")
+        density_hint = QLabel()
+        density_hint.setWordWrap(True)
+        density_hint.setObjectName("morph_density_hint")
+        sample.layout().addWidget(density_hint)
+
+        def update_density_controls(checked):
+            self.app.inputs["morph_thickness"].setEnabled(not checked)
+            self.app.inputs["morph_density"].setEnabled(checked)
+            density_hint.setText(
+                "Thickness is calculated to reach the target solid volume fraction."
+                if checked else "Density is a result of the specified nominal sheet thickness.")
+
+        self.app.inputs["morph_match_density"].setToolTip(
+            "Automatically solve sheet thickness so solid volume / specimen volume matches Target density.")
+        self.app.inputs["morph_match_density"].toggled.connect(update_density_controls)
+        update_density_controls(True)
+
+        def update_phase_controls():
+            enabled = (self.app.inputs["morph_variant"].currentIndex() > 0
+                       and self.app.inputs["morph_phase_enabled"].isChecked())
+            self.app.inputs["morph_amplitude"].setEnabled(enabled)
+            if self.app.inputs["morph_variant"].currentIndex() == 0:
+                reason = "Inactive in Normal mode. Choose Persistent phase or Local phase to use it."
+            elif not enabled:
+                reason = "Inactive: check Enable phase modulation to use it."
+            else:
+                reason = "0 rad = no extra modulation; larger values produce stronger modulation."
+            set_field_tooltip("morph_amplitude",
+                "Strength of the extra spatial phase modulation, in radians; separate from fixed X/Y/Z shifts.\n"
+                + reason)
+
+        self.app.inputs["morph_variant"].currentIndexChanged.connect(update_phase_controls)
+        self.app.inputs["morph_phase_enabled"].toggled.connect(update_phase_controls)
+        update_phase_controls()
+        layout.addWidget(geometry)
+
+        from modules.tpms.morph_transition_controls import connect_transition_controls
+        connect_transition_controls(self.app, geometry.layout(), field_key)
+        self.app.page_meta[MORPH_MODE] = {
+            "title": title, "subtitle": subtitle,
+            "section_titles": {"morph": geometry, "sample": sample},
+            "groups": [sample, geometry],
+        }
+        layout.addStretch()
+        return scroll
+

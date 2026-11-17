@@ -80,4 +80,5 @@ def _choose_mesh_export_file(parent, default_filename: str, mesh_format: str) ->
 def _default_mesh_filename(default_filename: str, mesh_format: str) -> str:
     path = Path(default_filename)
     extension = MESH_EXPORT_EXTENSION_BY_FORMAT[mesh_format]
-    return str(path.with_suffix(extension)) if path.suffix else f"{default_filename}{extension}"
+    known_extensions = set(MESH_EXPORT_EXTENSION_BY_FORMAT.values())
+    return str(path.with_suffix(extension)) if path.suffix.lower() in known_extensions else f"{default_filename}{extension}"

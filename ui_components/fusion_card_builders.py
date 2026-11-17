@@ -48,6 +48,7 @@ from services.model_service_constants import (
 from services.fusion_mode_constants import is_fusion_mode
 from services.advanced_assembly_constants import ADVANCED_ASSEMBLY_MODE, ARCHITECTURE_REGIONS_MODE
 from ui_components.custom_widgets import _EditableLabel
+from ui_components.dropdown_styles import STANDARD_DROPDOWN_WIDTH
 from ui_components.numeric_stepper import NumericStepper
 from ui_components.button_styles import (
     display_toggle_button_style,
@@ -211,7 +212,7 @@ def _add_fusion_structure_header_controls(
     header_row = QHBoxLayout()
     header_row.setSpacing(FUSION_HEADER_FIELD_SPACING)
     layout.addLayout(header_row)
-    header_row.addWidget(density_label)
+    density_label.hide()
     header_row.addWidget(density_mode)
     header_row.addWidget(density_input)
     if cell_input is not None:
@@ -376,7 +377,7 @@ def make_structure_card_steps(builder, mode: str, index: int, preserved: dict | 
 
     if _is_hybrid_composer(mode):
         header.setFixedWidth(44)
-        type_combo.setFixedWidth(116)
+        type_combo.setFixedWidth(STANDARD_DROPDOWN_WIDTH)
         header_row.insertWidget(0, color_chip)
         header_row.addWidget(type_combo)
         header_row.addWidget(variant_combo)
@@ -418,8 +419,8 @@ def make_structure_card_steps(builder, mode: str, index: int, preserved: dict | 
 
         # Grid columns: name column removed (now the editable header label in header_row).
         # Fusion keeps density by the structure name and Equation by the selectors.
-        family_combo_width = 110
-        structure_combo_width = 110
+        family_combo_width = STANDARD_DROPDOWN_WIDTH
+        structure_combo_width = STANDARD_DROPDOWN_WIDTH
         next_col = 0
         structure_col = 0
         if builder._is_fusion_mode(mode):
@@ -752,7 +753,7 @@ def make_merge_card_steps(builder, mode: str, index: int, preserved: dict | None
         thickness_box_layout.addWidget(unit_label)
 
         interphase_family = builder._make_combo(list(VISIBLE_INTERPHASE_LABELS))
-        interphase_family.setFixedWidth(90)
+        interphase_family.setFixedWidth(STANDARD_DROPDOWN_WIDTH)
         interphase_family.setToolTip(
             "Interphase type. Solid inserts a dense transition band. Blend only smooths the mathematical transition, "
             "without adding a separate material structure."
@@ -768,7 +769,7 @@ def make_merge_card_steps(builder, mode: str, index: int, preserved: dict | None
         interphase_family.setCurrentIndex(family_index if family_index >= 0 else 0)
 
         interphase_structure = builder._make_combo([])
-        interphase_structure.setFixedWidth(120)
+        interphase_structure.setFixedWidth(STANDARD_DROPDOWN_WIDTH)
         interphase_structure.setToolTip("Structure used inside the interphase band when TPMS, Truss Lattice, or Porous is selected.")
 
         interphase_cell = NumericStepper(0.001, 9999.0, 3, 0.1)

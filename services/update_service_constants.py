@@ -8,6 +8,8 @@ SETUP_ASSET_PREFIX = active_brand().setup_asset_prefix
 UPDATE_DOWNLOAD_DIR = active_brand().update_download_folder
 PARTIAL_DOWNLOAD_SUFFIX = ".part"
 UPDATE_INSTALLER_CLEANUP_PATTERNS = (
+    "* Gitterburg.exe",
+    f"* Gitterburg.exe{PARTIAL_DOWNLOAD_SUFFIX}",
     f"*{SETUP_ASSET_PREFIX}*.exe",
     f"*{SETUP_ASSET_PREFIX}*.exe{PARTIAL_DOWNLOAD_SUFFIX}",
 )

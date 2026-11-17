@@ -31,7 +31,9 @@ def _export_region_project(project, path: str, mesh_format: str) -> str:
     from services.region_project_generation import generate_region_project
 
     model = generate_region_project(project, preview=False)
-    export_mesh(path, model.vertices, model.faces, mesh_format)
+    from services.mesh_exporter import export_model_mesh
+
+    export_model_mesh(path,model,mesh_format)
     return path
 
 
@@ -391,7 +393,10 @@ class RegionStudioVisualSyncMixin:
                     self.app.status.setText("Import geometry first.")
                     return
                 self._region_studio_sync_project()
-                mesh_format, path = select_mesh_export_path(self.app, "region_studio_output.stl", mesh_format=mesh_format)
+                naming = getattr(self.app, "_configured_sample_name", None)
+                name = naming() if naming else ""
+                default_name = name + ".stl" if name else "region_studio_output.stl"
+                mesh_format, path = select_mesh_export_path(self.app, default_name, mesh_format=mesh_format)
                 if not mesh_format or not path:
                     return
                 self._start_region_studio_mesh_export(path, mesh_format)

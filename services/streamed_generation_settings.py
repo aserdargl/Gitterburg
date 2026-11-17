@@ -16,8 +16,8 @@ def streamed_generation_enabled() -> bool:
 
 
 def streamed_generation_requested(values: dict[str, Any]) -> bool:
-    """Return whether the current caller explicitly requests streaming."""
-    return bool(values.get(STREAMED_GENERATION_REQUESTED_KEY))
+    """Resolve the request's button snapshot, falling back to the live switch."""
+    return bool(values.get(STREAMED_GENERATION_REQUESTED_KEY, _enabled))
 
 
 def set_streamed_generation_enabled(enabled: bool) -> None:

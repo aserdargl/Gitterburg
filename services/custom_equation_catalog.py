@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
+from functools import lru_cache
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -183,13 +185,18 @@ def _normalized_name(name: str) -> str:
 
 def _load_state(state_file: Path | None = None) -> dict[str, Any]:
     path = state_file or _state_file_path()
-    if not path.exists():
-        return {_VERSION_KEY: _CATALOG_VERSION, _ITEMS_KEY: []}
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        stat = path.stat()
+        raw = _read_catalog(str(path.resolve()), stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
     except (OSError, json.JSONDecodeError):
         return {_VERSION_KEY: _CATALOG_VERSION, _ITEMS_KEY: []}
-    return raw if isinstance(raw, dict) else {_VERSION_KEY: _CATALOG_VERSION, _ITEMS_KEY: []}
+    return deepcopy(raw) if isinstance(raw, dict) else {_VERSION_KEY: _CATALOG_VERSION, _ITEMS_KEY: []}
+
+
+@lru_cache(maxsize=8)
+def _read_catalog(path: str, modified_ns: int, created_ns: int, size: int):
+    """Reuse unchanged disk contents, including across worker preparation calls."""
+    return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
 def _write_state(items: list[CustomEquation], state_file: Path) -> None:
@@ -198,6 +205,7 @@ def _write_state(items: list[CustomEquation], state_file: Path) -> None:
         _ITEMS_KEY: [_item_to_raw(item) for item in items],
     }
     state_file.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
+    _read_catalog.cache_clear()
 
 
 def _item_to_raw(item: CustomEquation) -> dict[str, str]:

@@ -22,7 +22,7 @@ COMMAND_NEUTRAL = "neutral"
 COMMAND_PRIMARY = "primary"
 COMMAND_PREVIEW = "preview"
 COMMAND_DESTRUCTIVE = "destructive"
-# On/off command: red while off, green while checked.
+# On/off command: neutral while off, green while checked.
 COMMAND_SWITCH = "switch"
 # Two-line RAM/elapsed readout left of the Chunked Mode toggle (button height).
 CHUNKED_READOUT_FONT_PX = 11

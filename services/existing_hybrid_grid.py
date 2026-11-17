@@ -19,6 +19,11 @@ def build_existing_hybrid_grid(
 ) -> tuple[np.ndarray, ...]:
     """Build coordinates with the exact shape of the preserved source fields."""
     cells = _cell_sizes(cell_size)
+    from core.tiled_generation_context import tiled_generation_state
+
+    tiled=tiled_generation_state()
+    if tiled is not None:
+        return tiled.existing_grid(source,cells,lengths,boundary_type,radius_value)
     axes = _real_axes(lengths, source.grid_shape)
     real = np.meshgrid(*axes, indexing="ij")
     phase = tuple(2.0 * np.pi * real[index] / cells[index] for index in range(3))

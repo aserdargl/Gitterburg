@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -80,6 +81,19 @@ class AutomaticUpdateTests(unittest.TestCase):
                 replace_application(source, target)
             self.assertEqual("old", (target / "Gitterburg.exe").read_text())
 
+    @unittest.skipUnless(os.name == "nt", "Windows ACL rollback")
+    def test_permission_failure_restores_old_application(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = self.make_payload(root, "source", "new")
+            target = self.make_payload(root, "installed", "old")
+            failure = subprocess.CalledProcessError(5, ["icacls.exe"])
+            with patch("services.update_installation._inherit_installation_permissions", side_effect=failure):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    replace_application(source, target)
+            self.assertEqual("old", (target / "Gitterburg.exe").read_text())
+            self.assertEqual("old", (target / "_internal" / "library.dll").read_text())
+
     def test_unprotected_install_cannot_register_privileged_task(self):
         with tempfile.TemporaryDirectory() as directory, patch("subprocess.run") as run:
             self.assertFalse(register_update_task(Path(directory), ROOT / "installer_assets/gitterburg_auto_update.ps1"))
@@ -122,9 +136,10 @@ $statePath = Join-Path $installDir 'update_state.json'
 $cache = Join-Path $installDir '.updates'
 $bytes = [Text.Encoding]::UTF8.GetBytes('verified installer')
 $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-','')
+$script:installerName = 'V9.0 SetUp_Gitterburg.exe'
 function Invoke-RestMethod {
     return @{body="updateSequence: 2`nsilentUpdate: 1"; assets=@(@{
-        name='V9.0 SetUp_Gitterburg.exe'; digest="sha256:$hash";
+        name=$script:installerName; digest="sha256:$hash";
         browser_download_url='https://github.com/aserdargl/Gitterburg-Releases/releases/download/V9.0/setup.exe'
     })}
 }
@@ -149,6 +164,12 @@ Invoke-AutomaticUpdate
 if (-not (Test-Path (Join-Path $installDir 'launched.txt'))) { throw 'Setup never started' }
 # A bad digest must never execute a downloaded program.
 Remove-Item -LiteralPath (Join-Path $installDir 'launched.txt')
+foreach ($newName in @('Tesla 1.0 Gitterburg.exe', '1.0 tesla Gitterburg.exe', '1.0 Gitterburg.exe')) {
+    $script:installerName = $newName
+    Invoke-AutomaticUpdate
+    if (-not (Test-Path (Join-Path $installDir 'launched.txt'))) { throw 'Named setup never started' }
+    Remove-Item -LiteralPath (Join-Path $installDir 'launched.txt')
+}
 $hash = '0' * 64
 try { Invoke-AutomaticUpdate; throw 'Bad hash accepted' } catch {
     if ($_.Exception.Message -ne 'Installer SHA-256 verification failed.') { throw }

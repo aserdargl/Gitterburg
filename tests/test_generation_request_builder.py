@@ -60,6 +60,16 @@ def build_input(
 class GenerationRequestBuilderTest(unittest.TestCase):
     """Regression tests for generation request construction."""
 
+    def test_builder_snapshots_button_state_and_overrides_stale_values(self) -> None:
+        from unittest.mock import patch
+
+        for enabled in (False, True):
+            with patch("services.generation_request_builder.streamed_generation_enabled", return_value=enabled):
+                request = GenerationRequestBuilder(lambda *_args: "key").build(
+                    build_input({"mesh": .2, STREAMED_GENERATION_REQUESTED_KEY: not enabled})
+                )
+            self.assertEqual(request.values[STREAMED_GENERATION_REQUESTED_KEY], enabled)
+
     def test_builder_adds_coarse_preview_policy_before_cache_key(self) -> None:
         """Preview must use coarse geometry without changing Generate settings."""
         recorder = CacheKeyRecorder()
@@ -69,7 +79,7 @@ class GenerationRequestBuilderTest(unittest.TestCase):
         self.assertAlmostEqual(0.05, request.values["mesh"])
         self.assertNotIn("preview_preserve_mesh_spacing", request.values)
         self.assertTrue(request.values[RETAIN_MESH_CHUNKS_KEY])
-        self.assertTrue(request.values[STREAMED_GENERATION_REQUESTED_KEY])
+        self.assertFalse(request.values[STREAMED_GENERATION_REQUESTED_KEY])
         self.assertEqual(1000, request.values["_point_budget"])
         self.assertEqual("Normal:20:False", request.cache_key)
         self.assertEqual(request.values, recorder.values)
@@ -83,7 +93,7 @@ class GenerationRequestBuilderTest(unittest.TestCase):
         self.assertNotIn(PREVIEW_MEMORY_OPTIMIZED_KEY, request.values)
         self.assertEqual(16, request.values["mesh"])
         self.assertTrue(request.values[RETAIN_MESH_CHUNKS_KEY])
-        self.assertNotIn(STREAMED_GENERATION_REQUESTED_KEY, request.values)
+        self.assertFalse(request.values[STREAMED_GENERATION_REQUESTED_KEY])
 
     def test_builder_attaches_matching_imported_geometry(self) -> None:
         """Imported geometry must be attached only when boundary matches it."""

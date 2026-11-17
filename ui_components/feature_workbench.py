@@ -146,7 +146,7 @@ class FeatureWorkbench:
     def _build_remove_button(self) -> QPushButton:
         button = QPushButton(FEATURE_REMOVE_LABEL)
         button.setObjectName("WorkbenchCommand")
-        configure_command_button(button, COMMAND_BUTTON_PRIMARY_WIDTH, COMMAND_DESTRUCTIVE)
+        configure_command_button(button, 76, COMMAND_DESTRUCTIVE)
         button.clicked.connect(self.remove_selected_feature)
         self.remove_button = button
         return button
@@ -154,7 +154,7 @@ class FeatureWorkbench:
     @staticmethod
     def _configure_command_button(button: QPushButton) -> None:
         button.setObjectName("WorkbenchCommand")
-        configure_command_button(button)
+        configure_command_button(button, 76)
 
     def _build_add_menu(self, modes=None, callback=None) -> QMenu:
         menu = QMenu(self.app)

@@ -252,7 +252,8 @@ class LeftPanelStateMixin:
         for key, widget in self.inputs.items():
             if _should_skip_left_panel_input_key(str(key)):
                 continue
-            value = self._serialize_widget_value(widget)
+            value = (widget.currentIndex() + 1 if key == "morph_phase_target"
+                     else self._serialize_widget_value(widget))
             if value is not None:
                 inputs[key] = value
         return inputs
@@ -431,7 +432,11 @@ class LeftPanelStateMixin:
         version: int,
         allowed_keys: set[str] | None,
     ) -> None:
-        for key, value in input_values.items():
+        # Restore dynamic Morph selectors after the structures that name their choices.
+        priority = {"morph_material_1": 1, "morph_material_2": 1,
+                    "morph_phase_target": 2, "morph_mesh_auto": 2, "morph_extent": 3,
+                    "morph_start": 4, "morph_end": 4}
+        for key, value in sorted(input_values.items(), key=lambda item: priority.get(item[0], 0)):
             if allowed_keys is not None and key not in allowed_keys:
                 continue
             if _should_skip_left_panel_input_key(str(key)):
@@ -447,6 +452,9 @@ class LeftPanelStateMixin:
     def _apply_regular_input_value(self, key: str, value: object, version: int) -> None:
         widget = self.inputs.get(key)
         if widget is None:
+            return
+        if key == "morph_phase_target" and isinstance(value, int) and value in (1, 2):
+            widget.setCurrentIndex(value - 1)
             return
         migrated = self._migrated_left_panel_input_value(key, value, version)
         if self._is_mesh_input_key(key):

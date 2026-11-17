@@ -136,11 +136,23 @@ def test_union_preserves_struts_away_from_junctions():
 def test_streamed_generation_adds_spheres(monkeypatch):
     """Forced streamed extraction must retain added node material."""
     from services.model_service import generate_model
-    monkeypatch.setattr("services.model_service.streamed_generation_enabled", lambda: True)
-    base = request(**{DIAMETER: 0.}, thickness_control_mode="thickness", field_thickness=.16)
-    plain = generate_model("Normal", base, mesh_pts_override=24)
-    reinforced = generate_model("Normal", {**base, DIAMETER: .8}, mesh_pts_override=24)
-    assert reinforced.stats.solid_volume > plain.stats.solid_volume
+    from services.model_service_constants import STREAMED_GENERATION_REQUESTED_KEY
+    monkeypatch.setattr("services.performance_runtime.current_generation_target_voxels", lambda: 2_000)
+    base = request(**{DIAMETER: 0., STREAMED_GENERATION_REQUESTED_KEY: True},
+                   thickness_control_mode="thickness", field_thickness=.16)
+    models = []
+    try:
+        models.append(generate_model("Normal", base, mesh_pts_override=24))
+        models.append(generate_model("Normal", {**base, DIAMETER: .8}, mesh_pts_override=24))
+        assert all(model.profile["generation_blocks"] > 1 for model in models)
+        assert all(tuple(model.profile["generation_grid_shape"]) == (24, 24, 24) for model in models)
+        assert models[1].stats.solid_volume > models[0].stats.solid_volume
+    finally:
+        for model in models:
+            for name in ("mesh_chunks", "solid_field_store", "raw_field_store", "threshold_field_store"):
+                store = getattr(model, name, None)
+                if hasattr(store, "close"):
+                    store.close()
 
 
 @pytest.mark.parametrize("shape", ["Sphere", NODE_JUNCTION_ROUNDED_CUBE, NODE_JUNCTION_OCTAHEDRON])

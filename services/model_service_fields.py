@@ -635,6 +635,14 @@ def _existing_source_state(
     if core_layer_structures_have_volumes([structure]):
         raw, threshold, signed = resample_existing_fields(source, structure, coordinates)
     else:
+        from core.tiled_generation_context import tiled_generation_state
+
+        tiled=tiled_generation_state()
+        if tiled is not None:
+            fields=tuple(value.volume.read(tiled.slices) if hasattr(value,"volume") else
+                         value.read(tiled.slices) if hasattr(value,"read") else value[tiled.slices]
+                         for value in (source.raw_field,source.threshold_field,source.signed_field))
+            return MergeFieldState(name=source.name,family="existing",raw_field=fields[0],threshold=fields[1],signed_field=fields[2])
         if source.raw_field.shape != coordinates[0].shape:
             raise ValueError("Existing Hybrid source grid does not match the conversion grid.")
         raw, threshold, signed = source.raw_field, source.threshold_field, source.signed_field

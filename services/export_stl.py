@@ -29,12 +29,16 @@ def export_binary_stl(
     writer.finish()
 
 
-def export_model_stl(filename: str, model) -> None:
+def export_model_stl(filename: str, model, cancel_check=None) -> None:
     """Export exact stored blocks without materializing the complete mesh."""
     writer = BinaryStlStreamWriter(Path(filename), active_brand().display_name)
     try:
+        from services.model_service_fields import _raise_if_cancelled
+
         for chunk in iter_model_mesh_parts(model):
+            _raise_if_cancelled(cancel_check)
             writer.append(chunk.vertices, chunk.faces)
+        _raise_if_cancelled(cancel_check)
         if writer.face_count == 0:
             raise ValueError("No valid faces to export.")
         writer.finish()

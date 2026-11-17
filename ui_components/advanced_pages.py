@@ -49,7 +49,8 @@ class AdvancedPageMixin:
             layout, mode, slider_keys, live_widgets
         )
         self.app.page_meta[mode] = {
-            "title": title, "groups": [dimensions], "live_toggle": live_toggle,
+            "title": title, "subtitle": _subtitle, "groups": [dimensions], "live_toggle": live_toggle,
+            "inspector_sections": {"parameters": dimensions},
         }
         layout.addStretch()
         return scroll
@@ -164,7 +165,10 @@ class AdvancedPageMixin:
         example.currentTextChanged.connect(lambda text: self._apply_equation_example(equation_type, example, equation, text))
         self.app._advanced_equation_timer = timer
         _update()
-        self.app.page_meta["Equation"] = {"title": title, "subtitle": subtitle, "groups": [controls]}
+        self.app.page_meta["Equation"] = {
+            "title": title, "subtitle": subtitle, "groups": [controls],
+            "inspector_sections": {"sample": dimensions, "equation": controls},
+        }
         layout.addStretch()
         return scroll
 

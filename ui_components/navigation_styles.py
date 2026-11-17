@@ -1,6 +1,10 @@
 """Central classic-Windows stylesheet for mode navigation tabs."""
 
-from constants import C_BG_MAIN, C_BG_PANEL, C_BORDER, C_BTN_BLUE, C_TEXT_BLUE
+from constants import C_BG_MAIN, C_BG_PANEL, C_TEXT_BLUE
+
+# Preserve the original navigation palette independently of the form theme.
+C_BORDER = "#D1D9E2"
+C_BTN_BLUE = "#245A92"
 from .navigation_constants import (
     MAIN_MODE_TAB_BACKGROUND,
     MAIN_MODE_TAB_BORDER_WIDTH,
@@ -8,6 +12,7 @@ from .navigation_constants import (
     MAIN_MODE_TAB_HORIZONTAL_PADDING,
     MAIN_MODE_TAB_HOVER_BACKGROUND,
     MAIN_MODE_TAB_RADIUS,
+    SUB_MODE_TAB_CONTENT_WIDTH,
 )
 
 
@@ -42,7 +47,11 @@ def mode_navigation_stylesheet() -> str:
         QTabBar#MainModeTabs::tab:hover:!selected {{ background: {MAIN_MODE_TAB_HOVER_BACKGROUND}; }}
         QTabBar#SubModeTabs::tab {{
             background: #EEEEEE; color: #202020; border: 1px solid {C_BORDER};
+            border-radius: 0px; font-weight: 400;
             min-height: 22px; padding: 1px 10px; margin-right: 1px;
+            width: {SUB_MODE_TAB_CONTENT_WIDTH}px;
+            min-width: {SUB_MODE_TAB_CONTENT_WIDTH}px;
+            max-width: {SUB_MODE_TAB_CONTENT_WIDTH}px;
         }}
         QTabBar#SubModeTabs::tab:selected {{
             background: #CCE4F7; border-color: {C_BTN_BLUE};

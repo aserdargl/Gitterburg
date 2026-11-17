@@ -15,6 +15,7 @@ from services.application_edition_constants import (
 )
 from services.application_edition_policy import is_main_tab_available
 from services.mesh_auto_spacing import auto_mesh_resolution, auto_mesh_spacing
+from services.mesh_auto_spacing_constants import AUTO_MESH_DEFAULT_QUALITY
 from services.mesh_spacing import (
     mesh_spacing_from_mm,
     mesh_spacing_text,
@@ -155,7 +156,18 @@ class MainWindowModeStateMixin(
             return auto_mesh_resolution(
                 self._auto_mesh_preview_values(key),
                 self._auto_mesh_dimensions_for_key(key),
+                self._auto_mesh_quality(),
             ).spacing_mm
+
+        def _auto_mesh_quality(self) -> str:
+            combo = getattr(self, "sticky_mesh_quality_combo", None)
+            return combo.currentData() if combo is not None else AUTO_MESH_DEFAULT_QUALITY
+
+        def _on_auto_mesh_quality_changed(self, _index: int) -> None:
+            for key in self.input_meta:
+                if key.endswith("_mesh") and self._is_auto_mesh_enabled(key):
+                    self.page_builder._refresh_auto_mesh_value(key)
+            self._sync_sticky_mesh_control()
 
         def _auto_mesh_dimensions_for_key(self, key: str) -> tuple[object, object, object]:
             return tuple(self._input_text(item) for item in self._auto_mesh_dimension_keys(key))
@@ -273,6 +285,10 @@ class MainWindowModeStateMixin(
             button.setChecked(bool(checked))
             button.blockSignals(False)
             self._style_sticky_mesh_auto_button(bool(checked))
+            combo = getattr(self, "sticky_mesh_quality_combo", None)
+            if combo is not None:
+                combo.setVisible(bool(visible))
+                combo.setEnabled(bool(checked))
 
         def _style_sticky_mesh_auto_button(self, active: bool) -> None:
             button = getattr(self, "sticky_mesh_auto_btn", None)
@@ -608,6 +624,7 @@ class MainWindowModeStateMixin(
             if self.current_model is not None or not hasattr(self, "preview_hint"):
                 return
             text = MULTIPLE_EMPTY_PREVIEW_MESSAGE if mode == MULTIPLE_MODE else self._empty_preview_text(mode)
+            self._stop_texture_selection_instruction()
             self.preview_hint.setText(text)
 
         def _apply_mode_panel_width(self, mode: str) -> None:
@@ -628,13 +645,23 @@ class MainWindowModeStateMixin(
                 from services.texture.surface_style_catalog import TEXTURE_WORKSPACE_MODES
                 surface_workspace = self.current_mode in TEXTURE_WORKSPACE_MODES
                 hidden = self.current_mode in NON_GENERATIVE_MODES and not surface_workspace
-                self.sticky_actions_group.setMaximumHeight(0 if hidden else 16777215)
-                self.sticky_actions_group.setVisible(not hidden)
-                self.sticky_actions_group.setEnabled(not surface_workspace)
+                shared_actions = not hidden or self.current_mode in {"FDM", "Topology Optimization"}
+                self.sticky_actions_group.setMaximumHeight(0 if hidden or surface_workspace else 16777215)
+                self.sticky_actions_group.setVisible(not hidden and not surface_workspace)
                 self.production_model_btn.setEnabled(not surface_workspace)
                 self.sticky_mesh_auto_btn.setVisible(not hidden)
-                set_status_action_buttons_visible(self, not hidden)
-                self.generation_actions_group.setVisible(not hidden)
+                set_status_action_buttons_visible(self, shared_actions)
+                self.generation_actions_group.setVisible(shared_actions)
+                if not getattr(getattr(self, "workspace_commands", None), "busy", lambda: False)():
+                    self.sticky_generate_btn.setEnabled(shared_actions)
+                    topology_page = getattr(self, "topology_page", None)
+                    if self.current_mode == "Topology Optimization" and topology_page is not None:
+                        topology_page.sync_actions()
+                self.sticky_preview_btn.setVisible(shared_actions and self.current_mode not in {"Topology Optimization", "FDM"})
+                self.production_model_btn.setVisible(shared_actions and not surface_workspace and self.current_mode not in {"FDM", "Topology Optimization"})
+                for button in (self.feature_workbench.history_button, self.feature_workbench.add_button,
+                               self.surface_select_button, self.feature_workbench.remove_button):
+                    button.setVisible(self.current_mode != "Topology Optimization")
                 self.sticky_generate_btn.setText(("Uygula" if self.current_language == "TR" else "Apply") if surface_workspace else UI_LABELS[self.current_language]["generate"])
                 self.sticky_preview_btn.setToolTip("Preview the active workspace" if surface_workspace else "Generate a parametric preview")
                 from ui_components.texture_actions_dock import sync_workspace_preview_label
@@ -647,6 +674,8 @@ class MainWindowModeStateMixin(
                 topology_actions = getattr(self, "topology_actions_group", None)
                 if topology_actions is not None:
                     topology_actions.setVisible(self.current_mode == "Topology Optimization")
+                if hasattr(self, "workspace_commands"):
+                    self.workspace_commands.sync()
             if self.current_mode in NON_GENERATIVE_MODES:
                 return
             if hasattr(self, "sticky_cad_mesh_btn"):
@@ -911,8 +940,8 @@ class MainWindowModeStateMixin(
 
         @staticmethod
         def _fdm_auto_mesh_style(checked: bool) -> str:
-            color = C_BTN_RED if checked else C_BTN_GREEN
-            return f"QPushButton {{ background: {color}; color: white; border: none; border-radius: 4px; font-weight: 700; padding: 0px; }}"
+            from ui_components.workbench_styles import command_button_style
+            return command_button_style("neutral")
 
         def _fdm_auto_mesh_spacing(self) -> float:
             length, width, height = self._fdm_target_dimensions()

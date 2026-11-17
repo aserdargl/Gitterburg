@@ -14,7 +14,8 @@ from services.generation_request_constants import (
     GENERATION_PREVIEW_VALUE_KEY,
 )
 from services.preview_generation_policy import with_memory_optimized_preview
-from services.model_service_constants import RETAIN_MESH_CHUNKS_KEY
+from services.model_service_constants import RETAIN_MESH_CHUNKS_KEY, STREAMED_GENERATION_REQUESTED_KEY
+from services.streamed_generation_settings import streamed_generation_enabled
 
 CacheKeyBuilder = Callable[[str, dict[str, Any], int | None, object | None], str]
 
@@ -57,6 +58,7 @@ class GenerationRequestBuilder:
 
     def _request_values(self, input_data: GenerationRequestBuildInput) -> dict[str, Any]:
         values = dict(input_data.values)
+        values[STREAMED_GENERATION_REQUESTED_KEY] = streamed_generation_enabled()
         values[RETAIN_MESH_CHUNKS_KEY] = True
         values[GENERATION_PREVIEW_VALUE_KEY] = input_data.preview
         values[GENERATION_DIRECT_GEOMETRY_VALUE_KEY] = input_data.direct_geometry

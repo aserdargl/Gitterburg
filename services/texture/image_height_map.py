@@ -17,7 +17,8 @@ def load_height_map(path: str, smoothing: float = 0.0) -> np.ndarray:
 
 @lru_cache(maxsize=16)
 def _cached_height_map(path: str, _modified_ns: int, smoothing: float) -> np.ndarray:
-    image = Image.open(path).convert("L")
+    with Image.open(path) as source:
+        image = source.convert("L")
     if smoothing > 0.0:
         image = image.filter(ImageFilter.GaussianBlur(radius=smoothing))
     height_map = np.asarray(image, dtype=float) / 255.0
@@ -37,11 +38,13 @@ def sample_height_map(
 ) -> np.ndarray:
     """Sample a repeating height map using bilinear interpolation."""
     height, width = height_map.shape
-    x_values = np.mod(u_values, 1.0) * (width - 1)
-    y_values = (1.0 - np.mod(v_values, 1.0)) * (height - 1)
-    x0, y0 = np.floor(x_values).astype(int), np.floor(y_values).astype(int)
-    x1, y1 = np.minimum(x0 + 1, width - 1), np.minimum(y0 + 1, height - 1)
-    dx, dy = x_values - x0, y_values - y0
+    # Texel centers and wrapped neighbors keep both repeat seams continuous.
+    x_values = np.mod(u_values, 1.0) * width - 0.5
+    y_values = (1.0 - np.mod(v_values, 1.0)) * height - 0.5
+    floor_x, floor_y = np.floor(x_values).astype(int), np.floor(y_values).astype(int)
+    dx, dy = x_values - floor_x, y_values - floor_y
+    x0, y0 = floor_x % width, floor_y % height
+    x1, y1 = (floor_x + 1) % width, (floor_y + 1) % height
     top = height_map[y0, x0] * (1.0 - dx) + height_map[y0, x1] * dx
     bottom = height_map[y1, x0] * (1.0 - dx) + height_map[y1, x1] * dx
     return top * (1.0 - dy) + bottom * dy

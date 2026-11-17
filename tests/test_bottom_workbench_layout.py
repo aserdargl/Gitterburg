@@ -66,6 +66,40 @@ def settle():
     QApplication.processEvents()
 
 
+def test_auto_mesh_quality_updates_display_and_generation_and_restores(window):
+    window.switch_main_tab("lattice")
+    window.switch_sub_tab("Normal")
+    window.sticky_mesh_auto_btn.setChecked(True)
+    combo = window.sticky_mesh_quality_combo
+    combo.setCurrentIndex(combo.findData("moderate"))
+    moderate = window.get_val("Normal_mesh")
+    try:
+        combo.setCurrentIndex(combo.findData("fine"))
+        fine = window.get_val("Normal_mesh")
+        assert fine == pytest.approx(moderate * 0.75)
+        assert window.sticky_mesh_input.value() == pytest.approx(fine, abs=0.0005)
+        values = {"cell": window.get_val("Normal_cell")}
+        generated = window._apply_auto_mesh_resolution("Normal", values)
+        assert generated["mesh"] == pytest.approx(fine)
+        assert generated["auto_mesh_quality"] == "fine"
+        saved = window._collect_left_panel_state()
+        assert saved["inputs"]["auto_mesh_quality"] == "Fine"
+        combo.setCurrentIndex(combo.findData("coarse"))
+        assert window.get_val("Normal_mesh") == pytest.approx(moderate * 1.5)
+        window._apply_left_panel_input_values(saved["inputs"], saved["version"], {"auto_mesh_quality"})
+        assert combo.currentData() == "fine"
+        assert window.get_val("Normal_mesh") == pytest.approx(fine)
+        window.sticky_mesh_auto_btn.setChecked(False)
+        assert not combo.isEnabled()
+        manual = window.get_val("Normal_mesh")
+        combo.setCurrentIndex(combo.findData("coarse"))
+        assert window.get_val("Normal_mesh") == manual
+        assert window._apply_auto_mesh_resolution("Normal", {"mesh": manual}) == {"mesh": manual}
+    finally:
+        combo.setCurrentIndex(combo.findData("moderate"))
+        window.sticky_mesh_auto_btn.setChecked(True)
+
+
 @pytest.mark.parametrize("size", [(1360, 880), (1120, 700)])
 def test_surface_workspaces_share_fixed_generation_slots(window, monkeypatch, size):
     """Real shared buttons keep their x positions and dispatch to each workspace."""
@@ -73,7 +107,7 @@ def test_surface_workspaces_share_fixed_generation_slots(window, monkeypatch, si
     calls = []
     for method in ("run_parametric_generator", "run_generator", "preview_texture_operation", "apply_texture_operation", "preview_advanced_brick_pattern", "apply_advanced_brick_pattern"):
         monkeypatch.setattr(window, method, lambda *args, name=method: calls.append(name))
-    controls = (window.sticky_preview_btn, window.sticky_generate_btn, window.generate_objects_plus_button,
+    controls = (window.sticky_preview_btn, window.sticky_generate_btn,
                 window.sticky_output_btn, window.production_model_btn, window.sticky_mesh_auto_btn,
                 window.feature_workbench.history_button, window.feature_workbench.add_button)
     baseline = None
@@ -90,9 +124,10 @@ def test_surface_workspaces_share_fixed_generation_slots(window, monkeypatch, si
         positions = [(button.mapTo(window, QPoint()).x(), button.width()) for button in controls]
         if baseline is None:
             baseline = positions
-        assert positions == baseline, (family, mode, positions, baseline)
-        assert all(button.isVisible() for button in controls)
-        assert window.sticky_actions_group.isEnabled() == (family != "texture")
+        assert positions[:2] == baseline[:2], (family, mode, positions, baseline)
+        assert all(button.isVisible() for button in (window.sticky_preview_btn, window.sticky_generate_btn, window.sticky_output_btn))
+        assert window.sticky_actions_group.isVisible() == (family != "texture")
+        assert window.production_model_btn.isVisible() == (family != "texture")
         calls.clear()
         window.sticky_preview_btn.click()
         window.sticky_generate_btn.click()
@@ -531,7 +566,7 @@ def test_right_groups_retain_controls_and_export_choices(window):
         assert group.isAncestorOf(child)
         assert group.isVisible()
     assert not hasattr(window, "viewport_toolbar")
-    assert [a.text() for a in window.sticky_output_btn.menu().actions() if not a.isSeparator()] == ["Save selected format...", "Surface", "STL", "3MF", "FEM Mesh", "STEP"]
+    assert [a.text() for a in window.sticky_output_btn.menu().actions() if not a.isSeparator()] == ["Save selected format...", "Surface", "STL", "3MF", "FEM Mesh", "STEP", "Send to RustMech", "Objects", "DoE"]
 
 
 def test_output_stl_action_selects_format_and_uses_shared_export(window, tmp_path, monkeypatch):
@@ -603,8 +638,14 @@ def test_collapsing_sample_preserves_conditional_fields(window):
 
 def test_section_header_supports_keyboard_toggle(window):
     """A remaining collapsible section must be usable without a mouse."""
+    window.switch_main_tab("lattice")
+    window.switch_sub_tab("Normal")
     group = window.page_meta["Normal"]["equation_group"]
     group.setChecked(False)
+    window.activateWindow()
+    group.setFocus()
+    settle()
+    assert group.hasFocus()
     QTest.keyClick(group, Qt.Key.Key_Space)
     assert group.isChecked()
     QTest.keyClick(group, Qt.Key.Key_Return)

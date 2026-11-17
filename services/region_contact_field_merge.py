@@ -55,6 +55,11 @@ def merge_contact_region_models(
     """Apply configured CAD contact methods in shared signed-field space."""
     if not project.transitions or len(region_models) < 2:
         return None
+    from services.bounded_contact_merge import maybe_merge_bounded_contacts
+
+    bounded=maybe_merge_bounded_contacts(project,region_models,interphase_models)
+    if bounded is not None:
+        return bounded
     grid = _contact_grid(project, region_models)
     sources = _source_fields(project, region_models, grid)
     merged = _merge_transition_fields(project, region_models, grid, sources)
@@ -62,9 +67,11 @@ def merge_contact_region_models(
 
 
 def _contact_grid(project: RegionProject, models: dict[str, GeneratedModel]) -> _ContactGrid:
-    vertices = np.vstack([np.asarray(model.vertices, dtype=np.float32) for model in models.values()])
+    from services.model_mesh_parts import model_mesh_bounds
+
+    bounds=[model_mesh_bounds(model) for model in models.values()]
     spacing = min(normalized_mesh_spacing(recipe.mesh) for recipe in project.regions)
-    lower, upper = np.min(vertices, axis=0), np.max(vertices, axis=0)
+    lower,upper=np.min([pair[0] for pair in bounds],axis=0),np.max([pair[1] for pair in bounds],axis=0)
     axes = tuple(_grid_axis(lower[index], upper[index], spacing) for index in range(3))
     coordinates = tuple(np.meshgrid(*axes, indexing="ij", sparse=True))
     return _ContactGrid(axes, coordinates, lower, upper, spacing)
@@ -86,7 +93,7 @@ def _source_fields(
 
 def _model_field(model: GeneratedModel, grid: _ContactGrid, family: str) -> np.ndarray:
     field = getattr(model, "solid_signed_field", None)
-    if isinstance(field, np.ndarray) and field.ndim == 3 and min(field.shape) > 1:
+    if getattr(model,"solid_field_store",None) is not None or isinstance(field, np.ndarray) and field.ndim == 3 and min(field.shape) > 1:
         sampled = _sample_source_field(model, field, grid)
     else:
         sampled = _mesh_signed_distance(model, grid)
@@ -107,12 +114,20 @@ def _sample_source_chunk(
     lower = np.asarray(model.grid_min, dtype=np.float32)
     upper = np.asarray(model.grid_max, dtype=np.float32)
     points = np.meshgrid(grid.axes[0][start:stop], grid.axes[1], grid.axes[2], indexing="ij")
-    coordinates = [((points[index] - lower[index]) / max(upper[index] - lower[index], CONTACT_MERGE_FIELD_EPSILON)) * (field.shape[index] - 1) for index in range(3)]
+    store=getattr(model,"solid_field_store",None)
+    shape=store.shape if store is not None else field.shape
+    coordinates = [((points[index] - lower[index]) / max(upper[index] - lower[index], CONTACT_MERGE_FIELD_EPSILON)) * (shape[index] - 1) for index in range(3)]
     exterior = max(grid.spacing * CONTACT_MERGE_EXTERIOR_SCALE, CONTACT_MERGE_FIELD_EPSILON)
+    if store is not None:
+        return store.sample(coordinates,cval=exterior)
     return map_coordinates(field, coordinates, order=1, mode="constant", cval=exterior).astype(np.float32, copy=False)
 
 
 def _mesh_signed_distance(model: GeneratedModel, grid: _ContactGrid) -> np.ndarray:
+    if getattr(model,"mesh_chunks",()):
+        from services.chunked_surface_sampling import sample_chunked_surface
+
+        return sample_chunked_surface(model,grid.axes)
     import pyvista as pv
 
     faces = np.column_stack((np.full(len(model.faces), 3, dtype=np.int32), model.faces)).ravel()
@@ -123,6 +138,11 @@ def _mesh_signed_distance(model: GeneratedModel, grid: _ContactGrid) -> np.ndarr
 
 
 def _normalized_signed_field(field: np.ndarray, _family: str) -> np.ndarray:
+    from core.tiled_generation_context import tiled_generation_state
+
+    tiled=tiled_generation_state()
+    if tiled is not None:
+        return tiled.normalized_signed(field)
     values = np.asarray(field, dtype=np.float32)
     finite = np.abs(values[np.isfinite(values)])
     scale_value = float(np.percentile(finite, 90.0)) if finite.size else 1.0
@@ -232,6 +252,11 @@ def _selected_penetration(
 
 
 def _extend_field(field: np.ndarray, axis_index: int, voxels: float) -> np.ndarray:
+    from core.tiled_generation_context import tiled_generation_state
+
+    tiled=tiled_generation_state()
+    if tiled is not None:
+        return tiled.shifted_field(field,axis_index,voxels)
     offsets = [0.0, 0.0, 0.0]
     offsets[axis_index] = float(voxels)
     exterior = float(np.max(field))
@@ -257,8 +282,11 @@ def _merge_context(transition: TransitionRecipe, models: dict[str, GeneratedMode
 
 
 def _contact_boundary(left: GeneratedModel, right: GeneratedModel, axis: int, sign: int, grid: _ContactGrid) -> float:
-    left_edge = np.max(left.vertices[:, axis]) if sign > 0 else np.min(left.vertices[:, axis])
-    right_edge = np.min(right.vertices[:, axis]) if sign > 0 else np.max(right.vertices[:, axis])
+    from services.model_mesh_parts import model_mesh_bounds
+
+    left_bounds,right_bounds=model_mesh_bounds(left),model_mesh_bounds(right)
+    left_edge=left_bounds[1 if sign>0 else 0][axis]
+    right_edge=right_bounds[0 if sign>0 else 1][axis]
     physical = 0.5 * (float(left_edge) + float(right_edge))
     normalized = (physical - grid.lower[axis]) / max(grid.upper[axis] - grid.lower[axis], CONTACT_MERGE_FIELD_EPSILON)
     return float(normalized if sign > 0 else 1.0 - normalized)

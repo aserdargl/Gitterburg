@@ -55,3 +55,7 @@ Any use that violates this license automatically terminates the permissions gran
 ## 9. Governing Terms
 
 This is a custom license. It is not intended to be an OSI-approved open-source license unless separately stated in writing.
+
+## 10. Limited Usage Statistics
+
+Gitterburg sends a random installation identifier, application version and usage day to PostHog (EU), at most once per UTC day. The connection IP is used transiently to infer the country; only the country name and code are retained as location data. IP addresses, cities, coordinates, names, project files and recordings are not stored with these reports. Disable reporting in Settings > Usage statistics or set GITTERBURG_DISABLE_TELEMETRY=1 before launch. Offline delivery failures do not prevent normal application use.

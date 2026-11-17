@@ -49,6 +49,10 @@ def _run_worker_in_directory(work_dir: Path, payload: dict[str, Any]) -> Generat
 
 
 def _payload(mode: str, values: dict[str, Any], mesh: int, point_budget: int) -> dict[str, Any]:
+    from services.streamed_generation_settings import streamed_generation_requested
+    from services.model_service_constants import STREAMED_GENERATION_REQUESTED_KEY
+
+    values = {**values, STREAMED_GENERATION_REQUESTED_KEY: streamed_generation_requested(values)}
     return {"mode": mode, "values": values, "mesh": mesh, "point_budget": point_budget}
 
 

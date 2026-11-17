@@ -39,6 +39,12 @@ def build_advanced_voronoi_field_with_backend(
     centroidal_iterations, weighted, centroidal,
 ) -> tuple[np.ndarray, str]:
     """Build an Advanced Voronoi field and report its actual backend."""
+    from core.tiled_generation_context import tiled_generation_state
+
+    tiled = tiled_generation_state()
+    if tiled is not None:
+        return tiled.advanced_voronoi(coordinates,lengths,seed_count,random_seed,weight_scale,
+                                      centroidal_iterations,weighted,centroidal)
     shape = coordinates[0].shape
     points = _coordinate_points(coordinates)
     seeds, weights = _initial_seeds(lengths, seed_count, random_seed, weight_scale)

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass,replace
 from typing import Any
 
 import numpy as np
@@ -12,7 +12,7 @@ from services.model_entities import GeneratedModel
 from services.model_service_fields import clear_generation_stage_prefix, set_generation_stage, set_generation_stage_prefix
 from services.model_service_constants import FUSION_RESULT_MODES
 from services.mesh_auto_policy import with_auto_mesh_resolution
-from services.mesh_auto_spacing_constants import AUTO_MESH_ACTIVE_KEY
+from services.mesh_auto_spacing_constants import AUTO_MESH_ACTIVE_KEY, AUTO_MESH_QUALITY_KEY
 from services.merge_coordinate import build_merge_coordinate
 from services.multiple_design_constants import (
     MULTIPLE_DEFAULT_ANISO_CELL_X,
@@ -97,6 +97,11 @@ class MultipleSamplePart:
     bounds: tuple[np.ndarray, np.ndarray]
     stats: MeshStats
     overlay_info: dict[str, Any] | None
+    mesh_chunks: Any = ()
+
+    @property
+    def face_count(self):
+        return self.mesh_chunks.face_count if self.mesh_chunks else len(self.faces)
 
 
 def generate_multiple_model(
@@ -106,19 +111,21 @@ def generate_multiple_model(
     point_budget: int | None = None,
     cancel_check: Any | None = None,
     is_preview: bool = False,
+    mesh_chunk_reporter=None,
 ) -> GeneratedModel:
     """Generate all samples sequentially at the requested output quality."""
     samples = _sample_values(values)
     parts = _generate_sample_parts(
         samples, generator, mesh_pts_override, point_budget, cancel_check,
         is_preview, bool(values.get(AUTO_MESH_ACTIVE_KEY)),
+        values.get(AUTO_MESH_QUALITY_KEY),
     )
     spacing = float(values.get(MULTIPLE_SAMPLE_SPACING_KEY, MULTIPLE_DEFAULT_SPACING_MM))
     grid_x = max(int(values.get(MULTIPLE_GRID_X_KEY, len(samples)) or len(samples)), 1)
     grid_y = max(int(values.get(MULTIPLE_GRID_Y_KEY, 1) or 1), 1)
     grid_z = max(int(values.get(MULTIPLE_GRID_Z_KEY, MULTIPLE_DEFAULT_GRID_Z) or 1), 1)
     set_generation_stage("multiple assembly")
-    return _assemble_multiple_model(parts, samples, spacing, grid_x, grid_y, grid_z)
+    return _assemble_multiple_model(parts, samples, spacing, grid_x, grid_y, grid_z, mesh_chunk_reporter, cancel_check)
 
 
 def _generate_sample_parts(
@@ -129,22 +136,46 @@ def _generate_sample_parts(
     cancel_check: Any | None,
     is_preview: bool,
     auto_mesh: bool,
+    auto_mesh_quality: str | None = None,
 ) -> list[MultipleSamplePart]:
     parts = []
-    for index, sample in enumerate(samples):
-        part = _generate_sample_part(
-            index,
-            sample,
-            len(samples),
-            generator,
-            mesh_pts_override,
-            point_budget,
-            cancel_check,
-            is_preview,
-            auto_mesh,
-        )
-        parts.append(part)
-    return parts
+    total=0
+    bounded=False
+    try:
+        for index, sample in enumerate(samples):
+            part = _generate_sample_part(index,sample,len(samples),generator,mesh_pts_override,
+                                         point_budget,cancel_check,is_preview,auto_mesh,auto_mesh_quality)
+            total+=part.face_count
+            if not bounded and (part.mesh_chunks or total>250_000):
+                bounded=True
+                parts=[_disk_sample_part(previous) for previous in parts]
+            if bounded:
+                part=_disk_sample_part(part)
+            parts.append(part)
+        return parts
+    except BaseException:
+        for part in parts:
+            if hasattr(part.mesh_chunks,"close"):
+                part.mesh_chunks.close()
+        raise
+
+
+def _disk_sample_part(part):
+    if part.mesh_chunks:
+        return part
+    from services.disk_mesh_chunks import DiskMeshChunks
+    from services.mesh_chunk import MeshChunk
+
+    chunks=DiskMeshChunks()
+    try:
+        for start in range(0,len(part.faces),65_536):
+            faces=part.faces[start:start+65_536]
+            used,inverse=np.unique(faces,return_inverse=True)
+            chunks.append(MeshChunk(part.vertices[used],inverse.reshape(-1,3).astype(np.int32)))
+        return replace(part,vertices=np.empty((0,3),np.float64),faces=np.empty((0,3),np.int32),mesh_chunks=chunks)
+    except BaseException:
+        chunks.close()
+        raise
 
 
 def _generate_sample_part(
@@ -157,13 +188,14 @@ def _generate_sample_part(
     cancel_check: Any | None,
     is_preview: bool,
     auto_mesh: bool,
+    auto_mesh_quality: str | None = None,
 ) -> MultipleSamplePart:
     _raise_if_cancelled(cancel_check)
     prefix = f"multiple sample {index + 1}/{total}: {_sample_name(sample, index)}"
     set_generation_stage_prefix(prefix)
     try:
         set_generation_stage("starting")
-        model = _generate_sample(sample, generator, mesh_pts_override, point_budget, cancel_check, is_preview, auto_mesh)
+        model = _generate_sample(sample, generator, mesh_pts_override, point_budget, cancel_check, is_preview, auto_mesh, auto_mesh_quality)
         part = _sample_part(model)
         del model
         return part
@@ -175,7 +207,8 @@ def _sample_part(model: GeneratedModel) -> MultipleSamplePart:
     vertices = np.asarray(model.vertices, dtype=np.float32)
     faces = np.asarray(model.faces, dtype=np.int32)
     overlay = model.overlay_info if isinstance(model.overlay_info, dict) else None
-    return MultipleSamplePart(vertices, faces, _model_bounds(model), model.stats, overlay)
+    return MultipleSamplePart(vertices, faces, _model_bounds(model), model.stats, overlay,
+                              getattr(model,"mesh_chunks",()))
 
 
 def _sample_values(values: dict[str, Any]) -> list[dict[str, Any]]:
@@ -193,10 +226,11 @@ def _generate_sample(
     cancel_check: Any | None,
     is_preview: bool,
     auto_mesh: bool,
+    auto_mesh_quality: str | None = None,
 ) -> GeneratedModel:
     values = _values_for_sample(sample)
     if auto_mesh:
-        values = with_auto_mesh_resolution(values)
+        values = with_auto_mesh_resolution(values, quality=auto_mesh_quality)
     return generator(_mode_for_sample(sample), values, mesh_pts_override, point_budget, cancel_check, is_preview)
 
 
@@ -399,8 +433,12 @@ def _assemble_multiple_model(
     grid_x: int,
     grid_y: int,
     grid_z: int,
+    mesh_chunk_reporter=None,
+    cancel_check=None,
 ) -> GeneratedModel:
-    vertices, faces, bounds, ranges = _combined_mesh(parts, samples, spacing, grid_x, grid_y)
+    if any(part.mesh_chunks for part in parts) or sum(part.face_count for part in parts)>250_000:
+        return _assemble_multiple_chunks(parts,samples,spacing,grid_x,grid_y,grid_z,mesh_chunk_reporter,cancel_check)
+    vertices, faces, bounds, ranges = _combined_mesh(parts, samples, spacing, grid_x, grid_y, mesh_chunk_reporter, cancel_check)
     return GeneratedModel(
         vertices=vertices,
         faces=faces,
@@ -418,17 +456,88 @@ def _assemble_multiple_model(
     )
 
 
+def _assemble_multiple_chunks(parts,samples,spacing,grid_x,grid_y,grid_z,reporter,cancel_check):
+    from services.disk_mesh_chunks import DiskMeshChunks
+    from services.disk_mesh_validation import DiskMeshValidator, mesh_block_bounds
+    from services.mesh_chunk import MeshChunk
+    from services.mesh_chunk_progress import MeshChunkProgress
+    from services.work_directory import temporary_work_directory
+
+    cell=_grid_cell_size(parts,spacing)
+    origins=[_sample_origin(sample,index,grid_x,grid_y,cell) for index,sample in enumerate(samples)]
+    lower=np.min(origins,axis=0)
+    upper=np.max([np.asarray(origin)+part.bounds[1]-part.bounds[0] for origin,part in zip(origins,parts)],axis=0)
+    bounds=tuple(float(v) for pair in zip(lower,upper) for v in pair)
+    total=sum(len(part.mesh_chunks) if part.mesh_chunks else 1 for part in parts)
+    chunks=DiskMeshChunks()
+    ranges=[]
+    face_offset=index=0
+    try:
+        block_bounds=[]
+        for part,origin in zip(parts,origins):
+            sources=part.mesh_chunks if part.mesh_chunks else (MeshChunk(part.vertices,part.faces),)
+            block_bounds.extend(mesh_block_bounds(sources,np.asarray(origin)-part.bounds[0]))
+        with temporary_work_directory(prefix="gitterburg-multiple-topology-") as directory:
+            with DiskMeshValidator(directory,upper,cancel_check,bounds_min=lower,block_bounds=block_bounds) as validator:
+                for sample,part,origin in zip(samples,parts,origins):
+                    start=face_offset
+                    sources=part.mesh_chunks if part.mesh_chunks else (MeshChunk(part.vertices,part.faces),)
+                    for source in sources:
+                        _raise_if_cancelled(cancel_check)
+                        shifted=np.asarray(source.vertices,dtype=np.float64)+np.asarray(origin)-part.bounds[0]
+                        canonical=validator.append(MeshChunk(shifted,source.faces))
+                        chunks.append(canonical)
+                        face_offset+=len(canonical.faces)
+                        index+=1
+                        if reporter is not None:
+                            reporter(MeshChunkProgress(index,total,canonical,bounds))
+                    region=_face_range(sample,part,start)
+                    region[MULTIPLE_REGION_END_KEY]=face_offset
+                    if _is_sequential_overlay(part.overlay_info):
+                        region["sequential_overlay"]=part.overlay_info
+                        region["sample_origin"]=list(origin)
+                        region["sample_lengths"]=(part.bounds[1]-part.bounds[0]).tolist()
+                    ranges.append(region)
+                quality=validator.finish()
+        profile=_profile(samples,parts,(lower,upper),grid_x,grid_y,grid_z)
+        profile.update(mesh_disk_backed=True,topology_disk_backed=True,mesh_topology=quality,
+                       generation_blocks=len(chunks),generation_stream_scope="field",triangle_count=chunks.face_count)
+        return GeneratedModel(np.empty((0,3),np.float64),np.empty((0,3),np.int32),_combined_stats(parts),
+                              0.,None,"Multiple Samples","Multiple",_description(samples),profile,
+                              tuple(lower),tuple(upper),(len(parts),1,1),mesh_chunks=chunks,
+                              overlay_info={MULTIPLE_OVERLAY_MODE_KEY:MULTIPLE_OVERLAY_MODE,MULTIPLE_OVERLAY_REGIONS_KEY:ranges})
+    except BaseException:
+        chunks.close()
+        raise
+    finally:
+        for part in parts:
+            if hasattr(part.mesh_chunks,"close"):
+                part.mesh_chunks.close()
+
+
 def _combined_mesh(
     parts: list[MultipleSamplePart],
     samples: list[dict[str, Any]],
     spacing: float,
     grid_x: int,
     grid_y: int,
+    mesh_chunk_reporter=None,
+    cancel_check=None,
 ) -> tuple[np.ndarray, np.ndarray, tuple[np.ndarray, np.ndarray], list[dict[str, Any]]]:
     vertices, faces, ranges, offset, face_offset = [], [], [], 0, 0
     cell = _grid_cell_size(parts, spacing)
+    origins = [_sample_origin(sample, index, grid_x, grid_y, cell) for index, sample in enumerate(samples)]
+    lower = np.min(origins, axis=0)
+    upper = np.max([np.asarray(origin) + part.bounds[1] - part.bounds[0] for origin, part in zip(origins, parts)], axis=0)
+    model_bounds = tuple(float(value) for pair in zip(lower, upper) for value in pair)
     for index, part in enumerate(parts):
-        shifted = _shifted_vertices(part, _sample_origin(samples[index], index, grid_x, grid_y, cell))
+        _raise_if_cancelled(cancel_check)
+        shifted = _shifted_vertices(part, origins[index])
+        if mesh_chunk_reporter is not None:
+            from services.mesh_chunk import MeshChunk
+            from services.mesh_chunk_progress import MeshChunkProgress
+
+            mesh_chunk_reporter(MeshChunkProgress(index + 1, len(parts), MeshChunk(shifted, part.faces), model_bounds))
         vertices.append(shifted)
         faces.append(part.faces + offset)
         ranges.append(_face_range(samples[index], part, face_offset))
@@ -483,7 +592,7 @@ def _manual_origin(sample: dict[str, Any]) -> tuple[float, float, float]:
 
 
 def _face_range(sample: dict[str, Any], part: MultipleSamplePart, start: int) -> dict[str, Any]:
-    count = len(part.faces)
+    count = part.face_count
     region = {
         "name": str(sample.get(MULTIPLE_SAMPLE_NAME_KEY, "")),
         "family": _family(sample),
@@ -605,6 +714,13 @@ def _model_bounds(model: GeneratedModel) -> tuple[np.ndarray, np.ndarray]:
     vertices = np.asarray(model.vertices, dtype=np.float32)
     if vertices.size:
         return np.min(vertices, axis=0), np.max(vertices, axis=0)
+    lower,upper=np.full(3,np.inf),np.full(3,-np.inf)
+    for part in getattr(model,"mesh_chunks",()):
+        if len(part.vertices):
+            lower=np.minimum(lower,part.vertices.min(axis=0))
+            upper=np.maximum(upper,part.vertices.max(axis=0))
+    if np.isfinite(lower).all():
+        return lower,upper
     return np.asarray(model.grid_min, dtype=float), np.asarray(model.grid_max, dtype=float)
 
 

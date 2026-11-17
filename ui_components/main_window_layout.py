@@ -2,6 +2,7 @@
 import logging
 from PySide6.QtWidgets import QGroupBox, QScrollArea
 from .button_styles import axis_button_style
+from .compact_inspector import CompactInspector
 from .compact_button_tooltips import set_axis_view_purpose
 from .render_camera_constants import CAMERA_VIEW_BUTTON_ICONS, CAMERA_VIEW_BUTTON_LABELS, CAMERA_VIEW_BUTTON_NAMES, CAMERA_VIEW_CONTROL_WIDTH, CAMERA_VIEW_ICON_SIZE, CAMERA_VIEW_PAIR_SPACING, RENDER_VIEW_BUTTON_LABEL, RENDER_VIEW_BUTTON_TOOLTIP
 from .right_toolbar_controls import CameraViewButton, ClickableGroupBox, RIGHT_TOOLBAR_CONTROLS_OBJECT_NAME, RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN, RIGHT_TOOLBAR_SCROLL_OBJECT_NAME, fit_group_box_to_contents, right_toolbar_background_style
@@ -334,6 +335,7 @@ class MainWindowLayoutMixin:
         self.stacked_widget = QStackedWidget()
         self.page_index_by_mode = {}
         self._created_mode_pages = set()
+        self._grouped_inspectors = {}
         for mode in self.all_modes:
             self.page_index_by_mode[mode] = self.stacked_widget.count()
             self.stacked_widget.addWidget(QWidget())
@@ -369,11 +371,13 @@ class MainWindowLayoutMixin:
             self.page_builder._incremental_page_build = False
             self.page_builder._incremental_page_container = None
         page.setGeometry(self.stacked_widget.contentsRect())
-        for widget in [page, *page.findChildren(QWidget)]:
-            widget.ensurePolished()
-            if widget.layout() is not None:
-                widget.layout().activate()
-            yield
+        # Qt polishes descendants and propagates layout when the page is shown.
+        # Activating every nested layout here repeatedly walks the same tree.
+        page.ensurePolished()
+        content = page.widget() if isinstance(page, QScrollArea) else page
+        if content is not None and content.layout() is not None:
+            content.layout().activate()
+        yield
         index = self.page_index_by_mode[mode]
         self._install_mode_page(mode, index, page, select=False)
         yield
@@ -390,6 +394,10 @@ class MainWindowLayoutMixin:
 
     def _install_mode_page(self, mode: str, index: int, page: QWidget, *, select=True) -> None:
         """Replace a lazy placeholder with its completed mode page."""
+        if isinstance(page, QScrollArea):
+            self._grouped_inspectors[mode] = CompactInspector(
+                page, self.page_meta.get(mode, {}), self.current_language, mode,
+            )
         old_widget = self.stacked_widget.widget(index)
         # Removing the active placeholder first would show another page and
         # lay out its entire tree before immediately hiding it again.
@@ -561,7 +569,7 @@ class MainWindowLayoutMixin:
             (self.view_rotate_minus_btn, 90, "Rotate view left"),
             (self.view_rotate_plus_btn, -90, "Rotate view right"),
         ):
-            btn.setFixedSize(CAMERA_VIEW_PAIR_BUTTON_WIDTH, CAMERA_VIEW_BUTTON_HEIGHT)
+            btn.setFixedSize(24, CAMERA_VIEW_BUTTON_HEIGHT)
             btn.setToolTip(tooltip)
             btn.setStyleSheet(
                 self._modern_view_button_style()
@@ -575,7 +583,7 @@ class MainWindowLayoutMixin:
         camera_view_layout.setContentsMargins(0, 0, 0, 0)
         camera_view_layout.setSpacing(3)
         camera_view_rows = []
-        for _ in range(len(CAMERA_VIEW_BUTTON_NAMES) // 2):
+        for _ in range(3):
             row_wrap = QWidget()
             row_wrap.setFixedWidth(CAMERA_VIEW_CONTROL_WIDTH)
             row_layout = QHBoxLayout(row_wrap)
@@ -598,7 +606,11 @@ class MainWindowLayoutMixin:
             btn.setStyleSheet(self._modern_view_button_style())
             btn.clicked.connect(lambda _, v=name: self.set_camera_view(v))
             self.view_buttons[name] = btn
-            camera_view_rows[index // 2].addWidget(btn)
+            if index < 6:
+                camera_view_rows[index // 2].addWidget(btn)
+            else:
+                btn.setFixedWidth(24)
+                rotate_row.addWidget(btn)
         view_group_layout.addLayout(camera_view_layout)
         self.render_button = make_view_tool_button(
             RENDER_VIEW_BUTTON_LABEL,
@@ -607,8 +619,14 @@ class MainWindowLayoutMixin:
         self.render_button.setFixedHeight(CAMERA_VIEW_BUTTON_HEIGHT)
         self.render_button.setToolTip(RENDER_VIEW_BUTTON_TOOLTIP)
         self.render_button.clicked.connect(self.show_render_settings)
-        view_group_layout.addWidget(self.render_button, alignment=Qt.AlignmentFlag.AlignHCenter)
-        view_group_layout.addWidget(self.export_btn, alignment=Qt.AlignmentFlag.AlignHCenter)
+        render_row = QHBoxLayout()
+        render_row.setContentsMargins(0, 0, 0, 0)
+        render_row.setSpacing(1)
+        self.render_button.setFixedWidth(72)
+        self.export_btn.setFixedWidth(28)
+        render_row.addWidget(self.render_button)
+        render_row.addWidget(self.export_btn)
+        view_group_layout.addLayout(render_row)
 
         self.axes_group = QGroupBox("Axes")
         self.axes_group.setStyleSheet(display_control_group_style())
@@ -645,22 +663,17 @@ class MainWindowLayoutMixin:
         display_layout = QVBoxLayout(self.display_group)
         display_layout.setContentsMargins(5, 10, 5, RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN)
         display_layout.setSpacing(3)
-        gradient_field_group = QWidget()
-        gradient_field_layout = QVBoxLayout(gradient_field_group)
-        gradient_field_layout.setContentsMargins(0, 0, 0, 0)
-        gradient_field_layout.setSpacing(3)
-        material_color_group = QWidget()
-        material_color_group_layout = QVBoxLayout(material_color_group)
-        material_color_group_layout.setContentsMargins(0, 0, 0, 0)
-        material_color_group_layout.setSpacing(3)
-        material_color_group_layout.addWidget(self.material_color_button, alignment=Qt.AlignmentFlag.AlignCenter)
-        material_color_group_layout.addWidget(self.display_mesh_edges_button, alignment=Qt.AlignmentFlag.AlignCenter)
-        gradient_field_layout.addWidget(material_color_group, alignment=Qt.AlignmentFlag.AlignCenter)
-        gradient_field_layout.addWidget(self.gradient_button, alignment=Qt.AlignmentFlag.AlignCenter)
-        gradient_field_layout.addWidget(self.csa_button, alignment=Qt.AlignmentFlag.AlignCenter)
-        gradient_field_layout.addWidget(self.field_view_button, alignment=Qt.AlignmentFlag.AlignCenter)
-        display_layout.addWidget(gradient_field_group, alignment=Qt.AlignmentFlag.AlignCenter)
-        display_layout.addWidget(self.section_button, alignment=Qt.AlignmentFlag.AlignCenter)
+        for first, second in ((self.material_color_button, self.display_mesh_edges_button),
+                              (self.gradient_button, self.csa_button),
+                              (self.field_view_button, self.section_button)):
+            row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(CAMERA_VIEW_PAIR_SPACING)
+            for button in (first, second):
+                button.setFixedSize(CAMERA_VIEW_PAIR_BUTTON_WIDTH, CAMERA_VIEW_BUTTON_HEIGHT)
+                button.setStyleSheet(button.styleSheet() + "QPushButton { font-size: 11px; padding: 0px; }")
+                row.addWidget(button)
+            display_layout.addLayout(row)
         fit_group_box_to_contents(self.display_group)
         viewer_row.addWidget(self.preview_container, stretch=1)
         cam_col.addWidget(self.view_group, alignment=Qt.AlignmentFlag.AlignTop)
@@ -700,6 +713,15 @@ class MainWindowLayoutMixin:
         super().resizeEvent(event)
         self._schedule_layout_refresh()
 
+    def keyPressEvent(self, event) -> None:
+        # Child editors and popup menus get the first chance to consume Escape.
+        commands = getattr(self, "workspace_commands", None)
+        if event.key() == Qt.Key.Key_Escape and commands is not None and commands.busy():
+            commands.stop()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
     def _schedule_layout_refresh(self) -> None:
         timer = getattr(self, "_layout_refresh_timer", None)
         if timer is None:
@@ -711,6 +733,8 @@ class MainWindowLayoutMixin:
         timer.start()
 
     def _apply_layout_refresh(self) -> None:
+        self.workbench_toolbar.fit_navigation()
+        self.navigation_builder.fit_sub_tabs()
         if hasattr(self, "_sync_left_panel_stack_height"):
             self._sync_left_panel_stack_height()
         layout = getattr(getattr(self, "left_panel", None), "layout", lambda: None)()
@@ -793,11 +817,16 @@ class MainWindowLayoutMixin:
         self.status_notifications = StatusNotificationController(
             frame, self.status, self.status_message_button
         )
+        from .workspace_command_state import WorkspaceCommandState
+        self.workspace_commands = WorkspaceCommandState(self)
 
     def _sync_status_stop_button(self, visible: bool) -> None:
         button = getattr(self, "status_stop_button", None)
         if button is not None:
-            button.setVisible(visible)
+            button.hide()
+        commands = getattr(self, "workspace_commands", None)
+        if commands is not None:
+            commands.sync()
 
     def _empty_preview_text(self, mode: str | None = None) -> str:
         mode = mode or getattr(self, "current_mode", "Model")

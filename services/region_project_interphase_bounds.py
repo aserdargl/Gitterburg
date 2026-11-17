@@ -79,6 +79,11 @@ def invalid_bounds(bounds: np.ndarray) -> bool:
 
 
 def _model_bounds(model: GeneratedModel) -> ModelBounds | None:
+    if getattr(model,"mesh_chunks",()):
+        from services.model_mesh_parts import model_mesh_bounds
+
+        minimum,maximum=model_mesh_bounds(model)
+        return ModelBounds(minimum,maximum,(minimum+maximum)*.5)
     vertices = np.asarray(model.vertices, dtype=np.float32)
     if vertices.size == 0:
         return None

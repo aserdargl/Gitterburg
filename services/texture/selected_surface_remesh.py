@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
+from services.texture.adaptive_preparation import prepare_adaptive_texture_mesh
+from services.texture.processing_constants import TEXTURE_APPLY_MAX_FACES
+
 
 def remesh_selected_surface(mesh, selected_face_indices: set[int], target_size_mm: float):
-    """Adaptively subdivide only selected triangles to the requested edge size."""
+    """Refine a selected patch without disconnecting it from the base mesh."""
     if not selected_face_indices:
         return mesh.copy(), set()
-    selected = mesh.extract_cells(sorted(selected_face_indices)).extract_surface(algorithm="dataset_surface").triangulate()
-    remeshed = selected.subdivide_adaptive(max_edge_len=float(target_size_mm), max_n_passes=8)
-    remaining_ids = [i for i in range(mesh.n_cells) if i not in selected_face_indices]
-    if not remaining_ids:
-        return remeshed, set(range(remeshed.n_cells))
-    remaining = mesh.extract_cells(remaining_ids).extract_surface(algorithm="dataset_surface")
-    combined = remeshed.merge(remaining, merge_points=False)
-    return combined, set(range(remeshed.n_cells))
+    result = prepare_adaptive_texture_mesh(mesh, selected_face_indices, target_size_mm, TEXTURE_APPLY_MAX_FACES)
+    if not result.is_success:
+        raise ValueError(result.error)
+    return result.value.mesh, result.value.selected_faces

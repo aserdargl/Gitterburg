@@ -22,6 +22,11 @@ def extract_tpms_surface_mesh(
     real_z: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Extract the open F=0 manifold and clip it without boundary caps."""
+    from core.surface_extraction_context import active_surface_extractor
+
+    extractor = active_surface_extractor()
+    if extractor is not None:
+        return extractor(surface_field, real_x, real_y, real_z, boundary=boundary_field)
     surface_image = _field_image(surface_field, real_x, real_y, real_z)
     boundary_image = _field_image(boundary_field, real_x, real_y, real_z)
     surface = _zero_contour(surface_image)

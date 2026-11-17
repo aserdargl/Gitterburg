@@ -1,18 +1,43 @@
-"""Shared popup styling for application dropdowns."""
+"""Shared GraphCalc popup presentation; closed controls keep their own style."""
 
-from constants import DROPDOWN_BACKGROUND
+from PySide6.QtGui import QColor, QPalette
+
+STANDARD_DROPDOWN_WIDTH = 84
 
 
-def standard_dropdown_popup_style() -> str:
-    """Return the shared light popup style for every combo-box family."""
-    return (
-        f"QComboBox QAbstractItemView {{ background: {DROPDOWN_BACKGROUND}; color: #18212F; "
-        "border: 1px solid #D5DFEA; border-radius: 4px; selection-background-color: #DEE4D6; "
-        "selection-color: #0F172A; outline: 0px; padding: 4px; }"
-        f"QComboBox QAbstractItemView::viewport {{ background: {DROPDOWN_BACKGROUND}; }}"
-        f"QComboBox QAbstractItemView::item {{ background: {DROPDOWN_BACKGROUND}; "
-        "min-height: 24px; padding: 4px 10px; "
-        "border-radius: 8px; font-size: 10pt; }"
-        "QComboBox QAbstractItemView::item:selected { background: #DEE4D6; color: #0F172A; }"
-        "QComboBox QAbstractItemView::item:hover { background: #EEF4FF; }"
-    )
+def standard_dropdown_popup_style(view_selector: str = "QComboBox QAbstractItemView") -> str:
+    """Match Datenburg's compact list without inherited card spacing."""
+    return f"""
+        {view_selector} {{
+            background: #F8FAFC; color: #111827;
+            border: 1px solid #334155; border-radius: 0px; padding: 0px;
+            selection-background-color: #E2E8F0; selection-color: #0F172A;
+            outline: none;
+        }}
+        {view_selector}::item {{
+            background: transparent; color: #111827;
+            min-height: 17px; padding: 2px; margin: 0px; border-radius: 0px;
+        }}
+        {view_selector}::item:selected {{ background: #E2E8F0; color: #0F172A; }}
+        {view_selector}::item:disabled {{ color: #94A3B8; }}
+    """
+
+
+def apply_dropdown_popup_style(combo) -> None:
+    """Style the actual popup view and viewport, as in the reference app."""
+    view = combo.view()
+    style = standard_dropdown_popup_style("QAbstractItemView") + standard_dropdown_popup_style("QListView")
+    if view.styleSheet() != style:
+        view.setStyleSheet(style)
+    palette = view.palette()
+    for role, color in (
+        (QPalette.ColorRole.Base, "#F8FAFC"),
+        (QPalette.ColorRole.Text, "#111827"),
+        (QPalette.ColorRole.Highlight, "#E2E8F0"),
+        (QPalette.ColorRole.HighlightedText, "#0F172A"),
+    ):
+        palette.setColor(role, QColor(color))
+    view.setPalette(palette)
+    view.viewport().setStyleSheet("background: #F8FAFC; border: none;")
+    view.viewport().setAutoFillBackground(True)
+    view.viewport().setPalette(palette)

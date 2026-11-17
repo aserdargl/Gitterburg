@@ -267,14 +267,18 @@ def _wall_layer_meshes_from_signed_field(
     # from the lattice struts — that is what guarantees visible gaps regardless
     # of the lattice density.
     domain_mask = np.asarray(boundary_field <= 0.0)
-    if not np.any(domain_mask):
+    from core.tiled_generation_context import tiled_generation_state
+
+    tiled=tiled_generation_state()
+    if tiled is None and not np.any(domain_mask):
         return signed_field, None
 
     sampling = _grid_sampling(real_x, real_y, real_z)
     min_step = max(min(sampling), 1e-9)
     band = max(thickness, min_step * WALL_LAYERS_MIN_GRID_STEP_SCALE)
     period = band + gap
-    depth = distance_transform_edt(domain_mask, sampling=sampling)
+    depth = (distance_transform_edt(domain_mask, sampling=sampling) if tiled is None
+             else tiled.wall_depth(domain_mask,sampling))
     values["wall_total_thickness_mm"] = _mask_effective_thickness(depth, domain_mask)
 
     signed = np.asarray(signed_field, dtype=np.float32)
@@ -299,7 +303,8 @@ def _wall_layer_meshes_from_signed_field(
                 "faces": np.asarray(faces, dtype=np.int32),
             }
 
-    if not parts or not np.any(shell_region):
+    has_parts=bool(parts) if tiled is None else bool(tiled.max_value(("wall_parts",),np.asarray([bool(parts)])))
+    if not has_parts:
         return signed_field, None
 
     values["wall_layer_solid_thickness_mm"] = wall_layer_span(band, gap, count)
@@ -384,10 +389,16 @@ def _apply_twist(
     rx = real_x.copy() - lengths[0] * 0.5
     ry = real_y.copy() - lengths[1] * 0.5
     rz = real_z.copy() - lengths[2] * 0.5
+    from core.tiled_generation_context import tiled_generation_state
+    from types import SimpleNamespace
 
-    px -= (float(np.min(px)) + float(np.max(px))) * 0.5
-    py -= (float(np.min(py)) + float(np.max(py))) * 0.5
-    pz -= (float(np.min(pz)) + float(np.max(pz))) * 0.5
+    tiled=tiled_generation_state()
+    phase_bounds=[(float(grid.min()),float(grid.max())) if tiled is None else
+                  tiled.axis_bounds(SimpleNamespace(key=f"twist_phase_{axis}",coordinate=grid))
+                  for axis,grid in enumerate((x_grid,y_grid,z_grid))]
+    px -= sum(phase_bounds[0])*.5
+    py -= sum(phase_bounds[1])*.5
+    pz -= sum(phase_bounds[2])*.5
 
     if system == "cartesian":
         x_norm = real_x / max(float(lengths[0]), 1e-9)
@@ -410,7 +421,7 @@ def _apply_twist(
         dx = real_x - lengths[0] * 0.5
         dy = real_y - lengths[1] * 0.5
         radial = np.sqrt(dx**2 + dy**2)
-        max_radial = max(float(np.max(radial)), 1e-9)
+        max_radial = max(float(np.max(radial)) if tiled is None else tiled.max_value(("twist_grid_radius",),radial),1e-9)
         azimuth = (np.arctan2(dy, dx) + np.pi) / (2.0 * np.pi)
         axial = real_z / max(float(lengths[2]), 1e-9)
         total_angle = np.zeros_like(real_x, dtype=float)
@@ -427,9 +438,9 @@ def _apply_twist(
         px, py = _rotate_pair(px, py, total_angle)
         rx, ry = _rotate_pair(rx, ry, total_angle)
 
-    px += (float(np.min(x_grid)) + float(np.max(x_grid))) * 0.5
-    py += (float(np.min(y_grid)) + float(np.max(y_grid))) * 0.5
-    pz += (float(np.min(z_grid)) + float(np.max(z_grid))) * 0.5
+    px += sum(phase_bounds[0])*.5
+    py += sum(phase_bounds[1])*.5
+    pz += sum(phase_bounds[2])*.5
     rx += lengths[0] * 0.5
     ry += lengths[1] * 0.5
     rz += lengths[2] * 0.5
@@ -467,7 +478,11 @@ def _apply_twist_to_vertices(
         dx = verts[:, 0] - lengths[0] * 0.5
         dy = verts[:, 1] - lengths[1] * 0.5
         radial = np.sqrt(dx**2 + dy**2)
-        max_radial = max(float(np.max(radial)), 1e-9)
+        from core.tiled_generation_context import tiled_generation_state
+
+        tiled=tiled_generation_state()
+        key=("twist_vertex_radius",system,tuple(sorted(components.items())))
+        max_radial = max(float(np.max(radial)) if tiled is None else tiled.max_value(key,radial),1e-9)
         azimuth = (np.arctan2(dy, dx) + np.pi) / (2.0 * np.pi)
         axial = verts[:, 2] / max(float(lengths[2]), 1e-9)
         total_angle = np.zeros(len(verts), dtype=np.float32)

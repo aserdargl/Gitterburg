@@ -29,14 +29,14 @@ def test_label_and_tooltip_are_english():
     assert "Generates" in PARCALI_BUTTON_TOOLTIP
 
 
-def test_button_is_red_when_off_and_green_when_on(window):
+def test_button_is_neutral_when_off_and_green_when_on(window):
     button = window.chunked_generation.button
-    assert button.text() == "Chunked Mode"
+    assert button.text() == "Chunked: Off"
     previous = button.isChecked()
     try:
         button.setChecked(False)
         QApplication.processEvents()
-        assert _background(button) == C_BTN_RED.upper()
+        assert _background(button) == "#F1F5F9"
         button.setChecked(True)
         QApplication.processEvents()
         assert _background(button) == C_BTN_GREEN.upper()
@@ -99,9 +99,8 @@ def test_widest_full_text_fits_inside_the_box(window):
     window.chunked_generation.update_measurements()
 
 
-# 1360 is the saved default window width, so the readout must still show something there;
-# at 1120 the commands use every pixel and the readout collapses to its tooltip.
-@pytest.mark.parametrize("width,shows_text", [(1120, False), (1360, True), (1600, True)])
+# Compact command labels retain the tiny resource readout even at 1120 px.
+@pytest.mark.parametrize("width,shows_text", [(1120, True), (1360, True), (1600, True)])
 def test_narrow_windows_shrink_the_readout_instead_of_overlapping(window, width, shows_text):
     _settle_at(window, width)
     controller = window.chunked_generation

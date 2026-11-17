@@ -8,18 +8,20 @@ from services.mesh_auto_spacing_constants import (
     AUTO_MESH_ACTIVE_KEY,
     AUTO_MESH_ESTIMATED_POINTS_KEY,
     AUTO_MESH_FEATURE_LIMITED_KEY,
+    AUTO_MESH_QUALITY_KEY,
 )
-from services.model_service_constants import STREAMED_GENERATION_REQUESTED_KEY
-from services.performance_runtime import current_generation_target_voxels
 
 
 def with_auto_mesh_resolution(
     values: Mapping[str, Any],
     dimensions: Sequence[object] | None = None,
+    quality: str | None = None,
 ) -> dict[str, Any]:
     """Return generation values with feature-aware Auto Mesh metadata."""
-    resolution = auto_mesh_resolution(values, dimensions)
+    resolution = auto_mesh_resolution(values, dimensions, quality)
     result = dict(values)
+    if quality is not None:
+        result[AUTO_MESH_QUALITY_KEY] = quality
     _apply_resolution(result, resolution)
     return result
 
@@ -32,12 +34,3 @@ def _apply_resolution(
     values[AUTO_MESH_ACTIVE_KEY] = True
     values[AUTO_MESH_ESTIMATED_POINTS_KEY] = resolution.estimated_points
     values[AUTO_MESH_FEATURE_LIMITED_KEY] = resolution.feature_limited
-    _apply_streaming_policy(values, resolution.estimated_points)
-
-
-def _apply_streaming_policy(values: dict[str, Any], estimated_points: int) -> None:
-    target = current_generation_target_voxels()
-    if estimated_points > target:
-        values[STREAMED_GENERATION_REQUESTED_KEY] = True
-        return
-    values.pop(STREAMED_GENERATION_REQUESTED_KEY, None)

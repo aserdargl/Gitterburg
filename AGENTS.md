@@ -13,6 +13,7 @@ These rules apply to this repository unless a more specific instruction is added
 
 ## Editing Rules
 
+- Chunked generation in every tab must follow the shared Chunked Mode button. Never enable it automatically because of grid size, preview mode, or a progress reporter. Propagate the selected state to nested generators and worker processes.
 - Keep changes scoped to the requested behavior.
 - Prefer existing helpers, constants, and builders before adding new abstractions.
 - Do not move UI styling into unrelated business logic.

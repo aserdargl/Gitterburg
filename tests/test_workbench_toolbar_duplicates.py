@@ -20,6 +20,7 @@ def toolbar(clean_widgets):
     host.set_language = lambda _: None
     host.open_region_studio = lambda: host.calls.append("regions")
     host.build_workspace_objects_button = lambda: QPushButton("Objects")
+    host.window_pin_button = QWidget()
     host.calls = []
     builder = WorkbenchToolbar(host)
     builder._create_secondary_actions()
@@ -28,7 +29,9 @@ def toolbar(clean_widgets):
 
 def test_top_toolbar_cannot_restore_duplicate_model_or_view_actions(toolbar):
     labels = [button.text() for button in toolbar.findChildren(QPushButton) if not button.isHidden()]
-    assert set(labels) == {"Settings", "About", "Regions", "Objects"}
+    assert set(labels) == {"", "Regions", "Objects"}
+    assert not toolbar.btn_settings.icon().isNull()
+    assert not toolbar.btn_about.icon().isNull()
     assert not {"Generate", "P", "Fit", "Isometric", "Top", "Front"}.intersection(labels)
 
 def test_about_remains_visible_immediately_before_settings(toolbar):
@@ -41,7 +44,7 @@ def test_about_remains_visible_immediately_before_settings(toolbar):
 
 @pytest.mark.parametrize("label", ["Regions", "About", "Settings"])
 def test_header_height_survives_repeated_form_normalization(toolbar, label):
-    button = next(button for button in toolbar.findChildren(QPushButton) if button.text() == label)
+    button = getattr(toolbar, {"Regions": "btn_region_designer", "About": "btn_about", "Settings": "btn_settings"}[label])
     for _ in range(2):
         toolbar._apply_global_form_control_style()
         toolbar._normalize_button_layout()
@@ -53,7 +56,7 @@ def test_utility_actions_share_main_tab_style_without_old_fallbacks(toolbar):
         button = getattr(toolbar, name)
         assert button.styleSheet() == main_tab_action_style()
         assert button.objectName() == "MainTabAction"
-        assert button.width() == MAIN_MODE_TAB_TOTAL_WIDTH
+        assert button.width() == (68 if name == "btn_region_designer" else 28)
 
 def test_all_top_toolbar_buttons_share_the_main_tab_height(toolbar):
     for button in toolbar.findChildren(QPushButton):

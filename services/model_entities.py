@@ -40,4 +40,7 @@ class GeneratedModel:
     beam_lattice_geometry: object | None = None
     step_native_source: object | None = None
     display_mesh: MeshChunk | None = None
+    solid_field_store: object | None = None
+    raw_field_store: object | None = None
+    threshold_field_store: object | None = None
     periodic_display: object | None = field(default=None, init=False)

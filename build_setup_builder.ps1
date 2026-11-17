@@ -15,8 +15,13 @@ if ($LASTEXITCODE -ne 0) {
 
 $buildDir = Join-Path $root "build_setup_builder"
 $distDir = Join-Path $root "dist_setup_builder"
-foreach ($path in @($buildDir, $distDir)) {
-    if (Test-Path $path) {
+foreach ($path in @($buildDir)) {
+    $resolvedTarget = [IO.Path]::GetFullPath($path)
+    $workspacePrefix = [IO.Path]::GetFullPath($root).TrimEnd('\') + '\'
+    if (-not $resolvedTarget.StartsWith($workspacePrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Build target is outside the project: $resolvedTarget"
+    }
+    if (Test-Path -LiteralPath $resolvedTarget) {
         Get-ChildItem -LiteralPath $path -Force -Recurse -ErrorAction SilentlyContinue |
             ForEach-Object { $_.Attributes = $_.Attributes -band (-bnot [IO.FileAttributes]::ReadOnly) }
         $item = Get-Item -LiteralPath $path -Force
@@ -30,4 +35,4 @@ if ($LASTEXITCODE -ne 0) {
     throw "Setup builder build failed with exit code $LASTEXITCODE"
 }
 
-Write-Host "Done. Setup builder output is in dist_setup_builder."
+Write-Host "Done. Open dist_setup_builder\Gitterburg Setup Builder.exe (named release support included)."

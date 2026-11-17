@@ -31,5 +31,6 @@ def resample_existing_fields(
     indices = tuple((coordinate - start) * (count - 1) / length
                     for coordinate, start, count, length in
                     zip(coordinates, origin, source.grid_shape, source_lengths))
-    return tuple(map_coordinates(field, indices, order=1, mode="nearest").astype(np.float32)
+    return tuple(field.sample(indices,mode="nearest") if hasattr(field,"sample") else
+                 map_coordinates(field, indices, order=1, mode="nearest").astype(np.float32)
                  for field in (source.raw_field, source.threshold_field, source.signed_field))

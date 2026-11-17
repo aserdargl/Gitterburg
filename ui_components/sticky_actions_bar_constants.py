@@ -40,12 +40,13 @@ STICKY_ADAPTIVE_INTERIOR_TOOLTIP = (
 )
 STICKY_MESH_LINE_EDIT_STYLE = (
     "QLineEdit { background: transparent; color: #18212F; border: none; "
-    "padding: 0px; font-size: 10pt; }"
+    "padding: 0px; min-height: 0px; max-height: 16777215px; font-size: 10pt; }"
     "QLineEdit:disabled { color: #8B8172; }"
 )
 STICKY_MESH_SPINBOX_STYLE = (
     "QDoubleSpinBox { background: #FFFFFF; color: #18212F; border: 1px solid #D1D9E6; "
-    "border-radius: 10px; padding: 0px 8px; font-size: 10pt; }"
+    "border-radius: 10px; padding: 0px 4px; font-size: 10pt; "
+    f"min-height: {STICKY_HEADER_CONTROL_HEIGHT - 2}px; max-height: {STICKY_HEADER_CONTROL_HEIGHT - 2}px; }}"
     "QDoubleSpinBox:focus { background: #FCFDFF; border: 1px solid #3B82F6; }"
     "QDoubleSpinBox:disabled { background: #E8E3D8; color: #8B8172; border: 1px solid #C8BEAA; }"
     "QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 0px; border: none; }"
@@ -55,4 +56,12 @@ STICKY_MESH_UNIT_COMBO_STYLE = (
     "border-radius: 8px; padding: 0px 0px 0px 2px; font-size: 9pt; "
     f"min-height: {STICKY_HEADER_CONTROL_HEIGHT - 2}px; max-height: {STICKY_HEADER_CONTROL_HEIGHT - 2}px; }}"
     "QComboBox::drop-down { width: 0px; border: none; background: transparent; }"
+)
+STICKY_MESH_UNIT_TEXT_STYLE = (
+    "QComboBox, QComboBox:hover, QComboBox:focus, QComboBox:disabled { "
+    "background: transparent; color: #18212F; border: none; border-radius: 0px; "
+    "padding: 0px 0px 0px 2px; font-size: 9pt; "
+    f"min-height: {STICKY_HEADER_CONTROL_HEIGHT}px; max-height: {STICKY_HEADER_CONTROL_HEIGHT}px; }}"
+    "QComboBox::drop-down { width: 0px; border: none; background: transparent; }"
+    "QComboBox::down-arrow { image: none; width: 0px; height: 0px; }"
 )

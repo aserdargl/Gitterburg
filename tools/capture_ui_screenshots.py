@@ -40,12 +40,15 @@ class Scenario:
 SCENARIOS = [
     Scenario("topology", "topology", "Topology Optimization"),
     Scenario("lattice_normal", "lattice", "Normal"),
+    Scenario("lattice_morph", "lattice", "Gyroid-Diamond Morphing"),
+    Scenario("lattice_morph_transition", "lattice", "Gyroid-Diamond Morphing", scroll_y=420),
     Scenario("lattice_gradient", "lattice", "Gradient", scroll_y=120),
     Scenario("cell_pitch_gradient", "lattice", "Gradient", scroll_y=280, gradient_mode="cell_pitch"),
     Scenario("solid_properties", "lattice", "Normal", solid_kind="box"),
     Scenario("lattice_hybrid", "lattice", "Hybrid"),
     Scenario("lattice_advanced", "lattice", "Advanced"),
     Scenario("tpms_custom_field", "tpms", "Custom Field"),
+    Scenario("tpms_morph", "tpms", "Gyroid-Diamond Morphing"),
     Scenario("tpms_periodic", "tpms", "Normal"),
     Scenario("tpms_wall_layers", "tpms", "Wall Layers"),
     Scenario("tpms_solid_phase", "tpms", "Normal", tpms_morphology=TPMS_SOLID),
@@ -278,6 +281,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--generate-preview", action="store_true", help="Generate the selected scenario before capture.")
     parser.add_argument("--parcali-mode", action="store_true", help="Capture with Parcali Mod enabled.")
     parser.add_argument("--settings", action="store_true", help="Also capture the Settings dialog.")
+    parser.add_argument("--sample-naming", action="store_true", help="Also capture the sample naming dialog for each scenario.")
+    parser.add_argument("--sample-batch", action="store_true", help="Also capture the combination matrix dialog.")
+    parser.add_argument("--sample-table", action="store_true", help="Also capture the explicit sample table.")
+    parser.add_argument("--naming-fields", default="", help="Comma-separated naming keys to preview without saving preferences.")
     parser.add_argument("--no-viewport", action="store_true", help="Capture Qt controls without a native VTK window.")
     args = parser.parse_args(argv)
 
@@ -315,7 +322,10 @@ def main(argv: list[str] | None = None) -> int:
 
     main_ui.GitterburgApp.check_for_updates_silent = lambda self: None
     if args.no_viewport:
+        from ui_components.topology_viewport import TopologyViewport
+
         main_ui.GitterburgApp._initialize_preview_viewport = lambda self: None
+        TopologyViewport.enter = lambda self: None
     main_ui.GitterburgApp._schedule_left_panel_state_save = lambda self: None
     main_ui.GitterburgApp._save_left_panel_state = lambda self: None
     window = main_ui.GitterburgApp(
@@ -347,7 +357,8 @@ def main(argv: list[str] | None = None) -> int:
     for scenario in scenarios:
         window.switch_main_tab(scenario.main_tab)
         window.switch_sub_tab(scenario.mode)
-        _reset_feature_tree(window)
+        if scenario.main_tab != "topology":
+            _reset_feature_tree(window)
         _disable_capture_live_updates(window)
         if scenario.gradient_mode:
             window._set_gradient_mode(scenario.gradient_mode)
@@ -406,6 +417,45 @@ def main(argv: list[str] | None = None) -> int:
             written.append(name)
         if args.open_feature_menu:
             window.feature_workbench.add_button.menu().close()
+        if args.sample_naming or args.sample_batch or args.sample_table:
+            from ui_components.sample_naming import SampleNamingDialog
+
+            dialog = SampleNamingDialog(window)
+            for key in args.naming_fields.split(","):
+                if key.strip():
+                    dialog.add_field(key.strip())
+            dialog.show()
+            _settle(app, args.delay)
+            name = f"{scenario.name}__sample_naming.png"
+            if not dialog.grab().save(str(output_dir / name), "PNG"):
+                raise SystemExit(f"Failed to capture {name}")
+            written.append(name)
+            if args.sample_batch:
+                dialog.open_batch()
+                batch = dialog.batch
+                batch.build_matrix()
+                _settle(app, args.delay)
+                name = f"{scenario.name}__sample_batch.png"
+                if not dialog.grab().save(str(output_dir / name), "PNG"):
+                    raise SystemExit(f"Failed to capture {name}")
+                written.append(name)
+            if args.sample_table:
+                dialog.tabs.setCurrentIndex(2)
+                sample = dialog.sample_table
+                editor = sample.parameter_editor
+                for row, (key, *_) in enumerate(sample.fields):
+                    if key in {"Normal_cell", "Normal_dens"}:
+                        editor.fixed.item(row, 2).setCheckState(Qt.CheckState.Checked)
+                editor.add_row()
+                if editor.table.columnCount():
+                    editor.table.item(1, 0).setText("2")
+                sample.build_matrix()
+                _settle(app, args.delay)
+                name = f"{scenario.name}__sample_table.png"
+                if not dialog.grab().save(str(output_dir / name), "PNG"):
+                    raise SystemExit(f"Failed to capture {name}")
+                written.append(name)
+            dialog.reject()
 
     if args.settings:
         window.open_theme_dialog()

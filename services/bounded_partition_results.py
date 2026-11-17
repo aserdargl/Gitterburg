@@ -1,6 +1,7 @@
 """Yield ordered partition results with a strictly bounded compute queue."""
 
 from collections import deque
+from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
@@ -8,7 +9,7 @@ from services.gradient_parallel_policy import gradient_parallel_runtime
 from services.model_service_fields import _raise_if_cancelled
 
 
-def bounded_partition_results(partitions, generate, worker_count, cancel_check):
+def bounded_partition_results(partitions, generate, worker_count, cancel_check, *, native_runtime=True):
     """Compute at most worker_count blocks; drain workers before releasing storage."""
     if worker_count <= 1:
         for partition in partitions:
@@ -23,7 +24,7 @@ def bounded_partition_results(partitions, generate, worker_count, cancel_check):
 
     pending = deque()
     remaining = iter(partitions)
-    with gradient_parallel_runtime(worker_count):
+    with gradient_parallel_runtime(worker_count) if native_runtime else nullcontext():
         with ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix="mesh-block") as executor:
             try:
                 for _ in range(worker_count):

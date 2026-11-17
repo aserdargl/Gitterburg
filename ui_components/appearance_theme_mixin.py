@@ -167,6 +167,11 @@ class AppearanceThemeMixin:
             from ui_components.work_directory_settings import build_work_directory_settings
             left_column.addWidget(build_work_directory_settings(self.theme_dialog))
 
+            from branding import active_brand
+            from ui_components.usage_tracking import build_usage_settings
+            if active_brand().key == "gitterburg":
+                left_column.addWidget(build_usage_settings(self.theme_dialog, self))
+
             ui_group = QGroupBox("Interface")
             left_column.addWidget(ui_group)
             ui_layout = QGridLayout(ui_group)

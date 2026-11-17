@@ -345,17 +345,19 @@ def generate_region_model(recipe: RegionRecipe, preview: bool = False, force_lar
     if family in {"tpms", "lattice"}:
         mode, values = region_feature_values(recipe, values)
 
-    model = _generate_model(
-        mode,
-        values,
-        mesh_pts_override=None,
-        point_budget=_region_point_budget(recipe, preview, force_large_grid),
-        cancel_check=None,
-        is_preview=preview,
-    )
-    model.vertices = np.asarray(model.vertices, dtype=np.float32) + mins
-    model.grid_min = _float3(np.asarray(model.grid_min, dtype=np.float32) + mins)
-    model.grid_max = _float3(np.asarray(model.grid_max, dtype=np.float32) + mins)
+    from services.progressive_generation import progressive_mesh_transform
+    from services.model_mesh_parts import translate_model_mesh
+
+    with progressive_mesh_transform(lambda vertices: vertices + mins):
+        model = _generate_model(
+            mode,
+            values,
+            mesh_pts_override=None,
+            point_budget=_region_point_budget(recipe, preview, force_large_grid),
+            cancel_check=None,
+            is_preview=preview,
+        )
+    translate_model_mesh(model,mins)
     model.title = recipe.name
     model.description = f"{recipe.family}:{structure} | {recipe.feature_mode} | cell {recipe.cell:g} | density {recipe.density:g}%"
     return model

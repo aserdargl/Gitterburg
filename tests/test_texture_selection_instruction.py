@@ -1,7 +1,7 @@
 """Exercise the lower-left Texture selection instruction."""
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel
+from PySide6.QtWidgets import QLabel, QPushButton
 from source_behavior_fixtures import clean_widgets as clean_widgets
 from services.texture.selection_constants import SELECTION_MODIFIER_INSTRUCTION_WIDTH
 from ui_components.main_window_geometry_project_mixin import MainWindowGeometryProjectMixin
@@ -24,6 +24,7 @@ def _instruction_host():
     host = MainWindowGeometryProjectMixin()
     host.preview_hint = QLabel()
     host.current_language = "EN"
+    host.surface_select_button = QPushButton()
     return host
 
 
@@ -35,9 +36,8 @@ def test_instruction_survives_repeated_show_and_clear():
     host = _instruction_host()
     for _ in range(3):
         host.show_texture_selection_instruction(SELECTION_MODIFIER_INSTRUCTION_EN)
-        assert host.preview_hint.text() == SELECTION_MODIFIER_INSTRUCTION_EN
-        assert host.preview_hint.width() == SELECTION_MODIFIER_INSTRUCTION_WIDTH
-        assert host.preview_hint.alignment() & Qt.AlignLeft
+        assert host.surface_select_button.toolTip() == SELECTION_MODIFIER_INSTRUCTION_EN
+        assert host.preview_hint.isHidden()
         host.show_texture_selection_instruction("")
         assert host.preview_hint.isHidden()
         assert host.preview_hint.maximumWidth() > SELECTION_MODIFIER_INSTRUCTION_WIDTH
@@ -64,4 +64,4 @@ def test_turkish_instruction_is_translated():
     host = _instruction_host()
     host.current_language = "TR"
     host.show_texture_selection_instruction(SELECTION_MODIFIER_INSTRUCTION_EN)
-    assert host.preview_hint.text() == SELECTION_MODIFIER_INSTRUCTION_TR
+    assert host.surface_select_button.toolTip() == SELECTION_MODIFIER_INSTRUCTION_TR

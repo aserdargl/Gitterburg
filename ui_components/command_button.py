@@ -26,6 +26,9 @@ def configure_command_button(button: QPushButton, width=COMMAND_BUTTON_WIDTH, ro
     button.setProperty(COMMAND_BUTTON_PROPERTY, True)
     button.setProperty(COMMAND_ROLE_PROPERTY, role)
     button.setProperty(COMMAND_WIDTH_PROPERTY, width)
+    if button.text() in ("Add Feature", "Select Surface", "Auto Mesh", "Output"):
+        button.setProperty("commandFullLabel", button.text())
+        button.setToolTip(button.toolTip() or button.text())
     button.setProperty("_gitterburg_keep_button_size", True)
     button._command_geometry_filter = _CommandGeometryFilter(button)
     button.installEventFilter(button._command_geometry_filter)
@@ -36,5 +39,7 @@ def configure_command_button(button: QPushButton, width=COMMAND_BUTTON_WIDTH, ro
 def refresh_command_button(button: QPushButton):
     """Reapply the shared style after a language, theme, or state change."""
     button.setProperty(COMMAND_MENU_PROPERTY, button.menu() is not None)
-    button.setStyleSheet(command_button_style(button.property(COMMAND_ROLE_PROPERTY) or COMMAND_NEUTRAL))
+    style = command_button_style(button.property(COMMAND_ROLE_PROPERTY) or COMMAND_NEUTRAL)
+    if button.styleSheet() != style:
+        button.setStyleSheet(style)
 

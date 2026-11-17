@@ -10,6 +10,7 @@ from services.multiple_design_constants import (
     MULTIPLE_FAMILY_TPMS,
     MULTIPLE_ORIGIN_MATCH_TOLERANCE,
     MULTIPLE_SAMPLE_MESH_KEY,
+    MULTIPLE_SAMPLE_SPACING_KEY,
     MULTIPLE_SAMPLE_ORIGIN_AUTO,
     MULTIPLE_SAMPLE_ORIGIN_MANUAL,
     MULTIPLE_SAMPLE_ORIGIN_MODE_KEY,
@@ -28,8 +29,38 @@ from services.multiple_workspace_state import (
 )
 
 
+_LEFT_PANEL_RESTORED_MULTIPLE_ATTR = "_left_panel_restored_multiple_state"
+
+
 class MultipleGridStateMixin:
     """Own grid placement, shared geometry, and saved-state binding."""
+
+    def _sync_pending_multiple_spacing(self) -> None:
+        pending = self._pending_multiple_state()
+        if pending:
+            spacing = self._pending_multiple_spacing()
+            self.app.multiple_sample_spacing = spacing
+            self._write_pending_multiple_spacing_widget(spacing)
+
+    def _write_pending_multiple_spacing_widget(self, spacing: float) -> None:
+        widget = getattr(self.app, "inputs", {}).get(MULTIPLE_SPACING_INPUT_KEY)
+        if widget is not None and hasattr(widget, "setText"):
+            if hasattr(widget, "blockSignals"):
+                widget.blockSignals(True)
+            widget.setText(str(spacing))
+            if hasattr(widget, "blockSignals"):
+                widget.blockSignals(False)
+
+    def _pending_multiple_spacing(self) -> float:
+        state = self._pending_multiple_state()
+        try:
+            return float(state.get(MULTIPLE_SAMPLE_SPACING_KEY, MULTIPLE_DEFAULT_SPACING_MM))
+        except (TypeError, ValueError):
+            return float(MULTIPLE_DEFAULT_SPACING_MM)
+
+    def _pending_multiple_state(self) -> dict:
+        state = getattr(self.app, _LEFT_PANEL_RESTORED_MULTIPLE_ATTR, {})
+        return state if isinstance(state, dict) else {}
 
     def _default_multiple_sample(self, index: int) -> dict:
         return default_sample(index, self._default_multiple_origin(index))

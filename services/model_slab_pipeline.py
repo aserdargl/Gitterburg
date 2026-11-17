@@ -278,7 +278,7 @@ def generate_model_streamed(
             mesh = replace(mesh, field_view=_final_field_view(
                 mesh.field_view, threshold, values, plan, context, profiler,
             ))
-        elif _retain_mesh_chunks(values):
+        elif _retain_mesh_chunks(values) or mesh_chunk_reporter is not None:
             mesh = _stream_chunked_mesh(
                 mode, values, lattice_family, lattice_eval, context, plan, threshold,
                 gap_threshold, cancel_check, stage_reporter, compute_backend,
@@ -538,7 +538,7 @@ def _thickness_partition_field(
     mode, values, family, evaluator, context, plan, partition, field_cache,
 ):
     """Return the central field reused by physical-thickness reporting."""
-    cached = field_cache.peek(partition.index) if field_cache is not None else None
+    cached = field_cache.peek(partition.index, borrow=True) if field_cache is not None else None
     grid = _cached_or_new_grid(cached, plan, context, partition, values)
     if cached is not None:
         return grid, cached.values
@@ -725,7 +725,7 @@ def _cached_gradient_axes(
 ) -> tuple[GradientAxis, ...]:
     partition = _central_partition(plan)
     cached = (
-        field_cache.peek(partition.index)
+        field_cache.peek(partition.index, borrow=True)
         if field_cache is not None else None
     )
     grid = _cached_or_new_grid(cached, plan, context, partition, values)
@@ -1392,7 +1392,7 @@ def _cache_field(cache, partition, grid, field, used_accelerator) -> None:
 def _take_cached_field(cache, partition) -> CachedStreamedField | None:
     if cache is None:
         return None
-    return cache.take(partition.index)
+    return cache.take(partition.index, borrow=True)
 
 
 def _cached_or_new_grid(cached, plan, context, partition, values) -> ModelGrid:

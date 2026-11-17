@@ -10,6 +10,7 @@ from services.model_generation_settings import resolve_generation_resolution
 from services.model_partition_plan import build_model_partition_plan
 from services.model_service_shape_fields import _boundary_layer_padding
 from services.streaming_policy import validate_full_grid_fallback
+from services.model_service_constants import STREAMED_GENERATION_REQUESTED_KEY
 
 
 def _values():
@@ -21,17 +22,32 @@ def _values():
 def test_large_request_uses_streaming_without_block_count_limit():
     """Huge models route to bounded generation before any full-grid allocation."""
     marker = object()
-    with patch("services.model_service.generate_model_streamed", return_value=marker):
+    values = {**_values(), STREAMED_GENERATION_REQUESTED_KEY: True}
+    with patch("services.tiled_model_generation.maybe_generate_tiled_model", return_value=marker):
         with patch("services.model_service.build_model_grid") as grid:
-            assert generate_model("Normal", _values()) is marker
+            assert generate_model("Normal", values) is marker
     grid.assert_not_called()
 
 
 def test_unsupported_settings_do_not_allocate_unbounded_grid():
-    with patch("services.model_service.streaming_supported", return_value=False):
+    values = {**_values(), STREAMED_GENERATION_REQUESTED_KEY: True}
+    with patch("services.model_service.streaming_supported", return_value=False), \
+            patch("services.tiled_model_generation.maybe_generate_tiled_model", return_value=None):
         with patch("services.model_service.build_model_grid") as grid:
             with pytest.raises(ValueError, match="unbounded full-grid fallback"):
-                generate_model("Normal", _values())
+                generate_model("Normal", values)
+    grid.assert_not_called()
+
+
+def test_large_request_with_toggle_off_never_selects_bounded_generation():
+    values = {**_values(), STREAMED_GENERATION_REQUESTED_KEY: False}
+    with patch("services.tiled_model_generation.maybe_generate_tiled_model") as tiled, \
+            patch("services.model_service.generate_model_streamed") as streamed, \
+            patch("services.model_service.build_model_grid") as grid:
+        with pytest.raises(ValueError, match="unbounded full-grid fallback"):
+            generate_model("Normal", values)
+    tiled.assert_not_called()
+    streamed.assert_not_called()
     grid.assert_not_called()
 
 

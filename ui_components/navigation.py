@@ -96,6 +96,22 @@ class NavigationBuilder:
             bar.setTabData(bar.addTab(self.app.mode_titles.get(mode, mode)), mode)
         bar.setCurrentIndex(self._index_for_data(bar, self.app.current_mode))
         bar.blockSignals(False)
+        self.fit_sub_tabs()
+
+    def fit_sub_tabs(self):
+        bar = getattr(self.app, "sub_tab_bar", None)
+        if bar is None or not bar.count():
+            return
+        width = max(62, min(122, (self.app.width() - 16) // bar.count()))
+        content = width - 23
+        style = mode_navigation_stylesheet() + (
+            f"QTabBar#SubModeTabs::tab {{ width: {content}px; min-width: {content}px; max-width: {content}px; }}"
+        )
+        if bar.styleSheet() != style:
+            bar.setStyleSheet(style)
+        for i in range(bar.count()):
+            mode = str(bar.tabData(i))
+            bar.setTabToolTip(i, mode)
 
     def refresh_theme(self) -> None:
         """Refresh shared tab styling and active selection."""

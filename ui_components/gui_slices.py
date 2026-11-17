@@ -1,7 +1,7 @@
 """Run widget work in short, cancellable Qt event-loop slices."""
 from time import perf_counter
 
-from PySide6.QtCore import QObject, QTimer, Slot
+from PySide6.QtCore import QObject, QTimer, Qt, Slot
 
 SLICE_INTERVAL_MS = 2
 SLICE_BUDGET_SECONDS = .002
@@ -29,6 +29,9 @@ class GuiSlices(QObject):
             owner._gui_slice_tasks = set()
         owner._gui_slice_tasks.add(self)
         self.timer = QTimer(self)
+        # These short, finite UI jobs need millisecond scheduling on Windows;
+        # coarse timers can add a platform timer tick between every slice.
+        self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.setInterval(SLICE_INTERVAL_MS)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.advance)

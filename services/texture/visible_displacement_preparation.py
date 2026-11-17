@@ -32,7 +32,7 @@ def ensure_visible_displacement_mesh(mesh, selected_faces, max_faces: int) -> Re
     if len(vertices) > 0:
         return Result.ok(VisibleDisplacementMesh(mesh, selected, False))
     if mesh.n_cells * TEXTURE_MIN_VISIBLE_FACE_MULTIPLIER > max_faces:
-        return Result.ok(VisibleDisplacementMesh(mesh, selected, False))
+        return Result.fail("Selected surface needs subdivision. Increase the Texture face budget or select a larger surface.")
     try:
         return Result.ok(_subdivide_mesh(mesh, selected))
     except (RuntimeError, ValueError) as error:

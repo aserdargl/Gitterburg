@@ -76,7 +76,17 @@ def _component_bridges(labels: np.ndarray, anchor: int, count: int) -> np.ndarra
     distances, nearest = distance_transform_edt(~anchor_mask, return_indices=True)
     bridges = np.zeros(labels.shape, dtype=bool)
     component_ids = np.delete(np.arange(1, count + 1), anchor - 1)
-    starts = minimum_position(distances, labels=labels, index=component_ids)
+    # Resolve equal-distance candidates by their global C-order voxel index.
+    # minimum_position with a vector of labels inherits unstable sort ties;
+    # an explicit rule keeps the disk and in-memory solvers identical.
+    flat_labels=labels.ravel()
+    positions=np.arange(labels.size)
+    order=np.lexsort((positions,distances.ravel(),flat_labels))
+    sorted_labels=flat_labels[order]
+    first=np.r_[True,sorted_labels[1:]!=sorted_labels[:-1]]
+    best=np.zeros(count+1,np.int64)
+    best[sorted_labels[first]]=order[first]
+    starts=np.column_stack(np.unravel_index(best[component_ids],labels.shape))
     for start in starts:
         _add_component_bridge(bridges, np.asarray(start), nearest)
     return binary_dilation(bridges, structure=_face_structure(), iterations=BRIDGE_DILATION_ITERATIONS)

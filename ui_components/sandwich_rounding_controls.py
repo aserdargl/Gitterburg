@@ -18,7 +18,7 @@ def create_sandwich_rounding_row(builder, mode: str, toggle) -> QWidget:
     layout.setSpacing(SANDWICH_ROW_SPACING)
     field = _radius_field(builder)
     label, unit = QLabel(ROUNDING_LABEL), QLabel("mm")
-    label.setFixedWidth(SANDWICH_FIRST_LABEL_WIDTH)
+    label.setMinimumWidth(SANDWICH_FIRST_LABEL_WIDTH)
     _register_radius_field(builder, mode, row, field, label, unit)
     for widget in (label, field, unit):
         layout.addWidget(widget)

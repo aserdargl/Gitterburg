@@ -18,7 +18,7 @@ class BinaryStlStreamWriter:
 
     def __init__(self, path: Path, solid_name: str) -> None:
         self._path = path
-        self._file = path.open("w+b")
+        self._file = path.open("w+b", buffering=4 * 1024**2)
         self._face_count = 0
         self._write_header(solid_name)
 
@@ -31,7 +31,7 @@ class BinaryStlStreamWriter:
         """Append one independently generated triangle-mesh chunk."""
         triangles = _triangle_records(vertices, faces)
         with disk_write_guard(self._path.parent, triangles.nbytes):
-            self._file.write(triangles.tobytes())
+            self._file.write(memoryview(triangles).cast("B"))
         self._face_count += len(triangles)
 
     def finish(self) -> None:
@@ -58,6 +58,8 @@ def _triangle_records(vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:
     indices = np.asarray(faces, dtype=np.int32)
     first, second, third = (points[indices[:, index]] for index in range(3))
     normals, valid = _valid_normals(first, second, third)
+    if valid.all():
+        return _records(normals, first, second, third)
     return _records(normals, first[valid], second[valid], third[valid])
 
 
@@ -69,6 +71,8 @@ def _valid_normals(
     normals = np.cross(second - first, third - first)
     lengths = np.linalg.norm(normals, axis=1)
     valid = lengths > BINARY_STL_MIN_NORMAL_LENGTH
+    if valid.all():
+        return normals / lengths[:, np.newaxis], valid
     return normals[valid] / lengths[valid, np.newaxis], valid
 
 

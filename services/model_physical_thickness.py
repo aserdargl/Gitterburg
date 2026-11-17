@@ -62,6 +62,11 @@ def _cached_surface_gradient(
     generation, then physical-thickness reporting); the gradient is the most
     expensive step, so its scalar result is memoized on identity via weakref.
     """
+    from core.tiled_generation_context import tiled_generation_state
+
+    tiled = tiled_generation_state()
+    if tiled is not None:
+        return tiled.surface_gradient(field_values, mask, (real_x, real_y, real_z))
     cached = _lookup_cached_gradient(field_values, mask)
     if cached is not _CACHE_MISS:
         return cached  # type: ignore[return-value]

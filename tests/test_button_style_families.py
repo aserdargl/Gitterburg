@@ -58,15 +58,17 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
             self.assertEqual(view_tool_button_style(active), MainWindowLayoutMixin._modern_view_button_style(active))
             self.assertEqual(display_toggle_button_style(active), MainWindowLayoutMixin._sub_tabs_display_button_style(active))
 
-    def test_top_navigation_buttons_share_windows_corner_radius(self) -> None:
+    def test_flat_commands_and_restored_tabs_keep_their_corners(self) -> None:
         from ui_components.workbench_styles import workbench_stylesheet
-        self.assertEqual(2, BUTTON_BORDER_RADIUS_PX)
+        # Commands stay flat; navigation returns to the original 4 px frame.
+        self.assertEqual(4, BUTTON_BORDER_RADIUS_PX)
         self.assertIn(f"border-radius: {BUTTON_BORDER_RADIUS_PX}px", header_button_style(C_BTN_BLUE, 11, 400))
-        self.assertIn(f"border-radius: {MAIN_MODE_TAB_RADIUS}px", settings_alert_button_style())
+        self.assertEqual(4, MAIN_MODE_TAB_RADIUS)
+        self.assertIn("border-radius: 4px", settings_alert_button_style())
         self.assertEqual(main_tab_action_style(alert=True), settings_alert_button_style())
         style = workbench_stylesheet()
-        self.assertIn("border-radius: 2px", style)
-        self.assertNotIn("border-radius: 7px", style)
+        self.assertIn("border-radius: 4px", style)
+        self.assertIn("border-radius: 7px", style)
 
     def test_button_factory_marks_core_button_families(self) -> None:
         from ui_components import button_factory as factory
@@ -302,9 +304,10 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         button.click()
         host.app.import_texture_stl.assert_called_once_with()
         self.assertEqual("Import", button.text())
-        self.assertEqual(ButtonFamily.DANGER_ACTION.value, button.property(BUTTON_FAMILY_PROPERTY))
-        self.assertEqual("color: red;", button.styleSheet())
-        self.assertEqual(C_BTN_RED, host._header_button_style.call_args.args[0])
+        self.assertEqual(ButtonFamily.NEUTRAL_ACTION.value, button.property(BUTTON_FAMILY_PROPERTY))
+        from ui_components.workbench_styles import command_button_style
+        self.assertEqual(command_button_style("neutral"), button.styleSheet())
+        host._header_button_style.assert_not_called()
 
 
 

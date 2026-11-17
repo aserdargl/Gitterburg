@@ -21,6 +21,7 @@ from services.structure_item_catalog import canonical_structure_item
 from services.structure_equation_choice import items_with_equation_choice
 from services.lattice_variant_constants import LATTICE_VARIANT_KEY
 from services.z_origin import z_origin_input_key
+from .inspector_control_heights import FORM_LABEL_MIN_WIDTH
 from services.z_origin_constants import (
     Z_ORIGIN_LABEL,
     Z_ORIGIN_OPTIONS,
@@ -900,7 +901,9 @@ class ModePageFieldsMixin:
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(self._form_row_spacing_px())
             label = QLabel(label_text, row_widget)
-            label.setMinimumWidth(self._form_label_min_width_px())
+            label_width = self._form_label_min_width_px()
+            label.setProperty(FORM_LABEL_MIN_WIDTH, label_width)
+            label.setMinimumWidth(label_width)
 
             if is_dropdown:
                 widget = QComboBox(row_widget)
@@ -1090,13 +1093,22 @@ class ModePageFieldsMixin:
 
         def _replace_combo_items(self, combo, items, preferred_item=None):
             current = canonical_structure_item(preferred_item or combo.currentText())
-            combo.blockSignals(True)
-            combo.clear()
-            combo.addItems(items)
-            apply_structure_item_tooltips(combo)
-            idx = combo.findText(current)
-            combo.setCurrentIndex(idx if idx >= 0 else 0)
-            combo.blockSignals(False)
+            unchanged = combo.count() == len(items) and all(
+                combo.itemText(index) == item for index, item in enumerate(items)
+            )
+            blocked = combo.blockSignals(True)
+            try:
+                if not unchanged:
+                    combo.clear()
+                    combo.addItems(items)
+                if not unchanged or not combo.property("structure_tooltip_bound"):
+                    apply_structure_item_tooltips(combo)
+                idx = combo.findText(current)
+                target = idx if idx >= 0 else 0
+                if combo.currentIndex() != target:
+                    combo.setCurrentIndex(target)
+            finally:
+                combo.blockSignals(blocked)
 
         def _replace_mode_structure_items(self, mode: str, preferred_item=None) -> None:
             combo = self.app.inputs.get(f"{mode}_type")
@@ -1123,17 +1135,21 @@ class ModePageFieldsMixin:
 
             drain_slices(self.refresh_lattice_family_ui_steps())
 
-        def refresh_lattice_family_ui_steps(self):
+        def refresh_lattice_family_ui_steps(self, *, active_only=False):
             """Refresh controls while preserving valid explicit selections."""
-            for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic", "Wall Layers"]:
+            standard = ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic", "Wall Layers"]
+            modes = [mode for mode in standard if not active_only or mode == self.app.current_mode]
+            for mode in modes:
                 self._refresh_family_specific_controls(mode)
                 self._replace_mode_structure_items(mode)
                 yield
             secondary = self.app.inputs.get("hi_type2")
-            if secondary is not None:
+            if secondary is not None and (not active_only or self.app.current_mode == "Hierarchic"):
                 self._replace_combo_items(secondary, self._hierarchic_secondary_items())
                 yield
             for mode_name in ("Hybrid", *FUSION_WORKSPACE_MODES):
+                if active_only and mode_name != self.app.current_mode:
+                    continue
                 state = self.app.sequential_pages[mode_name]
                 for region in state.structures:
                     if mode_name == "Hybrid":
@@ -1145,16 +1161,18 @@ class ModePageFieldsMixin:
                         family = self._family_key_from_text(region["family"].currentText())
                     self._replace_region_structure_items(region, family)
                     yield
-            for mode in ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic", "Wall Layers"]:
+            for mode in modes:
                 box = self.app.page_meta.get(mode, {}).get("equation_box")
                 if box is not None:
                     self._set_equation_text(box, self._mode_equation_text(mode))
                     yield
             hybrid_box = self.app.page_meta.get("Hybrid", {}).get("equation_box")
-            if hybrid_box is not None:
+            if hybrid_box is not None and (not active_only or self.app.current_mode == "Hybrid"):
                 self._set_equation_text(hybrid_box, self._hybrid_equation_text())
                 yield
             for mode_name in FUSION_WORKSPACE_MODES:
+                if active_only and mode_name != self.app.current_mode:
+                    continue
                 fusion_box = self.app.page_meta.get(mode_name, {}).get("equation_box")
                 if fusion_box is not None:
                     self._set_equation_text(fusion_box, self._sequential_equation_text(mode_name))

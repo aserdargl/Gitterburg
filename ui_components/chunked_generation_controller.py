@@ -54,6 +54,7 @@ class ChunkedGenerationController(QObject):
         self.button.toggled.connect(self._toggle)
         self.button.setToolTip(PARCALI_BUTTON_TOOLTIP)
         self.button.setChecked(False)
+        self._sync_toggle_label()
         set_streamed_generation_enabled(False)
         self.timer = QTimer(self)
         self.timer.setInterval(GENERATION_MEASUREMENT_INTERVAL_MS)
@@ -74,10 +75,17 @@ class ChunkedGenerationController(QObject):
         layout.addWidget(self.button, 0, alignment)
 
     def _toggle(self, enabled):
+        self._sync_toggle_label()
         set_streamed_generation_enabled(enabled)
         self.window._schedule_left_panel_state_save()
         if getattr(getattr(self.window, "current_model", None), "periodic_display", None) is not None:
             self.window.apply_render_settings(reset_camera=False)
+
+    def _sync_toggle_label(self):
+        is_tr = getattr(self.window, "current_language", "EN") == "TR"
+        state = ("Acik" if self.button.isChecked() else "Kapali") if is_tr else ("On" if self.button.isChecked() else "Off")
+        self.button.setText(f"Chunked: {state}")
+        self.button.setAccessibleName(self.button.text())
 
     def start(self, request):
         """Start measurements and bind progress to an immutable request ID."""

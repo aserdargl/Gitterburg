@@ -3,6 +3,7 @@ from __future__ import annotations
 """Shared button layout normalization helpers."""
 
 from PySide6.QtWidgets import QPushButton
+from PySide6.QtGui import QFontMetrics
 
 from constants import ACTION_BUTTON_HEIGHT
 from .button_layout_constants import (
@@ -56,22 +57,27 @@ def standard_button_height(button: QPushButton) -> int:
     return STANDARD_BUTTON_HEIGHT
 
 
-def standard_button_min_width(button: QPushButton) -> int:
+def standard_button_min_width(button: QPushButton, *, font_point_size: int | None = None) -> int:
     """Return a stable text-safe minimum width for a button."""
     text = button.text().strip()
     if text in BUTTON_COMPACT_TEXTS:
         return 0
-    text_width = button.fontMetrics().horizontalAdvance(text) if text else 0
+    metrics = button.fontMetrics()
+    if font_point_size is not None:
+        font = button.font()
+        font.setPointSize(font_point_size)
+        metrics = QFontMetrics(font, button)
+    text_width = metrics.horizontalAdvance(text) if text else 0
     padded_width = min(text_width + STANDARD_BUTTON_TEXT_PADDING, STANDARD_BUTTON_MAX_WIDTH)
     return max(_width_bucket(padded_width), _family_min_width(button))
 
 
-def apply_standard_button_font(button: QPushButton) -> None:
+def apply_standard_button_font(button: QPushButton, point_size: int = STANDARD_BUTTON_FONT_PT) -> None:
     """Apply the shared button font point size."""
     font = button.font()
-    if font.pointSize() == STANDARD_BUTTON_FONT_PT:
+    if font.pointSize() == point_size:
         return
-    font.setPointSize(STANDARD_BUTTON_FONT_PT)
+    font.setPointSize(point_size)
     button.setFont(font)
 
 

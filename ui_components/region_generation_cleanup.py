@@ -27,6 +27,10 @@ class RegionGenerationCleanup:
 
     def cleanup(self, app: object, busy_buttons: list[object], qobject_is_valid: QObjectValidator) -> None:
         """Restore buttons, cursor, watchdog, temp files, and generation state."""
+        receiver = getattr(app, "_region_chunk_receiver", None)
+        if receiver is not None:
+            receiver.finish()
+            app._region_chunk_receiver = None
         self._enable_buttons(busy_buttons, qobject_is_valid)
         self._restore_cursor_safely()
         temp_dir = getattr(app, REGION_GENERATION_TEMP_DIR_ATTR, None)

@@ -20,7 +20,8 @@ from services.tpms_morphology import (
     normalized_tpms_solid_phase,
 )
 from services.tpms_surface_stats import calculate_tpms_surface_stats
-from services.advanced_porous_registry import ADVANCED_POROUS_MODES, get_advanced_porous_generator
+from modules.porous.catalog import ADVANCED_POROUS_MODES
+from modules.porous.generation import generate_advanced_porous
 from services.import_geometry import build_imported_boundary
 from services.hybrid_structure_metrics import HybridMetricsInput, calculate_hybrid_structure_metrics
 from services.core_layer_geometry import apply_core_layer_dimensions
@@ -64,10 +65,9 @@ from services.multiple_design_constants import MULTIPLE_MODE
 from services.multiple_design_model import generate_multiple_model
 from services.model_slab_pipeline import generate_model_streamed, streaming_supported
 from services.streamed_generation_settings import (
-    streamed_generation_enabled,
     streamed_generation_requested,
 )
-from services.streaming_policy import requires_streaming, streamed_partition_fits, validate_full_grid_fallback
+from services.streaming_policy import validate_full_grid_fallback
 from constants import (
     PREVIEW_STREAMED_GENERATION_SLAB_TARGET_VOXELS,
     STREAMED_GENERATION_SLAB_TARGET_VOXELS,
@@ -116,24 +116,26 @@ def _generate_multiple(command: ModelGenerationCommand) -> GeneratedModel:
         command.point_budget,
         command.cancel_check,
         command.is_preview,
+        command.mesh_chunk_reporter,
     )
 
 
 def _generate_advanced_porous(
     command: ModelGenerationCommand,
 ) -> GeneratedModel:
-    set_generation_stage("input validation")
-    _validate_values(command.mode, command.values)
-    set_generation_stage("advanced porous generator")
-    generator = get_advanced_porous_generator(command.mode)
-    return cast(GeneratedModel, generator.generate(
-        command.values,
-        command.cancel_check,
-        set_generation_stage,
-    ))
+    return generate_advanced_porous(command, _validate_values, set_generation_stage)
+
+
+def _generate_tpms_morph(command: ModelGenerationCommand) -> GeneratedModel:
+    from services.tpms_morph_mesh import generate_morph_command
+    return generate_morph_command(command)
 
 
 DEFAULT_MODEL_GENERATION_REGISTRY = ModelGenerationRegistry((
+    ModelGenerationRoute(
+        lambda command: command.mode == "Gyroid-Diamond Morphing",
+        _generate_tpms_morph,
+    ),
     ModelGenerationRoute(
         lambda command: command.mode == MULTIPLE_MODE,
         _generate_multiple,
@@ -146,6 +148,48 @@ DEFAULT_MODEL_GENERATION_REGISTRY = ModelGenerationRegistry((
 
 
 def generate_model(
+    mode: str,
+    values: dict[str, Any],
+    mesh_pts_override: int | None = None,
+    point_budget: int | None = None,
+    cancel_check: Any | None = None,
+    is_preview: bool = False,
+    mesh_chunk_reporter: Callable[[MeshChunkProgress], None] | None = None,
+    route_registry: ModelGenerationRegistry = DEFAULT_MODEL_GENERATION_REGISTRY,
+) -> GeneratedModel:
+    """Generate with progressive extraction across all model strategies."""
+    from services.progressive_generation import progressive_generation
+    from core.surface_extraction_context import active_surface_extractor
+
+    with progressive_generation(values, None if mode == MULTIPLE_MODE else mesh_chunk_reporter, cancel_check):
+        extractor = active_surface_extractor()
+        before = getattr(extractor, "completed", 0)
+        before_surfaces = getattr(extractor, "surface_blocks", 0)
+        if extractor is not None and extractor.reporter is not None and mode != MULTIPLE_MODE:
+            mesh_chunk_reporter = extractor.report_external
+        if extractor is None:
+            mesh_chunk_reporter = None
+        model = None
+        if extractor is not None:
+            from services.tiled_model_generation import maybe_generate_tiled_model
+
+            model = maybe_generate_tiled_model(
+                mode, values, mesh_pts_override, point_budget, cancel_check, is_preview,
+                mesh_chunk_reporter, route_registry, _generate_model,
+            )
+        if model is None:
+            model = _generate_model(mode, values, mesh_pts_override, point_budget,
+                                    cancel_check, is_preview, mesh_chunk_reporter, route_registry)
+        blocks = getattr(extractor, "completed", 0) - before
+        if blocks:
+            model.profile["generation_blocks"] = blocks
+            model.profile["generation_stream_scope"] = (
+                "surface" if getattr(extractor, "surface_blocks", 0) > before_surfaces else "field"
+            )
+        return model
+
+
+def _generate_model(
     mode: str,
     values: dict[str, Any],
     mesh_pts_override: int | None = None,
@@ -206,25 +250,32 @@ def generate_model(
         return generate_plate_model(mode, values, context, mesh_pts, point_budget, cancel_check, set_generation_stage, t_total, mesh_spacing_mm)
 
     slab_target_voxels = _slab_target_voxels(values)
-    wall_streaming = mode == WALL_LAYERS_MODE and requires_streaming(
-        values, mesh_spacing_mm, slab_target_voxels
-    )
     requested_streaming = _requested_streaming(
         values, mesh_spacing_mm, point_budget, slab_target_voxels,
         is_preview=is_preview,
     )
-    use_streaming = wall_streaming or requested_streaming or streamed_generation_enabled()
-    if use_streaming and streaming_supported(mode, values):
-        set_generation_stage("streamed generation")
-        return cast(GeneratedModel, generate_model_streamed(
-            mode, values, context, resolution, cancel_check, is_preview,
-            slab_target_voxels=parallel_block_point_target(slab_target_voxels),
-            stage_reporter=set_generation_stage,
-            mesh_chunk_reporter=mesh_chunk_reporter,
-        ))
+    use_streaming = requested_streaming
+    from core.tiled_generation_context import tiled_generation_state
 
-    fallback = validate_full_grid_fallback(values, mesh_spacing_mm, point_budget, slab_target_voxels)
-    if not fallback.is_success:
+    tiled = tiled_generation_state()
+    if tiled is None and use_streaming and streaming_supported(mode, values):
+        from core.surface_extraction_context import use_surface_extractor
+
+        set_generation_stage("streamed generation")
+        # The bounded-field engine already emits its own surface blocks.
+        with use_surface_extractor(None):
+            return cast(GeneratedModel, generate_model_streamed(
+                mode, values, context, resolution, cancel_check, is_preview,
+                slab_target_voxels=parallel_block_point_target(slab_target_voxels),
+                stage_reporter=set_generation_stage,
+                mesh_chunk_reporter=mesh_chunk_reporter,
+            ))
+
+    from services.streaming_policy import full_grid_memory_point_limit
+
+    fallback = validate_full_grid_fallback(values, mesh_spacing_mm, point_budget,
+        slab_target_voxels if requested_streaming else full_grid_memory_point_limit())
+    if tiled is None and not fallback.is_success:
         raise ValueError(fallback.error)
     imported_geometry = values.get("imported_geometry")
     lattice_family = values.get("lattice_family", "tpms")
@@ -270,6 +321,8 @@ def generate_model(
     elif sandwich_enabled:
         boundary_field = _object_boundary_field(object_real_x, object_real_y, object_real_z, lengths, boundary_type, radius_value)
         mask = boundary_field <= 0
+    if tiled is not None:
+        tiled.mask=mask
 
     eval_x_grid = evaluation_grid.eval_x_grid
     eval_y_grid = evaluation_grid.eval_y_grid
@@ -283,7 +336,7 @@ def generate_model(
     # ── Evaluate TPMS field ─────────────────────────────────────────────────
     set_generation_stage("scalar field evaluation")
     t0 = perf_counter()
-    field_result = evaluate_model_field(
+    field_input = (
         FieldEvaluationInput(
             mode=mode,
             values=values,
@@ -303,6 +356,8 @@ def generate_model(
             assembly_object_axes=(object_real_x, object_real_y, object_real_z),
         )
     )
+    field_result = (evaluate_model_field(field_input) if tiled is None
+                    else tiled.evaluate_field(field_input, evaluate_model_field))
     timings["field_backend"] = field_result.backend
     timings.update(field_result.profile)
     del eval_x_grid, eval_y_grid, eval_z_grid
@@ -377,6 +432,16 @@ def generate_model(
     if gap_threshold is not None:
         values[CENTER_GAP_THRESHOLD_KEY] = gap_threshold
 
+    # Resolve global reporting reductions before producing any tile mesh.
+    # Otherwise a missing gradient discards an already extracted mesh.
+    if tiled is not None and mode not in FUSION_RESULT_MODES and not is_preview:
+        timings[PHYSICAL_THICKNESS_PROFILE_KEY] = reported_physical_thickness(
+            values, field_values, thickness_field, mask, real_x, real_y, real_z
+        )
+        timings[PHYSICAL_THICKNESS_APPROXIMATE_PROFILE_KEY] = (
+            str(values.get(THICKNESS_CONTROL_MODE_KEY, "density")) != THICKNESS_CONTROL_MODE
+        )
+
     # ── Extract mesh and stats ──────────────────────────────────────────────
     timings["thickness"] = perf_counter() - t0
     del eval_real_x, eval_real_y, eval_real_z
@@ -446,7 +511,7 @@ def generate_model(
         include_surface_area=not is_preview,
     )
     timings["stats"] = perf_counter() - t0
-    if mode not in FUSION_RESULT_MODES and not is_preview:
+    if tiled is None and mode not in FUSION_RESULT_MODES and not is_preview:
         timings[PHYSICAL_THICKNESS_PROFILE_KEY] = reported_physical_thickness(
             values, field_values, thickness_field, mask, real_x, real_y, real_z
         )
@@ -454,10 +519,13 @@ def generate_model(
             str(values.get(THICKNESS_CONTROL_MODE_KEY, "density")) != THICKNESS_CONTROL_MODE
         )
     timings["total"] = perf_counter() - t_total
-    hybrid_structure_metrics = [] if is_preview else _hybrid_metrics(
+    hybrid_structure_metrics = [] if is_preview or tiled is not None else _hybrid_metrics(
         mode, values, signed_field, mask, real_x, real_y, real_z,
         vertices, faces, stats, field_result.structure_thicknesses,
     )
+    if tiled is not None and not is_preview and mode == HYBRID_MODE:
+        tiled.accumulate_hybrid_metrics(HybridMetricsInput(values,signed_field,mask,real_x,real_y,real_z,
+                                       vertices,faces,stats,field_result.structure_thicknesses))
 
     return assemble_generated_model(ModelAssemblyInput(
         mode=mode,
@@ -496,21 +564,9 @@ def _requested_streaming(
     *,
     is_preview: bool = False,
 ) -> bool:
-    if (
-        is_preview
-        or memory_optimized_preview_requested(values)
-    ):
-        return True
-    if spacing_mm is None:
-        return False
-    limit = point_budget or slab_target_voxels
-    needs_streaming = (
-        streamed_generation_requested(values)
-        or requires_streaming(values, spacing_mm, limit)
-    )
-    return needs_streaming and streamed_partition_fits(
-        values, spacing_mm, slab_target_voxels,
-    )
+    # Preview flags, model size and reporters never select Chunked Mode.
+    # The request key transports the selected button state across processes.
+    return streamed_generation_requested(values)
 
 
 def _slab_target_voxels(values: dict[str, Any]) -> int:

@@ -13,7 +13,7 @@ from constants import (
     EQUATION_TEXT_USER_MAX_HEIGHT,
     MODEL_COLOR,
 )
-from ui_components.dropdown_styles import standard_dropdown_popup_style
+from ui_components.dropdown_styles import apply_dropdown_popup_style
 from ui_components.main_window_startup_constants import INPUT_TEXT_FONT_SIZE_PROPERTY
 from ui_components.main_window_state_constants import DEFAULT_INPUT_TEXT_FONT_SIZE
 from ui_components.compact_button_tooltips import set_short_option_purpose
@@ -433,9 +433,7 @@ class _NoScrollComboBox(QComboBox):
             event.ignore()
 
     def _apply_standard_popup_style(self) -> None:
-        popup_style = standard_dropdown_popup_style()
-        if popup_style not in self.styleSheet():
-            self.setStyleSheet(self.styleSheet() + popup_style)
+        apply_dropdown_popup_style(self)
 
 
 def _fit_combo_popup_width(combo: QComboBox) -> None:
@@ -443,10 +441,10 @@ def _fit_combo_popup_width(combo: QComboBox) -> None:
     if view is None:
         return
     metrics = combo.fontMetrics()
-    max_text_width = combo.width()
+    max_text_width = 0
     for index in range(combo.count()):
         max_text_width = max(max_text_width, metrics.horizontalAdvance(combo.itemText(index)))
-    popup_width = min(max(combo.width(), max_text_width + 48), 720)
+    popup_width = min(max(combo.width(), max_text_width + 24), 720)
     view.setMinimumWidth(popup_width)
     view.setTextElideMode(Qt.TextElideMode.ElideNone)
 

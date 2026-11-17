@@ -88,7 +88,8 @@ class ModePageEquationMixin:
             box.setFixedHeight(height)
 
         def _set_equation_text(self, box, text):
-            box.setPlainText(text)
+            if box.toPlainText() != text:
+                box.setPlainText(text)
 
         def _mode_equation_text(self, mode):
             if mode in {"Hybrid", "Advanced", "Architecture Regions"} or self._is_fusion_mode(mode) or mode == CORE_LAYERS_MODE:

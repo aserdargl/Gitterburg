@@ -37,6 +37,7 @@ from .compact_button_tooltips import set_axis_selection_purpose
 from .custom_widgets import (
     _DragScrollArea,
 )
+from .dropdown_styles import STANDARD_DROPDOWN_WIDTH
 from .button_styles import (
     density_thickness_mode_button_style,
     merge_group_button_style,
@@ -62,6 +63,7 @@ from .inline_live_slider_constants import (
 )
 from .inline_live_slider_controller import InlineLiveSliderBinding
 from .tpms_morphology_selector import TpmsMorphologySelector
+from .coordinate_system_selector import create_mode_text_toggle
 
 _SLIDER_MIN = -500   # → -5.00
 _SLIDER_MAX = 500    # →  5.00
@@ -87,7 +89,7 @@ class ModePageCoreMixin:
             return int(getattr(self.app, "input_text_font_size", DEFAULT_INPUT_TEXT_FONT_SIZE))
 
         def _combo_width_px(self) -> int:
-            return 108
+            return STANDARD_DROPDOWN_WIDTH
 
         def _form_label_min_width_px(self) -> int:
             return FORM_LABEL_MIN_WIDTH
@@ -421,13 +423,16 @@ class ModePageCoreMixin:
                 lambda checked: self.app.inline_live_slider_controller.set_mode_enabled(mode, checked)
             )
 
-        def _add_header_live_toggle(self, mode: str) -> QCheckBox:
-            toggle = QCheckBox(INLINE_LIVE_TOGGLE_TEXT)
-            toggle.setToolTip(INLINE_LIVE_TOGGLE_TOOLTIP)
+        def _add_header_live_toggle(self, mode: str) -> QPushButton:
+            toggle = create_mode_text_toggle(
+                INLINE_LIVE_TOGGLE_TEXT, f"{INLINE_LIVE_TOGGLE_TEXT}: {INLINE_LIVE_TOGGLE_TOOLTIP}"
+            )
             key = self.app.live_preview_policy.toggle_key(mode)
             self.app.inputs[key] = toggle
             header = self._mode_header_layouts[mode]
-            header.insertWidget(1, toggle)
+            # The title and stretch precede mode toggles; keep Live before Negative.
+            stretch = next((i for i in range(header.count()) if header.itemAt(i).spacerItem() is not None), header.count() - 1)
+            header.insertWidget(stretch + 1, toggle)
             return toggle
 
         def _bind_inline_live_sliders(self, mode: str, keys: list[str], toggle: QCheckBox) -> list[QLabel]:
@@ -572,9 +577,9 @@ class ModePageCoreMixin:
             yield
             if morphology_selector is not None:
                 title_row.addWidget(morphology_selector)
+            title_row.addStretch()
             for widget in post_title_widgets:
                 title_row.addWidget(widget)
-            title_row.addStretch()
             for widget in trailing_title_widgets:
                 title_row.addWidget(widget)
             layout.addLayout(title_row)
@@ -586,7 +591,7 @@ class ModePageCoreMixin:
 
         def _create_tpms_morphology_selector(self, mode: str) -> QWidget | None:
             """Create the shared selector on every TPMS sub-tab page."""
-            if mode not in TPMS_MODES:
+            if mode not in TPMS_MODES or mode == "Gyroid-Diamond Morphing":
                 return None
             selector = TpmsMorphologySelector(
                 self.app.tpms_morphology,
@@ -616,6 +621,8 @@ class ModePageCoreMixin:
             title.setProperty("role", "heading")
             title.setStyleSheet(MODE_PAGE_TITLE_STYLE)
             title.setMinimumHeight(MODE_PAGE_TITLE_MIN_HEIGHT)
+            title.setMinimumWidth(0)
+            title.setWordWrap(True)
 
         def _add_mode_page_subtitle(self, layout, subtitle_text: str | None) -> QLabel | None:
             """Add optional mode subtitle after the mode title."""

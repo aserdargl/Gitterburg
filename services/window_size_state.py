@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QEvent
+from PySide6.QtCore import QByteArray, QObject, QEvent
 from PySide6.QtWidgets import QWidget
 
 from constants import (
@@ -16,7 +16,7 @@ from services.app_data_paths import app_data_file
 
 
 class _WindowSizeStateController(QObject):
-    """Persists widget size updates to a local JSON state file."""
+    """Persist normal geometry and maximized state per user and window."""
 
     def __init__(self, widget: QWidget, storage_key: str, state_file: Path | None = None):
         self.widget = widget
@@ -31,25 +31,38 @@ class _WindowSizeStateController(QObject):
             return False
         if watched is not widget:
             return super().eventFilter(watched, event)
-        if event.type() in {QEvent.Type.Resize, QEvent.Type.Close, QEvent.Type.Hide}:
+        if event.type() in {QEvent.Type.Move, QEvent.Type.Resize,
+                            QEvent.Type.WindowStateChange, QEvent.Type.Close, QEvent.Type.Hide}:
             self._save_current()
         return super().eventFilter(watched, event)
 
     def _restore(self) -> None:
         state = _load_state(self.state_file)
+        entry = state.get(WINDOW_GEOMETRY_STATE_KEY, {}).get(self.storage_key, {})
+        geometry = entry.get("geometry") if isinstance(entry, dict) else None
+        if isinstance(geometry, str) and self.widget.restoreGeometry(
+            QByteArray.fromBase64(geometry.encode("ascii", errors="ignore"))
+        ):
+            # Qt restores normal bounds and adjusts for monitor/DPI changes.
+            return
         width, height = _read_window_size(state, self.storage_key)
         if width <= 0 or height <= 0:
             return
         self.widget.resize(width, height)
 
     def _save_current(self) -> None:
-        size = self.widget.size()
+        size = (self.widget.normalGeometry().size()
+                if self.widget.isMaximized() or self.widget.isMinimized()
+                else self.widget.size())
         width = int(size.width())
         height = int(size.height())
         if width <= 0 or height <= 0:
             return
         state = _load_state(self.state_file)
-        state[WINDOW_GEOMETRY_STATE_KEY][self.storage_key] = {"width": width, "height": height}
+        state[WINDOW_GEOMETRY_STATE_KEY][self.storage_key] = {
+            "width": width, "height": height,
+            "geometry": bytes(self.widget.saveGeometry().toBase64()).decode("ascii"),
+        }
         _save_state(state, self.state_file)
 
 
@@ -58,7 +71,7 @@ def bind_window_size_state(
     storage_key: str | None = None,
     state_file: Path | None = None,
 ) -> None:
-    """Attach size persistence to a top-level window and restore last saved size."""
+    """Attach geometry persistence, including position and maximized state."""
     if not isinstance(widget, QWidget):
         return
     if getattr(widget, "_window_size_state_controller", None) is not None:

@@ -23,7 +23,7 @@ from ui_components.main_window_mode_state_mixin import MainWindowModeStateMixin
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FDM_PAGE_PATH = ROOT / "ui_components" / "fdm_printing_page.py"
+FDM_PAGE_PATH = ROOT / "modules" / "printing" / "pages.py"
 MODE_STATE_PATH = ROOT / "ui_components" / "main_window_mode_state_mixin.py"
 
 
@@ -66,6 +66,7 @@ class FdmPrintingNavigationTest(unittest.TestCase):
             ]
         )
         texts += [b.text() for b in w.fdm_actions_group.findChildren(QPushButton)]
+        texts.append(w.printing_generate_button.text())
         for text in (
             "Target Model",
             "Import",
@@ -101,7 +102,9 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         self.assertFalse(w.sticky_actions_group.isHidden())
 
     def test_fdm_page_keeps_upper_content_compact_above_actions(self):
-        from PySide6.QtWidgets import QSizePolicy
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QApplication, QSizePolicy
+        from source_behavior_fixtures import containing_layout
 
         w = self.window
         select_mode(w, "printing", "FDM")
@@ -116,12 +119,27 @@ class FdmPrintingNavigationTest(unittest.TestCase):
                 w.page_meta["FDM"][key].sizePolicy().verticalPolicy(),
             )
         self.assertTrue(layout.itemAt(layout.count() - 1).spacerItem())
-        self.assertGreater(
-            layout.indexOf(w.page_meta["FDM"]["groups"][1]),
-            layout.indexOf(w.page_meta["FDM"]["title"]),
-        )
+        meta = w.page_meta["FDM"]
+        sections = meta["inspector_sections"]
+        controls = (meta["title"], sections["target"], sections["parameters"])
+        original_size = w.size()
+        try:
+            for width, height in ((1360, 880), (1120, 700)):
+                with self.subTest(width=width, height=height):
+                    w.resize(width, height)
+                    QApplication.processEvents()
+                    for widget in controls:
+                        self.assertIsNotNone(containing_layout(layout, widget))
+                        self.assertTrue(widget.isVisibleTo(page.widget()))
+                    for above, below in zip(controls, controls[1:]):
+                        bottom = above.mapTo(page.widget(), QPoint(0, above.height())).y()
+                        top = below.mapTo(page.widget(), QPoint()).y()
+                        self.assertLessEqual(bottom, top)
+        finally:
+            w.resize(original_size)
+            QApplication.processEvents()
         command = w.feature_workbench.command_bar.layout()
-        self.assertEqual(command.count() - 2, command.indexOf(w.fdm_actions_group))
+        self.assertEqual(command.indexOf(w.generation_actions_group) + 1, command.indexOf(w.fdm_actions_group))
 
     def test_fdm_sticky_hide_does_not_force_old_blank_page_height(self):
         w = self.window
@@ -147,10 +165,11 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         select_mode(w, "printing", "FDM")
         layout = w.fdm_actions_group.layout()
         self.assertIsInstance(layout, QHBoxLayout)
-        buttons = [layout.itemAt(i).widget() for i in range(3)]
-        self.assertEqual(["Generate", "Export", "Stop"], [b.text() for b in buttons])
-        self.assertTrue(all(b.height() == COMMAND_BUTTON_HEIGHT for b in buttons))
-        self.assertEqual(1, len({b.width() for b in buttons}))
+        self.assertIs(w.printing_generate_button, w.sticky_generate_btn)
+        self.assertTrue(w.printing_stop_button.isHidden())
+        self.assertTrue(w.printing_export_stl_button.isHidden())
+        self.assertIs(layout.itemAt(1).widget(), w.inputs["printing_fdm_mesh_size"])
+        self.assertEqual(COMMAND_BUTTON_HEIGHT, w.printing_generate_button.height())
 
     def test_fdm_import_uses_the_shared_header_trailing_slot(self):
         w = self.window
@@ -176,37 +195,21 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         from ui_components.fdm_printing_page import FdmPrintingPageMixin
         from PySide6.QtWidgets import QPushButton
 
-        host = FdmPrintingPageMixin()
-        host.app = SimpleNamespace(
-            **{
-                name: Mock()
-                for name in (
-                    "apply_fdm_printing_settings",
-                    "save_current_surface_mesh",
-                    "stop_fdm_printing_operation",
-                    "import_gcode_for_fdm",
-                )
-            }
-        )
-        host._make_action_button = lambda text, color: QPushButton(text)
-        host._register_fdm_group = lambda group: group
-        host._header_button_style = lambda *args, **kwargs: ""
-        group = host._create_fdm_actions_group()
-        for button, callback in (
-            (host.app.printing_generate_button, host.app.apply_fdm_printing_settings),
-            (host.app.printing_export_stl_button, host.app.save_current_surface_mesh),
-            (host.app.printing_stop_button, host.app.stop_fdm_printing_operation),
-            (host._make_fdm_import_button(), host.app.import_gcode_for_fdm),
-        ):
-            button.click()
-            callback.assert_called_once()
-            button.close()
-            button.deleteLater()
-        group.close()
-        group.deleteLater()
-        from PySide6.QtCore import QCoreApplication, QEvent
-
-        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        from unittest.mock import patch
+        w = self.window
+        select_mode(w, "printing", "FDM")
+        for button, method in ((w.printing_generate_button, "apply_fdm_printing_settings"),
+                               (w.sticky_output_btn, "save_current_surface_mesh"),
+                               (w.printing_stop_button, "stop_fdm_printing_operation"),
+                               (w.printing_import_gcode_button, "import_gcode_for_fdm")):
+            if button in (w.printing_stop_button, w.printing_import_gcode_button):
+                continue  # Their existing bound Qt callbacks are covered by the page tests.
+            with patch.object(w, method) as callback:
+                if button is w.sticky_output_btn:
+                    next(a for a in button.menu().actions() if a.text() == "Surface").trigger()
+                else:
+                    button.click()
+                callback.assert_called_once()
 
     def test_fdm_apply_creates_surface_layer_geometry(self) -> None:
         """FDM Apply must create FDM surface-layer geometry without changing target."""

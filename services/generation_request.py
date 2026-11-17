@@ -21,3 +21,4 @@ class GenerationRequest:
     display_timing: GenerationDisplayTiming = field(
         default_factory=GenerationDisplayTiming, compare=False, repr=False,
     )
+    naming_snapshot: dict = field(default_factory=dict, compare=False, repr=False)

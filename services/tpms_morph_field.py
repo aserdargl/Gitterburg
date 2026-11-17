@@ -1,0 +1,174 @@
+"""Continuous two-material TPMS morph and its complete physical gradient."""
+
+from dataclasses import dataclass
+import math
+
+import numpy as np
+
+from constants import SCHWARZ_DIAMOND_NAME, SCHWARZ_PRIMITIVE_NAME
+from core.libraries import TPMS_FUNCTIONS
+
+MORPH_MODE = "Gyroid-Diamond Morphing"
+VARIANTS = ("Normal", "Phased", "TransitionPhase")
+REFERENCE_VARIANTS = ("Gyroid", "Diamond")
+
+
+@dataclass(frozen=True)
+class MorphParameters:
+    dimensions: tuple[float, float, float] = (30., 30., 30.)
+    cell: float = 10.
+    start: float = 10.
+    end: float = 20.
+    amplitude: float = .60
+    variant: str = "Normal"
+    axis: str = "Z"
+    spacing: float = .20
+    target: float = .30
+    match_density: bool = True
+    thickness: float = 1.
+    material_1: str = "Gyroid"
+    material_2: str = SCHWARZ_DIAMOND_NAME
+    cell_2: float | None = None
+    full_transition: bool = False
+    fixed_blend: bool = False
+    blend_ratio: float = .5
+    phase_target: int = 2
+    phase_shift: tuple[float, float, float] = (0., 0., 0.)
+
+    def __post_init__(self):
+        if self.phase_target not in (1, 2) or len(self.phase_shift) != 3:
+            raise ValueError("Choose a phase material and three phase shift ratios.")
+        numbers = (*self.phase_shift, *self.dimensions, self.cell, self.blend_ratio,
+                   self.amplitude, self.spacing, self.target, self.thickness)
+        if len(self.dimensions) != 3 or not all(math.isfinite(x) for x in numbers):
+            raise ValueError("Morph parameters must be finite, with three dimensions.")
+        if self.material_1 not in TPMS_FUNCTIONS or self.material_2 not in TPMS_FUNCTIONS:
+            raise ValueError("Unknown TPMS material.")
+        if self.cell_2 is not None and (not math.isfinite(self.cell_2) or self.cell_2 <= 0):
+            raise ValueError("Material 2 cell size must be positive and finite.")
+        if self.axis not in ("X", "Y", "Z") or self.variant not in (*VARIANTS, *REFERENCE_VARIANTS):
+            raise ValueError("Unknown morph mode or transition axis.")
+        if min(*self.dimensions, self.cell, self.spacing, self.thickness) <= 0:
+            raise ValueError("Dimensions, cell size, spacing and thickness must be positive.")
+        if not 0 <= self.blend_ratio <= 1:
+            raise ValueError("Blend ratio must be between 0 and 1.")
+        if self.full_transition and not self.fixed_blend:
+            object.__setattr__(self, "start", 0.)
+            object.__setattr__(self, "end", self.dimensions["XYZ".index(self.axis)])
+        if not self.fixed_blend and (not self.start < self.end or not math.isfinite(self.end - self.start)):
+            raise ValueError(f"Transition start ({self.start:g} mm) must be less than end ({self.end:g} mm). "
+                             "The interval may extend outside the specimen.")
+        if not 0 < self.target < 1:
+            raise ValueError("Target relative density must be between 0 and 1.")
+
+    @classmethod
+    def from_values(cls, values):
+        fixed_blend = bool(values.get("morph_fixed_blend", False))
+        return cls(
+            fixed_blend=fixed_blend, blend_ratio=float(values.get("morph_blend_ratio", 50.)) / 100,
+            dimensions=(float(values["length"]), float(values["width"]), float(values["height"])),
+            cell=float(values["cell"]), start=0. if fixed_blend else float(values["morph_start"]),
+            end=1. if fixed_blend else float(values["morph_end"]), amplitude=float(values["morph_amplitude"])
+            if values.get("morph_phase_enabled", True) else 0.,
+            variant=values["morph_variant"], axis=values.get("morph_axis", "Z"),
+            spacing=float(values["mesh"]), target=float(values["density"]) / 100,
+            match_density=bool(values.get("morph_match_density", True)),
+            thickness=float(values.get("morph_thickness", 1.)),
+            material_1=values.get("morph_material_1", "Gyroid"),
+            material_2=values.get("morph_material_2", SCHWARZ_DIAMOND_NAME),
+            cell_2=float(values["morph_cell_2"]) if "morph_cell_2" in values else None,
+            full_transition=bool(values.get("morph_full_transition", False)),
+            phase_target=int(values.get("morph_phase_target", 2)),
+            phase_shift=tuple(float(values.get(f"morph_phase_{axis}", 0.)) / 100 for axis in "xyz"),
+        )
+
+
+def smootherstep(t):
+    t = np.clip(t, 0., 1.)
+    return t**3 * (10. + t * (-15. + 6. * t))
+
+
+def evaluate_morph(x, y, z, p: MorphParameters):
+    """Return F, dF/d(x,y,z), eta, phi; coordinates and gradient use mm.
+
+    Chain rule includes both the transition envelope and spatial phase.
+    Canonical equations for both selected materials come from the TPMS catalog.
+    """
+    coords = (x, y, z)
+    k = 2 * np.pi / p.cell
+    axis = "XYZ".index(p.axis)
+    if p.fixed_blend:
+        eta = np.full_like(coords[axis], p.blend_ratio, dtype=float)
+        de = np.zeros_like(eta)
+    else:
+        t = np.clip((coords[axis] - p.start) / (p.end - p.start), 0., 1.)
+        eta = smootherstep(t)
+        de = 30 * t**2 * (1 - t)**2 / (p.end - p.start)
+    envelope, derivative = np.zeros_like(eta), np.zeros_like(eta)
+    if p.fixed_blend and p.variant in ("Phased", "TransitionPhase"):
+        envelope = np.ones_like(eta)
+    elif p.variant == "Phased":
+        envelope, derivative = (eta, de) if p.phase_target == 2 else (1 - eta, -de)
+    elif p.variant == "TransitionPhase":
+        envelope = 16 * eta**2 * (1 - eta)**2
+        derivative = 32 * eta * (1 - eta) * (1 - 2 * eta) * de
+    if p.amplitude and p.variant in ("Phased", "TransitionPhase"):
+        X, Y, Z = (k * c for c in coords)
+        sx, sy, sz = np.sin(X), np.sin(Y), np.sin(Z)
+        cx, cy, cz = np.cos(X), np.cos(Y), np.cos(Z)
+        product = sx * sy * sz
+        phi = p.amplitude * envelope * product
+        dp = [k * cx * sy * sz, k * sx * cy * sz, k * sx * sy * cz]
+        dphi = [p.amplitude * envelope * item for item in dp]
+        dphi[axis] = dphi[axis] + p.amplitude * derivative * product
+    else:
+        phi = np.zeros_like(eta)
+        dphi = [phi, phi, phi]
+    k2 = 2 * np.pi / (p.cell_2 if p.cell_2 is not None else p.cell)
+    def material_field(name, scale, target):
+        shifted = [scale * c for c in coords]
+        if p.phase_target == target:
+            shifted = [c + 2 * np.pi * ratio for c, ratio in zip(shifted, p.phase_shift)]
+            shifted[2] = shifted[2] + phi
+        value, partials = _field_gradient(name, shifted)
+        gradient = [scale * item for item in partials]
+        if p.phase_target == target:
+            gradient = [gradient[i] + partials[2] * dphi[i] for i in range(3)]
+        return value, gradient
+
+    g, dg = material_field(p.material_1, k, 1)
+    d, dd = material_field(p.material_2, k2, 2)
+    if p.variant == "Gyroid":
+        return g, dg, np.zeros_like(eta), np.zeros_like(phi)
+    if p.variant == "Diamond":
+        return d, dd, np.ones_like(eta), np.zeros_like(phi)
+    gradient = [(1 - eta) * dg[i] + eta * dd[i] for i in range(3)]
+    gradient[axis] = gradient[axis] + de * (d - g)
+    return (1 - eta) * g + eta * d, gradient, eta, phi
+
+
+def _field_gradient(name, coordinates):
+    """Differentiate the catalog's analytic trigonometric fields by complex step."""
+    # Common fields have exact real-valued derivatives, avoiding three complex
+    # evaluations of the full grid per structure.
+    if name in ("Gyroid", SCHWARZ_DIAMOND_NAME, SCHWARZ_PRIMITIVE_NAME):
+        x, y, z = coordinates
+        sx, sy, sz = np.sin(x), np.sin(y), np.sin(z)
+        cx, cy, cz = np.cos(x), np.cos(y), np.cos(z)
+        if name == "Gyroid":
+            return sx * cy + sy * cz + sz * cx, [cx * cy - sz * sx,
+                    -sx * sy + cy * cz, -sy * sz + cz * cx]
+        if name == SCHWARZ_PRIMITIVE_NAME:
+            return cx + cy + cz, [-sx, -sy, -sz]
+        return sx * sy * sz + sx * cy * cz + cx * sy * cz + cx * cy * sz, [
+            cx * sy * sz + cx * cy * cz - sx * sy * cz - sx * cy * sz,
+            sx * cy * sz - sx * sy * cz + cx * cy * cz - cx * sy * sz,
+            sx * sy * cz - sx * cy * sz - cx * sy * sz + cx * cy * cz]
+    function = TPMS_FUNCTIONS[name]
+    value = function(*coordinates)
+    gradient = []
+    for axis in range(3):
+        shifted = list(coordinates)
+        shifted[axis] = np.asarray(shifted[axis], dtype=np.complex128) + 1e-20j
+        gradient.append(np.imag(function(*shifted)) / 1e-20)
+    return value, gradient

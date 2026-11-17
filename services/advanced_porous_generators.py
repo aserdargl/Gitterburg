@@ -280,6 +280,11 @@ class GaussianRandomFieldGenerator(AdvancedPorousGenerator):
         self, values: dict[str, Any], _cancel_check: CancelCheck = None,
         _stage_reporter: StageReporter = None,
     ) -> AdvancedPorousModel:
+        from services.bounded_porous_generation import maybe_generate_bounded_porous
+
+        bounded = maybe_generate_bounded_porous(self, values, _cancel_check, _stage_reporter)
+        if bounded is not None:
+            return bounded
         base_resolution = self._base_resolution(values, GAUSSIAN_RANDOM_FIELD_RESOLUTION)
         field = generate_gaussian_random_field(values, base_resolution, _gaussian_random_field_dependencies())
         return _build_model_from_binary(
@@ -328,6 +333,11 @@ class ReactionDiffusionGenerator(AdvancedPorousGenerator):
         self, values: dict[str, Any], _cancel_check: CancelCheck = None,
         _stage_reporter: StageReporter = None,
     ) -> AdvancedPorousModel:
+        from services.bounded_porous_generation import maybe_generate_bounded_porous
+
+        bounded = maybe_generate_bounded_porous(self, values, _cancel_check, _stage_reporter)
+        if bounded is not None:
+            return bounded
         preview = self._preview_mode(values)
         default_resolution = _reaction_diffusion_default_resolution(preview)
         base_resolution = self._base_resolution(values, default_resolution)
@@ -391,6 +401,11 @@ class WangTileGenerator(AdvancedPorousGenerator):
         self, values: dict[str, Any], _cancel_check: CancelCheck = None,
         _stage_reporter: StageReporter = None,
     ) -> AdvancedPorousModel:
+        from services.bounded_porous_generation import maybe_generate_bounded_porous
+
+        bounded = maybe_generate_bounded_porous(self, values, _cancel_check, _stage_reporter)
+        if bounded is not None:
+            return bounded
         preview = self._preview_mode(values)
         field = generate_wang_tile_field(values, preview, _wang_tile_dependencies())
         return _build_model_from_binary(
@@ -440,6 +455,11 @@ class StochasticReconstructionGenerator(AdvancedPorousGenerator):
         self, values: dict[str, Any], _cancel_check: CancelCheck = None,
         _stage_reporter: StageReporter = None,
     ) -> AdvancedPorousModel:
+        from services.bounded_porous_generation import maybe_generate_bounded_porous
+
+        bounded = maybe_generate_bounded_porous(self, values, _cancel_check, _stage_reporter)
+        if bounded is not None:
+            return bounded
         preview = self._preview_mode(values)
         default_resolution = _stochastic_reconstruction_default_resolution(preview)
         base_resolution = self._base_resolution(values, default_resolution)
@@ -516,6 +536,11 @@ class SpinodalCahnHilliardGenerator(AdvancedPorousGenerator):
         stage_reporter: StageReporter = None,
     ) -> AdvancedPorousModel:
         """Generate a connected Spinodal model with cancellable progress."""
+        from services.bounded_porous_generation import maybe_generate_bounded_porous
+
+        bounded = maybe_generate_bounded_porous(self, values, cancel_check, stage_reporter)
+        if bounded is not None:
+            return bounded
         preview = self._preview_mode(values)
         base_resolution = self._spinodal_resolution(values, preview)
         progress = _spinodal_progress_callback(stage_reporter)

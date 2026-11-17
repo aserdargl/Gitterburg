@@ -131,11 +131,13 @@ def export_region_project(
     mesh_format: str = MESH_EXPORT_FORMAT_STL,
 ) -> dict[str, Any]:
     model = generate_region_project(project, preview=preview)
-    export_mesh(output_path, model.vertices, model.faces, mesh_format)
+    from services.mesh_exporter import export_model_mesh
+
+    export_model_mesh(output_path,model,mesh_format)
     return {
         "output": str(Path(output_path).resolve()),
         "regions": len(project.regions),
         "vertices": int(len(model.vertices)),
-        "faces": int(len(model.faces)),
+        "faces": int(model.mesh_chunks.face_count if getattr(model,"mesh_chunks",()) else len(model.faces)),
         "description": model.description,
     }

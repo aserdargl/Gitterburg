@@ -52,7 +52,8 @@ def test_collapsible_titles_do_not_force_horizontal_overflow():
 def test_resize_refresh_does_not_force_synchronous_full_repaints():
     central = SimpleNamespace(update=Mock(), repaint=Mock())
     layout = Mock()
-    host = SimpleNamespace(_sync_left_panel_stack_height=Mock(), left_panel=SimpleNamespace(layout=lambda: layout), centralWidget=lambda: central)
+    host = SimpleNamespace(_sync_left_panel_stack_height=Mock(), left_panel=SimpleNamespace(layout=lambda: layout), centralWidget=lambda: central,
+                           workbench_toolbar=SimpleNamespace(fit_navigation=Mock()), navigation_builder=SimpleNamespace(fit_sub_tabs=Mock()))
     MainWindowLayoutMixin._apply_layout_refresh(host)
     central.update.assert_called_once_with()
     central.repaint.assert_not_called()
@@ -160,8 +161,9 @@ def test_status_stop_only_uses_the_shared_stop_owner(window, monkeypatch):
     monkeypatch.setattr(window.page_builder, "cancel_region_generation", lambda: False)
     window.spinner.setRange(0, 0)
     window.spinner.show()
-    assert not window.status_stop_button.isHidden()
-    window.status_stop_button.click()
+    assert window.status_stop_button.isHidden()
+    assert window.sticky_generate_btn.text() == "Stop"
+    window.sticky_generate_btn.click()
     cancel.assert_called_once_with()
     assert window.current_model is model
     window.spinner.setRange(0, 100)

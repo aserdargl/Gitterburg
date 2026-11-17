@@ -169,6 +169,11 @@ def _visualization_field(input_data: ThicknessInput, thickness_field: np.ndarray
 
 
 def _has_variation(values: np.ndarray) -> bool:
+    from core.tiled_generation_context import tiled_generation_state
+
+    tiled=tiled_generation_state()
+    if tiled is not None and isinstance(values,np.ndarray):
+        return tiled.varies(values)
     finite = values[np.isfinite(values)]
     return bool(finite.size and float(np.max(finite) - np.min(finite)) > 1e-9)
 
