@@ -367,7 +367,13 @@ RESEARCH_LATTICE_ITEMS = [
 SCHWARZ_PRIMITIVE_NAME = "S. Primitive"
 SCHWARZ_DIAMOND_SURFACE_NAME = "S. Diamond Surface"
 SCHWARZ_DIAMOND_NAME = "S. Diamond"
+SCHOEN_BATWING_NAME = "Batwing (genus 25)"
+SCHOEN_MANTA_NAME = "Manta (genus 19)"
+COMPLEMENTARY_I2_Y_NAME = "C(I2-Y**) (PNS)"
 TPMS_ITEM_TOOLTIPS = {
+    SCHOEN_BATWING_NAME: "Schoen Batwing, genus 25",
+    SCHOEN_MANTA_NAME: "Schoen Manta, genus 19",
+    COMPLEMENTARY_I2_Y_NAME: "Complementary I2-Y** periodic nodal surface",
     SCHWARZ_PRIMITIVE_NAME: "Schwarz P (Primitive)",
     SCHWARZ_DIAMOND_SURFACE_NAME: "Schwarz D surface (Diamond)",
     SCHWARZ_DIAMOND_NAME: "Alternative nodal form of Schwarz D (Diamond)",
@@ -394,6 +400,9 @@ TPMS_ITEMS = [
     "Octo",
     "Schwarz H",
     "KP Minimal",
+    SCHOEN_BATWING_NAME,
+    SCHOEN_MANTA_NAME,
+    COMPLEMENTARY_I2_Y_NAME,
 ]
 TPMS_LEGACY_ALIASES = {
     "BCC": "KP Minimal",
