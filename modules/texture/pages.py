@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QStackedLayout, QVBoxLayout, QWidget
+from PyQt6.QtCore import QSize, Qt
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QStackedLayout, QVBoxLayout, QWidget
 
 from constants import ACTION_BUTTON_HEIGHT, C_BTN_BEIGE, C_BTN_BLUE, C_BTN_RED, COLLAPSIBLE_GROUP_INDICATOR_STYLE, STICKY_ACTION_BUTTON_WIDTH
 from resources import image_asset_path

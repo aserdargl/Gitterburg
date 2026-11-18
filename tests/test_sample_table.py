@@ -3,10 +3,10 @@
 import csv
 import json
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeySequence
-from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QKeySequence
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication
 
 from source_behavior_fixtures import behavior_window  # noqa: F401
 from test_sample_batch import _wait_batch

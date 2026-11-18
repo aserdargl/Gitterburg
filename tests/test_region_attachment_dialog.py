@@ -2,7 +2,7 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication
 
 from services.region_attachment_constants import ATTACHMENT_GAP, ATTACHMENT_TOUCH
 from ui_components.region_attachment_dialog import create_region_attachment_dialog

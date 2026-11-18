@@ -1,10 +1,10 @@
-from PySide6.QtCore import QLocale, Qt
-from PySide6.QtGui import QDoubleValidator
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QLocale, Qt
+from PyQt6.QtGui import QDoubleValidator
+from PyQt6.QtWidgets import (
     QGridLayout, QHBoxLayout, QLabel,
     QLineEdit, QPushButton, QVBoxLayout, QWidget,
 )
-from shiboken6 import isValid
+from qt_compat import isValid
 
 from constants import (
     C_BTN_BLUE, C_BTN_GREEN,
@@ -135,7 +135,7 @@ class ModePageSequentialMixin:
                     merge_widget["param_labels"][parameter.key] = lbl
                     choice_layout.addWidget(control)
                 choice_layout.addStretch()
-                layout.addWidget(choice_row, alignment=Qt.AlignLeft)
+                layout.addWidget(choice_row, alignment=Qt.AlignmentFlag.AlignLeft)
 
             if grid_defs:
                 row = QWidget()
@@ -151,14 +151,14 @@ class ModePageSequentialMixin:
                     col_layout.setSpacing(1)
                     col.setFixedWidth(compact_width)
                     label = QLabel(self._compact_merge_parameter_caption(parameter.key, parameter.label))
-                    label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+                    label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
                     label.setToolTip(tooltip)
                     label.setStyleSheet(label_style)
                     label.setFixedWidth(compact_width)
                     label.setFixedHeight(label_height)
                     default = self._merge_parameter_default(mode, parameter)
                     control = QLineEdit(str(preserved_values.get(parameter.key, default)))
-                    control.setAlignment(Qt.AlignRight)
+                    control.setAlignment(Qt.AlignmentFlag.AlignRight)
                     control.setStyleSheet(self.app._global_line_edit_style())
                     control.setFixedWidth(input_width)
                     control.setFixedHeight(20)
@@ -174,7 +174,7 @@ class ModePageSequentialMixin:
                             parameter.maximum if parameter.maximum is not None else 999999.0,
                             parameter.decimals,
                         )
-                    validator.setLocale(QLocale(QLocale.C))
+                    validator.setLocale(QLocale(QLocale.Language.C))
                     control.setValidator(validator)
                     control.textChanged.connect(lambda _text, m=mode: self._refresh_sequential_ui(m))
                     control.setToolTip(tooltip)
@@ -183,13 +183,13 @@ class ModePageSequentialMixin:
                     col_layout.addWidget(label)
                     col_layout.addWidget(control)
                     unit = QLabel(merge_parameter_equation_symbol(parameter))
-                    unit.setAlignment(Qt.AlignCenter)
+                    unit.setAlignment(Qt.AlignmentFlag.AlignCenter)
                     unit.setFixedHeight(unit_height)
                     unit.setStyleSheet("font-size: 9px; color: #7A6E52; border: none; background: transparent;")
                     col_layout.addWidget(unit)
-                    grid.addWidget(col, grid_index // max_columns, grid_index % max_columns, alignment=Qt.AlignLeft)
+                    grid.addWidget(col, grid_index // max_columns, grid_index % max_columns, alignment=Qt.AlignmentFlag.AlignLeft)
                     self._bind_dynamic_merge_slider(mode, merge_widget, parameter, label, control)
-                layout.addWidget(row, alignment=Qt.AlignLeft)
+                layout.addWidget(row, alignment=Qt.AlignmentFlag.AlignLeft)
 
             container.setVisible(True)
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QObject
+from PyQt6.QtCore import QObject
 
 from services.generation_request import GenerationRequest
 from services.update_service import UpdateInfo

@@ -1,6 +1,6 @@
 """Interaction coverage for the Texture Studio element-tree widget."""
 
-from PySide6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication
 
 from services.texture.operation_descriptor import TextureOperationDescriptor
 from services.texture.operation_node import TextureOperationNode

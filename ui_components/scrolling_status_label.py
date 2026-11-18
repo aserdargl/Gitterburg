@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, Signal, QSize, Qt, QTimer
-from PySide6.QtGui import QCursor, QResizeEvent
-from PySide6.QtWidgets import QLabel, QSizePolicy, QWidget
+from PyQt6.QtCore import QEvent, pyqtSignal as Signal, QSize, Qt, QTimer
+from PyQt6.QtGui import QCursor, QResizeEvent
+from PyQt6.QtWidgets import QLabel, QSizePolicy, QWidget
 
 from ui_components.scrolling_status_constants import (
     SCROLL_INTERVAL_MS,

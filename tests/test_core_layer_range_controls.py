@@ -5,8 +5,8 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QGridLayout, QLabel, QVBoxLayout, QWidget
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QApplication, QGridLayout, QLabel, QVBoxLayout, QWidget
 
 from services.model_service_constants import (
     CORE_LAYER_CENTER_X_KEY,
@@ -62,8 +62,8 @@ class CoreLayerRangeControlsTest(unittest.TestCase):
         from ui_components.fusion_structure_size_controls import fusion_structure_size_widget_keys
         for key in fusion_structure_size_widget_keys():
             self.assertEqual(FUSION_SIZE_FIELD_WIDTH, structures[0][key].width())
-        self.assertTrue(grid.alignment() & Qt.AlignLeft)
-        self.assertTrue(all(label.alignment() & Qt.AlignLeft for label in labels))
+        self.assertTrue(grid.alignment() & Qt.AlignmentFlag.AlignLeft)
+        self.assertTrue(all(label.alignment() & Qt.AlignmentFlag.AlignLeft for label in labels))
 
 
     def test_boundary_input_displays_and_returns_millimeters(self) -> None:

@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from types import SimpleNamespace
 
-from PySide6.QtCore import QPoint
+from PyQt6.QtCore import QPoint
 
 from ui_components.scalar_bar_title_editor import (
     scalar_bar_title,

@@ -1,6 +1,6 @@
 """Load bundled icons through the application resource path."""
 
-from PySide6.QtGui import QIcon
+from PyQt6.QtGui import QIcon
 
 from resources import image_asset_path
 from .icon_button_constants import IconName

@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
-from PySide6.QtCore import QPoint
+from PyQt6.QtCore import QPoint
 
 from ui_components.scalar_bar_interaction_filter import (
     move_scalar_bar,

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from PySide6.QtWidgets import QApplication, QButtonGroup, QLineEdit, QPushButton
+from PyQt6.QtWidgets import QApplication, QButtonGroup, QLineEdit, QPushButton
 
 from services.advanced_porous_model_builder import _sandwich_binary
 from services.cad_sandwich_geometry import cad_sandwich_panels

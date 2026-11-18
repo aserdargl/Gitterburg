@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from typing import Any, cast
 
-from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QLineEdit
+from PyQt6.QtWidgets import QApplication, QCheckBox, QComboBox, QLineEdit
 
 from main_ui import GitterburgApp, LEFT_PANEL_STATE_FILE
 from core.acceleration_settings import (
@@ -411,7 +411,7 @@ class LeftPanelStatePersistenceTests(unittest.TestCase):
         )
 
     def test_settings_ui_cannot_restore_rust_disable_toggle(self):
-        from PySide6.QtWidgets import QCheckBox
+        from PyQt6.QtWidgets import QCheckBox
 
         w = self.window
         if w.theme_dialog is None:

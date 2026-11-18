@@ -1,7 +1,7 @@
 """Stable sizing and shared presentation for bottom commands."""
 
-from PySide6.QtCore import QEvent, QObject
-from PySide6.QtWidgets import QPushButton
+from PyQt6.QtCore import QEvent, QObject
+from PyQt6.QtWidgets import QPushButton
 
 from .command_bar_constants import (
     COMMAND_BUTTON_HEIGHT, COMMAND_BUTTON_PROPERTY, COMMAND_BUTTON_WIDTH,

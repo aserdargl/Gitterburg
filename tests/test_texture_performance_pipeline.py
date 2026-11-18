@@ -2,7 +2,7 @@
 
 import numpy as np
 import pyvista as pv
-from PySide6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication
 
 from services.texture.adaptive_preparation import prepare_adaptive_texture_mesh
 from services.texture.effect_thumbnail import build_effect_thumbnail

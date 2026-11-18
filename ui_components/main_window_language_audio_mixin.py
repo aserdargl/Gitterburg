@@ -1,9 +1,9 @@
 from pathlib import Path
 
-from PySide6.QtCore import QRect, Qt, QUrl, Slot
-from PySide6.QtGui import QPixmap
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QRect, Qt, QUrl, pyqtSlot as Slot
+from PyQt6.QtGui import QPixmap
+from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PyQt6.QtWidgets import (
     QDialog,
     QLabel,
     QPlainTextEdit,

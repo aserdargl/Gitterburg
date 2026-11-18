@@ -1,6 +1,6 @@
 """Shared structure form used by the Truss and TPMS feature modules."""
 
-from PySide6.QtWidgets import QLabel, QLineEdit, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QLabel, QLineEdit, QVBoxLayout, QWidget
 from localization import PAGE_TITLES, UI_LABELS
 from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X_LABEL, SAMPLE_WIDTH_Y_LABEL
 from services.structure_equation_choice import items_with_equation_choice

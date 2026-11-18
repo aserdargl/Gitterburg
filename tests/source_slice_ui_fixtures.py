@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtWidgets import QWidget
+from PyQt6.QtWidgets import QWidget
 
 from source_behavior_fixtures import clean_widgets as _clean_widgets
 

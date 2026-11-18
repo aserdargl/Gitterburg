@@ -16,7 +16,7 @@ def _pngs(path: Path) -> dict[str, Path]:
 
 
 def _compare_images(expected_path: Path, actual_path: Path, pixel_threshold: int) -> dict:
-    from PySide6.QtGui import QImage
+    from PyQt6.QtGui import QImage
 
     expected = QImage(str(expected_path))
     actual = QImage(str(actual_path))

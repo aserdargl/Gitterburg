@@ -27,7 +27,7 @@ def test_every_catalog_tab_is_enabled() -> None:
 def test_direct_cad_entrypoints_use_the_same_edition_policy(monkeypatch, clean_widgets):
     from types import SimpleNamespace
     from unittest.mock import Mock
-    from PySide6.QtWidgets import QWidget
+    from PyQt6.QtWidgets import QWidget
     from ui_components.workbench_toolbar import WorkbenchToolbar
     from ui_components.main_window_mode_state_mixin import MainWindowModeStateMixin
     import application_bootstrap as bootstrap

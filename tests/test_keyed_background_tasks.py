@@ -2,8 +2,8 @@
 from time import sleep
 from threading import Lock, Event
 
-from PySide6.QtCore import QThread
-from PySide6.QtWidgets import QLabel, QWidget
+from PyQt6.QtCore import QThread
+from PyQt6.QtWidgets import QLabel, QWidget
 
 from tests.qt_heartbeat import measure_operation
 from ui_components.background_task_mixin import BackgroundTaskMixin
@@ -125,7 +125,7 @@ def test_bounded_concurrency_and_fifo_lane():
 
 def test_destroyed_window_drops_delivery_and_releases_worker(qt_application):
     from ui_components.background_task_mixin import _RUNNING_TASKS
-    import shiboken6
+    import qt_compat as shiboken6
     host = TaskHost()
     delivered = []
     started = Event()

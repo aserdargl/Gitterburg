@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Shared button layout normalization helpers."""
 
-from PySide6.QtWidgets import QPushButton
+from PyQt6.QtWidgets import QPushButton
 
 from constants import ACTION_BUTTON_HEIGHT
 from .button_layout_constants import (

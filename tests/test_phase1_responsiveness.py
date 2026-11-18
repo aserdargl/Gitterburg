@@ -7,8 +7,8 @@ from uuid import uuid4
 import numpy as np
 import pyvista as pv
 import pytest
-from PySide6.QtCore import QProcess, QThread
-from PySide6.QtWidgets import QComboBox, QLabel, QLineEdit
+from PyQt6.QtCore import QProcess, QThread
+from PyQt6.QtWidgets import QComboBox, QLabel, QLineEdit
 
 from services.region_project_domain import RegionProject
 from services.result import Result

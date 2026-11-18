@@ -825,7 +825,7 @@ def run_setup_pyinstaller(setup_name: str, setup_zip: Path, wizard: Path) -> Non
         "--add-data", "installer_assets\\setup_media\\setup_slide_03.bmp;.",
         "--add-data", "installer_assets\\setup_media\\setup_slide_04.bmp;.",
         "--add-data", "installer_assets\\gitterburg_auto_update.ps1;.",
-        "--add-data", "LICENSE.md;.", "--add-data", f"{setup_zip};.", str(wizard),
+        "--add-data", "LICENSE.md;.", "--add-data", "LICENSE;.", "--add-data", f"{setup_zip};.", str(wizard),
     ]
     run_pyinstaller(command, SETUP_PACKAGE_PROGRESS_START, SETUP_PACKAGE_PROGRESS_END)
 

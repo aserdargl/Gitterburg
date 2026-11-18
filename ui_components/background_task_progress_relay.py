@@ -2,9 +2,9 @@
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QObject, QCoreApplication, Signal, Slot
+from PyQt6.QtCore import QObject, QCoreApplication, pyqtSignal as Signal, pyqtSlot as Slot
 from weakref import WeakMethod
-from shiboken6 import isValid
+from qt_compat import isValid
 
 
 class BackgroundTaskProgressRelay(QObject):
@@ -34,7 +34,7 @@ class BackgroundTaskCompletionRelay(QObject):
 
     def __init__(self) -> None:
         super().__init__(QCoreApplication.instance())
-        from PySide6.QtCore import Qt
+        from PyQt6.QtCore import Qt
         self.completed.connect(self.deliver, Qt.ConnectionType.QueuedConnection)
 
     @Slot(object)

@@ -107,7 +107,7 @@ class HybridDensityThicknessTest(unittest.TestCase):
         self.assertEqual("Density", button.text())
 
     def test_fusion_structure_rows_identify_density_and_cell_controls(self):
-        from PySide6.QtWidgets import QLabel, QCheckBox
+        from PyQt6.QtWidgets import QLabel, QCheckBox
 
         w = self.window
         select_mode(w, "fusion", "Fusion")

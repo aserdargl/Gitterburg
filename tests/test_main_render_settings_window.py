@@ -56,8 +56,8 @@ class MainRenderSettingsWindowTest(unittest.TestCase):
 
     def test_render_exposes_material_color_without_duplicate_view_controls(self):
         from unittest.mock import patch
-        from PySide6.QtGui import QColor
-        from PySide6.QtWidgets import QGroupBox
+        from PyQt6.QtGui import QColor
+        from PyQt6.QtWidgets import QGroupBox
 
         settings = self.settings()
         self.assertTrue(
@@ -176,8 +176,8 @@ class MainRenderSettingsWindowTest(unittest.TestCase):
             self.assertEqual(1, refresh.call_count)
 
     def test_settings_window_is_owned_and_closed_with_the_application(self):
-        from PySide6.QtCore import QCoreApplication, QEvent
-        from shiboken6 import isValid
+        from PyQt6.QtCore import QCoreApplication, QEvent
+        from qt_compat import isValid
 
         settings = self.settings()
         self.assertIs(self.window, settings.parentWidget())
@@ -224,7 +224,7 @@ class MainRenderSettingsWindowTest(unittest.TestCase):
             self.assertFalse(hasattr(settings, name), name)
 
     def test_display_remains_the_canonical_control_source(self):
-        from PySide6.QtWidgets import QPushButton
+        from PyQt6.QtWidgets import QPushButton
 
         w = self.window
         for button in (w.gradient_button, w.field_view_button):

@@ -1,6 +1,6 @@
 """Truss page entry point and family-specific editor action."""
 
-from PySide6.QtWidgets import QPushButton
+from PyQt6.QtWidgets import QPushButton
 from constants import CUSTOM_STRUT_EDIT_BUTTON_TEXT, CUSTOM_STRUT_ITEM
 from ui_components.custom_strut_editor_dialog import show_custom_strut_editor
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtWidgets import (
+from PyQt6.QtWidgets import (
     QComboBox, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLabel,
     QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )

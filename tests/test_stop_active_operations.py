@@ -2,8 +2,8 @@
 from types import SimpleNamespace
 from unittest.mock import Mock
 import pytest
-from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import QWidget
+from PyQt6.QtGui import QCloseEvent
+from PyQt6.QtWidgets import QWidget
 from source_behavior_fixtures import clean_widgets as clean_widgets
 from ui_components.main_window_geometry_project_mixin import MainWindowGeometryProjectMixin
 from ui_components.main_window_mode_state_mixin import MainWindowModeStateMixin

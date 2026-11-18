@@ -24,7 +24,7 @@ if str(ROOT) not in sys.path:
 
 def _window(app):
     import main_ui
-    from PySide6.QtCore import Qt
+    from PyQt6.QtCore import Qt
     from ui_components.main_window_state import MainWindowInitialState
 
     main_ui.GitterburgApp.check_for_updates_silent = lambda self: None
@@ -65,8 +65,8 @@ def _save(window, name: str) -> None:
 
 
 def _select_surface(app, window) -> None:
-    from PySide6.QtCore import Qt
-    from PySide6.QtTest import QTest
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
     from tools.capture_ui_screenshots import _settle
 
     x_position, y_position = _surface_display_position(window)
@@ -88,8 +88,8 @@ def _select_surface(app, window) -> None:
 
 
 def _assert_camera_drag(app, window) -> None:
-    from PySide6.QtCore import QPoint, Qt
-    from PySide6.QtTest import QTest
+    from PyQt6.QtCore import QPoint, Qt
+    from PyQt6.QtTest import QTest
     from tools.capture_ui_screenshots import _settle
 
     widget = window.preview_vtk_widget
@@ -106,7 +106,7 @@ def _assert_camera_drag(app, window) -> None:
 
 
 def _surface_qt_position(window, x_position: int, y_position: int):
-    from PySide6.QtCore import QPoint
+    from PyQt6.QtCore import QPoint
 
     return QPoint(x_position, window.preview_vtk_widget.height() - y_position - 1)
 
@@ -136,8 +136,8 @@ def _add_attached_solid(app, window) -> None:
 
 
 def _clear_surface(app, window) -> None:
-    from PySide6.QtCore import QPoint, Qt
-    from PySide6.QtTest import QTest
+    from PyQt6.QtCore import QPoint, Qt
+    from PyQt6.QtTest import QTest
     from tools.capture_ui_screenshots import _settle
 
     QTest.mouseClick(window.preview_vtk_widget, Qt.MouseButton.LeftButton, pos=QPoint(5, 5))
@@ -158,7 +158,7 @@ def _select_surface_direct(window) -> None:
 
 def main() -> int:
     """Run the live Gitterburg surface-interaction capture."""
-    from PySide6.QtWidgets import QApplication
+    from PyQt6.QtWidgets import QApplication
     from services.solid_primitive_constants import SOLID_BOX, SOLID_SURFACE_XY
     from tools.capture_ui_screenshots import _settle
 
@@ -173,7 +173,7 @@ def main() -> int:
 
 
 def _configure_surface_format() -> None:
-    from PySide6.QtGui import QSurfaceFormat
+    from PyQt6.QtGui import QSurfaceFormat
 
     surface_format = QSurfaceFormat()
     surface_format.setDepthBufferSize(DEPTH_BUFFER_SIZE)

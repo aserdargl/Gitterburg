@@ -1,6 +1,6 @@
 from .inspector_sections import prepend_cell_rows
-from PySide6.QtGui import QFont
-from PySide6.QtWidgets import (
+from PyQt6.QtGui import QFont
+from PyQt6.QtWidgets import (
     QCheckBox, QGroupBox, QLabel, QLineEdit,
     QHBoxLayout, QPushButton, QVBoxLayout, QWidget,
 )

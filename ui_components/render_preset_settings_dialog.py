@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (
+from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import (
     QColorDialog,
     QDialog,
     QDialogButtonBox,

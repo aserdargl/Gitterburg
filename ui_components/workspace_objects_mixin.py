@@ -1,7 +1,7 @@
 """Main-window commands for the shared object library."""
 
-from PySide6.QtWidgets import QInputDialog, QPushButton
-from PySide6.QtCore import QPoint, QSize
+from PyQt6.QtWidgets import QInputDialog, QPushButton
+from PyQt6.QtCore import QPoint, QSize
 
 from services.workspace_objects import capture_product_surface, freeze_product_source, object_surface, snapshot_surface
 from ui_components.message_dialogs import show_info_box

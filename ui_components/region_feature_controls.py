@@ -1,6 +1,6 @@
 """Per-region Gradient and Hybrid controls for CAD Region Studio."""
 
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from services.region_feature_values import FEATURE_AXES, FEATURE_MODES
 from services.structure_item_catalog import structure_items_for_family

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import traceback
 
-from PySide6.QtWidgets import (
+from PyQt6.QtWidgets import (
     QLabel,
     QMessageBox,
     QTextEdit,
@@ -48,7 +48,7 @@ def show_message_box(
     text: str,
     informative_text: str | None = None,
     details: str | None = None,
-    buttons: QMessageBox.StandardButtons = QMessageBox.StandardButton.Ok,
+    buttons: QMessageBox.StandardButton = QMessageBox.StandardButton.Ok,
     default_button: QMessageBox.StandardButton = QMessageBox.StandardButton.Ok,
     source_error: object | None = None,
 ) -> QMessageBox.StandardButton:
@@ -72,7 +72,7 @@ def show_question_box(
     parent: QWidget | None,
     title: str,
     text: str,
-    buttons: QMessageBox.StandardButtons = QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+    buttons: QMessageBox.StandardButton = QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
     default_button: QMessageBox.StandardButton = QMessageBox.StandardButton.Yes,
     informative_text: str | None = None,
 ) -> QMessageBox.StandardButton:

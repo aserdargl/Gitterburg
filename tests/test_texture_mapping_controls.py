@@ -1,6 +1,6 @@
 """Regression tests for Texture Mapping & Blend controls."""
 
-from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from ui_components.custom_widgets import _NoScrollSlider
 from ui_components.texture_studio_mixin import TextureStudioPageMixin

@@ -10,8 +10,8 @@ from tests.qt_runtime_isolation import qt_runtime_isolation  # noqa: F401
 @pytest.fixture(scope="session", autouse=True)
 def qt_application():
     """Keep Qt alive and supply fonts absent from Windows' offscreen plugin."""
-    from PySide6.QtGui import QFontDatabase
-    from PySide6.QtWidgets import QApplication
+    from PyQt6.QtGui import QFontDatabase
+    from PyQt6.QtWidgets import QApplication
 
     app = QApplication.instance() or QApplication([])
     if os.name == "nt" and not QFontDatabase.families():

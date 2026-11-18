@@ -3,8 +3,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 import pytest
 import numpy as np
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QAbstractItemView, QLabel, QPushButton, QSpinBox, QWidget
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QAbstractItemView, QLabel, QPushButton, QSpinBox, QWidget
 from constants import (SECTION_POSITION_MIN, SECTION_POSITION_MAX, SECTION_ANALYSIS_SAMPLE_MIN,
                        SECTION_ANALYSIS_SAMPLE_MAX, SECTION_ADVANCED_PRECISION_SPINBOX_WIDTH,
                        SECTION_ADVANCED_CONTROL_LABEL_HEIGHT, C_BTN_GREEN)
@@ -186,23 +186,23 @@ def test_section_advanced_buttons_labels_alignment_and_steppers(dialogs):
         assert not label.font().bold()
     for spin in (dialog.precision_spin, dialog.start_percent_spin, dialog.end_percent_spin):
         assert spin.property("stepperFamily") == "GitterburgCompactStepper"
-        assert spin.buttonSymbols() == QSpinBox.UpDownArrows
+        assert spin.buttonSymbols() == QSpinBox.ButtonSymbols.UpDownArrows
         margins = spin.lineEdit().textMargins()
         assert (margins.left(), margins.top(), margins.right(), margins.bottom()) == (0, 0, 0, 0)
 
 def test_section_advanced_table_is_range_selectable_and_copyable(dialogs):
-    from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QTableWidgetSelectionRange
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication, QTableWidgetSelectionRange
     _, _, dialog = dialogs
     profile = [(0.125, 1.0), (0.375, 2.0), (0.625, None)]
     dialog.set_profile(profile)
     assert dialog.chart.profile == profile
     assert dialog.table.rowCount() == 3 and dialog.table.columnCount() == 2
-    assert dialog.table.selectionMode() == QAbstractItemView.ExtendedSelection
-    assert dialog.table.selectionBehavior() == QAbstractItemView.SelectItems
+    assert dialog.table.selectionMode() == QAbstractItemView.SelectionMode.ExtendedSelection
+    assert dialog.table.selectionBehavior() == QAbstractItemView.SelectionBehavior.SelectItems
     assert float(dialog.table.item(0, 0).text()) == pytest.approx(0.12)
     dialog.table.setRangeSelected(QTableWidgetSelectionRange(0, 0, 1, 1), True)
-    QTest.keyClick(dialog.table, Qt.Key_C, Qt.ControlModifier)
+    QTest.keyClick(dialog.table, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
     assert QApplication.clipboard().text() == dialog.table.selected_cells_text()
     assert "1.000000" in QApplication.clipboard().text()
 
@@ -243,12 +243,12 @@ def test_cut_face_mesh_is_surface_fill_not_slab():
 
 def test_display_dialog_section_cut_controls_stay_inline_and_state_has_no_cap(appearance):
     window = appearance
-    from PySide6.QtWidgets import QHBoxLayout
+    from PyQt6.QtWidgets import QHBoxLayout
     from constants import APPEARANCE_SECTION_GROUP_HEIGHT
     group = window.section_group
     assert isinstance(group.layout(), QHBoxLayout)
     assert group.height() == APPEARANCE_SECTION_GROUP_HEIGHT
-    assert group.layout().alignment() == Qt.AlignLeft | Qt.AlignTop
+    assert group.layout().alignment() == Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
     assert group.layout().indexOf(window.section_toggle) >= 0
     assert group.layout().indexOf(window.section_controls_button) >= 0
     assert not hasattr(window, "section_quick_slider")
@@ -313,7 +313,7 @@ def test_multiple_section_profile_uses_selected_region_mesh(host):
 
 
 def test_profile_worker_keeps_dialog_axis_range_precision_and_sample(host, monkeypatch):
-    from PySide6.QtCore import QObject, Signal
+    from PyQt6.QtCore import QObject, pyqtSignal as Signal
 
     class DormantThread(QObject):
         started = Signal()

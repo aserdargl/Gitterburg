@@ -7,7 +7,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from types import SimpleNamespace
 
-from PySide6.QtWidgets import QApplication, QGroupBox, QSplitter, QTextEdit
+from PyQt6.QtWidgets import QApplication, QGroupBox, QSplitter, QTextEdit
 
 from ui_components.status_message_dialog import StatusMessageDialog
 from ui_components.status_message_dialog_constants import (

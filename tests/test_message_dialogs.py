@@ -3,8 +3,8 @@ from __future__ import annotations
 import os
 import unittest
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QTextEdit
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QApplication, QLabel, QMessageBox, QTextEdit
 
 from ui_components.detailed_error_dialog import DetailedErrorDialog
 from ui_components.error_dialog_constants import (

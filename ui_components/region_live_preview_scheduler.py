@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import QTimer
+from PyQt6.QtCore import QTimer
 
 from ui_components.region_live_preview_constants import (
     REGION_LIVE_PREVIEW_INTERVAL_MS,

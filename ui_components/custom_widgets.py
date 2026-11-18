@@ -1,7 +1,7 @@
 import colorsys
-from PySide6.QtCore import QEvent, QObject, QPoint, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QApplication, QAbstractSpinBox, QComboBox, QHBoxLayout, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSlider, QWidget
+from PyQt6.QtCore import QEvent, QObject, QPoint, Qt, pyqtSignal as Signal
+from PyQt6.QtGui import QColor, QPainter, QPen
+from PyQt6.QtWidgets import QApplication, QAbstractSpinBox, QComboBox, QHBoxLayout, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSlider, QWidget
 
 from constants import (
     DISPLAY_TONE_CURVE_EXPONENT,

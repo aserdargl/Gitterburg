@@ -4,8 +4,8 @@ from threading import Thread
 from pathlib import Path
 import os
 
-from PySide6.QtCore import QObject, QTimer, Signal
-from PySide6.QtWidgets import QCheckBox, QGroupBox, QLabel, QMessageBox, QVBoxLayout
+from PyQt6.QtCore import QObject, QTimer, pyqtSignal as Signal
+from PyQt6.QtWidgets import QCheckBox, QGroupBox, QLabel, QMessageBox, QVBoxLayout
 
 from branding import active_brand
 from services.app_data_paths import app_data_dir

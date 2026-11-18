@@ -54,6 +54,7 @@ for asset in Path("assets").rglob("*"):
     if asset.is_file():
         datas.append((str(asset), str(asset.parent)))
 datas.append(("LICENSE.md", "."))
+datas.append(("LICENSE", "."))
 datas.append(("version.txt", "."))
 
 a = Analysis(

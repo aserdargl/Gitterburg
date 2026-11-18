@@ -1,5 +1,5 @@
 from source_behavior_fixtures import select_mode
-from PySide6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication
 
 from constants import C_BTN_BLUE
 from ui_components.button_factory import make_header_icon_button
@@ -114,7 +114,7 @@ class _HeaderActionProbe:
 
 
 def test_old_coordinate_combo_path_is_removed(window):
-    from PySide6.QtWidgets import QComboBox
+    from PyQt6.QtWidgets import QComboBox
 
     select_mode(window, "lattice", "Normal")
     selector = window.coordinate_system_selectors["Normal"]

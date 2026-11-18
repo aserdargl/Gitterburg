@@ -1,7 +1,7 @@
 """Paint the common inspector disclosure header without native title glyphs."""
 
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
+from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
 
 from constants import (
     C_TEXT_BLUE, COLLAPSIBLE_GROUP_TITLE_CLICK_HEIGHT,

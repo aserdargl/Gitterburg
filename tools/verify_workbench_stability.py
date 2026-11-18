@@ -79,8 +79,8 @@ def _verify_single_viewport(window, app) -> dict[str, object]:
 
 
 def _camera_drag_rotates(app, window) -> bool:
-    from PySide6.QtCore import QPoint, Qt
-    from PySide6.QtTest import QTest
+    from PyQt6.QtCore import QPoint, Qt
+    from PyQt6.QtTest import QTest
 
     widget = window.preview_vtk_widget
     start = QPoint(widget.width() // 2, widget.height() // 2)
@@ -110,7 +110,7 @@ def _single_view_result(
 
 def main() -> int:
     """Run the live workbench stability verification."""
-    from PySide6.QtWidgets import QApplication
+    from PyQt6.QtWidgets import QApplication
 
     app = QApplication.instance() or QApplication(sys.argv)
     window = _prepare_verification(app)

@@ -6,9 +6,9 @@ from pathlib import Path
 from sys import argv
 from threading import Thread
 
-from PySide6.QtCore import QTimer
-from PySide6.QtGui import QSurfaceFormat
-from PySide6.QtWidgets import QApplication, QStyleFactory
+from PyQt6.QtCore import QTimer
+from PyQt6.QtGui import QSurfaceFormat
+from PyQt6.QtWidgets import QApplication, QStyleFactory
 
 from core.acceleration_settings import set_rust_acceleration_enabled
 from core.rust_backend import RustGridBackend

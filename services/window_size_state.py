@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QObject, QEvent
-from PySide6.QtWidgets import QWidget
+from PyQt6.QtCore import QByteArray, QObject, QEvent
+from PyQt6.QtWidgets import QWidget
 
 from constants import (
     WINDOW_GEOMETRY_KEY_MAIN_WINDOW,

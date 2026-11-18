@@ -104,7 +104,7 @@ def test_cleanup_only_old_orphans_and_never_live_owners(isolated_work):
 
 
 def test_settings_field_and_picker_persist(qt_application, isolated_work):
-    from PySide6.QtWidgets import QLineEdit, QPushButton
+    from PyQt6.QtWidgets import QLineEdit, QPushButton
     from ui_components.work_directory_settings import build_work_directory_settings
     group = build_work_directory_settings(None)
     editor = group.findChild(QLineEdit)

@@ -5,8 +5,8 @@ import pytest
 from source_behavior_fixtures import clean_widgets as clean_widgets
 from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QApplication
 
 from ui_components.custom_widgets import _NoScrollSlider
 

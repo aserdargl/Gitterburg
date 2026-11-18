@@ -5,7 +5,7 @@ import sys
 
 
 PROGRESS_THREAD_PROBE = """
-from PySide6.QtCore import QCoreApplication, QObject, QThread, Qt, QTimer
+from PyQt6.QtCore import QCoreApplication, QObject, QThread, Qt, QTimer
 from services.background_task_worker import BackgroundTaskWorker
 from ui_components.background_task_progress_relay import BackgroundTaskProgressRelay
 

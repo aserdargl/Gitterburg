@@ -1,6 +1,6 @@
 """Shared color styling for sequential structure cards."""
 
-from PySide6.QtGui import QColor
+from PyQt6.QtGui import QColor
 
 from constants import C_BORDER
 

@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent
-from PySide6.QtWidgets import QApplication
+from PyQt6.QtCore import QCoreApplication, QEvent
+from PyQt6.QtWidgets import QApplication
 
 from mode_catalog import FUSION_METHOD_DEFAULTS
 from source_behavior_fixtures import behavior_window as _behavior_window  # noqa: F401

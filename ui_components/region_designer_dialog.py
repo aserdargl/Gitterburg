@@ -3,9 +3,9 @@ from __future__ import annotations
 import logging
 
 
-from PySide6.QtCore import QPoint, QLocale, Qt
-from PySide6.QtGui import QBrush, QColor, QPalette
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QPoint, QLocale, Qt
+from PyQt6.QtGui import QBrush, QColor, QPalette
+from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QComboBox,

@@ -5,7 +5,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QFrame, QPushButton
+from PyQt6.QtWidgets import QApplication, QFrame, QPushButton
 
 from ui_components.scrolling_status_label import ScrollingStatusLabel
 from ui_components.status_notification_controller import StatusNotificationController

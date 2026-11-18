@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QIcon, QImage, QPixmap
-from PySide6.QtWidgets import QButtonGroup, QGridLayout, QToolButton, QWidget
+from PyQt6.QtCore import QSize, Qt, pyqtSignal as Signal
+from PyQt6.QtGui import QIcon, QImage, QPixmap
+from PyQt6.QtWidgets import QButtonGroup, QGridLayout, QToolButton, QWidget
 
 from services.texture.effect_thumbnail import build_effect_thumbnail
 from ui_components.button_styles import texture_effect_button_style

@@ -3,8 +3,8 @@ from source_behavior_fixtures import behavior_window as behavior_window
 from types import SimpleNamespace
 from unittest.mock import Mock
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QLabel, QPushButton, QWidget
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QComboBox, QLabel, QPushButton, QWidget
 from constants import MESH_UNIT_COMBO_WIDTH, STICKY_MESH_INPUT_WIDTH
 from source_behavior_fixtures import containing_layout, select_mode, clean_widgets as clean_widgets
 from ui_components.main_window_layout import MainWindowLayoutMixin
@@ -93,7 +93,7 @@ def test_export_actions_keep_surface_fem_and_step_paths_distinct(window, monkeyp
 
 def test_solid_phase_right_click_path_stays_removed(window):
     assert window.sticky_generate_btn.actions() == []
-    assert window.sticky_generate_btn.contextMenuPolicy() != Qt.ActionsContextMenu
+    assert window.sticky_generate_btn.contextMenuPolicy() != Qt.ContextMenuPolicy.ActionsContextMenu
     assert not hasattr(window, "_show_generate_context_menu")
 
 
@@ -140,10 +140,10 @@ def test_display_mesh_edges_toggle_is_blue_only_when_checked(window):
 
 
 def test_status_bar_text_is_selectable(window):
-    assert window.status.findChild(QLabel).textInteractionFlags() & Qt.TextSelectableByMouse
-    assert window.status.findChild(QLabel).textInteractionFlags() & Qt.TextSelectableByKeyboard
-    assert window.status.focusPolicy() == Qt.ClickFocus
-    assert window.status.cursor().shape() == Qt.IBeamCursor
+    assert window.status.findChild(QLabel).textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse
+    assert window.status.findChild(QLabel).textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByKeyboard
+    assert window.status.focusPolicy() == Qt.FocusPolicy.ClickFocus
+    assert window.status.cursor().shape() == Qt.CursorShape.IBeamCursor
 
 
 def test_status_stop_button_follows_sound_button(window):

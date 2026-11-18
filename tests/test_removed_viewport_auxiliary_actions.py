@@ -16,7 +16,7 @@ REMOVED_IDENTIFIERS = (
 
 def test_removed_actions_cannot_return_through_source_or_legacy_state(window):
     """Assembled controls and saved projects ignore removed appearance options."""
-    from PySide6.QtWidgets import QPushButton
+    from PyQt6.QtWidgets import QPushButton
     from ui_components.render_camera_scene_mixin import RenderCameraSceneMixin
 
     for name in REMOVED_IDENTIFIERS:

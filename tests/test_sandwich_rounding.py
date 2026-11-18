@@ -5,13 +5,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from types import SimpleNamespace
 import unittest
 import numpy as np
-from PySide6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication
 
 from services.advanced_porous_model_builder import _sandwich_binary
 from services.sandwich_rounding import rounded_sandwich_union
 from services.model_value_validator import _validate_sandwich_values
 from ui_components.sandwich_rounding_controls import create_sandwich_rounding_row
-from PySide6.QtWidgets import QPushButton
+from PyQt6.QtWidgets import QPushButton
 
 
 def _corner(axis):

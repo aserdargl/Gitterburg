@@ -3,10 +3,10 @@ import gc
 from time import monotonic
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent, QTimer
-from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QWidget
-from shiboken6 import isValid
+from PyQt6.QtCore import QCoreApplication, QEvent, QTimer
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication, QWidget
+from qt_compat import isValid
 
 
 def drain_qt_runtime(timeout_seconds=10):

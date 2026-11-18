@@ -6,9 +6,9 @@ from source_behavior_fixtures import behavior_window  # noqa: F401
 
 from services.tpms_morph_field import MORPH_MODE, MorphParameters
 from services.model_service import generate_model
-from PySide6.QtCore import Qt
-from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QLabel
+from PyQt6.QtCore import Qt
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QLabel
 
 
 def test_truss_morph_preserves_controls_across_tpms_switch(window):

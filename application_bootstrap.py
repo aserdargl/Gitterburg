@@ -4,9 +4,9 @@ import sys
 from collections.abc import Callable, Sequence
 from multiprocessing import freeze_support
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QIcon, QPixmap, QSurfaceFormat
-from PySide6.QtWidgets import QApplication, QMainWindow, QSplashScreen, QStyleFactory
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtGui import QIcon, QPixmap, QSurfaceFormat
+from PyQt6.QtWidgets import QApplication, QMainWindow, QSplashScreen, QStyleFactory
 
 from ui_components.text_selection import install_text_selection
 
@@ -141,6 +141,9 @@ def build_application(arguments: Sequence[str]) -> QApplication:
     """Build the Qt application after applying process-level configuration."""
     configure_windows_taskbar_identity()
     configure_surface_format()
+    from qt_compat import install_exception_hook
+
+    install_exception_hook()  # PyQt6 would otherwise abort on errors in Qt callbacks
     app = QApplication(list(arguments))
     install_text_selection(app)
     from ui_components.datenburg_theme import install_button_shadows

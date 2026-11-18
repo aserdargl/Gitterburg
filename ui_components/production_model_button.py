@@ -1,7 +1,7 @@
 """Persistent generation format selector beside Generate."""
 
-from PySide6.QtGui import QActionGroup
-from PySide6.QtWidgets import QMenu, QPushButton
+from PyQt6.QtGui import QActionGroup
+from PyQt6.QtWidgets import QMenu, QPushButton
 from ui_components.cad_surface_settings import add_cad_surface_settings
 
 from services.production_model_constants import CAD_SUPPORT_NOTICE

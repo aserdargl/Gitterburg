@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import csv
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPaintEvent, QPen
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPaintEvent, QPen
+from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
     QDoubleSpinBox,
@@ -90,10 +90,10 @@ class SectionControlDialog(QDialog):
         self.axis_buttons: dict[str, QPushButton] = {}
         self.setObjectName("SectionControlDialog")
         self.setWindowFlags(
-            Qt.Window
-            | Qt.WindowCloseButtonHint
-            | Qt.WindowMinimizeButtonHint
-            | Qt.WindowMaximizeButtonHint
+            Qt.WindowType.Window
+            | Qt.WindowType.WindowCloseButtonHint
+            | Qt.WindowType.WindowMinimizeButtonHint
+            | Qt.WindowType.WindowMaximizeButtonHint
         )
         self.setWindowTitle("Section Controls")
         self.setMinimumWidth(SECTION_DIALOG_WIDTH)

@@ -1,7 +1,7 @@
 """Cancellable background import and topology solver jobs."""
 from threading import Event
 
-from PySide6.QtCore import QThread, Signal
+from PyQt6.QtCore import QThread, pyqtSignal as Signal
 
 from services.result import Result
 

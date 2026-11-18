@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtWidgets import QWidget, QPushButton
+from PyQt6.QtWidgets import QWidget, QPushButton
 
 from source_behavior_fixtures import clean_widgets  # noqa: F401
 from ui_components import export_notification as notification

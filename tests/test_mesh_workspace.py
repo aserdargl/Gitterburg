@@ -40,7 +40,7 @@ import pytest
 from source_behavior_fixtures import clean_widgets  # noqa: F401
 from ui_components.mode_page_core_mixin import ModePageCoreMixin
 from ui_components.collapsible_group_box import create_collapsible_group_box
-from PySide6.QtWidgets import QPushButton
+from PyQt6.QtWidgets import QPushButton
 
 pytestmark = pytest.mark.usefixtures("clean_widgets")
 
@@ -81,7 +81,7 @@ class MeshWorkspaceTest(unittest.TestCase):
 
     def test_fem_mesh_dialog_reuses_workspace_controls(self):
         from unittest.mock import Mock, patch
-        from PySide6.QtWidgets import QWidget
+        from PyQt6.QtWidgets import QWidget
 
         page = _MeshPageHost()
         page.app = QWidget()
@@ -257,7 +257,7 @@ class MeshWorkspaceTest(unittest.TestCase):
             callback.assert_called_once_with()
 
     def test_local_refinement_is_closed_and_separate_from_preparation(self):
-        from PySide6.QtWidgets import QComboBox
+        from PyQt6.QtWidgets import QComboBox
 
         page = _MeshPageHost()
         preparation = page._create_mesh_preparation_group()
@@ -269,8 +269,8 @@ class MeshWorkspaceTest(unittest.TestCase):
         self.assertEqual(["Refresh", "Solver Export"], [b.text() for b in buttons])
 
     def test_region_density_uses_compact_label_spacing(self):
-        from PySide6.QtWidgets import QWidget, QLineEdit
-        from PySide6.QtCore import Qt
+        from PyQt6.QtWidgets import QWidget, QLineEdit
+        from PyQt6.QtCore import Qt
         from constants import (
             MESH_REGION_LABEL_WIDTH,
             MESH_REGION_GRID_HORIZONTAL_SPACING,
@@ -300,7 +300,7 @@ class MeshWorkspaceTest(unittest.TestCase):
 
     def test_region_density_action_uses_dynamic_row(self):
         from unittest.mock import Mock
-        from PySide6.QtWidgets import QWidget
+        from PyQt6.QtWidgets import QWidget
 
         page = _MeshPageHost()
         page._apply_region_density_to_current_mesh = Mock()

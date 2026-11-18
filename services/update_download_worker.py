@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, Signal, Slot
+from PyQt6.QtCore import QObject, pyqtSignal as Signal, pyqtSlot as Slot
 
 from services.installer_downloader_protocol import InstallerDownloaderProtocol
 from services.update_service import UpdateInfo

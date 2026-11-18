@@ -1,6 +1,6 @@
 """Qt VTK interactor that delegates wheel zoom to a focused controller."""
 
-from PySide6.QtCore import Qt
+from PyQt6.QtCore import Qt
 from vtkmodules.qt.QVTKRenderWindowInteractor import QVTKRenderWindowInteractor
 
 

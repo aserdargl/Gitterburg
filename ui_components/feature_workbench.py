@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from .command_bar import CommandBar
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import (
     QFrame, QHeaderView, QHBoxLayout, QMenu, QPushButton, QStyle,
     QSizePolicy, QTreeWidget, QTreeWidgetItem,
 )

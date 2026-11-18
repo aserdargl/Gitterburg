@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 
-import shiboken6
+import qt_compat as shiboken6
 
-from PySide6.QtCore import QObject, Qt
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QObject, Qt
+from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import (
     QColorDialog,
     QCheckBox,
     QComboBox,

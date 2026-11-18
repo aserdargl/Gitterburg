@@ -1,6 +1,6 @@
 """Region card wall controls and recipe synchronization."""
 
-from PySide6.QtWidgets import QComboBox, QLabel
+from PyQt6.QtWidgets import QComboBox, QLabel
 from source_behavior_fixtures import clean_widgets as _clean_widgets
 
 clean_widgets = _clean_widgets

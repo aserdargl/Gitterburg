@@ -3,8 +3,8 @@ from __future__ import annotations
 import os
 from types import SimpleNamespace
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QLineEdit, QWidget
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QApplication, QLineEdit, QWidget
 
 from ui_components.live_input_validation_controller import LiveInputValidationController
 import ui_components.main_window_generation_mixin as generation_module

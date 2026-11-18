@@ -286,7 +286,7 @@ def test_texture_workspaces_render_the_editable_source_mesh() -> None:
 
 
 def test_projection_order_survives_language_changes_and_collects_correct_modes():
-    from PySide6.QtWidgets import QApplication, QComboBox
+    from PyQt6.QtWidgets import QApplication, QComboBox
     from ui_components.language_update_helpers import TEXTURE_STUDIO_PROJECTION_ITEMS, _replace_combo_items
     from ui_components.texture_operation_editor import PROJECTION_INDEX
 

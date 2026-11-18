@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from enum import Enum
 
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QPushButton
+from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import QPushButton
 
 from constants import (
     BUTTON_BORDER_RADIUS_PX,

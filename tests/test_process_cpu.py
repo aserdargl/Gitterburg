@@ -50,7 +50,7 @@ def test_readout_forms_show_cpu_use():
 def test_controller_reports_live_then_average_cores(qt_application):
     from unittest.mock import Mock
 
-    from PySide6.QtWidgets import QWidget
+    from PyQt6.QtWidgets import QWidget
 
     from ui_components.chunked_generation_controller import ChunkedGenerationController
 

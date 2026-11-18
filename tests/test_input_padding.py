@@ -50,7 +50,7 @@ def test_dropdown_right_padding_is_zero_in_shared_styles():
     )
 
     from types import SimpleNamespace
-    from PySide6.QtWidgets import QComboBox
+    from PyQt6.QtWidgets import QComboBox
     from ui_components.mode_page_fields_mixin import ModePageFieldsMixin
     from ui_components.ui_edit_mixin import UiEditMixin
 

@@ -110,7 +110,7 @@ class SurfaceInteractionController:
         def commit(results):
             if revision != self._target_revision:
                 return
-            from PySide6.QtCore import QCoreApplication, QThread
+            from PyQt6.QtCore import QCoreApplication, QThread
             if QThread.currentThread() != QCoreApplication.instance().thread():
                 raise RuntimeError("Selection commit belongs to the GUI thread.")
             self._clear_mode_actors()
@@ -176,7 +176,7 @@ class SurfaceInteractionController:
         self._set_hover(hit)
 
     def _schedule_trailing_hover(self, remaining):
-        from PySide6.QtCore import QCoreApplication, QTimer
+        from PyQt6.QtCore import QCoreApplication, QTimer
         if self._hover_timer is None:
             self._hover_timer = QTimer(QCoreApplication.instance())
             self._hover_timer.setSingleShot(True)
@@ -279,7 +279,7 @@ class SurfaceInteractionController:
             self._remove_actor(target.selection_actor)
 
     def _pick(self, position: tuple[int, int], reuse_hover: bool = False) -> SurfaceHit | None:
-        from PySide6.QtCore import QCoreApplication, QThread
+        from PyQt6.QtCore import QCoreApplication, QThread
         app = QCoreApplication.instance()
         if app is not None and QThread.currentThread() != app.thread():
             raise RuntimeError("Viewport picking belongs to the GUI thread.")

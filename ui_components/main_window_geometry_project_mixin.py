@@ -3,8 +3,8 @@ from services.render_scheduler import request_plotter_render
 from services.serial_settings_writer import settings_writer
 
 from pathlib import Path
-from PySide6.QtCore import QTimer, Qt
-from PySide6.QtWidgets import QInputDialog
+from PyQt6.QtCore import QTimer, Qt
+from PyQt6.QtWidgets import QInputDialog
 
 from services.file_dialog_history import get_open_file_name, get_save_file_name
 from services.import_geometry_constants import IMPORT_GEOMETRY_FILTER

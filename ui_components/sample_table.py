@@ -3,9 +3,9 @@
 import csv
 import io
 
-from PySide6.QtCore import QByteArray, Qt, Signal
-from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QByteArray, Qt, pyqtSignal as Signal
+from PyQt6.QtGui import QKeySequence
+from PyQt6.QtWidgets import (
     QApplication, QAbstractItemView, QHBoxLayout, QLabel, QPushButton,
     QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )

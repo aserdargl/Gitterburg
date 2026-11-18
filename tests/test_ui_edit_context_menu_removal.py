@@ -1,8 +1,8 @@
 """Generic right clicks fall through unless a feature owns the menu."""
 import pytest
-from PySide6.QtCore import QEvent, QPointF, Qt
-from PySide6.QtGui import QMouseEvent
-from PySide6.QtWidgets import QWidget
+from PyQt6.QtCore import QEvent, QPointF, Qt
+from PyQt6.QtGui import QMouseEvent
+from PyQt6.QtWidgets import QWidget
 from source_behavior_fixtures import clean_widgets as clean_widgets
 from ui_components.ui_edit_inspector_mixin import UiEditInspectorMixin
 
@@ -14,8 +14,8 @@ class Host(UiEditInspectorMixin, QWidget):
 def test_right_click_falls_through_when_no_feature_override_handles_it():
     host = Host()
     target = QWidget(host)
-    event = QMouseEvent(QEvent.MouseButtonPress, QPointF(2, 2), QPointF(2, 2),
-                        Qt.RightButton, Qt.RightButton, Qt.NoModifier)
+    event = QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(2, 2), QPointF(2, 2),
+                        Qt.MouseButton.RightButton, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier)
     for enabled in (False, True):
         host.ui_edit_mode_enabled = enabled
         assert not host.eventFilter(target, event)

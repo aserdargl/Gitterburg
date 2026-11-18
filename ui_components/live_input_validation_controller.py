@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, QPoint, Qt
-from PySide6.QtWidgets import QApplication, QFrame, QLabel, QHBoxLayout, QWidget
+from PyQt6.QtCore import QObject, QPoint, Qt
+from PyQt6.QtWidgets import QApplication, QFrame, QLabel, QHBoxLayout, QWidget
 
 from .live_input_validation_constants import (
     LIVE_INPUT_ERROR_MARGIN_HORIZONTAL_PX,

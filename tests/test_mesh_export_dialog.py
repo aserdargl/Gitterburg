@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QVBoxLayout
+from PyQt6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QVBoxLayout
 
 from services.mesh_export_constants import (
     MESH_EXPORT_DIALOG_PRIMARY_BUTTON_OBJECT_NAME,

@@ -2,8 +2,8 @@
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtTest import QSignalSpy
-from PySide6.QtWidgets import QStackedWidget, QWidget
+from PyQt6.QtTest import QSignalSpy
+from PyQt6.QtWidgets import QStackedWidget, QWidget
 
 from ui_components.main_window_layout import MainWindowLayoutMixin
 

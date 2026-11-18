@@ -123,7 +123,7 @@ class RenderStyleConstantsTest(unittest.TestCase):
         self.assertEqual(0.5, prop.edge_opacity)
 
     def test_surface_mesh_edge_color_uses_mini_picker_swatches(self) -> None:
-        from PySide6.QtWidgets import QMenu, QPushButton
+        from PyQt6.QtWidgets import QMenu, QPushButton
         from ui_components.render_scalar_settings_mixin import RenderScalarSettingsMixin
         owner = RenderScalarSettingsMixin()
         colors = []
@@ -261,9 +261,9 @@ if __name__ == "__main__":
 
 def test_preview_installs_scalar_interaction_filter(clean_widgets, monkeypatch):
     from unittest.mock import Mock
-    from PySide6.QtCore import QEvent, QPointF, Qt
-    from PySide6.QtGui import QMouseEvent
-    from PySide6.QtWidgets import QApplication, QWidget
+    from PyQt6.QtCore import QEvent, QPointF, Qt
+    from PyQt6.QtGui import QMouseEvent
+    from PyQt6.QtWidgets import QApplication, QWidget
     from ui_components.main_window_layout import MainWindowLayoutMixin
     from ui_components.scalar_bar_interaction_filter import ScalarBarInteractionFilter
     class Host(MainWindowLayoutMixin, QWidget):
@@ -281,7 +281,7 @@ def test_preview_installs_scalar_interaction_filter(clean_widgets, monkeypatch):
     assert isinstance(event_filter, ScalarBarInteractionFilter)
     presses = []
     monkeypatch.setattr(event_filter, "_handle_press", lambda widget, event: presses.append(widget) or True)
-    event = QMouseEvent(QEvent.MouseButtonPress, QPointF(1, 1), QPointF(1, 1), Qt.LeftButton, Qt.LeftButton, Qt.NoModifier)
+    event = QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(1, 1), QPointF(1, 1), Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
     QApplication.sendEvent(host.preview_vtk_widget, event)
     assert presses == [host.preview_vtk_widget]
     host.preview_vtk_widget.removeEventFilter(event_filter)

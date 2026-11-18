@@ -1,7 +1,7 @@
 """Shared compact sandwich rounding input."""
-from PySide6.QtCore import QLocale, Qt
-from PySide6.QtGui import QDoubleValidator
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QWidget
+from PyQt6.QtCore import QLocale, Qt
+from PyQt6.QtGui import QDoubleValidator
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QWidget
 from ui_components.sandwich_layout_constants import SANDWICH_FIRST_LABEL_WIDTH, SANDWICH_ROW_SPACING
 
 from services.sandwich_rounding_constants import (
@@ -31,9 +31,9 @@ def create_sandwich_rounding_row(builder, mode: str, toggle) -> QWidget:
 def _radius_field(builder) -> QLineEdit:
     field = QLineEdit(str(DEFAULT_SANDWICH_ROUNDING_MM))
     validator = QDoubleValidator(DEFAULT_SANDWICH_ROUNDING_MM, MAX_SANDWICH_ROUNDING_MM, ROUNDING_DECIMALS)
-    validator.setLocale(QLocale(QLocale.C))
+    validator.setLocale(QLocale(QLocale.Language.C))
     field.setValidator(validator)
-    field.setAlignment(Qt.AlignLeft)
+    field.setAlignment(Qt.AlignmentFlag.AlignLeft)
     field.setFixedWidth(builder._numeric_input_width_px())
     field.setToolTip(ROUNDING_TOOLTIP)
     return field

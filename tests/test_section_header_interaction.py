@@ -1,8 +1,8 @@
 """Interaction regressions for the shared inspector disclosure strip."""
 
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel
+from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication, QLabel
 
 from constants import COLLAPSIBLE_GROUP_TITLE_CLICK_HEIGHT
 from ui_components.collapsible_group_box import CollapsibleGroupBox

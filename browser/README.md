@@ -1,7 +1,7 @@
 # Gitterburg Web Migration
 
 The browser workspace is an additive client. It does not replace or modify the
-PySide6 startup path.
+PyQt6 startup path.
 
 ## Boundary
 

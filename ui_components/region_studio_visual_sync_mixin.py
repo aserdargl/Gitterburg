@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import copy
 
-from PySide6.QtGui import QColor, QIcon, QPixmap
-from PySide6.QtWidgets import (
+from PyQt6.QtGui import QColor, QIcon, QPixmap
+from PyQt6.QtWidgets import (
     QColorDialog, QComboBox, QLabel, QLineEdit, QMenu, QPushButton,
 )
 

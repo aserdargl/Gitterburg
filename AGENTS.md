@@ -4,7 +4,7 @@ These rules apply to this repository unless a more specific instruction is added
 
 ## Project Shape
 
-- The main application is a PySide6 desktop app launched through `application_bootstrap.py`; `main_ui.py` defines `GitterburgApp` and delegates process startup there.
+- The main application is a PyQt6 desktop app launched through `application_bootstrap.py`; `main_ui.py` defines `GitterburgApp` and delegates process startup there.
 - UI code is split between `main_ui.py`, `styles.py`, `constants.py`, and `ui_components/`, with most feature logic organized into mixin-style modules such as `main_window_*`, `region_studio_*`, `render_*`, and `mode_*` files.
 - Domain and generation logic lives under `core/` and `services/`.
 - External CAD import and region-generation logic lives under `services/` and `ui_components/`.

@@ -5,7 +5,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QTableWidgetItem, QTableWidgetSelectionRange
+from PyQt6.QtWidgets import QApplication, QTableWidgetItem, QTableWidgetSelectionRange
 
 from ui_components.copyable_table_widget import CopyableTableWidget
 

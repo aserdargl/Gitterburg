@@ -3,17 +3,17 @@ import logging
 
 import importlib
 
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QApplication, QComboBox, QFrame, QLineEdit, QPushButton, QWidget
+from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtGui import QFont
+from PyQt6.QtWidgets import QApplication, QComboBox, QFrame, QLineEdit, QPushButton, QWidget
 
 try:
-    from shiboken6 import isValid as _is_valid_qt_object
+    from qt_compat import isValid as _is_valid_qt_object
 except Exception:  # pragma: no cover
     _is_valid_qt_object = None
 
 try:
-    from PySide6 import sip as _qt_sip
+    from PyQt6 import sip as _qt_sip
 except Exception:  # pragma: no cover
     try:
         _qt_sip = importlib.import_module("sip")

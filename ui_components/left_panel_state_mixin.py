@@ -7,8 +7,8 @@ from .command_bar_constants import INSPECTOR_DEFAULT_WIDTH, INSPECTOR_WIDTH_STAT
 
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QTimer
+from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,

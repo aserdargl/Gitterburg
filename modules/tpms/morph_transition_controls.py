@@ -2,8 +2,8 @@
 
 import math
 
-from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QLabel
+from PyQt6.QtGui import QFont
+from PyQt6.QtWidgets import QLabel
 
 
 def connect_transition_controls(app, form, field_key):

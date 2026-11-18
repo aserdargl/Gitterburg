@@ -6,7 +6,7 @@ from pathlib import Path
 from time import monotonic, sleep
 
 import pytest
-from PySide6.QtTest import QTest
+from PyQt6.QtTest import QTest
 
 from services.sample_batch import SampleAxis, SamplePlan, parse_values, publish_sample
 from source_behavior_fixtures import behavior_window  # noqa: F401
@@ -263,7 +263,7 @@ def test_batch_stops_on_failure_or_cancellation(window, tmp_path, monkeypatch, o
 
 
 def test_mesh_plain_input_rejects_invalid_values_and_can_close(window):
-    from PySide6.QtWidgets import QLineEdit
+    from PyQt6.QtWidgets import QLineEdit
     from ui_components.sample_batch_dialog import SampleBatchDialog
 
     window.switch_main_tab("tpms")

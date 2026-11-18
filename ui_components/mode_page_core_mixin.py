@@ -2,9 +2,9 @@ from ui_components.sandwich_rounding_controls import create_sandwich_rounding_ro
 from ui_components.sandwich_layout_constants import (
     SANDWICH_AXIS_BUTTON_WIDTH, SANDWICH_ROW_SPACING, SANDWICH_TOGGLE_WIDTH,
 )
-from PySide6.QtCore import QLocale, Qt
-from PySide6.QtGui import QDoubleValidator, QFont
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QLocale, Qt
+from PyQt6.QtGui import QDoubleValidator, QFont
+from PyQt6.QtWidgets import (
     QCheckBox, QHBoxLayout, QLabel,
     QButtonGroup, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
@@ -176,9 +176,9 @@ class ModePageCoreMixin:
                 yield
 
             field = QLineEdit(str(default_thickness), row_widget)
-            field.setAlignment(Qt.AlignLeft)
+            field.setAlignment(Qt.AlignmentFlag.AlignLeft)
             validator = QDoubleValidator(0.01, 99999.9, 3)
-            validator.setLocale(QLocale(QLocale.C))
+            validator.setLocale(QLocale(QLocale.Language.C))
             field.setValidator(validator)
             field.setMinimumWidth(self._numeric_input_width_px())
             field.setMaximumWidth(self._numeric_input_width_px())
@@ -252,11 +252,11 @@ class ModePageCoreMixin:
             field_label.setMinimumWidth(self._form_label_min_width_px())
 
             density_input = QLineEdit(f"{density_default}")
-            density_input.setAlignment(Qt.AlignLeft)
+            density_input.setAlignment(Qt.AlignmentFlag.AlignLeft)
             density_validator = QDoubleValidator(0.1, 99.9, 2)
-            density_validator.setLocale(QLocale(QLocale.C))
+            density_validator.setLocale(QLocale(QLocale.Language.C))
             thickness_validator = QDoubleValidator(0.01, 99999.9, 3)
-            thickness_validator.setLocale(QLocale(QLocale.C))
+            thickness_validator.setLocale(QLocale(QLocale.Language.C))
             density_input.setValidator(density_validator)
             density_input.setMinimumWidth(46)
             density_input.setMaximumWidth(46)
@@ -269,7 +269,7 @@ class ModePageCoreMixin:
             thickness_label = QLabel("Thickness")
             thickness_label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
             thickness_input = QLineEdit(f"{thickness_default}")
-            thickness_input.setAlignment(Qt.AlignLeft)
+            thickness_input.setAlignment(Qt.AlignmentFlag.AlignLeft)
             thickness_input.setValidator(thickness_validator)
             thickness_input.setFixedSize(46, 20)
             thickness_input.setStyleSheet(self.app._global_line_edit_style())

@@ -11,7 +11,7 @@ def test_about_button_is_before_science_button(window):
 
 
 def test_no_menu_row_and_objects_commands_remain_available(window):
-    from PySide6.QtWidgets import QMenuBar
+    from PyQt6.QtWidgets import QMenuBar
 
     assert not window.findChildren(QMenuBar)
     assert window.workspace_objects_button.menu() is window.workspace_objects_menu
@@ -19,7 +19,7 @@ def test_no_menu_row_and_objects_commands_remain_available(window):
 
 
 def test_export_menu_ends_with_objects_and_sample_settings(window, monkeypatch):
-    from PySide6.QtWidgets import QPushButton
+    from PyQt6.QtWidgets import QPushButton
 
     opened = []
     monkeypatch.setattr("ui_components.sample_naming.SampleNamingDialog",

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QDialog
+from PyQt6.QtWidgets import QDialog
 
 from services.region_attachment import attach_region
 from services.region_geometry_loader import region_geometry_bounds

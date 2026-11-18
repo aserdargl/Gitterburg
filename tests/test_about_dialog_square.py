@@ -4,9 +4,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from PySide6.QtCore import QPoint, QRect, QSize
-from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QWidget
+from PyQt6.QtCore import QPoint, QRect, QSize
+from PyQt6.QtGui import QPixmap
+from PyQt6.QtWidgets import QWidget
 
 from constants import ABOUT_DIALOG_INITIAL_SIDE, ABOUT_DIALOG_MIN_SIDE
 from ui_components import main_window_language_audio_mixin as language

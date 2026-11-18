@@ -1,5 +1,5 @@
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QLineEdit, QPlainTextEdit, QVBoxLayout, QWidget
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtWidgets import QFrame, QGridLayout, QLabel, QLineEdit, QPlainTextEdit, QVBoxLayout, QWidget
 
 from services.advanced_equation_notes import (
     DEFAULT_ADVANCED_EQUATION,
@@ -262,7 +262,7 @@ class AdvancedPageMixin:
         layout.setContentsMargins(_RESULT_BOX_MARGIN, _RESULT_BOX_MARGIN, _RESULT_BOX_MARGIN, _RESULT_BOX_MARGIN)
         text = QLabel()
         text.setWordWrap(True)
-        text.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         text.setStyleSheet("QLabel { background: transparent; color: #1E2E4A; border: none; }")
         layout.addWidget(text)
         layout.addStretch()

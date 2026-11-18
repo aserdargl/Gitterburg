@@ -53,7 +53,7 @@ class TexturePatternCatalogTests(unittest.TestCase):
 
 
 def test_each_texture_sub_tab_uses_the_shared_stl_export_button(texture_page_factory):
-    from PySide6.QtWidgets import QPushButton
+    from PyQt6.QtWidgets import QPushButton
     from ui_components.texture_actions_dock import register_texture_action_buttons
     owner, page = texture_page_factory()
     pattern = owner.page_builder.create_mode_page("Pattern")

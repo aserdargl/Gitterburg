@@ -1,6 +1,6 @@
 """Shared GraphCalc popup presentation; closed controls keep their own style."""
 
-from PySide6.QtGui import QColor, QPalette
+from PyQt6.QtGui import QColor, QPalette
 
 STANDARD_DROPDOWN_WIDTH = 84
 

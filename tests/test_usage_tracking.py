@@ -6,7 +6,7 @@ from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
-from PySide6.QtWidgets import QCheckBox, QMainWindow, QMessageBox
+from PyQt6.QtWidgets import QCheckBox, QMainWindow, QMessageBox
 
 from services.result import Result
 from services.usage_tracking import PostHogUsageTransport, UsageTrackingService

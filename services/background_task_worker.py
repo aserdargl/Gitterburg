@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QObject, QRunnable, Signal, Slot
+from PyQt6.QtCore import QObject, QRunnable, pyqtSignal as Signal, pyqtSlot as Slot
 from threading import Event
 
 from services.advanced_brick_apply_log import log_advanced_brick_apply

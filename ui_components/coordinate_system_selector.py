@@ -1,7 +1,7 @@
 """Compact icon-only coordinate-system selector."""
 
-from PySide6.QtCore import QSize, Signal
-from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QPushButton, QWidget
+from PyQt6.QtCore import QSize, pyqtSignal as Signal
+from PyQt6.QtWidgets import QButtonGroup, QHBoxLayout, QPushButton, QWidget
 
 from .button_styles import ButtonFamily, coordinate_icon_button_style, set_button_family
 from .compact_button_tooltips import set_button_purpose

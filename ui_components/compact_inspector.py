@@ -1,6 +1,6 @@
 """Grouped settings for the main inspector."""
 
-from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from constants import C_BG_PANEL, C_BORDER, C_TEXT_BLUE
 from localization import UI_LABELS

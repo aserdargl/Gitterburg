@@ -7,8 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QApplication, QPushButton, QStyleFactory
+from PyQt6.QtGui import QFont
+from PyQt6.QtWidgets import QApplication, QPushButton, QStyleFactory
 
 CONTROL_HEIGHT = 25
 WINDOW_SIZE = (650, 560)

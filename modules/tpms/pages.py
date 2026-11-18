@@ -1,7 +1,7 @@
 """TPMS page entry point and its Custom Field inspector."""
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtWidgets import (
     QCheckBox,
     QHBoxLayout,
     QLabel,
@@ -128,12 +128,12 @@ class TPMSPageMixin(MorphPageMixin):
                 name_lbl = QLabel(name)
                 name_lbl.setFixedWidth(44)
                 name_lbl.setStyleSheet("font-weight: 600;")
-                slider = _NoScrollSlider(Qt.Horizontal)
+                slider = _NoScrollSlider(Qt.Orientation.Horizontal)
                 slider.setRange(_SLIDER_MIN, _SLIDER_MAX)
                 slider.setValue(init_int)
                 val_lbl = QLabel(f"{init_int / _SLIDER_SCALE:.2f}")
                 val_lbl.setFixedWidth(42)
-                val_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                val_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
                 def _make_conn(s, lbl):
                     def _on_val(v):

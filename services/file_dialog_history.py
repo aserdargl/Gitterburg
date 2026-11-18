@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtWidgets import QFileDialog
+from PyQt6.QtWidgets import QFileDialog
 
 from constants import (
     FILE_DIALOG_HISTORY_FILE,

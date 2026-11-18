@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtWidgets import QHBoxLayout, QTabWidget, QToolButton, QWidget
+from PyQt6.QtWidgets import QHBoxLayout, QTabWidget, QToolButton, QWidget
 
 from .command_availability import command_availability
 from .command_registry import COMMAND_TABS, CommandDefinition

@@ -1,8 +1,8 @@
 """Exercise readable tooltips for labels, inputs, and dropdowns."""
 import pytest
-from PySide6.QtCore import QEvent
-from PySide6.QtGui import QPalette
-from PySide6.QtWidgets import QComboBox, QLabel, QLineEdit, QWidget
+from PyQt6.QtCore import QEvent
+from PyQt6.QtGui import QPalette
+from PyQt6.QtWidgets import QComboBox, QLabel, QLineEdit, QWidget
 from source_behavior_fixtures import clean_widgets as clean_widgets
 from tooltip_style import apply_tooltip_palette
 from ui_components.app_bootstrap_components import ReadableToolTipFilter
@@ -24,6 +24,6 @@ def test_tooltip_filter_handles_all_widgets_not_only_labels(widget_type):
 
 def test_tooltip_palette_is_forced_to_light_readable_colors():
     palette = apply_tooltip_palette(QPalette())
-    for group in (QPalette.Active, QPalette.Inactive, QPalette.Disabled):
-        assert palette.color(group, QPalette.ToolTipBase).name() == "#ffffff"
-        assert palette.color(group, QPalette.ToolTipText).name() == "#000000"
+    for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive, QPalette.ColorGroup.Disabled):
+        assert palette.color(group, QPalette.ColorRole.ToolTipBase).name() == "#ffffff"
+        assert palette.color(group, QPalette.ColorRole.ToolTipText).name() == "#000000"

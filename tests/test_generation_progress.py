@@ -55,7 +55,7 @@ def test_mode_off_does_not_request_partial_mesh_rendering():
     from services.generation_worker import ModelGenerationWorker
     from services.result import Result
     from test_generation_dispatcher import make_request
-    from PySide6.QtCore import QCoreApplication, QEvent
+    from PyQt6.QtCore import QCoreApplication, QEvent
 
     generator = Mock()
     model = object()

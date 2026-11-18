@@ -1,8 +1,8 @@
 """A one-row command surface that fits compact desktop windows."""
 
-from PySide6.QtCore import QEvent
-from PySide6.QtGui import QFont, QFontMetrics
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton
+from PyQt6.QtCore import QEvent
+from PyQt6.QtGui import QFont, QFontMetrics
+from PyQt6.QtWidgets import QFrame, QHBoxLayout, QPushButton
 
 from .command_bar_constants import (
     COMMAND_BAR_NAME, COMMAND_BUTTON_PROPERTY, COMMAND_COMPACT_BREAKPOINT, COMMAND_FONT_PX, COMMAND_FONT_FAMILY,

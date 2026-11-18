@@ -2,7 +2,7 @@ import pytest
 from source_behavior_fixtures import clean_widgets as clean_widgets
 import unittest
 
-from PySide6.QtWidgets import QApplication, QTabBar
+from PyQt6.QtWidgets import QApplication, QTabBar
 
 from ui_components.feature_catalog import build_feature_routes
 from ui_components.navigation import NavigationBuilder
@@ -112,7 +112,7 @@ class FeatureWorkbenchNavigationTest(unittest.TestCase):
 
     def test_add_feature_menu_uses_the_edition_filtered_catalog(self) -> None:
         from ui_components.feature_workbench import FeatureWorkbench
-        from PySide6.QtWidgets import QWidget
+        from PyQt6.QtWidgets import QWidget
         host = QWidget()
         for name in ("main_tabs", "sub_tabs_by_main", "mode_titles"):
             setattr(host, name, getattr(_FeatureCatalogProbe, name))
@@ -121,7 +121,7 @@ class FeatureWorkbenchNavigationTest(unittest.TestCase):
         workbench.routes = build_feature_routes(host)
         calls = []
         menu = workbench._build_add_menu(["Normal", "Gradient"], calls.append)
-        from PySide6.QtWidgets import QMenu
+        from PyQt6.QtWidgets import QMenu
         categories = {child.title(): child for child in menu.findChildren(QMenu)}
         self.assertEqual(set(route.category_label for route in workbench.routes), set(categories))
         for route in workbench.routes:
@@ -159,7 +159,7 @@ class FeatureWorkbenchNavigationTest(unittest.TestCase):
         self.assertFalse(hasattr(MainWindowLayoutMixin, "build_workspace_tools"))
         app = _NavigationProbe()
         frame = app.navigation_builder.build()
-        self.assertIsNone(frame.findChild(__import__("PySide6.QtWidgets", fromlist=["QWidget"]).QWidget, "workspace_tools_frame"))
+        self.assertIsNone(frame.findChild(__import__("PyQt6.QtWidgets", fromlist=["QWidget"]).QWidget, "workspace_tools_frame"))
 
 
 if __name__ == "__main__":

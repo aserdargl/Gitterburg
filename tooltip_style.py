@@ -1,6 +1,6 @@
 import re
 
-from PySide6.QtGui import QColor, QPalette
+from PyQt6.QtGui import QColor, QPalette
 
 from constants import (
     TOOLTIP_BACKGROUND,

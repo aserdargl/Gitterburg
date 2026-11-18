@@ -1,6 +1,6 @@
 
 import logging
-from PySide6.QtWidgets import QGroupBox, QScrollArea
+from PyQt6.QtWidgets import QGroupBox, QScrollArea
 from .button_styles import axis_button_style
 from .compact_inspector import CompactInspector
 from .compact_button_tooltips import set_axis_view_purpose
@@ -9,10 +9,10 @@ from .right_toolbar_controls import CameraViewButton, ClickableGroupBox, RIGHT_T
 import traceback
 from importlib import metadata
 
-from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QIcon
-from shiboken6 import isValid
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QSize, Qt, QTimer
+from PyQt6.QtGui import QIcon
+from qt_compat import isValid
+from PyQt6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton,
     QSizePolicy, QSplitter, QStackedWidget, QStyle, QVBoxLayout, QWidget,
 )

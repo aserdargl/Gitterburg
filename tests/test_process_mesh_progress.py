@@ -101,7 +101,7 @@ def test_real_cad_worker_streams_blocks_and_preserves_world_coordinates(tmp_path
 def test_qt_receiver_handles_split_notifications_and_discards_late_blocks(qt_application, tmp_path):
     from types import SimpleNamespace
     from unittest.mock import Mock
-    from PySide6.QtCore import QObject, Signal
+    from PyQt6.QtCore import QObject, pyqtSignal as Signal
     from ui_components.process_mesh_progress import ProcessMeshReceiver
     from services.process_mesh_progress import PREFIX
 

@@ -6,7 +6,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication
 from ui_components.production_model_button import build_production_model_button
 from ui_components.main_window_mode_value_mixin import MainWindowModeValueMixin
 

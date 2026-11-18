@@ -79,7 +79,7 @@ class RegionSingleModelBuilderTest(unittest.TestCase):
     def test_region_mixin_delegates_single_model_building(self) -> None:
         from types import SimpleNamespace
         from unittest.mock import Mock, patch
-        from PySide6.QtCore import QProcess
+        from PyQt6.QtCore import QProcess
         from ui_components import region_studio_generation_mixin as module
         import tempfile
 

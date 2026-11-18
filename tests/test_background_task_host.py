@@ -4,8 +4,8 @@ import ast
 import inspect
 from unittest.mock import Mock
 
-from PySide6.QtCore import QObject
-from PySide6.QtWidgets import QLabel
+from PyQt6.QtCore import QObject
+from PyQt6.QtWidgets import QLabel
 
 from main_ui import GitterburgApp
 from ui_components.background_task_host import BackgroundTaskHost

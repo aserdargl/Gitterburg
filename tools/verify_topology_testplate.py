@@ -18,7 +18,7 @@ def main():
     """Run the named user model at default settings without touching live state."""
     import numpy as np
     import pyvista as pv
-    from PySide6.QtWidgets import QApplication
+    from PyQt6.QtWidgets import QApplication
     from application_composition import build_default_main_window_dependencies
     from main_ui import GitterburgApp
     from services.region_project import generate_region_model, generate_region_project, replace_region_in_project_model

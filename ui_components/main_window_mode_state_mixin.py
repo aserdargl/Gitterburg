@@ -5,8 +5,8 @@ from .command_bar_constants import INSPECTOR_DEFAULT_WIDTH
 from .command_button import refresh_command_button
 import numpy as np
 
-from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QComboBox, QWidget
+from PyQt6.QtCore import QTimer
+from PyQt6.QtWidgets import QComboBox, QWidget
 
 from services.file_dialog_history import get_open_file_name
 from services.application_edition_constants import (

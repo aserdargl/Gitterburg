@@ -1,9 +1,9 @@
 """Direct panel dimensions with existing input-state persistence."""
 from math import isfinite
 
-from PySide6.QtCore import QLocale, Qt
-from PySide6.QtGui import QDoubleValidator
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QWidget
+from PyQt6.QtCore import QLocale, Qt
+from PyQt6.QtGui import QDoubleValidator
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QWidget
 
 from services.sandwich_dimensions import AXES, PANEL_DIMENSION_PREFIX
 from ui_components.sandwich_layout_constants import (
@@ -51,7 +51,7 @@ class SandwichDimensionControls:
             unit.setFixedWidth(SANDWICH_UNIT_WIDTH)
             field = QLineEdit(f"{self.reference[index]:g}")
             validator = QDoubleValidator(MIN_PANEL_SIZE, MAX_PANEL_SIZE, PANEL_DECIMALS)
-            validator.setLocale(QLocale(QLocale.C))
+            validator.setLocale(QLocale(QLocale.Language.C))
             field.setValidator(validator)
             field.setFixedWidth(builder._numeric_input_width_px())
             field.setToolTip("Panel size, centered on the sample.")
@@ -101,7 +101,7 @@ class SandwichDimensionControls:
             text = f"Panel {axis.upper()}" if is_first else axis.upper()
             label.setText(text)
             label.setFixedWidth(SANDWICH_FIRST_LABEL_WIDTH if is_first else self.second_label_width)
-            label.setAlignment((Qt.AlignLeft if is_first else Qt.AlignHCenter) | Qt.AlignVCenter)
+            label.setAlignment((Qt.AlignmentFlag.AlignLeft if is_first else Qt.AlignmentFlag.AlignHCenter) | Qt.AlignmentFlag.AlignVCenter)
             self.app.input_meta[self._key(axis)]["base_text"] = text
             if spans[index] != self.reference[index]:
                 field.setText(f"{spans[index]:g}")

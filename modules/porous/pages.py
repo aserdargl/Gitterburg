@@ -1,7 +1,7 @@
 """Porous inspector pages using shared workbench form helpers."""
 
 from .catalog import MODES
-from PySide6.QtWidgets import QCheckBox, QGridLayout, QLabel
+from PyQt6.QtWidgets import QCheckBox, QGridLayout, QLabel
 
 from localization import PAGE_TITLES
 from services.advanced_porous_registry import ADVANCED_POROUS_MODES, get_advanced_porous_generator
@@ -11,8 +11,9 @@ from ui_components.collapsible_group_box import create_collapsible_group_box
 
 class PorousPageMixin:
     def _create_boundary_layers_group(self, mode: str):
-        from PySide6.QtWidgets import QHBoxLayout, QLabel, QCheckBox, QComboBox, QLineEdit
-        from PySide6.QtGui import QDoubleValidator, QLocale
+        from PyQt6.QtWidgets import QHBoxLayout, QLabel, QCheckBox, QComboBox, QLineEdit
+        from PyQt6.QtCore import QLocale
+        from PyQt6.QtGui import QDoubleValidator
 
         group = create_collapsible_group_box("Boundary Layers")
         layout = group.layout()

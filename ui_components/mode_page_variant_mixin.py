@@ -1,6 +1,6 @@
-from PySide6.QtCore import QLocale, Qt
-from PySide6.QtGui import QDoubleValidator
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QWidget
+from PyQt6.QtCore import QLocale, Qt
+from PyQt6.QtGui import QDoubleValidator
+from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QWidget
 
 from localization import PAGE_TITLES
 
@@ -25,7 +25,7 @@ class ModePageVariantMixin:
                         meta["unit"].show()
                     editor = self.app.inputs.get(key)
                     if editor is not None:
-                        editor.setAlignment(Qt.AlignLeft)
+                        editor.setAlignment(Qt.AlignmentFlag.AlignLeft)
                         editor.setMinimumWidth(self._numeric_input_width_px())
                         editor.setMaximumWidth(self._numeric_input_width_px())
                         editor.setMinimumHeight(20)
@@ -95,9 +95,9 @@ class ModePageVariantMixin:
                 label = QLabel(f"Twist {index + 1}")
                 label.setMinimumWidth(108)
                 field = QLineEdit("0")
-                field.setAlignment(Qt.AlignLeft)
+                field.setAlignment(Qt.AlignmentFlag.AlignLeft)
                 validator = QDoubleValidator()
-                validator.setLocale(QLocale(QLocale.C))
+                validator.setLocale(QLocale(QLocale.Language.C))
                 field.setValidator(validator)
                 field.setMinimumWidth(self._numeric_input_width_px())
                 field.setMaximumWidth(self._numeric_input_width_px())

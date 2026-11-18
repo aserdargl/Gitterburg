@@ -1,6 +1,6 @@
 """Compact inspector for imported-solid topology optimization."""
-from PySide6.QtCore import QObject, Qt
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QObject, Qt
+from PyQt6.QtWidgets import (
     QFormLayout, QHBoxLayout, QLabel, QListWidget,
     QProgressBar, QPushButton, QWidget,
 )

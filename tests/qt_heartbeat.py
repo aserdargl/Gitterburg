@@ -1,7 +1,7 @@
 """Reusable Qt heartbeat including submission and GUI completion latency."""
 from time import perf_counter
 
-from PySide6.QtCore import QEventLoop, QObject, QTimer, Slot
+from PyQt6.QtCore import QEventLoop, QObject, QTimer, pyqtSlot as Slot
 
 
 class HeartbeatProbe(QObject):

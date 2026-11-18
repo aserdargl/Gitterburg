@@ -90,9 +90,9 @@ def test_background_task_delivery_reads_worker_outcome_after_thread_finish() -> 
 def test_real_thread_finish_delivers_the_worker_outcome(qt_application) -> None:
     """Exercise the actual Qt connection from thread completion to UI delivery."""
     from time import monotonic
-    from PySide6.QtCore import QObject
-    from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QLabel
+    from PyQt6.QtCore import QObject
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QLabel
     from ui_components.background_task_mixin import BackgroundTaskMixin
 
     class Host(BackgroundTaskMixin, QObject):

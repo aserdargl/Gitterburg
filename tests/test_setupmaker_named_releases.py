@@ -102,7 +102,7 @@ def test_setupmaker_runs_async_build_and_saves_logs(tmp_path):
     script = r'''
 import json, sys, time
 from pathlib import Path
-from PySide6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication
 from setup_builder_ui import SetupBuilderWindow
 import setup_builder_ui
 from setup_builder_support import configure_application

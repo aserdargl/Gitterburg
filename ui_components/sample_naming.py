@@ -2,8 +2,8 @@
 
 import re
 
-from PySide6.QtCore import QByteArray, QEvent, QRect, Qt
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QByteArray, QEvent, QRect, Qt
+from PyQt6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea,
     QSpinBox, QDoubleSpinBox, QVBoxLayout, QWidget, QTabWidget, QSplitter,
@@ -174,7 +174,7 @@ class _NamingCheckDelegate(QStyledItemDelegate):
 
 class SampleNamingDialog(QDialog):
     def __init__(self, owner):
-        from PySide6.QtWidgets import QHeaderView, QTableWidget, QTableWidgetItem, QLayout
+        from PyQt6.QtWidgets import QHeaderView, QTableWidget, QTableWidgetItem, QLayout
         from ui_components.sample_naming_blocks import NamingBlocks
         from ui_components.sample_naming_styles import naming_stylesheet, compact_naming_widgets
         super().__init__(owner)
@@ -495,7 +495,7 @@ class SampleNamingDialog(QDialog):
             self.select_block()
 
     def add_field(self, key, label=None):
-        from PySide6.QtWidgets import QListWidgetItem
+        from PyQt6.QtWidgets import QListWidgetItem
         if key not in self.values or key in {field["key"] for field in self.rule()["fields"]}:
             return
         if label is None:

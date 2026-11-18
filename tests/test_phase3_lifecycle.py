@@ -2,7 +2,7 @@
 from time import sleep
 from unittest.mock import Mock
 
-from PySide6.QtCore import QThread, QTimer
+from PyQt6.QtCore import QThread, QTimer
 
 from services.generation_lifecycle import GenerationLifecycle
 from tests.qt_heartbeat import measure_operation

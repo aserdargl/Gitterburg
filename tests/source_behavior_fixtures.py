@@ -1,9 +1,9 @@
 """Shared offscreen hosts with explicit Qt lifetime management."""
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent, QTimer
-from PySide6.QtWidgets import QApplication
-from shiboken6 import isValid
+from PyQt6.QtCore import QCoreApplication, QEvent, QTimer
+from PyQt6.QtWidgets import QApplication
+from qt_compat import isValid
 
 from test_bottom_workbench_layout import window as _workbench_window
 
@@ -95,7 +95,7 @@ def texture_page_factory(qt_application):
     """Build real Texture pages with explicit recordable UI dependencies only."""
     from types import MethodType
     from unittest.mock import Mock
-    from PySide6.QtWidgets import QVBoxLayout, QWidget
+    from PyQt6.QtWidgets import QVBoxLayout, QWidget
     from ui_components.main_window_form_mixin import MainWindowFormMixin
     from ui_components.mode_pages import ModePageBuilder
 

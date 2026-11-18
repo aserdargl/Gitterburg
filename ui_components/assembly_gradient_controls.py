@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QLocale
-from PySide6.QtGui import QDoubleValidator
-from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
+from PyQt6.QtCore import QLocale
+from PyQt6.QtGui import QDoubleValidator
+from PyQt6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from services.gradient_spatial_profile_constants import (
     GRADIENT_PROFILE_AXIS_KEY, GRADIENT_PROFILE_ENABLED_KEY, GRADIENT_PROFILE_POINTS_KEY,
@@ -102,7 +102,7 @@ class AssemblyGradientControls(QWidget):
         field = QLineEdit(value)
         field.setFixedWidth(44)
         validator = QDoubleValidator()
-        validator.setLocale(QLocale(QLocale.C))
+        validator.setLocale(QLocale(QLocale.Language.C))
         field.setValidator(validator)
         return field
 

@@ -273,7 +273,7 @@ QToolButton:disabled {
 
 def configure_button_shadow(button, enabled=True):
     """Keep buttons flat and preserve unrelated component effects."""
-    from PySide6.QtWidgets import QGraphicsDropShadowEffect
+    from PyQt6.QtWidgets import QGraphicsDropShadowEffect
 
     button.setProperty("subtleButtonShadowEnabled", False)
     effect = button.graphicsEffect()
@@ -290,8 +290,8 @@ def _update_button_shadow(button, pressed=False):
 
 def install_button_shadows(app):
     """Install once at the composition root, including later-created dialogs."""
-    from PySide6.QtCore import QEvent, QObject, Qt
-    from PySide6.QtWidgets import QAbstractSpinBox, QPushButton, QToolButton
+    from PyQt6.QtCore import QEvent, QObject, Qt
+    from PyQt6.QtWidgets import QAbstractSpinBox, QPushButton, QToolButton
 
     if hasattr(app, "_subtle_button_shadow_filter"):
         return

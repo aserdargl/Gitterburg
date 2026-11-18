@@ -120,7 +120,7 @@ def test_removed_cad_sub_tabs_have_no_registry_or_page_fallback(window):
 
 
 def test_regions_command_routes_inside_shared_workbench(window):
-    from PySide6.QtWidgets import QDialog
+    from PyQt6.QtWidgets import QDialog
     before = set(window.findChildren(QDialog))
     window.btn_region_designer.click()
     assert window.current_main_tab == PUBLIC_RELEASE_CAD_MAIN_TAB_ID
@@ -132,7 +132,7 @@ def test_regions_command_routes_inside_shared_workbench(window):
 def test_region_family_selection_uses_one_dropdown_path(window):
     from services.region_project_domain import RegionRecipe
     from services.structure_family_visibility import VISIBLE_REGION_FAMILIES
-    from PySide6.QtWidgets import QPushButton
+    from PyQt6.QtWidgets import QPushButton
     window.switch_main_tab("regions")
     window.switch_sub_tab("Region Studio")
     recipe = RegionRecipe("Region 1", "")

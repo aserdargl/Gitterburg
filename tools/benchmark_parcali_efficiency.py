@@ -22,7 +22,7 @@ def values_for(length):
 def render_chunks(model, plan):
     """Time actual VTK renders separately from reduction and accumulation."""
     from types import SimpleNamespace
-    from PySide6.QtWidgets import QApplication, QGridLayout, QWidget
+    from PyQt6.QtWidgets import QApplication, QGridLayout, QWidget
     import vedo
     from services.mesh_chunk_progress import MeshChunkProgress
     from ui_components.chunked_generation_controller import ChunkedGenerationController

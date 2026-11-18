@@ -7,9 +7,9 @@ import logging
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QColor
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QWidget, QWidgetAction
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QAction, QColor
+from PyQt6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QWidget, QWidgetAction
 
 from ui_components.compact_button_tooltips import set_color_swatch_purpose
 from ui_components.custom_widgets import _NoScrollSlider

@@ -1,6 +1,6 @@
 from source_behavior_fixtures import behavior_window as behavior_window
 """Fixed palette settings and persisted appearance contract."""
-from PySide6.QtWidgets import QGroupBox
+from PyQt6.QtWidgets import QGroupBox
 
 def test_settings_dialog_does_not_build_theme_colors_group(window):
     window._build_theme_dialog()

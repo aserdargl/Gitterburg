@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer
+from PyQt6.QtCore import QTimer
 
 from services.texture.processing_constants import TEXTURE_PREVIEW_MAX_FACES, TEXTURE_PREVIEW_TASK_ID
 from services.texture.preview_task import build_texture_preview_task

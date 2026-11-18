@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGridLayout, QLabel, QVBoxLayout, QWidget
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QGridLayout, QLabel, QVBoxLayout, QWidget
 
 from services.model_service_constants import (
     CORE_LAYER_DISTANCE_MIN_MM,
@@ -46,7 +46,7 @@ def _make_size_row(structure: dict[str, Any], purpose: str) -> QWidget:
     grid.setContentsMargins(0, 0, 0, 0)
     grid.setHorizontalSpacing(FUSION_CARD_SPACING)
     grid.setVerticalSpacing(FUSION_CARD_SPACING)
-    grid.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+    grid.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
     for index, (text, key) in enumerate(FUSION_SIZE_SPECS):
         _add_size_control(grid, structure, index, text, key, purpose)
     return container
@@ -74,6 +74,6 @@ def _preserved_value(structure: dict[str, Any], key: str) -> float:
 def _size_label(text: str) -> QLabel:
     label = QLabel(text)
     label.setMinimumWidth(FUSION_SIZE_FIELD_WIDTH)
-    label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+    label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
     label.setStyleSheet("font-size: 10px; font-weight: 600; color: #334155; border: none; background: transparent;")
     return label

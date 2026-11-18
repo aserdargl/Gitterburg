@@ -3,9 +3,9 @@ from __future__ import annotations
 from ui_components.command_button import configure_command_button
 from ui_components.command_bar_constants import COMMAND_NEUTRAL, COMMAND_PRIMARY, COMMAND_DESTRUCTIVE
 
-from PySide6.QtCore import QLocale
-from PySide6.QtGui import QDoubleValidator
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QWidget
+from PyQt6.QtCore import QLocale
+from PyQt6.QtGui import QDoubleValidator
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QWidget
 
 from constants import ACTION_BUTTON_HEIGHT, C_BTN_BEIGE, C_BTN_GREEN, C_BTN_RED, STICKY_ACTION_BUTTON_WIDTH
 from ui_components.button_styles import ButtonFamily, set_button_family
@@ -154,7 +154,7 @@ class FdmPrintingPageMixin:
         field = QLineEdit(str(default))
         field.setFixedWidth(FDM_FIELD_WIDTH)
         validator = QDoubleValidator(minimum, maximum, FDM_DOUBLE_DECIMALS)
-        validator.setLocale(QLocale(QLocale.C))
+        validator.setLocale(QLocale(QLocale.Language.C))
         field.setValidator(validator)
         field.setStyleSheet(self.app._global_line_edit_style())
         return field

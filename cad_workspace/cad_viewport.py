@@ -6,8 +6,8 @@ from math import atan2, cos, hypot, pi, sin
 
 import vtk
 import numpy as np
-from PySide6.QtCore import QTimer, Signal
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PyQt6.QtCore import QTimer, pyqtSignal as Signal
+from PyQt6.QtWidgets import QVBoxLayout, QWidget
 from vtkmodules.qt.QVTKRenderWindowInteractor import QVTKRenderWindowInteractor
 from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
 

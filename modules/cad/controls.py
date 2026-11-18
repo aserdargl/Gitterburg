@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 
-from PySide6.QtCore import QLocale, Qt
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QLocale, Qt
+from PyQt6.QtWidgets import (
     QComboBox, QDoubleSpinBox,
     QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
     QVBoxLayout, QWidget,
@@ -487,7 +487,7 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
 
         def _region_studio_spin(self, minimum: float, maximum: float, value: float, decimals: int) -> QDoubleSpinBox:
             spin = QDoubleSpinBox()
-            spin.setLocale(QLocale(QLocale.C))
+            spin.setLocale(QLocale(QLocale.Language.C))
             spin.setRange(minimum, maximum)
             spin.setDecimals(decimals)
             spin.setValue(float(value))

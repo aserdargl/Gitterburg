@@ -1,6 +1,6 @@
 """Shared architectural pattern controls and viewport preview rendering."""
 
-from PySide6.QtGui import QColor
+from PyQt6.QtGui import QColor
 
 
 class AdvancedBrickPreviewMixin:
@@ -28,7 +28,7 @@ class AdvancedBrickPreviewMixin:
 
     def choose_advanced_brick_color(self) -> None:
         """Choose the viewport color used by advanced brick relief cells."""
-        from PySide6.QtWidgets import QColorDialog
+        from PyQt6.QtWidgets import QColorDialog
 
         selected = QColorDialog.getColor(QColor(self._advanced_brick_color()), self, "Brick Color")
         if not selected.isValid():

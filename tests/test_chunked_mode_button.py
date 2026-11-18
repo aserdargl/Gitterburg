@@ -5,8 +5,8 @@ from __future__ import annotations
 import os
 
 import pytest
-from PySide6.QtCore import QPoint
-from PySide6.QtWidgets import QApplication
+from PyQt6.QtCore import QPoint
+from PyQt6.QtWidgets import QApplication
 
 from constants import C_BTN_GREEN, C_BTN_RED, PARCALI_BUTTON_LABEL, PARCALI_BUTTON_TOOLTIP
 from test_bottom_workbench_layout import window as _window

@@ -38,7 +38,7 @@ def naming_stylesheet():
 
 def compact_naming_widgets(widget):
     """Keep the naming workbench dense without changing the main application."""
-    from PySide6.QtWidgets import QLayout, QPushButton, QTableView, QLineEdit, QComboBox, QAbstractSpinBox, QSplitter, QSizePolicy
+    from PyQt6.QtWidgets import QLayout, QPushButton, QTableView, QLineEdit, QComboBox, QAbstractSpinBox, QSplitter, QSizePolicy
 
     for layout in widget.findChildren(QLayout):
         margins = layout.contentsMargins()

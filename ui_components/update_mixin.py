@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QThread, QTimer, Slot
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PyQt6.QtCore import QThread, QTimer, pyqtSlot as Slot
+from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from version_display import display_version
 

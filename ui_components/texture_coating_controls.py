@@ -1,6 +1,6 @@
 """Compact controls and snapshots for solid surface coating."""
 
-from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPushButton
+from PyQt6.QtWidgets import QHBoxLayout, QLineEdit, QPushButton
 
 from services.file_dialog_history import get_open_file_name
 from services.texture.coating_constants import BASIC_COATING_SHAPES, COATING_SHAPES

@@ -6,8 +6,8 @@ from unittest.mock import Mock
 
 import numpy as np
 import vtk
-from PySide6.QtCore import QEventLoop, QTimer
-from PySide6.QtWidgets import QWidget
+from PyQt6.QtCore import QEventLoop, QTimer
+from PyQt6.QtWidgets import QWidget
 
 from services.bounded_mesh_display import sampled_progress_chunk
 from services.mesh_chunk import MeshChunk

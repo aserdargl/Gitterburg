@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QLocale, Qt
-from PySide6.QtWidgets import QDoubleSpinBox
+from PyQt6.QtCore import QLocale, Qt
+from PyQt6.QtWidgets import QDoubleSpinBox
 
 from resources import image_asset_path
 
@@ -11,11 +11,11 @@ class NumericStepper(QDoubleSpinBox):
 
     def __init__(self, minimum: float, maximum: float, decimals: int, step: float) -> None:
         super().__init__()
-        self.setLocale(QLocale(QLocale.C))
+        self.setLocale(QLocale(QLocale.Language.C))
         self.setRange(minimum, maximum)
         self.setDecimals(decimals)
         self.setSingleStep(step)
-        self.setAlignment(Qt.AlignCenter)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setKeyboardTracking(False)
         self.setStyleSheet(numeric_stepper_style())
 

@@ -1,16 +1,16 @@
 import importlib
 
-from PySide6.QtCore import QEvent, QRect, Qt
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QColorDialog, QWidget
+from PyQt6.QtCore import QEvent, QRect, Qt
+from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import QColorDialog, QWidget
 
 try:
-    from shiboken6 import isValid as _is_valid_qt_object
+    from qt_compat import isValid as _is_valid_qt_object
 except Exception:  # pragma: no cover
     _is_valid_qt_object = None
 
 try:
-    from PySide6 import sip as _qt_sip
+    from PyQt6 import sip as _qt_sip
 except Exception:  # pragma: no cover
     try:
         _qt_sip = importlib.import_module("sip")

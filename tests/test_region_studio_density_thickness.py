@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
-from PySide6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox
+from PyQt6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox
 
 from services.wall_parameter_solver import FamilyCalibration
 from ui_components.region_studio_controls_mixin import RegionStudioControlsMixin

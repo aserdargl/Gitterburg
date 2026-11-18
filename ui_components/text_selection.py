@@ -1,7 +1,7 @@
 """Enable text selection for current widgets and late-created dialogs."""
 
-from PySide6.QtCore import QObject
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QTextEdit
+from PyQt6.QtCore import QObject
+from PyQt6.QtWidgets import QApplication, QLabel, QMessageBox, QTextEdit
 
 from ui_components.text_selection_constants import (
     SELECTABLE_TEXT_FLAGS,

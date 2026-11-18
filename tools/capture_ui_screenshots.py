@@ -1,6 +1,6 @@
 """Capture stable UI screenshots for Gitterburg.
 
-The script opens the PySide6 main window, switches through representative
+The script opens the Qt main window, switches through representative
 screens, and writes PNG files for full-window and key component regions.
 """
 
@@ -79,7 +79,7 @@ def _slug(value: str) -> str:
 
 
 def _settle(app, seconds: float) -> None:
-    from PySide6.QtCore import QEventLoop
+    from PyQt6.QtCore import QEventLoop
 
     deadline = time.monotonic() + max(0.0, seconds)
     while time.monotonic() < deadline:
@@ -119,7 +119,7 @@ def _set_capture_density(window, value: int) -> None:
 
 
 def _union_rect_for_widgets(window, widgets):
-    from PySide6.QtCore import QRect
+    from PyQt6.QtCore import QRect
 
     rect = QRect()
     for widget in widgets:
@@ -138,7 +138,7 @@ def _grab_component(window, component: str, include_popups: bool = False):
     if component == "feature_tree":
         dialog = window.feature_workbench.history_dialog
         dialog.open_window()
-        from PySide6.QtWidgets import QApplication
+        from PyQt6.QtWidgets import QApplication
         QApplication.processEvents()
         pixmap = dialog.grab()
         dialog.close()
@@ -165,8 +165,8 @@ def _grab_component(window, component: str, include_popups: bool = False):
 
 
 def _grab_application_widget(window, widget):
-    from PySide6.QtCore import QPoint
-    from PySide6.QtGui import QImage, QPainter
+    from PyQt6.QtCore import QPoint
+    from PyQt6.QtGui import QImage, QPainter
     pixmap = widget.grab()
     if window.plotter is None or window.preview_image_label.isVisible():
         return pixmap
@@ -187,8 +187,8 @@ def _grab_application_widget(window, widget):
 
 
 def _grab_window_with_popups(window, include_popups=False):
-    from PySide6.QtWidgets import QApplication
-    from PySide6.QtGui import QPainter
+    from PyQt6.QtWidgets import QApplication
+    from PyQt6.QtGui import QPainter
     pixmap = _grab_application_widget(window, window)
     popup = QApplication.activePopupWidget() if include_popups else None
     if popup is not None:
@@ -216,8 +216,8 @@ def _reset_feature_tree(window) -> None:
 
 
 def _open_feature_menu(window) -> None:
-    from PySide6.QtCore import QPoint
-    from PySide6.QtGui import QCursor
+    from PyQt6.QtCore import QPoint
+    from PyQt6.QtGui import QCursor
 
     button = window.feature_workbench.add_button
     QCursor.setPos(button.mapToGlobal(button.rect().center()))
@@ -294,9 +294,9 @@ def main(argv: list[str] | None = None) -> int:
     scenarios = _parse_scenarios(args.scenarios)
     components = _parse_components(args.components)
 
-    from PySide6.QtCore import Qt
-    from PySide6.QtGui import QFontDatabase, QSurfaceFormat
-    from PySide6.QtWidgets import QApplication, QScrollArea
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QFontDatabase, QSurfaceFormat
+    from PyQt6.QtWidgets import QApplication, QScrollArea
 
     fmt = QSurfaceFormat()
     fmt.setDepthBufferSize(24)

@@ -23,7 +23,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.window = window
 
     def page(self, family="lattice", mode="Normal"):
-        from PySide6.QtWidgets import QApplication
+        from PyQt6.QtWidgets import QApplication
 
         select_mode(self.window, family, mode)
         QApplication.processEvents()
@@ -69,8 +69,8 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         )
 
     def test_mode_pages_do_not_show_horizontal_scrollbars(self):
-        from PySide6.QtCore import Qt
-        from PySide6.QtWidgets import QSizePolicy
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QSizePolicy
 
         for family, mode in (
             ("lattice", "Normal"),
@@ -96,7 +96,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertEqual("transparent", values["background"].strip())
 
     def test_mode_pages_use_shared_sub_tab_header(self):
-        from PySide6.QtWidgets import QLabel
+        from PyQt6.QtWidgets import QLabel
 
         w = self.window
         for family, mode in (
@@ -140,7 +140,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
             DEFAULT_INPUT_TEXT_FONT_SIZE,
             DEFAULT_INPUT_BUTTON_FONT_SIZE,
         )
-        from PySide6.QtWidgets import QApplication
+        from PyQt6.QtWidgets import QApplication
         from ui_components.main_window_startup_constants import (
             INPUT_TEXT_FONT_SIZE_PROPERTY,
             INPUT_BUTTON_FONT_SIZE_PROPERTY,
@@ -208,7 +208,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
 
     def test_coordinate_buttons_share_row_with_spaced_mode_toggles(self):
         from source_behavior_fixtures import containing_layout
-        from PySide6.QtCore import QPoint
+        from PyQt6.QtCore import QPoint
 
         self.page()
         w = self.window
@@ -309,7 +309,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
 
     def test_old_send_3d_panel_is_removed_from_mode_pages(self):
         self.assertFalse(Path("ui_components/fdm_printing_panel.py").exists())
-        from PySide6.QtWidgets import QPushButton
+        from PyQt6.QtWidgets import QPushButton
 
         w = self.window
         for family, mode in (
@@ -324,7 +324,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertFalse(hasattr(w.page_builder, "_create_fdm_printing_group"))
 
     def test_old_send_3d_panel_does_not_precede_equation_blocks(self):
-        from PySide6.QtWidgets import QGroupBox
+        from PyQt6.QtWidgets import QGroupBox
 
         for family, mode in (
             ("lattice", "Normal"),
@@ -342,7 +342,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
             )
 
     def test_old_page_local_actions_are_not_built_under_sticky_bar(self):
-        from PySide6.QtWidgets import QPushButton
+        from PyQt6.QtWidgets import QPushButton
 
         for family, mode in (
             ("lattice", "Normal"),
@@ -359,7 +359,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
             )
 
     def test_lazy_mode_pages_refresh_stacked_geometry(self):
-        from PySide6.QtWidgets import QApplication
+        from PyQt6.QtWidgets import QApplication
 
         w = self.window
         for mode in ("Shift", "Gradient", "Normal"):
@@ -391,7 +391,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertFalse(hasattr(w, "_sync_left_panel_content_spacer"))
 
     def test_porous_page_does_not_restore_bottom_live_panel(self):
-        from PySide6.QtWidgets import QGroupBox
+        from PyQt6.QtWidgets import QGroupBox
 
         page = self.page("porous", "Stochastic Foam")
         meta = self.window.page_meta["Stochastic Foam"]
@@ -406,9 +406,9 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertFalse(Path("ui_components/fdm_printing_panel.py").exists())
 
     def test_failed_viewport_init_clears_partial_widget_state(self):
-        from PySide6.QtWidgets import QWidget, QVBoxLayout
-        from PySide6.QtCore import QCoreApplication, QEvent
-        from shiboken6 import isValid
+        from PyQt6.QtWidgets import QWidget, QVBoxLayout
+        from PyQt6.QtCore import QCoreApplication, QEvent
+        from qt_compat import isValid
 
         host = MainWindowLayoutMixin()
         parent = QWidget()
@@ -473,7 +473,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertTrue(content.isHidden())
         host.close()
         host.deleteLater()
-        from PySide6.QtCore import QCoreApplication, QEvent
+        from PyQt6.QtCore import QCoreApplication, QEvent
 
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
@@ -512,7 +512,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
             self.assertGreaterEqual(box.height(), EQUATION_TEXT_MIN_HEIGHT)
         group.close()
         group.deleteLater()
-        from PySide6.QtCore import QCoreApplication, QEvent
+        from PyQt6.QtCore import QCoreApplication, QEvent
 
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
@@ -548,7 +548,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
             enabled.assert_called_with("Normal", False)
 
     def test_old_fusion_live_slider_group_cannot_return(self):
-        from PySide6.QtWidgets import QGroupBox
+        from PyQt6.QtWidgets import QGroupBox
         from unittest.mock import patch
         from ui_components.fusion_pages import bind_sequential_inline_sliders
 

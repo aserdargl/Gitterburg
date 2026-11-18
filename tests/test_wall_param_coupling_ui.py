@@ -1,10 +1,10 @@
 from ui_components.background_task_mixin import BackgroundTaskMixin
-from PySide6.QtWidgets import QLabel, QWidget
+from PyQt6.QtWidgets import QLabel, QWidget
 from tests.qt_heartbeat import measure_operation
 
 import unittest
 
-from PySide6.QtWidgets import QApplication, QComboBox, QLineEdit, QPushButton
+from PyQt6.QtWidgets import QApplication, QComboBox, QLineEdit, QPushButton
 
 from services.model_service_constants import (
     WALL_LAYERS_COUNT_SUFFIX,

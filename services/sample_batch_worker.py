@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
 
-from PySide6.QtCore import QThread, Qt
+from PyQt6.QtCore import QThread, Qt
 
 from services.sample_batch import publish_sample
 from services.task_cancellation import TaskCancelledError, raise_if_task_cancelled

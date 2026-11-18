@@ -1,5 +1,5 @@
-from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication, QPushButton
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import QApplication, QPushButton
 
 from ui_components.button_factory import make_axis_toggle_button, make_multiple_sample_button
 from ui_components.compact_button_tooltips import set_color_picker_purpose

@@ -54,8 +54,8 @@ class MaterialColorDisplayTest(unittest.TestCase):
         group = w.material_color_button.parentWidget()
         layout = containing_layout(w.display_group.layout(), group)
         self.assertIsNotNone(layout)
-        from PySide6.QtCore import QPoint
-        from PySide6.QtWidgets import QApplication
+        from PyQt6.QtCore import QPoint
+        from PyQt6.QtWidgets import QApplication
 
         QApplication.processEvents()
         color_y = w.material_color_button.mapTo(w.display_group, QPoint()).y()
@@ -72,8 +72,8 @@ class MaterialColorDisplayTest(unittest.TestCase):
         w.appearance_dialog.hide()
 
     def test_display_dialog_owns_color_pick_and_default_controls(self):
-        from PySide6.QtWidgets import QGroupBox
-        from PySide6.QtGui import QColor
+        from PyQt6.QtWidgets import QGroupBox
+        from PyQt6.QtGui import QColor
         from unittest.mock import patch
 
         w = self.window
@@ -87,7 +87,7 @@ class MaterialColorDisplayTest(unittest.TestCase):
             (w.tone_slider.minimum(), w.tone_slider.maximum()),
         )
         with patch(
-            "PySide6.QtWidgets.QColorDialog.getColor", return_value=QColor("#123456")
+            "PyQt6.QtWidgets.QColorDialog.getColor", return_value=QColor("#123456")
         ):
             w.color_pick_button.click()
         self.assertEqual("#123456", w.current_color)
@@ -108,7 +108,7 @@ class MaterialColorDisplayTest(unittest.TestCase):
         self.assertEqual([False], probe.update_surface_material_values)
 
     def test_display_dialog_field_labels_are_not_bold(self):
-        from PySide6.QtWidgets import QLabel
+        from PyQt6.QtWidgets import QLabel
 
         w = self.window
         if w.appearance_dialog is None:
@@ -213,7 +213,7 @@ class MaterialColorDisplayTest(unittest.TestCase):
         self.assertEqual(1, probe.plotter.render_count)
 
     def test_tone_does_not_restore_old_hsv_value_path(self):
-        from PySide6.QtGui import QColor
+        from PyQt6.QtGui import QColor
 
         for color in ("#000000", "#FFFFFF", "#808080"):
             for tone in (-200, 0, 200):

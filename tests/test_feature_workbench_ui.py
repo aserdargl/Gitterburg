@@ -8,7 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import numpy as np
 import pyvista as pv
 
-from PySide6.QtWidgets import (
+from PyQt6.QtWidgets import (
     QApplication,
     QFrame,
     QLabel,
@@ -302,7 +302,7 @@ class FeatureWorkbenchUiTest(unittest.TestCase):
 
         self.assertFalse(Path("ui_components/feature_view_tabs.py").exists())
         self.assertFalse(Path("ui_components/feature_workspace_state.py").exists())
-        from PySide6.QtWidgets import QTabWidget, QTabBar
+        from PyQt6.QtWidgets import QTabWidget, QTabBar
 
         w = self.window
         self.assertFalse(hasattr(w, "feature_view_tab"))

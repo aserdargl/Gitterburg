@@ -79,7 +79,7 @@ def prepare_render_normals_async(meshes, bindings, host, on_done):
         return prepared
 
     def commit(prepared):
-        from PySide6.QtCore import QCoreApplication, QThread
+        from PyQt6.QtCore import QCoreApplication, QThread
         if QThread.currentThread() != QCoreApplication.instance().thread():
             raise RuntimeError("Normals commit belongs to the GUI thread.")
         for (mapper, port, connection, _), normals in zip(snapshots, prepared):

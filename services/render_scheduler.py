@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from collections.abc import Callable
 
-from PySide6.QtCore import QCoreApplication, QThread, QTimer
+from PyQt6.QtCore import QCoreApplication, QThread, QTimer
 
 FRAME_INTERVAL_MS = 16
 

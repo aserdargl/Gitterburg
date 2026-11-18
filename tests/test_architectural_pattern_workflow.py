@@ -7,9 +7,9 @@ import time
 
 import numpy as np
 import pyvista as pv
-from PySide6.QtTest import QTest
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtWidgets import QApplication, QScrollArea
+from PyQt6.QtTest import QTest
+from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtWidgets import QApplication, QScrollArea
 
 
 pytestmark = pytest.mark.vtk_render

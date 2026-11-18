@@ -13,7 +13,7 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from PySide6.QtWidgets import QLabel, QPushButton, QSlider, QWidget
+    from PyQt6.QtWidgets import QLabel, QPushButton, QSlider, QWidget
     from vedo import Plotter
     from services.model_entities import GeneratedModel
     from services.surface_interaction_controller import SurfaceInteractionController

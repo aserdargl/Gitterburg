@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PySide6.QtCore import QLocale
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QLocale
+from PyQt6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
     QFormLayout, QLabel, QVBoxLayout,
 )
@@ -87,7 +87,7 @@ def _placement_combo() -> QComboBox:
 
 def _dimension_spin(value: float) -> QDoubleSpinBox:
     spin = QDoubleSpinBox()
-    spin.setLocale(QLocale(QLocale.C))
+    spin.setLocale(QLocale(QLocale.Language.C))
     spin.setRange(ATTACHMENT_DIMENSION_MINIMUM_MM, ATTACHMENT_DIMENSION_MAXIMUM_MM)
     spin.setDecimals(ATTACHMENT_DIMENSION_DECIMALS)
     spin.setValue(max(float(value), ATTACHMENT_DIMENSION_MINIMUM_MM))

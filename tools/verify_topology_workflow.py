@@ -16,9 +16,9 @@ for variable, folder in (("GITTERBURG_APP_DATA_DIR", "state"), ("APPDATA", "appd
 
 def verify_entity_picking(window, settle):
     """Click real projected model entities through Qt and inspect assignment lifecycle."""
-    from PySide6.QtCore import QPoint, Qt
-    from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QDialogButtonBox
+    from PyQt6.QtCore import QPoint, Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication, QDialogButtonBox
     from tools.capture_ui_screenshots import _grab_application_widget
 
     workspace = window.topology_workspace
@@ -125,7 +125,7 @@ def main():
     """Import, optimize, inspect, export and restore a generated workspace."""
     import numpy as np
     import pyvista as pv
-    from PySide6.QtWidgets import QApplication
+    from PyQt6.QtWidgets import QApplication
     from application_composition import build_default_main_window_dependencies
     from main_ui import GitterburgApp
     from services.region_project import generate_region_model, generate_region_project, replace_region_in_project_model

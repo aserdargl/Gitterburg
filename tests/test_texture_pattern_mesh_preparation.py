@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 import numpy as np
 import pyvista as pv
-from PySide6.QtWidgets import QLabel, QPushButton
+from PyQt6.QtWidgets import QLabel, QPushButton
 from source_behavior_fixtures import texture_page_factory as texture_page_factory
 from ui_components.main_window_geometry_project_mixin import MainWindowGeometryProjectMixin
 

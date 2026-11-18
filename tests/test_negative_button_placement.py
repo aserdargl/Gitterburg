@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from PySide6.QtWidgets import QCheckBox, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QCheckBox, QPushButton, QVBoxLayout, QWidget
 from source_behavior_fixtures import behavior_window, clean_widgets as _clean_widgets  # noqa: F401
 
 clean_widgets = _clean_widgets

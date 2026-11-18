@@ -1,6 +1,6 @@
 """Shared interaction flags for copyable application text."""
 
-from PySide6.QtCore import QEvent, Qt
+from PyQt6.QtCore import QEvent, Qt
 
 
 SELECTABLE_TEXT_FLAGS = (

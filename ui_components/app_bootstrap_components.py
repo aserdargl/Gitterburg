@@ -2,18 +2,18 @@ from __future__ import annotations
 
 import importlib
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QUrl, Qt
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap, QMouseEvent, QResizeEvent, QDesktopServices
-from PySide6.QtWidgets import QLabel, QDialog, QSizePolicy, QWidget
+from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, QUrl, Qt
+from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap, QMouseEvent, QResizeEvent, QDesktopServices
+from PyQt6.QtWidgets import QLabel, QDialog, QSizePolicy, QWidget
 from tooltip_style import tooltip_popup_stylesheet
 
 try:
-    from shiboken6 import isValid as _is_valid_qt_object
+    from qt_compat import isValid as _is_valid_qt_object
 except Exception:  # pragma: no cover
     _is_valid_qt_object = None
 
 try:
-    from PySide6 import sip as _qt_sip
+    from PyQt6 import sip as _qt_sip
 except Exception:  # pragma: no cover
     try:
         _qt_sip = importlib.import_module("sip")

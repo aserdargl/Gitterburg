@@ -4,7 +4,7 @@ from pathlib import Path
 import time
 from threading import Event
 
-from PySide6.QtCore import QCoreApplication, QEventLoop, QObject, QTimer
+from PyQt6.QtCore import QCoreApplication, QEventLoop, QObject, QTimer
 
 from ui_components.background_task_mixin import BackgroundTaskMixin
 

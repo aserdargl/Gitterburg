@@ -97,8 +97,8 @@ class RenderExportMixin:
             self.light_el_slider.setValue(_elevation_to_slider(el))
 
         def select_color(self) -> None:
-            from PySide6.QtGui import QColor
-            from PySide6.QtWidgets import QColorDialog
+            from PyQt6.QtGui import QColor
+            from PyQt6.QtWidgets import QColorDialog
             current = QColor(str(getattr(self, "current_color", "#FFFFFF")))
             selected = QColorDialog.getColor(current, self, MATERIAL_COLOR_PICKER_TITLE)
             if not selected.isValid():
@@ -360,7 +360,7 @@ class RenderExportMixin:
 
         def open_export_dialog(self) -> None:
             """Show format picker then file-save dialog and export the viewport."""
-            from PySide6.QtWidgets import (
+            from PyQt6.QtWidgets import (
                 QButtonGroup,
                 QDialog,
                 QDialogButtonBox,

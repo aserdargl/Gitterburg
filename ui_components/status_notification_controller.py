@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QObject
-from PySide6.QtWidgets import QFrame, QPushButton
+from PyQt6.QtCore import QObject
+from PyQt6.QtWidgets import QFrame, QPushButton
 
 from .scrolling_status_label import ScrollingStatusLabel
 from .status_notification_classifier import classify_status_message

@@ -1,7 +1,7 @@
 from source_behavior_fixtures import select_mode
 import unittest
 
-from PySide6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication
 
 from ui_components.numeric_stepper import NumericStepper, numeric_stepper_style
 

@@ -6,10 +6,10 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, Qt
-from PySide6.QtGui import QFontDatabase
-from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QPushButton, QSplitter
+from PyQt6.QtCore import QCoreApplication, QEvent, QPoint, Qt
+from PyQt6.QtGui import QFontDatabase
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication, QPushButton, QSplitter
 
 from ui_components.command_bar_constants import INSPECTOR_DEFAULT_WIDTH
 
@@ -43,7 +43,7 @@ def window(tmp_path_factory):
 
 def dispose_window(instance):
     """Destroy the Qt tree before the next host enters processEvents()."""
-    from shiboken6 import isValid
+    from qt_compat import isValid
 
     instance.close()
     app = QApplication.instance()
@@ -557,7 +557,7 @@ def test_right_camera_and_axes_use_same_camera(window, monkeypatch):
 
 def test_right_groups_retain_controls_and_export_choices(window):
     """All three groups stay directly accessible at the right edge."""
-    from PySide6.QtWidgets import QScrollArea
+    from PyQt6.QtWidgets import QScrollArea
     from ui_components.right_toolbar_controls import RIGHT_TOOLBAR_SCROLL_OBJECT_NAME
     rack = window.right_panel.findChild(QScrollArea, RIGHT_TOOLBAR_SCROLL_OBJECT_NAME)
     for group, child in ((window.view_group, window.render_button), (window.display_group, window.display_mesh_edges_button), (window.axes_group, window.axis_view_buttons["Z"])):
@@ -654,7 +654,7 @@ def test_section_header_supports_keyboard_toggle(window):
 @pytest.mark.parametrize("family,mode", [("lattice", "Normal"), ("lattice", "Hybrid"), ("tpms", "Custom Field"), ("tpms", "Wall Layers"), ("porous", "Stochastic Foam"), ("porous", "Spinodal / Cahn-Hilliard"), ("fusion", "Fusion"), ("fusion", "Nested"), ("advanced", "Equation"), ("texture", "Texture Studio"), ("regions", "Region Studio"), ("regions", "Contacts"), ("printing", "FDM")])
 def test_inspector_has_no_clipped_horizontal_content(window, family, mode):
     """Long mode forms must fit the shared inspector without a hidden horizontal overflow."""
-    from PySide6.QtWidgets import QScrollArea, QWidget
+    from PyQt6.QtWidgets import QScrollArea, QWidget
     window.resize(1120, 700)
     window.inspector_width = INSPECTOR_DEFAULT_WIDTH
     window.switch_main_tab(family)
@@ -749,6 +749,6 @@ def test_removed_method_probe_contract(name, provider_module, provider_class):
 
 
 def test_removed_command_column_has_no_construction_source(window):
-    from PySide6.QtWidgets import QTabBar
+    from PyQt6.QtWidgets import QTabBar
     assert not window.feature_workbench.command_bar.findChildren(QTabBar)
     assert not any(type(widget).__name__ in {"FeatureTreePanel", "VerticalCommandButton"} for widget in window.feature_workbench.command_bar.findChildren(QPushButton))

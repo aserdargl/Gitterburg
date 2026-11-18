@@ -31,7 +31,7 @@ def test_catalog_import_keeps_ui_and_engines_lazy():
     result = subprocess.run([sys.executable, "-c", (
         "import sys; import modules.porous; import mode_catalog; "
         "assert not any(name in sys.modules for name in "
-        "('PySide6', 'numpy', 'scipy', 'services.advanced_porous_generators'))"
+        "('PyQt6', 'numpy', 'scipy', 'services.advanced_porous_generators'))"
     )], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 

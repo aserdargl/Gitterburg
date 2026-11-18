@@ -5,8 +5,8 @@ import io
 import os
 import unittest
 
-from PySide6.QtCore import QEvent
-from PySide6.QtWidgets import QApplication, QLineEdit
+from PyQt6.QtCore import QEvent
+from PyQt6.QtWidgets import QApplication, QLineEdit
 
 from ui_components.bound_slider_row import create_bound_slider_row
 

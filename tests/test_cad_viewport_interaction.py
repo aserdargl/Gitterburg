@@ -6,7 +6,7 @@ import pytest
 
 import unittest
 
-from PySide6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication
 
 from cad_workspace.cad_viewport import CadViewport
 from cad_workspace.constants import SKETCH_SELECTED_COLOR, SKETCH_SELECTED_LINE_WIDTH

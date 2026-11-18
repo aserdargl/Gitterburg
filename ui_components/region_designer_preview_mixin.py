@@ -5,9 +5,9 @@ import logging
 from pathlib import Path
 from copy import deepcopy
 
-from PySide6.QtCore import QPoint, QTimer, Qt
-from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QPoint, QTimer, Qt
+from PyQt6.QtGui import QColor, QPalette
+from PyQt6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QMenu,

@@ -3,9 +3,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import QLocale, Qt
-from PySide6.QtGui import QDoubleValidator
-from PySide6.QtWidgets import QComboBox, QGridLayout, QLabel, QLineEdit, QPushButton, QWidget
+from PyQt6.QtCore import QLocale, Qt
+from PyQt6.QtGui import QDoubleValidator
+from PyQt6.QtWidgets import QComboBox, QGridLayout, QLabel, QLineEdit, QPushButton, QWidget
 
 from constants import DROPDOWN_BACKGROUND
 
@@ -50,7 +50,7 @@ class CoreVolumeInput(QLineEdit):
     def __init__(self, value: float, minimum: float) -> None:
         super().__init__(_volume_text(value))
         self.minimum = float(minimum)
-        self.setAlignment(Qt.AlignCenter)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setFixedSize(CORE_VOLUME_FIELD_WIDTH, CORE_VOLUME_FIELD_HEIGHT)
         self.setValidator(_volume_validator(self.minimum))
         self.setStyleSheet(_volume_field_style())
@@ -128,7 +128,7 @@ def _add_subtract_volume_controls(grid: QGridLayout, structure: dict[str, Any]) 
     toggle.setChecked(bool(structure.get(CORE_LAYER_SUBTRACT_ENABLED_KEY, False)))
     toggle.setStyleSheet(_subtract_button_style(toggle.isChecked()))
     structure[CORE_LAYER_SUBTRACT_ENABLED_KEY] = toggle
-    grid.addWidget(toggle, 3, 0, 1, 2, Qt.AlignLeft)
+    grid.addWidget(toggle, 3, 0, 1, 2, Qt.AlignmentFlag.AlignLeft)
     shape = _add_shape_selector(grid, structure, CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY, 3, 2)
     fields = [
         *_add_labeled_inputs(grid, structure, _center_specs(True), 4, 1, 0.0, _center_minimum()),
@@ -153,7 +153,7 @@ def _add_shape_selector(
     combo.setToolTip("Coordinate system and object shape for this Core volume.")
     combo.setStyleSheet(_shape_combo_style())
     structure[key] = combo
-    grid.addWidget(combo, row, column, 1, 2, Qt.AlignLeft)
+    grid.addWidget(combo, row, column, 1, 2, Qt.AlignmentFlag.AlignLeft)
     return combo
 
 
@@ -181,7 +181,7 @@ def _add_labeled_inputs(
 def _add_label(grid: QGridLayout, text: str, row: int, column: int) -> QLabel:
     label = QLabel(text)
     label.setFixedWidth(CORE_VOLUME_ROW_LABEL_WIDTH)
-    label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+    label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
     label.setStyleSheet("font-size: 11px; font-weight: 600; color: #5A5240; border: none; background: transparent;")
     grid.addWidget(label, row, column)
     return label
@@ -190,7 +190,7 @@ def _add_label(grid: QGridLayout, text: str, row: int, column: int) -> QLabel:
 def _value_label(text: str) -> QLabel:
     label = QLabel(text)
     label.setFixedWidth(CORE_VOLUME_AXIS_LABEL_WIDTH)
-    label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+    label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
     label.setStyleSheet("font-size: 10px; font-weight: 600; color: #334155; border: none; background: transparent;")
     return label
 
@@ -311,7 +311,7 @@ def _volume_text(value: float) -> str:
 
 def _volume_validator(minimum: float) -> QDoubleValidator:
     validator = QDoubleValidator(minimum, CORE_LAYER_DISTANCE_MAX_MM, 3)
-    validator.setLocale(QLocale(QLocale.C))
+    validator.setLocale(QLocale(QLocale.Language.C))
     return validator
 
 

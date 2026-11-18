@@ -6,9 +6,9 @@ import math
 from pathlib import Path
 from uuid import uuid4
 
-from PySide6.QtCore import QAbstractTableModel, QByteArray, QLocale, QModelIndex, Qt, QTimer, Signal, QSortFilterProxyModel
-from PySide6.QtGui import QDoubleValidator
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QAbstractTableModel, QByteArray, QLocale, QModelIndex, Qt, QTimer, pyqtSignal as Signal, QSortFilterProxyModel
+from PyQt6.QtGui import QDoubleValidator
+from PyQt6.QtWidgets import (
     QDialog, QFileDialog, QHBoxLayout,
     QHeaderView, QLabel, QLineEdit, QProgressBar, QPushButton, QSplitter,
     QTableView, QVBoxLayout, QWidget,

@@ -1,4 +1,4 @@
-from PySide6.QtWidgets import QSizePolicy
+from PyQt6.QtWidgets import QSizePolicy
 
 from constants import (
     EQUATION_TEXT_MAX_HEIGHT,

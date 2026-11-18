@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt, QThread, QThreadPool, QTimer, QCoreApplication, Slot
+from PyQt6.QtCore import Qt, QThread, QThreadPool, QTimer, QCoreApplication, pyqtSlot as Slot
 from weakref import WeakMethod
 
 from services.advanced_brick_apply_log import log_advanced_brick_apply

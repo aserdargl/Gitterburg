@@ -2,8 +2,8 @@
 
 from time import perf_counter
 
-from PySide6.QtCore import QObject, QTimer, Qt, Signal, Slot
-from PySide6.QtWidgets import QPushButton
+from PyQt6.QtCore import QObject, QTimer, Qt, pyqtSignal as Signal, pyqtSlot as Slot
+from PyQt6.QtWidgets import QPushButton
 
 from constants import (
     GENERATION_MEASUREMENT_INTERVAL_MS, PARCALI_BUTTON_LABEL,

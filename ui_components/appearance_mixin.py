@@ -1,5 +1,5 @@
 
-from PySide6.QtCore import QEvent, QObject, Signal, Slot
+from PyQt6.QtCore import QEvent, QObject, pyqtSignal as Signal, pyqtSlot as Slot
 
 from constants import (
     SECTION_AXIS_ITEMS,

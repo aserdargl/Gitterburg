@@ -1,7 +1,7 @@
 """Send committed products to RustMech without requiring it to be running."""
 from copy import deepcopy
 
-from PySide6.QtWidgets import QInputDialog
+from PyQt6.QtWidgets import QInputDialog
 
 from services.design_exchange import publish_design
 

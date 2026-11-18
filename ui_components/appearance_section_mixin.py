@@ -1,9 +1,9 @@
 from services.qt_thread_retention import retain_thread
 import re
 
-from PySide6.QtCore import QEvent, QObject, QThread, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QFont
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QEvent, QObject, QThread, Qt, QTimer, pyqtSignal as Signal, pyqtSlot as Slot
+from PyQt6.QtGui import QFont
+from PyQt6.QtWidgets import (
     QDialog, QGridLayout, QGroupBox,
     QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
 )

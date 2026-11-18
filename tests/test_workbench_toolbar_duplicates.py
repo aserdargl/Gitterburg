@@ -1,6 +1,6 @@
 """Header commands retain their utility-only scope, order, and sizing."""
 import pytest
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
+from PyQt6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 from source_behavior_fixtures import clean_widgets as clean_widgets
 from ui_components.main_window_form_mixin import MainWindowFormMixin
 from ui_components.navigation_constants import MAIN_MODE_TAB_HEIGHT, MAIN_MODE_TAB_TOTAL_WIDTH

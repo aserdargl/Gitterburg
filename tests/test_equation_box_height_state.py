@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from PySide6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication
 
 from constants import (
     EQUATION_BOX_HEIGHT_KEY,

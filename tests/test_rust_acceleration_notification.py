@@ -24,7 +24,7 @@ class _NotificationProbe(MainWindowGenerationMixin):
 
 
 def test_rust_failure_is_retained_as_error_without_modal_dialog(monkeypatch):
-    from PySide6.QtWidgets import QMessageBox
+    from PyQt6.QtWidgets import QMessageBox
 
     def unexpected(*args, **kwargs):
         raise AssertionError("Rust fallback must publish status without a modal dialog")

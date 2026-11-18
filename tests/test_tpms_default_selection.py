@@ -6,7 +6,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QComboBox
+from PyQt6.QtWidgets import QApplication, QComboBox
 
 from constants import DEFAULT_TPMS_ITEM
 from ui_components.main_window_mode_state_mixin import MainWindowModeStateMixin

@@ -1,6 +1,6 @@
 """Central tooltip helpers for compact and icon-only buttons."""
 
-from PySide6.QtWidgets import QAbstractButton
+from PyQt6.QtWidgets import QAbstractButton
 
 from .compact_button_tooltip_constants import (
     AXIS_SELECTION_TOOLTIP,

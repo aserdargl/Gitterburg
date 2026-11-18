@@ -1,6 +1,6 @@
 """Isolated topology preview sharing the existing main renderer."""
 from vtkmodules.vtkRenderingCore import vtkCamera, vtkLight
-from PySide6.QtGui import QColor
+from PyQt6.QtGui import QColor
 
 from constants import C_TEXT_BLUE, MODEL_COLOR
 from services.topology_models import TOPOLOGY_MODE

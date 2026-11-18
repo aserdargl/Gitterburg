@@ -4,8 +4,8 @@ from traceback import format_exception
 
 import pytest
 
-from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QScrollArea
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QScrollArea
 
 from source_behavior_fixtures import behavior_window as window  # noqa: F401
 

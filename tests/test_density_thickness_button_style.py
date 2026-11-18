@@ -17,7 +17,7 @@ class DensityThicknessButtonStyleTest(unittest.TestCase):
         self.assertNotIn(C_BTN_RED, thickness_style)
 
     def test_standard_mode_rows_use_two_inputs_without_mode_button(self) -> None:
-        from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
+        from PyQt6.QtWidgets import QPushButton, QVBoxLayout, QWidget
         from test_density_thickness_memory import _ModePageHost
         for mode in ("Normal", "Shift", "Wall Layers"):
             host = _ModePageHost()
@@ -30,7 +30,7 @@ class DensityThicknessButtonStyleTest(unittest.TestCase):
             self.assertEqual([], page.findChildren(QPushButton))
 
     def test_core_structure_cards_use_shared_density_thickness_style(self) -> None:
-        from PySide6.QtWidgets import QLabel, QLineEdit, QPushButton
+        from PyQt6.QtWidgets import QLabel, QLineEdit, QPushButton
         from test_density_thickness_memory import _ModePageHost
         from ui_components.density_thickness_memory import initialize_density_thickness_memory
         from ui_components.fusion_card_builders import _sync_structure_density_mode

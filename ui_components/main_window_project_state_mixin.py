@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QDoubleSpinBox
+from PyQt6.QtWidgets import QDoubleSpinBox
 from services.workspace_objects import OBJECTS_STATE_KEY
 
 from services.gradient_coordinate_system_constants import (

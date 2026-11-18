@@ -26,7 +26,7 @@ if __name__ == "__main__":
 
 
 def test_designer_option_lives_in_display_dialog(window):
-    from PySide6.QtWidgets import QPushButton
+    from PyQt6.QtWidgets import QPushButton
     window._build_appearance_dialog()
     button = window.designer_render_button
     assert button.text() == "Designer"
@@ -41,7 +41,7 @@ def test_designer_option_lives_in_display_dialog(window):
 
 
 def test_matte_paths_do_not_return(window):
-    from PySide6.QtWidgets import QLabel, QPushButton
+    from PyQt6.QtWidgets import QLabel, QPushButton
     window._build_appearance_dialog()
     window._build_theme_dialog()
     for dialog in (window.appearance_dialog, window.theme_dialog):

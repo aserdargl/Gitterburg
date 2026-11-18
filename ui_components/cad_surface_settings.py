@@ -1,8 +1,8 @@
 """Shared editable CAD surface tolerance inside the production menu."""
 
-from PySide6.QtCore import QLocale
-from PySide6.QtGui import QDoubleValidator
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QWidget, QWidgetAction
+from PyQt6.QtCore import QLocale
+from PyQt6.QtGui import QDoubleValidator
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QWidget, QWidgetAction
 
 from services.cad_surface_constants import (
     CAD_SURFACE_FIELD_WIDTH, CAD_SURFACE_MENU_MARGINS, CAD_SURFACE_TOLERANCE_KEY,

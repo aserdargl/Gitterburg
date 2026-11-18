@@ -2,9 +2,10 @@
 
 import re
 
-from PySide6.QtWidgets import QWidget
+from PyQt6.QtWidgets import QWidget
 
 INSPECTOR_MIN_FONT_PT = 10
+_MIN_FONT_RULE = f"\nQWidget {{ font-size: {INSPECTOR_MIN_FONT_PT}pt; }}"
 _FONT_SIZE = re.compile(r"(font-size\s*:\s*)(\d+(?:\.\d+)?)\s*(px|pt)\b", re.IGNORECASE)
 
 
@@ -26,5 +27,8 @@ def enforce_inspector_font(widget: QWidget) -> None:
     if adjusted != style:
         widget.setStyleSheet(adjusted)
     widget.ensurePolished()
-    if font_points(widget) < INSPECTOR_MIN_FONT_PT - 0.01:
-        widget.setStyleSheet(widget.styleSheet() + f"\nQWidget {{ font-size: {INSPECTOR_MIN_FONT_PT}pt; }}")
+    # Append the minimum-size rule once. Re-appending it on every inspector
+    # sync grew the stylesheet without bound and each setStyleSheet triggered
+    # another sync, keeping the UI thread busy even while idle.
+    if _MIN_FONT_RULE not in widget.styleSheet() and font_points(widget) < INSPECTOR_MIN_FONT_PT - 0.01:
+        widget.setStyleSheet(widget.styleSheet() + _MIN_FONT_RULE)

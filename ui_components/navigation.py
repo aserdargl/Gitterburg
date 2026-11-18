@@ -1,7 +1,7 @@
 """Two-level native tab navigation for application modes."""
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QTabBar, QVBoxLayout
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QFrame, QTabBar, QVBoxLayout
 
 from .navigation_constants import (
     MAIN_MODE_TAB_OBJECT_NAME,

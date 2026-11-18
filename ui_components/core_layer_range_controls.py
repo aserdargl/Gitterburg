@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QLocale, Qt, Signal
-from PySide6.QtGui import QDoubleValidator
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
+from PyQt6.QtCore import QLocale, Qt, pyqtSignal as Signal
+from PyQt6.QtGui import QDoubleValidator
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from services.model_service_constants import (
     CORE_LAYER_BOUNDARY_TOOLTIP,
@@ -63,7 +63,7 @@ class CoreBoundaryInput(QLineEdit):
     def _configure_boundary_input(self, read_only: bool) -> None:
         self.setReadOnly(read_only)
         self.setFixedSize(CORE_RANGE_FIELD_WIDTH, 25)
-        self.setAlignment(Qt.AlignCenter)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setValidator(_boundary_validator(self._minimum, self._maximum))
         self.setToolTip(CORE_LAYER_BOUNDARY_TOOLTIP)
         self.setStyleSheet(_range_field_style())
@@ -172,7 +172,7 @@ def _prepared_end_widget(control: CoreBoundaryInput | None, fallback: float) -> 
 
 def _range_label(text: str) -> QLabel:
     label = QLabel(text)
-    label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+    label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
     label.setStyleSheet("font-size: 11px; font-weight: 600; color: #5A5240; border: none; background: transparent;")
     return label
 
@@ -259,7 +259,7 @@ def _clamped_boundary(value: float, minimum: float, maximum: float) -> float:
 
 def _boundary_validator(minimum: float, maximum: float) -> QDoubleValidator:
     validator = QDoubleValidator(minimum, maximum, CORE_RANGE_DECIMALS)
-    validator.setLocale(QLocale(QLocale.C))
+    validator.setLocale(QLocale(QLocale.Language.C))
     return validator
 
 

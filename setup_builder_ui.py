@@ -6,9 +6,9 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, QProcessEnvironment, QSignalBlocker, Qt, QUrl
-from PySide6.QtGui import QCloseEvent, QDesktopServices
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QProcess, QProcessEnvironment, QSignalBlocker, Qt, QUrl
+from PyQt6.QtGui import QCloseEvent, QDesktopServices
+from PyQt6.QtWidgets import (
     QCheckBox, QFileDialog, QGridLayout, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QProgressBar,
     QSizePolicy, QSpinBox, QVBoxLayout, QWidget,
@@ -340,7 +340,7 @@ BUILDER_NAME = "SetUpMaker"
 
 def main() -> None:
     """Launch the standalone Gitterburg SetUpMaker."""
-    from PySide6.QtWidgets import QApplication
+    from PyQt6.QtWidgets import QApplication
     import sys
 
     app = QApplication(sys.argv)

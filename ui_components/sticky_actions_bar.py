@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from PySide6.QtCore import Qt, QSize
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLayout, QMenu, QSizePolicy, QWidget, QWidgetAction, QPushButton
+from PyQt6.QtCore import Qt, QSize
+from PyQt6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLayout, QMenu, QSizePolicy, QWidget, QWidgetAction, QPushButton
 
 from constants import (
     C_BTN_BEIGE,

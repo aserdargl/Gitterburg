@@ -1,7 +1,7 @@
 """Run widget work in short, cancellable Qt event-loop slices."""
 from time import perf_counter
 
-from PySide6.QtCore import QObject, QTimer, Slot
+from PyQt6.QtCore import QObject, QTimer, pyqtSlot as Slot
 
 SLICE_INTERVAL_MS = 2
 SLICE_BUDGET_SECONDS = .002

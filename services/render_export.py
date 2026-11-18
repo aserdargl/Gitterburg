@@ -152,7 +152,7 @@ def export_render_window(
     """
     import vtk as _vtk
 
-    from PySide6.QtCore import QCoreApplication, QThread
+    from PyQt6.QtCore import QCoreApplication, QThread
     app = QCoreApplication.instance()
     if app is not None and QThread.currentThread() != app.thread():
         raise RuntimeError("Viewport capture belongs to the GUI thread.")

@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from PySide6.QtCore import QEvent
-from PySide6.QtWidgets import QApplication, QWidget
+from PyQt6.QtCore import QEvent
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from constants import WINDOW_GEOMETRY_KEY_MAIN_WINDOW
 from services.window_size_state import _WindowSizeStateController, bind_window_size_state

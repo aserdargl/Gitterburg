@@ -62,7 +62,7 @@ def test_multiple_dimensions_live_in_geometry_parameters(multiple_window):
 
 
 def test_multiple_spacing_uses_signed_validator_path(multiple_window):
-    from PySide6.QtGui import QValidator
+    from PyQt6.QtGui import QValidator
 
     field = multiple_window.inputs[MULTIPLE_SPACING_INPUT_KEY]
     assert field.validator().validate("-0.25", 5)[0] == QValidator.State.Acceptable
@@ -119,7 +119,7 @@ def test_multiple_variant_content_reuses_mode_pages(multiple_window):
 
 
 def test_multiple_variant_dialog_path_is_removed(multiple_window, monkeypatch):
-    from PySide6.QtWidgets import QDialog
+    from PyQt6.QtWidgets import QDialog
 
     def unexpected_dialog(*args):
         pytest.fail("Variant selection must expand its inline settings without a dialog")
@@ -207,8 +207,8 @@ def test_multiple_selection_highlight_tool_lives_before_color(multiple_window, m
     assert app.multiple_selection_highlight_enabled
 
 import numpy as np
-import shiboken6
-from PySide6.QtWidgets import QApplication, QCheckBox, QWidget, QPushButton
+import qt_compat as shiboken6
+from PyQt6.QtWidgets import QApplication, QCheckBox, QWidget, QPushButton
 
 from core.analysis import MeshStats
 from mode_catalog import MAIN_TABS, MODE_TITLES, NON_GENERATIVE_MODES, PLACEHOLDER_MODES, SUB_TABS

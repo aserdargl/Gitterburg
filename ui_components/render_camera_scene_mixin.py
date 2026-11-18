@@ -13,7 +13,7 @@ import importlib
 from services.generation_display_timing import current_display_timing, display_step
 
 import numpy as np
-from PySide6.QtWidgets import QMenu
+from PyQt6.QtWidgets import QMenu
 
 from constants import (
     RENDER_AXIS_TEXT_SCALE,
@@ -860,7 +860,7 @@ class RenderCameraSceneMixin:
                 return {id(value): build(value, vmin, vmax) for value in values}
 
             def commit(arrays):
-                from PySide6.QtCore import QCoreApplication, QThread
+                from PyQt6.QtCore import QCoreApplication, QThread
                 if QThread.currentThread() != QCoreApplication.instance().thread():
                     raise RuntimeError("Scalar commit belongs to the GUI thread.")
                 if self.current_model is not model or self.current_mesh is not mesh:
@@ -908,7 +908,7 @@ class RenderCameraSceneMixin:
                 return parts, colors, prepared_layers
 
             def commit(result):
-                from PySide6.QtCore import QCoreApplication, QThread
+                from PyQt6.QtCore import QCoreApplication, QThread
                 if QThread.currentThread() != QCoreApplication.instance().thread():
                     raise RuntimeError("Render commit belongs to the GUI thread.")
                 if self.current_mesh is not display_mesh:

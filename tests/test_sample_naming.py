@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from PySide6.QtCore import Qt
+from PyQt6.QtCore import Qt
 
 from services.sample_naming import load_rules, sample_name, save_rule, unique_name
 from source_behavior_fixtures import behavior_window, clean_widgets  # noqa: F401
@@ -13,7 +13,7 @@ from ui_components.sample_naming import SampleNamingDialog, form_fields, naming_
 
 @pytest.mark.usefixtures("clean_widgets")
 def test_only_editable_active_page_parameters_are_discovered(qt_application):
-    from PySide6.QtWidgets import QCheckBox, QComboBox, QLineEdit, QStackedWidget, QTabWidget, QVBoxLayout, QWidget
+    from PyQt6.QtWidgets import QCheckBox, QComboBox, QLineEdit, QStackedWidget, QTabWidget, QVBoxLayout, QWidget
     from ui_components.collapsible_group_box import CollapsibleGroupBox
 
     stack = QStackedWidget()
@@ -107,9 +107,9 @@ def test_real_fields_dialog_persistence_and_snapshots(window):
                     if dialog.available.item(row, 0).data(Qt.ItemDataRole.UserRole) == "Normal_cell")
     dialog.available.item(cell_row, 3).setCheckState(Qt.CheckState.Checked)
     assert dialog.rule()["fields"][0]["key"] == "Normal_cell"
-    from PySide6.QtCore import QEvent
-    from PySide6.QtGui import QKeyEvent
-    from PySide6.QtWidgets import QStyle, QStyleOptionViewItem
+    from PyQt6.QtCore import QEvent
+    from PyQt6.QtGui import QKeyEvent
+    from PyQt6.QtWidgets import QStyle, QStyleOptionViewItem
     assert dialog.available.columnWidth(3) == dialog.available.style().pixelMetric(QStyle.PixelMetric.PM_IndicatorWidth) + 16
     delegate = dialog.available.itemDelegateForColumn(3)
     index = dialog.available.model().index(cell_row, 3)
@@ -144,11 +144,11 @@ def test_real_fields_dialog_persistence_and_snapshots(window):
     expected = dialog.rule()
     dialog.resize(480, 500)
     dialog.show()
-    from PySide6.QtWidgets import QApplication
+    from PyQt6.QtWidgets import QApplication
     QApplication.processEvents()
     assert dialog.width() == 480
     assert dialog.available.columnCount() == 5
-    from PySide6.QtWidgets import QHeaderView
+    from PyQt6.QtWidgets import QHeaderView
     assert dialog.available.horizontalHeader().sectionResizeMode(4) == QHeaderView.ResizeMode.Stretch
     assert dialog.available.horizontalHeader().visualIndex(3) == 0
     assert not dialog.available.item(cell_row, 0).flags() & Qt.ItemFlag.ItemIsUserCheckable
@@ -167,8 +167,8 @@ def test_real_fields_dialog_persistence_and_snapshots(window):
     QApplication.processEvents()
     assert (reopened.pos() - dialog.pos()).manhattanLength() <= 4
     assert all(abs(a - b) <= 3 for a, b in zip(reopened.splitter.sizes(), splitter_sizes))
-    from PySide6.QtCore import QMimeData, QPointF
-    from PySide6.QtGui import QDropEvent
+    from PyQt6.QtCore import QMimeData, QPointF
+    from PyQt6.QtGui import QDropEvent
 
     class InternalDrop(QDropEvent):
         def source(self):
@@ -248,9 +248,9 @@ def test_generate_refreshes_name_from_new_parameters(window, monkeypatch):
 
 @pytest.mark.usefixtures("clean_widgets")
 def test_wrapped_blocks_stay_in_grid_after_repeated_drops(qt_application):
-    from PySide6.QtCore import QMimeData, QPointF, QPersistentModelIndex
-    from PySide6.QtGui import QDropEvent
-    from PySide6.QtWidgets import QListWidgetItem
+    from PyQt6.QtCore import QMimeData, QPointF, QPersistentModelIndex
+    from PyQt6.QtGui import QDropEvent
+    from PyQt6.QtWidgets import QListWidgetItem
     from ui_components.sample_naming_blocks import NamingBlocks
 
     blocks = NamingBlocks()
@@ -289,7 +289,7 @@ def test_wrapped_blocks_stay_in_grid_after_repeated_drops(qt_application):
 
 
 def test_tabs_independent_filters_and_native_choice_lists(window):
-    from PySide6.QtWidgets import QComboBox, QApplication
+    from PyQt6.QtWidgets import QComboBox, QApplication
 
     window.switch_main_tab("tpms")
     window.switch_sub_tab("Normal")

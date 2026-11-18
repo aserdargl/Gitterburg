@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from PySide6.QtGui import QKeyEvent, QKeySequence
-from PySide6.QtWidgets import QApplication, QAbstractItemView, QTableWidget
+from PyQt6.QtGui import QKeyEvent, QKeySequence
+from PyQt6.QtWidgets import QApplication, QAbstractItemView, QTableWidget
 
 from constants import TABLE_COPY_COLUMN_SEPARATOR, TABLE_COPY_ROW_SEPARATOR
 

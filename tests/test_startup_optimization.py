@@ -48,7 +48,7 @@ def test_update_worker_does_not_load_generation_engine() -> None:
 def test_dialogs_and_audio_are_created_on_first_use(clean_widgets, monkeypatch):
     from types import SimpleNamespace
     from unittest.mock import Mock
-    from PySide6.QtWidgets import QDialog
+    from PyQt6.QtWidgets import QDialog
     from ui_components.appearance_theme_mixin import AppearanceThemeMixin
     from ui_components.appearance_section_mixin import AppearanceSectionMixin
     from main_ui import GitterburgApp

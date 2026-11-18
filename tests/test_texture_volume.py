@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 import pyvista as pv
 import pytest
-from PySide6.QtWidgets import QApplication, QComboBox, QLabel
+from PyQt6.QtWidgets import QApplication, QComboBox, QLabel
 
 from services.texture.displacement import apply_displacement
 from services.texture.procedural_height import NOISE_ENGINE

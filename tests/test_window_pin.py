@@ -3,7 +3,7 @@ import sys
 import unittest
 from ctypes import wintypes
 
-from PySide6.QtWidgets import QApplication, QMainWindow, QWidget
+from PyQt6.QtWidgets import QApplication, QMainWindow, QWidget
 
 from ui_components.window_pin import WindowPinButton, install_window_pin
 

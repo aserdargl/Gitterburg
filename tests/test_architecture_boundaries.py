@@ -80,7 +80,7 @@ def test_mode_state_delegates_cad_region_mesh_behavior() -> None:
 def test_mode_page_builder_delegates_specialized_dispatch() -> None:
     from types import SimpleNamespace
     from unittest.mock import Mock
-    from PySide6.QtWidgets import QWidget
+    from PyQt6.QtWidgets import QWidget
     from ui_components.mode_pages import ModePageBuilder
     page = QWidget()
     host = SimpleNamespace(_registry=Mock(), _place_dimensions_first=Mock())
@@ -151,7 +151,7 @@ def test_state_services_use_central_app_data_path() -> None:
 def test_central_app_data_path_has_no_qt_dependency() -> None:
     """The app-data path owner must stay independent from the UI toolkit."""
     source = _source("services/app_data_paths.py")
-    assert "PySide6" not in source
+    assert "PyQt6" not in source
     assert "QStandardPaths" not in source
 
 

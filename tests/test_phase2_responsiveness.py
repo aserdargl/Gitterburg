@@ -7,7 +7,7 @@ import numpy as np
 import pyvista as pv
 import pytest
 import vtk
-from PySide6.QtCore import QThread, QTimer
+from PyQt6.QtCore import QThread, QTimer
 from vtk.util.numpy_support import numpy_to_vtk
 
 from services.render_export import export_render_window

@@ -2,7 +2,7 @@
 
 from typing import Any, Callable
 
-from PySide6.QtWidgets import QCheckBox, QLabel
+from PyQt6.QtWidgets import QCheckBox, QLabel
 
 from core.libraries import TPMS_FUNCTIONS
 from constants import SCHWARZ_DIAMOND_NAME

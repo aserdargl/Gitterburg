@@ -8,8 +8,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QProcess, QTimer
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import Qt, QProcess, QTimer
+from PyQt6.QtWidgets import (
     QApplication,
     QGraphicsScene, QGraphicsView,
     QHBoxLayout, QLabel, QPushButton,
@@ -524,7 +524,7 @@ class RegionStudioGenerationMixin:
         @staticmethod
         def _qobject_is_valid(obj) -> bool:
             try:
-                import shiboken6
+                import qt_compat as shiboken6
 
                 return bool(shiboken6.isValid(obj))
             except Exception:

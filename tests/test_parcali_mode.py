@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 import pytest
-from PySide6.QtWidgets import QWidget, QGridLayout
+from PyQt6.QtWidgets import QWidget, QGridLayout
 
 from services.streamed_field_cache import StreamedFieldCache
 from services.persistent_streamed_field_store import PersistentStreamedFieldStore
@@ -161,7 +161,7 @@ def test_worker_queue_is_bounded_and_cancellation_releases_waiter():
 
 
 def test_progress_delivery_is_queued_to_gui_thread(qt_application):
-    from PySide6.QtCore import QThread, Qt, QEventLoop
+    from PyQt6.QtCore import QThread, Qt, QEventLoop
     from time import monotonic
     window = QWidget()
     window.preview_container = QWidget(window)

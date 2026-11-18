@@ -7,8 +7,8 @@ import numpy as np
 import pyvista as pv
 import pytest
 import trimesh
-from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication
 
 
 pytestmark = pytest.mark.vtk_render
@@ -182,7 +182,7 @@ def test_basic_primitive_controls_preview_apply_edit_and_reload(tmp_path, monkey
         artifact.mkdir(parents=True, exist_ok=True)
         for width, height in ((1360, 880), (1120, 700)):
             window.resize(width, height)
-            from PySide6.QtWidgets import QScrollArea
+            from PyQt6.QtWidgets import QScrollArea
             group = window.pattern_coating_group if mode == "Pattern" else window.texture_coating_group
             for area in window.left_panel.findChildren(QScrollArea):
                 if area.isVisible():

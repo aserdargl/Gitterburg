@@ -1,6 +1,6 @@
 """Compact temporary-folder preference on the existing Settings surface."""
 
-from PySide6.QtWidgets import QFileDialog, QGridLayout, QGroupBox, QLineEdit, QMessageBox, QPushButton
+from PyQt6.QtWidgets import QFileDialog, QGridLayout, QGroupBox, QLineEdit, QMessageBox, QPushButton
 
 from services.work_directory import saved_work_directory, save_work_directory
 

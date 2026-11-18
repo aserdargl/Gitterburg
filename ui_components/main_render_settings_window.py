@@ -4,9 +4,9 @@ from services.render_scheduler import request_plotter_render
 
 import logging
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import (
     QColorDialog,
     QGridLayout,
     QGroupBox,

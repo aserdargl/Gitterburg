@@ -3,9 +3,9 @@ from __future__ import annotations
 import logging
 from copy import deepcopy
 
-from PySide6.QtCore import QPointF, Qt, QTimer
-from PySide6.QtGui import QColor, QPainterPath, QPen
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QPointF, Qt, QTimer
+from PyQt6.QtGui import QColor, QPainterPath, QPen
+from PyQt6.QtWidgets import (
     QFrame, QGraphicsPathItem,
     QHBoxLayout, QLabel, QPushButton,
     QVBoxLayout, QWidget, QDialog, QDialogButtonBox,

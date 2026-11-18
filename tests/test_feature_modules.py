@@ -43,7 +43,7 @@ def test_family_metadata_stays_free_of_ui_and_numerical_imports():
         f"[importlib.import_module('modules.' + name) for name in {FAMILIES!r}]; "
         "import mode_catalog; "
         "assert not any(name in sys.modules for name in "
-        "('PySide6', 'numpy', 'scipy', 'vtkmodules', 'services.advanced_porous_generators'))"
+        "('PyQt6', 'numpy', 'scipy', 'vtkmodules', 'services.advanced_porous_generators'))"
     )
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr

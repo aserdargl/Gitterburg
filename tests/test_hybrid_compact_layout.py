@@ -23,7 +23,7 @@ class HybridCompactLayoutTest(unittest.TestCase):
         self.window = window
 
     def test_collapsed_opacity_control_does_not_reserve_slider_width(self):
-        from PySide6.QtWidgets import QPushButton
+        from PyQt6.QtWidgets import QPushButton
         from source_behavior_fixtures import containing_layout
         from ui_components.hybrid_layout_constants import (
             HYBRID_OPACITY_ROW_TOP_GAP,
@@ -57,7 +57,7 @@ class HybridCompactLayoutTest(unittest.TestCase):
         self.assertGreaterEqual(OPACITY_BORDER_GUTTER, 8)
 
     def test_old_manual_opacity_wrapper_path_does_not_return(self):
-        from PySide6.QtWidgets import QPushButton
+        from PyQt6.QtWidgets import QPushButton
 
         w = self.window
         for family, mode in (("lattice", "Hybrid"), ("regions", "Region Studio")):
@@ -94,7 +94,7 @@ class HybridCompactLayoutTest(unittest.TestCase):
         )
         button.close()
         button.deleteLater()
-        from PySide6.QtCore import QCoreApplication, QEvent
+        from PyQt6.QtCore import QCoreApplication, QEvent
 
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 

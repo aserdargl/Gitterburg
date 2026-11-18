@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QLocale, Qt
-from PySide6.QtGui import QColor, QDoubleValidator, QIcon, QPixmap
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QLocale, Qt
+from PyQt6.QtGui import QColor, QDoubleValidator, QIcon, QPixmap
+from PyQt6.QtWidgets import (
     QComboBox,
     QFrame,
     QGridLayout,
@@ -114,9 +114,9 @@ def _structure_thickness_control_enabled(mode: str, preserved: dict | None) -> b
 def _compact_line_edit(text: object, width: int, minimum: float, maximum: float, decimals: int) -> QLineEdit:
     field = QLineEdit(str(text))
     field.setFixedSize(width, STRUCTURE_CONTROL_HEIGHT)
-    field.setAlignment(Qt.AlignCenter)
+    field.setAlignment(Qt.AlignmentFlag.AlignCenter)
     validator = QDoubleValidator(minimum, maximum, decimals)
-    validator.setLocale(QLocale(QLocale.C))
+    validator.setLocale(QLocale(QLocale.Language.C))
     field.setValidator(validator)
     field.setStyleSheet(_structure_line_style())
     return field
@@ -191,7 +191,7 @@ def _sync_structure_density_mode(builder, button: QPushButton, field: QLineEdit,
 
 def _set_structure_density_validator(field: QLineEdit, is_density: bool) -> None:
     validator = QDoubleValidator(0.1, 99.9, 2) if is_density else QDoubleValidator(0.001, 9999.0, 3)
-    validator.setLocale(QLocale(QLocale.C))
+    validator.setLocale(QLocale(QLocale.Language.C))
     field.setValidator(validator)
     field.setToolTip("Relative density percentage." if is_density else "Physical thickness in millimeters.")
 
@@ -333,7 +333,7 @@ def make_structure_card_steps(builder, mode: str, index: int, preserved: dict | 
     yield
     fields.setVerticalSpacing(FUSION_CARD_SPACING if is_fusion_mode(mode) else 1)
     yield
-    fields.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+    fields.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
     yield
 
     def _field_label(text: str, tooltip: str | None = None, width: int | None = None) -> QLabel:
@@ -341,7 +341,7 @@ def make_structure_card_steps(builder, mode: str, index: int, preserved: dict | 
         label.setStyleSheet(
             f"font-size: {builder._input_text_font_px()}px; font-weight: 600; color: #5A5240; border: none; background: transparent;"
         )
-        label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         if tooltip:
             label.setToolTip(tooltip)
         if width is not None:
@@ -354,11 +354,11 @@ def make_structure_card_steps(builder, mode: str, index: int, preserved: dict | 
     yield
     dens_input.setFixedSize(48, STRUCTURE_CONTROL_HEIGHT)
     yield
-    dens_input.setAlignment(Qt.AlignCenter)
+    dens_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
     yield
     v_dens = QDoubleValidator(0.1, 99.9, 2)
     yield
-    v_dens.setLocale(QLocale(QLocale.C))
+    v_dens.setLocale(QLocale(QLocale.Language.C))
     yield
     dens_input.setValidator(v_dens)
     yield
@@ -675,7 +675,7 @@ def make_merge_card_steps(builder, mode: str, index: int, preserved: dict | None
     method_combo.setToolTip("Merge Method")
     yield
     if _is_hybrid_composer(mode):
-        title_row.addWidget(method_combo, 0, Qt.AlignTop)
+        title_row.addWidget(method_combo, 0, Qt.AlignmentFlag.AlignTop)
     else:
         title_row.addWidget(method_combo)
     yield
@@ -701,7 +701,7 @@ def make_merge_card_steps(builder, mode: str, index: int, preserved: dict | None
         interphase_enabled = bool((preserved or {}).get("interphase_enabled", False))
         interphase_btn.setChecked(interphase_enabled)
 
-        title_column.addWidget(interphase_btn, 0, Qt.AlignLeft)
+        title_column.addWidget(interphase_btn, 0, Qt.AlignmentFlag.AlignLeft)
     yield
 
     title_row.addStretch()
@@ -741,7 +741,7 @@ def make_merge_card_steps(builder, mode: str, index: int, preserved: dict | None
 
         unit_label = QLabel("mm")
         unit_label.setFixedWidth(22)
-        unit_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        unit_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         unit_label.setToolTip("Thickness unit is fixed to millimeters.")
         unit_label.setStyleSheet("font-size: 10px; color: #6B5A32; border: none; background: transparent;")
         interphase_thickness = _InterphaseThicknessEdit(float((preserved or {}).get("interphase_thickness", 0.25) or 0.0), unit_label)

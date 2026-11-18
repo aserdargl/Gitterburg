@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QComboBox
 
 from services.structure_item_catalog import structure_item_tooltip
 

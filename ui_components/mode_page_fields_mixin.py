@@ -1,8 +1,8 @@
 from services.wall_parameter_solver import run_calibration_task
-from shiboken6 import isValid
-from PySide6.QtCore import QLocale, Qt
-from PySide6.QtGui import QColor, QDoubleValidator, QIntValidator, QPalette
-from PySide6.QtWidgets import (
+from qt_compat import isValid
+from PyQt6.QtCore import QLocale, Qt
+from PyQt6.QtGui import QColor, QDoubleValidator, QIntValidator, QPalette
+from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QHBoxLayout, QLabel,
     QLineEdit, QPushButton, QVBoxLayout, QWidget,
 )
@@ -202,8 +202,8 @@ class ModePageFieldsMixin:
                 yield
                 turns_field = QLineEdit("1.0")
                 yield
-                turns_field.setAlignment(Qt.AlignCenter)
-                turns_field.setValidator(QDoubleValidator())
+                turns_field.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                turns_field.setValidator(QDoubleValidator(turns_field))
                 yield
                 turns_field.setFixedWidth(48)
                 turns_field.setEnabled(False)
@@ -242,11 +242,11 @@ class ModePageFieldsMixin:
                 yield
                 softness_validator = QDoubleValidator(0.1, 10.0, 2)
                 yield
-                softness_validator.setLocale(QLocale(QLocale.C))
+                softness_validator.setLocale(QLocale(QLocale.Language.C))
                 yield
                 softness_field.setValidator(softness_validator)
                 yield
-                softness_field.setAlignment(Qt.AlignCenter)
+                softness_field.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 softness_field.setFixedWidth(48)
                 softness_field.setEnabled(False)
                 self.app.inputs["g_helical_softness"] = softness_field
@@ -284,7 +284,7 @@ class ModePageFieldsMixin:
                     h = QLabel(lbl)
                     h.setStyleSheet("font-size: 9px; color: #2F2414; font-weight: 600;")
                     h.setFixedWidth(54)
-                    h.setAlignment(Qt.AlignCenter)
+                    h.setAlignment(Qt.AlignmentFlag.AlignCenter)
                     hdr.addWidget(h)
                     self.app._gradient_hdr.append(h)
                 yield
@@ -327,9 +327,9 @@ class ModePageFieldsMixin:
                         (e_field, f"g_{axis_key}_e"),
                     )
                     for field, key in fields:
-                        field.setAlignment(Qt.AlignCenter)
+                        field.setAlignment(Qt.AlignmentFlag.AlignCenter)
                         v = QDoubleValidator()
-                        v.setLocale(QLocale(QLocale.C))
+                        v.setLocale(QLocale(QLocale.Language.C))
                         field.setValidator(v)
                         field.setFixedSize(54, 22)
                         self.app.inputs[key] = field
@@ -412,7 +412,7 @@ class ModePageFieldsMixin:
                     h = QLabel(lbl)
                     h.setStyleSheet("font-size: 10px; color: #2F2414; font-weight: 600;")
                     h.setFixedWidth(46)
-                    h.setAlignment(Qt.AlignCenter)
+                    h.setAlignment(Qt.AlignmentFlag.AlignCenter)
                     hdr.addWidget(h)
                 yield
                 hdr.addStretch()
@@ -433,9 +433,9 @@ class ModePageFieldsMixin:
                     row.addWidget(al)
                     for key, default in [(ks_key, 0.5), (ke_key, 2.0)]:
                         field = QLineEdit(str(default))
-                        field.setAlignment(Qt.AlignCenter)
+                        field.setAlignment(Qt.AlignmentFlag.AlignCenter)
                         v = QDoubleValidator()
-                        v.setLocale(QLocale(QLocale.C))
+                        v.setLocale(QLocale(QLocale.Language.C))
                         field.setValidator(v)
                         field.setFixedSize(46, 22)
                         self.app.inputs[key] = field
@@ -453,9 +453,9 @@ class ModePageFieldsMixin:
                         row.addSpacing(8)
                         row.addWidget(dens_label)
                         dens_field = QLineEdit("30")
-                        dens_field.setAlignment(Qt.AlignCenter)
+                        dens_field.setAlignment(Qt.AlignmentFlag.AlignCenter)
                         dens_validator = QDoubleValidator()
-                        dens_validator.setLocale(QLocale(QLocale.C))
+                        dens_validator.setLocale(QLocale(QLocale.Language.C))
                         dens_field.setValidator(dens_validator)
                         dens_field.setFixedSize(46, 22)
                         dens_field.setStyleSheet(self.app._global_line_edit_style())
@@ -589,9 +589,9 @@ class ModePageFieldsMixin:
         def _wall_layer_count_input(self, default_value: int) -> QLineEdit:
             """Create the integer layer-count field for Wall Layers."""
             field = QLineEdit(str(default_value))
-            field.setAlignment(Qt.AlignLeft)
+            field.setAlignment(Qt.AlignmentFlag.AlignLeft)
             validator = QIntValidator(1, WALL_LAYERS_MAX_COUNT)
-            validator.setLocale(QLocale(QLocale.C))
+            validator.setLocale(QLocale(QLocale.Language.C))
             field.setValidator(validator)
             field.setMinimumWidth(self._numeric_input_width_px())
             field.setMaximumWidth(self._numeric_input_width_px())
@@ -601,9 +601,9 @@ class ModePageFieldsMixin:
         def _wall_layer_input(self, default_value: float) -> QLineEdit:
             """Create a millimeter thickness field for Wall Layers."""
             field = QLineEdit(str(default_value))
-            field.setAlignment(Qt.AlignLeft)
+            field.setAlignment(Qt.AlignmentFlag.AlignLeft)
             validator = QDoubleValidator(0.01, 99999.9, 3)
-            validator.setLocale(QLocale(QLocale.C))
+            validator.setLocale(QLocale(QLocale.Language.C))
             field.setValidator(validator)
             field.setMinimumWidth(self._numeric_input_width_px())
             field.setMaximumWidth(self._numeric_input_width_px())
@@ -921,14 +921,14 @@ class ModePageFieldsMixin:
                     f"background: #FFFFFF !important; font-size: {self._input_text_font_px()}px;"
                 )
                 pal = view.palette()
-                pal.setColor(QPalette.Base, QColor("#FFFFFF"))
-                pal.setColor(QPalette.Text, QColor("#1F1F1F"))
+                pal.setColor(QPalette.ColorRole.Base, QColor("#FFFFFF"))
+                pal.setColor(QPalette.ColorRole.Text, QColor("#1F1F1F"))
                 view.setPalette(pal)
                 if hasattr(view, "viewport") and view.viewport():
                     view.viewport().setStyleSheet("background: #FFFFFF !important;")
             else:
                 widget = QLineEdit(str(default_val), row_widget)
-                widget.setAlignment(Qt.AlignLeft)
+                widget.setAlignment(Qt.AlignmentFlag.AlignLeft)
                 widget.setValidator(self._numeric_input_validator(key, unit_text))
                 widget.setMinimumWidth(self._numeric_input_width_px())
                 widget.setMaximumWidth(self._numeric_input_width_px())
@@ -991,13 +991,13 @@ class ModePageFieldsMixin:
 
         def _signed_numeric_validator(self) -> QDoubleValidator:
             validator = QDoubleValidator()
-            validator.setLocale(QLocale(QLocale.C))
+            validator.setLocale(QLocale(QLocale.Language.C))
             return validator
 
         def _mesh_spacing_validator(self, unit: str) -> QDoubleValidator:
             minimum, maximum = mesh_spacing_unit_range(unit)
             validator = QDoubleValidator(minimum, maximum, MESH_SPACING_INPUT_DECIMALS)
-            validator.setLocale(QLocale(QLocale.C))
+            validator.setLocale(QLocale(QLocale.Language.C))
             return validator
 
         @staticmethod
@@ -1320,8 +1320,8 @@ class ModePageFieldsMixin:
                 f"font-size: {self._input_text_font_px()}px;"
             )
             pal = view.palette()
-            pal.setColor(QPalette.Base, QColor("#FFFFFF"))
-            pal.setColor(QPalette.Text, QColor("#1F1F1F"))
+            pal.setColor(QPalette.ColorRole.Base, QColor("#FFFFFF"))
+            pal.setColor(QPalette.ColorRole.Text, QColor("#1F1F1F"))
             view.setPalette(pal)
             if hasattr(view, "viewport") and view.viewport():
                 view.viewport().setStyleSheet("background: #FFFFFF !important;")

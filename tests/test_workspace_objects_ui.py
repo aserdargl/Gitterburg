@@ -7,9 +7,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "windows" if os.name == "nt" else "offs
 
 import numpy as np
 import pytest
-from PySide6.QtTest import QTest
-from PySide6.QtCore import QTimer, Qt
-from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox, QPushButton
+from PyQt6.QtTest import QTest
+from PyQt6.QtCore import QTimer, Qt
+from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox, QPushButton
 
 from services.workspace_objects import object_surface
 

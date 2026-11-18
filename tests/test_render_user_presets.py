@@ -17,7 +17,7 @@ from source_behavior_fixtures import clean_widgets as clean_widgets
 
 @pytest.fixture
 def render_window(clean_widgets, tmp_path, monkeypatch):
-    from PySide6.QtWidgets import QWidget
+    from PyQt6.QtWidgets import QWidget
     from ui_components.main_render_settings_window import MainRenderSettingsWindow
     monkeypatch.setattr("ui_components.main_render_settings_window.bind_window_size_state", lambda *a: None)
     owner = QWidget()
@@ -31,7 +31,7 @@ def render_window(clean_widgets, tmp_path, monkeypatch):
 
 
 def test_fixed_lighting_preset_path_does_not_return(render_window):
-    from PySide6.QtWidgets import QPushButton
+    from PyQt6.QtWidgets import QPushButton
     labels = {button.text() for button in render_window.findChildren(QPushButton)}
     assert not {"Clean", "Inspect", "Drama", "Publish"}.intersection(labels)
     for legacy in ("_apply_preset", "_preset_values", "_active_preset"):
@@ -39,7 +39,7 @@ def test_fixed_lighting_preset_path_does_not_return(render_window):
 
 
 def test_custom_buttons_live_inside_background_and_edit_only_colors(render_window):
-    from PySide6.QtWidgets import QGroupBox, QLabel, QPushButton
+    from PyQt6.QtWidgets import QGroupBox, QLabel, QPushButton
     from ui_components.render_preset_settings_dialog import RenderPresetSettingsDialog
     background = next(group for group in render_window.findChildren(QGroupBox) if group.title() == "Background")
     assert "Add" in [button.text() for button in background.findChildren(QPushButton)]

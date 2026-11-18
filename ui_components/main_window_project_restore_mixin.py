@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 from services.workspace_objects import OBJECTS_STATE_KEY
-from PySide6.QtGui import QColor
+from PyQt6.QtGui import QColor
 
 from constants import SECTION_POSITION_MAX, SECTION_POSITION_MIN
 from mode_catalog import FUSION_METHOD_DEFAULTS

@@ -39,7 +39,7 @@ class ApplicationBootstrapTest(unittest.TestCase):
 import ctypes
 from application_bootstrap import build_application
 from branding import active_brand
-from PySide6.QtWidgets import QMainWindow
+from PyQt6.QtWidgets import QMainWindow
 app = build_application(['launch_gitterburg.py'])
 shell = ctypes.WinDLL('shell32')
 get_id = shell.GetCurrentProcessExplicitAppUserModelID

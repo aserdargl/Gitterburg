@@ -84,7 +84,7 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
             self.assertEqual(family.value, button.property(BUTTON_FAMILY_PROPERTY))
 
     def test_button_layout_normalizer_uses_shared_standard(self) -> None:
-        from PySide6.QtWidgets import QPushButton, QWidget
+        from PyQt6.QtWidgets import QPushButton, QWidget
         from ui_components.main_window_form_mixin import MainWindowFormMixin
         from ui_components.button_layout import standard_button_height, standard_button_min_width
         class Host(MainWindowFormMixin, QWidget):
@@ -100,7 +100,7 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         self.assertIn("text-align: center", button.styleSheet())
 
     def test_button_layout_standard_is_centralized(self) -> None:
-        from PySide6.QtWidgets import QPushButton
+        from PyQt6.QtWidgets import QPushButton
         from constants import ACTION_BUTTON_HEIGHT
         from ui_components.button_layout import standard_button_height, standard_button_min_width
         from ui_components.button_layout_constants import STANDARD_BUTTON_HEIGHT, STANDARD_BUTTON_MIN_WIDTH, STANDARD_ACTION_BUTTON_MIN_WIDTH
@@ -125,7 +125,7 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
 
     def test_region_designer_preview_controls_use_axis_family(self) -> None:
         from types import SimpleNamespace
-        from PySide6.QtWidgets import QPushButton, QSlider
+        from PyQt6.QtWidgets import QPushButton, QSlider
         from ui_components.region_designer_preview_mixin import RegionDesignerPreviewMixin
         host = SimpleNamespace(region_view_buttons={name: QPushButton(name) for name in ("Iso", "Top", "Front")}, section_cut_btn=QPushButton("Cut"), section_position_slider=QSlider(), preview_section_enabled=False, preview_section_position=25, preview_section_axis="Z", preview_section_axis_buttons={axis: QPushButton(axis) for axis in ("X", "Y", "Z")})
         for button in [*host.region_view_buttons.values(), host.section_cut_btn, *host.preview_section_axis_buttons.values()]:
@@ -187,8 +187,8 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
     def test_multiple_variant_context_menu_remains_the_only_global_override(self) -> None:
         from types import SimpleNamespace
         from unittest.mock import Mock
-        from PySide6.QtCore import QPoint
-        from PySide6.QtWidgets import QPushButton
+        from PyQt6.QtCore import QPoint
+        from PyQt6.QtWidgets import QPushButton
         from ui_components.multiple_page import MultiplePageMixin
         from ui_components.button_factory import make_multiple_variant_button
         button = make_multiple_variant_button("Normal")
@@ -202,8 +202,8 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
     def test_multiple_variant_context_menu_uses_shared_popup_style(self) -> None:
         from types import SimpleNamespace
         from unittest.mock import Mock, patch
-        from PySide6.QtCore import QPoint
-        from PySide6.QtWidgets import QMenu, QPushButton
+        from PyQt6.QtCore import QPoint
+        from PyQt6.QtWidgets import QMenu, QPushButton
         from ui_components.multiple_page import MultiplePageMixin
         from ui_components.button_styles import menu_popup_style
         captured = []
@@ -232,7 +232,7 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         make.assert_called_once_with("Apply", C_BTN_GREEN)
 
     def test_texture_buttons_use_central_selection_styles(self) -> None:
-        from PySide6.QtWidgets import QPushButton
+        from PyQt6.QtWidgets import QPushButton
         from ui_components.texture_studio_mixin import TextureStudioPageMixin
         from types import SimpleNamespace
         from unittest.mock import Mock
@@ -247,7 +247,7 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         self.assertEqual(4, host._set_texture_selection.call_count)
 
     def test_texture_operations_use_the_texture_selection_family(self) -> None:
-        from PySide6.QtWidgets import QPushButton
+        from PyQt6.QtWidgets import QPushButton
         from ui_components.texture_studio_mixin import TextureStudioPageMixin
         from ui_components.button_styles import texture_selection_button_style
         buttons = {key: QPushButton(key) for key in ("relief", "roughness", "equation")}
@@ -261,7 +261,7 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
 
     def test_texture_controls_use_compact_shared_dimensions(self) -> None:
         """Texture Studio controls must keep the compact layout contract."""
-        from PySide6.QtWidgets import QApplication, QSizePolicy
+        from PyQt6.QtWidgets import QApplication, QSizePolicy
         from ui_components.texture_studio_mixin import TextureStudioPageMixin
         from ui_components.texture_studio_constants import TEXTURE_SELECTION_BUTTON_HEIGHT, TEXTURE_SLIDER_WIDTH
         app = QApplication.instance() or QApplication([])
@@ -270,7 +270,7 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         self.assertEqual(156, TEXTURE_SLIDER_WIDTH)
         for button in buttons.values():
             self.assertEqual(TEXTURE_SELECTION_BUTTON_HEIGHT, button.height())
-            self.assertEqual(QSizePolicy.Expanding, button.sizePolicy().horizontalPolicy())
+            self.assertEqual(QSizePolicy.Policy.Expanding, button.sizePolicy().horizontalPolicy())
             self.assertTrue(button.isCheckable())
             button.close()
         self.assertTrue(buttons["brush"].isChecked())
@@ -279,7 +279,7 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
     def test_texture_actions_match_the_shared_action_contract(self) -> None:
         from types import SimpleNamespace
         from unittest.mock import Mock
-        from PySide6.QtWidgets import QPushButton
+        from PyQt6.QtWidgets import QPushButton
         from ui_components.texture_actions_dock import register_texture_action_buttons, preview_workspace
         owner = SimpleNamespace(inputs={}, sticky_preview_btn=QPushButton(), sticky_generate_btn=QPushButton(), sticky_output_btn=QPushButton(), current_mode="Texture Studio", preview_texture_operation=Mock(), preview_advanced_brick_pattern=Mock())
         register_texture_action_buttons(owner)
@@ -324,8 +324,8 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
     def test_region_studio_menu_uses_shared_popup_style(self) -> None:
         from types import SimpleNamespace
         from unittest.mock import patch
-        from PySide6.QtGui import QIcon
-        from PySide6.QtWidgets import QPushButton, QMenu
+        from PyQt6.QtGui import QIcon
+        from PyQt6.QtWidgets import QPushButton, QMenu
         from ui_components.region_studio_visual_sync_mixin import RegionStudioVisualSyncMixin
         from ui_components.button_styles import menu_popup_style
         captured = []
@@ -359,7 +359,7 @@ def test_advanced_pattern_uses_the_shared_compact_stepper(window):
 
 
 def test_active_texture_pages_use_the_shared_import_button(window, monkeypatch):
-    from PySide6.QtWidgets import QPushButton
+    from PyQt6.QtWidgets import QPushButton
     from unittest.mock import Mock
     callback = Mock()
     monkeypatch.setattr(window, "import_texture_stl", callback)

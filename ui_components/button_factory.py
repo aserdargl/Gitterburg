@@ -2,8 +2,8 @@ from __future__ import annotations
 
 """Centralized button builders for UI construction."""
 
-from PySide6.QtCore import QSize
-from PySide6.QtWidgets import QPushButton, QSizePolicy
+from PyQt6.QtCore import QSize
+from PyQt6.QtWidgets import QPushButton, QSizePolicy
 
 from constants import (
     ACTION_BUTTON_HEIGHT,

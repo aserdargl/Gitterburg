@@ -15,7 +15,7 @@ class AcademicNotesExtractionTest(unittest.TestCase):
 
     def test_main_ui_uses_academic_notes_service(self) -> None:
         from unittest.mock import patch
-        from PySide6.QtWidgets import QDialog, QPlainTextEdit, QWidget
+        from PyQt6.QtWidgets import QDialog, QPlainTextEdit, QWidget
         from ui_components.main_window_language_audio_mixin import MainWindowLanguageAudioMixin
 
         host = QWidget()

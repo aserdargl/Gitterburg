@@ -2,7 +2,7 @@
 
 from unittest.mock import Mock, patch
 
-from PySide6.QtWidgets import QPushButton
+from PyQt6.QtWidgets import QPushButton
 from source_behavior_fixtures import clean_widgets as _clean_widgets
 
 clean_widgets = _clean_widgets

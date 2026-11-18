@@ -3,7 +3,7 @@
 import unittest
 from unittest.mock import patch
 
-from PySide6.QtWidgets import QApplication, QWidget
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from cad_workspace.cad_main_window import CadMainWindow
 from cad_workspace.cad_export_service import CadExportService

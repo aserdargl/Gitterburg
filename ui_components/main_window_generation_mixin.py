@@ -3,9 +3,9 @@ from time import perf_counter
 from services.generation_display_timing import current_display_timing, display_step, observe_display_render
 from ui_components.generation_display_profiling import profile_generation_display
 from collections.abc import Callable
-from PySide6.QtCore import QThread, QTimer, Qt
-from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QApplication
+from PyQt6.QtCore import QThread, QTimer, Qt
+from PyQt6.QtGui import QPixmap
+from PyQt6.QtWidgets import QApplication
 
 from services.generation_request import GenerationRequest
 from services.generation_request_builder import GenerationRequestBuildInput

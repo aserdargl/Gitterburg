@@ -4,9 +4,9 @@ from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import replace
 
-from PySide6.QtCore import QSignalBlocker
-from PySide6.QtGui import QDoubleValidator, QIntValidator
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QLineEdit, QSpinBox
+from PyQt6.QtCore import QSignalBlocker
+from PyQt6.QtGui import QDoubleValidator, QIntValidator
+from PyQt6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QLineEdit, QSpinBox
 
 from services.sample_batch import parse_values
 from ui_components.sample_naming import form_fields

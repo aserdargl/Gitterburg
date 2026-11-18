@@ -1,7 +1,7 @@
 """General topology workspace controller with independent source/result state."""
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QPoint, QTimer
+from PyQt6.QtCore import QObject, QPoint, QTimer
 from services.file_dialog_history import get_open_file_name, get_save_file_name
 
 from services.import_geometry import load_imported_geometry

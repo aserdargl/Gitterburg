@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGroupBox, QLayout, QVBoxLayout
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QGroupBox, QLayout, QVBoxLayout
 from .section_header_painter import paint_section_header
 from .section_header_constants import COMPACT_HEADER_HEIGHT
 

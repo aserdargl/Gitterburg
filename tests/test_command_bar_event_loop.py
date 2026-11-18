@@ -4,9 +4,9 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QEvent
-from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QPushButton
+from PyQt6.QtCore import QEvent
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication, QHBoxLayout, QPushButton
 
 from ui_components.command_bar import CommandBar, command_button_width
 from ui_components.command_bar_constants import COMMAND_BUTTON_PROPERTY, COMMAND_WIDTH_PROPERTY

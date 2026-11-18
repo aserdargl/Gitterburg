@@ -3,7 +3,7 @@ from services.structure_equation_choice import (
     is_equation_structure,
     items_with_equation_choice,
 )
-from PySide6.QtWidgets import QApplication, QPlainTextEdit, QWidget
+from PyQt6.QtWidgets import QApplication, QPlainTextEdit, QWidget
 
 from ui_components.structure_equation_selection import sync_structure_equation_editor
 

@@ -7,9 +7,9 @@ from source_behavior_fixtures import clean_widgets as clean_widgets
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import Qt
-from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QTextEdit
+from PyQt6.QtCore import Qt
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication, QLabel, QMessageBox, QTextEdit
 
 from ui_components.text_selection import install_text_selection
 from ui_components.text_selection_constants import SELECTABLE_TEXT_FLAGS
@@ -42,14 +42,14 @@ class TextSelectionTests(unittest.TestCase):
         install_text_selection(self.app)
         label.show()
         self.app.processEvents()
-        self.assertTrue(label.textInteractionFlags() & Qt.LinksAccessibleByMouse)
+        self.assertTrue(label.textInteractionFlags() & Qt.TextInteractionFlag.LinksAccessibleByMouse)
         self.assertEqual(label.textInteractionFlags() & SELECTABLE_TEXT_FLAGS, SELECTABLE_TEXT_FLAGS)
         label.close()
 
     def test_late_warning_and_details_are_selectable(self):
         """Native message boxes created after startup must inherit selection."""
         install_text_selection(self.app)
-        box = QMessageBox(QMessageBox.Warning, "Warning", "Warning text")
+        box = QMessageBox(QMessageBox.Icon.Warning, "Warning", "Warning text")
         box.setInformativeText("More information")
         box.setDetailedText("Diagnostic details")
         box.show()
@@ -69,9 +69,9 @@ class TextSelectionTests(unittest.TestCase):
         start = label.rect().topLeft()
         start.setY(label.height() // 2)
         end = start + label.rect().topRight()
-        QTest.mousePress(label, Qt.LeftButton, pos=start)
+        QTest.mousePress(label, Qt.MouseButton.LeftButton, pos=start)
         QTest.mouseMove(label, end)
-        QTest.mouseRelease(label, Qt.LeftButton, pos=end)
+        QTest.mouseRelease(label, Qt.MouseButton.LeftButton, pos=end)
         self.assertEqual(label.selectedText(), label.text())
         label.close()
 

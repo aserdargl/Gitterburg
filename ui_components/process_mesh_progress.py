@@ -3,7 +3,7 @@
 import json
 from types import SimpleNamespace
 
-from PySide6.QtCore import QObject
+from PyQt6.QtCore import QObject
 
 from services.process_mesh_progress import PREFIX, read_process_mesh_block
 

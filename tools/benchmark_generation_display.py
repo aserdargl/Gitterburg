@@ -5,8 +5,8 @@ import json
 from pathlib import Path
 import time
 
-from PySide6.QtGui import QSurfaceFormat
-from PySide6.QtWidgets import QApplication
+from PyQt6.QtGui import QSurfaceFormat
+from PyQt6.QtWidgets import QApplication
 
 
 def create_window():

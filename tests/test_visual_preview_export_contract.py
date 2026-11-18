@@ -61,7 +61,7 @@ class VisualPreviewExportContractTest(unittest.TestCase):
 
     def test_region_step_export_waits_for_exact_region_generation(self) -> None:
         from unittest.mock import Mock, patch
-        from PySide6.QtCore import QProcess
+        from PyQt6.QtCore import QProcess
         from tempfile import TemporaryDirectory
         from ui_components.region_studio_generation_mixin import RegionStudioGenerationMixin
         from services.product_action_queue import REGION_PRODUCT_CACHE_KEY
@@ -90,7 +90,7 @@ class VisualPreviewExportContractTest(unittest.TestCase):
                 host._region_studio_model_status = Mock(return_value="ready")
                 host._region_studio_show_generation_warnings = Mock()
                 with patch("ui_components.region_studio_generation_mixin.load_generated_model_npz", return_value=object()):
-                    measure_operation(lambda: host._region_studio_generation_finished(None, 0, QProcess.NormalExit, []),
+                    measure_operation(lambda: host._region_studio_generation_finished(None, 0, QProcess.ExitStatus.NormalExit, []),
                                       lambda: not app._background_tasks and not app._background_pending)
                 self.assertEqual(int(not preview and not cancelled), app._complete_product_action.call_count)
                 if cancelled:

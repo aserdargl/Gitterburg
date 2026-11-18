@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 import pytest
-from PySide6.QtWidgets import QMessageBox
+from PyQt6.QtWidgets import QMessageBox
 from services.result import Result
 from services.update_info import UpdateInfo
 from ui_components.update_mixin import UpdateMixin
@@ -39,15 +39,15 @@ def test_update_workflow_is_moved_to_mixin():
         assert callable(getattr(UpdateMixin, name))
         assert name not in local
 
-@pytest.mark.parametrize("answer", [QMessageBox.Yes, QMessageBox.No])
+@pytest.mark.parametrize("answer", [QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No])
 def test_update_check_prompts_before_download(host, update, monkeypatch, answer):
     question = Mock(return_value=answer)
     monkeypatch.setattr("ui_components.update_mixin.show_question_box", question)
     host._start_update_download = Mock()
     host._handle_update_check_result(update)
     question.assert_called_once()
-    assert host._start_update_download.call_count == (1 if answer == QMessageBox.Yes else 0)
-    if answer == QMessageBox.Yes:
+    assert host._start_update_download.call_count == (1 if answer == QMessageBox.StandardButton.Yes else 0)
+    if answer == QMessageBox.StandardButton.Yes:
         host._start_update_download.assert_called_once_with(update)
 
 
@@ -79,14 +79,14 @@ def test_update_download_dialogs_wait_until_thread_cleanup(host, success):
     else:
         host._handle_update_error.assert_called_once()
 
-@pytest.mark.parametrize("answer", [QMessageBox.Yes, QMessageBox.No])
+@pytest.mark.parametrize("answer", [QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No])
 def test_update_prompt_waits_until_download_finishes(host, monkeypatch, answer):
     monkeypatch.setattr("ui_components.update_mixin.show_question_box", Mock(return_value=answer))
     launch = Mock(return_value=Result.fail("synthetic launch failure"))
     monkeypatch.setattr("ui_components.update_mixin.launch_installer_after_current_process_exits", launch)
     host._prompt_update_setup_launch("setup.exe")
-    assert launch.call_count == (1 if answer == QMessageBox.Yes else 0)
-    if answer == QMessageBox.Yes:
+    assert launch.call_count == (1 if answer == QMessageBox.StandardButton.Yes else 0)
+    if answer == QMessageBox.StandardButton.Yes:
         launch.assert_called_once_with("setup.exe")
         host._handle_update_error.assert_called_once()
 

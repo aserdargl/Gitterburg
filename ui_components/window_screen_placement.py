@@ -1,6 +1,6 @@
 """Shared placement helpers for top-level utility windows."""
 
-from PySide6.QtGui import QGuiApplication
+from PyQt6.QtGui import QGuiApplication
 
 from .window_screen_placement_constants import WINDOW_SCREEN_RIGHT_MARGIN
 

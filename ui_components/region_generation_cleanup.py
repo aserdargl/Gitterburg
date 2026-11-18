@@ -4,7 +4,7 @@ import logging
 
 from collections.abc import Callable
 
-from PySide6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication
 
 from ui_components.region_generation_state_constants import (
     REGION_GENERATION_RESET_VALUES,

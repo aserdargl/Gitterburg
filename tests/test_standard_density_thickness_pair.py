@@ -1,11 +1,11 @@
 from ui_components.background_task_mixin import BackgroundTaskMixin
-from PySide6.QtWidgets import QLabel, QWidget
+from PyQt6.QtWidgets import QLabel, QWidget
 from tests.qt_heartbeat import measure_operation
 
 import unittest
 from unittest.mock import patch
 
-from PySide6.QtWidgets import QApplication, QVBoxLayout
+from PyQt6.QtWidgets import QApplication, QVBoxLayout
 
 from services.wall_parameter_solver import FamilyCalibration
 from ui_components.density_thickness_pair_constants import DENSITY_THICKNESS_INPUT_SUFFIX

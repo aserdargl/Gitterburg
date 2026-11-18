@@ -1,9 +1,9 @@
 from ui_components.text_selection import install_text_selection
 import sys
 
-from PySide6.QtCore import QLocale, QTimer
-from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QLocale, QTimer
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import (
     QApplication,
     QMainWindow,
     QVBoxLayout,

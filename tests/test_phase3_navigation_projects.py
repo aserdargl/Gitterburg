@@ -3,7 +3,7 @@ import json
 import pytest
 from time import perf_counter, sleep
 
-from PySide6.QtCore import QEvent, QObject
+from PyQt6.QtCore import QEvent, QObject
 
 from source_behavior_fixtures import behavior_window
 from tests.qt_runtime_isolation import drain_qt_runtime, settle_qt_setup

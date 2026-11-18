@@ -5,7 +5,7 @@ from source_behavior_fixtures import behavior_window  # noqa: F401
 import unittest
 from pathlib import Path
 
-from PySide6.QtWidgets import QApplication, QLabel
+from PyQt6.QtWidgets import QApplication, QLabel
 
 from ui_components.collapsible_group_box import CollapsibleGroupBox
 from ui_components.mode_pages import ModePageBuilder
@@ -45,7 +45,7 @@ class CollapsibleModeGroupsTest(unittest.TestCase):
 
     def test_parameter_menu_does_not_own_lined_group_titles(self) -> None:
         from ui_components.parameter_menu_group import create_parameter_menu_group
-        from PySide6.QtWidgets import QGroupBox
+        from PyQt6.QtWidgets import QGroupBox
         host, layout, button = create_parameter_menu_group("Parameters")
         self.assertEqual([], host.findChildren(QGroupBox))
         self.assertTrue(layout.parentWidget().isHidden())
@@ -67,7 +67,7 @@ class CollapsibleModeGroupsTest(unittest.TestCase):
     def test_unit_cell_group_creation_blocks_reentrant_duplicates(self) -> None:
         from types import SimpleNamespace
         from unittest.mock import patch
-        from PySide6.QtWidgets import QVBoxLayout, QWidget
+        from PyQt6.QtWidgets import QVBoxLayout, QWidget
         from ui_components.mode_page_fields_mixin import ModePageFieldsMixin
         page, anchor, group = QWidget(), QWidget(), QWidget()
         layout = QVBoxLayout(page)
@@ -86,7 +86,7 @@ class CollapsibleModeGroupsTest(unittest.TestCase):
 
     def test_removed_unit_cell_group_hides_before_deferred_delete(self) -> None:
         from types import SimpleNamespace
-        from PySide6.QtWidgets import QVBoxLayout, QWidget
+        from PyQt6.QtWidgets import QVBoxLayout, QWidget
         from ui_components.mode_page_fields_mixin import ModePageFieldsMixin
         page, group = QWidget(), QWidget()
         layout = QVBoxLayout(page)
@@ -226,8 +226,8 @@ def test_grouped_assembly_keeps_dynamic_features_inside_structure(window):
 
 
 def test_grouped_controls_share_height(window):
-    from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QLineEdit, QPushButton
-    from PySide6.QtTest import QTest
+    from PyQt6.QtWidgets import QAbstractSpinBox, QComboBox, QLineEdit, QPushButton
+    from PyQt6.QtTest import QTest
 
     from ui_components.inspector_control_heights import INSPECTOR_CONTROL_HEIGHT
 

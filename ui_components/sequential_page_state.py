@@ -10,7 +10,7 @@ from services.fusion_mode_constants import FUSION_WORKSPACE_MODES
 from services.model_service_constants import CORE_LAYERS_MODE
 
 if TYPE_CHECKING:
-    from PySide6.QtWidgets import QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget
+    from PyQt6.QtWidgets import QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget
     from ui_components.numeric_stepper import NumericStepper
 
 

@@ -1,7 +1,7 @@
 """Keep the grouped inspector's single-line controls at one height."""
 
-from PySide6.QtCore import QEvent, QObject, QTimer
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QEvent, QObject, QTimer
+from PyQt6.QtWidgets import (
     QAbstractSpinBox, QApplication, QComboBox, QLabel, QLineEdit, QPushButton, QToolButton, QWidget,
 )
 

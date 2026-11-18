@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtWidgets import QMessageBox
+from PyQt6.QtWidgets import QMessageBox
 
 from services.file_dialog_history import get_open_file_name
 from services.import_geometry_constants import IMPORT_GEOMETRY_FILTER

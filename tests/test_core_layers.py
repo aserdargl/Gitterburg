@@ -281,7 +281,7 @@ class CoreLayersTest(unittest.TestCase):
 
 
     def test_core_layers_volume_controls_label_axes_and_size_fields(self) -> None:
-        from PySide6.QtWidgets import QVBoxLayout, QWidget
+        from PyQt6.QtWidgets import QVBoxLayout, QWidget
         from ui_components.core_layer_volume_controls import attach_core_structure_volume_controls
         card = QWidget()
         structure = {"layout": QVBoxLayout(card)}
@@ -296,7 +296,7 @@ class CoreLayersTest(unittest.TestCase):
                 self.assertIs(structure[key], grid.itemAtPosition(row, 2 + index * 2).widget())
 
     def test_core_layers_subtract_controls_are_collapsible(self) -> None:
-        from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
+        from PyQt6.QtWidgets import QPushButton, QVBoxLayout, QWidget
         from ui_components.core_layer_volume_controls import attach_core_structure_volume_controls
         card = QWidget()
         structure = {"layout": QVBoxLayout(card)}
@@ -311,12 +311,12 @@ class CoreLayersTest(unittest.TestCase):
                 self.assertEqual(not checked, structure[key].isHidden(), key)
 
     def test_tooltip_style_uses_readable_light_background(self) -> None:
-        from PySide6.QtGui import QPalette
+        from PyQt6.QtGui import QPalette
         from tooltip_style import apply_tooltip_palette, merge_tooltip_stylesheet, tooltip_popup_stylesheet
         palette = apply_tooltip_palette(QPalette())
-        for group in (QPalette.Active, QPalette.Inactive, QPalette.Disabled):
-            self.assertEqual("#ffffff", palette.color(group, QPalette.ToolTipBase).name())
-            self.assertEqual("#000000", palette.color(group, QPalette.ToolTipText).name())
+        for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive, QPalette.ColorGroup.Disabled):
+            self.assertEqual("#ffffff", palette.color(group, QPalette.ColorRole.ToolTipBase).name())
+            self.assertEqual("#000000", palette.color(group, QPalette.ColorRole.ToolTipText).name())
         for previous in ("QWidget { color: red; }", "QWidget { color: red; } QToolTip { background: black; }"):
             style = merge_tooltip_stylesheet(previous)
             self.assertEqual(1, style.count("QToolTip"))

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, QLocale, Qt
-from PySide6.QtGui import QDoubleValidator
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QEvent, QObject, QLocale, Qt
+from PyQt6.QtGui import QDoubleValidator
+from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QHBoxLayout,
@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from shiboken6 import isValid
+from qt_compat import isValid
 
 from constants import AXES_ITEMS, C_BTN_BLUE
 from core.libraries import get_lattice_equation
@@ -912,10 +912,10 @@ def create_sequential_merge_page_steps(builder, mode: str):
     else:
         count_input = QLineEdit(str(initial_count))
         count_input.setFixedWidth(builder._numeric_input_width_px())
-        count_input.setAlignment(Qt.AlignLeft)
+        count_input.setAlignment(Qt.AlignmentFlag.AlignLeft)
         count_input.setStyleSheet("background: white !important; background-color: white !important;")
         validator = QDoubleValidator(2, 10, 0)
-        validator.setLocale(QLocale(QLocale.C))
+        validator.setLocale(QLocale(QLocale.Language.C))
         count_input.setValidator(validator)
     yield
     apply_btn = QPushButton("Apply")
@@ -948,7 +948,7 @@ def create_sequential_merge_page_steps(builder, mode: str):
         opacity_slider.setFixedSize(120, 20)
         opacity_value = QLabel(str(int(builder.app.hybrid_card_alpha)))
         opacity_value.setFixedWidth(25)
-        opacity_value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        opacity_value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         opacity_value.setProperty("role", "subtle")
         opacity_panel = make_opacity_panel(opacity_slider, opacity_value)
         opacity_wrap = make_opacity_wrap(opacity_btn, opacity_panel)

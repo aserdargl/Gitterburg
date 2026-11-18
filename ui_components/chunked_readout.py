@@ -1,8 +1,8 @@
 """Two-line RAM/elapsed readout that shares the command bar with the Chunked Mode toggle."""
 
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QFont, QFontMetrics
-from PySide6.QtWidgets import QFrame, QLabel, QSizePolicy
+from PyQt6.QtCore import QSize, Qt, pyqtSignal as Signal
+from PyQt6.QtGui import QFont, QFontMetrics
+from PyQt6.QtWidgets import QFrame, QLabel, QSizePolicy
 
 from styles import chunked_generation_stylesheet
 from ui_components.command_bar_constants import (

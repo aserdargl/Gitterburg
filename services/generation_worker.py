@@ -1,7 +1,7 @@
 from __future__ import annotations
 from threading import BoundedSemaphore
 from services.result import Result
-from PySide6.QtCore import QObject, Signal
+from PyQt6.QtCore import QObject, pyqtSignal as Signal
 
 from services.generation_request import GenerationRequest
 from services.model_generator_protocol import ModelGeneratorProtocol

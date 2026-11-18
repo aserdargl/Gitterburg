@@ -1,8 +1,8 @@
 from .command_button import refresh_command_button
 from .command_bar_constants import COMMAND_BUTTON_PROPERTY
 
-from PySide6.QtCore import QEvent, QObject, Qt, Signal, Slot
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal as Signal, pyqtSlot as Slot
+from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QGridLayout, QGroupBox,
     QFontComboBox, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QSpinBox, QSlider, QVBoxLayout,

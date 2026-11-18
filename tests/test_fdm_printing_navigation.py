@@ -52,7 +52,7 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         self.assertIn("FDM", NON_GENERATIVE_MODES)
 
     def test_fdm_page_contains_detailed_printing_groups(self):
-        from PySide6.QtWidgets import QLabel, QPushButton, QGroupBox
+        from PyQt6.QtWidgets import QLabel, QPushButton, QGroupBox
 
         w = self.window
         select_mode(w, "printing", "FDM")
@@ -101,8 +101,8 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         self.assertFalse(w.sticky_actions_group.isHidden())
 
     def test_fdm_page_keeps_upper_content_compact_above_actions(self):
-        from PySide6.QtCore import QPoint
-        from PySide6.QtWidgets import QApplication, QSizePolicy
+        from PyQt6.QtCore import QPoint
+        from PyQt6.QtWidgets import QApplication, QSizePolicy
         from source_behavior_fixtures import containing_layout
 
         w = self.window
@@ -149,7 +149,7 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         )
 
     def test_fdm_actions_are_not_wrapped_in_inner_group(self):
-        from PySide6.QtWidgets import QWidget, QGroupBox
+        from PyQt6.QtWidgets import QWidget, QGroupBox
 
         w = self.window
         select_mode(w, "printing", "FDM")
@@ -157,7 +157,7 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         self.assertEqual([], w.fdm_actions_group.findChildren(QGroupBox))
 
     def test_fdm_actions_match_sticky_button_row(self):
-        from PySide6.QtWidgets import QHBoxLayout
+        from PyQt6.QtWidgets import QHBoxLayout
         from ui_components.command_bar_constants import COMMAND_BUTTON_HEIGHT
 
         w = self.window
@@ -182,7 +182,7 @@ class FdmPrintingNavigationTest(unittest.TestCase):
 
     def test_send_3d_button_path_is_removed(self):
         self.assertFalse((ROOT / "ui_components" / "fdm_printing_panel.py").exists())
-        from PySide6.QtWidgets import QPushButton
+        from PyQt6.QtWidgets import QPushButton
 
         w = self.window
         self.assertFalse(hasattr(w, "send_current_model_to_3d_printing"))
@@ -191,7 +191,7 @@ class FdmPrintingNavigationTest(unittest.TestCase):
     def test_fdm_apply_button_uses_target_profile_path(self):
         from unittest.mock import Mock
         from ui_components.fdm_printing_page import FdmPrintingPageMixin
-        from PySide6.QtWidgets import QPushButton
+        from PyQt6.QtWidgets import QPushButton
 
         host = FdmPrintingPageMixin()
         host.app = SimpleNamespace(
@@ -221,7 +221,7 @@ class FdmPrintingNavigationTest(unittest.TestCase):
             button.deleteLater()
         group.close()
         group.deleteLater()
-        from PySide6.QtCore import QCoreApplication, QEvent
+        from PyQt6.QtCore import QCoreApplication, QEvent
 
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
