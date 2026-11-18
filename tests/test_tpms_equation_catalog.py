@@ -3,14 +3,26 @@ import unittest
 import numpy as np
 
 from constants import (
+    COMPLEMENTARY_I2_Y_NAME,
     EXPERIMENTAL_REFERENCE_SUFFIX,
+    MODEL_FIELD_BACKEND_CPU,
+    SCHOEN_BATWING_NAME,
+    SCHOEN_MANTA_NAME,
     SCHWARZ_DIAMOND_NAME,
     SCHWARZ_DIAMOND_SURFACE_NAME,
     SCHWARZ_PRIMITIVE_NAME,
     TPMS_ITEMS,
 )
 from core.jit_kernels import JIT_TPMS_FUNCTIONS
-from core.libraries import LATTICE_EQUATIONS, TPMS_EQUATIONS, TPMS_FUNCTIONS, get_lattice_equation, tpms_library
+from core.libraries import (
+    LATTICE_EQUATIONS,
+    TPMS_EQUATIONS,
+    TPMS_FUNCTIONS,
+    evaluate_custom_equation,
+    get_lattice_equation,
+    tpms_library,
+    tpms_library_with_backend,
+)
 
 
 LIDINOID_EQUATION = (
@@ -38,6 +50,31 @@ class TpmsEquationCatalogTest(unittest.TestCase):
         self.assertIn("Lidinoid", TPMS_ITEMS)
         self.assertIn("Fischer Koch Y", TPMS_ITEMS)
         self.assertIn("Schwarz CLP", TPMS_ITEMS)
+
+    def test_new_tpms_fields_are_last_and_generate_distinct_periodic_fields(self) -> None:
+        names = [SCHOEN_BATWING_NAME, SCHOEN_MANTA_NAME, COMPLEMENTARY_I2_Y_NAME]
+        self.assertEqual(TPMS_ITEMS[-3:], names)
+        phase = np.linspace(-np.pi, np.pi, 37)
+        x, y, z = np.meshgrid(phase, phase, phase, indexing="ij", sparse=True)
+        fields = []
+        for name in names:
+            with self.subTest(name=name):
+                values, backend = tpms_library_with_backend(name, x, y, z)
+                self.assertEqual(backend, MODEL_FIELD_BACKEND_CPU)
+                self.assertTrue(np.isfinite(values).all())
+                self.assertLess(values.min(), 0)
+                self.assertGreater(values.max(), 0)
+                np.testing.assert_allclose(values, tpms_library(name, x + 2 * np.pi, y, z), atol=1e-6)
+                fields.append(values)
+        for i, first in enumerate(fields):
+            for second in fields[i + 1:]:
+                self.assertFalse(np.allclose(first, second))
+
+    def test_complementary_i2_y_equation_matches_runtime_field(self) -> None:
+        x, y, z = _sample_grids()
+        equation = get_lattice_equation(COMPLEMENTARY_I2_Y_NAME)
+        evaluated = evaluate_custom_equation(equation, x, y, z)
+        np.testing.assert_allclose(tpms_library(COMPLEMENTARY_I2_Y_NAME, x, y, z), evaluated, atol=1e-6)
 
     def test_schoen_iwp_duplicate_alias_is_not_exposed(self) -> None:
         self.assertIn("IWP", TPMS_ITEMS)

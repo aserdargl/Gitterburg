@@ -8,15 +8,19 @@ import numpy as np
 from core.research_lattice_fields import RESEARCH_LATTICE_FUNCTIONS
 
 from constants import (
+    COMPLEMENTARY_I2_Y_NAME,
     EXPERIMENTAL_REFERENCE_SUFFIX,
     MODEL_FIELD_BACKEND_CPU,
     MODEL_FIELD_BACKEND_RUST,
     SCHWARZ_DIAMOND_NAME,
     SCHWARZ_DIAMOND_SURFACE_NAME,
     SCHWARZ_PRIMITIVE_NAME,
+    SCHOEN_BATWING_NAME,
+    SCHOEN_MANTA_NAME,
     TPMS_LEGACY_ALIASES,
 )
 from core.rust_backend import RustGridBackend
+from core.schoen_tpms_fields import batwing_field, manta_field
 # NOTE: Numba @vectorize was benchmarked against NumPy's SVML-backed trig ufuncs
 # and found to be consistently 30-70 % slower across all practical grid sizes
 # (30^3 – 160^3 elements).  The JIT path is therefore disabled; jit_kernels.py
@@ -63,6 +67,26 @@ SOURCE_NEEDED_MARKER = "[SOURCE NEEDED]"
 _RUST_FIELD_BACKEND = RustGridBackend()
 
 # TPMS implicit-surface functions mapped by display name.
+# Iyer et al., DOI 10.1016/j.applthermaleng.2022.118192, Table 1.
+_COMPLEMENTARY_I2_Y_EQUATION = (
+    "2*(sin(2*X)*cos(Y)*sin(Z) + sin(2*Y)*cos(Z)*sin(X) + "
+    "sin(2*Z)*cos(X)*sin(Y)) + cos(2*X)*cos(2*Y) + "
+    "cos(2*Y)*cos(2*Z) + cos(2*Z)*cos(2*X)"
+)
+_SAMPLED_TPMS_DEFINITIONS = {
+    SCHOEN_BATWING_NAME: "F(X,Y,Z) = interpolated periodic signed distance from Schoen's Batwing (Surface Evolver, genus 25).",
+    SCHOEN_MANTA_NAME: "F(X,Y,Z) = interpolated periodic signed distance from Schoen's Manta (Surface Evolver, genus 19).",
+}
+_CPU_ONLY_TPMS = {*_SAMPLED_TPMS_DEFINITIONS, COMPLEMENTARY_I2_Y_NAME}
+
+
+def _complementary_i2_y_field(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> np.ndarray:
+    sx, sy, sz = np.sin(2 * x), np.sin(2 * y), np.sin(2 * z)
+    cx, cy, cz = np.cos(2 * x), np.cos(2 * y), np.cos(2 * z)
+    mixed = sx * np.cos(y) * np.sin(z) + sy * np.cos(z) * np.sin(x) + sz * np.cos(x) * np.sin(y)
+    return 2 * mixed + cx * cy + cy * cz + cz * cx
+
+
 TPMS_FUNCTIONS: dict[str, Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray]] = {
     "Gyroid": lambda x, y, z: (
         np.sin(x) * np.cos(y) + np.sin(y) * np.cos(z) + np.sin(z) * np.cos(x)
@@ -174,9 +198,13 @@ TPMS_FUNCTIONS: dict[str, Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndar
         0.5 * (np.cos(x) + np.cos(y) + np.cos(z))
         + np.cos(x) * np.cos(y) * np.cos(z)
     ),
+    SCHOEN_BATWING_NAME: batwing_field,
+    SCHOEN_MANTA_NAME: manta_field,
+    COMPLEMENTARY_I2_Y_NAME: _complementary_i2_y_field,
 }
 
 TPMS_EQUATIONS: dict[str, str] = {
+    COMPLEMENTARY_I2_Y_NAME: _COMPLEMENTARY_I2_Y_EQUATION,
     "Gyroid": "sin(X)*cos(Y) + sin(Y)*cos(Z) + sin(Z)*cos(X)",
     SCHWARZ_PRIMITIVE_NAME: "cos(X) + cos(Y) + cos(Z)",
     SCHWARZ_DIAMOND_SURFACE_NAME: "cos(X)*cos(Y)*cos(Z) - sin(X)*sin(Y)*sin(Z)",
@@ -374,6 +402,8 @@ def tpms_library_with_backend(
 ) -> tuple[np.ndarray, str]:
     """Evaluate a TPMS field and return its actual compute backend."""
     lookup_name = _tpms_lookup_name(name)
+    if lookup_name in _CPU_ONLY_TPMS:
+        return _fallback_tpms_field(lookup_name, x_grid, y_grid, z_grid), MODEL_FIELD_BACKEND_CPU
     rust_field = _RUST_FIELD_BACKEND.evaluate_tpms_field(
         lookup_name, x_grid, y_grid, z_grid,
     )
@@ -466,7 +496,7 @@ def get_lattice_equation(name: str, family: str = "tpms") -> str:
     if family == "porous":
         return POROUS_EQUATIONS.get(canonical_name, POROUS_EQUATIONS["Voronoi Cell"])
     lookup_name = _tpms_lookup_name(canonical_name)
-    return TPMS_EQUATIONS.get(lookup_name, TPMS_EQUATIONS["Gyroid"])
+    return _SAMPLED_TPMS_DEFINITIONS.get(lookup_name) or TPMS_EQUATIONS.get(lookup_name, TPMS_EQUATIONS["Gyroid"])
 
 
 def _tpms_lookup_name(name: str) -> str:
