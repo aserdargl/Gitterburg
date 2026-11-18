@@ -510,6 +510,9 @@ class MainWindowGenerationMixin:
             self._set_generation_status_text(mode, preview, result.viewport_available)
             if not result.viewport_available and result.error:
                 self.status.setToolTip(result.error)
+            supports = getattr(self, "conical_supports", None)
+            if supports is not None:
+                supports.schedule()
 
         def remember_feature_render(self, route_key: str) -> None:
             """Remember the current generated render for one feature route."""

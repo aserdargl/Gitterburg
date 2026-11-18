@@ -87,6 +87,9 @@ class MainWindowModeValueMixin(PorousValueMixin, TPMSValueMixin, TrussValueMixin
             values[GENERATION_FORMAT_KEY] = normalized_generation_format(self.generation_format)
             values[PRODUCTION_MODEL_KEY] = generation_backend(self.generation_format)
         values[CAD_SURFACE_TOLERANCE_KEY] = getattr(self, CAD_SURFACE_TOLERANCE_KEY, None)
+        supports = getattr(self, "conical_supports", None)
+        if supports is not None and supports.options():
+            values["conical_supports"] = supports.options()
         return self._with_z_origin(mode, values)
 
     def _mode_values_before_z_origin(self, mode: str) -> dict:

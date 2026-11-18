@@ -129,6 +129,9 @@ def build_command_bar_controls(owner: StickyActionOwner, layout: QHBoxLayout, ac
     _add_secondary_controls(owner, QHBoxLayout(dock))
     layout.addWidget(dock)
     _connect_generation_buttons(owner)
+    from ui_components.conical_support_controls import ConicalSupportControls
+
+    owner.conical_supports = ConicalSupportControls(owner, actions)
 
 
 def _add_generation_group(owner: StickyActionOwner, layout: QHBoxLayout) -> None:

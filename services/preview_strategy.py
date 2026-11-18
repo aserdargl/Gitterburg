@@ -29,7 +29,7 @@ class PreviewStrategy(Enum):
 
 def resolve_preview_strategy(mode: str, values: dict[str, Any]) -> PreviewStrategy:
     """Return the safest preview representation for the supplied request."""
-    if node_spheres_enabled(values) or not _base_beam_request(mode, values):
+    if values.get("conical_supports") or node_spheres_enabled(values) or not _base_beam_request(mode, values):
         return PreviewStrategy.MESH
     counts = beam_preview_cell_counts(values)
     if counts is None or _estimated_segments(values, counts) > BEAM_PREVIEW_MAX_SOURCE_SEGMENTS:

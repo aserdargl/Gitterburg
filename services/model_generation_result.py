@@ -75,11 +75,18 @@ def _generated_result(
     is_preview, optimized, start_memory, mesh_chunk_reporter,
 ) -> Result[object]:
     if cad_production_requested(values) or values.get(GENERATION_FORMAT_KEY) == STEP_GENERATION_FORMAT:
-        return _cad_generation_result(mode, values, is_preview, cancel_check)
-    return _mesh_generation_result(
-        mode, values, mesh_override, point_budget, cancel_check,
-        is_preview, optimized, start_memory, mesh_chunk_reporter,
-    )
+        result = _cad_generation_result(mode, values, is_preview, cancel_check)
+    else:
+        result = _mesh_generation_result(
+            mode, values, mesh_override, point_budget, cancel_check,
+            is_preview, optimized, start_memory, mesh_chunk_reporter,
+        )
+    if result.is_success and values.get("conical_supports"):
+        from services.conical_supports import add_conical_supports
+
+        set_generation_stage("conical supports")
+        return Result.ok(add_conical_supports(result.value, values["conical_supports"], cancel_check))
+    return result
 
 
 def _mesh_generation_result(
