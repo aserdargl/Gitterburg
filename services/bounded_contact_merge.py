@@ -35,12 +35,15 @@ def maybe_merge_bounded_contacts(project,models,interphases):
     started=perf_counter()
     with temporary_work_directory(prefix="gitterburg-contact-fields-") as directory:
         state=TiledModelState(target,directory,None)
-        state.shape=shape;state.lengths=upper-lower;state.cell=state.lengths
+        state.shape=shape
+        state.lengths=upper-lower
+        state.cell=state.lengths
         state.axes=tuple(_OffsetAxis(UniformGridAxis(hi-lo,n),lo) for lo,hi,n in zip(lower,upper,shape))
         state.prepare()
         stores=[DiskMeshChunks() for _ in project.regions]
         raw=DiskMeshChunks()
-        accepted=set(); first=None
+        accepted=set()
+        first=None
         try:
             while True:
                 missing=False
@@ -57,7 +60,8 @@ def maybe_merge_bounded_contacts(project,models,interphases):
                             sources=_source_fields(project,models,grid)
                             merged=_merge_transition_fields(project,models,grid,sources)
                     except (_NeedVolume,_NeedScalar) as request:
-                        state.collect(request);missing=True
+                        state.collect(request)
+                        missing=True
                         continue
                     xyz=np.broadcast_arrays(*coordinates)
                     state.mask=np.ones(merged.signed.shape,bool)
@@ -96,20 +100,24 @@ def maybe_merge_bounded_contacts(project,models,interphases):
             for item in interphases:
                 count=0
                 for part in iter_model_mesh_parts(item["model"]):
-                    raw.append(part);count+=1
+                    raw.append(part)
+                    count+=1
                 counts.append(count)
             result=_finish_model(first,raw,state,"CAD Contacts",{},None,None,started)
-            ranges=[]; chunk_index=face_offset=0
+            ranges=[]
+            chunk_index=face_offset=0
             for recipe,count in zip(project.regions,counts):
                 start=face_offset
                 for _ in range(count):
-                    face_offset+=len(result.mesh_chunks[chunk_index].faces);chunk_index+=1
+                    face_offset+=len(result.mesh_chunks[chunk_index].faces)
+                    chunk_index+=1
                 ranges.append(dict(name=recipe.name,color=recipe.color,transparent=recipe.transparent,
                                    hidden=recipe.hidden,invisibility=recipe.invisibility,start=start,end=face_offset))
             for item,count in zip(interphases,counts[len(project.regions):]):
                 start=face_offset
                 for _ in range(count):
-                    face_offset+=len(result.mesh_chunks[chunk_index].faces);chunk_index+=1
+                    face_offset+=len(result.mesh_chunks[chunk_index].faces)
+                    chunk_index+=1
                 ranges.append(dict(name=item["name"],color=item["color"],transparent=False,hidden=False,
                                    invisibility=0,start=start,end=face_offset,interphase=True))
             volume=result.profile["mesh_volume"]
