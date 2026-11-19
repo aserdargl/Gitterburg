@@ -6,7 +6,7 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 
-from tests.test_bottom_workbench_layout import window  # noqa: F401
+from tests.test_bottom_workbench_layout import window as window
 from tests.test_conical_supports import box
 from services.conical_supports import SUPPORTS_KEY, add_conical_supports, remove_conical_support, support_source
 
