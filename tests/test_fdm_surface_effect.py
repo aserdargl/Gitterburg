@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
 
 import numpy as np
+import pyvista as pv
 
 from core.analysis import MeshStats
 from services.fdm_surface_effect import apply_fdm_surface_effect
+from services.mesh_chunk import MeshChunk
 from services.model_entities import GeneratedModel
 
 
@@ -36,6 +39,31 @@ class FdmSurfaceEffectTest(unittest.TestCase):
 
         np.testing.assert_allclose(model.vertices, original, atol=1e-6)
         self.assertFalse(np.allclose(result.model.vertices, original, atol=1e-6))
+
+    def test_refined_thin_wall_keeps_closed_surface(self) -> None:
+        mesh = pv.Box(bounds=(0, 1, 0, 1, 0, 0.1)).triangulate()
+        model = replace(_model(), vertices=mesh.points, faces=mesh.regular_faces)
+
+        result = apply_fdm_surface_effect(model, {**_profile(), "mesh_size": 0.2}).model
+
+        surface = pv.PolyData.from_regular_faces(result.vertices, result.faces)
+        self.assertEqual(0, surface.n_open_edges)
+        self.assertTrue(np.all(surface.compute_cell_sizes().cell_data["Area"] > 0))
+        self.assertAlmostEqual(mesh.bounds.z_max, surface.bounds.z_max)
+
+    def test_refining_chunked_model_keeps_source_chunks(self) -> None:
+        model = _model()
+        chunk = MeshChunk(model.vertices, model.faces)
+        model.mesh_chunks = (chunk,)
+        model.vertices = np.empty((0, 3))
+        model.faces = np.empty((0, 3), dtype=np.int32)
+
+        result = apply_fdm_surface_effect(model, {**_profile(), "mesh_size": 0.2}).model
+
+        self.assertIs(model.mesh_chunks[0], chunk)
+        self.assertEqual(0, len(model.vertices))
+        self.assertEqual((), result.mesh_chunks)
+        self.assertGreater(len(result.faces), len(chunk.faces))
 
 
 def _profile(layer: float = 0.2, nozzle: float = 0.4) -> dict[str, float]:

@@ -118,9 +118,9 @@ def test_project_sliced_round_trip(window, monkeypatch, tmp_path):
     monkeypatch.setattr(window, "_serialize_widget_value", original_serialize)
     window.switch_sub_tab("Normal")
 
-    def prepare(state):
+    def prepare(state, library):
         sleep(.3)
-        return _prepare_project_objects(state)
+        return _prepare_project_objects(state, library)
 
     monkeypatch.setattr("ui_components.main_window_project_file_mixin._prepare_project_objects", prepare)
     maximum, p95 = measure_operation(lambda: window._read_project_file(str(path)),

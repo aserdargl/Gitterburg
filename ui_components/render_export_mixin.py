@@ -11,7 +11,7 @@ from services.window_size_state import bind_window_size_state
 from services.file_dialog_history import get_save_file_name
 
 from localization import UI_LABELS
-from .button_styles import material_color_button_style
+from .button_styles import material_color_button_style, viewport_toolbar_button_style
 from .custom_widgets import (
     _compute_display_color,
     _slider_to_azimuth,
@@ -192,7 +192,7 @@ class RenderExportMixin:
                 return
             labels = UI_LABELS.get(getattr(self, "current_language", "EN"), UI_LABELS["EN"])
             button.setText(labels.get("color", "Color"))
-            button.setStyleSheet(material_color_button_style(render_color))
+            button.setStyleSheet(viewport_toolbar_button_style(material_color=render_color))
 
         def on_tone_changed(self, value: int) -> None:
             self.current_tone = value
@@ -263,6 +263,10 @@ class RenderExportMixin:
         def _fast_update_color(self, _=None, update_surface_material: bool = True) -> None:
             render_color = self._current_material_render_color()
             self._sync_material_color_controls(render_color)
+            cap_actor = getattr(self, "current_section_cap_actor", None)
+            if cap_actor is not None:
+                self._style_section_cap_actor(cap_actor)
+                request_plotter_render(self.plotter)
             if self.current_mesh is None:
                 return
             if self._render_export_scalar_overlay_enabled() and self._gradient_data_available():

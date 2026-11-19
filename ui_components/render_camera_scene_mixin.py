@@ -450,6 +450,7 @@ class RenderCameraSceneMixin:
                 "current_mesh_actor",
                 "current_axes_actor",
                 "current_section_volume_edges_actor",
+                "current_section_cap_actor",
             ):
                 actor = getattr(self, actor_name, None)
                 if renderer is not None and actor is not None:
@@ -1128,6 +1129,7 @@ class RenderCameraSceneMixin:
                 return
             normal, origin = plane
             self._sync_volume_section_edges_actor(normal, origin)
+            self._request_section_area(normal, origin, render=False)
 
         def _clear_volume_section_edges_actor(self) -> None:
             actor = getattr(self, "current_section_volume_edges_actor", None)

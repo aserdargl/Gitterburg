@@ -19,3 +19,4 @@ class SurfaceComputeRequest:
     seal_flags: tuple[bool, bool, bool, bool, bool, bool]
     owned_slices: tuple[slice, slice, slice]
     sample_indices: tuple[np.ndarray, np.ndarray, np.ndarray]
+    capture_base_section: bool = False

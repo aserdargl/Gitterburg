@@ -1,7 +1,7 @@
 from source_behavior_fixtures import clean_widgets  # noqa: F401
 import re
 
-from styles import get_global_stylesheet, get_section_control_stylesheet
+from styles import get_global_stylesheet
 from ui_components.main_window_form_mixin import MainWindowFormMixin
 
 
@@ -31,10 +31,6 @@ def test_dropdown_right_padding_is_zero_in_shared_styles():
     assert (
         declarations(get_global_stylesheet(), "QComboBox")["padding"].strip()
         == "2px 0px 2px 6px"
-    )
-    assert (
-        declarations(get_section_control_stylesheet(), "QComboBox")["padding"].strip()
-        == "4px 0px 4px 10px"
     )
     assert (
         declarations(MainWindowFormMixin()._global_dropdown_style(), "QComboBox")[

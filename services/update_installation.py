@@ -15,7 +15,7 @@ APPLICATION_FILES = ("Gitterburg.exe", "_internal")
 
 
 def replace_application(source: Path, target: Path) -> None:
-    """Replace only application files, restoring the old files on failure."""
+    """Replace application files and any bundled updater, rolling back on failure."""
     if not (source / APPLICATION_FILES[0]).is_file() or not (source / APPLICATION_FILES[1]).is_dir():
         raise ValueError("The update payload is incomplete.")
     if not (target / APPLICATION_FILES[0]).is_file():
@@ -42,8 +42,11 @@ def replace_application(source: Path, target: Path) -> None:
 def _replace_files(staged: Path, target: Path, backup: Path) -> None:
     saved: list[str] = []
     installed: list[str] = []
+    files = APPLICATION_FILES
+    if (staged / UPDATE_SCRIPT_NAME).is_file():
+        files += (UPDATE_SCRIPT_NAME,)
     try:
-        for name in APPLICATION_FILES:
+        for name in files:
             existing = target / name
             if existing.exists():
                 existing.rename(backup / name)

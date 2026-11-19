@@ -63,6 +63,7 @@ from services.wall_parameter_solver import (
 from .custom_widgets import (
     _NoScrollComboBox,
 )
+from .dropdown_styles import TPMS_STRUCTURE_DROPDOWN_PROPERTY, TPMS_STRUCTURE_DROPDOWN_WIDTH
 from .density_thickness_pair_constants import (
     DENSITY_SOURCE,
     DENSITY_THICKNESS_INPUT_SUFFIX,
@@ -939,8 +940,10 @@ class ModePageFieldsMixin:
             yield
             self.app.inputs[key] = widget
             self.app.input_meta[key] = {"label": label, "unit": None, "base_text": label_text, "row": row_widget}
-            unit_label = self._mesh_unit_combo(key, unit_text) or QLabel(unit_text, row_widget)
-            unit_label.setMinimumWidth(24)
+            unit_label = self._mesh_unit_combo(key, unit_text)
+            if unit_label is None:
+                unit_label = QLabel(unit_text, row_widget)
+                unit_label.setMinimumWidth(24)
             self.app.input_meta[key]["unit"] = unit_label
             auto_button = self._mesh_auto_button(key, unit_text)
 
@@ -1116,6 +1119,12 @@ class ModePageFieldsMixin:
                 return
             items = items_with_equation_choice(self._items_for_mode(mode))
             self._replace_combo_items(combo, items, preferred_item)
+            is_tpms = self._family_for_mode(mode) == "tpms"
+            combo.setProperty(TPMS_STRUCTURE_DROPDOWN_PROPERTY, is_tpms)
+            combo.setFixedWidth(TPMS_STRUCTURE_DROPDOWN_WIDTH if is_tpms else self._combo_width_px())
+            unit = self.app.input_meta.get(f"{mode}_type", {}).get("unit")
+            if unit is not None:
+                unit.setVisible(not is_tpms)
             meta = self.app.page_meta.get(mode, {})
             group = meta.get("section_titles", {}).get("custom")
             sync_structure_equation_editor(combo.currentText(), meta.get("custom_editor"), group)

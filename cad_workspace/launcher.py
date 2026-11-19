@@ -61,12 +61,15 @@ def _schedule_modeling_warmup(service: CadKernel, arguments: list[str]) -> None:
 
 
 def _application(arguments: list[str]) -> QApplication:
+    from ui_components.window_caption_service import install_window_captions
+
     app = QApplication(arguments)
     app.setApplicationName(APP_NAME)
     app.setApplicationDisplayName(APP_NAME)
     styles = {name.lower(): name for name in QStyleFactory.keys()}
     if "windowsvista" in styles:
         app.setStyle(QStyleFactory.create(styles["windowsvista"]))
+    install_window_captions(app)
     return app
 
 

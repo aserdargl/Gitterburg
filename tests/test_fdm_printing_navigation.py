@@ -221,10 +221,9 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         np.testing.assert_allclose(
             original_vertices, window.printing_target_model.vertices, atol=1e-6
         )
-        self.assertFalse(
-            np.allclose(original_vertices, window.current_model.vertices, atol=1e-6)
-        )
-        self.assertEqual(("FDM", True), window.render_call)
+        self.assertGreater(len(window.current_model.faces), len(window.printing_target_model.faces))
+        self.assertEqual(("FDM", False), window.render_call)
+        self.assertFalse(window.current_model_is_visual_preview)
         self.assertIn("fdm_printing", window.current_model.profile)
         self.assertIn("fdm_layer_metrics", window.current_model.profile)
         profile = window.current_model.profile["fdm_printing"]
@@ -292,6 +291,7 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         original_vertices = original.vertices.copy()
 
         window.apply_fdm_printing_settings()
+        first_result = window.current_model.vertices.copy()
         window.inputs["printing_fdm_layer_thickness"] = _Text("0.3")
         window.apply_fdm_printing_settings()
 
@@ -300,7 +300,7 @@ class FdmPrintingNavigationTest(unittest.TestCase):
             original_vertices, window.printing_target_model.vertices, atol=1e-6
         )
         self.assertFalse(
-            np.allclose(original_vertices, window.current_model.vertices, atol=1e-6)
+            np.allclose(first_result, window.current_model.vertices, atol=1e-6)
         )
 
     def test_repeated_fdm_apply_updates_nozzle_geometry(self) -> None:
@@ -337,7 +337,7 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         self.assertIn("gcode_layer_solid", window.current_model.profile)
         self.assertEqual(str(path), window.printing_gcode_source_path)
         self.assertIn("G-code layers solidified", window.status_text)
-        self.assertEqual(("FDM", True), window.render_call)
+        self.assertEqual(("FDM", False), window.render_call)
 
     def test_gcode_import_auto_mesh_uses_imported_model_size(self) -> None:
         """G-code Auto Mesh must use imported path bounds before solidifying."""
@@ -366,6 +366,18 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         self.assertTrue(window.apply_fdm_printing_settings())
 
         self.assertEqual("0.5", window.inputs["printing_fdm_mesh_size"].text())
+
+    def test_manual_mesh_size_changes_generated_surface_density(self) -> None:
+        window = _FdmApplyWindow()
+        mesh_size = window.inputs["printing_fdm_mesh_size"]
+
+        mesh_size.setText("1.0")
+        self.assertTrue(window.apply_fdm_printing_settings())
+        coarse_faces = len(window.current_model.faces)
+        mesh_size.setText("0.2")
+        self.assertTrue(window.apply_fdm_printing_settings())
+
+        self.assertGreater(len(window.current_model.faces), coarse_faces)
 
     def test_gcode_apply_resolidifies_without_manual_button(self) -> None:
         """Apply must re-solidify imported G-code after removing the manual button."""

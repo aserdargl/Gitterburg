@@ -3,10 +3,9 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGroupBox, QLayout, QVBoxLayout
 from .section_header_painter import paint_section_header
-from .section_header_constants import COMPACT_HEADER_HEIGHT
+from .section_header_constants import COMPACT_CARD_CONTENT_TOP, COMPACT_CARD_INSET
 
 COMPACT_GROUP_SPACING = 3
-COMPACT_GROUP_SIDE_MARGIN = 4
 
 from constants import (
     COLLAPSIBLE_GROUP_COLLAPSED_TITLE_PREFIX,
@@ -128,20 +127,18 @@ class CollapsibleGroupBox(QGroupBox):
 
     def _update_section_height(self, expanded: bool) -> None:
         height = self._header_height()
-        expanded_top_margin = height + COLLAPSIBLE_GROUP_LAYOUT_MARGIN_TOP - COLLAPSIBLE_GROUP_TITLE_CLICK_HEIGHT
+        left = COMPACT_CARD_INSET if self._compact_header else COLLAPSIBLE_GROUP_LAYOUT_MARGIN_LEFT
+        right = COMPACT_CARD_INSET if self._compact_header else COLLAPSIBLE_GROUP_LAYOUT_MARGIN_RIGHT
+        bottom = COMPACT_CARD_INSET if self._compact_header else COLLAPSIBLE_GROUP_LAYOUT_MARGIN_BOTTOM
+        expanded_top = COMPACT_CARD_CONTENT_TOP if self._compact_header else COLLAPSIBLE_GROUP_LAYOUT_MARGIN_TOP
         layout = self.layout()
         if layout is not None:
-            layout.setContentsMargins(
-                COMPACT_GROUP_SIDE_MARGIN if self._compact_header else COLLAPSIBLE_GROUP_LAYOUT_MARGIN_LEFT,
-                expanded_top_margin if expanded else height,
-                COMPACT_GROUP_SIDE_MARGIN if self._compact_header else COLLAPSIBLE_GROUP_LAYOUT_MARGIN_RIGHT,
-                COLLAPSIBLE_GROUP_LAYOUT_MARGIN_BOTTOM if expanded else 0,
-            )
+            layout.setContentsMargins(left, expanded_top if expanded else height, right, bottom if expanded else 0)
         self.setMinimumHeight(0 if expanded else height)
         self.setMaximumHeight(COLLAPSIBLE_GROUP_EXPANDED_MAX_HEIGHT if expanded else height)
 
     def _header_height(self) -> int:
-        return COMPACT_HEADER_HEIGHT if self._compact_header else COLLAPSIBLE_GROUP_TITLE_CLICK_HEIGHT
+        return COMPACT_CARD_CONTENT_TOP if self._compact_header else COLLAPSIBLE_GROUP_TITLE_CLICK_HEIGHT
 
     def _apply_title(self) -> None:
         super().setTitle(f"{self._title_marker()}  {self._base_title}")

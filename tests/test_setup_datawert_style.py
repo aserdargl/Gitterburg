@@ -154,13 +154,15 @@ class DataWertStyleSetupTests(unittest.TestCase):
         installer = ROOT / "dist_installer" / "V3.3 SetUp_Gitterburg.exe"
         with patch.object(build_setup, "find_github_cli", return_value="gh"):
             with patch.object(build_setup, "ensure_github_cli_ready"):
-                with patch.object(build_setup, "github_release_exists", return_value=True):
+                with patch.object(build_setup, "github_release_exists", return_value=True), \
+                     patch.object(build_setup, "installer_sha256", return_value="a" * 64):
                     with patch.object(build_setup, "run") as run:
                         build_setup.publish_github_release(installer, "V3.3", 12, False)
         self.assertEqual(run.call_count, 2)
         self.assertEqual(run.call_args_list[0].args[0][1:3], ["release", "upload"])
         self.assertEqual(run.call_args_list[1].args[0][1:3], ["release", "edit"])
         self.assertIn("updateSequence: 12", " ".join(run.call_args_list[1].args[0]))
+        self.assertIn("installerSha256: " + "a" * 64, " ".join(run.call_args_list[1].args[0]))
 
     def test_powershell_github_publish_keeps_sequence_metadata(self):
         source = (ROOT / "publish_github_release.ps1").read_text(encoding="utf-8")

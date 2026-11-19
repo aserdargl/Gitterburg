@@ -15,3 +15,4 @@ GCODE_LAYER_HEIGHT_METADATA_KEYS = frozenset({"layer_height", "layer height", "l
 GCODE_NOZZLE_DIAMETER_METADATA_KEYS = frozenset({"nozzle_diameter", "nozzle diameter", "nozzle_size", "nozzle size", "machine_nozzle_size"})
 GCODE_ARC_MAX_SEGMENT_ANGLE_RAD = 0.0872664626
 GCODE_ARC_MIN_SEGMENTS = 8
+GCODE_ARC_MAX_SEGMENTS = 4096

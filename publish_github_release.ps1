@@ -57,9 +57,10 @@ function Read-BuildSequence {
 }
 
 function Release-Notes {
-    param([string]$VersionValue, [int]$SequenceValue, [bool]$SilentUpdate)
+    param([string]$VersionValue, [int]$SequenceValue, [bool]$SilentUpdate, [string]$InstallerHash)
     $label = ConvertTo-Json -InputObject $VersionValue -Compress
     $text = "Gitterburg $VersionValue setup release.`n`nupdateSequence: $SequenceValue`nreleaseLabel: $label"
+    if ($InstallerHash) { $text += "`ninstallerSha256: $InstallerHash" }
     if ($SilentUpdate) { $text += "`nsilentUpdate: 1" }
     if ($ReleaseNotesFile) { $text = (Get-Content -LiteralPath $ReleaseNotesFile -Raw) + "`n`n" + $text }
     return $text
@@ -120,16 +121,13 @@ $gh = Find-GitHubCli
 $repoFullName = "$Owner/$Repo"
 $tag = $identity.tag
 $manifestPath = [IO.Path]::ChangeExtension($installer.FullName, '.update.json')
+$hash = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 $silentUpdate = $false
 if (Test-Path -LiteralPath $manifestPath) {
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-    $stream = [IO.File]::OpenRead($installer.FullName)
-    $algorithm = [Security.Cryptography.SHA256]::Create()
-    try { $hash = [BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace('-', '') }
-    finally { $algorithm.Dispose(); $stream.Dispose() }
     $silentUpdate = $manifest.silentUpdate -eq 1 -and $manifest.sequence -eq $UpdateSequence -and $manifest.sha256 -eq $hash
 }
-$notes = Release-Notes $Version $UpdateSequence $silentUpdate
+$notes = Release-Notes $Version $UpdateSequence $silentUpdate $hash
 
 if (-not (Test-GhSuccess @("auth", "status"))) {
     throw "GitHub CLI is not authenticated. Run: gh auth login"

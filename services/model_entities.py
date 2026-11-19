@@ -43,4 +43,5 @@ class GeneratedModel:
     solid_field_store: object | None = None
     raw_field_store: object | None = None
     threshold_field_store: object | None = None
+    tpms_support_section: np.ndarray | None = None
     periodic_display: object | None = field(default=None, init=False)

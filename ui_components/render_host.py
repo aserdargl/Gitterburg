@@ -65,6 +65,7 @@ class RenderActorHost(Protocol):
     current_region_vedo_meshes: list[Any] | None
     current_scalar_actor: Any | None
     current_scalarbar_actor: Any | None
+    current_section_cap_actor: Any | None
     current_section_volume_edges_actor: Any | None
     current_vedo_mesh: Any | None
 
@@ -130,6 +131,8 @@ class RenderSectionHost(Protocol):
     section_area: float | None
     section_area_is_exact: bool | None
     section_axis: str
+    section_cap_color: str
+    section_cap_enabled: bool
     section_enabled: bool
     section_position: int
 

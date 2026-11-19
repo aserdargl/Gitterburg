@@ -390,7 +390,7 @@ class MultiplePageMixin(MultipleEmbeddedStateMixin, MultipleGridStateMixin, Mult
         return None
 
     def _add_multiple_variant_content(self, layout) -> None:
-        host = QWidget()
+        host = QWidget(layout.parentWidget())
         content_layout = QVBoxLayout(host)
         content_layout.setContentsMargins(0, 0, 0, 0)
         content_layout.setSpacing(6)
@@ -400,7 +400,6 @@ class MultiplePageMixin(MultipleEmbeddedStateMixin, MultipleGridStateMixin, Mult
         self.app.multiple_variant_pending_inputs = {}
         for label in MULTIPLE_SAMPLE_VARIANTS:
             self._add_embedded_variant_page(content_layout, label)
-        host.setVisible(True)
         self.app.multiple_variant_content = host
         self.app.page_meta[MULTIPLE_MODE]["inspector_sections"]["variants"] = host
         self.app.multiple_variant_content_layout = content_layout

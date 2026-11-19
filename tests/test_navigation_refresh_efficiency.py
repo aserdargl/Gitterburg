@@ -107,3 +107,66 @@ def test_structure_editor_refresh_keeps_enforced_font(qt_application):
     assert editor.styleSheet() == before
     assert font_points(editor) >= 10
     editor.deleteLater()
+
+
+def test_minimum_font_rule_applies_to_declaration_only_styles(qt_application):
+    root = QWidget()
+    root.setStyleSheet("background: transparent;")
+    child = QPushButton("Child", root)
+    enforce_inspector_font(root)
+    root.ensurePolished()
+    child.ensurePolished()
+    assert font_points(root) >= 10
+    assert font_points(child) >= 10
+    assert child.styleSheet() == ""
+    root.deleteLater()
+
+
+def test_font_rules_are_prepared_before_tree_polish(qt_application):
+    from ui_components.inspector_typography import prepare_inspector_fonts
+
+    root = QWidget()
+    layout = QVBoxLayout(root)
+    button = QPushButton("Small")
+    button.setStyleSheet("QPushButton { font-size: 8pt; color: red; }")
+    layout.addWidget(button)
+    prepare_inspector_fonts(root)
+    assert "font-size: 10pt" in button.styleSheet()
+    assert "color: red" in button.styleSheet()
+    before = button.styleSheet()
+    enforce_inspector_font(root)
+    enforce_inspector_font(button)
+    assert button.styleSheet() == before
+    assert font_points(button) >= 10
+    root.deleteLater()
+
+
+def test_inspector_observes_new_controls_without_global_filter(qt_application):
+    from PySide6.QtTest import QTest
+    from ui_components.inspector_control_heights import InspectorControlHeights
+
+    root = QWidget()
+    layout = QVBoxLayout(root)
+    group = QWidget(root)
+    group_layout = QVBoxLayout(group)
+    layout.addWidget(group)
+    enforcer = InspectorControlHeights(root, group)
+    root.show()
+    QTest.qWait(20)
+    added = QPushButton("New")
+    group_layout.addWidget(added)
+    QTest.qWait(20)
+    assert added.minimumHeight() == added.maximumHeight() == 25
+    assert font_points(added) >= 10
+    assert added in enforcer._watched_widgets
+
+    # Building another page must not pass its events through this inspector.
+    unrelated = QWidget()
+    other_button = QPushButton("Other", unrelated)
+    other_button.setStyleSheet("font-size: 8pt;")
+    QTest.qWait(20)
+    assert other_button not in enforcer._watched_widgets
+    root.hide()
+    assert not enforcer.timer.isActive()
+    root.deleteLater()
+    unrelated.deleteLater()

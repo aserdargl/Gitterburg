@@ -34,9 +34,10 @@ class FdmBackgroundOperationsMixin:
         self._set_fdm_apply_progress(70)
         self.printing_target_fdm_profile = profile
         self.current_model = effect_result.model
+        self.current_model_is_visual_preview = False
         self._store_fdm_layer_metrics(self.current_model, profile, layer_metrics)
         self._refresh_fdm_target_summary()
-        self._render_current_model("FDM", preview=True)
+        self._render_current_model("FDM", preview=False)
         self._finish_fdm_apply_feedback()
         self.status.setText(self._fdm_apply_status(layer_metrics, profile))
 
@@ -110,6 +111,7 @@ class FdmBackgroundOperationsMixin:
             filename,
             float(profile.get("layer_thickness", 0.0) or 0.0),
             float(profile.get("nozzle_diameter", 0.0) or 0.0),
+            mesh_size=float(profile.get("mesh_size", 0.0) or 0.0),
         )
 
     def _commit_gcode_solid_result(self, outcome, profile: dict) -> None:
@@ -138,12 +140,13 @@ class FdmBackgroundOperationsMixin:
         """Publish completed G-Code solidification from the UI thread."""
         self._set_fdm_apply_progress(70)
         self.current_model = result.model
+        self.current_model_is_visual_preview = False
         self._store_fdm_layer_metrics(self.current_model, profile, result.metrics)
         self.printing_target_model = result.model
         self.printing_target_source_mode = "G-Code Solid"
         self.printing_target_fdm_profile = profile
         self._refresh_fdm_target_summary()
-        self._render_current_model("FDM", preview=True)
+        self._render_current_model("FDM", preview=False)
         self._finish_fdm_apply_feedback()
         self.status.setText(self._gcode_solidify_status(result.metrics))
 

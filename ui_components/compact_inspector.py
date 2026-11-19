@@ -1,67 +1,103 @@
 """Grouped settings for the main inspector."""
 
-from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
-from constants import C_BG_PANEL, C_BORDER, C_TEXT_BLUE
 from localization import UI_LABELS
 
 from .collapsible_group_box import CollapsibleGroupBox
 from .inspector_control_heights import InspectorControlHeights
 from .inspector_profiles import inspector_profile
+from .section_header_constants import COMPACT_CARD_INSET, COMPACT_HEADER_HEIGHT
+from .workbench_styles import inspector_section_stylesheet
 
 STRUCTURE_CONTROL = "latticeStructureControl"
 CELL_CONTROL = "latticeCellControl"
 SAMPLE_CONTROL = "latticeSampleControl"
 STRUCTURE, SAMPLE = 0, 1
+SECTION_SPACING = 4
+FORM_SPACING = 3
 
 
 class CompactInspector:
     """Move existing settings into labeled panels."""
 
     def __init__(self, page: QScrollArea, meta: dict, language: str, mode: str) -> None:
+        from .inspector_typography import prepare_inspector_fonts
+
+        prepare_inspector_fonts(page.widget())
         self.profile = inspector_profile(mode)
         self.meta = meta
         self.layout = page.widget().layout()
         self.sections = {**meta.get("section_titles", {}), **meta.get("inspector_sections", {})}
         self.sample = self.sections.get("sample")
         self.host = QWidget()
+        self.host.setStyleSheet(inspector_section_stylesheet())
         host_layout = QVBoxLayout(self.host)
         host_layout.setContentsMargins(0, 0, 0, 0)
-        host_layout.setSpacing(6)
+        host_layout.setSpacing(SECTION_SPACING)
         self.headings = []
         self.panels = [self._add_panel(host_layout) for _ in self.profile]
         self.cell_heading = QLabel()
-        self.cell_heading.setStyleSheet(f"color: {C_TEXT_BLUE}; font-weight: 600;")
+        self.cell_heading.setObjectName("InspectorSectionDivider")
         self.set_language(language)
         self._populate()
         for panel, heading in zip(self.panels, self.headings):
-            frame = panel.parentWidget()
-            frame.setVisible(panel.count() > 0)
-            if not frame.isHidden():
-                panel.insertWidget(0, heading)
+            self._present_panel(panel, heading)
         self.control_heights = InspectorControlHeights(page.widget(), self.host)
 
     def _add_panel(self, host_layout):
         frame = QFrame()
-        frame.setObjectName("GroupedSettingsPanel")
-        frame.setStyleSheet(
-            f"QFrame#GroupedSettingsPanel {{ background: {C_BG_PANEL}; "
-            f"border: 1px solid {C_BORDER}; border-radius: 5px; }}"
-        )
         layout = QVBoxLayout(frame)
-        layout.setContentsMargins(6, 10, 6, 10)
-        layout.setSpacing(6)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(SECTION_SPACING)
         heading = QLabel(parent=frame)
-        heading.setStyleSheet(f"color: {C_TEXT_BLUE}; font-size: 13px; font-weight: 700;")
+        heading.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.headings.append(heading)
         host_layout.addWidget(frame)
         return layout
+
+    def _present_panel(self, panel, heading):
+        widgets = _layout_widgets(panel)
+        frame = panel.parentWidget()
+        frame.setVisible(bool(widgets))
+        if not widgets:
+            return
+        groups = [widget for widget in widgets if isinstance(widget, CollapsibleGroupBox)]
+        has_form_rows = any(widget not in groups and not widget.property(SAMPLE_CONTROL) for widget in widgets)
+        if groups and not has_form_rows:
+            # Existing disclosures already supply the framed section and caption.
+            if len(groups) == 1:
+                heading.hide()
+            else:
+                heading.setObjectName("InspectorSectionDivider")
+                panel.insertWidget(0, heading)
+            return
+        frame.setObjectName("GroupedSettingsPanel")
+        inset = COMPACT_CARD_INSET
+        panel.setContentsMargins(inset, inset, inset, inset)
+        panel.setSpacing(FORM_SPACING)
+        heading.setObjectName("InspectorSectionCaption")
+        heading.setFixedHeight(COMPACT_HEADER_HEIGHT)
+        panel.insertWidget(0, heading)
 
     def set_language(self, language: str) -> None:
         labels = UI_LABELS[language]
         for heading, (key, _) in zip(self.headings, self.profile):
             heading.setText(labels[f"inspector_{key}"])
+            heading.setToolTip(heading.text())
         self.cell_heading.setText(labels["inspector_cell"])
+
+    def advanced_panel_layout(self):
+        """Expose the existing Advanced panel for shared optional controls."""
+        for (key, _), panel, heading in zip(self.profile, self.panels, self.headings):
+            if key == "advanced":
+                if panel.indexOf(heading) < 0:
+                    heading.setObjectName("InspectorSectionDivider")
+                    panel.insertWidget(0, heading)
+                    heading.show()
+                panel.parentWidget().show()
+                return panel
+        return None
 
     def _populate(self) -> None:
         widgets = _layout_widgets(self.layout)
@@ -70,6 +106,7 @@ class CompactInspector:
             return
         margins = self.layout.contentsMargins()
         self.layout.setContentsMargins(4, margins.top(), 4, margins.bottom())
+        self.layout.setSpacing(SECTION_SPACING)
         self.layout.insertWidget(self.layout.indexOf(first_section), self.host)
         for widget in widgets[widgets.index(first_section):]:
             self._move(widget, self.layout, self._panel_index(widget))

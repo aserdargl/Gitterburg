@@ -5,7 +5,6 @@ import numpy as np
 from services.model_generation_context import build_model_generation_context
 from services.model_generation_settings import resolve_generation_resolution
 from services.model_mesh_parts import materialize_model_mesh
-from services.workspace_objects import WorkspaceObjectLibrary
 from services.model_service import generate_model
 from services.model_service_shape_fields import _boundary_layer_padding
 from services.model_slab_pipeline import generate_model_streamed
@@ -73,7 +72,6 @@ class _ProjectStateHost(MainWindowProjectStateMixin):
         self.coordinate_systems = {}
         self._gradient_coord_system = "spherical"
         self.imported_geometry = None
-        self.workspace_objects = WorkspaceObjectLibrary()
 
     def _collect_mesh_unit_state(self) -> dict:
         return {}

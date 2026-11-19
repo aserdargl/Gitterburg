@@ -16,7 +16,13 @@ from tooltip_style import apply_tooltip_palette, merge_tooltip_stylesheet
 from ui_components import (
     _fit_combo_popup_width,
 )
-from ui_components.dropdown_styles import STANDARD_DROPDOWN_WIDTH, standard_dropdown_popup_style, apply_dropdown_popup_style
+from ui_components.dropdown_styles import (
+    STANDARD_DROPDOWN_WIDTH,
+    TPMS_STRUCTURE_DROPDOWN_PROPERTY,
+    TPMS_STRUCTURE_DROPDOWN_WIDTH,
+    apply_dropdown_popup_style,
+    standard_dropdown_popup_style,
+)
 from ui_components.command_bar_constants import COMMAND_BUTTON_HEIGHT, COMMAND_CONTROL_PROPERTY
 from ui_components.button_layout import (
     apply_standard_button_font,
@@ -117,6 +123,8 @@ class MainWindowFormMixin:
                     text_width = max((combo.fontMetrics().horizontalAdvance(combo.itemText(i))
                                       for i in range(combo.count())), default=0)
                     width = max(width, min(text_width + 26, 100))
+                elif combo.property(TPMS_STRUCTURE_DROPDOWN_PROPERTY):
+                    width = TPMS_STRUCTURE_DROPDOWN_WIDTH
                 combo.setFixedSize(width, height)
                 _fit_combo_popup_width(combo)
                 combo.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)

@@ -8,6 +8,7 @@ from typing import Any, Union
 import numpy as np
 
 from core.analysis import MeshStats
+from services.conical_support_base_section import TPMS_BASE_SECTION_KEY, tpms_has_nominal_base
 from services.fdm_printing_metadata import add_fdm_profile, append_fdm_description
 from services.fusion_density_field import build_fusion_density_field
 from services.merge_coordinate import normalized_merge_axis_label
@@ -189,6 +190,8 @@ def _field_view_model_kwargs(input_data: ModelAssemblyInput) -> dict[str, Any]:
 
 def _build_profile(input_data: ModelAssemblyInput) -> dict[str, Any]:
     profile = dict(input_data.timings)
+    if tpms_has_nominal_base(input_data.values):
+        profile[TPMS_BASE_SECTION_KEY] = True
     add_fdm_profile(profile, input_data.values)
     _add_sandwich_profile(profile, input_data)
     _add_wall_profile(profile, input_data)

@@ -108,6 +108,7 @@ from services.streamed_partition_geometry import (
     plan_bounds as _plan_bounds,
     threshold_partition_slices as _threshold_partition_slices,
 )
+from services.conical_support_base_section import accumulate_base_section, completed_base_section, tpms_has_nominal_base
 from services.streamed_pipeline_models import (
     ChunkAccumulator as _ChunkAccumulator,
     ChunkedPartition as _ChunkedPartition,
@@ -347,6 +348,7 @@ def generate_model_streamed(
             mesh_chunks=mesh.mesh_chunks,
         ))
         model.display_mesh = mesh.display_mesh
+        model.tpms_support_section = mesh.tpms_support_section
         finish_periodic_display(periodic_display, model, stage_reporter, cancel_check)
         if model.display_mesh is not None:
             vertices = transform_partition_vertices(model.display_mesh.vertices, values, context)
@@ -927,7 +929,7 @@ def _full_partition(
     chunk = MeshChunk(vertices, faces) if len(faces) else None
     cpu_result = _cpu_chunked_result(
         chunk, _partition_view_field(field, threshold), signed,
-        grid.mask, plan, partition, accelerated,
+        grid.mask, plan, partition, accelerated, capture_base=tpms_has_nominal_base(values),
     )
     return _full_result_from_gpu(cpu_result)
 
@@ -944,6 +946,7 @@ def _full_result_from_gpu(result: _ChunkedPartition) -> _FullPartitionResult:
     return _FullPartitionResult(
         vertices, faces, result.field_sample, result.output_indices,
         result.solid_count, result.total_valid, result.used_accelerator,
+        result.tpms_support_section,
     )
 
 
@@ -957,6 +960,9 @@ def _accumulate_full_partition(
     accumulator.solid_count += result.solid_count
     accumulator.total_valid += result.total_valid
     accumulator.accelerator_fallback |= not result.used_accelerator
+    accumulator.tpms_support_section = accumulate_base_section(
+        accumulator.tpms_support_section, result.tpms_support_section, plan.point_counts, partition.bounds,
+    )
     if result.field_sample is not None:
         accumulator.field_view[np.ix_(*result.output_indices)] = (
             result.field_sample
@@ -983,7 +989,8 @@ def _finalize_full_mesh(
     label = _compute_label(compute_backend)
     if accumulator.accelerator_fallback:
         label = CPU_STREAMED_COMPUTE_BACKEND
-    return _MeshAccumulation(vertices, faces, stats, view, label, ())
+    return _MeshAccumulation(vertices, faces, stats, view, label, (),
+                             tpms_support_section=completed_base_section(accumulator.tpms_support_section))
 
 
 def _combined_full_mesh(accumulator) -> tuple[np.ndarray, np.ndarray]:
@@ -1146,6 +1153,7 @@ def _chunked_partition(
     view = _partition_view_field(field, threshold)
     return _cpu_chunked_result(
         chunk, view, signed, grid.mask, plan, partition, used_accelerator, grid.boundary_field,
+        capture_base=tpms_has_nominal_base(values),
     )
 
 
@@ -1158,6 +1166,7 @@ def _gpu_chunked_partition(
     request = SurfaceComputeRequest(
         grid, values, threshold, gap_threshold, partition.seal_flags(),
         _owned_partition_slices(plan, partition), local,
+        capture_base_section=partition.position[2] == 0 and tpms_has_nominal_base(values),
     )
     with _profile_measure(profiler, GRADIENT_MESH_EXTRACT_SECONDS_KEY):
         result = backend.evaluate_surface(request)
@@ -1171,21 +1180,26 @@ def _gpu_chunked_partition(
     return _ChunkedPartition(
         chunk, result.value.field_sample, output,
         result.value.solid_count, result.value.total_valid, True,
+        tpms_support_section=result.value.tpms_support_section,
     )
 
 
 def _cpu_chunked_result(
-    chunk, field, signed, mask, plan, partition, used_accelerator, boundary=None,
+    chunk, field, signed, mask, plan, partition, used_accelerator, boundary=None, *, capture_base=False,
 ) -> _ChunkedPartition:
     local, output = _partition_view_indices(plan, partition)
     sample = None if field is None else field[np.ix_(*local)]
     owned = _owned_partition_slices(plan, partition)
     owned_mask = mask[owned]
     solid = int(np.count_nonzero((signed[owned] <= 0.0) & owned_mask))
+    base = None
+    if capture_base and partition.position[2] == 0:
+        base = signed[owned[0], owned[1], owned[2].start].copy()
     return _ChunkedPartition(
         chunk, sample, output, solid,
         int(np.count_nonzero(owned_mask)), used_accelerator,
         signed[np.ix_(*local)], None if boundary is None else boundary[np.ix_(*local)],
+        base,
     )
 
 
@@ -1217,6 +1231,9 @@ def _accumulate_chunked_partition(
     accumulator.solid_count += result.solid_count
     accumulator.total_valid += result.total_valid
     accumulator.accelerator_fallback |= not result.used_accelerator
+    accumulator.tpms_support_section = accumulate_base_section(
+        accumulator.tpms_support_section, result.tpms_support_section, plan.point_counts, partition.bounds,
+    )
     if result.field_sample is not None:
         output = np.ix_(*result.output_indices)
         accumulator.field_view[output] = result.field_sample
@@ -1271,6 +1288,7 @@ def _chunked_accumulation_result(
     return _MeshAccumulation(
         empty_vertices, empty_faces, stats, accumulator.field_view,
         backend, tuple(accumulator.chunks),
+        tpms_support_section=completed_base_section(accumulator.tpms_support_section),
     )
 
 

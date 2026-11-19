@@ -6,7 +6,6 @@ import re
 from services.result import Result
 from services.update_info import UpdateInfo
 from services.update_version import is_newer_version
-from setup_release_version import installer_basename
 
 
 def parse_latest_update(
@@ -34,7 +33,7 @@ def _parse_payload(payload: dict, current_version: str, current_sequence: int) -
         return Result.ok(None)
     installer_asset = _find_installer_asset(payload)
     if installer_asset is None:
-        return Result.fail("Latest GitHub release does not contain a setup .exe asset.")
+        return Result.fail("Could not identify a Windows installer in the latest GitHub release.")
     return Result.ok(_build_update_info(payload, tag_name, release_version, installer_asset, update_sequence))
 
 
@@ -58,11 +57,18 @@ def parse_update_sequence(payload: dict) -> int:
 
 
 def _find_installer_asset(payload: dict) -> dict | None:
-    for asset in payload.get("assets") or []:
-        name = str(asset.get("name") or "")
-        if name.lower().endswith(".exe") and ("setup" in name.lower() or name.lower().endswith(" gitterburg.exe")):
-            return asset
-    return None
+    candidates = [
+        asset for asset in payload.get("assets") or []
+        if asset.get("state", "uploaded") == "uploaded"
+        and re.fullmatch(r'[^<>:"/\\|?*\x00-\x1f]+\.exe', str(asset.get("name") or ""), re.IGNORECASE)
+    ]
+    declarations = re.findall(r"^installerSha256:[ \t]*([^\r\n]*)", str(payload.get("body") or ""), re.IGNORECASE | re.MULTILINE)
+    if declarations:
+        digest = declarations[-1].strip().lower()
+        if not re.fullmatch(r"[a-f0-9]{64}", digest):
+            return None
+        return next((asset for asset in candidates if str(asset.get("digest")).lower() == f"sha256:{digest}"), None)
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def _build_update_info(
@@ -72,17 +78,15 @@ def _build_update_info(
     installer_asset: dict,
     update_sequence: int,
 ) -> UpdateInfo:
+    digest = re.fullmatch(r"sha256:([a-f0-9]{64})", str(installer_asset.get("digest", "")).lower())
     return UpdateInfo(
         version=release_version,
         tag_name=tag_name,
         page_url=str(payload.get("html_url") or ""),
         installer_url=str(installer_asset.get("browser_download_url") or ""),
-        installer_name=str(installer_asset.get("name") or _fallback_name(release_version)),
+        installer_name=str(installer_asset["name"]),
         release_notes=str(payload.get("body") or ""),
         update_sequence=update_sequence,
+        installer_sha256=digest.group(1) if digest else "",
     )
-
-
-def _fallback_name(release_version: str) -> str:
-    return f"{installer_basename(release_version)}.exe"
 

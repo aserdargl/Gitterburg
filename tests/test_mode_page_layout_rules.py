@@ -96,6 +96,31 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         )
         self.assertEqual("transparent", values["background"].strip())
 
+    def test_tpms_morphology_is_never_shown_as_a_separate_window(self):
+        from PySide6.QtCore import QEvent, QObject
+        from PySide6.QtWidgets import QApplication
+        from ui_components.tpms_morphology_selector import TpmsMorphologySelector
+
+        standalone_shows = []
+
+        class ShowObserver(QObject):
+            def eventFilter(self, widget, event):
+                if (event.type() == QEvent.Type.Show
+                        and isinstance(widget, TpmsMorphologySelector) and widget.isWindow()):
+                    standalone_shows.append(widget)
+                return False
+
+        observer = ShowObserver()
+        app = QApplication.instance()
+        app.installEventFilter(observer)
+        try:
+            page = self.page("tpms", "Custom Field")
+            selector = self.window.tpms_morphology_selectors["Custom Field"]
+            self.assertTrue(page.isAncestorOf(selector))
+            self.assertEqual([], standalone_shows)
+        finally:
+            app.removeEventFilter(observer)
+
     def test_mode_pages_use_shared_sub_tab_header(self):
         from PySide6.QtWidgets import QLabel
 

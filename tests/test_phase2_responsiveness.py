@@ -93,6 +93,11 @@ def test_normals_worker_latency_and_affinity(qt_application, monkeypatch):
     assert maximum < 100
     assert mapper in bindings
     assert mesh.point_data.get("Normals") is not None
+    assert mapper.GetInput() != mesh
+    normals_module.restore_render_normals(bindings)
+    mapper.Update()
+    assert mapper.GetInput() == mesh
+    assert not bindings
     print(f"normals max={maximum:.1f} ms")
 
 

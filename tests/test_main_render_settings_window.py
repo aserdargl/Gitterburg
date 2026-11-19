@@ -45,6 +45,17 @@ class MainRenderSettingsWindowTest(unittest.TestCase):
         self.assertIs(self.window, settings.parentWidget())
         self.assertFalse(any("QVTK" in type(c).__name__ for c in settings.children()))
 
+    def test_settings_window_has_fixed_dimensions(self):
+        from PySide6.QtCore import QSize, Qt
+
+        settings = self.settings()
+        expected = QSize(300, 760)
+        self.assertEqual(settings.minimumSize(), expected)
+        self.assertEqual(settings.maximumSize(), expected)
+        settings.resize(500, 500)
+        self.assertEqual(settings.size(), expected)
+        self.assertFalse(settings.windowFlags() & Qt.WindowType.WindowMaximizeButtonHint)
+
     def test_render_button_cannot_restore_the_old_preview(self):
         from unittest.mock import Mock
 

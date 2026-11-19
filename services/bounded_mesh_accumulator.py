@@ -9,6 +9,7 @@ from services.bounded_parallel_policy import (
     bounded_parallel_workers,
 )
 from services.bounded_partition_results import bounded_partition_results
+from services.conical_support_base_section import accumulate_base_section, completed_base_section
 
 from services.disk_mesh_chunks import DiskMeshChunks
 from services.model_service_fields import _raise_if_cancelled
@@ -30,6 +31,7 @@ def accumulate_bounded_mesh(plan, generate, stage_reporter, cancel_check, includ
     view = empty_field_view(plan)
     solid = valid = 0
     area = 0.0
+    section = None
     try:
         with closing(bounded_partition_results(plan.partitions, generate, workers, cancel_check)) as results:
             for partition, result in results:
@@ -48,11 +50,13 @@ def accumulate_bounded_mesh(plan, generate, stage_reporter, cancel_check, includ
                 valid += result.total_valid
                 if result.field_sample is not None:
                     view[np.ix_(*result.output_indices)] = result.field_sample
+                section = accumulate_base_section(section, result.tpms_support_section, plan.point_counts, partition.bounds)
                 del result
         _raise_if_cancelled(cancel_check)
         return MeshAccumulation(
             np.empty((0, 3), dtype=np.float32), np.empty((0, 3), dtype=np.int32),
             mesh_stats(solid, valid, area, plan), view, CPU_STREAMED_COMPUTE_BACKEND, chunks,
+            tpms_support_section=completed_base_section(section),
         )
     except BaseException:
         chunks.close()

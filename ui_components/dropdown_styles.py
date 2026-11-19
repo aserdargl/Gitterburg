@@ -3,6 +3,8 @@
 from PySide6.QtGui import QColor, QPalette
 
 STANDARD_DROPDOWN_WIDTH = 84
+TPMS_STRUCTURE_DROPDOWN_WIDTH = 140
+TPMS_STRUCTURE_DROPDOWN_PROPERTY = "tpmsStructureDropdown"
 
 
 def standard_dropdown_popup_style(view_selector: str = "QComboBox QAbstractItemView") -> str:

@@ -28,7 +28,7 @@ def region_card(clean_widgets):
 
 
 @pytest.fixture
-def render_controls(clean_widgets, monkeypatch):
+def render_controls(clean_widgets):
     """Create render settings without creating a VTK render window."""
     from ui_components.main_render_settings_window import MainRenderSettingsWindow
 
@@ -38,7 +38,6 @@ def render_controls(clean_widgets, monkeypatch):
     owner.current_tone = 50
     owner._current_render_control_values = lambda: (50, 0, 45, 45)
     owner._set_render_settings_button_active = Mock()
-    monkeypatch.setattr("ui_components.main_render_settings_window.bind_window_size_state", lambda *args: None)
     from services.result import Result
     from services.render_preset_state import RenderPresetCollection
     repository = Mock()

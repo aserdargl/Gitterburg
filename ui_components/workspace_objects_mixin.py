@@ -1,14 +1,22 @@
 """Main-window commands for the shared object library."""
 
-from PySide6.QtWidgets import QInputDialog, QPushButton
-from PySide6.QtCore import QPoint, QSize
+import sqlite3
 
-from services.workspace_objects import capture_product_surface, freeze_product_source, object_surface, snapshot_surface
-from ui_components.message_dialogs import show_info_box
+from PySide6.QtCore import QPoint, QSize
+from PySide6.QtWidgets import QInputDialog, QMenu, QPushButton
+
+from services.responsiveness_constants import FDM_APPLY_TASK_ID, GCODE_IMPORT_TASK_ID, GCODE_SOLIDIFY_TASK_ID
+from services.result import Result
+from services.texture.surface_style_catalog import TEXTURE_STUDIO_MODE, TEXTURE_WORKSPACE_MODES
+from services.topology_models import TOPOLOGY_MODE
+from services.workspace_objects import (
+    capture_product_surface, freeze_product_source, object_surface, snapshot_surface, workspace_object_fdm_model,
+)
 from ui_components.command_button import configure_command_button
 from ui_components.command_bar_constants import COMMAND_BUTTON_HEIGHT
 from ui_components.icon_catalog import load_icon
 from ui_components.icon_button_constants import HEADER_ICON_SIZE, IconName
+from ui_components.workbench_styles import workspace_objects_menu_stylesheet
 
 
 class WorkspaceObjectsMixin:
@@ -55,6 +63,22 @@ class WorkspaceObjectsMixin:
         self.workspace_objects_button = button
         return button
 
+    def build_workspace_objects_menu(self) -> None:
+        menu = QMenu(self)
+        menu.setObjectName("workspaceObjectsMenu")
+        menu.setStyleSheet(workspace_objects_menu_stylesheet())
+        self.workspace_objects_menu = menu
+        self._add_object_action = menu.addAction("", lambda: self.add_workspace_object())
+        self._send_object_action = menu.addAction("", lambda: self.add_workspace_object(True))
+        self._delete_object_action = menu.addAction("", self.delete_selected_workspace_object)
+        self._delete_object_action.setEnabled(False)
+        self._object_menu_separator = menu.addSeparator()
+        self._object_menu_entries = []
+        self._selected_workspace_object = None
+        menu.aboutToShow.connect(self._refresh_workspace_object_menu)
+        self.refresh_workspace_object_labels()
+        self._refresh_workspace_object_menu()
+
     def refresh_workspace_object_labels(self) -> None:
         """Keep shared commands synchronized with the application language."""
         tr = self.current_language == "TR"
@@ -67,113 +91,197 @@ class WorkspaceObjectsMixin:
         menu = getattr(self, "workspace_objects_menu", None)
         if menu is not None:
             menu.setTitle("Nesneler" if tr else "Objects")
-            labels = ("Nesnelere ekle...", "Texture'a gonder...", "Kayitli nesneyi ac...") if tr else (
-                "Add current to Objects...", "Send current to Texture...", "Open saved in Texture...",
+            self._add_object_action.setText("Nesne ekle..." if tr else "Add Object...")
+            self._send_object_action.setText("Texture'a gonder..." if tr else "Send current to Texture...")
+            self._delete_object_action.setText("Nesneyi sil" if tr else "Delete Object")
+
+    def _refresh_workspace_object_menu(self) -> None:
+        try:
+            entries = self.workspace_objects.entries()
+        except (OSError, sqlite3.Error) as error:
+            self._report_workspace_storage_error(error)
+            return
+        menu = self.workspace_objects_menu
+        for action in self._object_menu_entries:
+            menu.removeAction(action)
+            action.deleteLater()
+        self._object_menu_entries.clear()
+
+        selected = self._selected_workspace_object
+        for identifier, name in entries:
+            action = menu.addAction(name.replace("&", "&&"))
+            action.setCheckable(True)
+            action.setChecked(selected == identifier)
+            action.setData(identifier)
+            action.triggered.connect(lambda checked=False, entry=identifier: self.open_workspace_object(entry))
+            self._object_menu_entries.append(action)
+        self._object_menu_separator.setVisible(bool(self._object_menu_entries))
+        self._delete_object_action.setEnabled(any(action.isChecked() for action in self._object_menu_entries))
+
+    def delete_selected_workspace_object(self) -> None:
+        selected = self._selected_workspace_object
+        if selected is not None:
+            self._start_background_task(
+                "workspace-object-delete", "Deleting object...",
+                lambda: self.workspace_objects.remove(selected),
+                lambda name: self._workspace_object_deleted(selected, name),
+                self._report_workspace_storage_error,
             )
-            for action, label in zip(menu.actions(), labels):
-                action.setText(label)
-        for button in self.findChildren(QPushButton, "workspaceObjectsButton"):
-            button.setText("Nesneler" if tr else "Objects")
-            button.setToolTip("Kayitli nesneyi Texture'da ac" if tr else "Open a saved object in Texture")
+
+    def _workspace_object_deleted(self, identifier, name) -> None:
+        if self._selected_workspace_object == identifier:
+            self._selected_workspace_object = None
+        self._refresh_workspace_object_menu()
+        if name is not None:
+            label = "Nesne silindi" if self.current_language == "TR" else "Object deleted"
+            self.status.setText(f"{label}: {name}")
+
+    def _report_workspace_storage_error(self, error) -> None:
+        status = getattr(self, "status", None)
+        if status is not None:
+            label = "Nesne havuzuna erisilemedi" if self.current_language == "TR" else "Could not access Objects"
+            status.setText(f"{label}: {error}")
 
     def add_workspace_object(self, send_to_texture: bool = False) -> None:
         """Ask for a name, then snapshot the complete current product."""
+        project_revision = getattr(self, "_workspace_project_revision", 0)
+        source = self.current_main_tab, self.current_mode
+
+        def capture(name):
+            if (project_revision == getattr(self, "_workspace_project_revision", 0)
+                    and source == (self.current_main_tab, self.current_mode)):
+                self._capture_workspace_object(name, send_to_texture)
+
         if self._configured_sample_name():
-            def automatic_capture():
-                from services.sample_naming import unique_name
-                name = unique_name(self._configured_sample_name(),
-                                   [item.name for item in self.workspace_objects.objects()])
-                self._capture_workspace_object(name, send_to_texture)
-            if self._has_independent_step_product():
-                automatic_capture()
-            else:
-                self.ensure_product_for_action(automatic_capture)
-            return
-        tr = self.current_language == "TR"
-        name, accepted = QInputDialog.getText(
-            self, "Nesnelere ekle" if tr else "Add to Objects",
-            "Nesne adi" if tr else "Object name",
-            text=f"{self.current_mode} {len(self.workspace_objects.objects()) + 1:02d}",
-        )
-        if accepted and name.strip():
             def action():
-                self._capture_workspace_object(name, send_to_texture)
-            if self._has_independent_step_product():
-                action()
-            else:
-                self.ensure_product_for_action(action)
+                capture(self._configured_sample_name())
+        else:
+            tr = self.current_language == "TR"
+            name, accepted = QInputDialog.getText(
+                self, "Nesne ekle" if tr else "Add Object",
+                "Nesne adi" if tr else "Object name",
+                text=f"{self.current_mode} {len(self._object_menu_entries) + 1:02d}",
+            )
+            if not accepted or not name.strip():
+                return
+
+            def action():
+                capture(name)
+
+        if self.current_mode == TOPOLOGY_MODE or self._has_independent_step_product():
+            action()
+        else:
+            self.ensure_product_for_action(action)
 
     def _capture_workspace_object(self, name: str, send_to_texture: bool) -> None:
-        model, mesh = self._current_export_sources()
+        if self.current_mode == TOPOLOGY_MODE:
+            workspace = self.topology_workspace
+            model = None
+            mesh = workspace.output.surface if workspace.output is not None else workspace.source
+        else:
+            model, mesh = self._current_export_sources()
         # Freeze worker input before navigation or another generation can change it.
         model, mesh = freeze_product_source(model, mesh)
         mode = self.current_mode
         parameters = self._collect_project_input_values()
-        library = self.workspace_objects.generation
+        project_revision = getattr(self, "_workspace_project_revision", 0)
+
+        def capture_and_store():
+            result = snapshot_surface(capture_product_surface(model, mesh), name, mode, parameters)
+            if not result.is_success:
+                return result
+            return Result.ok(self.workspace_objects.add(result.value))
+
         self._start_background_task(
             "workspace-object-capture", "Storing object...",
-            lambda: snapshot_surface(capture_product_surface(model, mesh), name, mode, parameters),
-            lambda result: self._store_workspace_object(result, send_to_texture, library),
-            self.status.setText,
+            capture_and_store,
+            lambda result: self._workspace_object_stored(
+                result, send_to_texture and project_revision == getattr(self, "_workspace_project_revision", 0)
+            ),
+            self._report_workspace_storage_error,
         )
 
-    def _store_workspace_object(self, result, send_to_texture: bool, library) -> None:
-        if library != self.workspace_objects.generation:
-            return
+    def _workspace_object_stored(self, result, send_to_texture: bool) -> None:
         if not result.is_success:
             self.status.setText(result.error)
             return
-        self.workspace_objects.add(result.value)
-        self.status.setText(f"Object saved: {result.value.name}")
+        item = result.value
+        self._selected_workspace_object = item.identifier
+        self._refresh_workspace_object_menu()
+        label = "Nesne kaydedildi" if self.current_language == "TR" else "Object saved"
+        self.status.setText(f"{label}: {item.name}")
         if send_to_texture:
-            self.send_workspace_object_to_texture(result.value)
+            self.open_workspace_object(item.identifier, send_to_texture=True)
 
-    def choose_workspace_object(self) -> None:
-        """Select a stored object and open an independent copy in Texture."""
-        objects = self.workspace_objects.objects()
-        if not objects:
-            self._show_empty_workspace_objects()
+    def open_workspace_object(self, identifier: str, *, send_to_texture: bool = False) -> None:
+        """Open an independent surface in the workspace where it was selected."""
+        project_revision = getattr(self, "_workspace_project_revision", 0)
+        destination = (self.current_main_tab, self.current_mode)
+        printing = destination[0] == "printing" and not send_to_texture
+
+        def decode():
+            item = self.workspace_objects.get(identifier)
+            if item is None:
+                return None
+            result = object_surface(item)
+            target = workspace_object_fdm_model(result.value, item.name) if printing and result.is_success else None
+            return item, result, target
+
+        self.submit_background(
+            "workspace-object-open", decode,
+            lambda outcome: self._commit_workspace_object(outcome, project_revision, destination, send_to_texture),
+            self.status.setText, status="Nesne aciliyor..." if self.current_language == "TR" else "Opening object...",
+        )
+
+    def _commit_workspace_object(self, outcome, project_revision, destination, send_to_texture) -> None:
+        if outcome is None or project_revision != getattr(self, "_workspace_project_revision", 0):
             return
-        labels = [f"{index + 1}. {item.name} ({item.source_mode})" for index, item in enumerate(objects)]
-        label, accepted = QInputDialog.getItem(
-            self, "Texture", "Nesne" if self.current_language == "TR" else "Object", labels, 0, False,
-        )
-        if accepted:
-            self.send_workspace_object_to_texture(objects[labels.index(label)])
-
-    def _show_empty_workspace_objects(self) -> None:
-        tr = self.current_language == "TR"
-        message = "Henuz kayitli nesne yok." if tr else "No saved objects yet."
-        self.status.setText(message)
-        instructions = (
-            "Modelinizi urettikten sonra Nesneler > Nesnelere ekle... secin.\n"
-            "Dogrudan aktarmak icin Nesneler > Texture'a gonder... secin."
-        ) if tr else (
-            "After generating your model, choose Objects > Add current to Objects...\n"
-            "To transfer it directly, choose Objects > Send current to Texture..."
-        )
-        show_info_box(self, "Nesneler" if tr else "Objects", message, instructions)
-
-    def send_workspace_object_to_texture(self, item) -> None:
-        """Decode a stored surface without exposing the source to Texture edits."""
-        library = self.workspace_objects.generation
-        self._start_background_task(
-            "workspace-object-open", "Opening object...", lambda: object_surface(item),
-            lambda result: self._open_workspace_object(result, item.name, library), self.status.setText,
-        )
-
-    def _open_workspace_object(self, result, name: str, library) -> None:
-        if library != self.workspace_objects.generation:
+        if not send_to_texture and destination != (self.current_main_tab, self.current_mode):
+            return
+        item, result, target = outcome
+        try:
+            if not self.workspace_objects.contains(item.identifier):
+                return
+        except (OSError, sqlite3.Error) as error:
+            self._report_workspace_storage_error(error)
             return
         if not result.is_success:
             self.status.setText(result.error)
             return
-        self.switch_main_tab("texture")
-        self.switch_sub_tab("Texture Studio")
-        self._reset_texture_history()
-        self.texture_preview_source_mesh = None
-        self._texture_apply_selected_faces = set()
-        self._clear_texture_preview_cache()
-        self._show_imported_mesh(result.value, reset_camera=True)
-        self._bind_imported_texture_selection()
-        self.status.setText(f"Texture: {name}")
+        if send_to_texture:
+            self.switch_main_tab("texture")
+            if self.current_mode != TEXTURE_STUDIO_MODE:
+                self.switch_sub_tab(TEXTURE_STUDIO_MODE)
+        if target is not None:
+            if not self._set_workspace_printing_target(target, item.source_mode):
+                return
+        if self.current_mode in TEXTURE_WORKSPACE_MODES:
+            self._replace_texture_surface(result.value)
+        elif self.current_mode == TOPOLOGY_MODE:
+            if self.topology_workspace.busy or self.topology_workspace.editing:
+                return
+            self.topology_workspace.set_source(result.value, item.name)
+        else:
+            self._show_imported_mesh(result.value, reset_camera=True)
+        self._selected_workspace_object = item.identifier
+        self._refresh_workspace_object_menu()
+        label = "Nesne acildi" if self.current_language == "TR" else "Object opened"
+        self.status.setText(f"{label}: {item.name}")
+
+    def _set_workspace_printing_target(self, model, source_mode: str) -> bool:
+        fdm_tasks = {FDM_APPLY_TASK_ID, GCODE_IMPORT_TASK_ID, GCODE_SOLIDIFY_TASK_ID}
+        if fdm_tasks.intersection(self._background_tasks) or any(
+            args[0] in fdm_tasks for args in self._background_pending
+        ):
+            self.status.setText("FDM islemi devam ediyor." if self.current_language == "TR" else "An FDM operation is running.")
+            return False
+        self.printing_target_model = model
+        self.printing_target_source_mode = source_mode
+        self.printing_target_fdm_profile = None
+        self.printing_gcode_source_path = None
+        self.printing_gcode_metrics = None
+        for name in ("layer_thickness", "nozzle_diameter"):
+            self._set_fdm_field_locked(name, False)
+        self._refresh_fdm_auto_mesh_value()
+        self._refresh_fdm_target_summary()
+        return True

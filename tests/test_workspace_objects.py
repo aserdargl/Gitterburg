@@ -1,5 +1,6 @@
 """Regression coverage for complete, portable, independent object transfers."""
 
+from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,24 +12,22 @@ from services.mesh_chunk import MeshChunk
 from services.workspace_objects import (
     WorkspaceObjectLibrary, capture_product_surface, freeze_product_source, object_surface, snapshot_surface,
 )
-from ui_components.main_window_project_file_mixin import _read_project_state, _write_project_state
 
 
-def test_project_disk_roundtrip_retains_geometry_arrays_and_independent_copies(tmp_path: Path):
+def test_application_store_roundtrip_retains_geometry_arrays_and_independent_copies(tmp_path: Path):
     mesh = pv.Cube(center=(12, 4, 8)).triangulate()
     mesh.cell_data["regions"] = np.arange(mesh.n_cells)
-    library = WorkspaceObjectLibrary()
+    path = tmp_path / "objects.sqlite3"
+    library = WorkspaceObjectLibrary(path)
     record = snapshot_surface(mesh, "Box", "Normal", {"length": 1}).value
     library.add(record)
-    path = tmp_path / "objects.ald.json"
-    _write_project_state(path, {"workspace_objects": library.state()})
-    restored = WorkspaceObjectLibrary()
-    assert restored.restore(_read_project_state(path)[1]["workspace_objects"]).is_success
-    opened = object_surface(restored.objects()[0]).value
+    restored = WorkspaceObjectLibrary(path)
+    assert restored.entries() == [(record.identifier, "Box")]
+    opened = object_surface(restored.get(record.identifier)).value
     np.testing.assert_array_equal(opened.points, mesh.points)
     np.testing.assert_array_equal(opened.cell_data["regions"], mesh.cell_data["regions"])
     opened.points += 20
-    np.testing.assert_array_equal(object_surface(record).value.points, mesh.points)
+    np.testing.assert_array_equal(object_surface(restored.get(record.identifier)).value.points, mesh.points)
 
 
 def test_all_chunks_are_transferred_without_mutating_generator():
@@ -53,14 +52,24 @@ def test_texture_preview_is_excluded_and_applied_mesh_is_used():
     assert mesh is committed
 
 
-def test_invalid_restore_is_atomic_and_legacy_project_clears_library():
-    library = WorkspaceObjectLibrary()
-    library.add(snapshot_surface(pv.Cube().triangulate(), "Box", "Normal", {}).value)
-    state = library.state()
-    assert not library.restore([{"name": "broken"}]).is_success
-    assert library.state() == state
-    assert library.restore([]).is_success
-    assert not library.objects()
+def test_legacy_projects_merge_once_and_do_not_resurrect_deleted_objects(tmp_path):
+    path = tmp_path / "objects.sqlite3"
+    library = WorkspaceObjectLibrary(path)
+    mesh = pv.Cube().triangulate()
+    saved = library.add(snapshot_surface(mesh, "Box", "Normal", {}).value)
+    legacy = snapshot_surface(mesh, "Box", "Normal", {}).value
+    state = [asdict(legacy)]
+    assert not library.merge_legacy([*state, {"name": "broken"}]).is_success
+    assert library.entries() == [(saved.identifier, "Box")]
+    assert library.merge_legacy(state).is_success
+    assert library.merge_legacy(state).is_success
+    assert library.merge_legacy([]).is_success
+    assert library.entries() == [(saved.identifier, "Box"), (legacy.identifier, "Box-02")]
+    assert library.remove(legacy.identifier) == "Box-02"
+    reopened = WorkspaceObjectLibrary(path)
+    assert reopened.merge_legacy(state).is_success
+    assert reopened.get(legacy.identifier) is None
+    assert reopened.entries() == [(saved.identifier, "Box")]
 
 
 def test_empty_surface_and_unsupported_target_report_failure():

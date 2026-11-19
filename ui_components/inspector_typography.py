@@ -20,18 +20,35 @@ def enforce_inspector_font(widget: QWidget) -> None:
     # Navigation normalization must keep the final inspector size instead of
     # lowering it and making this event-driven enforcer restyle it again.
     widget._gitterburg_inspector_min_font_pt = INSPECTOR_MIN_FONT_PT
-    def minimum_size(match):
-        size = float(match[2])
-        points = size if match[3].lower() == "pt" else size * 72.0 / widget.logicalDpiY()
-        return f"{match[1]}{INSPECTOR_MIN_FONT_PT}pt" if points < INSPECTOR_MIN_FONT_PT else match[0]
-
-    style = widget.styleSheet()
-    adjusted = _FONT_SIZE.sub(minimum_size, style)
-    if adjusted != style:
+    adjusted = _minimum_font_stylesheet(widget)
+    if adjusted != widget.styleSheet():
         widget.setStyleSheet(adjusted)
     widget.ensurePolished()
     # Append the minimum-size rule once. Re-appending it on every inspector
     # sync grew the stylesheet without bound and each setStyleSheet triggered
     # another sync, keeping the UI thread busy even while idle.
     if _MIN_FONT_RULE not in widget.styleSheet() and font_points(widget) < INSPECTOR_MIN_FONT_PT - 0.01:
-        widget.setStyleSheet(widget.styleSheet() + _MIN_FONT_RULE)
+        style = widget.styleSheet()
+        # Qt accepts bare declarations or selector rules, but not a mixture.
+        # Without wrapping a declaration-only style, the minimum font rule is
+        # ignored and every descendant needs its own expensive stylesheet.
+        if style.strip() and "{" not in style:
+            style = "QWidget { " + style + " }"
+        widget.setStyleSheet(style + _MIN_FONT_RULE)
+
+
+def prepare_inspector_fonts(root: QWidget) -> None:
+    """Correct local rules before polishing the containing widget tree."""
+    for widget in (root, *root.findChildren(QWidget)):
+        adjusted = _minimum_font_stylesheet(widget)
+        if adjusted != widget.styleSheet():
+            widget.setStyleSheet(adjusted)
+
+
+def _minimum_font_stylesheet(widget: QWidget) -> str:
+    def minimum_size(match):
+        size = float(match[2])
+        points = size if match[3].lower() == "pt" else size * 72.0 / widget.logicalDpiY()
+        return f"{match[1]}{INSPECTOR_MIN_FONT_PT}pt" if points < INSPECTOR_MIN_FONT_PT else match[0]
+
+    return _FONT_SIZE.sub(minimum_size, widget.styleSheet())

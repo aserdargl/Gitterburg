@@ -1,17 +1,25 @@
 from __future__ import annotations
 
 import csv
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPaintEvent, QPen
 from PySide6.QtWidgets import (
+    QCheckBox,
+    QColorDialog,
     QComboBox,
     QDialog,
     QDoubleSpinBox,
+    QFrame,
+    QGraphicsDropShadowEffect,
+    QGridLayout,
+    QHeaderView,
     QHBoxLayout,
     QLabel,
     QMenu,
     QProgressBar,
+    QSizePolicy,
     QSpinBox,
+    QTabWidget,
     QTableWidgetItem,
     QToolButton,
     QPushButton,
@@ -27,22 +35,20 @@ from .compact_button_tooltips import set_axis_selection_purpose, set_button_purp
 from constants import (
     SECTION_AXIS_ITEMS,
     SECTION_COARSE_STEP,
+    SECTION_CAP_COLOR,
+    SECTION_CAP_COLOR_OPTIONS,
     SECTION_PROFILE_AXIS_COLOR,
-    SECTION_PROFILE_BACKGROUND_COLOR,
     SECTION_DIALOG_WIDTH,
     SECTION_FINE_STEP,
     SECTION_AREA_DISABLED_TEXT,
     SECTION_AREA_UNAVAILABLE_TEXT,
     SECTION_AREA_LABEL,
     SECTION_AREA_UNIT,
-    SECTION_ADVANCED_DIALOG_HEIGHT,
-    SECTION_ADVANCED_DIALOG_WIDTH,
     SECTION_ADVANCED_AXIS_MENU_BUTTON_WIDTH,
     SECTION_ADVANCED_AXIS_LABEL,
     SECTION_ADVANCED_ACTION_BUTTON_WIDTH,
     SECTION_ADVANCED_CALCULATE_LABEL,
     SECTION_ADVANCED_CALCULATING_STATUS,
-    SECTION_ADVANCED_CONTROL_LABEL_HEIGHT,
     SECTION_ADVANCED_DONE_STATUS,
     SECTION_ADVANCED_END_LABEL,
     SECTION_ADVANCED_EXPORT_LABEL,
@@ -59,7 +65,6 @@ from constants import (
     SECTION_ANALYSIS_SAMPLE_STEP,
     SECTION_POSITION_MAX,
     SECTION_POSITION_MIN,
-    WINDOW_GEOMETRY_KEY_SECTION_ADVANCED_DIALOG,
     WINDOW_GEOMETRY_KEY_SECTION_CONTROL_DIALOG,
     SECTION_PERCENT_SPINBOX_WIDTH,
     SECTION_PROFILE_POSITION_DECIMALS,
@@ -75,10 +80,39 @@ from constants import (
     SECTION_PROFILE_CHART_LINE_COLOR,
     SECTION_PROFILE_CHART_LINE_WIDTH,
 )
-from .button_styles import action_button_style, family_for_action_color, set_button_family
+from .button_styles import family_for_action_color, set_button_family
 from .copyable_table_widget import CopyableTableWidget
 from .custom_widgets import _NoScrollSlider
 from styles import get_section_advanced_stylesheet, get_section_control_stylesheet
+
+
+_CONTROL_HEIGHT = 25
+_WINDOW_FLAGS = (
+    Qt.Window
+    | Qt.WindowCloseButtonHint
+    | Qt.WindowMinimizeButtonHint
+    | Qt.WindowMaximizeButtonHint
+)
+
+
+class _SectionCommandShadow(QGraphicsDropShadowEffect):
+    """Keep command elevation subtle and remove it for pressed/disabled buttons."""
+
+    def __init__(self, button: QPushButton) -> None:
+        super().__init__(button)
+        self.setBlurRadius(2)
+        self.setOffset(0, 1)
+        self.setColor(QColor(15, 23, 42, 28))
+        button.setGraphicsEffect(self)
+        button.installEventFilter(self)
+        button.pressed.connect(lambda: self.setEnabled(False))
+        button.released.connect(lambda: self.setEnabled(button.isEnabled()))
+        self.setEnabled(button.isEnabled())
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.EnabledChange:
+            self.setEnabled(watched.isEnabled() and not watched.isDown())
+        return super().eventFilter(watched, event)
 
 
 class SectionControlDialog(QDialog):
@@ -87,58 +121,153 @@ class SectionControlDialog(QDialog):
     def __init__(self, app) -> None:
         super().__init__(app)
         self.app = app
+        self._automatic_height_change: tuple[int, int] | None = None
         self.axis_buttons: dict[str, QPushButton] = {}
         self.setObjectName("SectionControlDialog")
-        self.setWindowFlags(
-            Qt.Window
-            | Qt.WindowCloseButtonHint
-            | Qt.WindowMinimizeButtonHint
-            | Qt.WindowMaximizeButtonHint
-        )
-        self.setWindowTitle("Section Controls")
+        self.setWindowFlags(_WINDOW_FLAGS)
         self.setMinimumWidth(SECTION_DIALOG_WIDTH)
-        bind_window_size_state(self, WINDOW_GEOMETRY_KEY_SECTION_CONTROL_DIALOG)
         self._build_layout()
+        bind_window_size_state(self, WINDOW_GEOMETRY_KEY_SECTION_CONTROL_DIALOG)
 
     def _build_layout(self) -> None:
         theme = getattr(self.app, "ui_theme", None)
         self.setStyleSheet(get_section_control_stylesheet(theme))
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 10, 10, 10)
-        layout.setSpacing(8)
-        layout.addLayout(self._build_toggle_row())
-        layout.addLayout(self._build_axis_row())
-        layout.addLayout(self._build_position_row())
-        layout.addWidget(self._build_area_bar())
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(7)
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        layout.addWidget(self.tabs)
+        section = QWidget()
+        self.tabs.addTab(section, "Section")
+        self.advanced_page = SectionAdvancedPage(self.app)
+        self.tabs.addTab(self.advanced_page, "Advanced")
+        self.tabs.currentChanged.connect(self._on_tab_changed)
+        self._build_section_page(section)
+        self._fit_active_tab(0)
+        self.apply_language(getattr(self.app, "current_language", "EN") == "TR")
+        self.resize(SECTION_DIALOG_WIDTH, self.sizeHint().height())
 
-    def _build_toggle_row(self) -> QHBoxLayout:
-        row = QHBoxLayout()
-        row.setSpacing(10)
-        self.section_toggle_button = QPushButton("Section")
-        self.advanced_button = QPushButton("Advanced")
+    def _build_section_page(self, section: QWidget) -> None:
+        layout = QVBoxLayout(section)
+        layout.setContentsMargins(0, 7, 0, 0)
+        layout.setSpacing(7)
+        self.section_toggle_button = QPushButton()
         self.section_toggle_button.setCheckable(True)
-        for button in (self.section_toggle_button, self.advanced_button):
-            button.setFixedHeight(28)
-            button.setMinimumWidth(92)
+        self.section_toggle_button.setFixedSize(104, _CONTROL_HEIGHT)
+        _SectionCommandShadow(self.section_toggle_button)
         self.section_toggle_button.clicked.connect(self._on_section_toggle_clicked)
-        self.advanced_button.clicked.connect(self.app.open_section_advanced_dialog)
-        row.addWidget(self.section_toggle_button)
-        row.addWidget(self.advanced_button)
+        layout.addWidget(self.section_toggle_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        panel = QFrame()
+        panel.setObjectName("sectionSettingsPanel")
+        settings = QGridLayout(panel)
+        settings.setContentsMargins(8, 6, 8, 6)
+        settings.setHorizontalSpacing(8)
+        settings.setVerticalSpacing(3)
+        settings.setColumnStretch(1, 1)
+        self.axis_label = QLabel()
+        settings.addWidget(self.axis_label, 0, 0)
+        settings.addLayout(self._build_axis_row(), 0, 1)
+        position_label = self.position_label = QLabel()
+        settings.addWidget(position_label, 1, 0)
+        settings.addLayout(self._build_position_row(), 1, 1)
+        position_label.setBuddy(self.spin)
+        settings.addLayout(self._build_color_row(), 2, 0, 1, 2)
+        layout.addWidget(panel)
+        layout.addWidget(self._build_area_bar())
+        layout.addStretch()
+
+    def apply_language(self, is_tr: bool) -> None:
+        self.setWindowTitle("Kesit Ayarlari" if is_tr else "Section Controls")
+        self.tabs.setTabText(0, "Kesit" if is_tr else "Section")
+        self.tabs.setTabText(1, "Gelişmiş" if is_tr else "Advanced")
+        self.section_toggle_button.setText("Kesiti Aç" if is_tr else "Enable Section")
+        self.axis_label.setText("Eksen" if is_tr else "Axis")
+        self.position_label.setText("Konum" if is_tr else "Position")
+        self.cap_checkbox.setText("Kesik yüzeyi boya" if is_tr else "Paint cut surface")
+        picker_label = "Kesit rengi seç" if is_tr else "Choose cut color"
+        self.color_preview.setToolTip(picker_label)
+        self.color_preview.setAccessibleName(picker_label)
+        self.color_combo.setAccessibleName(picker_label)
+        labels = ("Malzeme", "Altın", "Mavi", "Yeşil", "Kırmızı") if is_tr else None
+        for index, (label, _) in enumerate(SECTION_CAP_COLOR_OPTIONS):
+            self.color_combo.setItemText(index, labels[index] if labels else label)
+
+    def _on_tab_changed(self, index: int) -> None:
+        if index == 1:
+            self.app._sync_section_advanced_sample_options(self.advanced_page)
+        self._fit_active_tab(index)
+
+    def _fit_active_tab(self, index: int) -> None:
+        old_height = self.height()
+        old_minimum_height = self.minimumHeight()
+        for tab in range(self.tabs.count()):
+            page = self.tabs.widget(tab)
+            vertical = QSizePolicy.Policy.Preferred if tab == index else QSizePolicy.Policy.Ignored
+            page.setSizePolicy(page.sizePolicy().horizontalPolicy(), vertical)
+        if self.isMaximized() or self.isMinimized():
+            self._automatic_height_change = None
+            return
+        page = self.tabs.currentWidget()
+        content_margins = self.contentsMargins()
+        layout_margins = self.layout().contentsMargins()
+        required_height = (
+            page.minimumSizeHint().height() + self.tabs.tabBar().sizeHint().height()
+            + content_margins.top() + content_margins.bottom()
+            + layout_margins.top() + layout_margins.bottom()
+        )
+        if index == 1 and required_height > old_height:
+            self.resize(self.width(), required_height)
+            self._automatic_height_change = old_height, self.height()
+        elif index == 0 and self._automatic_height_change is not None:
+            before, expanded = self._automatic_height_change
+            self._automatic_height_change = None
+            if old_height <= max(expanded, old_minimum_height):
+                self.resize(self.width(), max(before, required_height))
+
+    def _build_color_row(self) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.cap_checkbox = QCheckBox()
+        self.cap_checkbox.toggled.connect(self.app._on_section_cap_toggle_changed)
+        self.color_preview = QPushButton()
+        self.color_preview.setFixedSize(26, _CONTROL_HEIGHT)
+        self.color_preview.clicked.connect(self._choose_cut_color)
+        self.color_combo = QComboBox()
+        self.color_combo.setFixedHeight(_CONTROL_HEIGHT)
+        for label, color in SECTION_CAP_COLOR_OPTIONS:
+            self.color_combo.addItem(label, color)
+        self.color_combo.activated.connect(self._on_color_selected)
+        row.addWidget(self.cap_checkbox)
         row.addStretch(1)
+        row.addWidget(self.color_preview)
+        row.addWidget(self.color_combo)
         return row
+
+    def _choose_cut_color(self) -> None:
+        color = QColorDialog.getColor(
+            QColor(self._cut_render_color()), self, self.color_preview.toolTip(),
+            QColorDialog.ColorDialogOption.DontUseNativeDialog,
+        )
+        if color.isValid():
+            self.app._set_section_cap_color(color.name())
+
+    def _on_color_selected(self, index: int) -> None:
+        self.app._set_section_cap_color(self.color_combo.itemData(index))
+
+    def _cut_render_color(self) -> str:
+        render_color = getattr(self.app, "_section_cap_render_color", None)
+        return render_color() if callable(render_color) else SECTION_CAP_COLOR_OPTIONS[1][1]
 
     def _build_axis_row(self) -> QHBoxLayout:
         row = QHBoxLayout()
         row.setSpacing(8)
-        title = QLabel("Axis")
-        title.setObjectName("sectionHeader")
-        row.addWidget(title)
         for axis in SECTION_AXIS_ITEMS:
             button = QPushButton(axis)
             set_axis_selection_purpose(button, axis)
             button.setObjectName("sectionAxisButton")
             button.setCheckable(True)
-            button.setFixedSize(34, 26)
+            button.setFixedSize(34, _CONTROL_HEIGHT)
             button.clicked.connect(lambda _checked=False, value=axis: self.app._set_section_axis(value))
             self.axis_buttons[axis] = button
             row.addWidget(button)
@@ -151,9 +280,6 @@ class SectionControlDialog(QDialog):
         self._create_position_widgets()
         self._configure_position_widgets()
         self._connect_position_widgets()
-        title = QLabel("Position")
-        title.setObjectName("sectionHeader")
-        row.addWidget(title)
         row.addWidget(self.minus_button)
         row.addWidget(self.slider, 1)
         row.addWidget(self.plus_button)
@@ -167,9 +293,10 @@ class SectionControlDialog(QDialog):
         set_button_purpose(self.plus_button, INCREASE_VALUE_TOOLTIP)
         self.minus_button.setObjectName("sectionStepButton")
         self.plus_button.setObjectName("sectionStepButton")
-        self.minus_button.setFixedSize(30, 24)
-        self.plus_button.setFixedSize(30, 24)
+        self.minus_button.setFixedSize(34, _CONTROL_HEIGHT)
+        self.plus_button.setFixedSize(34, _CONTROL_HEIGHT)
         self.slider = _NoScrollSlider(Qt.Orientation.Horizontal)
+        self.slider.setAccessibleName("Section position")
         self.spin = QDoubleSpinBox()
 
     def _configure_position_widgets(self) -> None:
@@ -180,7 +307,7 @@ class SectionControlDialog(QDialog):
         self.spin.setSingleStep(SECTION_FINE_STEP)
         self.spin.setDecimals(1)
         self.spin.setSuffix("%")
-        self.spin.setFixedSize(SECTION_PERCENT_SPINBOX_WIDTH, 24)
+        self.spin.setFixedSize(SECTION_PERCENT_SPINBOX_WIDTH, _CONTROL_HEIGHT)
 
     def _connect_position_widgets(self) -> None:
         self.minus_button.clicked.connect(lambda: self.app._nudge_section_position(-SECTION_COARSE_STEP))
@@ -199,6 +326,7 @@ class SectionControlDialog(QDialog):
     def sync_from_app(self) -> None:
         """Refresh dialog widgets from the main application section state."""
         self._sync_toggles()
+        self._sync_cut_color()
         self._sync_position()
         self._sync_axis_buttons()
         self._sync_area_value()
@@ -206,9 +334,8 @@ class SectionControlDialog(QDialog):
     def _build_area_bar(self) -> QWidget:
         bar = QWidget()
         bar.setObjectName("sectionAreaBar")
-        bar.setFixedHeight(28)
         bar_layout = QHBoxLayout(bar)
-        bar_layout.setContentsMargins(8, 3, 8, 3)
+        bar_layout.setContentsMargins(8, 4, 8, 4)
         bar_layout.setSpacing(0)
         self.section_area_value = QLabel(f"{SECTION_AREA_DISABLED_TEXT} {SECTION_AREA_UNIT}")
         self.section_area_value.setObjectName("sectionAreaLabel")
@@ -221,18 +348,45 @@ class SectionControlDialog(QDialog):
         self.section_toggle_button.blockSignals(True)
         self.section_toggle_button.setChecked(section_enabled)
         self._apply_toggle_style(self.section_toggle_button, section_enabled)
-        self.advanced_button.setEnabled(mesh_ready)
-        self._apply_toggle_style(self.advanced_button, self._is_advanced_dialog_visible())
+        self.tabs.setTabEnabled(1, mesh_ready)
+        if not mesh_ready:
+            self.tabs.setCurrentIndex(0)
         self.section_toggle_button.blockSignals(False)
 
-    def _is_advanced_dialog_visible(self) -> bool:
-        dialog = getattr(self.app, "section_advanced_dialog", None)
-        return bool(dialog is not None and dialog.isVisible())
+    def _sync_cut_color(self) -> None:
+        enabled = bool(self.app.section_enabled)
+        cap_enabled = bool(getattr(self.app, "section_cap_enabled", False))
+        self.cap_checkbox.setEnabled(enabled)
+        self.cap_checkbox.blockSignals(True)
+        self.cap_checkbox.setChecked(cap_enabled)
+        self.cap_checkbox.blockSignals(False)
+        self.color_combo.setEnabled(enabled and cap_enabled)
+        self.color_preview.setEnabled(enabled and cap_enabled)
+        self.color_preview.setStyleSheet(
+            f"QPushButton {{ background: {self._cut_render_color()}; }}"
+            "QPushButton:disabled { background: #E9EDF2; }"
+        )
+        color = getattr(self.app, "section_cap_color", SECTION_CAP_COLOR)
+        preset = self.color_combo.findData(color)
+        preset_count = len(SECTION_CAP_COLOR_OPTIONS)
+        if preset < 0:
+            if self.color_combo.count() > preset_count:
+                self.color_combo.removeItem(preset_count)
+            self.color_combo.addItem(color, color)
+            preset = preset_count
+        elif preset < preset_count and self.color_combo.count() > preset_count:
+            self.color_combo.removeItem(preset_count)
+        self.color_combo.setCurrentIndex(preset)
 
     def _apply_toggle_style(self, button: QPushButton, active: bool) -> None:
         color = C_BTN_GREEN if active else C_BTN_BEIGE
         set_button_family(button, family_for_action_color(color))
-        button.setStyleSheet(action_button_style(color, 11))
+        background = C_BTN_GREEN if active else "#F1F5F9"
+        button.setStyleSheet(
+            f"QPushButton {{ background: {background}; color: #0F172A; }}"
+            "QPushButton:pressed { background: #D7E6F6; }"
+            "QPushButton:disabled { background: #E9EDF2; color: #526174; }"
+        )
 
     def _sync_position(self) -> None:
         value = int(self.app.section_position)
@@ -272,10 +426,9 @@ class SectionProfileChart(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setMinimumHeight(190)
-        self.setStyleSheet(
-            f"background: {SECTION_PROFILE_BACKGROUND_COLOR}; border: 1px solid #D8E1EA; border-radius: 8px;"
-        )
+        self.setObjectName("sectionProfileChart")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setMinimumHeight(160)
         self.profile: list[tuple[float, float | None]] = []
 
     def set_profile(self, profile: list[tuple[float, float | None]]) -> None:
@@ -286,6 +439,7 @@ class SectionProfileChart(QWidget):
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: ARG002
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setFont(self.font())
         if not self.profile:
             self._draw_empty_state(painter, "No data")
             return
@@ -294,7 +448,7 @@ class SectionProfileChart(QWidget):
             self._draw_empty_state(painter, "No exact section area found")
             return
         bounds = self._profile_bounds(points)
-        plot = self._plot_rect()
+        plot = self._plot_rect(bounds)
         self._draw_chart_frame(painter, plot, bounds)
         self._draw_profile_line(painter, plot, bounds, points)
 
@@ -315,8 +469,11 @@ class SectionProfileChart(QWidget):
             x_max = x_min + 1.0
         return x_min, x_max, y_min, y_max
 
-    def _plot_rect(self) -> tuple[int, int, int, int]:
-        left, top, right, bottom = 68, 34, 18, 42
+    def _plot_rect(self, bounds) -> tuple[int, int, int, int]:
+        metrics = self.fontMetrics()
+        _, _, y_min, y_max = bounds
+        left = max(metrics.horizontalAdvance(f"{value:.2f}") for value in (y_min, y_max)) + 18
+        top, right, bottom = 2 * metrics.height() + 14, 22, 2 * metrics.height() + 14
         return left, top, max(1, self.width() - left - right), max(1, self.height() - top - bottom)
 
     def _draw_empty_state(self, painter: QPainter, message: str) -> None:
@@ -330,7 +487,8 @@ class SectionProfileChart(QWidget):
 
     def _draw_chart_title(self, painter: QPainter) -> None:
         painter.setPen(QPen(QColor("#1F2937"), 1))
-        painter.drawText(8, 18, SECTION_PROFILE_TITLE)
+        painter.drawText(8, 8, self.width() - 16, self.fontMetrics().height(),
+                         Qt.AlignmentFlag.AlignHCenter, SECTION_PROFILE_TITLE)
 
     def _draw_grid_and_ticks(self, painter: QPainter, plot, bounds) -> None:
         left, top, width, height = plot
@@ -356,13 +514,17 @@ class SectionProfileChart(QWidget):
         x = left + int(width * ratio)
         y = top + height - int(height * ratio)
         painter.setPen(QPen(QColor(SECTION_PROFILE_AXIS_COLOR), 1))
-        painter.drawText(8, y + 4, f"{y_min + (y_max - y_min) * ratio:.2f}")
-        painter.drawText(x - 10, top + height + 16, f"{x_min + (x_max - x_min) * ratio:.0f}")
+        metrics = self.fontMetrics()
+        y_text = f"{y_min + (y_max - y_min) * ratio:.2f}"
+        x_text = f"{x_min + (x_max - x_min) * ratio:.0f}"
+        painter.drawText(left - 8 - metrics.horizontalAdvance(y_text), y + metrics.ascent() // 2, y_text)
+        painter.drawText(x - metrics.horizontalAdvance(x_text) // 2, top + height + metrics.height() + 3, x_text)
 
     def _draw_axis_labels(self, painter: QPainter, plot) -> None:
         left, top, width, height = plot
         painter.setPen(QPen(QColor("#1F2937"), 1))
-        painter.drawText(left + max(0, width // 2 - 42), self.height() - 8, SECTION_PROFILE_X_LABEL)
+        text_width = self.fontMetrics().horizontalAdvance(SECTION_PROFILE_X_LABEL)
+        painter.drawText(left + (width - text_width) // 2, self.height() - 7, SECTION_PROFILE_X_LABEL)
         painter.drawText(8, top - 8, f"{SECTION_PROFILE_Y_LABEL} ({SECTION_AREA_UNIT})")
 
     def _draw_profile_line(self, painter: QPainter, plot, bounds, points) -> None:
@@ -392,51 +554,56 @@ class SectionProfileChart(QWidget):
             painter.drawEllipse(x - SECTION_PROFILE_MARKER_SIZE, y - SECTION_PROFILE_MARKER_SIZE, diameter, diameter)
 
 
-class SectionAdvancedDialog(QDialog):
+class SectionAdvancedPage(QWidget):
     """Show section area profile across 0-100 and export data."""
 
-    def __init__(self, app, parent: QWidget | None = None) -> None:
-        super().__init__(parent or app)
+    def __init__(self, app) -> None:
+        super().__init__()
         self.app = app
         self.profile: list[tuple[float, float | None]] = []
-        self.setObjectName("SectionAdvancedDialog")
-        self.setWindowTitle("Section Advanced")
-        self.setMinimumWidth(SECTION_ADVANCED_DIALOG_WIDTH)
-        self.setMinimumHeight(SECTION_ADVANCED_DIALOG_HEIGHT)
-        bind_window_size_state(self, WINDOW_GEOMETRY_KEY_SECTION_ADVANCED_DIALOG)
         self._build_layout()
 
     def _build_layout(self) -> None:
         theme = getattr(self.app, "ui_theme", None)
         self.setStyleSheet(get_section_advanced_stylesheet(theme))
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(10)
-        settings_row = self._build_settings_row()
-        status_row = self._build_status_row()
+        layout.setContentsMargins(0, 7, 0, 0)
+        layout.setSpacing(7)
         self.chart = SectionProfileChart()
         self.table = CopyableTableWidget(0, 2)
         self.table.setHorizontalHeaderLabels(["Position (%)", f"Area ({SECTION_AREA_UNIT})"])
-        self.table.horizontalHeader().setStretchLastSection(True)
-        self.table.setMinimumHeight(190)
-        layout.addLayout(settings_row)
-        layout.addLayout(status_row)
-        layout.addWidget(self._build_progress_bar())
-        layout.addWidget(self.chart)
-        layout.addWidget(self.table)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.setMinimumHeight(110)
+        layout.addWidget(self._build_settings_panel())
+        layout.addWidget(self.chart, 3)
+        layout.addWidget(self.table, 2)
+        layout.addWidget(self._build_command_panel())
         self.set_status(SECTION_ADVANCED_READY_STATUS, ready=True)
 
-    def _build_status_row(self) -> QHBoxLayout:
-        row = QHBoxLayout()
+    def _build_command_panel(self) -> QFrame:
+        panel = QFrame()
+        panel.setObjectName("sectionCommandPanel")
+        row = QHBoxLayout(panel)
+        row.setContentsMargins(8, 6, 8, 6)
         row.setSpacing(8)
+        status = QVBoxLayout()
+        status.setSpacing(3)
         self.status_label = QLabel(SECTION_ADVANCED_READY_STATUS)
         self.status_label.setObjectName("sectionAdvancedStatus")
-        row.addWidget(self.status_label, 1)
-        return row
+        status.addWidget(self.status_label)
+        status.addWidget(self._build_progress_bar())
+        row.addLayout(status, 1)
+        self._create_toolbar_buttons()
+        row.addWidget(self.calculate_button)
+        row.addWidget(self.export_button)
+        return panel
 
-    def _build_settings_row(self) -> QHBoxLayout:
-        row = QHBoxLayout()
-        row.setSpacing(8)
+    def _build_settings_panel(self) -> QFrame:
+        panel = QFrame()
+        panel.setObjectName("sectionSettingsPanel")
+        row = QHBoxLayout(panel)
+        row.setContentsMargins(8, 6, 8, 6)
+        row.setSpacing(5)
         self._add_sample_control(row)
         self._add_axis_control(row)
         self._add_percent_control(row, SECTION_ADVANCED_START_LABEL, "start_percent_spin", SECTION_POSITION_MIN)
@@ -444,11 +611,8 @@ class SectionAdvancedDialog(QDialog):
         self.precision_spin = QSpinBox()
         self._configure_precision_spin()
         row.addWidget(self._labeled_control(SECTION_ADVANCED_PRECISION_LABEL, self.precision_spin))
-        self._create_toolbar_buttons()
-        row.addWidget(self._aligned_button_control(self.calculate_button))
-        row.addWidget(self._aligned_button_control(self.export_button))
         row.addStretch(1)
-        return row
+        return panel
 
     def _add_sample_control(self, row: QHBoxLayout) -> None:
         self.sample_combo = QComboBox()
@@ -478,7 +642,7 @@ class SectionAdvancedDialog(QDialog):
         self.axis_button = QToolButton()
         self.axis_button.setObjectName("sectionAdvancedAxisButton")
         self.axis_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.axis_button.setFixedSize(SECTION_ADVANCED_AXIS_MENU_BUTTON_WIDTH, 26)
+        self.axis_button.setFixedSize(SECTION_ADVANCED_AXIS_MENU_BUTTON_WIDTH, _CONTROL_HEIGHT)
         self.axis_menu = self._build_axis_menu()
         self.axis_button.setMenu(self.axis_menu)
         self._set_axis_button_text(str(getattr(self.app, "section_axis", "Z")))
@@ -522,14 +686,17 @@ class SectionAdvancedDialog(QDialog):
     def _create_toolbar_buttons(self) -> None:
         self.calculate_button = QPushButton(SECTION_ADVANCED_CALCULATE_LABEL)
         self.calculate_button.setObjectName("sectionAdvancedCalculateButton")
-        self.calculate_button.setFixedSize(SECTION_ADVANCED_ACTION_BUTTON_WIDTH, 26)
+        self.calculate_button.setProperty("primary", True)
+        self.calculate_button.setFixedSize(SECTION_ADVANCED_ACTION_BUTTON_WIDTH, _CONTROL_HEIGHT)
         self.calculate_button.setToolTip(SECTION_ADVANCED_CALCULATE_LABEL)
         self.calculate_button.clicked.connect(self.app.calculate_section_profile)
         self.export_button = QPushButton(SECTION_ADVANCED_EXPORT_LABEL)
         self.export_button.setObjectName("sectionAdvancedExportButton")
-        self.export_button.setFixedSize(SECTION_ADVANCED_ACTION_BUTTON_WIDTH, 26)
+        self.export_button.setFixedSize(SECTION_ADVANCED_ACTION_BUTTON_WIDTH, _CONTROL_HEIGHT)
         self.export_button.setToolTip(SECTION_ADVANCED_EXPORT_LABEL)
         self.export_button.clicked.connect(self._export_csv)
+        _SectionCommandShadow(self.calculate_button)
+        _SectionCommandShadow(self.export_button)
 
     def _labeled_control(self, label_text: str, control: QWidget) -> QWidget:
         box = QWidget()
@@ -538,21 +705,12 @@ class SectionAdvancedDialog(QDialog):
         layout.setSpacing(2)
         label = QLabel(label_text)
         label.setObjectName("sectionAdvancedControlLabel")
-        label.setFixedHeight(SECTION_ADVANCED_CONTROL_LABEL_HEIGHT)
-        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        label.setBuddy(control)
+        if not control.accessibleName():
+            control.setAccessibleName(label_text)
+        control.setFixedHeight(_CONTROL_HEIGHT)
         layout.addWidget(label)
         layout.addWidget(control)
-        return box
-
-    def _aligned_button_control(self, button: QWidget) -> QWidget:
-        box = QWidget()
-        layout = QVBoxLayout(box)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
-        spacer = QWidget()
-        spacer.setFixedHeight(SECTION_ADVANCED_CONTROL_LABEL_HEIGHT)
-        layout.addWidget(spacer)
-        layout.addWidget(button)
         return box
 
     def _build_progress_bar(self) -> QProgressBar:

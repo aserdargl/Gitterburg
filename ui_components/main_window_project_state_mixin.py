@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from PySide6.QtWidgets import QDoubleSpinBox
-from services.workspace_objects import OBJECTS_STATE_KEY
+
+from constants import SECTION_CAP_COLOR
 
 from services.gradient_coordinate_system_constants import (
     GRADIENT_COORDINATE_SYSTEM_KEY,
@@ -130,7 +131,6 @@ class MainWindowProjectStateMixin(MainWindowProjectRestoreMixin):
     def _project_state_payload(self, inputs: dict, hybrid_state: dict, fusion_states: dict) -> dict:
         return {
             "version": 5,
-            OBJECTS_STATE_KEY: self.workspace_objects.state(),
             "language": self.current_language,
             "main_tab_id": self.current_main_tab,
             "sub_tab_id": self.current_mode,
@@ -160,6 +160,8 @@ class MainWindowProjectStateMixin(MainWindowProjectRestoreMixin):
             "csa_enabled": self.csa_enabled, "field_view_enabled": self.field_view_enabled,
             "section_enabled": self.section_enabled, "section_axis": self.section_axis,
             "section_position": self.section_position,
+            "section_cap_enabled": getattr(self, "section_cap_enabled", False),
+            "section_cap_color": getattr(self, "section_cap_color", SECTION_CAP_COLOR),
             "material_opacity": self.material_opacity,
             "surface_mesh_edges_enabled": self.surface_mesh_edges_enabled,
             "surface_mesh_edge_color": self.surface_mesh_edge_color,

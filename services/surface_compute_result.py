@@ -14,3 +14,4 @@ class SurfaceComputeResult:
     field_sample: np.ndarray
     solid_count: int
     total_valid: int
+    tpms_support_section: np.ndarray | None = None

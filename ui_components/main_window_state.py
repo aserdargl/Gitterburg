@@ -5,6 +5,7 @@ from typing import Any
 from ui_components.sequential_page_state import SequentialPageState, create_sequential_pages
 
 from constants import (
+    SECTION_CAP_COLOR,
     INPUT_PANEL_DEFAULT_WIDTH,
     MESH_AXIS_MIN_POINTS,
     MESH_QUALITY_MAX_POINTS,
@@ -137,6 +138,8 @@ def _apply_render_state(window: Any, state: MainWindowInitialState) -> None:
     window.current_lighting = state.current_lighting
     window.designer_render_enabled = DEFAULT_DESIGNER_RENDER_ENABLED
     window.section_enabled = False
+    window.section_cap_enabled = False
+    window.section_cap_color = SECTION_CAP_COLOR
     window.section_axis = state.section_axis
     window.section_position = 0
     window.gradient_enabled = False

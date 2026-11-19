@@ -84,11 +84,13 @@ def test_preview_handles_named_and_numeric_versions():
 
 @pytest.mark.parametrize('label', ['Tesla 1.5', '1.0'])
 def test_publish_keeps_tag_and_display_name_separate(tmp_path, label):
+    installer = tmp_path / 'setup.exe'
+    installer.write_bytes(b'test installer')
     with patch.object(build_setup, 'find_github_cli', return_value='gh'), \
             patch.object(build_setup, 'ensure_github_cli_ready'), \
             patch.object(build_setup, 'github_release_exists', return_value=False), \
             patch.object(build_setup, 'run') as run:
-        build_setup.publish_github_release(tmp_path / 'setup.exe', label, 42, False,
+        build_setup.publish_github_release(installer, label, 42, False,
                                            'owner/releases', 'Release changes')
     command = run.call_args.args[0]
     assert command[3] == artifact_label(build_setup.normalize_version(label), tag=True)
@@ -205,7 +207,7 @@ foreach ($name in @('Normalize-Version', 'Release-Notes')) {
 }
 $output = foreach ($label in (Get-Content -LiteralPath $InputPath -Raw | ConvertFrom-Json)) {
     $identity = Normalize-Version $label
-    @{ version = $identity.version; tag = $identity.tag; filename = $identity.filename; notes = (Release-Notes $identity.version 42 $true) }
+    @{ version = $identity.version; tag = $identity.tag; filename = $identity.filename; notes = (Release-Notes $identity.version 42 $true ('a' * 64)) }
 }
 ConvertTo-Json -InputObject @($output) -Compress
 ''', encoding='utf-8')
@@ -217,5 +219,6 @@ ConvertTo-Json -InputObject @($output) -Compress
         assert identity['tag'] == artifact_label(build_setup.normalize_version(label), tag=True)
         assert identity['filename'] == build_setup.setup_name_for_version(label) + '.exe'
         assert 'updateSequence: 42' in identity['notes']
+        assert 'installerSha256: ' + 'a' * 64 in identity['notes']
         metadata = identity['notes'].split('releaseLabel: ', 1)[1].splitlines()[0]
         assert json.loads(metadata) == label

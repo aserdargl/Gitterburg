@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import build_setup
-from services.update_installation import replace_application, register_update_task
+from services.update_installation import UPDATE_SCRIPT_NAME, replace_application, register_update_task
 from services.automatic_update_task import request_automatic_update
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -113,13 +113,17 @@ class AutomaticUpdateTests(unittest.TestCase):
             with zipfile.ZipFile(archive, "w") as output:
                 for path in payload.rglob("*"):
                     output.write(path, path.relative_to(root))
-            namespace["bundled_path"] = lambda name: archive
+            script = root / UPDATE_SCRIPT_NAME
+            script.write_text("new updater")
+            (target / UPDATE_SCRIPT_NAME).write_text("old updater")
+            namespace["bundled_path"] = lambda name: script if name == UPDATE_SCRIPT_NAME else archive
             namespace["is_running_as_admin"] = lambda: True
             namespace["register_uninstaller"] = lambda *args: None
             namespace["SetupWizard"] = lambda: self.fail("Silent setup created a UI")
             self.assertEqual(0, namespace["run_silent_update"](target))
             self.assertEqual(99, json.loads((target / "update_state.json").read_text())["sequence"])
             self.assertEqual("new", (target / "Gitterburg.exe").read_text())
+            self.assertEqual("new updater", (target / UPDATE_SCRIPT_NAME).read_text())
 
     def test_powershell_feed_hash_download_and_launch_in_isolation(self):
         script = ROOT / "installer_assets/gitterburg_auto_update.ps1"
@@ -137,13 +141,20 @@ $cache = Join-Path $installDir '.updates'
 $bytes = [Text.Encoding]::UTF8.GetBytes('verified installer')
 $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-','')
 $script:installerName = 'V9.0 SetUp_Gitterburg.exe'
+$script:installerDeclaration = ''
 function Invoke-RestMethod {
-    return @{body="updateSequence: 2`nsilentUpdate: 1"; assets=@(@{
+    $assets = @(@{
         name=$script:installerName; digest="sha256:$hash";
         browser_download_url='https://github.com/aserdargl/Gitterburg-Releases/releases/download/V9.0/setup.exe'
-    })}
+    })
+    if ($script:installerDeclaration) {
+        $assets = @(@{name='tools.exe'; digest=('sha256:' + ('0' * 64));
+                      browser_download_url='https://github.com/aserdargl/Gitterburg-Releases/releases/download/V9.0/tools.exe'}) + $assets
+    }
+    return @{body="updateSequence: 2`nsilentUpdate: 1`n$script:installerDeclaration"; assets=$assets}
 }
 function Invoke-WebRequest { param($Uri,$Headers,$OutFile,[switch]$UseBasicParsing,$TimeoutSec)
+    if ($Uri -notlike '*/setup.exe') { throw 'Wrong asset selected' }
     [IO.File]::WriteAllBytes($OutFile,$bytes)
 }
 $script:applicationRunning = $true
@@ -164,12 +175,22 @@ Invoke-AutomaticUpdate
 if (-not (Test-Path (Join-Path $installDir 'launched.txt'))) { throw 'Setup never started' }
 # A bad digest must never execute a downloaded program.
 Remove-Item -LiteralPath (Join-Path $installDir 'launched.txt')
-foreach ($newName in @('Tesla 1.0 Gitterburg.exe', '1.0 tesla Gitterburg.exe', '1.0 Gitterburg.exe')) {
+foreach ($newName in @('Tesla 1.0 Gitterburg.exe', '1.0 tesla Gitterburg.exe', '1.1.Paderborn.Gitterburg.exe')) {
     $script:installerName = $newName
     Invoke-AutomaticUpdate
     if (-not (Test-Path (Join-Path $installDir 'launched.txt'))) { throw 'Named setup never started' }
     Remove-Item -LiteralPath (Join-Path $installDir 'launched.txt')
 }
+$script:installerDeclaration = "installerSha256: $hash"
+$script:installerName = 'any-name.EXE'
+Invoke-AutomaticUpdate
+if (-not (Test-Path (Join-Path $installDir 'launched.txt'))) { throw 'Declared setup never started' }
+Remove-Item -LiteralPath (Join-Path $installDir 'launched.txt')
+$script:installerDeclaration = 'installerSha256: invalid'
+try { Invoke-AutomaticUpdate; throw 'Invalid declaration accepted' } catch {
+    if ($_.Exception.Message -ne 'No verified silent-update installer is available.') { throw }
+}
+$script:installerDeclaration = ''
 $hash = '0' * 64
 try { Invoke-AutomaticUpdate; throw 'Bad hash accepted' } catch {
     if ($_.Exception.Message -ne 'Installer SHA-256 verification failed.') { throw }

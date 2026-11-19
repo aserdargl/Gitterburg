@@ -498,11 +498,11 @@ class MainWindowGenerationMixin:
                 self.status.setText(self.tr("ready"))
 
         @display_step("viewport_pipeline_seconds")
-        def _render_current_model(self, mode: str, preview: bool) -> None:
+        def _render_current_model(self, mode: str, preview: bool, *, preserve_camera: bool = False) -> None:
             timing = current_display_timing()
             if timing is not None:
                 timing.phases.set("ui_result_preparation_seconds", perf_counter() - timing.ui_received_at)
-            result = self._try_render_current_model(mode, preview)
+            result = self._try_render_current_model(mode, preview, preserve_camera)
             if timing is not None:
                 timing.viewport_available = result.viewport_available
                 timing.error = result.error or ""
@@ -536,6 +536,9 @@ class MainWindowGenerationMixin:
                 return False
             self._apply_feature_render_snapshot(snapshot)
             result = self._restore_feature_viewport(mode)
+            supports = getattr(self, "conical_supports", None)
+            if supports is not None:
+                supports.schedule()
             return result.viewport_available
 
         def _apply_feature_render_snapshot(self, snapshot: FeatureRenderSnapshot) -> None:
@@ -564,6 +567,9 @@ class MainWindowGenerationMixin:
             self.current_solid_mesh = None
             self.current_product_cache_key = None
             self._clear_render_scene()
+            supports = getattr(self, "conical_supports", None)
+            if supports is not None:
+                supports.schedule()
             if hasattr(self, "preview_hint"):
                 self.preview_hint.show()
 
@@ -571,7 +577,7 @@ class MainWindowGenerationMixin:
             if hasattr(self, "_progress_timer"):
                 self._progress_timer.stop()
 
-        def _try_render_current_model(self, mode: str, preview: bool) -> RenderResult:
+        def _try_render_current_model(self, mode: str, preview: bool, preserve_camera: bool = False) -> RenderResult:
             had_existing_mesh = self._current_mesh_exists()
             mesh_result = self._prepare_render_mesh_with_progress()
             if not mesh_result.viewport_available:
@@ -583,7 +589,7 @@ class MainWindowGenerationMixin:
                 GENERATION_VIEWPORT_RENDER_STAGE,
                 GENERATION_PROGRESS_RENDER_PERCENT,
             )
-            return self._apply_current_model_render(mode, preview, had_existing_mesh)
+            return self._apply_current_model_render(mode, preview, had_existing_mesh, preserve_camera)
 
         def _prepare_render_mesh_with_progress(self) -> RenderResult:
             self._set_generation_ui_progress(
@@ -623,7 +629,11 @@ class MainWindowGenerationMixin:
             if getattr(self, "preview_vtk_widget", None) is None and hasattr(self, "_initialize_preview_viewport"):
                 self._initialize_preview_viewport()
 
-        def _apply_current_model_render(self, mode: str, preview: bool, had_existing_mesh: bool) -> RenderResult:
+        def _apply_current_model_render(
+            self, mode: str, preview: bool, had_existing_mesh: bool, preserve_camera: bool = False,
+        ) -> RenderResult:
+            if preserve_camera:
+                return self._render_edited_model(mode)
             render_result = self._apply_current_render_settings(
                 self._reset_camera_for_current_render(mode, preview, had_existing_mesh)
             )
@@ -631,6 +641,19 @@ class MainWindowGenerationMixin:
                 return render_result
             self._finish_successful_model_render(mode)
             return RenderResult.available()
+
+        def _render_edited_model(self, mode: str) -> RenderResult:
+            renderer = self.plotter.renderer
+            camera = renderer.GetActiveCamera()
+            saved = camera.NewInstance()
+            saved.DeepCopy(camera)
+            result = self._apply_current_render_settings(reset_camera=False)
+            renderer.GetActiveCamera().DeepCopy(saved)
+            renderer.ResetCameraClippingRange()
+            if result.viewport_available:
+                self._render_preview_without_camera_reset()
+                self._finish_successful_model_render(mode)
+            return result
 
         def _reset_camera_for_current_render(self, mode: str, preview: bool, had_existing_mesh: bool) -> bool:
             return bool(

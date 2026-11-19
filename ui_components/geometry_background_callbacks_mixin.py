@@ -40,6 +40,9 @@ class GeometryBackgroundCallbacksMixin:
     def _prepare_imported_mesh_preview(self) -> None:
         """Clear generated-model state that could obscure an imported surface."""
         self.current_model = None
+        supports = getattr(self, "conical_supports", None)
+        if supports is not None:
+            supports.schedule()
         self.current_model_is_visual_preview = False
         self.current_import_overlay_info = None
         self.current_solid_mesh = None

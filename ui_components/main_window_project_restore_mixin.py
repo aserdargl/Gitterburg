@@ -6,7 +6,7 @@ import numpy as np
 from services.workspace_objects import OBJECTS_STATE_KEY
 from PySide6.QtGui import QColor
 
-from constants import SECTION_POSITION_MAX, SECTION_POSITION_MIN
+from constants import SECTION_CAP_COLOR, SECTION_POSITION_MAX, SECTION_POSITION_MIN
 from mode_catalog import FUSION_METHOD_DEFAULTS
 from services.gradient_coordinate_system_constants import (
     GRADIENT_COORDINATE_SYSTEM_KEY,
@@ -37,21 +37,22 @@ class MainWindowProjectRestoreMixin:
     def apply_project_state(self, state: dict) -> list[str]:
         """Apply a serialized project and return non-fatal restore warnings."""
         warnings: list[str] = []
-        result = self.workspace_objects.restore(state.get(OBJECTS_STATE_KEY, []))
-        if not result.is_success:
-            warnings.append(result.error)
+        self._workspace_project_revision = getattr(self, "_workspace_project_revision", 0) + 1
+        if OBJECTS_STATE_KEY in state:
+            result = self.workspace_objects.merge_legacy(state[OBJECTS_STATE_KEY])
+            if not result.is_success:
+                warnings.append(result.error)
         self._reset_texture_history()
         version = int(state.get("version", 1) or 1)
         self._restore_project_values(state, version, warnings)
         self.apply_language()
         return warnings
 
-    def apply_project_state_steps(self, state, prepared_library, library_result):
-        """Commit worker-decoded objects and restore controls between event turns."""
+    def apply_project_state_steps(self, state, library_result):
+        """Restore controls between event turns after importing legacy objects."""
         warnings = []
-        if library_result.is_success:
-            self.workspace_objects.apply_prepared_restore(prepared_library)
-        else:
+        self._workspace_project_revision = getattr(self, "_workspace_project_revision", 0) + 1
+        if not library_result.is_success:
             warnings.append(library_result.error)
         self._reset_texture_history()
         version = int(state.get("version", 1) or 1)
@@ -381,6 +382,9 @@ class MainWindowProjectRestoreMixin:
 
     def _restore_section_appearance(self, appearance: dict, version: int) -> None:
         self.section_enabled = bool(appearance.get("section_enabled", self.section_enabled))
+        self.section_cap_enabled = bool(appearance.get("section_cap_enabled", False))
+        cap_color = str(appearance.get("section_cap_color") or SECTION_CAP_COLOR)
+        self.section_cap_color = cap_color if QColor(cap_color).isValid() else SECTION_CAP_COLOR
         self.section_axis = str(appearance.get("section_axis", self.section_axis))
         position = int(appearance.get("section_position", self.section_position))
         self.section_position = _restored_section_position(position, version)

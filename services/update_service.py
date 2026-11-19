@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from hashlib import file_digest
 from pathlib import Path
 
 from services.result import Result
@@ -49,8 +50,16 @@ class UpdateService:
         target_path = installer_target_path(update)
         try:
             path = self._feed_client.download_binary_to_path(update.installer_url, target_path, timeout=timeout)
+            if update.installer_sha256:
+                with path.open("rb") as installer:
+                    digest = file_digest(installer, "sha256").hexdigest()
+                if digest != update.installer_sha256:
+                    path.unlink(missing_ok=True)
+                    return Result.fail("Installer SHA-256 verification failed.")
         except UpdateClientError as exc:
             return Result.fail(f"Failed to download installer: {exc}")
+        except OSError as exc:
+            return Result.fail(f"Could not read or remove the downloaded installer: {exc}")
         cleanup_previous_installers(path)
         return Result.ok(path)
 

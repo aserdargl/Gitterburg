@@ -219,7 +219,6 @@ class RegionDesignerDialog(BackgroundTaskMixin, RegionDesignerTableMixin, Region
         self.setWindowTitle("Region Designer")
         self.resize(1280, 740)
         self.setMinimumSize(980, 600)
-        bind_window_size_state(self, WINDOW_GEOMETRY_KEY_REGION_DESIGNER_DIALOG)
         self._build_ui()
         self.status = self.preview_hint
         self._init_background_task_state()
@@ -574,6 +573,7 @@ class RegionDesignerDialog(BackgroundTaskMixin, RegionDesignerTableMixin, Region
         content_splitter.setStretchFactor(1, 1)
         content_splitter.setSizes([500, 780])
         root.addWidget(content_splitter, 1)
+        bind_window_size_state(self, WINDOW_GEOMETRY_KEY_REGION_DESIGNER_DIALOG, splitter=content_splitter)
 
     @staticmethod
     def _button(text: str, width: int, color: str = "#FFFFFF") -> QPushButton:

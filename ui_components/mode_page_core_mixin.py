@@ -583,6 +583,8 @@ class ModePageCoreMixin:
             for widget in trailing_title_widgets:
                 title_row.addWidget(widget)
             layout.addLayout(title_row)
+            if morphology_selector is not None:
+                morphology_selector.setVisible(self.app.current_main_tab == "tpms")
             yield
             if coordinate_selector:
                 self._add_coordinate_selector(layout, mode)
@@ -600,7 +602,6 @@ class ModePageCoreMixin:
                 self._make_combo([]),
             )
             self.app.tpms_morphology_selectors[mode] = selector
-            selector.setVisible(self.app.current_main_tab == "tpms")
             return selector
 
         def _place_tpms_morphology_next_to_structure(self, mode: str) -> None:

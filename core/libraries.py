@@ -17,6 +17,7 @@ from constants import (
     TPMS_LEGACY_ALIASES,
 )
 from core.rust_backend import RustGridBackend
+from core.tpms_nodal_fields import NODAL_TPMS_EQUATIONS, NODAL_TPMS_FUNCTIONS
 # NOTE: Numba @vectorize was benchmarked against NumPy's SVML-backed trig ufuncs
 # and found to be consistently 30-70 % slower across all practical grid sizes
 # (30^3 – 160^3 elements).  The JIT path is therefore disabled; jit_kernels.py
@@ -174,6 +175,7 @@ TPMS_FUNCTIONS: dict[str, Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndar
         0.5 * (np.cos(x) + np.cos(y) + np.cos(z))
         + np.cos(x) * np.cos(y) * np.cos(z)
     ),
+    **NODAL_TPMS_FUNCTIONS,
 }
 
 TPMS_EQUATIONS: dict[str, str] = {
@@ -196,6 +198,7 @@ TPMS_EQUATIONS: dict[str, str] = {
     "Octo": "4*(cos(X)*cos(Y) + cos(Y)*cos(Z) + cos(Z)*cos(X)) - 3*cos(X)*cos(Y)*cos(Z)",
     "Schwarz H": "cos(X) + cos(Y) + cos(Z) + cos(X)*cos(Y) + cos(Y)*cos(Z) + cos(Z)*cos(X)",
     "KP Minimal": "0.5*(cos(X) + cos(Y) + cos(Z)) + cos(X)*cos(Y)*cos(Z)",
+    **NODAL_TPMS_EQUATIONS,
 }
 
 def _pw(v: np.ndarray) -> np.ndarray:

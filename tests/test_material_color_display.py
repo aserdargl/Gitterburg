@@ -45,22 +45,12 @@ class MaterialColorDisplayTest(unittest.TestCase):
         self.window = window
 
     def test_display_panel_exposes_material_color_button(self):
-        from source_behavior_fixtures import containing_layout
         from unittest.mock import patch
 
         w = self.window
         self.assertTrue(w.display_group.isAncestorOf(w.material_color_button))
         self.assertFalse(hasattr(w, "material_color_default_button"))
-        group = w.material_color_button.parentWidget()
-        layout = containing_layout(w.display_group.layout(), group)
-        self.assertIsNotNone(layout)
-        from PySide6.QtCore import QPoint
-        from PySide6.QtWidgets import QApplication
-
-        QApplication.processEvents()
-        color_y = w.material_color_button.mapTo(w.display_group, QPoint()).y()
-        for button in (w.gradient_button, w.field_view_button, w.section_button):
-            self.assertLess(color_y, button.mapTo(w.display_group, QPoint()).y())
+        self.assertEqual(w.display_group.layout().indexOf(w.material_color_button), 0)
         with patch.object(
             w, "_build_appearance_dialog", wraps=w._build_appearance_dialog
         ) as build:

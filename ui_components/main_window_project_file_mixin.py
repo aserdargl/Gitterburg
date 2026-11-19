@@ -75,7 +75,7 @@ class MainWindowProjectFileMixin:
         """Apply worker-read project state from the UI thread."""
         project_path, state = result
         self.submit_background(
-            "project-objects-prepare", lambda: _prepare_project_objects(state),
+            "project-objects-prepare", lambda: _prepare_project_objects(state, self.workspace_objects),
             lambda prepared: self._restore_project_in_slices(project_path, state, prepared),
             lambda reason: self._report_project_file_error("open", reason),
         )
@@ -88,7 +88,7 @@ class MainWindowProjectFileMixin:
             self.status.setText(_project_loaded_status(self.tr("project_loaded"), project_path, warnings))
 
         GuiSlices(
-            self, self.apply_project_state_steps(state, *prepared), finished,
+            self, self.apply_project_state_steps(state, prepared), finished,
             lambda reason: self._report_project_file_error("open", reason),
         )
 
@@ -131,12 +131,11 @@ _PROJECT_FILE_ERROR_MESSAGES = {
 }
 
 
-def _prepare_project_objects(state):
-    """Validate and decode object-library geometry on an isolated worker library."""
-    from services.workspace_objects import WorkspaceObjectLibrary, OBJECTS_STATE_KEY
+def _prepare_project_objects(state, library):
+    """Prepare project resources and import any legacy objects off the UI thread."""
+    from services.workspace_objects import OBJECTS_STATE_KEY
 
     if any(key.startswith("Texture Studio_") for key in state.get("inputs", {})):
         from services.mode_page_data import prepare_texture_thumbnails
         prepare_texture_thumbnails()
-    library = WorkspaceObjectLibrary()
-    return library, library.restore(state.get(OBJECTS_STATE_KEY, []))
+    return library.merge_legacy(state.get(OBJECTS_STATE_KEY, []))

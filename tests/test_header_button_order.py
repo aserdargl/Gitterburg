@@ -15,7 +15,12 @@ def test_no_menu_row_and_objects_commands_remain_available(window):
 
     assert not window.findChildren(QMenuBar)
     assert window.workspace_objects_button.menu() is window.workspace_objects_menu
-    assert len(window.workspace_objects_menu.actions()) == 3
+    actions = window.workspace_objects_menu.actions()
+    assert [action.text() for action in actions if not action.isSeparator()] == [
+        "Add Object...", "Send current to Texture...", "Delete Object",
+    ]
+    assert actions[-1].isSeparator()
+    assert not actions[-2].isEnabled()
 
 
 def test_export_menu_ends_with_objects_and_sample_settings(window, monkeypatch):

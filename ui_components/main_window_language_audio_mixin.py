@@ -50,7 +50,8 @@ from services.dimension_label_text import (
 )
 from ui_components.compact_button_tooltips import set_button_purpose
 from ui_components.icon_button_constants import IconName, header_icon_purpose
-from ui_components.render_camera_constants import CAMERA_VIEW_BUTTON_ICONS, CAMERA_VIEW_BUTTON_LABELS
+from ui_components.compact_button_tooltips import set_button_purpose
+from ui_components.render_camera_constants import CAMERA_VIEW_BUTTON_LABELS, RENDER_VIEW_BUTTON_TOOLTIP
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
@@ -273,10 +274,13 @@ class MainWindowLanguageAudioMixin:
             dialog = getattr(self, "section_control_dialog", None)
             yield
             if dialog is not None:
-                dialog.setWindowTitle("Kesit Ayarlari" if is_tr else "Section Controls")
+                dialog.apply_language(is_tr)
             yield
             for name, btn in self.view_buttons.items():
-                btn.setText("" if name in CAMERA_VIEW_BUTTON_ICONS else CAMERA_VIEW_BUTTON_LABELS[name])
+                set_button_purpose(btn, field_labels.get(name, CAMERA_VIEW_BUTTON_LABELS[name]))
+            set_button_purpose(self.view_rotate_minus_btn, "Gorunumu sola dondur" if is_tr else "Rotate view left")
+            set_button_purpose(self.view_rotate_plus_btn, "Gorunumu saga dondur" if is_tr else "Rotate view right")
+            set_button_purpose(self.render_button, "Gelismis render onizlemesini ac" if is_tr else RENDER_VIEW_BUTTON_TOOLTIP)
             yield
             for name, btn in getattr(self, "viewport_view_buttons", {}).items():
                 btn.setText(field_labels.get(name, name))

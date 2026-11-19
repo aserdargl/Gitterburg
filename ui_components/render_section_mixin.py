@@ -28,6 +28,9 @@ from constants import (
     CSA_PROFILE_AXIS,
     CSA_PROFILE_MIN_RANGE_EPSILON,
     CSA_PROFILE_SAMPLE_COUNT,
+    MODEL_COLOR,
+    SECTION_CAP_COLOR,
+    SECTION_CAP_MATERIAL_COLOR,
     SECTION_CROSS_SECTION_FIELD_UPSCALE,
     SECTION_CROSS_SECTION_FILL_ALPHA,
     SECTION_CROSS_SECTION_FILL_TOLERANCE,
@@ -266,6 +269,7 @@ class RenderSectionMixin:
             if not mappers:
                 return False
             if not getattr(self, "section_enabled", False):
+                self._clear_section_cap_actor()
                 self._clear_section_clipping_planes(mappers)
                 self._pending_section_area_request = None
                 self.section_area = 0.0
@@ -283,15 +287,65 @@ class RenderSectionMixin:
             normal, origin = plane_data
             try:
                 self._sync_section_clipping_planes(mappers, normal, origin)
+                self._clear_section_cap_actor()
                 if render:
                     request_plotter_render(self.plotter)
                     self._refresh_embedded_preview()
-                    schedule_area = getattr(self, "_schedule_section_area_update", None)
-                    if callable(schedule_area) and not getattr(self, "_section_interaction_active", False):
-                        schedule_area(normal, origin)
+                self._request_section_area(normal, origin, render=render)
                 return True
             except Exception:
                 return False
+
+        def _request_section_area(self, normal, origin, *, render: bool) -> None:
+            if not render and not getattr(self, "section_cap_enabled", False):
+                return
+            schedule_area = getattr(self, "_schedule_section_area_update", None)
+            if callable(schedule_area) and not getattr(self, "_section_interaction_active", False):
+                schedule_area(normal, origin)
+
+        def _clear_section_cap_actor(self) -> None:
+            actor = getattr(self, "current_section_cap_actor", None)
+            if actor is not None:
+                self.plotter.renderer.RemoveActor(actor)
+                self.current_section_cap_actor = None
+
+        def _show_section_cap_mesh(self, mesh) -> None:
+            self._clear_section_cap_actor()
+            renderer = getattr(getattr(self, "plotter", None), "renderer", None)
+            if renderer is None or mesh is None or not mesh.n_cells:
+                return
+            from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+
+            mapper = vtkPolyDataMapper()
+            mapper.SetInputData(mesh)
+            mapper.ScalarVisibilityOff()
+            actor = vtkActor()
+            actor.SetMapper(mapper)
+            actor.PickableOff()
+            actor.GetProperty().LightingOff()
+            if getattr(self, "current_solid_mesh", None) is not None:
+                # Step toward the removed half so the fill sits above the volume's cut face.
+                normal, _ = self._section_plane_definition()
+                actor.SetPosition(*(-np.asarray(normal) * self.current_mesh.length * 1e-5))
+            self._style_section_cap_actor(actor)
+            renderer.AddActor(actor)
+            self.current_section_cap_actor = actor
+            request_plotter_render(self.plotter)
+            self._refresh_embedded_preview()
+
+        def _section_cap_render_color(self) -> str:
+            color = getattr(self, "section_cap_color", SECTION_CAP_COLOR)
+            if color != SECTION_CAP_MATERIAL_COLOR:
+                return color
+            material = getattr(self, "_current_material_render_color", None)
+            if callable(material) and hasattr(self, "current_tone"):
+                return material()
+            return getattr(self, "current_color", MODEL_COLOR)
+
+        def _style_section_cap_actor(self, actor) -> None:
+            from pyvista import Color
+
+            actor.GetProperty().SetColor(*Color(self._section_cap_render_color()).float_rgb)
 
         @staticmethod
         def _section_mappers(actors) -> list:
@@ -367,9 +421,23 @@ class RenderSectionMixin:
             field_mesh = self._cross_section_field_mesh(normal, origin)
             if field_mesh is not None and field_mesh.n_cells > 0:
                 return field_mesh, True
-            section_lines = self._cross_section_lines(mesh, normal, origin)
+            section_lines = self._display_section_lines(mesh, normal, origin)
             section_mesh = self._section_fill_polygon_mesh(section_lines, normal) if section_lines is not None else None
             return (section_mesh, True) if section_mesh is not None and section_mesh.n_cells > 0 else (None, False)
+
+        def _display_section_lines(self, mesh, normal, origin):
+            parts = getattr(self, "current_mesh_parts", ()) or ()
+            if len(parts) <= 1 or parts[0] is not mesh:
+                return self._cross_section_lines(mesh, normal, origin)
+            lines = [self._cross_section_lines(part, normal, origin) for part in parts]
+            lines = [part for part in lines if part is not None]
+            if not lines:
+                return None
+            if len(lines) == 1:
+                return lines[0]
+            from pyvista import merge
+
+            return merge(lines).clean()
 
         def _cross_section_field_mesh(self, normal, origin):
             signed_field = self._section_signed_field()

@@ -11,6 +11,7 @@ from services.gcode_fdm_constants import (
     GCODE_ABSOLUTE_EXTRUSION_COMMAND,
     GCODE_ABSOLUTE_POSITION_COMMAND,
     GCODE_ARC_MAX_SEGMENT_ANGLE_RAD,
+    GCODE_ARC_MAX_SEGMENTS,
     GCODE_ARC_MIN_SEGMENTS,
     GCODE_CLOCKWISE_ARC_COMMANDS,
     GCODE_COUNTERCLOCKWISE_ARC_COMMANDS,
@@ -46,10 +47,12 @@ class GCodeFdmImportResult:
     metrics: dict[str, float | int | bool]
 
 
-def import_gcode_as_fdm_model(path: str | Path, layer_thickness: float, nozzle_diameter: float) -> GCodeFdmImportResult:
+def import_gcode_as_fdm_model(
+    path: str | Path, layer_thickness: float, nozzle_diameter: float, *, mesh_size: float | None = None,
+) -> GCodeFdmImportResult:
     """Convert extruding G-code moves into a layer-wise FDM mesh."""
     content = Path(path).read_text(encoding="utf-8", errors="ignore")
-    segments = parse_gcode_extrusions(content)
+    segments = parse_gcode_extrusions(content, mesh_size=mesh_size)
     metadata = parse_gcode_printing_metadata(content)
     layer = _metadata_value(metadata, "layer_thickness", layer_thickness, GCODE_DEFAULT_LAYER_THICKNESS)
     nozzle = _metadata_value(metadata, "nozzle_diameter", nozzle_diameter, GCODE_DEFAULT_NOZZLE_DIAMETER)
@@ -60,7 +63,7 @@ def import_gcode_as_fdm_model(path: str | Path, layer_thickness: float, nozzle_d
     return GCodeFdmImportResult(_model(path, vertices, faces, metrics), metrics)
 
 
-def parse_gcode_extrusions(content: str) -> list[GCodeExtrusionSegment]:
+def parse_gcode_extrusions(content: str, *, mesh_size: float | None = None) -> list[GCodeExtrusionSegment]:
     """Parse G-code and return only positive-extrusion motion segments."""
     state = _initial_state()
     segments = []
@@ -77,7 +80,7 @@ def parse_gcode_extrusions(content: str) -> list[GCodeExtrusionSegment]:
             if segment is not None:
                 segments.append(segment)
         elif command in GCODE_CLOCKWISE_ARC_COMMANDS | GCODE_COUNTERCLOCKWISE_ARC_COMMANDS:
-            segments.extend(_arc_segments(command, params, state))
+            segments.extend(_arc_segments(command, params, state, mesh_size))
     return segments
 
 
@@ -185,12 +188,16 @@ def _move_segment(params: dict[str, float], state: dict[str, object]) -> GCodeEx
     return GCodeExtrusionSegment(start.copy(), end.copy(), extrusion)
 
 
-def _arc_segments(command: str, params: dict[str, float], state: dict[str, object]) -> list[GCodeExtrusionSegment]:
+def _arc_segments(
+    command: str, params: dict[str, float], state: dict[str, object], mesh_size: float | None,
+) -> list[GCodeExtrusionSegment]:
     start, end, extrusion = _advance_motion(params, state)
     center = _arc_center(start, end, params, command in GCODE_CLOCKWISE_ARC_COMMANDS)
-    if not _valid_arc_move(start, end, extrusion, center):
+    if extrusion <= GCODE_EXTRUSION_EPSILON or center is None:
         return []
-    points = _arc_points(start, end, center, command in GCODE_CLOCKWISE_ARC_COMMANDS)
+    if np.linalg.norm(start[:2] - center) <= GCODE_MIN_POSITIVE_VALUE:
+        return []
+    points = _arc_points(start, end, center, command in GCODE_CLOCKWISE_ARC_COMMANDS, mesh_size)
     return _extruding_segments_from_points(points, extrusion)
 
 
@@ -204,15 +211,9 @@ def _advance_motion(params: dict[str, float], state: dict[str, object]) -> tuple
     return start.copy(), end.copy(), _extrusion_delta(previous_e, next_e, params, bool(state["absolute_e"]))
 
 
-def _valid_arc_move(start: np.ndarray, end: np.ndarray, extrusion: float, center: np.ndarray | None) -> bool:
-    if extrusion <= GCODE_EXTRUSION_EPSILON:
-        return False
-    return bool(center is not None and np.linalg.norm(end[:2] - start[:2]) > GCODE_MIN_POSITIVE_VALUE)
-
-
 def _arc_center(start: np.ndarray, end: np.ndarray, params: dict[str, float], clockwise: bool) -> np.ndarray | None:
-    if "I" in params and "J" in params:
-        return start[:2] + np.asarray([params["I"], params["J"]], dtype=np.float32)
+    if "I" in params or "J" in params:
+        return start[:2] + np.asarray([params.get("I", 0.0), params.get("J", 0.0)], dtype=np.float32)
     if "R" in params:
         return _radius_arc_center(start, end, float(params["R"]), clockwise)
     return None
@@ -249,12 +250,22 @@ def _radius_center_score(start: np.ndarray, end: np.ndarray, center: np.ndarray,
     return abs(sweep - (1.5 * np.pi if major else 0.5 * np.pi))
 
 
-def _arc_points(start: np.ndarray, end: np.ndarray, center: np.ndarray, clockwise: bool) -> list[np.ndarray]:
+def _arc_points(
+    start: np.ndarray, end: np.ndarray, center: np.ndarray, clockwise: bool, mesh_size: float | None,
+) -> list[np.ndarray]:
     start_angle = float(np.arctan2(start[1] - center[1], start[0] - center[0]))
     end_angle = float(np.arctan2(end[1] - center[1], end[0] - center[0]))
     sweep = _arc_sweep(start_angle, end_angle, clockwise)
     steps = max(GCODE_ARC_MIN_SEGMENTS, int(np.ceil(abs(sweep) / GCODE_ARC_MAX_SEGMENT_ANGLE_RAD)))
-    return [_arc_point(start, end, center, start_angle, sweep, index / steps) for index in range(steps + 1)]
+    radius = float(np.linalg.norm(start[:2] - center))
+    if mesh_size is not None and np.isfinite(mesh_size) and mesh_size > 0.0:
+        target_steps = abs(sweep) * radius / max(mesh_size, GCODE_MIN_POSITIVE_VALUE)
+        steps = max(steps, int(np.ceil(min(target_steps, GCODE_ARC_MAX_SEGMENTS))))
+    return [
+        start,
+        *[_arc_point(start, end, center, start_angle, sweep, index / steps, radius) for index in range(1, steps)],
+        end,
+    ]
 
 
 def _arc_sweep(start_angle: float, end_angle: float, clockwise: bool) -> float:
@@ -266,8 +277,9 @@ def _arc_sweep(start_angle: float, end_angle: float, clockwise: bool) -> float:
     return sweep
 
 
-def _arc_point(start: np.ndarray, end: np.ndarray, center: np.ndarray, start_angle: float, sweep: float, factor: float) -> np.ndarray:
-    radius = float(np.linalg.norm(start[:2] - center))
+def _arc_point(
+    start: np.ndarray, end: np.ndarray, center: np.ndarray, start_angle: float, sweep: float, factor: float, radius: float,
+) -> np.ndarray:
     angle = start_angle + sweep * factor
     point = np.asarray([center[0] + radius * np.cos(angle), center[1] + radius * np.sin(angle), _lerp(start[2], end[2], factor)], dtype=np.float32)
     return point

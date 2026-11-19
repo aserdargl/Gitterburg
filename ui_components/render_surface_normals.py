@@ -24,7 +24,8 @@ def prepare_render_normals(meshes, bindings: dict) -> None:
         normals.SplittingOn()
         normals.ConsistencyOn()
         normals.Update()
-        bindings[mapper] = (connection, normals)
+        # The output port does not keep its producer alive after the mapper disconnects it.
+        bindings[mapper] = (connection, normals, connection.GetProducer())
         if source_port:
             mapper.SetSourceConnection(normals.GetOutputPort())
         else:
@@ -33,7 +34,7 @@ def prepare_render_normals(meshes, bindings: dict) -> None:
 
 def restore_render_normals(bindings: dict) -> None:
     """Reconnect original inputs, preserving any subsequently replaced inputs."""
-    for mapper, (connection, normals) in bindings.items():
+    for mapper, (connection, normals, _producer) in bindings.items():
         source_port = 1 if mapper.IsA("vtkGlyph3DMapper") else 0
         if mapper.GetInputConnection(source_port, 0) == normals.GetOutputPort():
             if source_port:
@@ -85,7 +86,8 @@ def prepare_render_normals_async(meshes, bindings, host, on_done):
         for (mapper, port, connection, _), normals in zip(snapshots, prepared):
             if mapper.GetInputConnection(port, 0) != connection:
                 continue
-            bindings[mapper] = connection, normals
+            # Retain the original producer until the preview restores its output port.
+            bindings[mapper] = (connection, normals, connection.GetProducer())
             if port:
                 mapper.SetSourceConnection(normals.GetOutputPort())
             else:

@@ -28,11 +28,12 @@ class GCodeLayerSolidResult:
 
 
 def solidify_gcode_layers(path: str | Path, layer_thickness: float, mesh_size: float | None = None) -> GCodeLayerSolidResult:
-    """Build one solid slab per G-code Z layer from closed extrusion contours."""
+    """Build the exterior solid from closed extrusion contours at each Z layer."""
     content = Path(path).read_text(encoding="utf-8", errors="ignore")
-    segments = parse_gcode_extrusions(content)
+    spacing = _mesh_size(mesh_size)
+    segments = parse_gcode_extrusions(content, mesh_size=spacing)
     layer = max(float(layer_thickness or GCODE_SOLIDIFY_DEFAULT_LAYER_THICKNESS), GCODE_SOLIDIFY_TOLERANCE)
-    vertices, faces, metrics = solidify_segments(segments, layer, _mesh_size(mesh_size))
+    vertices, faces, metrics = solidify_segments(segments, layer, spacing)
     return GCodeLayerSolidResult(_model(path, vertices, faces, metrics), metrics)
 
 
@@ -42,26 +43,21 @@ def solidify_segments(
     mesh_size: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray, dict[str, float | int | bool]]:
     """Create solid slab geometry from closed extrusion loops."""
-    vertex_chunks = []
-    face_chunks = []
+    layer_meshes = []
     loop_count = 0
-    vertex_offset = 0
-    layer_count = 0
+    spacing = _mesh_size(mesh_size)
     for _z_value, bottom_z, top_z, layer_segments in _layer_spans(segments, layer_thickness):
         loops = _closed_loops(layer_segments)
-        if not loops:
+        if not loops or top_z <= bottom_z:
             continue
-        layer_vertices, layer_faces = _solid_layer_mesh(loops, bottom_z, top_z, _mesh_size(mesh_size))
+        layer_vertices, layer_faces = _solid_layer_mesh(loops, bottom_z, top_z, spacing)
         if layer_vertices.size == 0:
             continue
-        vertex_chunks.append(layer_vertices)
-        face_chunks.append(layer_faces + vertex_offset)
-        vertex_offset += len(layer_vertices)
+        layer_meshes.append((layer_vertices, layer_faces))
         loop_count += len(loops)
-        layer_count += 1
-    arrays = _arrays(vertex_chunks, face_chunks)
-    metrics = _metrics(arrays[0], arrays[1], loop_count, layer_count, layer_thickness)
-    return arrays[0], arrays[1], metrics
+    vertices, faces = _merge_layer_meshes(layer_meshes)
+    metrics = _metrics(vertices, faces, loop_count, len(layer_meshes), layer_thickness)
+    return vertices, faces, metrics
 
 
 def _segments_by_layer(segments: list[GCodeExtrusionSegment]) -> dict[float, list[GCodeExtrusionSegment]]:
@@ -264,10 +260,24 @@ def _layer_faces(triangle_faces: np.ndarray, loops: list[np.ndarray], point_coun
     return np.asarray(faces, dtype=np.int32)
 
 
-def _arrays(vertex_chunks: list[np.ndarray], face_chunks: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
-    if not vertex_chunks:
+def _merge_layer_meshes(layer_meshes: list[tuple[np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
+    if not layer_meshes:
         return np.empty((0, 3), dtype=np.float32), np.empty((0, 3), dtype=np.int32)
-    return np.vstack(vertex_chunks).astype(np.float32, copy=False), np.vstack(face_chunks).astype(np.int32, copy=False)
+    if len(layer_meshes) == 1:
+        return layer_meshes[0]
+
+    from manifold3d import Error, Manifold, Mesh, OpType
+
+    # A union removes coincident caps and splits partially overlapping interfaces.
+    layers = [
+        Manifold(Mesh(vertices, faces.astype(np.uint32)))
+        for vertices, faces in layer_meshes
+    ]
+    solid = Manifold.batch_boolean(layers, OpType.Add)
+    if solid.status() != Error.NoError:
+        raise ValueError(f"G-code layers could not be joined into a solid ({solid.status().name}).")
+    mesh = solid.to_mesh()
+    return np.asarray(mesh.vert_properties), np.asarray(mesh.tri_verts, dtype=np.int32)
 
 
 def _metrics(
@@ -306,7 +316,7 @@ def _model(path: str | Path, vertices: np.ndarray, faces: np.ndarray, metrics: d
         visualization_field=None,
         visualization_label="",
         title=f"Solid G-Code Layers: {Path(path).name}",
-        description="Solid FDM layer slabs generated from closed G-code contours.",
+        description="Solid FDM geometry generated from closed G-code contours.",
         profile={"gcode_layer_solid": dict(metrics), "source_file": str(path)},
         grid_min=grid_min,
         grid_max=grid_max,

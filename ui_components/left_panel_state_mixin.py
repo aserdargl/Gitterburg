@@ -4,6 +4,8 @@ from services.serial_settings_writer import settings_writer
 from constants import STREAMED_GENERATION_STATE_KEY
 
 from .command_bar_constants import INSPECTOR_DEFAULT_WIDTH, INSPECTOR_WIDTH_STATE_KEY
+from .collapsible_group_box import CollapsibleGroupBox
+from .conical_support_controls import SUPPORT_ENABLED_KEY
 
 from pathlib import Path
 
@@ -144,7 +146,7 @@ class LeftPanelStateMixin:
     def _serialize_scalar_widget_value(widget):
         if isinstance(widget, (QDoubleSpinBox, QSpinBox, QSlider)):
             return widget.value()
-        if isinstance(widget, QCheckBox):
+        if isinstance(widget, (QCheckBox, CollapsibleGroupBox)):
             return widget.isChecked()
         if isinstance(widget, QPushButton) and widget.isCheckable():
             return widget.isChecked()
@@ -195,7 +197,7 @@ class LeftPanelStateMixin:
         if isinstance(widget, QPlainTextEdit):
             widget.setPlainText(str(value))
             return True
-        if isinstance(widget, QCheckBox):
+        if isinstance(widget, (QCheckBox, CollapsibleGroupBox)):
             widget.setChecked(bool(value))
             return True
         if isinstance(widget, QPushButton) and widget.isCheckable():
@@ -758,7 +760,7 @@ class LeftPanelStateMixin:
         return False
 
     def _connect_left_panel_toggle_save_widget(self, widget) -> bool:
-        if isinstance(widget, QCheckBox):
+        if isinstance(widget, (QCheckBox, CollapsibleGroupBox)):
             widget.toggled.connect(lambda _checked: self._schedule_left_panel_state_save())
             return True
         if isinstance(widget, QPushButton) and widget.isCheckable():
@@ -796,6 +798,7 @@ class LeftPanelStateMixin:
             return
         # Startup preferences retain parameters; features require an explicit addition.
         inputs = dict(state.get("inputs", {}))
+        inputs[SUPPORT_ENABLED_KEY] = False
         for feature in ASSEMBLY_SESSION_FEATURES:
             inputs[f"Advanced_{feature.lower()}_enabled"] = False
         inputs["Advanced_feature_order"] = ",".join(

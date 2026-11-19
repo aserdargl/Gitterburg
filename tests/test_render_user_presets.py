@@ -16,10 +16,9 @@ import pytest
 from source_behavior_fixtures import clean_widgets as clean_widgets
 
 @pytest.fixture
-def render_window(clean_widgets, tmp_path, monkeypatch):
+def render_window(clean_widgets, tmp_path):
     from PySide6.QtWidgets import QWidget
     from ui_components.main_render_settings_window import MainRenderSettingsWindow
-    monkeypatch.setattr("ui_components.main_render_settings_window.bind_window_size_state", lambda *a: None)
     owner = QWidget()
     owner.plotter = None
     owner.current_color = "#ffffff"

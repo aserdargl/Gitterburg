@@ -8,6 +8,27 @@ from .command_bar_constants import (
     COMMAND_FONT_PX, COMMAND_FONT_FAMILY, COMMAND_MENU_ICON, COMMAND_MENU_ICON_SIZE,
     COMMAND_MENU_ICON_RIGHT, COMMAND_MENU_TEXT_PADDING, COMMAND_MENU_PROPERTY,
 )
+from .section_header_constants import (
+    COMPACT_CARD_BACKGROUND, COMPACT_CARD_BORDER, COMPACT_CARD_RADIUS,
+    COMPACT_HEADER_BACKGROUND, COMPACT_HEADER_TEXT, HEADER_END_INSET,
+)
+
+
+def inspector_section_stylesheet() -> str:
+    return f"""
+        QFrame#GroupedSettingsPanel {{
+            background: {COMPACT_CARD_BACKGROUND}; border: 1px solid {COMPACT_CARD_BORDER};
+            border-radius: {COMPACT_CARD_RADIUS}px;
+        }}
+        QLabel#InspectorSectionCaption {{
+            background: {COMPACT_HEADER_BACKGROUND}; color: {COMPACT_HEADER_TEXT};
+            border: 1px solid {COMPACT_CARD_BORDER}; border-radius: {COMPACT_CARD_RADIUS}px;
+            padding: 0 {HEADER_END_INSET - 1}px; font-weight: 400;
+        }}
+        QLabel#InspectorSectionDivider {{
+            color: #475569; padding: 0 4px; font-weight: 400;
+        }}
+    """
 
 
 def command_button_style(role: str) -> str:
@@ -117,3 +138,45 @@ def workbench_stylesheet() -> str:
         QMenu::item { min-height: 24px; padding: 2px 22px; }
         QMenu::item:selected { background: #DCEEFF; color: #111111; }
     """ + graphcalc_workbench_surface_stylesheet()
+
+
+def workspace_objects_menu_stylesheet() -> str:
+    """Match the GraphCalc Edit command popup."""
+    return """
+        QMenu#workspaceObjectsMenu {
+            background: #F8FAFC;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            padding: 4px;
+            font-family: "Segoe UI";
+            font-size: 11px;
+        }
+        QMenu#workspaceObjectsMenu::item {
+            color: #111827;
+            border: 1px solid transparent;
+            border-radius: 4px;
+            min-height: 20px;
+            padding: 3px 22px 3px 10px;
+        }
+        QMenu#workspaceObjectsMenu::item:selected {
+            background: #E2E8F0;
+            border-color: #CBD5E1;
+            color: #0F172A;
+        }
+        QMenu#workspaceObjectsMenu::item:disabled { color: #94A3B8; }
+        QMenu#workspaceObjectsMenu::indicator {
+            width: 6px;
+            height: 6px;
+            margin: 0 3px 0 2px;
+        }
+        QMenu#workspaceObjectsMenu::indicator:checked {
+            background: #2563EB;
+            border: 1px solid #1D4ED8;
+            border-radius: 3px;
+        }
+        QMenu#workspaceObjectsMenu::separator {
+            height: 1px;
+            background: #334155;
+            margin: 4px 6px;
+        }
+    """

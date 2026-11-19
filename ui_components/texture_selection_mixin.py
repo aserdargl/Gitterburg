@@ -112,13 +112,17 @@ class TextureSelectionMixin:
 
     def _commit_texture_geometry(self, geometry) -> None:
         """Publish a worker-loaded Texture mesh from the UI thread."""
+        self._replace_texture_surface(geometry.mesh, native_source=getattr(geometry, "step_native_source", None))
+        self.status.setText(f"STL imported: {Path(geometry.path).name}")
+
+    def _replace_texture_surface(self, mesh, *, native_source=None) -> None:
+        """Load a fresh surface and reset Texture editing state."""
         self._reset_texture_history()
         self.texture_preview_source_mesh = None
         self._texture_apply_selected_faces = set()
         self._clear_texture_preview_cache()
-        self._show_imported_mesh(geometry.mesh, reset_camera=True, native_source=getattr(geometry, "step_native_source", None))
+        self._show_imported_mesh(mesh, reset_camera=True, native_source=native_source)
         self._bind_imported_texture_selection()
-        self.status.setText(f"STL imported: {Path(geometry.path).name}")
         self._update_texture_history_controls()
 
     def _bind_imported_texture_selection(self) -> None:

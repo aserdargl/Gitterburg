@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QStyle
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QStyle
 
 from constants import C_BTN_BEIGE, C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED
 from services.application_edition_constants import PUBLIC_RELEASE_CAD_MAIN_TAB_ID
@@ -18,7 +18,6 @@ from .icon_button_constants import IconName
 from .navigation_constants import MAIN_MODE_TAB_HEIGHT, MAIN_MODE_TAB_TOTAL_WIDTH
 from .navigation_styles import main_tab_action_style, mode_navigation_stylesheet
 from .workbench_styles import command_button_style, workbench_stylesheet
-from .window_pin import install_window_pin
 
 
 class _ToolbarFrame(QFrame):
@@ -35,8 +34,7 @@ class WorkbenchToolbar:
 
     def build(self) -> QFrame:
         """Build the command bar without a separate menu row."""
-        self._build_objects_menu(QMenu("Objects", self.app))
-        install_window_pin(self.app)
+        self.app.build_workspace_objects_menu()
         frame = self._frame()
         layout = self._layout(frame)
         self._create_compatibility_labels()
@@ -152,8 +150,6 @@ class WorkbenchToolbar:
             layout.addWidget(self.app.btn_region_designer)
         layout.addWidget(self.app.btn_about)
         layout.addWidget(self.app.btn_settings)
-        if not self.app.window_pin_button.isWindow():
-            layout.addWidget(self.app.window_pin_button)
 
     def fit_navigation(self):
         """Fit actual toolbar space; full tab names remain in accessible tooltips."""
@@ -183,9 +179,3 @@ class WorkbenchToolbar:
         separator.setFrameShape(QFrame.Shape.VLine)
         separator.setFrameShadow(QFrame.Shadow.Sunken)
         layout.addWidget(separator)
-
-    def _build_objects_menu(self, menu) -> None:
-        self.app.workspace_objects_menu = menu
-        menu.addAction("Add current to Objects...", self.app.add_workspace_object)
-        menu.addAction("Send current to Texture...", lambda: self.app.add_workspace_object(True))
-        menu.addAction("Open saved in Texture...", self.app.choose_workspace_object)

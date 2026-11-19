@@ -1,16 +1,19 @@
 
 import logging
 from PySide6.QtWidgets import QGroupBox, QScrollArea
-from .button_styles import axis_button_style
 from .compact_inspector import CompactInspector
+from .conical_support_controls import ConicalSupportControls
 from .compact_button_tooltips import set_axis_view_purpose
-from .render_camera_constants import CAMERA_VIEW_BUTTON_ICONS, CAMERA_VIEW_BUTTON_LABELS, CAMERA_VIEW_BUTTON_NAMES, CAMERA_VIEW_CONTROL_WIDTH, CAMERA_VIEW_ICON_SIZE, CAMERA_VIEW_PAIR_SPACING, RENDER_VIEW_BUTTON_LABEL, RENDER_VIEW_BUTTON_TOOLTIP
-from .right_toolbar_controls import CameraViewButton, ClickableGroupBox, RIGHT_TOOLBAR_CONTROLS_OBJECT_NAME, RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN, RIGHT_TOOLBAR_SCROLL_OBJECT_NAME, fit_group_box_to_contents, right_toolbar_background_style
+from .right_toolbar_controls import (
+    CameraViewButton, ClickableGroupBox, RIGHT_TOOLBAR_CONTROLS_OBJECT_NAME,
+    RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN, RIGHT_TOOLBAR_GROUP_TOP_MARGIN, RIGHT_TOOLBAR_SCROLL_OBJECT_NAME,
+    configure_camera_button, configure_toolbar_button,
+    right_toolbar_background_style,
+)
 import traceback
 from importlib import metadata
 
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton,
     QSizePolicy, QSplitter, QStackedWidget, QStyle, QVBoxLayout, QWidget,
@@ -20,8 +23,6 @@ from constants import (
     ACTION_BUTTON_HEIGHT,
     C_BTN_BLUE,
     C_BTN_RED,
-    DISPLAY_MATERIAL_COLOR_BUTTON_HEIGHT,
-    DISPLAY_MATERIAL_COLOR_BUTTON_WIDTH,
     DISPLAY_MESH_EDGES_BUTTON_HEIGHT,
     DISPLAY_MESH_EDGES_BUTTON_TEXT,
     DISPLAY_MESH_EDGES_BUTTON_TOOLTIP,
@@ -59,26 +60,32 @@ from ui_components.main_window_generation_constants import (
 )
 from ui_components.main_window_startup_constants import LAYOUT_REFRESH_DELAY_MS
 from localization import UI_LABELS
-from resources import image_asset_path
 from .button_styles import (
     ButtonFamily,
-    DISPLAY_CONTROL_FONT_SIZE,
     display_control_group_style,
     display_toggle_button_style,
     header_button_style,
     set_button_family,
     view_tool_button_style,
+    viewport_toolbar_button_style,
 )
 from .button_factory import make_display_toggle_button, make_header_icon_button, make_view_tool_button
 from .icon_button_constants import IconName, header_icon_purpose
 from .scrolling_status_label import ScrollingStatusLabel
 from .render_camera_constants import (
-    CAMERA_VIEW_ACTION_ICON_SIZE,
-    CAMERA_VIEW_BUTTON_HEIGHT,
+    CAMERA_AXIS_BUTTON_SPACING,
+    CAMERA_AXIS_BUTTON_WIDTH,
+    CAMERA_VIEW_BUTTON_ICONS,
+    CAMERA_VIEW_BUTTON_LABELS,
+    CAMERA_VIEW_BUTTON_NAMES,
+    CAMERA_VIEW_CONTROL_WIDTH,
+    CAMERA_VIEW_PAIR_SPACING,
     CAMERA_VIEW_PAIR_BUTTON_WIDTH,
+    CAMERA_VIEW_ROW_SPACING,
     CURSOR_ZOOM_MIN_PARALLEL_SCALE,
     CURSOR_ZOOM_STEP_FACTOR,
     CURSOR_ZOOM_WHEEL_DELTA,
+    RENDER_VIEW_BUTTON_TOOLTIP,
 )
 from .scalar_bar_interaction_filter import ScalarBarInteractionFilter
 from .texture_actions_dock import register_texture_action_buttons
@@ -100,10 +107,6 @@ logger = logging.getLogger(__name__)
 
 
 class MainWindowLayoutMixin:
-    def _fit_right_toolbar_groups_to_contents(self) -> None:
-        for group in (self.view_group, self.axes_group, self.display_group):
-            fit_group_box_to_contents(group)
-
     def _initialize_preview_viewport(self) -> None:
         if getattr(self, "preview_vtk_widget", None) is not None:
             return
@@ -121,6 +124,9 @@ class MainWindowLayoutMixin:
                 CURSOR_ZOOM_MIN_PARALLEL_SCALE,
             )
             self.preview_vtk_widget = CursorZoomVTKInteractor(self.preview_container, zoom_controller)
+            supports = getattr(self, "conical_supports", None)
+            if supports is not None:
+                self.preview_vtk_widget.installEventFilter(supports)
             self._scalar_bar_interaction_filter = ScalarBarInteractionFilter(self)
             self.preview_vtk_widget.installEventFilter(self._scalar_bar_interaction_filter)
             self.plotter = vedo.Plotter(qt_widget=self.preview_vtk_widget, bg="white", interactive=False)
@@ -333,6 +339,7 @@ class MainWindowLayoutMixin:
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
         self.stacked_widget = QStackedWidget()
+        self.stacked_widget.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         self.page_index_by_mode = {}
         self._created_mode_pages = set()
         self._grouped_inspectors = {}
@@ -342,6 +349,7 @@ class MainWindowLayoutMixin:
         layout.addWidget(self.stacked_widget, 1)
         self.left_panel_default_width = INPUT_PANEL_DEFAULT_WIDTH
         self.left_panel = panel
+        self.conical_supports = ConicalSupportControls(self)
 
     def _ensure_mode_page(self, mode: str) -> None:
         if mode in getattr(self, "_created_mode_pages", set()):
@@ -371,13 +379,8 @@ class MainWindowLayoutMixin:
             self.page_builder._incremental_page_build = False
             self.page_builder._incremental_page_container = None
         page.setGeometry(self.stacked_widget.contentsRect())
-        # Qt polishes descendants and propagates layout when the page is shown.
-        # Activating every nested layout here repeatedly walks the same tree.
-        page.ensurePolished()
-        content = page.widget() if isinstance(page, QScrollArea) else page
-        if content is not None and content.layout() is not None:
-            content.layout().activate()
-        yield
+        # CompactInspector must normalize local font rules before polishing.
+        # Otherwise every corrected parent rule repolishes its descendants.
         index = self.page_index_by_mode[mode]
         self._install_mode_page(mode, index, page, select=False)
         yield
@@ -411,6 +414,9 @@ class MainWindowLayoutMixin:
         page.updateGeometry()
         self.stacked_widget.updateGeometry()
         self._created_mode_pages.add(mode)
+        supports = getattr(self, "conical_supports", None)
+        if supports is not None:
+            supports.attach_to_current_page()
         record_ui_performance_step(UI_STEP_MODE_PAGE_INSTALLED)
 
     def _bind_mode_page_state(self, mode: str, new_input_keys: set[str]) -> None:
@@ -431,20 +437,18 @@ class MainWindowLayoutMixin:
         record_ui_performance_step(UI_STEP_PAGE_LAYOUT_SYNCHRONIZED)
 
     def _sync_left_panel_stack_height(self) -> None:
-        page = self.stacked_widget.currentWidget()
-        if page is None:
-            return
-        content_height = self._mode_page_content_height(page)
-        available_height = self._property_stack_available_height()
-        target_height = self._target_stack_height(content_height, available_height)
-        if self.stacked_widget.minimumHeight() == target_height:
-            return
-        self.stacked_widget.setFixedHeight(target_height)
+        self.left_panel.layout().invalidate()
+        self.left_panel.layout().activate()
 
     def _property_stack_available_height(self) -> int:
         layout = self.left_panel.layout()
         margins = layout.contentsMargins()
-        return max(0, self.left_panel.height() - margins.top() - margins.bottom())
+        occupied = 0
+        for index in range(layout.count()):
+            widget = layout.itemAt(index).widget()
+            if widget is not None and widget is not self.stacked_widget and not widget.isHidden():
+                occupied += widget.sizeHint().height() + layout.spacing()
+        return max(0, self.left_panel.contentsRect().height() - margins.top() - margins.bottom() - occupied)
 
     def _target_stack_height(self, content_height: int, available_height: int) -> int:
         return available_height or content_height
@@ -463,12 +467,13 @@ class MainWindowLayoutMixin:
         panel = QFrame()
         panel.setObjectName("PanelFrame")
         panel.setMinimumWidth(480)
-        outer = QVBoxLayout(panel)
+        outer = QHBoxLayout(panel)
         outer.setContentsMargins(8, 8, 8, 8)
         outer.setSpacing(5)
-        viewer_row = QHBoxLayout()
-        viewer_row.setSpacing(5)
-        viewer_row.setContentsMargins(0, 0, 0, 0)
+        preview_column = QVBoxLayout()
+        preview_column.setSpacing(5)
+        preview_column.setContentsMargins(0, 0, 0, 0)
+        outer.addLayout(preview_column, stretch=1)
 
         self.preview_container = QWidget(panel)
         self.preview_layout = QGridLayout(self.preview_container)
@@ -490,13 +495,10 @@ class MainWindowLayoutMixin:
         self.preview_layout.addWidget(self.preview_loading_label, 0, 0)
         self.preview_loading_label.hide()
         self.export_btn = QPushButton(self.preview_container)
-        self.export_btn.setFixedSize(CAMERA_VIEW_PAIR_BUTTON_WIDTH, CAMERA_VIEW_BUTTON_HEIGHT)
-        self.export_btn.setIcon(QIcon(str(image_asset_path("camera_export.svg"))))
-        self.export_btn.setIconSize(QSize(CAMERA_VIEW_ACTION_ICON_SIZE, CAMERA_VIEW_ACTION_ICON_SIZE))
-        self.export_btn.setToolTip(VIEWPORT_EXPORT_DIALOG_TITLE)
-        self.export_btn.setAccessibleName(VIEWPORT_EXPORT_DIALOG_TITLE)
-        set_button_family(self.export_btn, ButtonFamily.VIEW_TOOL)
-        self.export_btn.setStyleSheet(self._header_button_style(C_BTN_BLUE, font_size=DISPLAY_CONTROL_FONT_SIZE, font_weight=400))
+        configure_camera_button(
+            self.export_btn, "camera_export.svg", VIEWPORT_EXPORT_DIALOG_TITLE, CAMERA_VIEW_PAIR_BUTTON_WIDTH,
+            primary=True,
+        )
         self.export_btn.clicked.connect(self.open_export_dialog)
 
         self.preview_image_label = QLabel(self.preview_container)
@@ -535,14 +537,9 @@ class MainWindowLayoutMixin:
             lambda pos, b=self.field_view_button: self._show_scalar_palette_menu(b.mapToGlobal(pos))
         )
         self.material_color_button = QPushButton(UI_LABELS["EN"]["color"])
-        self.material_color_button.setFixedSize(
-            DISPLAY_MATERIAL_COLOR_BUTTON_WIDTH,
-            DISPLAY_MATERIAL_COLOR_BUTTON_HEIGHT,
-        )
         set_button_family(self.material_color_button, ButtonFamily.DISPLAY_TOGGLE)
         self.material_color_button.setToolTip(MATERIAL_COLOR_DISPLAY_BUTTON_TOOLTIP)
         self.material_color_button.clicked.connect(self.open_appearance_dialog)
-        self._sync_material_color_controls()
         self.display_mesh_edges_button = self._make_display_mesh_edges_button()
         self.section_button = make_view_tool_button("Section", width=75)
         self.section_button.clicked.connect(self._on_section_button_toggled)
@@ -550,40 +547,35 @@ class MainWindowLayoutMixin:
         self.surface_select_button.setToolTip(SURFACE_SELECT_BUTTON_TOOLTIP)
         self.surface_select_button.clicked.connect(self._on_surface_selection_button_toggled)
         cam_col = QVBoxLayout()
-        cam_col.setSpacing(5)
+        cam_col.setSpacing(CAMERA_VIEW_ROW_SPACING)
         cam_col.setContentsMargins(0, 0, 0, 0)
         self.view_group = QGroupBox("View")
         self.view_group.setStyleSheet(display_control_group_style())
         view_group_layout = QVBoxLayout(self.view_group)
-        view_group_layout.setContentsMargins(5, 10, 5, RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN)
-        view_group_layout.setSpacing(3)
+        view_group_layout.setContentsMargins(5, RIGHT_TOOLBAR_GROUP_TOP_MARGIN, 5, RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN)
+        view_group_layout.setSpacing(CAMERA_VIEW_ROW_SPACING)
         view_group_layout.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         rotate_wrap = QWidget()
         rotate_wrap.setFixedWidth(CAMERA_VIEW_CONTROL_WIDTH)
         rotate_row = QHBoxLayout(rotate_wrap)
         rotate_row.setContentsMargins(0, 0, 0, 0)
         rotate_row.setSpacing(CAMERA_VIEW_PAIR_SPACING)
-        self.view_rotate_minus_btn = QPushButton("←")
-        self.view_rotate_plus_btn = QPushButton("→")
-        for btn, angle, tooltip in (
-            (self.view_rotate_minus_btn, 90, "Rotate view left"),
-            (self.view_rotate_plus_btn, -90, "Rotate view right"),
+        self.view_rotate_minus_btn = QPushButton()
+        self.view_rotate_plus_btn = QPushButton()
+        for btn, angle, icon, tooltip in (
+            (self.view_rotate_minus_btn, 90, "camera_roll_left.svg", "Rotate view left"),
+            (self.view_rotate_plus_btn, -90, "camera_roll_right.svg", "Rotate view right"),
         ):
-            btn.setFixedSize(24, CAMERA_VIEW_BUTTON_HEIGHT)
-            btn.setToolTip(tooltip)
-            btn.setStyleSheet(
-                self._modern_view_button_style()
-                + f"QPushButton {{ font-size: {DISPLAY_CONTROL_FONT_SIZE}; font-weight: 900; padding: 0px; }}"
-            )
+            configure_camera_button(btn, icon, tooltip, CAMERA_VIEW_PAIR_BUTTON_WIDTH)
             btn.clicked.connect(lambda _checked=False, a=angle: self.rotate_camera_roll(a))
             rotate_row.addWidget(btn)
         view_group_layout.addWidget(rotate_wrap, alignment=Qt.AlignmentFlag.AlignHCenter)
         self.view_buttons = {}
         camera_view_layout = QVBoxLayout()
         camera_view_layout.setContentsMargins(0, 0, 0, 0)
-        camera_view_layout.setSpacing(3)
+        camera_view_layout.setSpacing(CAMERA_VIEW_ROW_SPACING)
         camera_view_rows = []
-        for _ in range(3):
+        for _ in range(len(CAMERA_VIEW_BUTTON_NAMES) // 2):
             row_wrap = QWidget()
             row_wrap.setFixedWidth(CAMERA_VIEW_CONTROL_WIDTH)
             row_layout = QHBoxLayout(row_wrap)
@@ -594,66 +586,52 @@ class MainWindowLayoutMixin:
         for index, name in enumerate(CAMERA_VIEW_BUTTON_NAMES):
             btn = CameraViewButton(self, name)
             btn.setCheckable(True)
-            set_button_family(btn, ButtonFamily.VIEW_TOOL)
-            icon_name = CAMERA_VIEW_BUTTON_ICONS.get(name)
-            btn.setText("" if icon_name else CAMERA_VIEW_BUTTON_LABELS[name])
-            if icon_name:
-                btn.setIcon(QIcon(str(image_asset_path(icon_name))))
-                btn.setIconSize(QSize(CAMERA_VIEW_ICON_SIZE, CAMERA_VIEW_ICON_SIZE))
-            btn.setToolTip(name)
-            btn.setAccessibleName(CAMERA_VIEW_BUTTON_LABELS[name])
-            btn.setFixedSize(CAMERA_VIEW_PAIR_BUTTON_WIDTH, CAMERA_VIEW_BUTTON_HEIGHT)
-            btn.setStyleSheet(self._modern_view_button_style())
+            configure_camera_button(
+                btn, CAMERA_VIEW_BUTTON_ICONS[name], CAMERA_VIEW_BUTTON_LABELS[name], CAMERA_VIEW_PAIR_BUTTON_WIDTH,
+            )
             btn.clicked.connect(lambda _, v=name: self.set_camera_view(v))
             self.view_buttons[name] = btn
-            if index < 6:
-                camera_view_rows[index // 2].addWidget(btn)
-            else:
-                btn.setFixedWidth(24)
-                rotate_row.addWidget(btn)
+            camera_view_rows[index // 2].addWidget(btn)
         view_group_layout.addLayout(camera_view_layout)
-        self.render_button = make_view_tool_button(
-            RENDER_VIEW_BUTTON_LABEL,
-            width=CAMERA_VIEW_CONTROL_WIDTH,
+
+        self.render_group = QGroupBox("Render")
+        self.render_group.setStyleSheet(display_control_group_style())
+        render_row = QHBoxLayout(self.render_group)
+        render_row.setContentsMargins(5, RIGHT_TOOLBAR_GROUP_TOP_MARGIN, 5, RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN)
+        render_row.setSpacing(CAMERA_VIEW_PAIR_SPACING)
+        render_row.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        self.render_button = QPushButton()
+        self.render_button.setCheckable(True)
+        configure_camera_button(
+            self.render_button, "camera_render.svg", RENDER_VIEW_BUTTON_TOOLTIP, CAMERA_VIEW_PAIR_BUTTON_WIDTH,
         )
-        self.render_button.setFixedHeight(CAMERA_VIEW_BUTTON_HEIGHT)
-        self.render_button.setToolTip(RENDER_VIEW_BUTTON_TOOLTIP)
         self.render_button.clicked.connect(self.show_render_settings)
-        render_row = QHBoxLayout()
-        render_row.setContentsMargins(0, 0, 0, 0)
-        render_row.setSpacing(1)
-        self.render_button.setFixedWidth(72)
-        self.export_btn.setFixedWidth(28)
         render_row.addWidget(self.render_button)
         render_row.addWidget(self.export_btn)
-        view_group_layout.addLayout(render_row)
 
         self.axes_group = QGroupBox("Axes")
         self.axes_group.setStyleSheet(display_control_group_style())
         axes_layout = QVBoxLayout(self.axes_group)
-        axes_layout.setContentsMargins(5, 10, 5, RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN)
-        axes_layout.setSpacing(3)
+        axes_layout.setContentsMargins(5, RIGHT_TOOLBAR_GROUP_TOP_MARGIN, 5, RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN)
+        axes_layout.setSpacing(CAMERA_VIEW_ROW_SPACING)
         self.axis_view_buttons = {}
         for name, opposite_name in [("X", "X'"), ("Y", "Y'"), ("Z", "Z'")]:
             row_wrap = QWidget()
             row_wrap.setFixedWidth(CAMERA_VIEW_CONTROL_WIDTH)
             row_layout = QHBoxLayout(row_wrap)
             row_layout.setContentsMargins(0, 0, 0, 0)
-            row_layout.setSpacing(CAMERA_VIEW_PAIR_SPACING)
+            row_layout.setSpacing(CAMERA_AXIS_BUTTON_SPACING)
             for axis_name in (name, opposite_name):
                 btn = QPushButton(axis_name)
                 set_axis_view_purpose(btn, axis_name)
                 btn.setCheckable(True)
-                btn.setFixedSize(CAMERA_VIEW_PAIR_BUTTON_WIDTH, CAMERA_VIEW_BUTTON_HEIGHT)
+                configure_toolbar_button(btn, CAMERA_AXIS_BUTTON_WIDTH)
                 set_button_family(btn, ButtonFamily.AXIS)
-                btn.setStyleSheet(axis_button_style(checked=False, radius=8, font_weight=400))
+                btn.setStyleSheet(viewport_toolbar_button_style())
                 btn.clicked.connect(lambda _, v=axis_name: self.set_camera_view(v))
                 self.axis_view_buttons[axis_name] = btn
                 row_layout.addWidget(btn)
             axes_layout.addWidget(row_wrap, alignment=Qt.AlignmentFlag.AlignHCenter)
-        fit_group_box_to_contents(self.axes_group)
-
-        fit_group_box_to_contents(self.view_group)
 
         self.display_group = ClickableGroupBox(
             "Display >",
@@ -661,25 +639,26 @@ class MainWindowLayoutMixin:
         )
         self._apply_display_group_style()
         display_layout = QVBoxLayout(self.display_group)
-        display_layout.setContentsMargins(5, 10, 5, RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN)
+        display_layout.setContentsMargins(5, RIGHT_TOOLBAR_GROUP_TOP_MARGIN, 5, RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN)
         display_layout.setSpacing(3)
-        for first, second in ((self.material_color_button, self.display_mesh_edges_button),
-                              (self.gradient_button, self.csa_button),
-                              (self.field_view_button, self.section_button)):
-            row = QHBoxLayout()
-            row.setContentsMargins(0, 0, 0, 0)
-            row.setSpacing(CAMERA_VIEW_PAIR_SPACING)
-            for button in (first, second):
-                button.setFixedSize(CAMERA_VIEW_PAIR_BUTTON_WIDTH, CAMERA_VIEW_BUTTON_HEIGHT)
-                button.setStyleSheet(button.styleSheet() + "QPushButton { font-size: 11px; padding: 0px; }")
-                row.addWidget(button)
-            display_layout.addLayout(row)
-        fit_group_box_to_contents(self.display_group)
-        viewer_row.addWidget(self.preview_container, stretch=1)
+        display_layout.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        for button in (
+            self.material_color_button, self.display_mesh_edges_button, self.gradient_button,
+            self.csa_button, self.field_view_button, self.section_button,
+        ):
+            configure_toolbar_button(button, CAMERA_VIEW_CONTROL_WIDTH)
+            if button is not self.material_color_button:
+                checked_color = C_BTN_BLUE if button is self.display_mesh_edges_button else None
+                button.setStyleSheet(viewport_toolbar_button_style(checked_color=checked_color))
+            display_layout.addWidget(button)
+        self._sync_material_color_controls()
+        preview_column.addWidget(self.preview_container, stretch=1)
         cam_col.addWidget(self.view_group, alignment=Qt.AlignmentFlag.AlignTop)
         cam_col.addWidget(self.axes_group, alignment=Qt.AlignmentFlag.AlignTop)
         cam_col.addWidget(self.display_group, alignment=Qt.AlignmentFlag.AlignTop)
-        QTimer.singleShot(0, self._fit_right_toolbar_groups_to_contents)
+        cam_col.addWidget(self.render_group, alignment=Qt.AlignmentFlag.AlignTop)
+        for group in (self.view_group, self.axes_group, self.render_group, self.display_group):
+            group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         cam_col.addStretch(1)
         cam_controls = QWidget()
         cam_controls.setObjectName(RIGHT_TOOLBAR_CONTROLS_OBJECT_NAME)
@@ -695,8 +674,7 @@ class MainWindowLayoutMixin:
         cam_scroll.setWidget(cam_controls)
         cam_scroll.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
         cam_scroll.setFixedWidth(cam_controls.sizeHint().width() + cam_scroll.verticalScrollBar().sizeHint().width())
-        viewer_row.addWidget(cam_scroll)
-        outer.addLayout(viewer_row, stretch=1)
+        outer.addWidget(cam_scroll)
 
         self.preview_hint = QLabel(self._empty_preview_text())
         self.preview_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -704,7 +682,7 @@ class MainWindowLayoutMixin:
             "background: rgba(245,245,245,0.92); border: 1px dashed #B0BAC8; "
             "padding: 9px; border-radius: 2px; color: #4A5670;"
         )
-        outer.addWidget(self.preview_hint)
+        preview_column.addWidget(self.preview_hint)
 
         self.right_panel = panel
         QTimer.singleShot(0, self._initialize_preview_viewport)

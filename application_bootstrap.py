@@ -149,6 +149,8 @@ def build_application(arguments: Sequence[str]) -> QApplication:
     app.setApplicationDisplayName(active_brand().display_name)
     _apply_classic_windows_style(app)
     apply_application_icon(app)
+    from ui_components.window_caption_service import install_window_captions
+    install_window_captions(app)
     return app
 
 

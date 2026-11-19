@@ -33,8 +33,6 @@ from constants import (
     DISPLAY_MESH_COLOR_LABEL,
     DISPLAY_OPACITY_GROUP_TITLE,
     WINDOW_GEOMETRY_KEY_APPEARANCE_DIALOG,
-    WINDOW_GEOMETRY_KEY_SECTION_ADVANCED_DIALOG,
-    WINDOW_GEOMETRY_KEY_SECTION_CONTROL_DIALOG,
     MATERIAL_COLOR_DEFAULT_BUTTON_TEXT,
     MATERIAL_COLOR_DEFAULT_BUTTON_TOOLTIP,
     MATERIAL_COLOR_SWATCHES,
@@ -62,7 +60,7 @@ from .render_style_constants import (
     SURFACE_MESH_EDGE_COLOR_SWATCHES,
     SURFACE_MESH_EDGE_OPACITY,
 )
-from .section_control_dialog import SectionAdvancedDialog, SectionControlDialog
+from .section_control_dialog import SectionControlDialog
 from services.multiple_design_constants import (
     MULTIPLE_MODE,
     MULTIPLE_OVERLAY_MODE,
@@ -72,6 +70,7 @@ from services.multiple_design_constants import (
     MULTIPLE_REGION_START_KEY,
     MULTIPLE_SAMPLE_NAME_KEY,
 )
+from services.render_scheduler import request_plotter_render
 from services.responsiveness_constants import SECTION_AREA_STATUS, SECTION_AREA_TASK_ID
 from services.ui_performance_constants import (
     UI_ACTION_SECTION_AREA,
@@ -564,6 +563,20 @@ class AppearanceSectionMixin:
                 if not self._apply_fast_section_plane():
                     self.apply_render_settings(reset_camera=False)
 
+        def _on_section_cap_toggle_changed(self, checked: bool) -> None:
+            self.section_cap_enabled = checked
+            self._refresh_section_controls()
+            self._apply_section_plane_now()
+
+        def _set_section_cap_color(self, color: str) -> None:
+            self.section_cap_color = color
+            self._refresh_section_controls()
+            actor = getattr(self, "current_section_cap_actor", None)
+            if actor is not None:
+                self._style_section_cap_actor(actor)
+                request_plotter_render(self.plotter)
+                self._refresh_embedded_preview()
+
         def _set_section_axis(self, axis: str) -> None:
             if axis not in SECTION_AXIS_ITEMS:
                 return
@@ -630,41 +643,60 @@ class AppearanceSectionMixin:
                 SECTION_AREA_STATUS,
                 lambda: self._calculate_section_area(request),
                 self._commit_section_area,
-                self._handle_section_area_failure,
+                lambda reason: self._handle_section_area_failure(request, reason),
             )
             if started:
                 self.section_area_is_exact = False
                 self._section_area_performance = begin_ui_performance(UI_ACTION_SECTION_AREA, str(request[2]))
 
         def _section_area_request(self, normal, origin) -> tuple:
-            return id(self.current_model), tuple(float(value) for value in normal), tuple(float(value) for value in origin)
+            return (
+                id(self.current_model), tuple(float(value) for value in normal),
+                tuple(float(value) for value in origin), id(getattr(self, "current_mesh", None)),
+                bool(getattr(self, "section_cap_enabled", False)),
+            )
 
         def _calculate_section_area(self, request: tuple) -> tuple:
+            if request[4]:
+                cap_mesh, is_exact = self._cross_section_mesh_with_quality(request[1], request[2])
+                area = self._cross_section_field_area(request[1], request[2])
+                if area is None:
+                    area = self._cross_section_area(cap_mesh)
+                else:
+                    is_exact = True
+                return request, area, bool(is_exact), cap_mesh
             area, is_exact = self._cross_section_area_with_quality(request[1], request[2])
-            return request, area, bool(is_exact)
+            return request, area, bool(is_exact), None
 
         def _commit_section_area(self, result) -> None:
-            request, area, is_exact = result
+            request, area, is_exact, cap_mesh = result
             self._finish_section_area_performance()
             if self._section_area_result_current(request):
                 self.section_area = area
                 self.section_area_is_exact = is_exact
+                if request[4]:
+                    self._show_section_cap_mesh(cap_mesh)
                 self._refresh_section_controls()
                 return
             self._restart_pending_section_area()
 
         def _section_area_result_current(self, request: tuple) -> bool:
             pending = getattr(self, "_pending_section_area_request", None)
-            return bool(self.section_enabled and request[0] == id(self.current_model) and request == pending)
+            return bool(self.section_enabled and request == pending
+                        and request == self._section_area_request(request[1], request[2]))
 
         def _restart_pending_section_area(self) -> None:
             request = getattr(self, "_pending_section_area_request", None)
-            if request is not None and request[0] == id(self.current_model):
+            if request is not None and self._section_area_result_current(request):
                 self._schedule_section_area_update(request[1], request[2])
 
-        def _handle_section_area_failure(self, _reason: str) -> None:
-            self.section_area_is_exact = False
-            self._finish_section_area_performance(RuntimeError(_reason))
+        def _handle_section_area_failure(self, request: tuple, reason: str) -> None:
+            self._finish_section_area_performance(RuntimeError(reason))
+            if self._section_area_result_current(request):
+                self.section_area_is_exact = False
+                self._refresh_section_controls()
+            else:
+                self._restart_pending_section_area()
 
         def _finish_section_area_performance(self, error: BaseException | None = None) -> None:
             session = getattr(self, "_section_area_performance", None)
@@ -680,7 +712,6 @@ class AppearanceSectionMixin:
             dialog = getattr(self, "section_control_dialog", None)
             if dialog is None:
                 dialog = SectionControlDialog(self)
-                bind_window_size_state(dialog, WINDOW_GEOMETRY_KEY_SECTION_CONTROL_DIALOG)
                 self.section_control_dialog = dialog
                 dialog.finished.connect(self._on_section_control_dialog_finished)
             dialog.sync_from_app()
@@ -689,6 +720,9 @@ class AppearanceSectionMixin:
             dialog.activateWindow()
 
         def _on_section_control_dialog_finished(self, _result: int) -> None:
+            self._close_section_profile_worker()
+            dialog = self.section_control_dialog
+            dialog.advanced_page.set_status(SECTION_ADVANCED_READY_STATUS)
             self.section_enabled = False
             self._refresh_section_controls()
             if self.current_mesh is not None:
@@ -766,59 +800,19 @@ class AppearanceSectionMixin:
             except Exception:
                 return None
 
-        def open_section_advanced_dialog(self) -> None:
-            """Open Section Advanced without starting profile calculation."""
-            if not self._section_profile_mesh_available():
-                return
-            dialog = self._ensure_section_advanced_dialog()
-            self._sync_section_advanced_sample_options(dialog)
-            dialog.set_status(SECTION_ADVANCED_READY_STATUS, ready=True)
-            self._show_section_advanced_dialog(dialog)
-
         def calculate_section_profile(self) -> None:
             """Start section profile calculation using the selected precision."""
-            if not self._section_profile_mesh_available():
+            if getattr(self, "current_mesh", None) is None:
+                if self.status is not None:
+                    self.status.setText("No mesh loaded for section profile.")
                 return
-            dialog = self._ensure_section_advanced_dialog()
+            dialog = self.section_control_dialog.advanced_page
             self._sync_section_advanced_sample_options(dialog)
             self._close_section_profile_worker()
             dialog.set_profile([])
             dialog.set_progress(0)
             dialog.set_status(f"{SECTION_ADVANCED_CALCULATING_STATUS}... 0%", calculating=True)
-            self._show_section_advanced_dialog(dialog)
             self._start_section_profile_worker(dialog)
-
-        def _section_profile_mesh_available(self) -> bool:
-            if getattr(self, "current_mesh", None) is not None:
-                return True
-            if self.status is not None:
-                self.status.setText("No mesh loaded for section profile.")
-            return False
-
-        def _ensure_section_advanced_dialog(self):
-            dialog = getattr(self, "section_advanced_dialog", None)
-            if dialog is not None:
-                return dialog
-            dialog = SectionAdvancedDialog(self, self._section_advanced_dialog_parent())
-            bind_window_size_state(dialog, WINDOW_GEOMETRY_KEY_SECTION_ADVANCED_DIALOG)
-            self.section_advanced_dialog = dialog
-            dialog.finished.connect(self._on_section_advanced_dialog_finished)
-            return dialog
-
-        def _section_advanced_dialog_parent(self):
-            control_dialog = getattr(self, "section_control_dialog", None)
-            if control_dialog is not None and control_dialog.isVisible():
-                return control_dialog
-            return self
-
-        def _show_section_advanced_dialog(self, dialog) -> None:
-            parent = self._section_advanced_dialog_parent()
-            if dialog.parentWidget() is not parent:
-                dialog.setParent(parent, dialog.windowFlags())
-            dialog.show()
-            dialog.raise_()
-            dialog.activateWindow()
-            self._refresh_section_controls()
 
         def _start_section_profile_worker(self, dialog) -> None:
             self._section_profile_run_id = int(getattr(self, "_section_profile_run_id", 0)) + 1
@@ -855,7 +849,8 @@ class AppearanceSectionMixin:
                 return
             if self.status is not None:
                 self.status.setText(SECTION_ADVANCED_DONE_STATUS if profile else "Section profile unavailable.")
-            dialog = getattr(self, "section_advanced_dialog", None)
+            control = getattr(self, "section_control_dialog", None)
+            dialog = control.advanced_page if control is not None else None
             if dialog is None:
                 return
             dialog.set_profile(profile)
@@ -863,7 +858,8 @@ class AppearanceSectionMixin:
         def _on_section_profile_progress(self, run_id: int, done: int, total: int) -> None:
             if run_id != getattr(self, "_section_profile_run_id", 0):
                 return
-            dialog = getattr(self, "section_advanced_dialog", None)
+            control = getattr(self, "section_control_dialog", None)
+            dialog = control.advanced_page if control is not None else None
             if dialog is None:
                 return
             dialog.set_profile_progress(done, total)
@@ -873,7 +869,8 @@ class AppearanceSectionMixin:
                 return
             if self.status is not None:
                 self.status.setText(message)
-            dialog = getattr(self, "section_advanced_dialog", None)
+            control = getattr(self, "section_control_dialog", None)
+            dialog = control.advanced_page if control is not None else None
             if dialog is None:
                 return
             dialog.set_status(message)
@@ -922,10 +919,6 @@ class AppearanceSectionMixin:
             if not isinstance(overlay, dict) or overlay.get(MULTIPLE_OVERLAY_MODE_KEY) != MULTIPLE_OVERLAY_MODE:
                 return []
             return [region for region in overlay.get(MULTIPLE_OVERLAY_REGIONS_KEY, []) if isinstance(region, dict)]
-
-        def _on_section_advanced_dialog_finished(self, _result: int) -> None:
-            self._close_section_profile_worker()
-            self._refresh_section_controls()
 
         def _close_section_profile_worker(self) -> None:
             self._section_profile_run_id = int(getattr(self, "_section_profile_run_id", 0)) + 1

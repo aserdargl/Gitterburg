@@ -1,30 +1,66 @@
-"""A compact, reversible always-on-top control for the main window."""
+"""Compact Datenburg-style controls painted inside the owning Qt window."""
 
 import ctypes
 import sys
 from ctypes import wintypes
+from functools import cache
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QAbstractButton
+from PySide6.QtCore import QPointF, Qt, QSignalBlocker
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import QApplication, QAbstractButton, QStyle, QStyleOptionFocusRect, QWidget
 
-from constants import C_BTN_RED
+CAPTION_SIZE = 25
+TITLE_INSET = 8
+ICON_SIZE = 16
+ICON_GAP = 5
+
+
+@cache
+def _pin_api():
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+    user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+    user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+    user32.IsWindow.argtypes = [wintypes.HWND]
+    user32.IsWindow.restype = wintypes.BOOL
+    user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int,
+                                    ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    user32.SetWindowPos.restype = wintypes.BOOL
+    return user32
+
+
+def _set_windows_topmost(window, enabled):
+    api = _pin_api()
+    hwnd = int(window.winId())
+    owner = api.GetWindowLongPtrW(hwnd, -8)  # GWLP_HWNDPARENT
+    if enabled and owner:
+        # Keep Qt's parent and modality while taking this HWND out of its
+        # native owner's z-order group.
+        ctypes.set_last_error(0)
+        if not api.SetWindowLongPtrW(hwnd, -8, 0) and ctypes.get_last_error():
+            return False
+    if not api.SetWindowPos(hwnd, -1 if enabled else -2, 0, 0, 0, 0, 0x0213):
+        if enabled and owner:
+            api.SetWindowLongPtrW(hwnd, -8, owner)
+        return False
+    if enabled and owner:
+        window._pin_previous_owner = (hwnd, owner)
+    elif not enabled:
+        old_handle, old_owner = getattr(window, "_pin_previous_owner", (None, None))
+        if old_handle == hwnd and api.IsWindow(old_owner):
+            ctypes.set_last_error(0)
+            if not api.SetWindowLongPtrW(hwnd, -8, old_owner) and ctypes.get_last_error():
+                api.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0213)
+                return False
+        window._pin_previous_owner = (None, None)
+    return True
 
 
 def set_window_pinned(window, enabled: bool) -> bool:
     """Keep the Windows HWND intact so native preview widgets survive toggles."""
-    if sys.platform == "win32":
-        set_position = ctypes.WinDLL("user32", use_last_error=True).SetWindowPos
-        set_position.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int,
-                                 ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
-        set_position.restype = wintypes.BOOL
-        # SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
-        changed = bool(set_position(int(window.winId()), -1 if enabled else -2,
-                                    0, 0, 0, 0, 0x0013 | 0x0200))
-        caption = getattr(window, "_caption_pin_controller", None)
-        if changed and caption is not None:
-            set_window_pinned(caption.button, enabled)
-        return changed
+    if sys.platform == "win32" and QApplication.platformName() == "windows":
+        return _set_windows_topmost(window, enabled)
     visible = window.isVisible()
     state = window.windowState()
     window.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, enabled)
@@ -34,58 +70,102 @@ def set_window_pinned(window, enabled: bool) -> bool:
     return True
 
 
-class WindowPinButton(QAbstractButton):
-    """Draw an upright active pin and a tilted inactive pin in a fixed slot."""
-
-    def __init__(self, window):
-        super().__init__(window)
+class _CaptionButton(QAbstractButton):
+    def __init__(self, window, action, parent=None):
+        super().__init__(parent if parent is not None else window)
         self.owner = window
-        self.setObjectName("WindowPinButton")
-        self.setCheckable(True)
-        self.setFixedSize(25, 25)
-        self.setMouseTracking(True)
+        self.action = action
+        self.setFixedSize(CAPTION_SIZE, CAPTION_SIZE)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.toggled.connect(self._toggle_pin)
-        self.refresh_language()
-
-    def _toggle_pin(self, enabled):
-        if not set_window_pinned(self.owner, enabled):
-            self.blockSignals(True)
-            self.setChecked(not enabled)
-            self.blockSignals(False)
-        self.refresh_language()
+        self.setObjectName("WindowCaption" + action.title())
 
     def refresh_language(self):
-        turkish = getattr(self.owner, "current_language", "EN") == "TR"
-        if turkish:
-            text = "Sabitlemeyi kaldir" if self.isChecked() else "Her zaman ustte tut"
+        ancestor = self.owner
+        language = None
+        while ancestor is not None and language is None:
+            language = getattr(ancestor, "current_language", None)
+            ancestor = ancestor.parentWidget()
+        turkish = language == "TR"
+        action = self.action
+        if action == "pin":
+            if self.isChecked():
+                label = "Sabitlemeyi kaldir" if turkish else "Unpin window"
+            else:
+                label = "Her zaman ustte tut" if turkish else "Always on top"
+        elif action == "maximize" and self.owner.isMaximized():
+            label = "Geri yukle" if turkish else "Restore"
         else:
-            text = "Unpin window" if self.isChecked() else "Always on top"
-        self.setToolTip(text)
-        self.setAccessibleName(text)
+            label = {
+                "close": ("Close", "Kapat"),
+                "minimize": ("Minimize", "Kucult"),
+                "maximize": ("Maximize", "Buyut"),
+                "help": ("What's This?", "Bu nedir?"),
+            }[action][turkish]
+        self.setToolTip(label)
+        self.setAccessibleName(label)
         self.update()
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        # An almost transparent surface keeps the complete click target while
-        # allowing the actual native caption color to show through.
-        background = QColor(0, 0, 0, 1) if self.isWindow() else self.palette().window().color()
-        painter.fillRect(self.rect(), background)
+        hot = self.underMouse()
+        selected = self.isChecked()
+        if hot and self.isDown():
+            painter.fillRect(self.rect(), QColor(0, 0, 0, 16))
+            color = "#C42B1C"
+        elif hot or selected:
+            color = "#E81123"
+        else:
+            color = "#1A1A1A" if self.owner.isActiveWindow() else "#777777"
+        painter.setPen(QPen(QColor(color), 2 if hot or selected else 1))
+        painter.save()
+        self._draw_glyph(painter)
+        painter.restore()
+        if self.hasFocus() and self.window().testAttribute(Qt.WidgetAttribute.WA_KeyboardFocusChange):
+            option = QStyleOptionFocusRect()
+            option.initFrom(self)
+            option.rect = self.rect().adjusted(2, 2, -2, -2)
+            self.style().drawPrimitive(QStyle.PrimitiveElement.PE_FrameFocusRect, option, painter, self)
+
+    def _draw_glyph(self, painter):
+        if self.action == "pin":
+            self._draw_pin(painter)
+        elif self.action == "close":
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            pen = painter.pen()
+            pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+            painter.setPen(pen)
+            ratio = painter.device().devicePixelRatioF()
+            center = round(CAPTION_SIZE * ratio) / (2 * ratio)
+            painter.translate(center, center)
+            painter.drawLine(QPointF(-4.5, -4.5), QPointF(4.5, 4.5))
+            painter.drawLine(QPointF(-4.5, 4.5), QPointF(4.5, -4.5))
+        elif self.action == "help":
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "?")
+        else:
+            painter.translate((self.width() - 10) / 2, (self.height() - 10) / 2)
+            if self.action == "minimize":
+                painter.drawLine(0, 5, 9, 5)
+            elif self.owner.isMaximized():
+                painter.drawLine(2, 0, 9, 0)
+                painter.drawLine(9, 0, 9, 7)
+                painter.drawLine(2, 0, 2, 1)
+                painter.drawRect(0, 2, 7, 7)
+            else:
+                painter.drawRect(0, 0, 9, 9)
+
+    def _draw_pin(self, painter):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.translate(self.rect().center())
+        painter.translate(self.width() / 2, self.height() / 2)
         if not self.isChecked():
             painter.rotate(-35)
-        color = self.palette().buttonText().color()
-        if self.isChecked() or self.underMouse():
-            color = QColor(C_BTN_RED)
-        painter.setPen(QPen(color, 1.5 if self.isChecked() or self.underMouse() else 1))
-        path = QPainterPath(QPointF(-2.5, -4.5))
-        for x, y in ((2.5, -4.5), (1.5, -3.5), (1.5, -1), (3, 1.5),
-                     (-3, 1.5), (-1.5, -1), (-1.5, -3.5)):
-            path.lineTo(x, y)
-        path.closeSubpath()
-        painter.drawPath(path)
-        painter.drawLine(QPointF(0, 1.5), QPointF(0, 5.5))
+        painter.translate(-6, -6)
+        outline = QPainterPath(QPointF(3.5, 1.5))
+        for x, y in ((8.5, 1.5), (7.5, 2.5), (7.5, 5), (9, 7.5),
+                     (3, 7.5), (4.5, 5), (4.5, 2.5)):
+            outline.lineTo(x, y)
+        outline.closeSubpath()
+        painter.drawPath(outline)
+        painter.drawLine(QPointF(6, 7.5), QPointF(6, 11.5))
 
     def enterEvent(self, event):
         super().enterEvent(event)
@@ -96,78 +176,96 @@ class WindowPinButton(QAbstractButton):
         self.update()
 
 
-class _CaptionPinController(QObject):
-    """Place an owned tool window in the native caption, before minimize."""
+class WindowPinButton(_CaptionButton):
+    def __init__(self, window, parent=None):
+        super().__init__(window, "pin", parent)
+        self.setObjectName("WindowPinButton")
+        self.setCheckable(True)
+        self.toggled.connect(self._toggle_pin)
+        self.refresh_language()
 
-    def __init__(self, window, button):
+    def _toggle_pin(self, enabled):
+        if not set_window_pinned(self.owner, enabled):
+            with QSignalBlocker(self):
+                self.setChecked(not enabled)
+        self.refresh_language()
+
+
+class WindowCaption(QWidget):
+    """Title, independent pin, and the window's supported frame actions."""
+
+    def __init__(self, window):
         super().__init__(window)
-        self.window = window
-        self.button = button
-        self._styled_handle = None
-        self._refresh_timer = QTimer(self)
-        self._refresh_timer.setSingleShot(True)
-        self._refresh_timer.timeout.connect(self.sync)
-        button.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
-                              | Qt.WindowType.WindowDoesNotAcceptFocus
-                              | Qt.WindowType.NoDropShadowWindowHint)
-        button.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        button.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        window.installEventFilter(self)
-
-    def eventFilter(self, watched, event):
-        if event.type() in (QEvent.Type.Hide, QEvent.Type.Close):
-            self._refresh_timer.stop()
-            self.button.hide()
-        elif event.type() in (QEvent.Type.Show, QEvent.Type.Move, QEvent.Type.Resize,
-                              QEvent.Type.WindowStateChange, QEvent.Type.ActivationChange,
-                              QEvent.Type.WinIdChange, QEvent.Type.DevicePixelRatioChange):
-            self._refresh_timer.start(0)
-        return False
+        self.owner = window
+        self.setObjectName("WindowCaption")
+        self.title_font = QFont("Segoe UI", 9)
+        self.pin = WindowPinButton(window, self)
+        self.actions = {}
+        for action, callback in (
+            ("help", self._show_help),
+            ("minimize", window.showMinimized),
+            ("maximize", self.toggle_maximized),
+            ("close", window.close),
+        ):
+            button = _CaptionButton(window, action, self)
+            button.clicked.connect(callback)
+            self.actions[action] = button
+        self.setFixedHeight(CAPTION_SIZE)
+        self.sync()
 
     def sync(self):
-        window = self.window
-        if not window.isVisible() or window.isMinimized():
-            self.button.hide()
-            return
-        user32 = ctypes.WinDLL("user32")
-        dwm = ctypes.WinDLL("dwmapi")
-        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
-        user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
-        dwm.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD,
-                                             ctypes.c_void_p, wintypes.DWORD]
-        dwm.DwmGetWindowAttribute.restype = ctypes.c_long
-        handle = int(window.winId())
-        caption, frame, client = wintypes.RECT(), wintypes.RECT(), wintypes.POINT()
-        if (dwm.DwmGetWindowAttribute(handle, 5, ctypes.byref(caption), ctypes.sizeof(caption))
-                or not user32.GetWindowRect(handle, ctypes.byref(frame))
-                or not user32.ClientToScreen(handle, ctypes.byref(client))
-                or caption.bottom <= caption.top):
-            self.button.hide()
-            return
-        ratio = window.devicePixelRatioF()
-        height = round((caption.bottom - caption.top) / ratio)
-        self.button.setFixedSize(25, height)
-        offset = QPoint(round((frame.left + caption.left - client.x) / ratio) - 25,
-                        round((frame.top + caption.top - client.y) / ratio))
-        self.button.move(window.mapToGlobal(offset))
-        self.button.show()
-        button_handle = int(self.button.winId())
-        if button_handle != self._styled_handle:
-            # Apply after Show: Windows assigns the tool's DWM decoration
-            # during creation. This surface must have no frame or shadow.
-            dwm.DwmSetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD,
-                                                 ctypes.c_void_p, wintypes.DWORD]
-            for attribute, value in ((2, 1), (33, 1), (34, 0xFFFFFFFE)):
-                setting = wintypes.DWORD(value)
-                dwm.DwmSetWindowAttribute(button_handle, attribute,
-                                          ctypes.byref(setting), ctypes.sizeof(setting))
-            self._styled_handle = button_handle
+        flags = self.owner.windowFlags()
+        right = self.width()
+        for action, hint in (
+            ("close", Qt.WindowType.WindowCloseButtonHint),
+            ("maximize", Qt.WindowType.WindowMaximizeButtonHint),
+            ("minimize", Qt.WindowType.WindowMinimizeButtonHint),
+            ("help", Qt.WindowType.WindowContextHelpButtonHint),
+        ):
+            button = self.actions[action]
+            button.setVisible(bool(flags & hint))
+            if flags & hint:
+                right -= CAPTION_SIZE
+                button.move(right, 0)
+                button.refresh_language()
+        self.pin.move(right - CAPTION_SIZE, 0)
+        self.pin.refresh_language()
+        self.update()
 
+    def resizeEvent(self, event):
+        self.sync()
 
-def install_window_pin(window):
-    """Use the native Windows caption; other platforms use the command bar."""
-    button = WindowPinButton(window)
-    window.window_pin_button = button
-    if sys.platform == "win32":
-        window._caption_pin_controller = _CaptionPinController(window, button)
+    def toggle_maximized(self):
+        if self.owner.isMaximized():
+            self.owner.showNormal()
+        else:
+            self.owner.showMaximized()
+
+    def _show_help(self):
+        from PySide6.QtWidgets import QWhatsThis
+        QWhatsThis.enterWhatsThisMode()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), self.owner.palette().window().color())
+        left = TITLE_INSET
+        icon = self.owner.windowIcon()
+        if not icon.isNull():
+            icon.paint(painter, left, (CAPTION_SIZE - ICON_SIZE) // 2, ICON_SIZE, ICON_SIZE)
+            left += ICON_SIZE + ICON_GAP
+        painter.setPen(self.owner.palette().windowText().color())
+        painter.setFont(self.title_font)
+        bounds = self.rect().adjusted(left, 0, 0, 0)
+        bounds.setWidth(max(0, self.pin.x() - left - ICON_GAP))
+        title = painter.fontMetrics().elidedText(self.owner.windowTitle(),
+                                                Qt.TextElideMode.ElideRight, bounds.width())
+        painter.drawText(bounds, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, title)
+
+    def mousePressEvent(self, event):
+        handle = self.owner.windowHandle()
+        if event.button() == Qt.MouseButton.LeftButton and handle is not None:
+            handle.startSystemMove()
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.actions["maximize"].isVisible():
+            self.toggle_maximized()

@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from services.window_size_state import bind_window_size_state
 from services.render_preset_constants import (
     BUILT_IN_RENDER_BACKGROUNDS,
     DEFAULT_RENDER_BACKGROUND,
@@ -26,7 +25,6 @@ from constants import (
     VEDO_COMPARE_ACTION_BUTTON_HEIGHT,
     VEDO_COMPARE_BUTTON_HEIGHT,
     VEDO_COMPARE_BUTTON_WIDTH,
-    WINDOW_GEOMETRY_KEY_MAIN_RENDER_SETTINGS,
 )
 
 # â”€â”€ Lazy rendering imports â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -62,7 +60,7 @@ class MainRenderSettingsWindow(
     """Control the existing main viewport without creating another renderer."""
 
     def __init__(self, owner, preset_repository: RenderPresetRepository):
-        super().__init__(owner, Qt.WindowType.Window)
+        super().__init__(owner, Qt.WindowType.Window | Qt.WindowType.MSWindowsFixedSizeDialogHint)
         self._owner = owner
         self._initialize_window()
         self._initialize_render_state()
@@ -73,8 +71,8 @@ class MainRenderSettingsWindow(
     def _initialize_window(self) -> None:
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
         self.setWindowTitle(MAIN_RENDER_SETTINGS_WINDOW_TITLE)
-        self.resize(MAIN_RENDER_SETTINGS_WIDTH, MAIN_RENDER_SETTINGS_HEIGHT)
-        bind_window_size_state(self, WINDOW_GEOMETRY_KEY_MAIN_RENDER_SETTINGS)
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, False)
+        self.setFixedSize(MAIN_RENDER_SETTINGS_WIDTH, MAIN_RENDER_SETTINGS_HEIGHT)
 
     def _initialize_render_state(self) -> None:
         self._sync_material_color_from_owner()

@@ -140,6 +140,9 @@ class MainWindowGeometryProjectMixin(RustMechTransferMixin, AdvancedBrickPreview
             self._close_main_render_settings()
             self._hide_visual_preview()
             self.current_model = None
+            supports = getattr(self, "conical_supports", None)
+            if supports is not None:
+                supports.schedule()
             self.current_import_overlay_info = None
             self.current_mesh = None
             self.current_solid_mesh = None
@@ -193,7 +196,8 @@ class MainWindowGeometryProjectMixin(RustMechTransferMixin, AdvancedBrickPreview
             mesh_format, filename = select_mesh_export_path(self, default_name, mesh_format=mesh_format)
             if not mesh_format or not filename:
                 return
-            if with_supports and self.current_mode == "Topology Optimization":
+            # Regeneration would restore supports the user removed in the viewport.
+            if with_supports and (self.current_mode == "Topology Optimization" or supports.exports_edited_model()):
                 self._start_surface_mesh_export(filename, mesh_format)
                 return
             self.ensure_product_for_action(

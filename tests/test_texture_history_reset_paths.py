@@ -42,7 +42,6 @@ def test_all_replacement_paths_use_shared_texture_history_reset():
     assert host.current_mesh is None and host.current_model is None
     assert not host._background_closed
     host.reset_probe()
-    host.workspace_objects = SimpleNamespace(restore=lambda _: Result.ok(None))
     host._restore_project_values = lambda *args: host.events.append("restored")
     host.apply_language = Mock()
     assert host.apply_project_state({"version": 5}) == []

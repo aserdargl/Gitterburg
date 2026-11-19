@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from hashlib import sha256
 from pathlib import Path
 from typing import cast
 
@@ -140,6 +141,39 @@ class UpdateServiceResultTest(unittest.TestCase):
         result = update_service.get_latest_update("1.0", feed_client=client)
         self.assertFalse(result.is_success)
         self.assertIsInstance(result.error, str)
+
+    def test_installer_digest_selects_an_arbitrarily_named_executable(self) -> None:
+        payload = _new_release_payload()
+        digest = sha256(b"abc").hexdigest()
+        payload["body"] += f"\r\ninstallerSha256: {digest}\r\n"
+        payload["assets"].append({
+            "name": "1.1.Paderborn.Gitterburg.EXE",
+            "browser_download_url": "https://example.com/renamed",
+            "digest": f"sha256:{digest}",
+        })
+        service = UpdateService(_FakeReleaseClient(payload))
+        update = service.get_latest_update("1.0").value
+        assert update is not None
+        self.assertEqual("https://example.com/renamed", update.installer_url)
+
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+            update_installer_writer, "work_directory", return_value=Path(directory)
+        ):
+            self.assertTrue(service.download_installer(update).is_success)
+            failed = UpdateService(_FakeReleaseClient(binary=b"wrong")).download_installer(update)
+            self.assertFalse(failed.is_success)
+            self.assertFalse((Path(directory) / "GitterburgUpdates" / update.installer_name).exists())
+
+    def test_legacy_release_requires_a_single_executable(self) -> None:
+        payload = _new_release_payload()
+        payload["assets"][0]["name"] = "1.1.Paderborn.Gitterburg.exe"
+        self.assertTrue(UpdateService(_FakeReleaseClient(payload)).get_latest_update("1.0").is_success)
+        payload["assets"].append({"name": "tools.exe"})
+        self.assertFalse(UpdateService(_FakeReleaseClient(payload)).get_latest_update("1.0").is_success)
+        payload["assets"].pop()
+        payload["body"] += "\ninstallerSha256: " + "0" * 64
+        self.assertFalse(UpdateService(_FakeReleaseClient(payload)).get_latest_update("1.0").is_success)
 
     def test_download_installer_returns_result(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

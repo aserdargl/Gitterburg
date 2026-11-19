@@ -7,6 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFileDialog, QMainWindow, QSplitter, QTabWidget, QVBoxLayout, QWidget
+from services.window_size_state import bind_window_size_state
 
 from .cad_boolean_operation import CadBooleanOperation
 from .cad_export_service import CadExportService
@@ -75,6 +76,7 @@ class CadMainWindow(QMainWindow):
         self.setCentralWidget(self._central_widget())
         self._build_menu()
         self.statusBar().showMessage("XY Plane selected. Start a sketch to begin.")
+        bind_window_size_state(self, splitter=self.workspace_splitter)
 
     def _central_widget(self) -> QWidget:
         central = QWidget()
@@ -82,7 +84,8 @@ class CadMainWindow(QMainWindow):
         layout.setContentsMargins(6, 4, 6, 5)
         layout.setSpacing(5)
         layout.addWidget(self.ribbon)
-        layout.addWidget(self._workspace_splitter(), 1)
+        self.workspace_splitter = self._workspace_splitter()
+        layout.addWidget(self.workspace_splitter, 1)
         return central
 
     def _workspace_splitter(self) -> QSplitter:

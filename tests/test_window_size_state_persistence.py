@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from PySide6.QtCore import QEvent
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QSplitter, QVBoxLayout, QWidget
 
 from constants import WINDOW_GEOMETRY_KEY_MAIN_WINDOW
 from services.window_size_state import _WindowSizeStateController, bind_window_size_state
@@ -108,3 +108,29 @@ class WindowSizePersistenceTests(unittest.TestCase):
             bind_window_size_state(reopened, "geometry", state_file)
             self.assertTrue(reopened.screen().availableGeometry().contains(reopened.frameGeometry()))
             reopened.close()
+
+    def test_restores_saved_splitter_layout_with_window_size(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state_file = Path(temp_dir) / "geometry.json"
+
+            def open_window():
+                window = QWidget()
+                window.resize(480, 320)
+                splitter = QSplitter(window)
+                splitter.addWidget(QWidget())
+                splitter.addWidget(QWidget())
+                QVBoxLayout(window).addWidget(splitter)
+                bind_window_size_state(window, "split", state_file, splitter=splitter)
+                window.show()
+                QApplication.processEvents()
+                return window, splitter
+
+            original, splitter = open_window()
+            splitter.setSizes([120, 320])
+            sizes = splitter.sizes()
+            original.close()
+            reopened, splitter = open_window()
+            try:
+                self.assertEqual(splitter.sizes(), sizes)
+            finally:
+                reopened.close()

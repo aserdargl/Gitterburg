@@ -22,6 +22,7 @@ class MeshAccumulation:
     compute_backend: str
     mesh_chunks: Sequence[MeshChunk]
     display_mesh: MeshChunk | None = None
+    tpms_support_section: np.ndarray | None = None
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,7 @@ class FullMeshAccumulator:
     solid_count: int = 0
     total_valid: int = 0
     accelerator_fallback: bool = False
+    tpms_support_section: np.ndarray | None = None
 
 
 @dataclass(frozen=True)
@@ -66,6 +68,7 @@ class FullPartitionResult:
     solid_count: int
     total_valid: int
     used_accelerator: bool
+    tpms_support_section: np.ndarray | None = None
 
 
 @dataclass
@@ -79,6 +82,7 @@ class ChunkAccumulator:
     total_valid: int = 0
     surface_area: float = 0.0
     accelerator_fallback: bool = False
+    tpms_support_section: np.ndarray | None = None
 
 
 @dataclass(frozen=True)
@@ -93,4 +97,5 @@ class ChunkedPartition:
     used_accelerator: bool
     signed_sample: np.ndarray | None = None
     boundary_sample: np.ndarray | None = None
+    tpms_support_section: np.ndarray | None = None
 

@@ -262,15 +262,14 @@ class TextureStudioPageMixin:
         yield
         detail_stack = QStackedLayout()
         yield
+        selection_layout.addLayout(detail_stack)
+        yield
         detail_stack.addWidget(brush_container_widget)
         yield
         detail_stack.addWidget(surface_container_widget)
         yield
         detail_stack.addWidget(QWidget())
         yield
-        selection_layout.addLayout(detail_stack)
-        yield
-
         layout.addWidget(selection_group)
         yield
 

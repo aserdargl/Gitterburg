@@ -803,12 +803,13 @@ class MainWindowModeStateMixin(
         def _show_gcode_result_model(self, model, profile: dict, source_mode: str, status_text: str, metrics: dict) -> bool:
             self._set_fdm_apply_progress(70)
             self.current_model = model
+            self.current_model_is_visual_preview = False
             self._store_fdm_layer_metrics(self.current_model, profile, metrics)
             self.printing_target_model = model
             self.printing_target_source_mode = source_mode
             self.printing_target_fdm_profile = profile
             self._refresh_fdm_target_summary()
-            self._render_current_model("FDM", preview=True)
+            self._render_current_model("FDM", preview=False)
             self._finish_fdm_apply_feedback()
             self.status.setText(status_text)
             return True

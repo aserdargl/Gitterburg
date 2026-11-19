@@ -556,15 +556,35 @@ def test_right_camera_and_axes_use_same_camera(window, monkeypatch):
     assert calls == ["Iso", "Front", "Top", "X", "X'", "Y", "Y'", "Z", "Z'"]
 
 
-def test_right_groups_retain_controls_and_export_choices(window):
-    """All three groups stay directly accessible at the right edge."""
+@pytest.mark.parametrize("size", [(1360, 880), (1120, 700)])
+def test_right_groups_retain_controls_and_export_choices(window, size):
+    """Camera views and render actions keep their own groups at the right edge."""
     from PySide6.QtWidgets import QScrollArea
     from ui_components.right_toolbar_controls import RIGHT_TOOLBAR_SCROLL_OBJECT_NAME
+    window.resize(*size)
+    settle()
     rack = window.right_panel.findChild(QScrollArea, RIGHT_TOOLBAR_SCROLL_OBJECT_NAME)
-    for group, child in ((window.view_group, window.render_button), (window.display_group, window.display_mesh_edges_button), (window.axes_group, window.axis_view_buttons["Z"])):
+    groups = (
+        (window.view_group, (window.view_buttons["Iso"], window.view_buttons["Ortho"])),
+        (window.axes_group, (window.axis_view_buttons["Z"],)),
+        (window.display_group, (window.material_color_button, window.display_mesh_edges_button)),
+        (window.render_group, (window.render_button, window.export_btn)),
+    )
+    for index, (group, children) in enumerate(groups):
         assert rack.isAncestorOf(group)
-        assert group.isAncestorOf(child)
+        assert rack.widget().layout().indexOf(group) == index
+        assert all(group.isAncestorOf(child) for child in children)
         assert group.isVisible()
+        for button in group.findChildren(QPushButton):
+            assert button.height() == 25, button.accessibleName() or button.text()
+    rack.ensureWidgetVisible(window.export_btn, 0, 0)
+    export_bottom = window.export_btn.mapTo(rack.viewport(), window.export_btn.rect().bottomLeft()).y()
+    assert export_bottom <= rack.viewport().rect().bottom()
+    rack.verticalScrollBar().setValue(0)
+    iso = window.view_buttons["Iso"]
+    ortho = window.view_buttons["Ortho"]
+    assert iso.parentWidget() is ortho.parentWidget()
+    assert window.view_group.layout().itemAt(1).layout().itemAt(3).widget() is iso.parentWidget()
     assert not hasattr(window, "viewport_toolbar")
     assert [a.text() for a in window.sticky_output_btn.menu().actions() if not a.isSeparator()] == ["Save selected format...", "Surface", "STL", "3MF", "FEM Mesh", "STEP", "Send to RustMech", "Objects", "DoE"]
 
@@ -604,12 +624,14 @@ def test_feature_history_and_mesh_options_open(window):
     assert window.mesh_options_button.isHidden()
 
 
-def test_normal_omits_advanced_but_keeps_equations_collapsible(window):
-    """Normal must not restore Advanced while its Equation section stays usable."""
+def test_normal_advanced_contains_support_and_keeps_equations_collapsible(window):
     window.switch_main_tab("lattice")
     window.switch_sub_tab("Normal")
     meta = window.page_meta["Normal"]
     assert "advanced_group" not in meta
+    inspector = window._grouped_inspectors["Normal"]
+    assert inspector.panels[-1].parentWidget().isAncestorOf(window.conical_supports.section)
+    assert window.conical_supports.options() is None
     assert meta["unit_cell_geometry"]["layout"] is not None
     assert meta["section_titles"]["twist"] is not None
     group = meta["equation_group"]

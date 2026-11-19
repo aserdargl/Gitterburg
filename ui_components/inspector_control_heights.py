@@ -1,8 +1,10 @@
 """Keep the grouped inspector's single-line controls at one height."""
 
+from weakref import WeakSet
+
 from PySide6.QtCore import QEvent, QObject, QTimer
 from PySide6.QtWidgets import (
-    QAbstractSpinBox, QApplication, QComboBox, QLabel, QLineEdit, QPushButton, QToolButton, QWidget,
+    QAbstractSpinBox, QComboBox, QLabel, QLineEdit, QPushButton, QToolButton, QWidget,
 )
 
 from .collapsible_group_box import CollapsibleGroupBox
@@ -22,19 +24,19 @@ class InspectorControlHeights(QObject):
         self.root = root
         self.grouped_content = grouped_content
         self._syncing = False
+        self._watched_widgets = WeakSet()
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.sync)
         root.installEventFilter(self)
+        self._watched_widgets.add(root)
         self.sync()
 
     def eventFilter(self, watched, event) -> bool:
         if watched is self.root:
             if event.type() == QEvent.Type.Show:
-                QApplication.instance().installEventFilter(self)
                 self.timer.start(0)
             elif event.type() == QEvent.Type.Hide:
-                QApplication.instance().removeEventFilter(self)
                 self.timer.stop()
         if not self._syncing and event.type() in UPDATE_EVENTS and isinstance(watched, QWidget):
             if not self.timer.isActive() and self.root.isVisible() and (watched is self.root or self.root.isAncestorOf(watched)):
@@ -52,6 +54,11 @@ class InspectorControlHeights(QObject):
     def _sync_controls(self) -> None:
         enforce_inspector_font(self.root)
         for widget in self.root.findChildren(QWidget):
+            # Observe this inspector only. An application-wide filter also
+            # inspected every event while unrelated lazy pages were built.
+            if widget not in self._watched_widgets:
+                widget.installEventFilter(self)
+                self._watched_widgets.add(widget)
             enforce_inspector_font(widget)
             if not isinstance(widget, CONTROL_TYPES) or self._is_internal_editor(widget):
                 continue
@@ -61,6 +68,9 @@ class InspectorControlHeights(QObject):
         for group in self.grouped_content.findChildren(CollapsibleGroupBox):
             group.use_compact_header()
             self._align_form_labels(group.layout())
+        panels = self.grouped_content.layout()
+        for index in range(panels.count()):
+            self._align_form_labels(panels.itemAt(index).widget().layout())
 
     def _align_form_labels(self, layout) -> None:
         labels = []

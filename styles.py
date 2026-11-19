@@ -4,7 +4,6 @@ from constants import (
     C_ERROR_BG, C_ERROR_TEXT,
     C_TEXT_BLUE,
     DROPDOWN_BACKGROUND,
-    SECTION_ADVANCED_AXIS_MENU_BUTTON_WIDTH,
 )
 from resources import image_asset_path
 from ui_components.datenburg_theme import datenburg_stylesheet
@@ -331,165 +330,52 @@ def get_global_stylesheet(theme: dict | None = None) -> str:
         """ + datenburg_stylesheet()
 
 
-def get_section_control_stylesheet(theme: dict | None = None) -> str:
-    theme = theme or {}
-    c_bg_panel = theme.get("bg_panel", C_BG_PANEL)
-    c_border = theme.get("border", C_BORDER)
-    c_btn_blue = theme.get("btn_blue", C_BTN_BLUE)
-    c_btn_green = theme.get("btn_green", C_BTN_GREEN)
-    text_primary = theme.get("text_primary", C_TEXT_BLUE)
-    text_secondary = "#5F6B7C"
-    field_bg = "#FFFFFF"
-    field_border = "#B8C3D1"
-    field_focus = "#7F8B9D"
-    disabled_bg = "#EEF2F8"
+_SECTION_DIALOG_SURFACES = """
+    QFrame#sectionSettingsPanel, QFrame#sectionCommandPanel {
+        background: #FCFCFB; border: 1px solid #D5DBE2; border-radius: 7px;
+    }
+    QFrame#sectionSettingsPanel QLabel, QLabel#sectionAdvancedStatus {
+        color: #475569; font-size: 11px; font-weight: 400; padding: 0;
+    }
+    QPushButton {
+        background: #F1F5F9; color: #0F172A; border: 1px solid #A6B8CA;
+        border-radius: 4px; padding: 0; font-size: 11px; font-weight: 400;
+    }
+    QPushButton:checked, QPushButton[primary="true"] {
+        background: #285EA6; color: white; border-color: #A6B8CA;
+    }
+    QPushButton:hover { border-color: #3B82F6; }
+    QPushButton:focus { border-color: #2563EB; outline: 1px solid #2563EB; }
+    QPushButton:pressed { background: #D7E6F6; color: #0F172A; }
+    QPushButton:disabled {
+        background: #E9EDF2; color: #526174; border-color: #CBD5E1;
+    }
+    QAbstractSpinBox QLineEdit { border: none; background: transparent; padding: 0; }
+    QAbstractSpinBox:disabled { background: #F1F5F9; color: #526174; }
+"""
 
-    return f"""
-        QDialog#SectionControlDialog {{
-            background: {c_bg_panel};
-            border: 1px solid {c_border};
-            border-radius: 14px;
-        }}
-        QLabel#sectionHeader {{
-            color: #0f172a;
-            font-size: 11px;
-            font-weight: 700;
-            margin-bottom: 4px;
-            margin-top: 2px;
-            letter-spacing: 0.2px;
-            border: none;
-        }}
-        QPushButton#sectionColorPreview {{
-            border: 1px solid #0f172a;
-            border-radius: 2px;
-            padding: 0px;
-            min-width: 26px;
-            max-width: 26px;
-            min-height: 24px;
-            max-height: 24px;
-            text-align: center;
-        }}
-        QCheckBox {{
-            color: {text_primary};
-            font-size: 11px;
-            spacing: 8px;
-        }}
-        QCheckBox::indicator {{
-            width: 16px;
-            height: 16px;
-            border: 1.5px solid {field_border};
-            border-radius: 5px;
-            background: {field_bg};
-        }}
-        QCheckBox::indicator:checked {{
-            background: {c_btn_green};
-            border: 1.5px solid {c_btn_green};
-        }}
-        QCheckBox::indicator:hover {{
-            border: 1.5px solid {field_focus};
-        }}
-        QComboBox {{
-            border: 1px solid {field_border};
-            border-radius: 8px;
-            background: {field_bg};
-            padding: 4px 0px 4px 10px;
-            min-height: 24px;
-            max-height: 24px;
-            font-size: 10px;
-            color: {text_secondary};
-            min-width: 130px;
-        }}
-        QDoubleSpinBox {{
-            border: 1px solid {field_border};
-            border-radius: 2px;
-            background: {field_bg};
-            padding: 3px 6px;
-            min-height: 24px;
-            max-height: 24px;
-            color: {text_primary};
-            font-size: 11px;
-        }}
+
+def get_section_control_stylesheet(theme: dict | None = None) -> str:
+    accent = (theme or {}).get("btn_blue", C_BTN_BLUE)
+    return datenburg_stylesheet() + _SECTION_DIALOG_SURFACES + f"""
         QWidget#sectionAreaBar {{
-            background: #F2C94C;
-            border: 1px solid #D0B84A;
-            border-radius: 8px;
-            padding: 0px 10px;
+            background: #E5ECF4; border: 1px solid #D5DBE2; border-radius: 5px;
         }}
-        QLabel#sectionAreaLabel {{
-            color: #1F2937;
-            font-size: 11px;
-            font-weight: 700;
-            letter-spacing: 0.2px;
-            min-height: 24px;
-        }}
-        QDoubleSpinBox:disabled,
-        QComboBox:disabled,
-        QPushButton:disabled {{
-            background: {disabled_bg};
-            color: #94A3B8;
-            border-color: #CBD5E1;
-        }}
-        QDoubleSpinBox::up-button,
-        QDoubleSpinBox::down-button {{
-            width: 0px;
-        }}
-        QPushButton#sectionAxisButton {{
-            min-width: 34px;
-            min-height: 26px;
-            max-height: 26px;
-            border-radius: 2px;
-            border: 1px solid {field_border};
-            background: {field_bg};
-            color: {text_primary};
-            font-weight: 400;
-        }}
-        QPushButton#sectionAxisButton:checked {{
-            background: #DDE8FF;
-            border-color: {c_btn_blue};
-            color: #0B1730;
-        }}
-        QPushButton#sectionAxisButton:hover:unchecked {{
-            border-color: {field_focus};
-        }}
-        QPushButton#sectionStepButton {{
-            min-width: 30px;
-            min-height: 24px;
-            max-height: 24px;
-            border-radius: 2px;
-            border: 1px solid {field_border};
-            background: {field_bg};
-            padding: 0px;
-        }}
-        QPushButton#sectionStepButton:pressed {{
-            background: #E2E8F0;
-        }}
+        QLabel#sectionAreaLabel {{ color: #0F172A; font-size: 12px; font-weight: 400; }}
         QSlider::groove:horizontal {{
-            height: 6px;
-            border-radius: 3px;
-            background: #D9E2EC;
+            height: 6px; border-radius: 3px; background: #D9E2EC;
         }}
-        QSlider::sub-page:horizontal {{
-            border-radius: 3px;
-            background: {c_btn_blue};
-        }}
+        QSlider::sub-page:horizontal {{ border-radius: 3px; background: {accent}; }}
         QSlider::handle:horizontal {{
-            width: 16px;
-            height: 16px;
-            margin: -5px 0;
-            border-radius: 8px;
-            background: {field_bg};
-            border: 1.5px solid {field_focus};
+            width: 14px; height: 14px; margin: -5px 0; border-radius: 8px;
+            background: #FFFFFF; border: 1px solid #64748B;
         }}
-        QPushButton {{
-            font-family: "Segoe UI", "Inter", "Arial";
+        QSlider::handle:horizontal:hover, QSlider::handle:horizontal:focus {{
+            border-color: {accent};
         }}
-        QCheckBox,
-        QLabel,
-        QComboBox,
-        QDoubleSpinBox {{
-            font-family: "Segoe UI", "Inter", "Arial";
-        }}
-        """
+        QSlider::sub-page:horizontal:disabled {{ background: #CBD5E1; }}
+        QSlider::handle:horizontal:disabled {{ background: #F1F5F9; border-color: #CBD5E1; }}
+    """
 
 
 def get_export_dialog_stylesheet(theme: dict | None = None) -> str:
@@ -597,214 +483,38 @@ def get_export_dialog_stylesheet(theme: dict | None = None) -> str:
 
 
 def get_section_advanced_stylesheet(theme: dict | None = None) -> str:
-    theme = theme or {}
-    c_bg_panel = theme.get("bg_panel", C_BG_PANEL)
-    c_bg_soft = theme.get("bg_soft", C_BG_SOFT)
-    c_border = theme.get("border", C_BORDER)
-    c_btn_green = theme.get("btn_green", C_BTN_GREEN)
-    c_btn_blue = theme.get("btn_blue", C_BTN_BLUE)
-    text_primary = theme.get("text_primary", C_TEXT_BLUE)
-    field_border = "#B8C3D1"
-    stepper_up_icon = image_asset_path("spin-up-blue.svg").as_posix()
-    stepper_down_icon = image_asset_path("spin-down-blue.svg").as_posix()
-
-    return f"""
-        QDialog#SectionAdvancedDialog {{
-            background: {c_bg_panel};
-            border: 1px solid {c_border};
-            border-radius: 12px;
-        }}
-        QLabel#sectionAdvancedStatus {{
-            color: {text_primary};
-            font-size: 11px;
-            font-weight: 700;
-        }}
-        QLabel#sectionAdvancedControlLabel {{
-            color: {text_primary};
-            font-size: 12pt;
-            font-weight: 400;
-            padding: 0px;
-            margin: 0px;
-        }}
-        QSpinBox#sectionAdvancedPrecisionSpin,
-        QSpinBox#sectionAdvancedRangeSpin,
-        QComboBox#sectionAdvancedSampleCombo {{
-            background: #E5E7EB;
-            color: #111827;
-            border: 1px solid {field_border};
-            border-radius: 5px;
-            padding: 0px;
-            min-height: 25px;
-            max-height: 25px;
-            font-size: 11px;
-            font-weight: 700;
-            selection-background-color: #BFDBFE;
-            selection-color: #0F172A;
-        }}
-        QSpinBox#sectionAdvancedPrecisionSpin QLineEdit,
-        QSpinBox#sectionAdvancedRangeSpin QLineEdit {{
-            padding: 0px;
-            margin: 0px;
-        }}
-        QComboBox#sectionAdvancedSampleCombo {{
-            background: {DROPDOWN_BACKGROUND};
-            min-height: 25px;
-            max-height: 25px;
-            padding: 0px 6px;
+    progress = (theme or {}).get("btn_green", C_BTN_GREEN)
+    arrow = image_asset_path("spin-down-blue.svg").as_posix()
+    return datenburg_stylesheet() + _SECTION_DIALOG_SURFACES + f"""
+        QWidget#sectionProfileChart, QTableWidget {{
+            background: #FFFFFF; border: 1px solid #D5DBE2; border-radius: 7px;
         }}
         QToolButton#sectionAdvancedAxisButton {{
-            background: #F8FAFC;
-            color: #0F172A;
-            border: 1px solid #000000;
-            border-radius: 2px;
-            padding: 0px;
-            min-width: {SECTION_ADVANCED_AXIS_MENU_BUTTON_WIDTH}px;
-            max-width: {SECTION_ADVANCED_AXIS_MENU_BUTTON_WIDTH}px;
-            min-height: 25px;
-            max-height: 25px;
-            font-size: 10pt;
-            font-weight: 400;
+            background: #FFFFFF; color: #0F172A; border: 1px solid #CBD5E1;
+            border-radius: 4px; padding: 0 10px 0 0; font-size: 11px; font-weight: 400;
         }}
-        QToolButton#sectionAdvancedAxisButton:hover {{
-            background: #FFFFFF;
-        }}
-        QToolButton#sectionAdvancedAxisButton:pressed {{
-            background: #BFDBFE;
-        }}
+        QToolButton#sectionAdvancedAxisButton:hover {{ border-color: #93C5FD; }}
+        QToolButton#sectionAdvancedAxisButton:focus {{ border-color: #3B82F6; }}
+        QToolButton#sectionAdvancedAxisButton:pressed {{ background: #EFF6FF; }}
         QToolButton#sectionAdvancedAxisButton::menu-indicator {{
-            subcontrol-origin: padding;
-            subcontrol-position: bottom right;
-            width: 12px;
-            height: 12px;
-            right: 1px;
-            bottom: 1px;
+            image: url("{arrow}"); subcontrol-origin: padding;
+            subcontrol-position: center right; right: 4px; width: 8px; height: 8px;
         }}
         QMenu#sectionAdvancedAxisMenu {{
-            background: #FFFFFF;
-            color: #0F172A;
-            border: 1px solid #000000;
-            border-radius: 2px;
-            padding: 0px;
-        }}
-        QMenu#sectionAdvancedAxisMenu::item {{
-            min-width: 36px;
-            min-height: 24px;
-            padding: 0px;
-            text-align: center;
-        }}
-        QMenu#sectionAdvancedAxisMenu::item:selected {{
-            background: #DBEAFE;
+            background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 4px; padding: 2px;
         }}
         QPushButton#sectionAdvancedAxisMenuItem {{
-            background: #FFFFFF;
-            color: #0F172A;
-            border: none;
-            border-radius: 0px;
-            padding: 0px;
-            text-align: center;
-            font-size: 10pt;
-            font-weight: 400;
+            background: #FFFFFF; border: 1px solid transparent;
         }}
-        QPushButton#sectionAdvancedAxisMenuItem:hover {{
-            background: #DBEAFE;
-        }}
-        QSpinBox#sectionAdvancedPrecisionSpin:hover,
-        QSpinBox#sectionAdvancedRangeSpin:hover,
-        QComboBox#sectionAdvancedSampleCombo:hover {{
-            background: {DROPDOWN_BACKGROUND};
-            border-color: #6B7280;
-        }}
-        QToolButton#sectionAdvancedAxisButton:focus,
-        QSpinBox#sectionAdvancedPrecisionSpin:focus,
-        QSpinBox#sectionAdvancedRangeSpin:focus,
-        QComboBox#sectionAdvancedSampleCombo:focus {{
-            border: 1px solid {c_btn_blue};
-            background: #FCFDFF;
-        }}
-        QSpinBox#sectionAdvancedPrecisionSpin::up-button,
-        QSpinBox#sectionAdvancedPrecisionSpin::down-button,
-        QSpinBox#sectionAdvancedRangeSpin::up-button,
-        QSpinBox#sectionAdvancedRangeSpin::down-button {{
-            width: 16px;
-            border: none;
-            border-radius: 4px;
-            background: transparent;
-            margin: 0px;
-            padding: 0px;
-        }}
-        QSpinBox#sectionAdvancedPrecisionSpin::up-button,
-        QSpinBox#sectionAdvancedRangeSpin::up-button {{
-            subcontrol-origin: padding;
-            subcontrol-position: top right;
-            right: 2px;
-            top: 1px;
-            height: 11px;
-        }}
-        QSpinBox#sectionAdvancedPrecisionSpin::down-button,
-        QSpinBox#sectionAdvancedRangeSpin::down-button {{
-            subcontrol-origin: padding;
-            subcontrol-position: bottom right;
-            right: 2px;
-            bottom: 1px;
-            height: 11px;
-        }}
-        QSpinBox#sectionAdvancedPrecisionSpin::up-arrow,
-        QSpinBox#sectionAdvancedRangeSpin::up-arrow {{
-            image: url({stepper_up_icon});
-            width: 8px;
-            height: 8px;
-        }}
-        QSpinBox#sectionAdvancedPrecisionSpin::down-arrow,
-        QSpinBox#sectionAdvancedRangeSpin::down-arrow {{
-            image: url({stepper_down_icon});
-            width: 8px;
-            height: 8px;
-        }}
-        QSpinBox#sectionAdvancedPrecisionSpin::up-button:hover,
-        QSpinBox#sectionAdvancedPrecisionSpin::down-button:hover,
-        QSpinBox#sectionAdvancedRangeSpin::up-button:hover,
-        QSpinBox#sectionAdvancedRangeSpin::down-button:hover {{
-            background: rgba(37, 99, 235, 0.10);
-        }}
-        QSpinBox#sectionAdvancedPrecisionSpin::up-button:pressed,
-        QSpinBox#sectionAdvancedPrecisionSpin::down-button:pressed,
-        QSpinBox#sectionAdvancedRangeSpin::up-button:pressed,
-        QSpinBox#sectionAdvancedRangeSpin::down-button:pressed {{
-            background: rgba(37, 99, 235, 0.18);
-        }}
-        QPushButton#sectionAdvancedCalculateButton,
-        QPushButton#sectionAdvancedExportButton {{
-            min-height: 26px;
-            max-height: 26px;
-            border-radius: 2px;
-            padding: 0px;
-            font-size: 11px;
-            font-weight: 400;
-        }}
-        QPushButton#sectionAdvancedCalculateButton {{
-            background: {c_btn_green};
-            border: 1px solid {c_btn_green};
-            color: #FFFFFF;
-        }}
-        QPushButton#sectionAdvancedExportButton {{
-            background: {c_btn_blue};
-            border: 1px solid {c_btn_blue};
-            color: #FFFFFF;
-        }}
-        QPushButton:disabled {{
-            background: #EEF2F8;
-            border-color: #CBD5E1;
-            color: #94A3B8;
+        QPushButton#sectionAdvancedAxisMenuItem:hover,
+        QPushButton#sectionAdvancedAxisMenuItem:focus {{
+            background: #DBEAFE; border-color: #93C5FD;
         }}
         QProgressBar#sectionAdvancedProgressBar {{
-            background: {c_bg_soft};
-            border: 1px solid #C9D5C7;
-            border-radius: 5px;
-            text-align: center;
+            background: #E5ECF4; border: 1px solid #D5DBE2; border-radius: 5px;
         }}
         QProgressBar#sectionAdvancedProgressBar::chunk {{
-            background: {c_btn_green};
-            border-radius: 4px;
+            background: {progress}; border-radius: 4px;
         }}
     """
 

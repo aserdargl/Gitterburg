@@ -111,7 +111,7 @@ def texture_page_factory(qt_application):
         for name in (
             "_clear_brick_pattern_preview", "_restore_texture_preview_mesh", "_update_texture_history_controls",
             "apply_selected_surface_remesh", "apply_subdivision", "choose_advanced_brick_color",
-            "choose_workspace_object", "clear_faces", "delete_texture_operation_nodes",
+            "clear_faces", "delete_texture_operation_nodes",
             "edit_applied_advanced_brick_pattern", "edit_texture_operation_node", "import_texture_stl",
             "load_image_file", "on_brush_radius_changed", "on_surface_angle_changed",
             "preview_texture_operation", "redo_texture_geometry", "rotate_advanced_brick_angle_quarter_turn",

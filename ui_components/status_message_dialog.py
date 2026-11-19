@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from constants import C_BORDER
+from services.window_size_state import bind_window_size_state
 from .status_message_dialog_constants import (
     STATUS_MESSAGE_DIALOG_HEIGHT,
     STATUS_MESSAGE_DIALOG_TITLE,
@@ -60,8 +61,10 @@ class StatusMessageDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=self)
         buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
-        layout.addWidget(self._create_splitter(), 1)
+        splitter = self._create_splitter()
+        layout.addWidget(splitter, 1)
         layout.addWidget(buttons)
+        bind_window_size_state(self, splitter=splitter)
 
     def _create_splitter(self) -> QSplitter:
         splitter = QSplitter(Qt.Orientation.Horizontal, self)

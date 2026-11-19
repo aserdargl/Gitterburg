@@ -238,6 +238,33 @@ def view_tool_button_style(active: bool = False) -> str:
     return _toolbar_style("#FFFFFF", "#18212F", "#CBD5E1")
 
 
+def viewport_toolbar_button_style(
+    *, primary: bool = False, checked_color: str | None = None, material_color: str | None = None,
+) -> str:
+    """Keep each View and Display button visibly framed in every state."""
+    selector = 'QPushButton[viewportToolbarButton="true"]'
+    background = "#285EA6" if primary else "#F1F5F9"
+    foreground = "#FFFFFF" if primary else "#0F172A"
+    pressed_background = "#1E4D8D" if primary else "#A9CCF6"
+    if material_color is not None:
+        background = pressed_background = _normalized_hex_color(material_color)
+        foreground = _contrast_text_color(background)
+    checked_background = checked_color or "#BFDBFE"
+    checked_foreground = "#FFFFFF" if checked_color else foreground
+    checked_pressed = "#1E4D8D" if checked_color else "#A9CCF6"
+    return (
+        f"{selector} {{ background: {background}; color: {foreground}; border: 1px solid #A6B8CA; "
+        "border-radius: 4px; padding: 0px; text-align: center; font-size: 11px; font-weight: 400; }"
+        f"{selector}:hover {{ border-color: #3978BE; }}"
+        f"{selector}:checked {{ background: {checked_background}; color: {checked_foreground}; border-color: #285EA6; }}"
+        f"{selector}:checked:hover {{ border-color: #1E4D8D; }}"
+        f"{selector}:pressed {{ background: {pressed_background}; border-color: #285EA6; }}"
+        f"{selector}:checked:pressed {{ background: {checked_pressed}; }}"
+        f"{selector}:focus, {selector}:checked:focus {{ border-color: #172554; }}"
+        f"{selector}:disabled, {selector}:checked:disabled {{ background: #E9EDF2; color: #64748B; border-color: #CBD5E1; }}"
+    )
+
+
 def display_toggle_button_style(active: bool = False, font_px: str = DISPLAY_CONTROL_FONT_SIZE, checked_color: str | None = None) -> str:
     """Return the shared display toggle button style."""
     checked_bg = checked_color or "#6C735B"
@@ -251,7 +278,7 @@ def display_control_group_style() -> str:
     """Return the shared group title font for right-side display controls."""
     return (
         "QGroupBox { "
-        f"font-size: {DISPLAY_CONTROL_FONT_SIZE}; font-weight: 400; "
+        f"font-size: {DISPLAY_CONTROL_FONT_SIZE}; font-weight: 400; margin-top: 13px; padding-top: 0; "
         "}"
         "QGroupBox::title { "
         f"background: {C_BG_PANEL}; padding: 0px 4px; "

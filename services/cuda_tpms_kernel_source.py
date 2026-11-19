@@ -1,3 +1,6 @@
+from services.tpms_kernel_catalog import TPMS_NODAL_KERNEL_CASES
+
+
 CUDA_TPMS_KERNEL_NAME = "evaluate_tpms"
 
 CUDA_TPMS_KERNEL = r"""
@@ -43,6 +46,7 @@ void evaluate_tpms(
         case 16: value = 4.0f*(cx*cy + cy*cz + cz*cx) - 3.0f*cx*cy*cz; break;
         case 17: value = cx+cy+cz + cx*cy + cy*cz + cz*cx; break;
         case 18: value = 0.5f*(cx+cy+cz) + cx*cy*cz; break;
+""" + TPMS_NODAL_KERNEL_CASES + """
     }
     output[index] = value;
 }

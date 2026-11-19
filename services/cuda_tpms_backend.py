@@ -286,8 +286,12 @@ def _surface_result(cupy, field, signed, request, mesh):
     owned_mask = request.grid.mask[owned]
     device_mask = cupy.asarray(owned_mask)
     solid = int(cupy.count_nonzero((signed[owned] <= 0.0) & device_mask).get())
+    base = None
+    if request.capture_base_section:
+        base = cupy.asnumpy(signed[owned[0], owned[1], owned[2].start])
     return SurfaceComputeResult(
         *mesh, sample, solid, int(np.count_nonzero(owned_mask)),
+        base,
     )
 
 

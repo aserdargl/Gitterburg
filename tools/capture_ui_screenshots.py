@@ -308,6 +308,8 @@ def main(argv: list[str] | None = None) -> int:
     os.environ.setdefault("QT_SCALE_FACTOR", "1")
 
     app = QApplication.instance() or QApplication([sys.argv[0], "--ui-screenshot"])
+    from ui_components.window_caption_service import install_window_captions
+    install_window_captions(app)
     if os.name == "nt" and not QFontDatabase.families():
         QFontDatabase.addApplicationFont(str(Path(os.environ["WINDIR"]) / "Fonts" / "segoeui.ttf"))
 

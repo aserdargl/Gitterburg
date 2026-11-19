@@ -24,6 +24,7 @@ These rules apply to this repository unless a more specific instruction is added
 
 ## UI Change Rules
 
+- Use the application-wide Datenburg-style window caption for regular desktop windows and dialogs. Install it at each Qt entry point and use the shared geometry persistence for resizable windows.
 - Read `STYLE_GUIDE.md` and `UI_RULES.md` before changing layout, spacing, colors, widgets, or screenshots.
 - Prefer shared colors in `constants.py` and shared stylesheet rules in `styles.py`.
 - Use inline `setStyleSheet()` only for component-local state or when the existing component already owns its styling locally.

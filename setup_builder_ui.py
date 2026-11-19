@@ -341,10 +341,12 @@ BUILDER_NAME = "SetUpMaker"
 def main() -> None:
     """Launch the standalone Gitterburg SetUpMaker."""
     from PySide6.QtWidgets import QApplication
+    from ui_components.window_caption_service import install_window_captions
     import sys
 
     app = QApplication(sys.argv)
     configure_application(app)
+    install_window_captions(app)
     window = SetupBuilderWindow()
     window.show()
     sys.exit(app.exec())

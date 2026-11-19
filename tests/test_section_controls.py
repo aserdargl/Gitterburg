@@ -4,13 +4,12 @@ from unittest.mock import Mock
 import pytest
 import numpy as np
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QAbstractItemView, QLabel, QPushButton, QSpinBox, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QLabel, QPushButton, QSpinBox, QWidget
 from constants import (SECTION_POSITION_MIN, SECTION_POSITION_MAX, SECTION_ANALYSIS_SAMPLE_MIN,
-                       SECTION_ANALYSIS_SAMPLE_MAX, SECTION_ADVANCED_PRECISION_SPINBOX_WIDTH,
-                       SECTION_ADVANCED_CONTROL_LABEL_HEIGHT, C_BTN_GREEN)
+                       SECTION_ANALYSIS_SAMPLE_MAX, SECTION_ADVANCED_PRECISION_SPINBOX_WIDTH, C_BTN_GREEN)
 from source_behavior_fixtures import clean_widgets as clean_widgets
 from ui_components.appearance_section_mixin import AppearanceSectionMixin, _SectionProfileWorker
-from ui_components.section_control_dialog import SectionControlDialog, SectionAdvancedDialog
+from ui_components.section_control_dialog import SectionControlDialog, SectionAdvancedPage
 from ui_components.custom_widgets import _NoScrollSlider
 from ui_components.render_mixin import RenderMixin
 
@@ -24,7 +23,6 @@ class SectionHost(AppearanceSectionMixin, QWidget):
         self.current_model = None
         self.section_area_is_exact = False
         self.section_control_dialog = None
-        self.section_advanced_dialog = None
         self.current_mode = "Normal"
         self.status = Mock()
         self._refresh_section_controls = Mock()
@@ -42,17 +40,38 @@ def host(clean_widgets, monkeypatch):
 
 @pytest.fixture
 def dialogs(host):
-    return host, SectionControlDialog(host), SectionAdvancedDialog(host)
+    control = SectionControlDialog(host)
+    return host, control, control.advanced_page
 
-def test_floating_dialog_owns_section_slider(dialogs):
-    host, control, advanced = dialogs
+def test_section_tab_owns_slider_and_cut_color(dialogs):
+    host, control, _ = dialogs
     assert control.parentWidget() is host
     assert isinstance(control.slider, _NoScrollSlider)
-    labels = {b.text() for b in control.findChildren(QPushButton)}
-    assert not {"Cut color", "Highlight", "Solid"}.intersection(labels)
-    assert not hasattr(control, "highlight_toggle_button")
-    assert not hasattr(control, "solid_toggle_button")
-    assert not any("section_cap" in key for key in vars(host))
+    host._apply_section_plane_now = Mock()
+    control.sync_from_app()
+    assert not control.color_combo.isEnabled()
+    control.cap_checkbox.click()
+    assert host.section_cap_enabled
+    host._apply_section_plane_now.assert_called_once_with()
+    control.sync_from_app()
+    assert control.color_combo.isEnabled()
+    index = control.color_combo.findText("Blue")
+    control.color_combo.activated.emit(index)
+    assert host.section_cap_color == "#2A4D78"
+    host._set_section_cap_color("#123456")
+    control.sync_from_app()
+    assert control.color_combo.currentData() == "#123456"
+
+
+def test_section_axis_and_position_controls_share_the_same_start(dialogs):
+    _, control, _ = dialogs
+    control.show()
+    QApplication.processEvents()
+    assert control.minus_button.x() == control.axis_buttons["X"].x()
+    position_controls = (control.minus_button, control.plus_button, control.spin)
+    assert len({widget.y() for widget in position_controls}) == 1
+    assert len({widget.height() for widget in position_controls}) == 1
+
 
 def test_section_percent_control_uses_zero_to_hundred(dialogs):
     host, control, _ = dialogs
@@ -73,18 +92,28 @@ def test_section_percent_control_uses_zero_to_hundred(dialogs):
     assert tuple(normal) == (0, 0, 1)
     assert tuple(origin) == (5, 10, 10)
 
-def test_advanced_button_is_active_only_when_dialog_is_visible(dialogs):
+def test_advanced_tab_shares_the_section_window_width(dialogs):
     host, control, advanced = dialogs
-    host.section_advanced_dialog = advanced
+    from constants import SECTION_DIALOG_WIDTH
+
+    host._section_advanced_sample_options = lambda: [(0, "Sample 1")]
     control.sync_from_app()
-    inactive = control.advanced_button.styleSheet()
-    assert control.advanced_button.isEnabled()
-    advanced.show()
+    control.show()
+    QApplication.processEvents()
+    assert control.width() == SECTION_DIALOG_WIDTH
+    for width in (SECTION_DIALOG_WIDTH, 600):
+        control.resize(width, control.height())
+        for index in (1, 0):
+            control.tabs.setCurrentIndex(index)
+            QApplication.processEvents()
+            assert control.width() == width
+            assert advanced.isVisible() == (index == 1)
+            if index == 1:
+                bottom = advanced.export_button.mapTo(control, advanced.export_button.rect().bottomLeft())
+                assert control.rect().contains(bottom)
+    host.current_mesh = None
     control.sync_from_app()
-    assert control.advanced_button.styleSheet() != inactive
-    advanced.hide()
-    control.sync_from_app()
-    assert control.advanced_button.styleSheet() == inactive
+    assert not control.tabs.isTabEnabled(1)
 
 def test_section_dialog_close_disables_section_button(host):
     host.open_section_control_dialog()
@@ -143,46 +172,78 @@ def test_section_profile_precision_axis_range_and_samples(dialogs):
 
 def test_section_advanced_calculate_button_starts_only_on_click(host):
     host._start_section_profile_worker = Mock()
-    host.open_section_advanced_dialog()
-    dialog = host.section_advanced_dialog
+    host.open_section_control_dialog()
+    host.section_control_dialog.tabs.setCurrentIndex(1)
+    dialog = host.section_control_dialog.advanced_page
     host._start_section_profile_worker.assert_not_called()
     assert dialog.calculate_button.isEnabled()
     dialog.calculate_button.click()
     host._start_section_profile_worker.assert_called_once_with(dialog)
     assert not dialog.calculate_button.isEnabled()
 
-def test_section_advanced_dialog_has_owner_window(host):
-    host.open_section_control_dialog()
-    host.open_section_advanced_dialog()
-    assert host.section_advanced_dialog.parentWidget() is host.section_control_dialog
-    host.section_control_dialog.hide()
-    host.open_section_advanced_dialog()
-    assert host.section_advanced_dialog.parentWidget() is host
+def test_section_dialog_restores_normal_and_maximized_geometry(host, tmp_path, monkeypatch):
+    from services.window_size_state import bind_window_size_state
+
+    monkeypatch.setattr(
+        "ui_components.section_control_dialog.bind_window_size_state",
+        lambda window, key: bind_window_size_state(window, key, tmp_path / "geometry.json"),
+    )
+    dialog = SectionControlDialog(host)
+    dialog.resize(630, 460)
+    dialog.move(65, 80)
+    dialog.show()
+    QApplication.processEvents()
+    normal = dialog.geometry()
+    dialog.showMaximized()
+    QApplication.processEvents()
+    dialog.close()
+    reopened = SectionControlDialog(host)
+    reopened.show()
+    QApplication.processEvents()
+    assert reopened.isMaximized()
+    reopened.showNormal()
+    QApplication.processEvents()
+    assert reopened.geometry() == normal
 
 def test_section_advanced_shows_green_progress_bar(dialogs):
-    _, _, dialog = dialogs
+    _, control, dialog = dialogs
+    control.tabs.setCurrentIndex(1)
     dialog.ensurePolished()
     dialog.set_profile_progress(3, 4)
     assert dialog.progress_bar.value() == 75
     assert "75%" in dialog.status_label.text()
     assert dialog.progress_bar.objectName() == "sectionAdvancedProgressBar"
-    dialog.resize(920, 680)
-    dialog.show()
+    control.resize(920, 680)
+    control.show()
     image = dialog.progress_bar.grab().toImage()
     assert any(image.pixelColor(x, image.height() // 2).name().lower() == C_BTN_GREEN.lower() for x in range(image.width() // 2))
 
 def test_section_advanced_buttons_labels_alignment_and_steppers(dialogs):
-    _, _, dialog = dialogs
-    dialog.show()
+    _, control, dialog = dialogs
+    control.tabs.setCurrentIndex(1)
+    dialog.set_sample_options([(0, "Sample 1"), (1, "Sample 2")], 1)
+    control.resize(control.minimumSizeHint())
+    control.show()
+    QApplication.processEvents()
+    fields = (dialog.sample_combo, dialog.axis_button, dialog.start_percent_spin,
+              dialog.end_percent_spin, dialog.precision_spin)
+    assert all(dialog.rect().contains(field.mapTo(dialog, field.rect().bottomRight())) for field in fields)
+    assert len({field.mapTo(dialog, field.rect().topLeft()).y() for field in fields}) == 1
+    assert len({field.height() for field in fields}) == 1
+    assert all(label.height() >= label.sizeHint().height()
+               for label in dialog.findChildren(QLabel, "sectionAdvancedControlLabel"))
+    assert dialog.calculate_button.y() == dialog.export_button.y()
     for button, name in ((dialog.calculate_button, "sectionAdvancedCalculateButton"), (dialog.export_button, "sectionAdvancedExportButton")):
         assert button.objectName() == name
-        container = button.parentWidget()
-        assert container.layout().itemAt(0).widget().height() == SECTION_ADVANCED_CONTROL_LABEL_HEIGHT
-        assert container.layout().indexOf(button) == 1
+        assert button.parentWidget().objectName() == "sectionCommandPanel"
+        assert button.height() == dialog.axis_button.height()
+    for panel in (fields[0].parentWidget().parentWidget(), dialog.chart, dialog.table,
+                  dialog.calculate_button.parentWidget()):
+        assert dialog.rect().contains(panel.geometry())
+    assert dialog.chart.geometry().bottom() < dialog.table.geometry().top()
     assert not any(button.text() == "Close" for button in dialog.findChildren(QPushButton))
     for label in dialog.findChildren(QLabel, "sectionAdvancedControlLabel"):
         label.ensurePolished()
-        assert label.font().pointSize() == 12
         assert not label.font().bold()
     for spin in (dialog.precision_spin, dialog.start_percent_spin, dialog.end_percent_spin):
         assert spin.property("stepperFamily") == "GitterburgCompactStepper"
@@ -219,15 +280,44 @@ def test_section_profile_chart_uses_academic_axes_and_grid(dialogs):
     chart = dialog.chart
     painter = Mock()
     chart.resize(600, 240)
-    chart._draw_chart_frame(painter, chart._plot_rect(), (0, 100, 0, 10))
+    bounds = (0, 100, 0, 10)
+    plot = chart._plot_rect(bounds)
+    chart._draw_chart_frame(painter, plot, bounds)
     labels = [str(call.args[-1]) for call in painter.drawText.call_args_list]
     assert SECTION_PROFILE_TITLE in labels and SECTION_PROFILE_X_LABEL in labels
     assert any(SECTION_PROFILE_Y_LABEL in label for label in labels)
     assert painter.drawLine.call_count == SECTION_PROFILE_TICK_COUNT * 2 + 2
     painter.reset_mock()
-    chart._draw_profile_line(painter, chart._plot_rect(), (0, 100, 0, 10), [(0, 1), (100, 9)])
+    chart._draw_profile_line(painter, plot, bounds, [(0, 1), (100, 9)])
     painter.drawPath.assert_called_once()
     assert painter.drawEllipse.call_count == 2
+
+def test_cut_surface_actor_colors_and_clears_on_disable():
+    import pyvista as pv
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+
+    host = RenderMixin()
+    host.current_mesh = pv.Cube().triangulate()
+    host.section_enabled = True
+    host.section_cap_enabled = True
+    host.section_cap_color = "#2A4D78"
+    host._refresh_embedded_preview = Mock()
+    host.plotter = SimpleNamespace(renderer=Mock(), render=Mock())
+    actor = vtkActor()
+    actor.SetMapper(vtkPolyDataMapper())
+    host.current_mesh_actor = actor
+
+    cap = host._cross_section_mesh((0, 0, 1), (0, 0, 0))
+    host._show_section_cap_mesh(cap)
+    cap_actor = host.current_section_cap_actor
+    assert cap_actor.GetProperty().GetColor() == pytest.approx(pv.Color("#2A4D78").float_rgb)
+    assert not cap_actor.GetPickable()
+    host.plotter.renderer.AddActor.assert_called_once_with(cap_actor)
+    host.section_enabled = False
+    assert host._apply_fast_section_plane()
+    assert host.current_section_cap_actor is None
+    host.plotter.renderer.RemoveActor.assert_called_once_with(cap_actor)
+
 
 def test_cut_face_mesh_is_surface_fill_not_slab():
     import pyvista as pv
@@ -241,7 +331,7 @@ def test_cut_face_mesh_is_surface_fill_not_slab():
 
 
 
-def test_display_dialog_section_cut_controls_stay_inline_and_state_has_no_cap(appearance):
+def test_display_dialog_section_cut_controls_stay_inline(appearance):
     window = appearance
     from PySide6.QtWidgets import QHBoxLayout
     from constants import APPEARANCE_SECTION_GROUP_HEIGHT
@@ -257,7 +347,7 @@ def test_display_dialog_section_cut_controls_stay_inline_and_state_has_no_cap(ap
     color_parent = window.color_pick_button.parentWidget()
     assert color_parent is not None
     appearance = window._project_appearance_state()
-    assert not any("section_cap" in key for key in appearance)
+    assert appearance["section_cap_enabled"] is False
     assert appearance["surface_mesh_edge_color"] == window.surface_mesh_edge_color
     assert appearance["surface_mesh_edge_opacity"] == window.surface_mesh_edge_opacity
 
@@ -329,7 +419,7 @@ def test_profile_worker_keeps_dialog_axis_range_precision_and_sample(host, monke
     worker_factory = Mock()
     monkeypatch.setattr("ui_components.appearance_section_mixin.QThread", DormantThread)
     monkeypatch.setattr("ui_components.appearance_section_mixin._SectionProfileWorker", worker_factory)
-    dialog = SectionAdvancedDialog(host)
+    dialog = SectionAdvancedPage(host)
     dialog._set_axis_button_text("Y")
     dialog.start_percent_spin.setValue(20)
     dialog.end_percent_spin.setValue(70)

@@ -19,6 +19,9 @@ const LONSDALEITE: &str = "Lonsdaleite";
 const OCTO: &str = "Octo";
 const SCHWARZ_H: &str = "Schwarz H";
 const KP_MINIMAL: &str = "KP Minimal";
+const BATWING: &str = "Batwing (genus 25)";
+const MANTA: &str = "Manta (genus 19)";
+const C_I2_Y: &str = "C(I₂−Y**) (PNS)";
 
 type FieldEvaluator = fn(f32, f32, f32) -> f32;
 
@@ -42,6 +45,9 @@ const SUPPORTED_FIELDS: &[(&str, FieldEvaluator)] = &[
     (OCTO, octo),
     (SCHWARZ_H, schwarz_h),
     (KP_MINIMAL, kp_minimal),
+    (BATWING, batwing),
+    (MANTA, manta),
+    (C_I2_Y, c_i2_y),
 ];
 
 /// Evaluate a supported TPMS field over equally sized coordinate arrays.
@@ -173,6 +179,48 @@ fn schwarz_h(x: f32, y: f32, z: f32) -> f32 {
 
 fn kp_minimal(x: f32, y: f32, z: f32) -> f32 {
     0.5 * (x.cos() + y.cos() + z.cos()) + x.cos() * y.cos() * z.cos()
+}
+
+// Brakke model fits and the harmonic order are documented in core/tpms_nodal_fields.py.
+fn batwing(x: f32, y: f32, z: f32) -> f32 {
+    cubic_fourier(
+        x,
+        y,
+        z,
+        [-0.0069, 1.0, -0.0209, 0.0130, -0.0077, 0.0422, -0.0296],
+    )
+}
+
+fn manta(x: f32, y: f32, z: f32) -> f32 {
+    cubic_fourier(
+        x,
+        y,
+        z,
+        [-0.0641, 1.0, -0.2492, 0.0218, 0.0979, 0.0466, 0.0145],
+    )
+}
+
+fn cubic_fourier(x: f32, y: f32, z: f32, [a, b, c, d, e, f, g]: [f32; 7]) -> f32 {
+    let (cx, cy, cz) = (x.cos(), y.cos(), z.cos());
+    let (c2x, c2y, c2z) = ((2.0 * x).cos(), (2.0 * y).cos(), (2.0 * z).cos());
+    let (c3x, c3y, c3z) = ((3.0 * x).cos(), (3.0 * y).cos(), (3.0 * z).cos());
+    a * (cx + cy + cz)
+        + b * cx * cy * cz
+        + c * (cx * (c2y + c2z) + cy * (c2x + c2z) + cz * (c2x + c2y))
+        + d * (c3x + c3y + c3z)
+        + e * (cx * c2y * c2z + cy * c2x * c2z + cz * c2x * c2y)
+        + f * (c3x * cy * cz + c3y * cx * cz + c3z * cx * cy)
+        + g * (c3x * (c2y + c2z) + c3y * (c2x + c2z) + c3z * (c2x + c2y))
+}
+
+fn c_i2_y(x: f32, y: f32, z: f32) -> f32 {
+    let (c2x, c2y, c2z) = ((2.0 * x).cos(), (2.0 * y).cos(), (2.0 * z).cos());
+    2.0 * ((2.0 * x).sin() * y.cos() * z.sin()
+        + x.sin() * (2.0 * y).sin() * z.cos()
+        + x.cos() * y.sin() * (2.0 * z).sin())
+        + c2x * c2y
+        + c2y * c2z
+        + c2x * c2z
 }
 
 #[cfg(test)]

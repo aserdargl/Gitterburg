@@ -1,6 +1,7 @@
 import unittest
 
 import numpy as np
+import pytest
 
 from constants import (
     EXPERIMENTAL_REFERENCE_SUFFIX,
@@ -10,7 +11,18 @@ from constants import (
     TPMS_ITEMS,
 )
 from core.jit_kernels import JIT_TPMS_FUNCTIONS
-from core.libraries import LATTICE_EQUATIONS, TPMS_EQUATIONS, TPMS_FUNCTIONS, get_lattice_equation, tpms_library
+from core.libraries import (
+    LATTICE_EQUATIONS,
+    TPMS_EQUATIONS,
+    TPMS_FUNCTIONS,
+    evaluate_custom_equation,
+    get_lattice_equation,
+    tpms_library,
+    tpms_library_cpu,
+)
+from services.model_service import generate_model
+from services.model_service_constants import STREAMED_GENERATION_REQUESTED_KEY
+from services.tpms_morphology import TPMS_MORPHOLOGY_KEY, TPMS_SHEET, TPMS_SOLID, TPMS_SURFACE
 
 
 LIDINOID_EQUATION = (
@@ -24,6 +36,42 @@ FISCHER_KOCH_Y_EQUATION = (
     "sin(2*X)*sin(Y) + cos(X)*sin(2*Y) + sin(X)*sin(2*Z) + "
     "sin(2*X)*cos(Z) + sin(2*Y)*sin(Z) + cos(Y)*sin(2*Z)"
 )
+
+NEW_TPMS_ITEMS = ("Batwing (genus 25)", "Manta (genus 19)", "C(I₂−Y**) (PNS)")
+
+
+def test_nodal_surfaces_finish_the_built_in_list() -> None:
+    assert TPMS_ITEMS[-3:] == list(NEW_TPMS_ITEMS)
+
+
+@pytest.mark.parametrize("name", NEW_TPMS_ITEMS)
+def test_nodal_surface_equations_match_periodic_runtime_fields(name: str) -> None:
+    axes = _sample_grids()
+    expected = evaluate_custom_equation(get_lattice_equation(name), *axes)
+    np.testing.assert_allclose(TPMS_FUNCTIONS[name](*axes), expected)
+    np.testing.assert_allclose(tpms_library_cpu(name, *axes), expected, atol=1e-6)
+    for axis in range(3):
+        shifted = [grid + 2 * np.pi if idx == axis else grid for idx, grid in enumerate(axes)]
+        np.testing.assert_allclose(TPMS_FUNCTIONS[name](*shifted), expected, atol=1e-6)
+
+
+@pytest.mark.parametrize("name", NEW_TPMS_ITEMS)
+@pytest.mark.parametrize(
+    "morphology, chunked", [(TPMS_SURFACE, False), (TPMS_SHEET, False), (TPMS_SOLID, True)],
+)
+def test_nodal_surfaces_generate_meshes(name: str, morphology: str, chunked: bool) -> None:
+    model = generate_model("Normal", {
+        "length": 4.0, "width": 4.0, "height": 4.0, "mesh": 0.10,
+        "boundary": "Cuboid", "radius": 0.0, "cell": 2.0,
+        "density": 30.0, "tpms": name, "lattice_family": "tpms",
+        TPMS_MORPHOLOGY_KEY: morphology,
+        STREAMED_GENERATION_REQUESTED_KEY: chunked,
+    })
+    assert len(model.vertices) > 0 and len(model.faces) > 0
+    assert np.isfinite(model.vertices).all()
+    assert ("generation_blocks" in model.profile) == chunked
+    expected_density = 0.0 if morphology == TPMS_SURFACE else 0.30
+    assert model.stats.relative_density == pytest.approx(expected_density, abs=0.04)
 
 
 class TpmsEquationCatalogTest(unittest.TestCase):

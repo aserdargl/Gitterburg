@@ -69,7 +69,7 @@ import winreg
 import zipfile
 from pathlib import Path
 from tkinter import BooleanVar, StringVar, Tk, filedialog, messagebox, ttk
-from services.update_installation import register_update_task, replace_application
+from services.update_installation import UPDATE_SCRIPT_NAME, register_update_task, replace_application
 
 
 APP_NAME = "Gitterburg"
@@ -506,7 +506,7 @@ class SetupWizard:
             self.update_install_status("Registering uninstaller...")
             register_uninstaller(target_dir, target_exe, uninstaller_path)
             write_update_state(target_dir)
-            register_update_task(target_dir, bundled_path("gitterburg_auto_update.ps1"))
+            register_update_task(target_dir, bundled_path(UPDATE_SCRIPT_NAME))
             self.update_install_status("Creating Start Menu shortcut...")
             create_start_menu_shortcut(target_exe)
             if self.desktop_shortcut.get():
@@ -552,7 +552,10 @@ def run_silent_update(target: Path) -> int:
         with tempfile.TemporaryDirectory(prefix="GitterburgSetupPayload_") as directory:
             with zipfile.ZipFile(bundled_path(SETUP_ZIP_NAME)) as archive:
                 archive.extractall(directory)
-            replace_application(Path(directory) / APP_NAME, target)
+            source = Path(directory) / APP_NAME
+            if (target / UPDATE_SCRIPT_NAME).is_file():
+                shutil.copy2(bundled_path(UPDATE_SCRIPT_NAME), source / UPDATE_SCRIPT_NAME)
+            replace_application(source, target)
         uninstaller = target / f"Uninstall_{APP_NAME}.cmd"
         register_uninstaller(target, target / f"{APP_NAME}.exe", uninstaller)
         write_update_state(target)
@@ -850,12 +853,12 @@ def write_installer_update_manifest(installer: Path) -> None:
     installer.with_suffix(".update.json").write_text(json.dumps(metadata), encoding="utf-8")
 
 
-def installer_supports_silent_update(installer: Path, sequence: int) -> bool:
+def installer_supports_silent_update(installer: Path, sequence: int, sha256: str | None = None) -> bool:
     """Never advertise silent installation for a legacy or replaced installer."""
     try:
         metadata = json.loads(installer.with_suffix(".update.json").read_text(encoding="utf-8"))
         return (metadata.get("silentUpdate") == 1 and metadata.get("sequence") == sequence
-                and metadata.get("sha256") == installer_sha256(installer))
+                and metadata.get("sha256") == (sha256 or installer_sha256(installer)))
     except (OSError, ValueError, AttributeError):
         return False
 
@@ -929,9 +932,11 @@ def github_release_exists(gh: str, repo: str, version: str) -> bool:
     return gh_command_succeeds(gh, ["release", "view", version, "--repo", repo])
 
 
-def release_notes(version: str, sequence: int, silent_update: bool = False) -> str:
+def release_notes(version: str, sequence: int, silent_update: bool = False, installer_hash: str = "") -> str:
     """Build release notes containing updater metadata."""
     notes = f"{APP_NAME} {version} setup release.\n\nupdateSequence: {sequence}\nreleaseLabel: {json.dumps(version, ensure_ascii=False)}"
+    if installer_hash:
+        notes += f"\ninstallerSha256: {installer_hash}"
     return notes + ("\nsilentUpdate: 1" if silent_update else "")
 
 
@@ -943,7 +948,8 @@ def publish_github_release(installer: Path, version: str, sequence: int, delete_
         raise RuntimeError("GitHub CLI was not found. Install gh and run: gh auth login")
     repo = repo_override or github_repo()
     ensure_github_cli_ready(gh)
-    notes = release_notes(version, sequence, installer_supports_silent_update(installer, sequence))
+    digest = installer_sha256(installer)
+    notes = release_notes(version, sequence, installer_supports_silent_update(installer, sequence, digest), digest)
     if user_notes:
         notes = user_notes + "\n\n" + notes
     tag = artifact_label(normalize_version(version), tag=True)

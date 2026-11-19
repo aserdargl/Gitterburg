@@ -52,14 +52,25 @@ function Invoke-AutomaticUpdate {
     if ($release.body -notmatch 'updateSequence\s*:\s*(\d+)') { return }
     $sequence = [int]$Matches[1]
     if ($sequence -le [int]$current.sequence) { return }
-    $asset = $release.assets | Where-Object {
-        $_.name -match '^(?:[^<>:"/\\|?*\x00-\x1F]+ Gitterburg|V[0-9.]+ SetUp_Gitterburg)\.exe$' -and
-        $_.browser_download_url.StartsWith($assetPrefix, [StringComparison]::Ordinal) -and
-        $_.digest -match '^sha256:[a-fA-F0-9]{64}$'
-    } | Select-Object -First 1
-    if (-not $asset) { throw 'No verified silent-update installer is available.' }
+    $candidates = @($release.assets | Where-Object {
+        (!$_.state -or $_.state -eq 'uploaded') -and $_.name -match '\.exe\z'
+    })
+    $declarations = [regex]::Matches($release.body, '(?im)^installerSha256:[ \t]*([^\r\n]*)')
+    $asset = $null
+    if ($declarations.Count) {
+        $digest = $declarations[$declarations.Count - 1].Groups[1].Value.Trim()
+        if ($digest -match '\A[a-f0-9]{64}\z') {
+            $asset = $candidates | Where-Object { $_.digest -eq "sha256:$digest" } | Select-Object -First 1
+        }
+    } elseif ($candidates.Count -eq 1) {
+        $asset = $candidates[0]
+    }
+    if (-not $asset -or $asset.digest -notmatch '\Asha256:[a-f0-9]{64}\z' -or
+        -not ([string]$asset.browser_download_url).StartsWith($assetPrefix, [StringComparison]::Ordinal)) {
+        throw 'No verified silent-update installer is available.'
+    }
     New-Item -ItemType Directory -Path $cache -Force | Out-Null
-    $installer = Join-Path $cache $asset.name
+    $installer = Join-Path $cache 'setup.exe'
     foreach ($downloadPath in @($installer, "$installer.part")) {
         if ((Test-Path -LiteralPath $downloadPath) -and
             ((Get-Item -LiteralPath $downloadPath -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
