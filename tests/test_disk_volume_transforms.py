@@ -16,7 +16,8 @@ def test_masked_radix_quantiles_are_exact(tmp_path,dtype):
     active=np.random.default_rng(3).random(values.shape)>.3
     volume=DiskVolume(tmp_path/"values.npy",values.shape,dtype)
     mask=DiskVolume(tmp_path/"mask.npy",values.shape,bool)
-    volume.write((slice(None),)*3,values);mask.write((slice(None),)*3,active)
+    volume.write((slice(None),)*3,values)
+    mask.write((slice(None),)*3,active)
     for q in (.01,.37,.9):
         assert volume.quantile(q,100,mask)==pytest.approx(float(np.quantile(values[active],q)),abs=1e-7)
         assert volume.quantile(q,100,mask,method="inverted_cdf")==float(np.quantile(values[active],q,method="inverted_cdf"))
