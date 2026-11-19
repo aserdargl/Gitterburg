@@ -193,7 +193,8 @@ class DiskPorousFields:
                 values=spectrum.read(core)
                 numerator.write(core,(values-scale*(chemical.read(core)-stabilization*values))/
                                 (1+scale*(stabilization+settings.epsilon**2*k2)))
-            spectrum.close(); chemical.close()
+            spectrum.close()
+            chemical.close()
             inverse=disk_fft(numerator,self.directory/f"ifft-{step}",self.target,self.cancel_check,inverse=True)
             numerator.close()
             for start,stop in self.points(field):
@@ -287,7 +288,8 @@ class DiskPorousFields:
                 active=void.flat_read(start,stop)
                 void_count+=int(np.count_nonzero(active))
                 total+=float(distance.flat_read(start,stop)[active].sum())
-            void.close(); distance.close()
+            void.close()
+            distance.close()
             proxy=2*total/void_count if void_count else 0.
             return (abs(void_count/candidate.size-settings.target_porosity)+recon.OBJECTIVE_PORE_WEIGHT*
                     abs(proxy-settings.target_pore_size)/max(settings.target_pore_size,1.))
@@ -312,7 +314,8 @@ class DiskPorousFields:
             if candidate<=best:
                 binary,proposal=proposal,binary
                 best=candidate
-        indices.close(); proposal.close()
+        indices.close()
+        proposal.close()
         for start,stop in self.points(binary):
             binary.flat_write(start,binary.flat_read(start,stop)&self.mask.flat_read(start,stop))
         self.ensure_mixed(binary)
