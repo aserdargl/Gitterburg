@@ -169,10 +169,12 @@ def _build_binary_model(binary,visual,runner,generator,values,target,cancel_chec
                             low=geometry["placement"][normal]-geometry["boundary_left"][normal]
                             panels=((positions>=0)&(positions<binary.shape[normal]+2*low)
                                     &((positions<low)|(positions>=low+binary.shape[normal])))
-                            shape=[1,1,1]; shape[normal]=len(panels)
+                            shape=[1,1,1]
+                            shape[normal]=len(panels)
                             core |= np.broadcast_to(panels.reshape(shape),core.shape)
                     except _NeedVolume as request:
-                        state.collect(request); missing=True
+                        state.collect(request)
+                        missing=True
                         continue
                 mask=boundary_mask(*object_xyz,tuple(geometry["object_lengths"]),str(values.get("boundary","Cuboid")),float(values.get("radius",1.)))
                 layer=boundary_layer_mask(*object_xyz,tuple(geometry["object_lengths"]),values)
