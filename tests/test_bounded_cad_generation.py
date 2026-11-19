@@ -45,8 +45,10 @@ def test_chunked_npz_roundtrip_does_not_materialize(monkeypatch,tmp_path):
         chunks.append(MeshChunk(model.vertices[face],np.array([[0,1,2]],np.int32)))
     field=DiskScalarField(model.solid_signed_field.shape)
     field[(slice(None),)*3]=model.solid_signed_field
-    model.vertices=np.empty((0,3),np.float64);model.faces=np.empty((0,3),np.int32)
-    model.mesh_chunks=chunks;model.solid_field_store=field
+    model.vertices=np.empty((0,3),np.float64)
+    model.faces=np.empty((0,3),np.int32)
+    model.mesh_chunks=chunks
+    model.solid_field_store=field
     for name in ("raw_field_store","threshold_field_store"):
         store=DiskScalarField(field.shape)
         store[(slice(None),)*3]=model.solid_signed_field+2
@@ -81,7 +83,8 @@ def test_chunked_mesh_formats_share_vertices_without_materializing(tmp_path,kind
     for face in model.faces:
         chunks.append(MeshChunk(model.vertices[face],np.asarray([[0,1,2]],np.int32)))
     model.mesh_chunks=chunks
-    model.vertices=np.empty((0,3));model.faces=np.empty((0,3),np.int32)
+    model.vertices=np.empty((0,3))
+    model.faces=np.empty((0,3),np.int32)
     monkeypatch.setattr("services.model_mesh_parts.materialize_model_mesh",
                         lambda *a:pytest.fail("Export materialized the complete mesh"))
     try:
@@ -123,7 +126,8 @@ def test_structured_distance_queries_do_not_require_a_complete_mesh():
     for face in mesh.faces:
         chunks.append(MeshChunk(mesh.vertices[face],np.array([[0,1,2]],np.int32)))
     model.mesh_chunks=chunks
-    model.vertices=np.empty((0,3),np.float64);model.faces=np.empty((0,3),np.int32)
+    model.vertices=np.empty((0,3),np.float64)
+    model.faces=np.empty((0,3),np.int32)
     try:
         axes=(np.linspace(-.2,1.2,8),)*3
         signed=sample_chunked_surface(model,axes,100)
@@ -143,7 +147,8 @@ def test_region_assembly_and_replacement_keep_disk_blocks():
     for face in left.faces:
         store.append(MeshChunk(left.vertices[face],np.asarray([[0,1,2]],np.int32)))
     left.mesh_chunks=store
-    left.vertices=np.empty((0,3));left.faces=np.empty((0,3),np.int32)
+    left.vertices=np.empty((0,3))
+    left.faces=np.empty((0,3),np.int32)
     combined=replaced=None
     try:
         combined=assemble_region_project_model(project,{"Left":left,"Right":right},[])
