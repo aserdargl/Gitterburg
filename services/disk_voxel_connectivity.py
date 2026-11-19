@@ -32,7 +32,8 @@ def enforce_disk_connectivity(binary, directory, method, direction, target, canc
         next_id=1
 
         def union(a,b):
-            a,size_a=forest._root(int(a)); b,size_b=forest._root(int(b))
+            a,size_a=forest._root(int(a))
+            b,size_b=forest._root(int(b))
             if a==b:
                 return
             plate_a,first_a=db.execute("SELECT plate,first FROM properties WHERE id=?",(a,)).fetchone()
