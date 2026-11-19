@@ -23,7 +23,8 @@ def sample_chunked_surface(model,axes,target=250_000):
         np.minimum(distance,np.abs(np.asarray(sampled["implicit_distance"]).reshape(shape)),out=distance)
         triangles=np.asarray(part.vertices[part.faces],np.float64)
         # Ignore vertical projections and projections missing this XY block.
-        lower=triangles[:,:,:2].min(axis=1); upper=triangles[:,:,:2].max(axis=1)
+        lower=triangles[:,:,:2].min(axis=1)
+        upper=triangles[:,:,:2].max(axis=1)
         active=np.all(upper>=xy.min(axis=0),axis=1)&np.all(lower<=xy.max(axis=0),axis=1)
         triangles=triangles[active]
         for lo in range(0,len(xy),128):
@@ -40,10 +41,12 @@ def sample_chunked_surface(model,axes,target=250_000):
                 temp=tri[reverse,1].copy()
                 tri[reverse,1]=tri[reverse,2]
                 tri[reverse,2]=temp
-                tests=[]; weights=[]
+                tests=[]
+                weights=[]
                 for edge in range(3):
                     a,b=tri[:,edge],tri[:,(edge+1)%3]
-                    dx=b[:,0]-a[:,0]; dy=b[:,1]-a[:,1]
+                    dx=b[:,0]-a[:,0]
+                    dy=b[:,1]-a[:,1]
                     cross=dx[None,:]*(queries[:,None,1]-a[None,:,1])-dy[None,:]*(queries[:,None,0]-a[None,:,0])
                     inclusive=(dy>0)|((dy==0)&(dx<0))
                     tests.append((cross>0)|((cross==0)&inclusive[None,:]))
