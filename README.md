@@ -62,4 +62,4 @@ Install pytest (declared in the `dev` extra), then run it from the repository ro
 
 ## License
 
-See LICENSE.md.
+Gitterburg is licensed under the GNU General Public License v3.0 or later. See [LICENSE](LICENSE) for the full text and [LICENSE.md](LICENSE.md) for the license notice.
