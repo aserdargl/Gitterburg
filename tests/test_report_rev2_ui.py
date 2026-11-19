@@ -5,7 +5,7 @@ from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton, QScrollArea
 
-from test_bottom_workbench_layout import window, settle, dispose_window
+from test_bottom_workbench_layout import window as window, settle, dispose_window
 
 
 @pytest.fixture(autouse=True)
