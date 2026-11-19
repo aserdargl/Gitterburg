@@ -102,7 +102,8 @@ def _write(path,kind,connection,chunks,count):
             if kind=="PLY":
                 dtype=np.dtype([("size","u1"),("indices","<i4" if index_type=="int" else "<i8",(3,))])
                 records=np.empty(len(batch),dtype)
-                records["size"]=3; records["indices"]=batch
+                records["size"]=3
+                records["indices"]=batch
                 stream.write(records.tobytes())
             elif kind=="OBJ":
                 _lines(stream,batch+1,lambda a,b,c:f'f {a} {b} {c}\n')
