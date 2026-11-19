@@ -221,13 +221,15 @@ def _chunked_contact_axis(left,right):
             delta=np.asarray(pb-pa,np.float64)
             distance=float(np.linalg.norm(delta))
             if distance<best:
-                best=distance;direction=delta
+                best=distance
+                direction=delta
             if best<=1e-6:
                 break
         if best<=1e-6:
             break
     if direction is None or best<=1e-6:
-        a=model_mesh_bounds(left);b=model_mesh_bounds(right)
+        a=model_mesh_bounds(left)
+        b=model_mesh_bounds(right)
         direction=(b[0]+b[1]-a[0]-a[1])*.5
         best=float(np.linalg.norm(direction))
     if best<=1e-6:
@@ -257,7 +259,8 @@ def _penetrate_model_vertices(
         for part in model.mesh_chunks:
             if len(part.vertices):
                 projection=part.vertices@axis
-                low=min(low,float(projection.min()));high=max(high,float(projection.max()))
+                low=min(low,float(projection.min()))
+                high=max(high,float(projection.max()))
         chunks=DiskMeshChunks()
         try:
             for part in model.mesh_chunks:
