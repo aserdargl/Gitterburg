@@ -32,6 +32,7 @@ jobs:
           .\.venv\Scripts\python.exe -m pip install maturin pytest ruff
 
       - name: Build native acceleration
+        id: native
         run: |
           .\build_rust_acceleration.ps1 `
             -Python (Resolve-Path ".venv\Scripts\python.exe") `
@@ -41,4 +42,6 @@ jobs:
         run: .\.venv\Scripts\python.exe -m ruff check .
 
       - name: Tests
+        # Capture test failures even when lint fails; lint still fails the job.
+        if: ${{ !cancelled() && steps.native.outcome == 'success' }}
         run: .\.venv\Scripts\python.exe -m pytest tests -q
