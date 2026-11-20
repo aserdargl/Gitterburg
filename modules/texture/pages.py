@@ -998,7 +998,7 @@ class TextureStudioPageMixin:
         button.setProperty("_gitterburg_keep_button_size", True)
         set_button_family(button, ButtonFamily.DANGER_ACTION)
         button.setStyleSheet(self._header_button_style(C_BTN_RED, font_size=TEXTURE_BUTTON_FONT_PX, font_weight=700))
-        button.clicked.connect(self.app.import_texture_stl)
+        button.clicked.connect(lambda _checked=False: self.app.import_texture_stl())
         return button
 
     @staticmethod
