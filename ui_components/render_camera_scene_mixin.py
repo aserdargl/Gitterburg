@@ -11,6 +11,7 @@ import logging
 
 import importlib
 from services.generation_display_timing import current_display_timing, display_step
+from services.mesh_workbench_constants import MESH_MODE
 
 import numpy as np
 from PySide6.QtWidgets import QMenu
@@ -138,6 +139,9 @@ class RenderCameraSceneMixin:
             topology = getattr(self, "topology_workspace", None)
             if self.current_mode == "Topology Optimization" and topology is not None and topology.viewport.mesh is not None:
                 return tuple(float(value) for value in topology.viewport.mesh.bounds)
+            mesh_grid = self._mesh_workbench_grid()
+            if mesh_grid is not None:
+                return tuple(float(value) for value in mesh_grid.bounds)
             chunked_bounds = self._chunked_camera_bounds()
             if chunked_bounds is not None:
                 return chunked_bounds
@@ -174,7 +178,7 @@ class RenderCameraSceneMixin:
             )
 
         def _current_camera_vectors(self) -> tuple[np.ndarray, np.ndarray] | None:
-            if self.plotter is None or self.current_mesh is None:
+            if self.plotter is None or (self.current_mesh is None and self._mesh_workbench_grid() is None):
                 return None
             cam = self.plotter.renderer.GetActiveCamera()
             b = self._camera_bounds()
@@ -225,7 +229,9 @@ class RenderCameraSceneMixin:
                 self._set_custom_camera_default("Side" if view_name == "R-Side" else view_name)
 
         def rotate_camera_roll(self, angle: float) -> None:
-            if self.plotter is None or (self.current_mesh is None and self.current_mode != "Topology Optimization"):
+            if self.plotter is None or (
+                self.current_mesh is None and self.current_mode != "Topology Optimization" and self._mesh_workbench_grid() is None
+            ):
                 return
             cam = self.plotter.renderer.GetActiveCamera()
             cam.Roll(float(angle))
@@ -372,7 +378,9 @@ class RenderCameraSceneMixin:
 
         def set_camera_view(self, view_name: str) -> None:
             self._sync_view_button_states(view_name)
-            if self.plotter is None or (self.current_mesh is None and self.current_mode != "Topology Optimization"):
+            if self.plotter is None or (
+                self.current_mesh is None and self.current_mode != "Topology Optimization" and self._mesh_workbench_grid() is None
+            ):
                 return
             if self.current_mode == "Topology Optimization" and self.topology_workspace.viewport.mesh is None:
                 return
@@ -501,6 +509,9 @@ class RenderCameraSceneMixin:
             controller = getattr(self, "surface_interaction_controller", None)
             if controller is None:
                 return
+            if self.current_mode == MESH_MODE:
+                controller.set_enabled(False, render=False)
+                return
             actors = [getattr(self, "current_mesh_actor", None)]
             actors.extend(getattr(self, "current_region_mesh_actors", []) or [])
             controller.set_enabled(self._surface_interaction_enabled(), render=False)
@@ -509,7 +520,7 @@ class RenderCameraSceneMixin:
             )
 
         def _surface_interaction_enabled(self) -> bool:
-            if self.current_mode == "Topology Optimization":
+            if self.current_mode in ("Topology Optimization", MESH_MODE):
                 return False
             from services.multiple_design_constants import MULTIPLE_MODE
             from services.texture.surface_style_catalog import TEXTURE_WORKSPACE_MODES
@@ -574,7 +585,10 @@ class RenderCameraSceneMixin:
             if isinstance(overlay, dict) and overlay.get("regions"):
                 return False
             try:
-                if not self._apply_texture_brick_colors(self.current_vedo_mesh, display_mesh, render_color):
+                if not (
+                    self._apply_texture_brick_colors(self.current_vedo_mesh, display_mesh, render_color)
+                    or self._apply_fdm_layer_colors(self.current_vedo_mesh, display_mesh, render_color)
+                ):
                     self.current_vedo_mesh.c(render_color)
                 self._style_main_mesh_actor(self.current_mesh_actor)
                 request_plotter_render(self.plotter)
@@ -694,9 +708,10 @@ class RenderCameraSceneMixin:
             self._remove_scalar_bar()
             self.current_scalar_actor = None
             meshes = tuple(getattr(self, "current_region_vedo_meshes", ()) or ())
+            render_color = self._current_material_render_color()
             for mesh in meshes or (getattr(self, "current_vedo_mesh", None),):
-                if mesh is not None:
-                    mesh.c(self._current_material_render_color())
+                if mesh is not None and not self._apply_fdm_layer_colors(mesh, self._mesh_for_display(), render_color):
+                    mesh.c(render_color)
             return self._render_scalar_actors(actors)
 
         def _render_scalar_actor(self) -> bool:
@@ -727,6 +742,8 @@ class RenderCameraSceneMixin:
                     cancel("render-settings")
             if self.current_mode == "Topology Optimization" and hasattr(self, "topology_workspace"):
                 self.topology_workspace.viewport.show(reset_camera=reset_camera)
+                return
+            if self._render_mesh_workbench_result(reset_camera):
                 return
             if self.current_mesh is None:
                 return
@@ -822,6 +839,8 @@ class RenderCameraSceneMixin:
 
             self.current_vedo_mesh = create_render_mesh(display_mesh, render_color)
             if self._apply_texture_brick_colors(self.current_vedo_mesh, display_mesh, render_color):
+                pass
+            elif self._apply_fdm_layer_colors(self.current_vedo_mesh, display_mesh, render_color):
                 pass
             elif self._apply_region_cell_colors(self.current_vedo_mesh):
                 pass
@@ -1066,6 +1085,31 @@ class RenderCameraSceneMixin:
                 return False
             return apply_texture_brick_cell_colors(actor_mesh, display_mesh, base_color, color_getter())
 
+        def _apply_fdm_layer_colors(self, actor_mesh, display_mesh, base_color: str) -> bool:
+            """Show the layer boundaries on flush walls using the material's color."""
+            profile = getattr(getattr(self, "current_model", None), "profile", None) or {}
+            metrics = profile.get("fdm_layer_metrics", {})
+            if "z_min" not in metrics or display_mesh is None or not display_mesh.is_all_triangles:
+                return False
+            import pyvista as pv
+
+            points = np.asarray(display_mesh.points, dtype=np.float64)
+            faces = np.asarray(display_mesh.regular_faces)
+            z = (points[faces, 2] - metrics["z_min"]) / metrics["layer_thickness"]
+            height = z.mean(axis=1)
+            # Assign flat upward faces on a layer boundary to the layer beneath.
+            flat = np.flatnonzero(np.ptp(z, axis=1) < 1e-6)
+            xy = points[faces[flat], :2]
+            first = xy[:, 1] - xy[:, 0]
+            second = xy[:, 2] - xy[:, 0]
+            upward = first[:, 0] * second[:, 1] > first[:, 1] * second[:, 0]
+            height[flat[upward]] -= 1e-6
+            stripes = np.maximum(0, np.floor(height)).astype(np.int32) % 2
+            color = np.asarray(pv.Color(base_color).float_rgb)
+            shade = color * 0.84 if color.max() > 0.35 else color * 0.84 + 0.16
+            actor_mesh.cmap([tuple(color), tuple(shade)], stripes, on="cells", vmin=0, vmax=1, n_colors=2)
+            return True
+
         def _sync_texture_selection_target(self) -> None:
             """Bind Texture Studio picking to the current editable mesh actor."""
             from services.texture.surface_style_catalog import TEXTURE_WORKSPACE_MODES
@@ -1081,8 +1125,9 @@ class RenderCameraSceneMixin:
             controller.set_pick_actor(self.current_mesh_actor)
             controller.update_selection_visual()
 
-        def _solid_volume_for_display(self):
-            solid = getattr(self, "current_solid_mesh", None)
+        def _solid_volume_for_display(self, solid=None):
+            if solid is None:
+                solid = getattr(self, "current_solid_mesh", None)
             if solid is None or int(getattr(solid, "n_cells", 0) or 0) <= 0:
                 return None
             if not getattr(self, "section_enabled", False):
@@ -1093,7 +1138,26 @@ class RenderCameraSceneMixin:
             normal, origin = plane
             return solid.clip(normal=normal, origin=origin, invert=False)
 
-        def _add_solid_volume_actor(self, solid, render_color: str) -> None:
+        def _mesh_workbench_grid(self):
+            if getattr(self, "current_mode", None) != MESH_MODE:
+                return None
+            result = getattr(getattr(self, "mesh_workbench", None), "result", None)
+            return result.preview if result is not None else None
+
+        def _render_mesh_workbench_result(self, reset_camera: bool) -> bool:
+            grid = self._mesh_workbench_grid()
+            if grid is None:
+                return False
+            self._ensure_render_viewport()
+            self.preview_hint.hide()
+            self._prepare_surface_scene()
+            display = self._solid_volume_for_display(grid)
+            self._add_solid_volume_actor(display, self._current_material_render_color(), workbench=True)
+            self._mesh_workbench_preview_visible = True
+            self._finish_render_view(reset_camera, tuple(float(value) for value in grid.bounds))
+            return True
+
+        def _add_solid_volume_actor(self, solid, render_color: str, *, workbench=False) -> None:
             import pyvista as pv
             import vtk
 
@@ -1102,7 +1166,7 @@ class RenderCameraSceneMixin:
             mapper.ScalarVisibilityOff()
             actor = vtk.vtkActor()
             actor.SetMapper(mapper)
-            color = self._solid_volume_render_color(render_color)
+            color = render_color if workbench else self._solid_volume_render_color(render_color)
             actor.GetProperty().SetColor(*pv.Color(color).float_rgb)
             self._style_main_mesh_actor(actor)
             self.plotter.renderer.AddActor(actor)

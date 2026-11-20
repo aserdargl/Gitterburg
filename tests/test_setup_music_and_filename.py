@@ -2,6 +2,8 @@
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 
@@ -9,6 +11,30 @@ import build_setup
 from services.update_release_parser import parse_latest_update
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_packaging_extracts_zipped_tcl_and_tk_libraries(tmp_path, monkeypatch):
+    from PyInstaller.utils.hooks import tcl_tk
+
+    libraries = tmp_path / "tcl"
+    libraries.mkdir()
+    for name, script in (("tcl", "init.tcl"), ("tk", "tk.tcl")):
+        with ZipFile(libraries / f"lib{name}9.0.4.zip", "w") as archive:
+            archive.writestr(f"{name}_library/{script}", "startup script")
+
+    monkeypatch.setattr(sys, "base_prefix", str(tmp_path))
+    monkeypatch.setattr(tcl_tk, "tcltk_info", SimpleNamespace(
+        available=True, tcl_version=(9, 0), tk_version=(9, 0),
+        tcl_data_dir="//zipfs:/lib/tcl/tcl_library", tk_data_dir="//zipfs:/lib/tcl/tk9.0",
+    ))
+
+    staging = tmp_path / "staging"
+    assert build_setup.setup_tk_data_arguments(staging) == [
+        "--add-data", f"{staging / 'tcl_library'};_tcl_data",
+        "--add-data", f"{staging / 'tk_library'};_tk_data",
+    ]
+    assert (staging / "tcl_library" / "init.tcl").read_text() == "startup script"
+    assert (staging / "tk_library" / "tk.tcl").read_text() == "startup script"
 
 
 @pytest.mark.parametrize('label', ['Tesla 1.0', '1.0 tesla', '1.0', 'V1.0'])

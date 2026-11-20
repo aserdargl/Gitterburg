@@ -8,7 +8,7 @@ These rules apply to this repository unless a more specific instruction is added
 - UI code is split between `main_ui.py`, `styles.py`, `constants.py`, and `ui_components/`, with most feature logic organized into mixin-style modules such as `main_window_*`, `region_studio_*`, `render_*`, and `mode_*` files.
 - Domain and generation logic lives under `core/` and `services/`.
 - External CAD import and region-generation logic lives under `services/` and `ui_components/`.
-- Setup-builder and release packaging live in `setup_builder_ui.py`, `build_setup.py`, `build_setup_builder.ps1`, `SetupBuilder.spec`, and the release output folders under `dist_installer/`.
+- Setup-builder and release packaging live in `setup_builder_ui.py`, `build_setup.py`, `build_setup_builder.ps1`, `SetupBuilder.spec`, and `publish_github_release.ps1`. SetupMaker leaves only the installer EXE in the Drive folder configured as `publish_dir`. Use temporary space for packaging and a checked-by-default GitHub option that users can clear.
 - Test coverage lives under `tests/`, including startup/bootstrap checks, UI layout regressions, and build/release script assertions.
 
 ## Editing Rules
@@ -25,6 +25,7 @@ These rules apply to this repository unless a more specific instruction is added
 ## UI Change Rules
 
 - Use the application-wide Datenburg-style window caption for regular desktop windows and dialogs. Install it at each Qt entry point and use the shared geometry persistence for resizable windows.
+- Keep import and export file pickers free of a left shortcuts sidebar, splitter gutter, or reserved column. Use the application-owned Qt pickers and preserve the full-width file list.
 - Read `STYLE_GUIDE.md` and `UI_RULES.md` before changing layout, spacing, colors, widgets, or screenshots.
 - Prefer shared colors in `constants.py` and shared stylesheet rules in `styles.py`.
 - Use inline `setStyleSheet()` only for component-local state or when the existing component already owns its styling locally.

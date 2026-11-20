@@ -10,9 +10,21 @@ os.environ.setdefault("QT_QPA_PLATFORM", "windows" if os.name == "nt" else "offs
 import numpy as np
 from PySide6.QtTest import QTest
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtWidgets import QApplication, QInputDialog, QPushButton
+from PySide6.QtWidgets import QApplication, QDialogButtonBox, QInputDialog, QPushButton
 
 from services.workspace_objects import OBJECTS_STATE_KEY, object_surface, snapshot_surface
+from ui_components.button_layout_constants import STANDARD_ACTION_BUTTON_MIN_WIDTH, STANDARD_BUTTON_TEXT_PADDING
+
+
+def _accept_object_name(dialog, name):
+    buttons = dialog.findChild(QDialogButtonBox).buttons()
+    assert len(buttons) == 2
+    assert buttons[0].minimumWidth() == buttons[1].minimumWidth()
+    for button in buttons:
+        assert button.minimumWidth() >= STANDARD_ACTION_BUTTON_MIN_WIDTH
+        assert button.minimumWidth() >= button.fontMetrics().horizontalAdvance(button.text()) + STANDARD_BUTTON_TEXT_PADDING
+    dialog.setTextValue(name)
+    return QInputDialog.DialogCode.Accepted
 
 
 def _wait(window):
@@ -81,7 +93,7 @@ def test_solid_menu_to_texture_and_project_reopen(monkeypatch, tmp_path):
         window.feature_workbench.apply_solid_properties(window.feature_workbench.pending_solid_spec)
         source = window.current_model
         points = source.vertices.copy()
-        monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("My box", True))
+        monkeypatch.setattr(QInputDialog, "exec", lambda dialog: _accept_object_name(dialog, "My box"))
         send.trigger()
         _wait(window)
         assert window.current_mode == "Texture Studio", window.status.text()
@@ -121,7 +133,7 @@ def test_solid_menu_to_texture_and_project_reopen(monkeypatch, tmp_path):
         window.current_model = None
         window.current_mesh = None
         window.current_product_cache_key = None
-        monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("TPMS sample", True))
+        monkeypatch.setattr(QInputDialog, "exec", lambda dialog: _accept_object_name(dialog, "TPMS sample"))
         add.trigger()
         deadline = time.monotonic() + 60
         while (window.generation_lifecycle.has_active_thread() or window._background_tasks) and time.monotonic() < deadline:

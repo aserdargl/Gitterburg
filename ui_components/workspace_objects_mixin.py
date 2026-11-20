@@ -3,7 +3,7 @@
 import sqlite3
 
 from PySide6.QtCore import QPoint, QSize
-from PySide6.QtWidgets import QInputDialog, QMenu, QPushButton
+from PySide6.QtWidgets import QDialogButtonBox, QInputDialog, QMenu, QPushButton
 
 from services.responsiveness_constants import FDM_APPLY_TASK_ID, GCODE_IMPORT_TASK_ID, GCODE_SOLIDIFY_TASK_ID
 from services.result import Result
@@ -12,6 +12,8 @@ from services.topology_models import TOPOLOGY_MODE
 from services.workspace_objects import (
     capture_product_surface, freeze_product_source, object_surface, snapshot_surface, workspace_object_fdm_model,
 )
+from ui_components.button_layout import standard_button_min_width
+from ui_components.button_layout_constants import STANDARD_ACTION_BUTTON_MIN_WIDTH
 from ui_components.command_button import configure_command_button
 from ui_components.command_bar_constants import COMMAND_BUTTON_HEIGHT
 from ui_components.icon_catalog import load_icon
@@ -156,13 +158,8 @@ class WorkspaceObjectsMixin:
             def action():
                 capture(self._configured_sample_name())
         else:
-            tr = self.current_language == "TR"
-            name, accepted = QInputDialog.getText(
-                self, "Nesne ekle" if tr else "Add Object",
-                "Nesne adi" if tr else "Object name",
-                text=f"{self.current_mode} {len(self._object_menu_entries) + 1:02d}",
-            )
-            if not accepted or not name.strip():
+            name = self._prompt_workspace_object_name()
+            if not name.strip():
                 return
 
             def action():
@@ -172,6 +169,23 @@ class WorkspaceObjectsMixin:
             action()
         else:
             self.ensure_product_for_action(action)
+
+    def _prompt_workspace_object_name(self) -> str:
+        tr = self.current_language == "TR"
+        dialog = QInputDialog(self)
+        dialog.setWindowTitle("Nesne ekle" if tr else "Add Object")
+        dialog.setLabelText("Nesne adi" if tr else "Object name")
+        dialog.setTextValue(f"{self.current_mode} {len(self._object_menu_entries) + 1:02d}")
+        # QInputDialog creates its button box when Qt first measures the layout.
+        dialog.sizeHint()
+        buttons = dialog.findChild(QDialogButtonBox).buttons()
+        width = max(STANDARD_ACTION_BUTTON_MIN_WIDTH, *(standard_button_min_width(button) for button in buttons))
+        for button in buttons:
+            button.setFixedWidth(width)
+        try:
+            return dialog.textValue() if dialog.exec() == QInputDialog.DialogCode.Accepted else ""
+        finally:
+            dialog.deleteLater()
 
     def _capture_workspace_object(self, name: str, send_to_texture: bool) -> None:
         if self.current_mode == TOPOLOGY_MODE:

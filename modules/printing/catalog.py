@@ -1,6 +1,6 @@
-"""Stable navigation identifiers for 3D Printing."""
+"""Stable navigation identifiers for FDM."""
 
-MAIN_TAB = ('printing', '3D Printing')
+MAIN_TAB = ('printing', 'FDM')
 MODES = (
     'FDM',
 )

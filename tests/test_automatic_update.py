@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -70,6 +71,50 @@ class AutomaticUpdateTests(unittest.TestCase):
                 replace_application(source, target)
             self.assertEqual("old", (target / "Gitterburg.exe").read_text())
             self.assertEqual("old", (target / "_internal" / "library.dll").read_text())
+
+    @unittest.skipUnless(os.name == "nt", "Windows open-file sharing")
+    def test_interactive_setup_keeps_existing_files_when_a_runtime_file_is_open(self):
+        namespace = {"__name__": "test_setup", "__APP_UPDATE_SEQUENCE__": 99}
+        exec(compile(build_setup.SETUP_WIZARD_SOURCE, "setup.py", "exec"), namespace)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = self.make_payload(root, "source", "new")
+            target = self.make_payload(root, "installed", "old")
+            runtime_file = target / "_internal" / "library.dll"
+            errors = []
+            wizard = SimpleNamespace(
+                root=SimpleNamespace(after=lambda delay, callback: callback()),
+                source_dir=lambda temp_dir: source,
+                update_install_status=lambda message: None,
+                finish_error=errors.append,
+            )
+            namespace["remove_existing_gitterburg_installations"] = lambda target_dir: None
+            with runtime_file.open("rb"):
+                namespace["SetupWizard"].install(wizard, target)
+            self.assertEqual(1, len(errors))
+            self.assertIn("Close all Gitterburg windows", errors[0])
+            self.assertEqual("old", (target / "Gitterburg.exe").read_text())
+            self.assertEqual("old", runtime_file.read_text())
+            self.assertEqual([], list(root.glob("gitterburg-install-*")))
+
+    def test_interactive_setup_repairs_partial_install_with_readonly_leftover(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = self.make_payload(root, "source", "new")
+            target = self.make_payload(root, "installed", "old")
+            (target / "Gitterburg.exe").unlink()
+            leftover = target / "_internal" / "library.dll"
+            leftover.chmod(0o444)
+            (target / "project.stl").write_text("user geometry")
+            try:
+                replace_application(source, target, allow_repair=True)
+                self.assertEqual("new", (target / "Gitterburg.exe").read_text())
+                self.assertEqual("new", leftover.read_text())
+                self.assertEqual("user geometry", (target / "project.stl").read_text())
+                self.assertEqual([], list(root.glob("gitterburg-install-*")))
+            finally:
+                if leftover.exists():
+                    leftover.chmod(0o666)
 
     def test_incomplete_payload_cannot_touch_installation(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -22,6 +22,7 @@ from .feature_workbench_constants import (
     SEQUENTIAL_FEATURE_MODES, SOLID_GROUP_LABEL,
 )
 from .sticky_actions_bar import build_command_bar_controls
+from services.mesh_workbench_constants import MESH_MODE
 from .solid_primitive_icons import solid_primitive_icon
 from .solid_properties_panel import SolidPropertiesPanel
 from .render_camera_constants import ISO_CAMERA_VIEW
@@ -829,23 +830,23 @@ class FeatureWorkbench:
 
     def refresh_selection(self) -> None:
         """Synchronize the current family and feature selection."""
-        topology_active = self.app.current_mode == "Topology Optimization"
+        editing = self.app.current_mode not in {"Topology Optimization", MESH_MODE}
         for button in (getattr(self, name, None) for name in ("history_button", "add_button", "remove_button")):
             if button is not None:
-                button.setVisible(not topology_active)
+                button.setVisible(editing)
         surface = getattr(self.app, "surface_select_button", None)
         if surface is not None:
-            surface.setVisible(not topology_active)
-        if topology_active:
-            if not hasattr(self, "_topology_solid_panel_visible"):
-                self._topology_solid_panel_visible = self.solid_properties.isVisible()
+            surface.setVisible(editing)
+        if not editing:
+            if not hasattr(self, "_saved_solid_panel_visible"):
+                self._saved_solid_panel_visible = self.solid_properties.isVisible()
             self.solid_properties.hide()
             self.app.stacked_widget.show()
             return
-        if hasattr(self, "_topology_solid_panel_visible"):
-            self.solid_properties.setVisible(self._topology_solid_panel_visible)
-            self.app.stacked_widget.setVisible(not self._topology_solid_panel_visible)
-            del self._topology_solid_panel_visible
+        if hasattr(self, "_saved_solid_panel_visible"):
+            self.solid_properties.setVisible(self._saved_solid_panel_visible)
+            self.app.stacked_widget.setVisible(not self._saved_solid_panel_visible)
+            del self._saved_solid_panel_visible
         if self._activating_route:
             return
         if self.active_solid_id is not None:

@@ -21,9 +21,9 @@ class DataWertStyleSetupTests(unittest.TestCase):
     def setUp(self):
         runtime = tempfile.TemporaryDirectory(prefix="gitterburg-setup-test-")
         self.addCleanup(runtime.cleanup)
-        for name in ("BUILD_LOCK_FILE", "BUILD_SEQUENCE_FILE"):
-            isolated_path = Path(runtime.name) / getattr(build_setup, name).name
-            setting = patch.object(build_setup, name, isolated_path)
+        scratch = Path(runtime.name)
+        for name, value in (("gettempdir", lambda: runtime.name), ("BUILD_SEQUENCE_FILE", scratch / "build_sequence.txt")):
+            setting = patch.object(build_setup, name, value)
             setting.start()
             self.addCleanup(setting.stop)
         self.build_source = (ROOT / "build_setup.py").read_text(encoding="utf-8")
@@ -67,7 +67,7 @@ class DataWertStyleSetupTests(unittest.TestCase):
 
     def test_setup_builder_uses_setupmaker_identity(self):
         self.assertIn('BUILDER_NAME = "SetUpMaker"', self.builder_source)
-        self.assertIn("Gitterburg SetUpMaker", self.builder_source)
+        self.assertIn("Gitterburg Setup Maker", self.builder_source)
         self.assertIn('"--publish-github"', self.builder_source)
         self.assertIn("QPlainTextEdit", self.builder_source)
         self.assertIn("--release-notes-file", self.builder_source)
@@ -133,31 +133,53 @@ class DataWertStyleSetupTests(unittest.TestCase):
             build_setup.remove_path(target)
             self.assertFalse(target.exists())
 
-    def test_clean_outputs_does_not_depend_on_legacy_dist_release(self):
-        """A locked old dist_release folder must not block setup builds."""
+    def test_build_keeps_only_setup_in_the_drive_folder(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
-            legacy_dist = root / "dist_release"
-            legacy_dist.mkdir()
-            with patch.object(build_setup, "SETUP_BUILD_DIR", root / ".build_setup_tmp"):
-                with patch.object(build_setup, "INSTALLER_DIST_DIR", root / "dist_installer"):
-                    build_setup.clean_outputs()
-            self.assertTrue(legacy_dist.exists())
+            drive = root / "Drive"
+            legacy = root / "dist_installer"
+            legacy.mkdir()
+            previous = legacy / "previous.exe"
+            previous.write_bytes(b"previous")
 
-    def test_setup_build_stages_app_package_inside_setup_temp(self):
-        """The old root-level app package path must not return."""
-        self.assertEqual(build_setup.BUILD_DIR, build_setup.SETUP_BUILD_DIR / "build_release")
-        self.assertEqual(build_setup.DIST_DIR, build_setup.SETUP_BUILD_DIR / "dist_release")
-        self.assertNotEqual(build_setup.DIST_DIR, ROOT / "dist_release")
+            def fake_build(workspace):
+                app = workspace / "dist_release/Gitterburg"
+                app.mkdir(parents=True)
+                (app / "Gitterburg.exe").write_bytes(b"app")
+
+            def fake_installer(version, setup_zip):
+                self.assertTrue(setup_zip.is_file())
+                installer = setup_zip.parent / f"{build_setup.setup_name_for_version(version)}.exe"
+                installer.write_bytes(b"setup")
+                return installer
+
+            with (patch.object(build_setup, "ROOT", root),
+                  patch.object(build_setup, "TemporaryDirectory", wraps=tempfile.TemporaryDirectory) as workspace,
+                  patch.object(build_setup, "write_version"),
+                  patch.object(build_setup, "build_app", side_effect=fake_build),
+                  patch.object(build_setup, "build_setup_exe", side_effect=fake_installer),
+                  patch.object(build_setup, "publish_dir", return_value=drive),
+                  patch.object(build_setup, "write_installer_update_manifest") as manifest):
+                build_setup.run_build_steps("V3.3", 12, False, False)
+
+            manifest.assert_not_called()
+            workspace.assert_called_once()
+            self.assertEqual(list(legacy.iterdir()), [previous])
+            installer, = drive.iterdir()
+            self.assertEqual(installer.name, f"{build_setup.setup_name_for_version('V3.3')}.exe")
+            self.assertEqual(installer.read_bytes(), b"setup")
 
     def test_github_publish_updates_existing_release(self):
-        installer = ROOT / "dist_installer" / "V3.3 SetUp_Gitterburg.exe"
-        with patch.object(build_setup, "find_github_cli", return_value="gh"):
-            with patch.object(build_setup, "ensure_github_cli_ready"):
-                with patch.object(build_setup, "github_release_exists", return_value=True), \
-                     patch.object(build_setup, "installer_sha256", return_value="a" * 64):
-                    with patch.object(build_setup, "run") as run:
-                        build_setup.publish_github_release(installer, "V3.3", 12, False)
+        with tempfile.TemporaryDirectory() as directory:
+            installer = Path(directory) / "V3.3 Gitterburg.exe"
+            installer.write_bytes(b"setup")
+            with (patch.object(build_setup, "find_github_cli", return_value="gh"),
+                  patch.object(build_setup, "ensure_github_cli_ready"),
+                  patch.object(build_setup, "require_current_release_sequence"),
+                  patch.object(build_setup, "github_release_exists", return_value=True),
+                  patch.object(build_setup, "installer_sha256", return_value="a" * 64),
+                  patch.object(build_setup, "run") as run):
+                build_setup.publish_github_release(installer, "V3.3", 12, False)
         self.assertEqual(run.call_count, 2)
         self.assertEqual(run.call_args_list[0].args[0][1:3], ["release", "upload"])
         self.assertEqual(run.call_args_list[1].args[0][1:3], ["release", "edit"])
@@ -222,17 +244,15 @@ class DataWertStyleSetupTests(unittest.TestCase):
 
     def test_github_publish_progress_finishes_at_100(self):
         progress_values = []
-        with patch.object(build_setup, "clean_outputs"):
-            with patch.object(build_setup, "write_version"):
-                with patch.object(build_setup, "build_app"):
-                    with patch.object(build_setup, "prepare_payload", return_value=ROOT):
-                        with patch.object(build_setup, "write_setup_zip", return_value=ROOT / "setup.zip"):
-                            with patch.object(build_setup, "build_setup_exe", return_value=ROOT / "setup.exe"):
-                                with patch.object(build_setup, "copy_setup_to_dist", return_value=ROOT / "setup.exe"):
-                                    with patch.object(build_setup, "copy_installer_to_publish_dir", return_value=ROOT / "setup.exe"):
-                                        with patch.object(build_setup, "publish_github_release"):
-                                            with patch.object(build_setup, "progress", side_effect=lambda percent, _message: progress_values.append(percent)):
-                                                build_setup.run_build_steps("V3.3", 12, True, False)
+        with (patch.object(build_setup, "write_version"),
+              patch.object(build_setup, "build_app"),
+              patch.object(build_setup, "write_setup_zip", return_value=ROOT / "setup.zip"),
+              patch.object(build_setup, "build_setup_exe", return_value=ROOT / "setup.exe"),
+              patch.object(build_setup, "write_installer_update_manifest"),
+              patch.object(build_setup, "copy_installer_to_publish_dir", return_value=ROOT / "setup.exe"),
+              patch.object(build_setup, "publish_github_release"),
+              patch.object(build_setup, "progress", side_effect=lambda percent, _message: progress_values.append(percent))):
+            build_setup.run_build_steps("V3.3", 12, True, False)
 
         self.assertLess(progress_values.index(92), progress_values.index(100))
         self.assertLess(progress_values.index(96), progress_values.index(100))

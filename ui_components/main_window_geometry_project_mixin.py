@@ -185,7 +185,7 @@ class MainWindowGeometryProjectMixin(RustMechTransferMixin, AdvancedBrickPreview
 
         def _save_current_surface_mesh(self, mesh_format: str | None) -> None:
             supports = getattr(self, "conical_supports", None)
-            with_supports = supports is not None and supports.button.isChecked()
+            with_supports = supports is not None and supports.options() is not None
             if self.current_mode == "Topology Optimization" and not with_supports:
                 self.topology_workspace.export_result()
                 return
@@ -284,7 +284,7 @@ class MainWindowGeometryProjectMixin(RustMechTransferMixin, AdvancedBrickPreview
         def _start_step_solid_export(self, filename: str) -> None:
             """Write the validated STEP solid in the shared background worker."""
             supports = getattr(self, "conical_supports", None)
-            if supports is not None and supports.button.isChecked():
+            if supports is not None and supports.options() is not None:
                 self.status.setText("Export conical supports as STL or 3MF.")
                 return
             model, mesh = self._current_export_sources()

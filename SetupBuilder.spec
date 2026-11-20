@@ -7,7 +7,10 @@ a = Analysis(
     ["setup_builder_ui.py"],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=[
+        ("assets/images/spin-up-blue.svg", "assets/images"),
+        ("assets/images/spin-down-blue.svg", "assets/images"),
+    ],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

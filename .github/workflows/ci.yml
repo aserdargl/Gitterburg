@@ -36,6 +36,7 @@ jobs:
           .\build_rust_acceleration.ps1 `
             -Python (Resolve-Path ".venv\Scripts\python.exe") `
             -Manifest (Resolve-Path "rust\gitterburg_accel\Cargo.toml")
+          .\mesh_module\Build-MeshKernel.ps1
 
       - name: Lint
         run: .\.venv\Scripts\python.exe -m ruff check .

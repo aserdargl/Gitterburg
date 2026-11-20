@@ -22,6 +22,7 @@ if str(ROOT) not in sys.path:
 
 from services.application_edition_policy import is_main_tab_available
 from services.fusion_mode_constants import FUSION_NESTED_MODE, FUSION_STANDARD_MODE
+from services.mesh_workbench_constants import MESH_MAIN_TAB, MESH_MODE
 from services.tpms_morphology import TPMS_PHASE_A, TPMS_SOLID
 
 
@@ -66,6 +67,8 @@ SCENARIOS = [
     Scenario("advanced_equation", "advanced", "Equation"),
     Scenario("cad_region_studio", "regions", "Region Studio"),
     Scenario("cad_contacts", "regions", "Contacts"),
+    Scenario("mesh", MESH_MAIN_TAB, MESH_MODE),
+    Scenario("mesh_specimen", MESH_MAIN_TAB, MESH_MODE),
     Scenario("printing_fdm", "printing", "FDM"),
 ]
 
@@ -97,6 +100,22 @@ def _wait_for_generation(app, window, timeout_seconds: float = 30.0) -> None:
 
 
 def _generate_for_capture(app, window, mode: str, delay: float, full_model: bool = False) -> None:
+    if mode == MESH_MODE:
+        page = window.mesh_workbench
+        page.source.setCurrentIndex(page.source.findData("specimen"))
+        page.element.setCurrentIndex(page.element.findData("HEX20"))
+        page.size.setValue(1)
+        page.period.setValue(1)
+        page.global_size.setValue(0.1)
+        window.mesh_generate_button.click()
+        deadline = time.monotonic() + 30.0
+        while page.result is None and time.monotonic() < deadline:
+            _settle(app, 0.05)
+        if page.result is None:
+            raise SystemExit(f"Volume mesh capture failed: {page.summary.text()}")
+        window.on_surface_mesh_edges_toggled(True)
+        _settle(app, delay)
+        return
     if full_model:
         window.sticky_generate_btn.click()
     else:
@@ -359,9 +378,13 @@ def main(argv: list[str] | None = None) -> int:
     for scenario in scenarios:
         window.switch_main_tab(scenario.main_tab)
         window.switch_sub_tab(scenario.mode)
-        if scenario.main_tab != "topology":
+        if scenario.main_tab not in {"topology", MESH_MAIN_TAB}:
             _reset_feature_tree(window)
         _disable_capture_live_updates(window)
+        if scenario.name == "mesh_specimen":
+            page = window.mesh_workbench
+            page.source.setCurrentIndex(page.source.findData("specimen"))
+            page.element.setCurrentIndex(page.element.findData("TET10"))
         if scenario.gradient_mode:
             window._set_gradient_mode(scenario.gradient_mode)
             window.inputs["g_z_m"].setText("6")

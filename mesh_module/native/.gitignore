@@ -1,0 +1,6 @@
+mesh_kernel/target/
+bin/
+netgen_bridge/build/
+netgen_kernel/build/
+netgen_kernel/upstream/
+netgen_kernel/zlib/

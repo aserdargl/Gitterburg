@@ -68,6 +68,7 @@ from constants import (
 )
 from localization import UI_LABELS
 from mode_catalog import FUSION_METHOD_DEFAULTS, NON_GENERATIVE_MODES, TPMS_MAIN_TAB_ID
+from services.mesh_workbench_constants import MESH_MODE
 from services.fusion_mode_constants import is_fusion_mode
 from ui_components import (
     _NoScrollComboBox,
@@ -547,6 +548,16 @@ class MainWindowModeStateMixin(
 
         def _sync_mode_workspace(self, mode: str) -> None:
             self._sync_global_surface_interaction()
+            if mode == MESH_MODE and getattr(getattr(self, "mesh_workbench", None), "result", None):
+                self.apply_render_settings(reset_camera=True)
+            elif getattr(self, "_mesh_workbench_preview_visible", False):
+                self._mesh_workbench_preview_visible = False
+                if self.current_mesh is None:
+                    self._clear_render_scene()
+                    self.preview_hint.show()
+                    self._render_preview_without_camera_reset()
+                elif mode != "Topology Optimization":
+                    self.apply_render_settings(reset_camera=True)
             if mode == "Topology Optimization":
                 self.topology_workspace.viewport.enter()
             if mode == "Region Studio":
@@ -661,7 +672,7 @@ class MainWindowModeStateMixin(
                 self.production_model_btn.setVisible(shared_actions and not surface_workspace and self.current_mode not in {"FDM", "Topology Optimization"})
                 for button in (self.feature_workbench.history_button, self.feature_workbench.add_button,
                                self.surface_select_button, self.feature_workbench.remove_button):
-                    button.setVisible(self.current_mode != "Topology Optimization")
+                    button.setVisible(self.current_mode not in {"Topology Optimization", MESH_MODE})
                 self.sticky_generate_btn.setText(("Uygula" if self.current_language == "TR" else "Apply") if surface_workspace else UI_LABELS[self.current_language]["generate"])
                 self.sticky_preview_btn.setToolTip("Preview the active workspace" if surface_workspace else "Generate a parametric preview")
                 from ui_components.texture_actions_dock import sync_workspace_preview_label
@@ -674,6 +685,9 @@ class MainWindowModeStateMixin(
                 topology_actions = getattr(self, "topology_actions_group", None)
                 if topology_actions is not None:
                     topology_actions.setVisible(self.current_mode == "Topology Optimization")
+                mesh_actions = getattr(self, "mesh_workbench_actions", None)
+                if mesh_actions is not None:
+                    mesh_actions.setVisible(self.current_mode == MESH_MODE)
                 if hasattr(self, "workspace_commands"):
                     self.workspace_commands.sync()
             if self.current_mode in NON_GENERATIVE_MODES:
@@ -844,11 +858,12 @@ class MainWindowModeStateMixin(
         @staticmethod
         def _fdm_apply_status(layer_metrics: dict, profile: dict) -> str:
             if not layer_metrics.get("enabled"):
-                return "FDM layer slicing skipped. Check layer thickness and target model."
+                return "No FDM extrusion paths were generated."
             count = int(layer_metrics.get("layer_count", 0) or 0)
             thickness = float(layer_metrics.get("layer_thickness", 0.0) or 0.0)
             settings = MainWindowModeStateMixin._fdm_profile_status(profile)
-            return f"FDM surface layers applied: {count} layer(s) at {thickness:.3g} mm; {settings}."
+            paths = int(layer_metrics.get("path_count", 0))
+            return f"FDM generated {paths} paths in {count} layers at {thickness:.3g} mm, {settings}."
 
         @staticmethod
         def _fdm_profile_status(profile: dict) -> str:

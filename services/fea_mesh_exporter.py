@@ -13,7 +13,18 @@ from pathlib import Path
 import numpy as np
 
 from branding import active_brand
-from services.solid_volume_constants import VTK_HEXAHEDRON_CELL_TYPE, VTK_TETRA_CELL_TYPE
+from services.solid_volume_constants import (
+    VTK_HEXAHEDRON_CELL_TYPE, VTK_QUADRATIC_HEXAHEDRON_CELL_TYPE,
+    VTK_QUADRATIC_TETRA_CELL_TYPE, VTK_TETRA_CELL_TYPE,
+)
+
+
+_VOLUME_TYPES = {
+    VTK_TETRA_CELL_TYPE: (4, "C3D4", 285),
+    VTK_HEXAHEDRON_CELL_TYPE: (8, "C3D8", 185),
+    VTK_QUADRATIC_TETRA_CELL_TYPE: (10, "C3D10", 187),
+    VTK_QUADRATIC_HEXAHEDRON_CELL_TYPE: (20, "C3D20", 186),
+}
 
 
 def _generated_heading(mesh_kind: str) -> str:
@@ -100,7 +111,7 @@ def export_ansys_volume_cdb(path: Path, solid_mesh: object) -> None:
 
 
 def _volume_arrays(solid_mesh: object) -> tuple[np.ndarray, np.ndarray, int]:
-    for cell_type, node_count in _volume_cell_families():
+    for cell_type, (node_count, _, _) in _VOLUME_TYPES.items():
         points, cells = _typed_volume_arrays(solid_mesh, cell_type, node_count)
         if cells.size:
             return points, cells, cell_type
@@ -121,11 +132,17 @@ def _required_typed_volume_arrays(solid_mesh: object, cell_type: int, node_count
 
 
 def _cell_connectivity(solid_mesh: object, target_cell_type: int, node_count: int) -> np.ndarray:
+    types = np.asarray(getattr(solid_mesh, "celltypes", ()))
+    matches = types == target_cell_type
+    if not np.any(matches):
+        return np.empty((0, node_count), dtype=np.int64)
+    connectivity = getattr(solid_mesh, "cell_connectivity", None)
+    if connectivity is not None and np.all(matches):
+        return np.asarray(connectivity, dtype=np.int64).reshape(-1, node_count)
     raw_cells = np.asarray(getattr(solid_mesh, "cells"), dtype=np.int64)
-    celltypes = list(getattr(solid_mesh, "celltypes", []))
     cells: list[list[int]] = []
     offset = 0
-    for cell_type in celltypes:
+    for cell_type in types:
         size = int(raw_cells[offset])
         ids = raw_cells[offset + 1: offset + 1 + size]
         if int(cell_type) == target_cell_type and size == node_count:
@@ -139,7 +156,13 @@ def _abaqus_node_lines(points: np.ndarray) -> list[str]:
 
 
 def _abaqus_element_lines(cells: np.ndarray) -> list[str]:
-    return [f"{index}, {_node_csv(cell)}" for index, cell in enumerate(cells, start=1)]
+    lines = []
+    for index, cell in enumerate(cells, start=1):
+        line = f"{index}, {_node_csv(cell[:15])}"
+        lines.append(f"{line}," if len(cell) > 15 else line)
+        if len(cell) > 15:
+            lines.append(_node_csv(cell[15:]))
+    return lines
 
 
 def _node_csv(cell: np.ndarray) -> str:
@@ -151,8 +174,7 @@ def _ansys_tet_header(node_count: int, elem_count: int) -> list[str]:
 
 
 def _ansys_volume_header(node_count: int, elem_count: int, cell_type: int) -> list[str]:
-    element_type = 185 if cell_type == VTK_HEXAHEDRON_CELL_TYPE else 285
-    return _ansys_header(node_count, elem_count, element_type)
+    return _ansys_header(node_count, elem_count, _VOLUME_TYPES[cell_type][2])
 
 
 def _ansys_header(node_count: int, elem_count: int, element_type: int) -> list[str]:
@@ -181,16 +203,13 @@ def _ansys_element_lines(cells: np.ndarray) -> list[str]:
     for index, cell in enumerate(cells, start=1):
         nodes = [int(value) + 1 for value in cell]
         fields = [1, 1, 1, 1, 0, 0, 0, 0, len(nodes), 0, index, *nodes]
-        lines.append("".join(f"{value:9d}" for value in fields))
+        for start in range(0, len(fields), 19):
+            lines.append("".join(f"{value:9d}" for value in fields[start:start + 19]))
     return lines
 
 
 def _abaqus_volume_type(cell_type: int) -> str:
-    return "C3D8" if cell_type == VTK_HEXAHEDRON_CELL_TYPE else "C3D4"
-
-
-def _volume_cell_families() -> tuple[tuple[int, int], ...]:
-    return ((VTK_TETRA_CELL_TYPE, 4), (VTK_HEXAHEDRON_CELL_TYPE, 8))
+    return _VOLUME_TYPES[cell_type][1]
 
 
 def _write_lines(path: Path, lines: list[str]) -> None:

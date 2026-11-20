@@ -113,6 +113,15 @@ class ModePageBuilder(
 
         return drain_slices(ModePageBuilder.mode_page_steps(self, mode))
 
+    def _create_mesh_workbench(self):
+        from .mesh_workbench import MeshWorkbench
+
+        scroll, container, layout = self._make_scroll_page()
+        self.app.mesh_workbench = MeshWorkbench(self.app, container)
+        layout.addWidget(self.app.mesh_workbench)
+        layout.addStretch()
+        return scroll
+
     def mode_page_steps(self, mode, prepared=None):
         """Yield between construction stages; every widget stays GUI-owned."""
         yield

@@ -43,7 +43,7 @@ Open `dist_setup_builder\Gitterburg Setup Builder.exe`, or build the installer d
 .\.venv\Scripts\python.exe build_setup.py
 ```
 
-Installer output is written to `dist_installer/`. The build also copies the installer to the `publish_dir` configured in `update_publish_config.json`; review that machine-specific path before building.
+The build leaves one installer EXE in the Drive folder configured as `publish_dir` in `update_publish_config.json`. Packaging uses a temporary workspace. GitHub publication is checked on launch. Clear the checkbox for a Drive-only build.
 
 `publish_github_release.ps1` publishes a built installer to [aserdargl/Gitterburg-Releases](https://github.com/aserdargl/Gitterburg-Releases). It requires an authenticated GitHub CLI (`gh auth login`) and the release source branch configured in `update_publish_config.json` (currently `main`):
 

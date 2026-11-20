@@ -6,6 +6,14 @@ import re
 
 NUMERIC_VERSION = re.compile(r"V?(\d+)(?:\.(\d+))?(?:\.\d+)?", re.IGNORECASE)
 MAX_LABEL_LENGTH = 80
+RELEASE_SETUP_ASSET_NAME = "Gitterburg.Setup.exe"
+
+
+def release_tag(sequence: int) -> str:
+    """Use the build order in a tag newer than all version-only Gitterburg clients."""
+    if sequence <= 0:
+        raise ValueError("A GitHub release requires a positive update sequence.")
+    return f"v4.0.{sequence}"
 
 
 def compose_version_name(prefix: str, major: int, minor: int, suffix: str) -> str:

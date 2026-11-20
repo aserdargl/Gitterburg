@@ -6,14 +6,16 @@ from dataclasses import replace
 import numpy as np
 import pyvista as pv
 
+from manifold3d import CrossSection
+
 from core.analysis import MeshStats
-from services.fdm_surface_effect import apply_fdm_surface_effect
+from services.fdm_surface_effect import _rounded_bead_outline, apply_fdm_surface_effect
 from services.mesh_chunk import MeshChunk
 from services.model_entities import GeneratedModel
 
 
 class FdmSurfaceEffectTest(unittest.TestCase):
-    """Regression checks for FDM surface layer geometry."""
+    """Regression checks for nozzle deposition geometry."""
 
     def test_layer_thickness_controls_layer_count(self) -> None:
         """Smaller layer thickness must create more surface layers."""
@@ -22,13 +24,58 @@ class FdmSurfaceEffectTest(unittest.TestCase):
 
         self.assertGreater(fine["layer_count"], coarse["layer_count"])
 
-    def test_nozzle_diameter_controls_xy_ridge_shift(self) -> None:
-        """Larger nozzle diameter must increase XY ridge displacement."""
-        narrow = apply_fdm_surface_effect(_model(), _profile(nozzle=0.2)).metrics
-        wide = apply_fdm_surface_effect(_model(), _profile(nozzle=0.6)).metrics
+    def test_nozzle_diameter_controls_rounded_bead_width_and_path_count(self) -> None:
+        for nozzle, paths_per_layer in ((0.2, 5), (0.5, 2)):
+            with self.subTest(nozzle=nozzle):
+                result = apply_fdm_surface_effect(_model(), {
+                    **_profile(layer=0.25, nozzle=nozzle), "mesh_size": 0.15,
+                })
+                surface = pv.PolyData.from_regular_faces(result.model.vertices, result.model.faces)
+                self.assertEqual(0, surface.n_open_edges)
+                self.assertEqual(4 * paths_per_layer, result.metrics["path_count"])
+                outline = _rounded_bead_outline(nozzle, 0.25).to_polygons()[0]
+                np.testing.assert_allclose(np.ptp(outline, axis=0), [nozzle, 0.25], atol=1e-6)
+                corner = outline[(outline[:, 0] > nozzle * 0.85) & (outline[:, 1] < 0.25 * 0.35)]
+                self.assertGreater(len(corner), 3)
 
-        self.assertGreater(wide["max_xy_shift"], narrow["max_xy_shift"])
-        self.assertGreaterEqual(wide["max_xy_shift"], 0.15)
+    def test_side_walls_are_flush_and_infill_still_has_xy_grooves(self) -> None:
+        model = apply_fdm_surface_effect(_model(), _profile(layer=0.25, nozzle=0.2)).model
+        surface = pv.PolyData.from_regular_faces(model.vertices, model.faces)
+        # Check the outer walls around the ends of the roads in both orientations.
+        for z in (0.01, 0.24, 0.26, 0.49, 0.74, 0.99):
+            for across in (0.1, 0.3, 0.5, 0.7, 0.9):
+                x_hits, _ = surface.ray_trace((-1, across, z), (2, across, z))
+                y_hits, _ = surface.ray_trace((across, -1, z), (across, 2, z))
+                np.testing.assert_allclose(x_hits[[0, -1], 0], [0, 1], atol=1e-6)
+                np.testing.assert_allclose(y_hits[[0, -1], 1], [0, 1], atol=1e-6)
+
+        # At the top layer, roads run along Y. The gap is recessed at their seam.
+        seam, _ = surface.ray_trace((0.3, 0.5, 2), (0.3, 0.5, 0.8), first_point=True)
+        road, _ = surface.ray_trace((0.4, 0.5, 2), (0.4, 0.5, 0.8), first_point=True)
+        self.assertAlmostEqual(1.0, road[2])
+        self.assertLess(seam[2], road[2])
+
+    def test_hole_is_preserved_through_every_layer(self) -> None:
+        section = CrossSection.square((3, 3)) - CrossSection.square((1, 1)).translate((1, 1))
+        mesh = section.extrude(0.7).to_mesh64()
+        target = replace(_model(), vertices=mesh.vert_properties, faces=mesh.tri_verts)
+        result = apply_fdm_surface_effect(target, _profile())
+        surface = pv.PolyData.from_regular_faces(result.model.vertices, result.model.faces)
+        hole_hits, _ = surface.ray_trace((1.5, 1.5, -1), (1.5, 1.5, 1))
+        solid_hits, _ = surface.ray_trace((0.5, 0.5, -1), (0.5, 0.5, 1))
+        self.assertEqual(0, len(hole_hits))
+        self.assertGreater(len(solid_hits), 0)
+        for z in (0.01, 0.19, 0.21, 0.39, 0.59, 0.69):
+            for y in (1.2, 1.5, 1.8):
+                wall_hit, _ = surface.ray_trace((1.5, y, z), (2.1, y, z), first_point=True)
+                self.assertAlmostEqual(2.0, wall_hit[0])
+        self.assertEqual(4, result.metrics["layer_count"])
+        self.assertAlmostEqual(0.7, surface.bounds.z_max)
+
+    def test_open_surface_cannot_be_sliced_as_solid(self) -> None:
+        model = _model()
+        with self.assertRaisesRegex(ValueError, "closed solid"):
+            apply_fdm_surface_effect(replace(model, faces=model.faces[:-1]), _profile())
 
     def test_original_model_is_not_modified(self) -> None:
         """FDM surface effect must preserve the original target model."""
@@ -38,7 +85,7 @@ class FdmSurfaceEffectTest(unittest.TestCase):
         result = apply_fdm_surface_effect(model, _profile())
 
         np.testing.assert_allclose(model.vertices, original, atol=1e-6)
-        self.assertFalse(np.allclose(result.model.vertices, original, atol=1e-6))
+        self.assertGreater(len(result.model.vertices), len(original))
 
     def test_refined_thin_wall_keeps_closed_surface(self) -> None:
         mesh = pv.Box(bounds=(0, 1, 0, 1, 0, 0.1)).triangulate()
@@ -71,17 +118,10 @@ def _profile(layer: float = 0.2, nozzle: float = 0.4) -> dict[str, float]:
 
 
 def _model() -> GeneratedModel:
+    mesh = pv.Box(bounds=(0, 1, 0, 1, 0, 1)).triangulate()
     return GeneratedModel(
-        vertices=np.asarray(
-            [
-                [0.0, 0.0, 0.05],
-                [1.0, 0.0, 0.21],
-                [0.0, 1.0, 0.49],
-                [1.0, 1.0, 0.68],
-            ],
-            dtype=np.float32,
-        ),
-        faces=np.asarray([[0, 1, 2], [1, 3, 2]], dtype=np.int32),
+        vertices=mesh.points,
+        faces=mesh.regular_faces,
         stats=MeshStats(0.0, 0.0, 0.0, 0.0),
         thickness_field=0.0,
         visualization_field=None,

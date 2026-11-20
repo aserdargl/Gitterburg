@@ -28,6 +28,42 @@ def graphcalc_workbench_surface_stylesheet() -> str:
     """
 
 
+def file_picker_stylesheet() -> str:
+    return datenburg_stylesheet() + """
+        QFileDialog QLabel { color: #475569; }
+        QFileDialog #stackedWidget QAbstractItemView {
+            border: 1px solid #D5DBE2; border-radius: 4px;
+        }
+        QFileDialog #stackedWidget QAbstractItemView::item { min-height: 22px; }
+        QFileDialog QToolButton {
+            background: #F1F5F9; border-color: #CBD5E1; min-width: 23px;
+        }
+        QFileDialog QToolButton:hover { background: #EFF6FF; border-color: #93C5FD; }
+        QFileDialog QToolButton:checked, QFileDialog QToolButton:pressed {
+            background: #DBEAFE; border-color: #93C5FD;
+        }
+        QFileDialog QToolButton:focus { border-color: #3B82F6; }
+        QFileDialog QToolButton:disabled { background: #E9EDF2; border-color: #CBD5E1; }
+        QFileDialog QDialogButtonBox QPushButton {
+            background: #F1F5F9; border-color: #A6B8CA; font-weight: 400;
+            min-width: 76px; min-height: 28px; padding: 0 10px;
+        }
+        QFileDialog QDialogButtonBox QPushButton:hover { background: #E2E8F0; }
+        QFileDialog QDialogButtonBox QPushButton:pressed { background: #CBD5E1; }
+        QFileDialog QDialogButtonBox QPushButton[primary="true"] {
+            background: #285EA6; color: #FFFFFF; border-color: #1E4D8D;
+        }
+        QFileDialog QDialogButtonBox QPushButton[primary="true"]:hover { background: #316DB9; }
+        QFileDialog QDialogButtonBox QPushButton[primary="true"]:pressed { background: #1E4D8D; }
+        QFileDialog QDialogButtonBox QPushButton:focus,
+        QFileDialog QDialogButtonBox QPushButton[primary="true"]:focus { border-color: #60A5FA; }
+        QFileDialog QDialogButtonBox QPushButton:disabled,
+        QFileDialog QDialogButtonBox QPushButton[primary="true"]:disabled {
+            background: #E9EDF2; color: #526174; border-color: #CBD5E1;
+        }
+    """
+
+
 _STYLE = r"""
 QWidget { font-family: "Segoe UI"; font-size: 12px; font-weight: 400; color: #0F172A; }
 QMainWindow, QDialog { background: #F5F5F3; }

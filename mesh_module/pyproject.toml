@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rustmech-mesh"
+version = "0.1.0"
+description = "RustMech's standalone surface and volume meshing engine"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE", "native/netgen_kernel/LICENSE.*"]
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.4,<3",
+    "pyvista>=0.47,<1",
+    "scikit-image>=0.26,<1",
+    "scipy>=1.17,<2",
+    "vtk>=9.6,<10",
+]
+
+[project.optional-dependencies]
+netgen = ["netgen-mesher==6.2.2608"]
+test = ["pytest>=8,<10"]
+
+[tool.setuptools]
+packages = ["rustmech_mesh"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

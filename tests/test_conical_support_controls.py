@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
@@ -9,6 +10,66 @@ from PySide6.QtWidgets import QApplication, QWidget
 from tests.test_bottom_workbench_layout import window  # noqa: F401
 from tests.test_conical_supports import box
 from services.conical_supports import SUPPORTS_KEY, add_conical_supports, remove_conical_support, support_source
+
+
+@pytest.mark.parametrize("supports_enabled", [False, True])
+def test_output_menu_exports_surface_with_current_support_state(window, monkeypatch, tmp_path, supports_enabled):
+    from ui_components.sticky_actions_bar import STICKY_STL_EXPORT_BUTTON_TEXT
+
+    controls = window.conical_supports
+    source = box()
+    monkeypatch.setattr(window, "current_mode", "Normal")
+    monkeypatch.setattr(window, "current_model", source)
+    monkeypatch.setattr(window, "current_model_is_visual_preview", False)
+    monkeypatch.setattr(window, "generation_format", "3MF")
+    controls.section.setChecked(supports_enabled)
+    controls.timer.stop()
+    if supports_enabled:
+        model = add_conical_supports(source, controls.options())
+        window.current_model = remove_conical_support(model, 0)
+
+    generation_requests = []
+
+    def ensure_product(action):
+        generation_requests.append(action)
+        action()
+
+    def select_path(owner, default_name, *, mesh_format):
+        return mesh_format, str(tmp_path / f"model.{mesh_format.lower()}")
+
+    monkeypatch.setattr(window, "ensure_product_for_action", ensure_product)
+    monkeypatch.setattr("ui_components.main_window_geometry_project_mixin.select_mesh_export_path", select_path)
+    monkeypatch.setattr(window, "_start_background_task", lambda _id, _status, task, *_args: task())
+    try:
+        menu = window.sticky_output_btn.menu()
+        menu.aboutToShow.emit()
+        for label in (STICKY_STL_EXPORT_BUTTON_TEXT, "Save 3MF..."):
+            next(action for action in menu.actions() if action.text() == label).trigger()
+
+        assert (tmp_path / "model.stl").stat().st_size > 84
+        assert (tmp_path / "model.3mf").stat().st_size > 0
+        assert len(generation_requests) == (0 if supports_enabled else 2)
+    finally:
+        controls.section.setChecked(False)
+        controls.timer.stop()
+
+
+@pytest.mark.parametrize("supports_enabled", [False, True])
+def test_step_export_checks_support_state(window, monkeypatch, supports_enabled):
+    controls = window.conical_supports
+    tasks = []
+    monkeypatch.setattr(window, "_current_export_sources", lambda: (None, None))
+    monkeypatch.setattr(window, "_start_background_task", lambda *args, **kwargs: tasks.append(args))
+    controls.section.setChecked(supports_enabled)
+    try:
+        window._start_step_solid_export("model.step")
+
+        assert len(tasks) == (0 if supports_enabled else 1)
+        if supports_enabled:
+            assert window.status.text() == "Export conical supports as STL or 3MF."
+    finally:
+        controls.section.setChecked(False)
+        controls.timer.stop()
 
 
 def test_toggle_settings_reversible_application_and_deferred_export(window, monkeypatch):

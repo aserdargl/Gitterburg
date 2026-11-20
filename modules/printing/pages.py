@@ -34,7 +34,7 @@ FDM_IMPORT_BUTTON_HEIGHT = 22
 
 
 class FdmPrintingPageMixin:
-    """Builds the dedicated 3D Printing / FDM layer slicing page."""
+    """Builds the FDM deposition page."""
 
     def _create_fdm_printing_page(self):
         scroll, _container, layout = self._make_scroll_page()

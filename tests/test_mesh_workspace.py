@@ -70,18 +70,19 @@ class _MeshPageHost(MeshWorkspacePageMixin, ModePageCoreMixin):
 class MeshWorkspaceTest(unittest.TestCase):
     """Regression coverage for the Mesh workspace."""
 
-    def test_mesh_export_has_no_navigation_fallback(self):
+    def test_mesh_main_tab_coexists_with_fem_dialog(self):
         from ui_components.mode_pages import ModePageBuilder
 
-        self.assertNotIn("mesh", dict(MAIN_TABS))
-        self.assertNotIn("mesh", SUB_TABS)
+        self.assertEqual("Mesh", dict(MAIN_TABS)["mesh"])
+        self.assertEqual(["Mesh"], SUB_TABS["mesh"])
+        self.assertIn("Mesh", NON_GENERATIVE_MODES)
         self.assertNotIn("Surface Mesh", MODE_TITLES)
         self.assertNotIn("Surface Mesh", NON_GENERATIVE_MODES)
         self.assertTrue(issubclass(ModePageBuilder, MeshWorkspacePageMixin))
 
     def test_fem_mesh_dialog_reuses_workspace_controls(self):
         from unittest.mock import Mock, patch
-        from PySide6.QtWidgets import QWidget
+        from PySide6.QtWidgets import QMenu, QWidget
 
         page = _MeshPageHost()
         page.app = QWidget()
@@ -99,6 +100,7 @@ class MeshWorkspaceTest(unittest.TestCase):
 
         owner = Mock()
         button = QPushButton()
+        owner.workspace_objects_menu = QMenu(button)
         menu = _make_output_menu(owner, button)
         actions = {action.text(): action for action in menu.actions()}
         self.assertNotIn("Solid Export", actions)

@@ -37,9 +37,9 @@ function Run-Gh {
 }
 
 function Normalize-Version {
-    param([string]$Value)
+    param([string]$Value, [int]$Sequence)
     $python = Join-Path $root ".venv\Scripts\python.exe"
-    $identity = & $python -c 'import json,sys; from setup_release_version import normalize_release_version,selected_version_label,artifact_label,installer_basename; v=normalize_release_version(sys.argv[1]); print(json.dumps(dict(version=selected_version_label(sys.argv[1]),tag=artifact_label(v,tag=True),filename=installer_basename(sys.argv[1])+".exe")))' $Value
+    $identity = & $python -c 'import json,sys; from setup_release_version import RELEASE_SETUP_ASSET_NAME,selected_version_label,release_tag,installer_basename; v=sys.argv[1]; print(json.dumps(dict(version=selected_version_label(v),tag=release_tag(int(sys.argv[2])),filename=installer_basename(v)+".exe",asset=RELEASE_SETUP_ASSET_NAME)))' $Value $Sequence
     if ($LASTEXITCODE -ne 0) { throw "Invalid release name." }
     return ($identity | ConvertFrom-Json)
 }
@@ -59,11 +59,24 @@ function Read-BuildSequence {
 function Release-Notes {
     param([string]$VersionValue, [int]$SequenceValue, [bool]$SilentUpdate, [string]$InstallerHash)
     $label = ConvertTo-Json -InputObject $VersionValue -Compress
-    $text = "Gitterburg $VersionValue setup release.`n`nupdateSequence: $SequenceValue`nreleaseLabel: $label"
+    $text = "updateSequence: $SequenceValue`nreleaseLabel: $label"
     if ($InstallerHash) { $text += "`ninstallerSha256: $InstallerHash" }
     if ($SilentUpdate) { $text += "`nsilentUpdate: 1" }
-    if ($ReleaseNotesFile) { $text = (Get-Content -LiteralPath $ReleaseNotesFile -Raw) + "`n`n" + $text }
+    $text += "`n`nGitterburg $VersionValue setup release."
+    if ($ReleaseNotesFile) {
+        $userNotes = Get-Content -LiteralPath $ReleaseNotesFile -Raw
+        if ($userNotes -match '(?m)^\s*(?:updateSequence|releaseLabel|installerSha256|silentUpdate)\s*:') {
+            throw "Release notes contain a reserved updater metadata field."
+        }
+        $text += "`n`n" + $userNotes
+    }
     return $text
+}
+
+function Assert-CurrentReleaseSequence {
+    $python = Join-Path $root ".venv\Scripts\python.exe"
+    & $python -c 'import sys; from build_setup import require_current_release_sequence; require_current_release_sequence(sys.argv[1],sys.argv[2],int(sys.argv[3]))' $gh $repoFullName $UpdateSequence
+    if ($LASTEXITCODE -ne 0) { throw "Could not validate the update sequence before publishing." }
 }
 
 function Read-ReleaseSourceBranch {
@@ -100,16 +113,22 @@ if (-not $Version) {
 if (-not $Version) {
     throw "Version is empty."
 }
-$identity = Normalize-Version $Version
-$Version = $identity.version
 if ($UpdateSequence -lt 0) {
     $UpdateSequence = Read-BuildSequence
 }
+$identity = Normalize-Version $Version $UpdateSequence
+$Version = $identity.version
 
 $installer = if ($InstallerPath) {
     Get-Item -LiteralPath $InstallerPath
 } else {
-    Get-Item -LiteralPath (Join-Path (Join-Path $root "dist_installer") $identity.filename) -ErrorAction SilentlyContinue
+    $config = Get-Content -LiteralPath (Join-Path $root "update_publish_config.json") -Raw | ConvertFrom-Json
+    $driveInstaller = Join-Path $config.publish_dir $identity.filename
+    if (Test-Path -LiteralPath $driveInstaller -PathType Leaf) {
+        Get-Item -LiteralPath $driveInstaller
+    } else {
+        Get-Item -LiteralPath (Join-Path (Join-Path $root "dist_installer") $identity.filename) -ErrorAction SilentlyContinue
+    }
 }
 if (-not $installer) {
     throw "Installer not found for version $Version. Build setup first."
@@ -127,6 +146,11 @@ if (Test-Path -LiteralPath $manifestPath) {
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
     $silentUpdate = $manifest.silentUpdate -eq 1 -and $manifest.sequence -eq $UpdateSequence -and $manifest.sha256 -eq $hash
 }
+if ($silentUpdate) {
+    $python = Join-Path $root ".venv\Scripts\python.exe"
+    & $python -c 'import sys; from pathlib import Path; from build_setup import verify_setup_tk_data; verify_setup_tk_data(Path(sys.argv[1]))' $installer.FullName
+    if ($LASTEXITCODE -ne 0) { throw "Setup wizard validation failed. Rebuild setup before publishing." }
+}
 $notes = Release-Notes $Version $UpdateSequence $silentUpdate $hash
 
 if (-not (Test-GhSuccess @("auth", "status"))) {
@@ -136,6 +160,10 @@ if (-not (Test-GhSuccess @("auth", "status"))) {
 if (-not (Test-GhSuccess @("repo", "view", $repoFullName, "--json", "name"))) {
     Write-Host "Creating public release repository $repoFullName..."
     Run-Gh @("repo", "create", $repoFullName, "--public", "--description", "Public setup files for Gitterburg automatic updates.")
+}
+
+if (-not $Draft) {
+    Assert-CurrentReleaseSequence
 }
 
 if (-not (Test-GhSuccess @("api", "repos/$repoFullName/contents/README.md"))) {
@@ -152,7 +180,34 @@ if (-not (Test-GhSuccess @("api", "repos/$repoFullName/contents/README.md"))) {
     Remove-Item -LiteralPath $payloadPath -Force -ErrorAction SilentlyContinue
 }
 
-if ($DeleteOldReleases) {
+$staging = Join-Path ([IO.Path]::GetTempPath()) ("gitterburg-release-" + [Guid]::NewGuid())
+$asset = Join-Path $staging $identity.asset
+New-Item -ItemType Directory -Path $staging | Out-Null
+try {
+    try {
+        New-Item -ItemType HardLink -Path $asset -Target $installer.FullName | Out-Null
+    } catch {
+        Copy-Item -LiteralPath $installer.FullName -Destination $asset
+    }
+    $releaseOptions = @("--repo", $repoFullName, "--title", "Gitterburg $Version", "--notes", $notes)
+    if (Test-GhSuccess @("release", "view", $tag, "--repo", $repoFullName)) {
+        Write-Host "Updating release $tag..."
+        Run-Gh @("release", "upload", $tag, $asset, "--repo", $repoFullName, "--clobber")
+    } else {
+        Write-Host "Creating release $tag..."
+        Run-Gh (@("release", "create", $tag, $asset) + $releaseOptions + "--draft")
+    }
+    if (-not $Draft) {
+        Assert-CurrentReleaseSequence
+        $releaseOptions += @("--latest", "--draft=false")
+    }
+    Run-Gh (@("release", "edit", $tag) + $releaseOptions)
+} finally {
+    if (Test-Path -LiteralPath $asset) { Remove-Item -LiteralPath $asset -Force }
+    Remove-Item -LiteralPath $staging
+}
+
+if ($DeleteOldReleases -and -not $Draft) {
     Write-Host "Deleting old GitHub releases except $tag..."
     $releaseJson = & $gh release list --repo $repoFullName --limit 100 --json tagName
     if ($LASTEXITCODE -ne 0) {
@@ -170,24 +225,6 @@ if ($DeleteOldReleases) {
         Write-Host "Deleting release $oldTag..."
         Run-Gh @("release", "delete", $oldTag, "--repo", $repoFullName, "--yes", "--cleanup-tag")
     }
-}
-
-if (Test-GhSuccess @("release", "view", $tag, "--repo", $repoFullName)) {
-    Write-Host "Updating release $tag..."
-    Run-Gh @("release", "upload", $tag, $installer.FullName, "--repo", $repoFullName, "--clobber")
-    Run-Gh @("release", "edit", $tag, "--repo", $repoFullName, "--title", "Gitterburg $Version", "--notes", $notes)
-} else {
-    Write-Host "Creating release $tag..."
-    $args = @(
-        "release", "create", $tag, $installer.FullName,
-        "--repo", $repoFullName,
-        "--title", "Gitterburg $Version",
-        "--notes", $notes
-    )
-    if ($Draft) {
-        $args += "--draft"
-    }
-    Run-Gh $args
 }
 
 Write-Host "Uploaded $($installer.FullName)"

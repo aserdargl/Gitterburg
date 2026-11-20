@@ -32,20 +32,20 @@ from source_behavior_fixtures import behavior_window  # noqa: F401
 
 
 class FdmPrintingNavigationTest(unittest.TestCase):
-    """Regression coverage for the dedicated 3D Printing / FDM area."""
+    """Regression coverage for the FDM workspace."""
 
     @pytest.fixture(autouse=True)
     def _behavior_host(self, window):
         self.window = window
 
-    def test_3d_printing_tab_sits_after_texture(self) -> None:
-        """3D Printing must be a main tab beside Texture."""
+    def test_fdm_tab_sits_after_texture(self) -> None:
+        """FDM must be a main tab beside Texture."""
         tab_ids = [tab_id for tab_id, _label in MAIN_TABS]
         self.assertEqual("texture", tab_ids[tab_ids.index("printing") - 1])
-        self.assertEqual("3D Printing", dict(MAIN_TABS)["printing"])
+        self.assertEqual("FDM", dict(MAIN_TABS)["printing"])
 
     def test_fdm_sub_tab_is_registered(self) -> None:
-        """FDM must be the first 3D Printing sub tab."""
+        """The existing printing route must resolve to FDM."""
         self.assertEqual(["FDM"], SUB_TABS["printing"])
         self.assertEqual("FDM", MODE_TITLES["FDM"])
         self.assertIn("FDM", PLACEHOLDER_MODES)
@@ -211,8 +211,8 @@ class FdmPrintingNavigationTest(unittest.TestCase):
                     button.click()
                 callback.assert_called_once()
 
-    def test_fdm_apply_creates_surface_layer_geometry(self) -> None:
-        """FDM Apply must create FDM surface-layer geometry without changing target."""
+    def test_fdm_apply_creates_deposition_geometry(self) -> None:
+        """FDM Apply must create deposition geometry while preserving the target."""
         window = _FdmApplyWindow()
         original_vertices = window.printing_target_model.vertices.copy()
 
@@ -235,7 +235,7 @@ class FdmPrintingNavigationTest(unittest.TestCase):
             window.current_model.profile["fdm_layer_metrics"]["layer_count"], 0
         )
         self.assertGreater(
-            window.current_model.profile["fdm_layer_metrics"]["max_xy_shift"], 0.0
+            window.current_model.profile["fdm_layer_metrics"]["path_count"], 0.0
         )
         self.assertIn("nozzle 0.4 mm", window.status_text)
         self.assertNotIn("walls", window.status_text)
@@ -282,7 +282,7 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         self.assertTrue(window.apply_fdm_printing_settings())
 
         self.assertIsNotNone(window.printing_target_model)
-        self.assertIn("FDM surface layers applied", window.status_text)
+        self.assertIn("FDM generated", window.status_text)
 
     def test_repeated_fdm_apply_uses_original_target_model(self) -> None:
         """Repeated Apply must keep using the original target model."""
@@ -299,9 +299,7 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         np.testing.assert_allclose(
             original_vertices, window.printing_target_model.vertices, atol=1e-6
         )
-        self.assertFalse(
-            np.allclose(first_result, window.current_model.vertices, atol=1e-6)
-        )
+        self.assertNotEqual(first_result.shape, window.current_model.vertices.shape)
 
     def test_repeated_fdm_apply_updates_nozzle_geometry(self) -> None:
         """Changing nozzle diameter and applying again must update visible geometry."""
@@ -310,17 +308,15 @@ class FdmPrintingNavigationTest(unittest.TestCase):
         window.inputs["printing_fdm_nozzle_diameter"] = _Text("0.2")
         window.apply_fdm_printing_settings()
         narrow_vertices = window.current_model.vertices.copy()
-        narrow_shift = window.current_model.profile["fdm_layer_metrics"]["max_xy_shift"]
+        narrow_path_count = window.current_model.profile["fdm_layer_metrics"]["path_count"]
 
         window.inputs["printing_fdm_nozzle_diameter"] = _Text("0.8")
         window.apply_fdm_printing_settings()
 
-        self.assertFalse(
-            np.allclose(narrow_vertices, window.current_model.vertices, atol=1e-6)
-        )
-        self.assertGreater(
-            window.current_model.profile["fdm_layer_metrics"]["max_xy_shift"],
-            narrow_shift,
+        self.assertNotEqual(narrow_vertices.shape, window.current_model.vertices.shape)
+        self.assertLess(
+            window.current_model.profile["fdm_layer_metrics"]["path_count"],
+            narrow_path_count,
         )
 
     def test_gcode_import_auto_shows_solid_mesh_result(self) -> None:
@@ -578,11 +574,12 @@ class _Spinner:
 
 
 def _model() -> GeneratedModel:
+    import pyvista as pv
+
+    mesh = pv.Box(bounds=(0, 1, 0, 1, 0.05, 0.7)).triangulate()
     return GeneratedModel(
-        vertices=np.asarray(
-            [[0.0, 0.0, 0.05], [1.0, 0.0, 0.21], [0.0, 1.0, 0.49]], dtype=np.float32
-        ),
-        faces=np.asarray([[0, 1, 2]], dtype=np.int32),
+        vertices=mesh.points,
+        faces=mesh.regular_faces,
         stats=MeshStats(0.0, 0.0, 0.0, 0.0),
         thickness_field=0.0,
         visualization_field=None,

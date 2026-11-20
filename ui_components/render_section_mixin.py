@@ -225,6 +225,9 @@ class RenderSectionMixin:
             return normal, origin
 
         def _section_bounds(self):
+            workbench_grid = getattr(self, "_mesh_workbench_grid", lambda: None)()
+            if workbench_grid is not None:
+                return tuple(float(value) for value in workbench_grid.bounds)
             mesh = getattr(self, "current_mesh", None)
             if mesh is None:
                 return None
@@ -256,7 +259,7 @@ class RenderSectionMixin:
                     and getattr(self, "_rendered_display_mesh_id", None) == id(getattr(getattr(self, "current_model", None), "periodic_display", None))):
                 self.apply_render_settings(reset_camera=False)
                 return True
-            if getattr(self, "current_solid_mesh", None) is not None:
+            if getattr(self, "_mesh_workbench_preview_visible", False) or getattr(self, "current_solid_mesh", None) is not None:
                 self.apply_render_settings(reset_camera=False)
                 return True
             actors = list(getattr(self, "current_region_mesh_actors", []) or [])

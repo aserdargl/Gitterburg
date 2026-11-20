@@ -3,6 +3,7 @@ from modules.texture.catalog import NON_GENERATIVE_MODES as TEXTURE_NON_GENERATI
 from modules.topology.catalog import NON_GENERATIVE_MODES as TOPOLOGY_NON_GENERATIVE
 from services.fusion_mode_constants import FUSION_NESTED_MODE, FUSION_STANDARD_MODE
 from services.multiple_design_constants import MULTIPLE_MAIN_TAB, MULTIPLE_MODE
+from services.mesh_workbench_constants import MESH_MAIN_TAB, MESH_MODE
 from services.texture.surface_style_catalog import PATTERN_MODE, TEXTURE_STUDIO_MODE
 from constants import TRUSS_LATTICE_LABEL
 from modules.porous.catalog import MAIN_TAB as POROUS_MAIN_TAB, MODES as POROUS_SUB_TABS
@@ -57,12 +58,14 @@ MAIN_TABS = [
     ("fusion", "Fusion"),
     ("advanced", "Advanced"),
     CAD_MAIN_TAB,
+    (MESH_MAIN_TAB, MESH_MODE),
     TOPOLOGY_MAIN_TAB,
     TEXTURE_MAIN_TAB,
     PRINTING_MAIN_TAB,
 ]
 
 SUB_TABS = {
+    MESH_MAIN_TAB: [MESH_MODE],
     TOPOLOGY_MAIN_TAB[0]: list(TOPOLOGY_SUB_TABS),
     "advanced": [
         "Equation",
@@ -92,6 +95,7 @@ PLACEHOLDER_MODES = {
 }
 
 NON_GENERATIVE_MODES = {
+    MESH_MODE,
     *TOPOLOGY_NON_GENERATIVE,
     *PRINTING_NON_GENERATIVE,
     *TEXTURE_NON_GENERATIVE,

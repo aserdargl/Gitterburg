@@ -8,6 +8,8 @@ SOLID_TRANSFORM_LENGTHS_KEY = "lengths"
 SOLID_TRANSFORM_SYSTEM_KEY = "system"
 VTK_TETRA_CELL_TYPE = 10
 VTK_HEXAHEDRON_CELL_TYPE = 12
+VTK_QUADRATIC_TETRA_CELL_TYPE = 24
+VTK_QUADRATIC_HEXAHEDRON_CELL_TYPE = 25
 
 SOLID_VOLUME_EMPTY_MESSAGE = "Solid mesh preparation failed: signed field contains no material."
 SOLID_VOLUME_FIELD_REQUIRED_MESSAGE = "Solid mesh preparation needs the generated signed field. Regenerate the TPMS/lattice model before using Solid."

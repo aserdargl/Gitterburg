@@ -13,9 +13,13 @@ import msvcrt
 import zipfile
 import tomllib
 from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory, gettempdir
 
 from setup_build_status import pyinstaller_stage
-from setup_release_version import NUMERIC_VERSION, artifact_label, installer_basename, normalize_release_version, selected_version_label
+from setup_release_version import (
+    NUMERIC_VERSION, RELEASE_SETUP_ASSET_NAME, installer_basename,
+    normalize_release_version, release_tag, selected_version_label,
+)
 
 
 ROOT = Path(__file__).resolve().parent
@@ -30,13 +34,6 @@ BUILD_SEQUENCE_FILE = ROOT / "build_sequence.txt"
 VERSION_PATTERN = re.compile(r"V?(\d+)(?:\.(\d+))?", re.IGNORECASE)
 UPDATE_SEQUENCE_PATTERN = re.compile(r"APP_UPDATE_SEQUENCE\s*=\s*(\d+)")
 MYDRIVE_DEFAULT_DIR = Path(r"C:\Users\Ahmet Serdar\MyDrive\X-MySoftware\Gitterburg")
-INSTALLER_DIST_DIR = ROOT / "dist_installer"
-SETUP_BUILD_DIR = ROOT / ".build_setup_tmp"
-BUILD_DIR = SETUP_BUILD_DIR / "build_release"
-DIST_DIR = SETUP_BUILD_DIR / "dist_release"
-SETUP_EXE_BUILD_DIR = SETUP_BUILD_DIR / "setup_build"
-SETUP_EXE_DIST_DIR = SETUP_BUILD_DIR / "setup_dist"
-BUILD_LOCK_FILE = ROOT / ".build_setup.lock"
 RUST_ACCELERATION_MANIFEST = ROOT / "rust" / "gitterburg_accel" / "Cargo.toml"
 RUST_BUILD_SCRIPT = ROOT / "build_rust_acceleration.ps1"
 GITHUB_CLI_CANDIDATES = (
@@ -68,6 +65,7 @@ import tkinter as tk
 import winreg
 import zipfile
 from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory, gettempdir
 from tkinter import BooleanVar, StringVar, Tk, filedialog, messagebox, ttk
 from services.update_installation import UPDATE_SCRIPT_NAME, register_update_task, replace_application
 
@@ -75,7 +73,6 @@ from services.update_installation import UPDATE_SCRIPT_NAME, register_update_tas
 APP_NAME = "Gitterburg"
 APP_VERSION = "__APP_VERSION__"
 APP_UPDATE_SEQUENCE = __APP_UPDATE_SEQUENCE__
-SETUP_PAYLOAD_DIR = "GitterburgSetUpFiles"
 SETUP_ZIP_NAME = "Gitterburg_Setup.zip"
 SETUP_MUSIC_FILE = "kadim_bir_nizam.mp3"
 SETUP_MUSIC_ALIAS = "gitterburg_setup_music"
@@ -479,28 +476,25 @@ class SetupWizard:
     def update_install_status(self, message: str) -> None:
         self.root.after(0, lambda: self.status.set(message))
 
-    def source_dir(self) -> Path:
+    def source_dir(self, temp_dir: Path) -> Path:
         embedded_zip = bundled_path(SETUP_ZIP_NAME)
-        temp_dir = Path(tempfile.mkdtemp(prefix="GitterburgSetupPayload_"))
         if embedded_zip.exists():
             with zipfile.ZipFile(embedded_zip) as archive:
                 archive.extractall(temp_dir)
             return temp_dir / APP_NAME
-        return external_path(SETUP_PAYLOAD_DIR, APP_NAME)
+        return external_path("__SETUP_PAYLOAD_DIR__", APP_NAME)
 
     def install(self, target_dir: Path) -> None:
         try:
-            self.update_install_status("Locating setup files...")
-            source_dir = self.source_dir()
-            if not source_dir.exists():
-                raise FileNotFoundError(f"Setup payload was not found: {source_dir}")
-            self.update_install_status("Removing previous Gitterburg installs...")
-            remove_existing_gitterburg_installations(target_dir)
-            if target_dir.exists():
-                self.update_install_status("Removing old installation...")
-                shutil.rmtree(target_dir)
-            self.update_install_status("Copying files...")
-            shutil.copytree(source_dir, target_dir)
+            self.update_install_status("Preparing setup files...")
+            with tempfile.TemporaryDirectory(prefix="GitterburgSetupPayload_") as directory:
+                source_dir = self.source_dir(Path(directory))
+                if not source_dir.is_dir():
+                    raise FileNotFoundError(f"Setup payload was not found: {source_dir}")
+                self.update_install_status("Removing previous Gitterburg installs...")
+                remove_existing_gitterburg_installations(target_dir)
+                self.update_install_status("Installing application files...")
+                replace_application(source_dir, target_dir, allow_repair=True)
             target_exe = target_dir / f"{APP_NAME}.exe"
             uninstaller_path = write_uninstaller(target_dir)
             self.update_install_status("Registering uninstaller...")
@@ -515,6 +509,10 @@ class SetupWizard:
             self.root.after(0, lambda: self.finish_success(target_exe))
         except Exception as exc:
             message = str(exc)
+            if isinstance(exc, PermissionError):
+                message = ("Windows denied access to an installation file. Close all Gitterburg "
+                           "windows and try again. If the error persists, run Setup as administrator."
+                           f"\n\n{message}")
             self.root.after(0, lambda message=message: self.finish_error(message))
 
     def finish_success(self, target_exe: Path) -> None:
@@ -582,11 +580,17 @@ def detail(message: str) -> None:
 
 
 def acquire_build_lock():
-    handle = BUILD_LOCK_FILE.open("a+", encoding="utf-8")
+    project_id = hashlib.sha256(os.path.normcase(str(ROOT)).encode()).hexdigest()
+    path = Path(gettempdir()) / f"gitterburg-setup-{project_id}.lock"
     try:
-        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        fd = os.open(path, os.O_BINARY | os.O_RDWR | os.O_CREAT | os.O_TEMPORARY)
+        handle = os.fdopen(fd, "r+b")
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            handle.close()
+            raise
     except OSError as exc:
-        handle.close()
         raise RuntimeError("Another setup build is already running.") from exc
     return handle
 
@@ -758,19 +762,14 @@ def setup_name_for_version(version: str) -> str:
     return installer_basename(version)
 
 
-def clean_outputs() -> None:
-    remove_path(SETUP_BUILD_DIR)
-    INSTALLER_DIST_DIR.mkdir(parents=True, exist_ok=True)
-
-
-def build_app() -> None:
+def build_app(workspace: Path) -> None:
     ensure_build_dependencies()
     progress(12, "Building shared Rust calculation core...")
     build_rust_acceleration()
     progress(18, "Building Gitterburg app with PyInstaller...")
     command = [
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
-        "--distpath", str(DIST_DIR), "--workpath", str(BUILD_DIR), "Gitterburg.spec",
+        "--distpath", str(workspace / "dist_release"), "--workpath", str(workspace / "build_release"), "Gitterburg.spec",
     ]
     run_pyinstaller(command, APP_PACKAGE_PROGRESS_START, APP_PACKAGE_PROGRESS_END)
 
@@ -785,17 +784,9 @@ def build_rust_acceleration() -> None:
     ])
 
 
-def prepare_payload() -> Path:
-    payload_root = INSTALLER_DIST_DIR / SETUP_PAYLOAD_DIR
-    remove_path(payload_root)
-    shutil.copytree(DIST_DIR / APP_NAME, payload_root / APP_NAME)
-    return payload_root / APP_NAME
-
-
-def write_setup_zip(payload_app_dir: Path) -> Path:
+def write_setup_zip(payload_app_dir: Path, workspace: Path) -> Path:
     detail("Kurulum dosyalari tek bir sikistirilmis pakette birlestiriliyor.")
-    SETUP_BUILD_DIR.mkdir(parents=True, exist_ok=True)
-    setup_zip = SETUP_BUILD_DIR / SETUP_ZIP_NAME
+    setup_zip = workspace / SETUP_ZIP_NAME
     with zipfile.ZipFile(setup_zip, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for path in payload_app_dir.rglob("*"):
             if path.is_file():
@@ -804,41 +795,80 @@ def write_setup_zip(payload_app_dir: Path) -> Path:
 
 
 def build_setup_exe(version: str, setup_zip: Path) -> Path:
-    SETUP_BUILD_DIR.mkdir(parents=True, exist_ok=True)
-    wizard = SETUP_BUILD_DIR / WIZARD_FILE_NAME
+    workspace = setup_zip.parent
+    wizard = workspace / WIZARD_FILE_NAME
     source = SETUP_WIZARD_SOURCE.replace('"__APP_VERSION__"', json.dumps(version, ensure_ascii=False))
     source = source.replace("__APP_UPDATE_SEQUENCE__", str(read_build_sequence()))
+    source = source.replace("__SETUP_PAYLOAD_DIR__", SETUP_PAYLOAD_DIR)
     wizard.write_text(source, encoding="utf-8")
     setup_name = setup_name_for_version(version)
     run_setup_pyinstaller(setup_name, setup_zip, wizard)
-    return SETUP_EXE_DIST_DIR / f"{setup_name}.exe"
+    return workspace / "setup_dist" / f"{setup_name}.exe"
+
+
+def setup_tk_data_arguments(staging: Path) -> list[str]:
+    from PyInstaller.utils.hooks.tcl_tk import tcltk_info
+
+    if not tcltk_info.available:
+        raise RuntimeError("Tcl/Tk is required to build the setup wizard.")
+
+    arguments = []
+    library_dir = Path(sys.base_prefix) / "tcl"
+    libraries = (
+        ("tcl", tcltk_info.tcl_version, tcltk_info.tcl_data_dir, "init.tcl"),
+        ("tk", tcltk_info.tk_version, tcltk_info.tk_data_dir, "tk.tcl"),
+    )
+    for name, version, data_dir, startup_script in libraries:
+        if data_dir and (Path(data_dir) / startup_script).is_file():
+            continue
+
+        # Python 3.14 can store the script libraries in ZIP files mounted by
+        # Tcl. PyInstaller's filesystem scan cannot see the virtual paths.
+        major, minor = version
+        archives = list(library_dir.glob(f"lib{name}{major}.{minor}.*.zip"))
+        if len(archives) != 1:
+            raise RuntimeError(f"Could not locate the {name} {major}.{minor} script library in {library_dir}.")
+        with zipfile.ZipFile(archives[0]) as archive:
+            archive.extractall(staging)
+        extracted = staging / f"{name}_library"
+        if not (extracted / startup_script).is_file():
+            raise RuntimeError(f"{archives[0]} does not contain {startup_script}.")
+        arguments.extend(["--add-data", f"{extracted};_{name}_data"])
+    return arguments
+
+
+def verify_setup_tk_data(installer: Path) -> None:
+    from PyInstaller.archive.readers import CArchiveReader
+
+    archive = CArchiveReader(str(installer))
+    entries = {entry.replace("\\", "/") for entry in archive.toc}
+    missing = {"_tcl_data/init.tcl", "_tk_data/tk.tcl"} - entries
+    if missing:
+        raise RuntimeError(f"Setup wizard is missing Tcl/Tk data: {', '.join(sorted(missing))}. Rebuild setup.")
 
 
 def run_setup_pyinstaller(setup_name: str, setup_zip: Path, wizard: Path) -> None:
+    dist_dir = wizard.parent / "setup_dist"
+    assets = ROOT / "installer_assets"
+    media = assets / "setup_media"
+    icon = assets / "gitterburg_icon.ico"
+    data_files = [
+        icon, media / "kadim_bir_nizam.mp3",
+        *(media / f"setup_slide_{index:02}.bmp" for index in range(1, 5)),
+        assets / "gitterburg_auto_update.ps1", ROOT / "LICENSE.md", setup_zip.resolve(),
+    ]
     command = [
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
-        "--distpath", str(SETUP_EXE_DIST_DIR), "--workpath", str(SETUP_EXE_BUILD_DIR),
-        "--uac-admin",
-        "--paths", str(ROOT),
-        "--name", setup_name, "--icon", "installer_assets\\gitterburg_icon.ico",
-        "--add-data", "installer_assets\\gitterburg_icon.ico;.",
-        "--add-data", "installer_assets\\setup_media\\kadim_bir_nizam.mp3;.",
-        "--add-data", "installer_assets\\setup_media\\setup_slide_01.bmp;.",
-        "--add-data", "installer_assets\\setup_media\\setup_slide_02.bmp;.",
-        "--add-data", "installer_assets\\setup_media\\setup_slide_03.bmp;.",
-        "--add-data", "installer_assets\\setup_media\\setup_slide_04.bmp;.",
-        "--add-data", "installer_assets\\gitterburg_auto_update.ps1;.",
-        "--add-data", "LICENSE.md;.", "--add-data", f"{setup_zip};.", str(wizard),
+        "--distpath", str(dist_dir), "--workpath", str(wizard.parent / "setup_build"),
+        "--specpath", str(wizard.parent), "--uac-admin", "--paths", str(ROOT),
+        "--name", setup_name, "--icon", str(icon),
     ]
+    for path in data_files:
+        command.extend(["--add-data", f"{path};."])
+    command.extend(setup_tk_data_arguments(wizard.parent))
+    command.append(str(wizard))
     run_pyinstaller(command, SETUP_PACKAGE_PROGRESS_START, SETUP_PACKAGE_PROGRESS_END)
-
-
-def copy_setup_to_dist(setup_exe: Path, version: str) -> Path:
-    target = INSTALLER_DIST_DIR / f"{setup_name_for_version(version)}.exe"
-    remove_path(target)
-    shutil.copy2(setup_exe, target)
-    write_installer_update_manifest(target)
-    return target
+    verify_setup_tk_data(dist_dir / f"{setup_name}.exe")
 
 
 def installer_sha256(installer: Path) -> str:
@@ -872,10 +902,13 @@ def copy_installer_to_publish_dir(installer: Path) -> Path:
     target_dir = publish_dir()
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / installer.name
-    shutil.copy2(installer, target)
-    manifest = installer.with_suffix(".update.json")
-    if manifest.exists():
-        shutil.copy2(manifest, target.with_suffix(".update.json"))
+    with NamedTemporaryFile(dir=target_dir, prefix=".setup-", suffix=".tmp", delete=False) as stream:
+        staged = Path(stream.name)
+    try:
+        shutil.copyfile(installer, staged)
+        staged.replace(target)
+    finally:
+        staged.unlink(missing_ok=True)
     return target
 
 
@@ -932,12 +965,29 @@ def github_release_exists(gh: str, repo: str, version: str) -> bool:
     return gh_command_succeeds(gh, ["release", "view", version, "--repo", repo])
 
 
+def require_current_release_sequence(gh: str, repo: str, sequence: int) -> None:
+    """Prevent a publisher with an older local build from replacing the update feed."""
+    result = subprocess.run(
+        [gh, "release", "view", "--repo", repo, "--json", "body"],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+    )
+    if result.returncode and GITHUB_RELEASE_NOT_FOUND_TEXT in result.stderr.lower():
+        return
+    result.check_returncode()
+    body = json.loads(result.stdout).get("body") or ""
+    published = re.search(r"updateSequence\s*:\s*(\d+)", body, re.IGNORECASE)
+    if published and sequence < int(published.group(1)):
+        raise ValueError(f"Build sequence {sequence} is older than published sequence {published.group(1)}.")
+
+
 def release_notes(version: str, sequence: int, silent_update: bool = False, installer_hash: str = "") -> str:
     """Build release notes containing updater metadata."""
-    notes = f"{APP_NAME} {version} setup release.\n\nupdateSequence: {sequence}\nreleaseLabel: {json.dumps(version, ensure_ascii=False)}"
+    notes = f"updateSequence: {sequence}\nreleaseLabel: {json.dumps(version, ensure_ascii=False)}"
     if installer_hash:
         notes += f"\ninstallerSha256: {installer_hash}"
-    return notes + ("\nsilentUpdate: 1" if silent_update else "")
+    if silent_update:
+        notes += "\nsilentUpdate: 1"
+    return notes + f"\n\n{APP_NAME} {version} setup release."
 
 
 def publish_github_release(installer: Path, version: str, sequence: int, delete_old: bool,
@@ -947,17 +997,32 @@ def publish_github_release(installer: Path, version: str, sequence: int, delete_
     if not gh:
         raise RuntimeError("GitHub CLI was not found. Install gh and run: gh auth login")
     repo = repo_override or github_repo()
+    tag = release_tag(sequence)
     ensure_github_cli_ready(gh)
+    require_current_release_sequence(gh, repo, sequence)
     digest = installer_sha256(installer)
-    notes = release_notes(version, sequence, installer_supports_silent_update(installer, sequence, digest), digest)
+    silent_update = installer_supports_silent_update(installer, sequence, digest)
+    if silent_update:
+        verify_setup_tk_data(installer)
+    notes = release_notes(version, sequence, silent_update, digest)
     if user_notes:
-        notes = user_notes + "\n\n" + notes
-    tag = artifact_label(normalize_version(version), tag=True)
-    if github_release_exists(gh, repo, tag):
-        run([gh, "release", "upload", tag, str(installer), "--repo", repo, "--clobber"])
-        run([gh, "release", "edit", tag, "--repo", repo, "--notes", notes])
-    else:
-        run([gh, "release", "create", tag, str(installer), "--repo", repo, "--title", f"{APP_NAME} {version}", "--notes", notes])
+        if re.search(r"^\s*(?:updateSequence|releaseLabel|installerSha256|silentUpdate)\s*:", user_notes,
+                     re.IGNORECASE | re.MULTILINE):
+            raise ValueError("Release notes contain a reserved updater metadata field.")
+        notes += "\n\n" + user_notes
+    release_options = ["--repo", repo, "--title", f"{APP_NAME} {version}", "--notes", notes]
+    with TemporaryDirectory(prefix="gitterburg-release-") as directory:
+        asset = Path(directory) / RELEASE_SETUP_ASSET_NAME
+        try:
+            asset.hardlink_to(installer.resolve())
+        except OSError:
+            shutil.copyfile(installer, asset)
+        if github_release_exists(gh, repo, tag):
+            run([gh, "release", "upload", tag, str(asset), "--repo", repo, "--clobber"])
+        else:
+            run([gh, "release", "create", tag, str(asset), *release_options, "--draft"])
+        require_current_release_sequence(gh, repo, sequence)
+        run([gh, "release", "edit", tag, *release_options, "--draft=false", "--latest"])
     if delete_old:
         cleanup_old_releases(gh, repo, tag)
 
@@ -1001,31 +1066,21 @@ def ensure_build_dependencies() -> None:
 
 def run_build_steps(version: str, sequence: int, publish_github: bool, delete_old_releases: bool,
                     repo_override: str = "", user_notes: str = "") -> None:
-    progress(3, "Cleaning previous build files...")
-    detail("Onceki gecici derleme dosyalari temizleniyor.")
-    clean_outputs()
-    write_version(version, sequence)
-    write_build_sequence(sequence)
-    detail("Bu asama buyuk kutuphaneler nedeniyle uzun surebilir; islem devam ettikce ayrintilar burada yenilenir.")
-    build_app()
-    progress(70, "Preparing Gitterburg setup payload...")
-    detail("Tamamlanan uygulama dosyalari kurulum paketine kopyalaniyor.")
-    payload_app_dir = prepare_payload()
-    setup_zip = write_setup_zip(payload_app_dir)
-    installer = finish_setup_build(version, setup_zip)
-    maybe_publish_github(installer, version, sequence, publish_github, delete_old_releases, repo_override, user_notes)
+    with TemporaryDirectory(prefix="gitterburg-setup-") as directory:
+        workspace = Path(directory)
+        write_version(version, sequence)
+        write_build_sequence(sequence)
+        detail("Bu asama buyuk kutuphaneler nedeniyle uzun surebilir; islem devam ettikce ayrintilar burada yenilenir.")
+        build_app(workspace)
+        progress(70, "Preparing Gitterburg setup payload...")
+        setup_zip = write_setup_zip(workspace / "dist_release" / APP_NAME, workspace)
+        progress(78, "Building classic setup wizard...")
+        installer = build_setup_exe(version, setup_zip)
+        progress(86, "Copying setup to publish folder...")
+        target = copy_installer_to_publish_dir(installer)
+        maybe_publish_github(installer, version, sequence, publish_github, delete_old_releases, repo_override, user_notes)
     progress(100, "Setup build completed.")
-    print(f"Installer ready: {installer}")
-
-
-def finish_setup_build(version: str, setup_zip: Path) -> Path:
-    progress(78, "Building classic setup wizard...")
-    setup_exe = build_setup_exe(version, setup_zip)
-    installer = copy_setup_to_dist(setup_exe, version)
-    progress(86, "Copying setup to publish folder...")
-    published_copy = copy_installer_to_publish_dir(installer)
-    print(f"Published copy: {published_copy}")
-    return installer
+    print(f"Installer ready: {target}")
 
 
 def maybe_publish_github(
@@ -1039,6 +1094,7 @@ def maybe_publish_github(
 ) -> None:
     if not publish_github:
         return
+    write_installer_update_manifest(installer)
     progress(92, f"Uploading GitHub release ({installer_size_label(installer)}, this can take several minutes)...")
     publish_github_release(installer, version, sequence, delete_old_releases, repo_override, user_notes)
     progress(96, "GitHub release uploaded.")

@@ -4,6 +4,7 @@ PUBLIC_RELEASE_ENABLED_MAIN_TAB_IDS = frozenset(
         "advanced",
         "fusion",
         "lattice",
+        "mesh",
         "multiple",
         "porous",
         "printing",

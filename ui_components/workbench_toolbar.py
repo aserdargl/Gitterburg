@@ -164,6 +164,8 @@ class WorkbenchToolbar:
         compact = width < 86
         for i, (tab_id, label) in enumerate(self.app.main_tabs):
             short = {"lattice": "Lattice", "printing": "Printing"}.get(tab_id, label)
+            if width < 75 and tab_id == "advanced":
+                short = "Adv."
             target = short if compact else label
             if bar.tabText(i) != target:
                 bar.setTabText(i, target)

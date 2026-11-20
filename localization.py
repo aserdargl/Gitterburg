@@ -44,7 +44,7 @@ MODE_SUBTITLES = {
         "Texture Studio": "Apply relief, roughness, or equation-driven displacement.",
         "Pattern": "Preview without new geometry; Apply creates printable solid relief.",
         "FEM Mesh": "Prepare tetrahedral or hexahedral volume meshes for solver export.",
-        "FDM": "Define the minimum FDM profile and compute non-destructive layer slicing for analysis preparation.",
+        "FDM": "Generate nozzle-width paths in XY and stack them in Z.",
     },
     "TR": {
         "Normal": "Tek bir TPMS mimarisini ortak yogunluk ve hucre boyutu ile uretir.",
@@ -85,7 +85,7 @@ MODE_SUBTITLES = {
         "Texture Studio": "Secili yuzeylere kabartma, puruzluluk veya denklem uygular.",
         "Pattern": "Yeni geometri olusturmadan onizler; Apply basilabilir kati kabartma uretir.",
         "FEM Mesh": "Cozucu disa aktarimi icin tetrahedral veya hexahedral hacim mesh hazirlar.",
-        "FDM": "Analiz hazirligi icin minimum FDM profilini tanimlar ve geometriyi bozmadan katman dilimler.",
+        "FDM": "XY duzleminde nozzle capinda baski hatlari olusturur ve Z boyunca katmanlar.",
     },
 }
 

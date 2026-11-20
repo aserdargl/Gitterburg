@@ -124,11 +124,26 @@ def build_command_bar_controls(owner: StickyActionOwner, layout: QHBoxLayout, ac
     """Build mesh and generation groups in the shared bottom command bar."""
     _initialize_action_buttons(owner)
     _add_generation_group(owner, layout)
+    _add_volume_mesh_commands(owner, layout)
     dock = _make_dock()
     owner.sticky_actions_group = dock
     _add_secondary_controls(owner, QHBoxLayout(dock))
     layout.addWidget(dock)
     _connect_generation_buttons(owner)
+
+
+def _add_volume_mesh_commands(owner, layout) -> None:
+    owner.mesh_workbench_actions = QWidget()
+    row = QHBoxLayout(owner.mesh_workbench_actions)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(COMMAND_BAR_COMPACT_SPACING)
+    owner.mesh_generate_button = QPushButton("Generate Mesh")
+    owner.mesh_export_button = QPushButton("Export Mesh")
+    for button, role in ((owner.mesh_generate_button, COMMAND_PRIMARY), (owner.mesh_export_button, COMMAND_NEUTRAL)):
+        configure_command_button(button, 108, role)
+        row.addWidget(button)
+    layout.addWidget(owner.mesh_workbench_actions)
+    owner.mesh_workbench_actions.hide()
 
 
 def _add_generation_group(owner: StickyActionOwner, layout: QHBoxLayout) -> None:

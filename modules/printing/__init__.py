@@ -1,4 +1,4 @@
-"""3D Printing feature; package imports stay free of UI and numerical engines."""
+"""FDM feature; package imports stay free of UI and numerical engines."""
 
 from .catalog import MAIN_TAB, MODES
 

@@ -13,6 +13,7 @@ from modules.topology.routes import page_routes as topology_page_routes
 from modules.cad.routes import page_routes as cad_page_routes
 from services.model_service_constants import CORE_LAYERS_MODE
 from services.multiple_design_constants import MULTIPLE_MODE
+from services.mesh_workbench_constants import MESH_MODE
 from services.texture.surface_style_catalog import PATTERN_MODE
 from services.advanced_assembly_constants import ADVANCED_ASSEMBLY_MODE, ARCHITECTURE_REGIONS_MODE
 
@@ -95,6 +96,7 @@ def family_route(modes: frozenset[str], method_name: str) -> ModePageRoute:
 
 
 DEFAULT_MODE_PAGE_REGISTRY = ModePageRegistry((
+    exact_route(MESH_MODE, "_create_mesh_workbench"),
     *topology_page_routes(exact_route),
     *texture_page_routes(exact_route),
     *printing_page_routes(exact_route),

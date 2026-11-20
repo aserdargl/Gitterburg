@@ -1,0 +1,8 @@
+include Build-MeshKernel.ps1 Build-NetgenBridge.ps1 Build-NetgenKernel.ps1
+recursive-include native *.rs *.toml Cargo.lock *.cpp *.hpp CMakeLists.txt patch_netgen.py README.md LICENSE.*
+prune native/bin
+prune native/mesh_kernel/target
+prune native/netgen_bridge/build
+prune native/netgen_kernel/build
+prune native/netgen_kernel/upstream
+prune native/netgen_kernel/zlib

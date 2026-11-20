@@ -4,8 +4,8 @@ import unittest
 from ctypes import wintypes
 
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMainWindow, QMenu, QWidget
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QMainWindow, QMenu, QSplitter, QWidget
 
 from ui_components.window_caption_service import install_window_captions
 from ui_components.window_pin import CAPTION_SIZE, WindowPinButton
@@ -59,6 +59,37 @@ def test_integrated_caption_covers_regular_windows_and_excludes_popups(caption_a
         window.close()
 
 
+@pytest.mark.parametrize("picker", [
+    QFileDialog.getOpenFileName,
+    QFileDialog.getOpenFileNames,
+    QFileDialog.getSaveFileName,
+    QFileDialog.getExistingDirectory,
+])
+def test_file_pickers_use_the_full_width(caption_app, tmp_path, picker):
+    observed = []
+
+    def inspect_picker():
+        dialog = caption_app.activeModalWidget()
+        if not isinstance(dialog, QFileDialog):
+            return
+        try:
+            sidebar = dialog.findChild(QWidget, "sidebar")
+            splitter = dialog.findChild(QSplitter, "splitter")
+            buttons = dialog.findChild(QDialogButtonBox)
+            roles = [buttons.buttonRole(button) for button in buttons.buttons() if button.property("primary")]
+            observed.append((sidebar.isHidden(), splitter.sizes(), splitter.contentsRect().width(), roles))
+        finally:
+            dialog.reject()
+
+    QTimer.singleShot(0, inspect_picker)
+    picker(None, "Choose a path", str(tmp_path))
+
+    [(sidebar_hidden, sizes, width, roles)] = observed
+    assert sidebar_hidden
+    assert sizes == [0, width]
+    assert roles == [QDialogButtonBox.ButtonRole.AcceptRole]
+
+
 def test_native_toggle_keeps_handle_geometry_and_other_windows(caption_app):
     if sys.platform != "win32" or caption_app.platformName() != "windows":
         pytest.skip("Requires native Windows windows")
@@ -108,8 +139,9 @@ def test_native_toggle_keeps_handle_geometry_and_other_windows(caption_app):
         window.close()
 
 
-def test_integrated_caption_reopens_maximized_and_restores_normal_bounds(caption_app):
-    window = QMainWindow()
+@pytest.mark.parametrize("window_type", [QMainWindow, QFileDialog])
+def test_integrated_caption_reopens_maximized_and_restores_normal_bounds(caption_app, window_type):
+    window = window_type()
     window.resize(640, 480)
     window.show()
     window.move(85, 90)
@@ -122,7 +154,7 @@ def test_integrated_caption_reopens_maximized_and_restores_normal_bounds(caption
     assert window.screen().availableGeometry().contains(window.geometry())
     bar.actions["minimize"].click()
     window.close()
-    reopened = QMainWindow()
+    reopened = window_type()
     reopened.show()
     caption_app.processEvents()
     try:

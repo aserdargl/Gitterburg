@@ -96,13 +96,8 @@ def publish_work_file(source: Path, destination: Path) -> None:
 
 
 def installation_transaction_directory(target_parent: Path) -> Path:
-    """Keep installer rollback renames on the installation volume."""
-    root = work_directory()
-    if root.stat().st_dev != target_parent.stat().st_dev:
-        # An installer transaction must preserve same-volume atomic renames;
-        # its last good backup must also survive rollback failure.
-        root = target_parent
-    directory = Path(tempfile.mkdtemp(prefix="gitterburg-install-", dir=root))
+    """Stage beside the installation to retain its volume and parent protections."""
+    directory = Path(tempfile.mkdtemp(prefix="gitterburg-install-", dir=target_parent))
     (directory / OWNER_FILE).write_text(json.dumps({"process_id": os.getpid()}), encoding="ascii")
     return directory
 

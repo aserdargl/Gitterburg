@@ -4,9 +4,10 @@ import ctypes
 from ctypes import wintypes
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QObject, QPoint, QRect, Qt, QSignalBlocker
-from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QWidget
+from PySide6.QtWidgets import QApplication, QDialogButtonBox, QFileDialog, QMessageBox, QSplitter, QWidget
 
 from services.window_size_state import bind_window_size_state
+from ui_components.datenburg_theme import file_picker_stylesheet
 from ui_components.window_pin import CAPTION_SIZE, ICON_SIZE, TITLE_INSET, WindowCaption, set_window_pinned
 
 WS_DLGFRAME = 0x00400000
@@ -204,6 +205,20 @@ def _storage_key(window):
     return kind
 
 
+def _prepare_file_picker(dialog):
+    sidebar = dialog.findChild(QWidget, "sidebar")
+    if sidebar is not None:
+        sidebar.hide()
+        splitter = sidebar.parentWidget()
+        if isinstance(splitter, QSplitter):
+            splitter.setHandleWidth(0)
+    buttons = dialog.findChild(QDialogButtonBox)
+    if buttons is not None:
+        for button in buttons.buttons():
+            button.setProperty("primary", buttons.buttonRole(button) == QDialogButtonBox.ButtonRole.AcceptRole)
+    dialog.setStyleSheet(dialog.styleSheet() + file_picker_stylesheet())
+
+
 class _WindowCaptionService(QObject):
     def __init__(self, app):
         super().__init__(app)
@@ -237,6 +252,8 @@ class _WindowCaptionService(QObject):
         caption = getattr(window, "_integrated_caption", None)
         topmost_hint = bool(window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
         if caption is None:
+            if isinstance(window, QFileDialog):
+                _prepare_file_picker(window)
             if not isinstance(window, QMessageBox) and window.minimumSize() != window.maximumSize():
                 key = _storage_key(window)
                 if key:

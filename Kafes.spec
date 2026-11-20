@@ -5,6 +5,7 @@ from pathlib import Path
 from constants import RUST_ACCELERATION_MODULE_NAME
 from PyInstaller.utils.hooks import collect_all, collect_data_files
 from PyInstaller.utils.hooks import get_package_paths
+from services.mesh_native_bundle import mesh_bundle
 from services.texture.public_api_constants import TEXTURE_PUBLIC_EXPORTS
 from ui_components.public_api_constants import UI_COMPONENT_PUBLIC_EXPORTS
 
@@ -13,6 +14,10 @@ block_cipher = None
 datas = []
 binaries = []
 hiddenimports = []
+mesh_datas, mesh_binaries, mesh_hiddenimports = mesh_bundle()
+datas += mesh_datas
+binaries += mesh_binaries
+hiddenimports += mesh_hiddenimports
 
 
 def runtime_submodule(module_name):

@@ -19,13 +19,14 @@ class FdmBackgroundOperationsMixin:
     """Own worker payloads and UI callbacks for FDM operations."""
 
     def _start_fdm_surface_task(self, target_model, profile: dict) -> bool:
-        """Apply FDM surface preparation outside the UI thread."""
+        """Generate FDM deposition geometry outside the UI thread."""
         return self._start_background_task(
             FDM_APPLY_TASK_ID,
             FDM_APPLY_STATUS,
-            lambda: apply_fdm_surface_effect(target_model, profile),
+            lambda is_cancelled=None: apply_fdm_surface_effect(target_model, profile, is_cancelled),
             lambda result: self._commit_fdm_surface_result(result, profile),
             self._handle_fdm_background_failure,
+            cancellable=True,
         )
 
     def _commit_fdm_surface_result(self, effect_result, profile: dict) -> None:

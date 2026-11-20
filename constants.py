@@ -335,7 +335,7 @@ OPTIONAL_MAIN_TAB_LABELS = {
     "advanced": "Advanced",
     "regions": "CAD",
     "texture": "Texture",
-    "printing": "3D Printing",
+    "printing": "FDM",
 }
 CUSTOM_STRUT_GRAPH_FILE = "custom_strut_graph.json"
 CUSTOM_STRUT_ITEM = "Custom Strut Designer"

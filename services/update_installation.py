@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 from services.work_directory import installation_transaction_directory, disk_write_guard
 
@@ -14,11 +15,13 @@ UPDATE_STATE_NAME = "update_state.json"
 APPLICATION_FILES = ("Gitterburg.exe", "_internal")
 
 
-def replace_application(source: Path, target: Path) -> None:
+def replace_application(source: Path, target: Path, *, allow_repair: bool = False) -> None:
     """Replace application files and any bundled updater, rolling back on failure."""
     if not (source / APPLICATION_FILES[0]).is_file() or not (source / APPLICATION_FILES[1]).is_dir():
         raise ValueError("The update payload is incomplete.")
-    if not (target / APPLICATION_FILES[0]).is_file():
+    if allow_repair:
+        target.mkdir(parents=True, exist_ok=True)
+    elif not (target / APPLICATION_FILES[0]).is_file():
         raise ValueError("An existing Gitterburg installation is required.")
     workspace = installation_transaction_directory(target.parent)
     backup = workspace / "backup"
@@ -33,16 +36,17 @@ def replace_application(source: Path, target: Path) -> None:
         # Never remove the last good copy if rollback itself was blocked.
         if backup.exists() and any(backup.iterdir()):
             raise
-        shutil.rmtree(workspace)
+        shutil.rmtree(workspace, onexc=_retry_readonly_removal)
         raise
     else:
-        shutil.rmtree(workspace)
+        shutil.rmtree(workspace, onexc=_retry_readonly_removal)
 
 
 def _replace_files(staged: Path, target: Path, backup: Path) -> None:
     saved: list[str] = []
     installed: list[str] = []
-    files = APPLICATION_FILES
+    # Move the runtime aside first so a locked extension leaves the executable in place.
+    files = tuple(reversed(APPLICATION_FILES))
     if (staged / UPDATE_SCRIPT_NAME).is_file():
         files += (UPDATE_SCRIPT_NAME,)
     try:
@@ -51,6 +55,8 @@ def _replace_files(staged: Path, target: Path, backup: Path) -> None:
             if existing.exists():
                 existing.rename(backup / name)
                 saved.append(name)
+        for name in files:
+            existing = target / name
             (staged / name).rename(existing)
             installed.append(name)
             if os.name == "nt":
@@ -65,9 +71,22 @@ def _replace_files(staged: Path, target: Path, backup: Path) -> None:
 
 def _remove_path(path: Path) -> None:
     if path.is_dir():
-        shutil.rmtree(path)
+        shutil.rmtree(path, onexc=_retry_readonly_removal)
     else:
-        path.unlink(missing_ok=True)
+        try:
+            path.unlink(missing_ok=True)
+        except PermissionError as error:
+            _retry_readonly_removal(os.unlink, path, error)
+
+
+def _retry_readonly_removal(remove, path, error) -> None:
+    if not isinstance(error, PermissionError):
+        raise error
+    mode = os.stat(path).st_mode
+    if mode & stat.S_IWRITE:
+        raise error
+    os.chmod(path, mode | stat.S_IWRITE)
+    remove(path)
 
 
 def _inherit_installation_permissions(path: Path) -> None:

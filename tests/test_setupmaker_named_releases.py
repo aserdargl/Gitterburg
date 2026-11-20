@@ -11,7 +11,11 @@ import pytest
 
 import build_setup
 from services.update_release_parser import parse_latest_update
-from setup_release_version import artifact_label, compose_version_name, split_version_name, target_version
+from setup_release_version import (
+    RELEASE_SETUP_ASSET_NAME, artifact_label, compose_version_name, release_tag,
+    split_version_name, target_version,
+)
+from services.update_version import is_newer_version
 from version_display import version_to_roman
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,7 +39,6 @@ def test_name_survives_build_sources_and_update_transport(tmp_path, monkeypatch,
     monkeypatch.setattr(build_setup, "ROOT", tmp_path)
     monkeypatch.setattr(build_setup, "VERSION_FILE", tmp_path / "version.txt")
     monkeypatch.setattr(build_setup, "APP_VERSION_FILE", tmp_path / "app_version.py")
-    monkeypatch.setattr(build_setup, "SETUP_BUILD_DIR", tmp_path / "wizard")
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.1"\n')
     build_setup.write_version(label, 42)
     namespace = {}
@@ -45,7 +48,7 @@ def test_name_survives_build_sources_and_update_transport(tmp_path, monkeypatch,
     assert tomllib.loads((tmp_path / "pyproject.toml").read_text())["project"]["version"] == "1.1"
     with patch.object(build_setup, "run_setup_pyinstaller"):
         build_setup.build_setup_exe(label, tmp_path / "payload.zip")
-    source = (tmp_path / "wizard" / build_setup.WIZARD_FILE_NAME).read_text(encoding="utf-8")
+    source = (tmp_path / build_setup.WIZARD_FILE_NAME).read_text(encoding="utf-8")
     compile(source, "wizard.py", "exec")
     assert f"APP_VERSION = {json.dumps(label, ensure_ascii=False)}" in source
     result = parse_latest_update({"tag_name": artifact_label(label, tag=True),
@@ -82,24 +85,47 @@ def test_preview_handles_named_and_numeric_versions():
             target_version('1.1', 'manual', label)
 
 
-@pytest.mark.parametrize('label', ['Tesla 1.5', '1.0'])
+@pytest.mark.parametrize('label', ['Tesla 1.5', '1.0', 'updateSequence: 999'])
 def test_publish_keeps_tag_and_display_name_separate(tmp_path, label):
     installer = tmp_path / 'setup.exe'
     installer.write_bytes(b'test installer')
     with patch.object(build_setup, 'find_github_cli', return_value='gh'), \
             patch.object(build_setup, 'ensure_github_cli_ready'), \
+            patch.object(build_setup, 'require_current_release_sequence'), \
             patch.object(build_setup, 'github_release_exists', return_value=False), \
             patch.object(build_setup, 'run') as run:
         build_setup.publish_github_release(installer, label, 42, False,
                                            'owner/releases', 'Release changes')
-    command = run.call_args.args[0]
-    assert command[3] == artifact_label(build_setup.normalize_version(label), tag=True)
+    command, promotion = (call.args[0] for call in run.call_args_list)
+    assert command[3] == release_tag(42) == 'v4.0.42'
+    assert is_newer_version(command[3], '3.3.10')
+    assert Path(command[4]).name == RELEASE_SETUP_ASSET_NAME
+    assert 'setup' in RELEASE_SETUP_ASSET_NAME.lower()
+    assert '--draft' in command
+    assert promotion[1:4] == ['release', 'edit', release_tag(42)]
+    assert '--latest' in promotion and '--draft=false' in promotion
     assert command[command.index('--title') + 1] == f'Gitterburg {label}'
     assert command[command.index('--repo') + 1] == 'owner/releases'
-    assert command[command.index('--notes') + 1].startswith('Release changes\n\n')
+    notes = command[command.index('--notes') + 1]
+    assert notes.startswith('updateSequence: 42\n')
+    assert notes.endswith('\n\nRelease changes')
+    payload = {'tag_name': command[3], 'body': notes, 'assets': [{
+        'name': RELEASE_SETUP_ASSET_NAME, 'digest': f'sha256:{build_setup.installer_sha256(installer)}',
+    }]}
+    assert parse_latest_update(payload, 'Newer-looking 99', 41).value.version == label
+    assert parse_latest_update(payload, 'Older-looking 1', 42).value is None
 
 
-def test_setupmaker_runs_async_build_and_saves_logs(tmp_path):
+def test_publisher_rejects_a_sequence_older_than_latest():
+    release = json.dumps({'body': 'updateSequence: 42'})
+    completed = subprocess.CompletedProcess([], 0, stdout=release)
+    with patch.object(build_setup.subprocess, 'run', return_value=completed):
+        with pytest.raises(ValueError, match='older than published sequence 42'):
+            build_setup.require_current_release_sequence('gh', 'owner/releases', 41)
+        build_setup.require_current_release_sequence('gh', 'owner/releases', 42)
+
+
+def test_setupmaker_runs_async_build_without_saving_logs(tmp_path):
     """Exercise real QProcess output and literal named arguments in a harmless project."""
     script = r'''
 import json, sys, time
@@ -115,6 +141,7 @@ app = QApplication([])
 configure_application(app)
 window = SetupBuilderWindow(project, project / "settings.json")
 assert window.publish.isChecked()
+assert [entry.width() for entry in (window.prefix, window.major_spin, window.minor_spin, window.suffix, window.target)] == [95, 62, 62, 95, 230]
 assert (window.major_spin.value(), window.minor_spin.value()) == (1, 1)
 assert window.target.text() == "1.1"
 assert not hasattr(window, "mode_buttons")
@@ -150,8 +177,21 @@ arguments = json.loads((project / "arguments.json").read_text())
 assert arguments[arguments.index("--version") + 1] == 'Tesla "New" 1.5'
 assert arguments[arguments.index("--github-repo") + 1] == 'owner/releases'
 notes = Path(arguments[arguments.index("--release-notes-file") + 1])
-assert notes.read_text() == "Release changes"
-assert "PROGRESS|100|Done" in window.log_path.read_text()
+assert not notes.exists()
+assert (project / "captured_notes.txt").read_text() == "Release changes"
+assert "PROGRESS|100|Done" in window.log.toPlainText()
+assert not (project / "artifacts").exists()
+window.setGeometry(45, 55, 700, 620)
+normal_size = window.size()
+window.showMaximized()
+app.processEvents()
+window.close()
+restored = SetupBuilderWindow(project, project / "settings.json")
+assert restored.isMaximized()
+restored.showNormal()
+app.processEvents()
+assert restored.size() == normal_size
+restored.close()
 window.prefix.clear()
 window.suffix.clear()
 assert window.target.text() == "1.1"
@@ -167,6 +207,7 @@ window.close()
     (tmp_path / 'build_setup.py').write_text(
         'import json,sys\nfrom pathlib import Path\n'
         'Path("arguments.json").write_text(json.dumps(sys.argv[1:]))\n'
+        'Path("captured_notes.txt").write_text(Path(sys.argv[sys.argv.index("--release-notes-file") + 1]).read_text())\n'
         'print("PROGRESS|100|Done", flush=True)\n')
     completed = subprocess.run([sys.executable, '-c', script, str(tmp_path)], cwd=ROOT,
                                capture_output=True, text=True, timeout=30)
@@ -206,8 +247,8 @@ foreach ($name in @('Normalize-Version', 'Release-Notes')) {
     . ([scriptblock]::Create($definition.Extent.Text))
 }
 $output = foreach ($label in (Get-Content -LiteralPath $InputPath -Raw | ConvertFrom-Json)) {
-    $identity = Normalize-Version $label
-    @{ version = $identity.version; tag = $identity.tag; filename = $identity.filename; notes = (Release-Notes $identity.version 42 $true ('a' * 64)) }
+    $identity = Normalize-Version $label 42 42
+    @{ version = $identity.version; tag = $identity.tag; filename = $identity.filename; asset = $identity.asset; notes = (Release-Notes $identity.version 42 $true ('a' * 64)) }
 }
 ConvertTo-Json -InputObject @($output) -Compress
 ''', encoding='utf-8')
@@ -216,7 +257,8 @@ ConvertTo-Json -InputObject @($output) -Compress
     assert result.returncode == 0, result.stderr
     for label, identity in zip(labels, json.loads(result.stdout)):
         assert identity['version'] == label
-        assert identity['tag'] == artifact_label(build_setup.normalize_version(label), tag=True)
+        assert identity['tag'] == release_tag(42)
+        assert identity['asset'] == RELEASE_SETUP_ASSET_NAME
         assert identity['filename'] == build_setup.setup_name_for_version(label) + '.exe'
         assert 'updateSequence: 42' in identity['notes']
         assert 'installerSha256: ' + 'a' * 64 in identity['notes']
