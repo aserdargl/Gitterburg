@@ -300,15 +300,15 @@ def test_selected_material_endpoints_and_gradients(material):
         field, gradient, _, _ = evaluate_morph(*point, p)
         assert field == pytest.approx(TPMS_FUNCTIONS[name](*(point * 2 * np.pi / cell)))
         for axis in range(3):
-            delta = np.eye(3)[axis] * 1e-5
+            delta = np.eye(3)[axis] * (0.004 if sampled else 1e-5)
             numerical = (evaluate_morph(*(point + delta), p)[0]
-                         - evaluate_morph(*(point - delta), p)[0]) / 2e-5
+                         - evaluate_morph(*(point - delta), p)[0]) / (0.008 if sampled else 2e-5)
             assert gradient[axis] == pytest.approx(numerical, abs=tolerance)
     point = np.array([1.3, 2.7, 14.1])
     for axis in range(3):
-        delta = np.eye(3)[axis] * 1e-5
+        delta = np.eye(3)[axis] * (0.004 if sampled else 1e-5)
         numerical = (evaluate_morph(*(point + delta), p)[0]
-                     - evaluate_morph(*(point - delta), p)[0]) / 2e-5
+                     - evaluate_morph(*(point - delta), p)[0]) / (0.008 if sampled else 2e-5)
         assert evaluate_morph(*point, p)[1][axis] == pytest.approx(numerical, abs=tolerance)
 
 
