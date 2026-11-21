@@ -7,6 +7,7 @@ import numpy as np
 
 from constants import SCHWARZ_DIAMOND_NAME, SCHWARZ_PRIMITIVE_NAME
 from core.libraries import TPMS_FUNCTIONS
+from core.schoen_tpms_fields import batwing_field, manta_field
 
 MORPH_MODE = "Gyroid-Diamond Morphing"
 VARIANTS = ("Normal", "Phased", "TransitionPhase")
@@ -148,7 +149,7 @@ def evaluate_morph(x, y, z, p: MorphParameters):
 
 
 def _field_gradient(name, coordinates):
-    """Differentiate the catalog's analytic trigonometric fields by complex step."""
+    """Differentiate analytic fields by complex step and sampled fields in real space."""
     # Common fields have exact real-valued derivatives, avoiding three complex
     # evaluations of the full grid per structure.
     if name in ("Gyroid", SCHWARZ_DIAMOND_NAME, SCHWARZ_PRIMITIVE_NAME):
@@ -166,6 +167,18 @@ def _field_gradient(name, coordinates):
             sx * sy * cz - sx * cy * sz - cx * sy * sz + cx * cy * cz]
     function = TPMS_FUNCTIONS[name]
     value = function(*coordinates)
+    if function in (batwing_field, manta_field):
+        # The sampled, piecewise-linear periodic fields cannot accept complex
+        # coordinates. A real central difference avoids float32 cancellation
+        # while resolving the 2*pi/64 sampling intervals.
+        step = 2e-3
+        gradient = []
+        for axis in range(3):
+            positive, negative = list(coordinates), list(coordinates)
+            positive[axis] = positive[axis] + step
+            negative[axis] = negative[axis] - step
+            gradient.append((function(*positive) - function(*negative)) / (2 * step))
+        return value, gradient
     gradient = []
     for axis in range(3):
         shifted = list(coordinates)
