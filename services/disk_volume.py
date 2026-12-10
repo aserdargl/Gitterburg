@@ -55,12 +55,15 @@ class DiskVolume:
             return np.array(mapping[selection])
 
     def write(self, selection, values):
-        with disk_write_guard(self.path.parent,0):
-            mapping = np.load(self.path,mmap_mode="r+",allow_pickle=False)
-            try:
-                mapping[selection] = values
-            finally:
-                mapping._mmap.close()
+        # The file was allocated at full size (and checked against the disk
+        # reserve) on creation; writes never grow it. Writers own disjoint
+        # selections, so block workers write concurrently without the global
+        # write lock.
+        mapping = np.load(self.path,mmap_mode="r+",allow_pickle=False)
+        try:
+            mapping[selection] = values
+        finally:
+            mapping._mmap.close()
 
     def flat_read(self, start, stop):
         mapping = np.load(self.path,mmap_mode="r",allow_pickle=False)

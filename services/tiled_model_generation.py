@@ -16,7 +16,7 @@ from core.rust_backend import RustGridBackend
 from core.tiled_generation_context import tiled_generation_state, use_tiled_generation
 from core.surface_extraction_context import active_surface_extractor, use_surface_extractor
 from modules.porous.catalog import STANDARD_MODES as STANDARD_POROUS_MODES
-from services.disk_mesh_chunks import DiskMeshChunks
+from services.disk_mesh_chunks import MAX_TRANSIENT_STAGING_BYTES, DiskMeshChunks
 from services.disk_mesh_validation import DiskMeshValidator
 from services.fusion_mode_constants import is_fusion_mode
 from services.generation_progress_constants import TILED_FIELD_PROGRESS_RANGE, TILED_VALIDATION_PROGRESS_RANGE
@@ -37,7 +37,7 @@ from services.work_directory import temporary_work_directory, disk_write_guard
 from services.bounded_array_cache import BoundedArrayCache
 from services.streamed_field_cache_policy import streamed_field_cache_limit_bytes
 from services.bounded_partition_results import bounded_partition_results
-from services.bounded_parallel_policy import bounded_parallel_workers
+from services.bounded_parallel_policy import balanced_block_target, bounded_parallel_workers
 
 
 # Each block's welded seam vertices pass through ordered SQLite work on the owning
@@ -47,7 +47,6 @@ from services.bounded_parallel_policy import bounded_parallel_workers
 # hardware generation target; low-memory runtimes still lower it below.
 FIELD_BLOCK_POINTS = MIN_GENERATION_TARGET_VOXELS
 REDUCTION_SAMPLE_POINTS = 250_000
-_MAX_RAW_MESH_STAGING_BYTES = 512 * 1024**2
 _CACHEABLE_FIELD_MODES = {"Normal", "TPMS", "Lattice", "Anisotropic", "Graded", "Shift"}
 _PARALLEL_FIELD_MODES = _CACHEABLE_FIELD_MODES | {
     "Gradient", "Custom Field", "Equation", "Weierstrass Parametric",
@@ -185,6 +184,7 @@ class TiledModelState:
         self.shape=tuple(int(n) for n in self.shape)
         self.planning = False
         self.field_store=DiskScalarField(self.shape)
+        self.target = balanced_block_target(prod(self.shape), self.target)
         self.partitions = build_grid_partitions(*_partition_cuts({}, self.shape, self.target))
         self.validation_workers = bounded_parallel_workers(len(self.partitions), self.target)
         self.sample_stride = _view_stride(self.shape, REDUCTION_SAMPLE_POINTS)
@@ -358,25 +358,40 @@ class TiledModelState:
                 self.scalar_reductions[request.key]=request.value if previous is None else max(previous,request.value)
             return
         if isinstance(request,_NeedVolume):
-            from services.disk_volume import DiskVolume
-
-            if request.key not in self.volumes:
-                self.volumes[request.key]=DiskVolume(self.directory/f"reduction-{len(self.volumes)}.npy",
-                                                     self.shape,request.values.dtype)
-                if request.mask is not None:
-                    self.volume_masks[request.key]=DiskVolume(self.directory/f"mask-reduction-{len(self.volumes)}.npy",
-                                                              self.shape,bool)
-            destination=tuple(slice(start,stop+(position==count-1)) for start,stop,position,count in
-                              zip(self.partition.bounds[::2],self.partition.bounds[1::2],self.partition.position,self.partition.counts))
-            self.volumes[request.key].write(destination,request.values[self.owned()])
-            if request.mask is not None:
-                self.volume_masks[request.key].write(destination,request.mask[self.owned()])
+            if not getattr(request, "stored", False):
+                self.store_volume(self, request)
             self.pending_volumes[request.key]=request.operation
             return
         path = self.pending.setdefault(request.key, self.directory / f"threshold-{len(self.pending)}.bin")
         with disk_write_guard(self.directory, request.samples.nbytes):
             with path.open("ab") as stream:
                 request.samples.tofile(stream)
+
+    def store_volume(self, block, request):
+        """Write one block's owned field region into the shared reduction volume.
+
+        *block* is the state copy that raised *request*. Blocks own disjoint
+        regions, so block workers may call this concurrently; volume creation
+        is guarded by this state's lock.
+        """
+        from services.disk_volume import DiskVolume
+
+        with self.store_lock:
+            if request.key not in self.volumes:
+                self.volumes[request.key]=DiskVolume(self.directory/f"reduction-{len(self.volumes)}.npy",
+                                                     self.shape,request.values.dtype)
+                if request.mask is not None:
+                    self.volume_masks[request.key]=DiskVolume(self.directory/f"mask-reduction-{len(self.volumes)}.npy",
+                                                              self.shape,bool)
+            volume = self.volumes[request.key]
+            mask_volume = self.volume_masks.get(request.key)
+        partition = block.partition
+        destination=tuple(slice(start,stop+(position==count-1)) for start,stop,position,count in
+                          zip(partition.bounds[::2],partition.bounds[1::2],partition.position,partition.counts))
+        owned = block.owned()
+        volume.write(destination,request.values[owned])
+        if request.mask is not None:
+            mask_volume.write(destination,request.mask[owned])
 
     def resolve(self):
         self.thresholds.update(self.scalar_reductions)
@@ -686,7 +701,7 @@ def maybe_generate_tiled_model(mode, values, mesh_override, budget, cancel_check
             state.prepare()
             # Keep temporary raw chunks under the same hardware-aware limits
             # as field caching. The validated product still lives on disk.
-            staging_bytes = min(_MAX_RAW_MESH_STAGING_BYTES, state.array_cache.limit_bytes // 8)
+            staging_bytes = min(MAX_TRANSIENT_STAGING_BYTES, state.array_cache.limit_bytes // 8)
             state.array_cache.limit_bytes -= staging_bytes
             chunks = DiskMeshChunks(staging_bytes=staging_bytes) if staging_bytes else DiskMeshChunks()
             try:
@@ -705,6 +720,10 @@ def maybe_generate_tiled_model(mode, values, mesh_override, budget, cancel_check
                         with use_tiled_generation(local), use_surface_extractor(local), suppress_generation_progress():
                             model = run()
                     except (_NeedThreshold, _NeedVolume, _NeedScalar) as request:
+                        if isinstance(request, _NeedVolume):
+                            # Reduction volumes take disjoint block regions too.
+                            state.store_volume(local, request)
+                            request.stored = True
                         return local, None, request, None
                     # A finished block is final: store its disjoint field region
                     # and measure it here instead of on the ordered owner thread.

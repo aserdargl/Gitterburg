@@ -8,7 +8,7 @@ import numpy as np
 from core.analysis import MeshStats
 from core.tiled_generation_context import use_tiled_generation
 from services.contact_field_reductions import closest_region_indices
-from services.disk_mesh_chunks import DiskMeshChunks
+from services.disk_mesh_chunks import DiskMeshChunks, transient_staging_bytes
 from services.mesh_chunk import MeshChunk
 from services.model_entities import GeneratedModel
 from services.model_mesh_parts import model_mesh_bounds,iter_model_mesh_parts
@@ -42,7 +42,7 @@ def maybe_merge_bounded_contacts(project,models,interphases):
         state.axes=tuple(_OffsetAxis(UniformGridAxis(hi-lo,n),lo) for lo,hi,n in zip(lower,upper,shape))
         state.prepare()
         stores=[DiskMeshChunks() for _ in project.regions]
-        raw=DiskMeshChunks()
+        raw=DiskMeshChunks(staging_bytes=transient_staging_bytes())
         accepted=set(); first=None
         try:
             while True:

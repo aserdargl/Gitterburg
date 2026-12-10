@@ -127,3 +127,55 @@ def test_seam_edge_counts_match_sql_and_spill(tmp_path, monkeypatch):
     spilled = _report(tmp_path / "spilled", chunks, True)
     assert reference["open_edges"] and reference["non_manifold_edges"]
     assert in_memory == reference == spilled
+
+
+def _largest_component(folder, chunks, spatial):
+    folder.mkdir()
+    with DiskMeshValidator(folder, (4., 1., 1.), block_bounds=mesh_block_bounds(chunks), track_components=True,
+                           exact_block_bounds=spatial, native_blocks=spatial) as validator:
+        validated = list(validator.validated_chunks(iter(chunks), 2))
+        report = validator.finish()
+        kept = list(validator.largest_component_chunks(validated))
+        return report, validator._forest is not None, kept
+
+
+def test_component_tracking_in_memory_matches_sql(tmp_path):
+    pytest.importorskip("gitterburg_accel")
+    # Three chained boxes form one body across seams; a separate island is the
+    # fourth block and must be dropped by the largest-component selection.
+    island = trimesh.creation.box(bounds=[[3.5, .2, .2], [3.8, .5, .5]])
+    chunks = _blocks()[:3] + [MeshChunk(np.asarray(island.vertices), np.asarray(island.faces, dtype=np.int32))]
+    reference, reference_forest, reference_kept = _largest_component(tmp_path / "sql", chunks, False)
+    report, forest, kept = _largest_component(tmp_path / "memory", chunks, True)
+    assert not reference_forest and forest
+    assert report == reference
+    assert report["connected_components"] == 2
+    assert [len(chunk.faces) for chunk in kept] == [len(chunk.faces) for chunk in reference_kept]
+    assert len(kept[-1].faces) == 0
+    for actual, expected in zip(kept, reference_kept, strict=True):
+        np.testing.assert_array_equal(actual.vertices, expected.vertices)
+        np.testing.assert_array_equal(actual.faces, expected.faces)
+
+
+def test_native_face_topology_handles_edge_uses_beyond_one_word():
+    pytest.importorskip("gitterburg_accel")
+    from services.mesh_block_topology import _RUST_MESH, _local_topology
+
+    # Directed edge uses pack two vertex indices, the face index and a
+    # direction bit. Vertex indices near 2**31 overflow one 64-bit word even for
+    # a small grid (blocks above about 2.5M faces do the same), so the two-word
+    # path must run and still match the NumPy reference.
+    n = 40
+    index = (np.arange((n + 1) * (n + 1), dtype=np.int64).reshape(n + 1, n + 1) + 2**31 - 2000).astype(np.int32)
+    a, b, c, d = index[:-1, :-1].ravel(), index[:-1, 1:].ravel(), index[1:, 1:].ravel(), index[1:, :-1].ravel()
+    faces = np.ascontiguousarray(np.concatenate((np.column_stack((a, b, c)), np.column_stack((a, c, d)))))
+    # One detached triangle is a second component; one duplicate face makes an
+    # edge with more than two uses and a nonzero direction balance.
+    faces[0] = (index[-1, -1], index[0, 0], index[0, 1])
+    faces = np.ascontiguousarray(np.vstack((faces, faces[5:6])))
+    native = _RUST_MESH.mesh_block_face_topology(faces)
+    assert native is not None
+    reference = _local_topology(faces, native=False)
+    for actual, expected in zip(native[:4], reference[:4], strict=True):
+        np.testing.assert_array_equal(np.asarray(actual), np.asarray(expected))
+    assert native[4] == reference[4]

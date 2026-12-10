@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import numpy as np
 from core.surface_extraction_context import active_surface_extractor
-from services.disk_mesh_chunks import DiskMeshChunks
+from services.disk_mesh_chunks import DiskMeshChunks, transient_staging_bytes
 from services.disk_mesh_validation import DiskMeshValidator
 from services.grid_partitioning import build_grid_partitions, shared_plane_cuts
 from services.mesh_chunk import MeshChunk
@@ -392,12 +392,16 @@ def _generate_with_fields(fields, p, target, cancel_check, started):
 
 def _clean_morph_chunks(fields, thickness, orientation, cancel_check):
     """Select the main globally joined body without materializing a chunked mesh."""
-    raw = DiskMeshChunks()
+    # The raw blocks only feed the component selection below, so they may stay in RAM.
+    raw = DiskMeshChunks(staging_bytes=transient_staging_bytes())
     cleaned = None
     try:
         with temporary_work_directory(prefix="gitterburg-morph-topology-") as topology:
+            # Partition boxes already include the one-spacing contour overhang, so
+            # they bound every block vertex and can route seams spatially.
             with DiskMeshValidator(topology, fields.dimensions, cancel_check,
-                                   block_bounds=fields.block_bounds(), track_components=True) as validator:
+                                   block_bounds=fields.block_bounds(), track_components=True,
+                                   exact_block_bounds=True, native_blocks=True) as validator:
                 fields.sample(thickness, chunks=raw, invert=orientation < 0, validator=validator)
                 set_generation_stage("morph global edge validation")
                 quality = validator.finish()
@@ -407,7 +411,8 @@ def _clean_morph_chunks(fields, thickness, orientation, cancel_check):
                 cleaned = DiskMeshChunks()
                 with temporary_work_directory(prefix="gitterburg-morph-retained-") as retained:
                     with DiskMeshValidator(retained, fields.dimensions, cancel_check,
-                                           block_bounds=fields.block_bounds()) as checked:
+                                           block_bounds=fields.block_bounds(),
+                                           exact_block_bounds=True, native_blocks=True) as checked:
                         for chunk in validator.largest_component_chunks(raw):
                             cleaned.append(checked.append(chunk))
                         quality = checked.finish()

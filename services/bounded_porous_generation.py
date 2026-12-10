@@ -8,7 +8,7 @@ import numpy as np
 from core.analysis import MeshStats
 from core.surface_extraction_context import active_surface_extractor
 from core.tiled_generation_context import use_tiled_generation
-from services.disk_mesh_chunks import DiskMeshChunks
+from services.disk_mesh_chunks import DiskMeshChunks, transient_staging_bytes
 from services.disk_porous_fields import DiskPorousFields
 from services.fdm_layer_quantizer import quantize_vertices_to_fdm_layers
 from services.mesh_chunk import MeshChunk
@@ -116,7 +116,7 @@ def _build_binary_model(binary,visual,runner,generator,values,target,cancel_chec
     state.cell=state.lengths.copy()
     state.axes=tuple(UniformGridAxis(length,n) for length,n in zip(state.lengths,state.shape))
     state.prepare()
-    raw=DiskMeshChunks()
+    raw=DiskMeshChunks(staging_bytes=transient_staging_bytes())
     first=None
     accepted=set()
     try:

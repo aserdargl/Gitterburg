@@ -9,6 +9,17 @@ import numpy as np
 from services.mesh_chunk import MeshChunk
 from services.work_directory import temporary_work_directory, disk_write_guard
 
+# Transient blocks (raw meshes consumed by a later validation pass) may stay in
+# RAM up to this cap; the remainder spills to disk.
+MAX_TRANSIENT_STAGING_BYTES = 512 * 1024**2
+
+
+def transient_staging_bytes() -> int:
+    """RAM allowance for short-lived mesh blocks: 1/8 of the field cache share, capped."""
+    from services.streamed_field_cache_policy import streamed_field_cache_limit_bytes
+
+    return min(MAX_TRANSIENT_STAGING_BYTES, streamed_field_cache_limit_bytes() // 8)
+
 
 class DiskMeshChunks(Sequence[MeshChunk]):
     """Keep exact mesh blocks on disk for the lifetime of the model."""

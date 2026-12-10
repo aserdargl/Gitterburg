@@ -128,32 +128,81 @@ pub fn face_topology(faces: &[i32]) -> Result<FaceTopology, &'static str> {
     if !remainder.is_empty() || faces.len() > i32::MAX as usize {
         return Err("Invalid mesh block faces.");
     }
+    if faces.iter().any(|&index| index < 0) {
+        return Err("Invalid mesh block face indices.");
+    }
     let max_vertex = faces.iter().copied().max().unwrap_or(0) as u32;
     let vertex_bits = u32::BITS - max_vertex.leading_zeros();
     let face_bits = usize::BITS - triangles.len().saturating_sub(1).leading_zeros();
     let edge_shift = face_bits + 1;
-    if 2 * vertex_bits + edge_shift > u64::BITS {
-        return Err("Mesh block is too large for packed edge uses.");
-    }
-    let vertex_mask = (1_u64 << vertex_bits) - 1;
-    let face_mask = (1_u64 << face_bits) - 1;
+    let edge_key = |from: i32, to: i32| (from.min(to) as u64) << vertex_bits | to.max(from) as u64;
+    let face_use = |index: usize, from: i32, to: i32| (index as u64) << 1 | u64::from(from < to);
 
-    // Use one word per directed edge: endpoints, face index, then direction.
-    let mut uses = Vec::with_capacity(faces.len());
-    for (index, &[a, b, c]) in triangles.iter().enumerate() {
-        if a < 0 || b < 0 || c < 0 {
-            return Err("Invalid mesh block face indices.");
+    if 2 * vertex_bits + edge_shift <= u64::BITS {
+        // One word per directed edge: endpoints, face index, then direction.
+        let face_mask = (1_u64 << face_bits) - 1;
+        let mut uses = Vec::with_capacity(faces.len());
+        for (index, &[a, b, c]) in triangles.iter().enumerate() {
+            for (from, to) in [(a, b), (b, c), (c, a)] {
+                uses.push((edge_key(from, to) << edge_shift) | face_use(index, from, to));
+            }
         }
-        for (from, to) in [(a, b), (b, c), (c, a)] {
-            let key = (from.min(to) as u64) << vertex_bits | to.max(from) as u64;
-            uses.push((key << edge_shift) | (index as u64) << 1 | u64::from(from < to));
+        uses.sort_unstable();
+        Ok(group_edge_uses(
+            &uses,
+            triangles.len(),
+            vertex_bits,
+            |edge| edge >> edge_shift,
+            |edge| ((edge >> 1) & face_mask) as usize,
+        ))
+    } else {
+        // Large blocks (about 2.5M faces and up) do not fit one word: keep the
+        // edge key and the face/direction in two words with the same order.
+        let mut uses = Vec::with_capacity(faces.len());
+        for (index, &[a, b, c]) in triangles.iter().enumerate() {
+            for (from, to) in [(a, b), (b, c), (c, a)] {
+                uses.push((edge_key(from, to), face_use(index, from, to)));
+            }
         }
+        uses.sort_unstable();
+        Ok(group_edge_uses(
+            &uses,
+            triangles.len(),
+            vertex_bits,
+            |edge| edge.0,
+            |edge| (edge.1 >> 1) as usize,
+        ))
     }
-    uses.sort_unstable();
-    let edge_groups = || uses.chunk_by(|left, right| left >> edge_shift == right >> edge_shift);
+}
+
+trait EdgeUse: Copy {
+    fn forward(self) -> i64;
+}
+
+impl EdgeUse for u64 {
+    fn forward(self) -> i64 {
+        (self & 1) as i64
+    }
+}
+
+impl EdgeUse for (u64, u64) {
+    fn forward(self) -> i64 {
+        (self.1 & 1) as i64
+    }
+}
+
+fn group_edge_uses<T: EdgeUse>(
+    uses: &[T],
+    face_count: usize,
+    vertex_bits: u32,
+    key_of: impl Fn(T) -> u64,
+    face_of: impl Fn(T) -> usize,
+) -> FaceTopology {
+    let vertex_mask = (1_u64 << vertex_bits) - 1;
+    let edge_groups = || uses.chunk_by(|&left, &right| key_of(left) == key_of(right));
     let edge_count = edge_groups().count();
 
-    let mut parents: Vec<_> = (0..triangles.len()).collect();
+    let mut parents: Vec<_> = (0..face_count).collect();
     let mut topology = FaceTopology {
         edges: Vec::with_capacity(2 * edge_count),
         counts: Vec::with_capacity(edge_count),
@@ -162,12 +211,12 @@ pub fn face_topology(faces: &[i32]) -> Result<FaceTopology, &'static str> {
         component_count: 0,
     };
     for group in edge_groups() {
-        let key = group[0] >> edge_shift;
-        let face = ((group[0] >> 1) & face_mask) as usize;
-        let mut forward = (group[0] & 1) as i64;
+        let key = key_of(group[0]);
+        let face = face_of(group[0]);
+        let mut forward = group[0].forward();
         for &edge in &group[1..] {
-            union(&mut parents, face, ((edge >> 1) & face_mask) as usize);
-            forward += (edge & 1) as i64;
+            union(&mut parents, face, face_of(edge));
+            forward += edge.forward();
         }
         topology
             .edges
@@ -178,11 +227,10 @@ pub fn face_topology(faces: &[i32]) -> Result<FaceTopology, &'static str> {
             .push((2 * forward - group.len() as i64) as i32);
         topology.components.push(face as i32);
     }
-    drop(uses);
 
     // Number components by their first face, as scipy does for the fallback.
-    let mut labels = vec![-1; triangles.len()];
-    for face in 0..triangles.len() {
+    let mut labels = vec![-1; face_count];
+    for face in 0..face_count {
         let representative = root(&mut parents, face);
         if labels[representative] < 0 {
             labels[representative] = topology.component_count as i32;
@@ -192,5 +240,5 @@ pub fn face_topology(faces: &[i32]) -> Result<FaceTopology, &'static str> {
     for face in &mut topology.components {
         *face = labels[root(&mut parents, *face as usize)];
     }
-    Ok(topology)
+    topology
 }

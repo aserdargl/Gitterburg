@@ -81,7 +81,7 @@ class DiskMeshValidator:
         self._vertex_upsert = {}
         self._vertex_lookup = {}
         self._edge_upsert = {}
-        self._direct_edges = self.key_bounds is not None and not track_components
+        self._direct_edges = self.key_bounds is not None
         self._seam_index = self._seam_edges = self._forest = None
         self._accepted_blocks = 0
         if self.key_bounds is not None:
@@ -192,7 +192,10 @@ class DiskMeshValidator:
         def compact_and_measure(item):
             welded, raw_faces, routing = item
             data = self._compact_welded(welded)
-            return data, self._measure((data, raw_faces, routing), topology_cache=topology_cache)
+            measurement = self._measure((data, raw_faces, routing), topology_cache=topology_cache)
+            if self.track_components:
+                measurement = (*measurement, self._face_components(data, measurement))
+            return data, measurement
 
         with closing(bounded_partition_results(enumerate(chunks), local_canonical, local_workers,
                 self.cancel_check, native_runtime=False)) as local_results:
@@ -206,7 +209,7 @@ class DiskMeshValidator:
 
     def _prepare_measurement(self, chunk, *, report_progress=True, keep_faces=False, local=None):
         routing = None
-        if self.key_bounds is not None and not self.track_components:
+        if self.key_bounds is not None:
             routing = partial(self._route_spatial_edges, self.blocks, self.vertex_id)
         data = (self._prepare(chunk, report_progress=report_progress) if local is None
                 else self._prepare_welded(local, report_progress=report_progress))
@@ -225,7 +228,7 @@ class DiskMeshValidator:
 
     def _accept(self, data, measurement):
         vertices, faces, ids, _ = data
-        volume, areas, degenerate, topology = measurement
+        volume, areas, degenerate, topology, *face_components = measurement
         block = self._accepted_blocks
         self._accepted_blocks += 1
         self.triangle_count += len(faces)
@@ -240,7 +243,9 @@ class DiskMeshValidator:
         edges, counts, balances, components, number, seam_edges, routing = topology
         base = self.component_id
         if self.track_components:
-            self._store_face_components(vertices, faces, ids, edges, components, base, number)
+            labels, volumes = (face_components[0] if face_components and face_components[0] is not None
+                               else self._face_components(data, measurement))
+            self._store_face_components(labels, volumes, base)
         if self._forest is not None:
             self._forest.extend(number)
         for start in range(0, number if self._forest is None else 0, TOPOLOGY_BATCH_ROWS):
@@ -350,14 +355,28 @@ class DiskMeshValidator:
         new[candidates] = future & ~past
         return previous, new
 
-    def _store_face_components(self, vertices, faces, ids, edges, components, base, number):
-        """Persist per-face labels so a global component can be selected in bounded RAM."""
-        pair_dtype = np.dtype([("a", np.int64), ("b", np.int64)])
-        keys = np.ascontiguousarray(edges).view(pair_dtype).ravel()
+    def _face_components(self, data, measurement):
+        """Label each face with its local component and sum component volumes.
+
+        Pure per-block work: ordered pipelines run it in block workers so the
+        owning thread only stores the result.
+        """
+        vertices, faces, ids, _ = data
+        topology = measurement[3]
+        if topology is None or not len(faces):
+            return None
+        edges, components, number = topology[0], topology[3], topology[4]
+        face_edges = np.sort(ids[faces[:, :2]], axis=1)
+        if len(edges) and int(edges.max()) < 2**32:
+            # Packed integer keys sort far faster than a two-field structured dtype.
+            keys = (edges[:, 0].astype(np.uint64) << np.uint64(32)) | edges[:, 1].astype(np.uint64)
+            queries = (face_edges[:, 0].astype(np.uint64) << np.uint64(32)) | face_edges[:, 1].astype(np.uint64)
+        else:
+            pair_dtype = np.dtype([("a", np.int64), ("b", np.int64)])
+            keys = np.ascontiguousarray(edges, dtype=np.int64).view(pair_dtype).ravel()
+            queries = np.ascontiguousarray(face_edges, dtype=np.int64).view(pair_dtype).ravel()
         order = np.argsort(keys)
-        face_edges = np.ascontiguousarray(np.sort(ids[faces[:, :2]], axis=1))
-        positions = np.searchsorted(keys[order], face_edges.view(pair_dtype).ravel())
-        labels = components[order[positions]]
+        labels = components[order[np.searchsorted(keys[order], queries)]]
         volumes = np.zeros(number, dtype=np.float64)
         for start in range(0, len(faces), TOPOLOGY_BATCH_ROWS):
             _raise_if_cancelled(self.cancel_check)
@@ -366,10 +385,14 @@ class DiskMeshValidator:
             cross_x = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])[:, 0]
             values = cross_x * triangles[:, :, 0].sum(axis=1) / 6.
             volumes += np.bincount(labels[start:stop], weights=values, minlength=number)
-        with disk_write_guard(self.directory, labels.nbytes + number * 64):
+        return labels, volumes
+
+    def _store_face_components(self, labels, volumes, base):
+        """Persist per-face labels so a global component can be selected in bounded RAM."""
+        with disk_write_guard(self.directory, labels.nbytes + len(volumes) * 64):
             np.save(self.directory / f"face-components-{self.component_blocks}.npy", labels + base)
             self.connection.executemany("INSERT INTO component_volumes VALUES (?,?)",
-                                        ((base + i, float(v)) for i, v in enumerate(volumes)))
+                                        ((base + i, float(v)) for i, v in enumerate(volumes.tolist())))
         self.component_blocks += 1
 
     def largest_component_chunks(self, chunks):
@@ -609,6 +632,9 @@ class DiskMeshValidator:
                 canonical[local] = x, y, z
 
     def _root(self, component):
+        if self._forest is not None:
+            root = self._forest.root(component)
+            return root, int(self._forest.size[root])
         path = []
         while True:
             parent, size = self.connection.execute("SELECT parent,size FROM parents WHERE id=?", (component,)).fetchone()
