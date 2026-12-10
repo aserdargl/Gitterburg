@@ -28,8 +28,6 @@ logs/ui_performance.jsonl*
 .idea/
 .claude/
 vendor/
-node_modules/
-*.tsbuildinfo
 
 integrations/solidworks/GitterburgSolidWorksAddin/.vs/
 integrations/solidworks/GitterburgSolidWorksAddin/bin/

@@ -18,7 +18,7 @@ def test_model_workspaces_generate_with_chunked_toggle(window, monkeypatch, chun
     checked = []
     try:
         for family, modes in window.sub_tabs_by_main.items():
-            if family in {"regions", "texture", "printing", "topology", "multiple"}:
+            if family in {"regions", "texture", "fdm", "sla", "multiple"}:
                 continue
             window.switch_main_tab(family)
             for mode in modes:
@@ -60,6 +60,6 @@ def test_model_workspaces_generate_with_chunked_toggle(window, monkeypatch, chun
     finally:
         set_streamed_generation_enabled(False)
     expected = {(family, mode) for family, modes in window.sub_tabs_by_main.items()
-                if family not in {"regions", "texture", "printing", "topology", "multiple"}
+                if family not in {"regions", "texture", "fdm", "sla", "multiple"}
                 for mode in modes if mode not in NON_GENERATIVE_MODES}
     assert set(checked) == expected

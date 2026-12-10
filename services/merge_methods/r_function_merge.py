@@ -9,6 +9,7 @@ from .base_merge_method import (
     MergeContext,
     MergeFieldState,
     MergeMethodParameter,
+    _RUST_MERGE,
     interpolated_threshold,
     transition_coordinate,
 )
@@ -78,19 +79,27 @@ class RFunctionMergeMethod(BaseMergeMethod):
         t = transition_coordinate(context, float(params.get("blend_width", R_FUNCTION_BLEND_WIDTH_DEFAULT)), 0.0)
         left_signed = left.as_signed()
         right_signed = right.as_signed()
-        fused = _selected_r_function(left_signed, right_signed, params)
-        signed = np.where(t <= 0.0, left_signed, np.where(t >= 1.0, right_signed, fused))
-        return _signed_state(left, right, signed.astype(np.float32, copy=False), t)
+        signed = _localized_r_function(left_signed, right_signed, t, params)
+        return _signed_state(left, right, signed, t)
 
 
-def _selected_r_function(
-    left: np.ndarray, right: np.ndarray, params: Mapping[str, float | str],
+def _localized_r_function(
+    left: np.ndarray, right: np.ndarray, weight: np.ndarray, params: Mapping[str, float | str],
 ) -> np.ndarray:
     sharpness = float(params.get("sharpness", R_FUNCTION_SHARPNESS_DEFAULT))
     emphasis = float(params.get("boundary_emphasis", R_FUNCTION_EMPHASIS_DEFAULT))
-    if str(params.get("operator_type", "Union")) == "Intersection":
-        return _r_intersection(left, right, sharpness, emphasis)
-    return _r_union(left, right, sharpness, emphasis)
+    intersection = str(params.get("operator_type", "Union")) == "Intersection"
+    power = max(sharpness, R_FUNCTION_SHARPNESS_MINIMUM)
+    clamped_emphasis = float(np.clip(emphasis, R_FUNCTION_EMPHASIS_MINIMUM, R_FUNCTION_EMPHASIS_MAXIMUM))
+    merged = _RUST_MERGE.blend_merge_fields(
+        "r_function", left, right, weight, power, clamped_emphasis, intersection=intersection,
+    )
+    if merged is not None:
+        return merged
+    operation = _r_intersection if intersection else _r_union
+    fused = operation(left, right, sharpness, emphasis)
+    signed = np.where(weight <= 0.0, left, np.where(weight >= 1.0, right, fused))
+    return signed.astype(np.float32, copy=False)
 
 
 def _signed_state(

@@ -78,7 +78,7 @@ MODE_ACADEMIC_NOTE_LINES = (
     "Custom Field lets the user enter a direct implicit expression F(X,Y,Z) with safe math functions; the generated surface is extracted from that field.",
     f"CAD structure selection is centralized in Region Studio, where each imported region can be Solid, TPMS, {TRUSS_LATTICE_LABEL}, or Porous.",
     "Texture Studio operates on selected mesh faces through four purpose-specific workflows: solid geometric Pattern, projected Relief, stochastic Roughness, and safe equation-driven normal displacement. Surface preparation can locally remesh or subdivide the selected region before an effect is previewed and applied.",
-    f"3D Printing / FDM is a post-processing workspace for a target model. It stores mesh size, layer thickness, and nozzle diameter settings; defaults are {FDM_DEFAULT_LAYER_THICKNESS} mm layer thickness and {FDM_DEFAULT_NOZZLE_DIAMETER} mm nozzle diameter.",
+    f"FDM is a post-processing workspace for the current model. It stores mesh size, layer thickness, and nozzle diameter settings; defaults are {FDM_DEFAULT_LAYER_THICKNESS} mm layer thickness and {FDM_DEFAULT_NOZZLE_DIAMETER} mm nozzle diameter.",
     "",
 )
 

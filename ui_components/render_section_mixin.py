@@ -3,7 +3,6 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from ui_components.render_host import RenderModelHost
 
-
 from services.render_scheduler import request_plotter_render
 
 import logging
@@ -12,7 +11,6 @@ import logging
 import numpy as np
 
 from services.mesh_scalar_sampling import sample_volume_field
-from services.section_raster_area import rasterized_section_area
 
 
 from .custom_widgets import (
@@ -31,7 +29,6 @@ from constants import (
     MODEL_COLOR,
     SECTION_CAP_COLOR,
     SECTION_CAP_MATERIAL_COLOR,
-    SECTION_CROSS_SECTION_FIELD_UPSCALE,
     SECTION_CROSS_SECTION_FILL_ALPHA,
     SECTION_CROSS_SECTION_FILL_TOLERANCE,
     SECTION_CROSS_SECTION_MIN_SLICE_POINTS,
@@ -127,10 +124,8 @@ class RenderSectionMixin:
             return profile
 
         def _csa_profile_cache_key(self, display_mesh) -> tuple:
-            model = getattr(self, "current_model", None)
-            field = getattr(model, "field_view_field", None)
-            thickness = getattr(model, "thickness_field", None)
-            return id(model), id(field), id(thickness), self._csa_profile_bounds(display_mesh), CSA_PROFILE_SAMPLE_COUNT
+            parts = getattr(self, "current_mesh_parts", ()) or ()
+            return id(display_mesh), tuple(map(id, parts)), self._csa_profile_bounds(display_mesh), CSA_PROFILE_SAMPLE_COUNT
 
         def _csa_profile_bounds(self, display_mesh) -> tuple[float, ...]:
             model = getattr(self, "current_model", None)
@@ -225,9 +220,6 @@ class RenderSectionMixin:
             return normal, origin
 
         def _section_bounds(self):
-            workbench_grid = getattr(self, "_mesh_workbench_grid", lambda: None)()
-            if workbench_grid is not None:
-                return tuple(float(value) for value in workbench_grid.bounds)
             mesh = getattr(self, "current_mesh", None)
             if mesh is None:
                 return None
@@ -257,9 +249,6 @@ class RenderSectionMixin:
         def _apply_fast_section_plane(self, render: bool = True) -> bool:
             if (getattr(self, "section_enabled", False)
                     and getattr(self, "_rendered_display_mesh_id", None) == id(getattr(getattr(self, "current_model", None), "periodic_display", None))):
-                self.apply_render_settings(reset_camera=False)
-                return True
-            if getattr(self, "_mesh_workbench_preview_visible", False) or getattr(self, "current_solid_mesh", None) is not None:
                 self.apply_render_settings(reset_camera=False)
                 return True
             actors = list(getattr(self, "current_region_mesh_actors", []) or [])
@@ -300,10 +289,11 @@ class RenderSectionMixin:
                 return False
 
         def _request_section_area(self, normal, origin, *, render: bool) -> None:
-            if not render and not getattr(self, "section_cap_enabled", False):
+            cap_enabled = getattr(self, "section_cap_enabled", False)
+            if not cap_enabled and (not render or getattr(self, "_section_interaction_active", False)):
                 return
             schedule_area = getattr(self, "_schedule_section_area_update", None)
-            if callable(schedule_area) and not getattr(self, "_section_interaction_active", False):
+            if callable(schedule_area):
                 schedule_area(normal, origin)
 
         def _clear_section_cap_actor(self) -> None:
@@ -326,10 +316,6 @@ class RenderSectionMixin:
             actor.SetMapper(mapper)
             actor.PickableOff()
             actor.GetProperty().LightingOff()
-            if getattr(self, "current_solid_mesh", None) is not None:
-                # Step toward the removed half so the fill sits above the volume's cut face.
-                normal, _ = self._section_plane_definition()
-                actor.SetPosition(*(-np.asarray(normal) * self.current_mesh.length * 1e-5))
             self._style_section_cap_actor(actor)
             renderer.AddActor(actor)
             self.current_section_cap_actor = actor
@@ -392,215 +378,36 @@ class RenderSectionMixin:
                 return 0.0
 
         def _cross_section_area_with_quality(self, normal, origin) -> tuple[float, bool]:
-            field_area = self._cross_section_field_area(normal, origin)
-            if field_area is not None:
-                return field_area, True
             section_mesh, is_exact = self._cross_section_mesh_with_quality(normal, origin)
             return self._cross_section_area(section_mesh), is_exact
-
-        def _cross_section_field_area(self, normal, origin) -> float | None:
-            signed_field = self._section_signed_field()
-            if signed_field is None:
-                return None
-            axis_index = int(np.argmax(np.abs(np.asarray(normal, dtype=float))))
-            grid_min, grid_max = self._section_grid_limits()
-            plane_value = float(np.clip(origin[axis_index], grid_min[axis_index], grid_max[axis_index]))
-            values = self._section_axis_slice_values(signed_field, axis_index, plane_value, grid_min, grid_max)
-            return rasterized_section_area(values, grid_min, grid_max, axis_index)
-
-        def _section_grid_limits(self) -> tuple[np.ndarray, np.ndarray]:
-            model = self.current_model
-            grid_min = np.asarray(getattr(model, "grid_min", (0.0, 0.0, 0.0)), dtype=np.float32)
-            grid_max = np.asarray(getattr(model, "grid_max", (0.0, 0.0, 0.0)), dtype=np.float32)
-            return grid_min, grid_max
 
         def _cross_section_mesh(self, normal, origin):
             return self._cross_section_mesh_with_quality(normal, origin)[0]
 
-        def _cross_section_mesh_with_quality(self, normal, origin):
+        def _cross_section_mesh_with_quality(self: "RenderModelHost", normal, origin):
             mesh = getattr(self, "current_mesh", None)
             if mesh is None or mesh.n_points == 0:
                 return None, False
-            field_mesh = self._cross_section_field_mesh(normal, origin)
-            if field_mesh is not None and field_mesh.n_cells > 0:
-                return field_mesh, True
-            section_lines = self._display_section_lines(mesh, normal, origin)
-            section_mesh = self._section_fill_polygon_mesh(section_lines, normal) if section_lines is not None else None
-            return (section_mesh, True) if section_mesh is not None and section_mesh.n_cells > 0 else (None, False)
-
-        def _display_section_lines(self, mesh, normal, origin):
             parts = getattr(self, "current_mesh_parts", ()) or ()
-            if len(parts) <= 1 or parts[0] is not mesh:
-                return self._cross_section_lines(mesh, normal, origin)
+            return self._surface_cross_section_mesh(parts if parts and parts[0] is mesh else (mesh,), normal, origin)
+
+        def _surface_cross_section_mesh(self, parts, normal, origin):
+            from services.surface_section_cap import native_surface_section
+
+            native = native_surface_section(parts, normal, origin)
+            if native is not None:
+                return native
             lines = [self._cross_section_lines(part, normal, origin) for part in parts]
             lines = [part for part in lines if part is not None]
             if not lines:
-                return None
-            if len(lines) == 1:
-                return lines[0]
-            from pyvista import merge
+                return None, False
+            section_lines = lines[0]
+            if len(lines) > 1:
+                from pyvista import merge
 
-            return merge(lines).clean()
-
-        def _cross_section_field_mesh(self, normal, origin):
-            signed_field = self._section_signed_field()
-            if signed_field is None:
-                return None
-            axis_index = int(np.argmax(np.abs(np.asarray(normal, dtype=float))))
-            shape = np.asarray(signed_field.shape, dtype=np.int32)
-            if signed_field.ndim != 3 or shape[axis_index] < 2:
-                return None
-            grid_min, grid_max = self._section_grid_limits()
-            plane_value = float(np.clip(origin[axis_index], grid_min[axis_index], grid_max[axis_index]))
-            slice_values = self._section_axis_slice_values(signed_field, axis_index, plane_value, grid_min, grid_max)
-            return self._section_slice_mask_mesh(axis_index, plane_value, grid_min, grid_max, slice_values)
-
-        @staticmethod
-        def _section_axis_slice_values(field, axis_index, plane_value, grid_min, grid_max):
-            upscale = max(int(SECTION_CROSS_SECTION_FIELD_UPSCALE), 1)
-            axis_size = int(field.shape[axis_index])
-            span = max(float(grid_max[axis_index] - grid_min[axis_index]), 1e-6)
-            coord = (float(plane_value) - float(grid_min[axis_index])) / span * max(axis_size - 1, 1)
-            lower = int(np.clip(np.floor(coord), 0, axis_size - 1))
-            upper = min(lower + 1, axis_size - 1)
-            weight = np.float32(coord - lower)
-            lower_slice = np.take(field, lower, axis=axis_index)
-            upper_slice = np.take(field, upper, axis=axis_index)
-            values = ((1.0 - weight) * lower_slice + weight * upper_slice).astype(np.float32, copy=False)
-            return RenderSectionMixin._upsample_section_slice(values, upscale)
-
-        @staticmethod
-        def _upsample_section_slice(values: np.ndarray, upscale: int) -> np.ndarray:
-            if upscale <= 1:
-                return values
-            first = RenderSectionMixin._interpolate_slice_axis(values, upscale, axis=0)
-            return RenderSectionMixin._interpolate_slice_axis(first, upscale, axis=1)
-
-        @staticmethod
-        def _interpolate_slice_axis(values: np.ndarray, upscale: int, axis: int) -> np.ndarray:
-            source_count = int(values.shape[axis])
-            coordinates = np.arange((source_count - 1) * upscale + 1, dtype=np.float32) / float(upscale)
-            lower = np.floor(coordinates).astype(np.int32)
-            upper = np.minimum(lower + 1, source_count - 1)
-            weights = coordinates - lower
-            shape = [1, 1]
-            shape[axis] = len(coordinates)
-            weights = weights.reshape(shape)
-            return (np.take(values, lower, axis=axis) * (1.0 - weights) + np.take(values, upper, axis=axis) * weights).astype(np.float32)
-
-        @staticmethod
-        def _section_sampled_slice_values(field, axis_index, plane_value, grid_min, grid_max):
-            sample_points, sample_shape = RenderSectionMixin._cross_section_sample_points(
-                axis_index=axis_index,
-                plane_value=plane_value,
-                grid_min=grid_min,
-                grid_max=grid_max,
-                grid_shape=np.asarray(field.shape, dtype=np.int32),
-            )
-            return RenderSectionMixin._sample_field_values(field, sample_points, grid_min, grid_max).reshape(sample_shape)
-
-        @staticmethod
-        def _sample_field_values(field, vertices, grid_min, grid_max):
-            values = np.asarray(field, dtype=np.float32)
-            grid_shape = np.asarray(values.shape, dtype=np.int32)
-            span = np.maximum(grid_max - grid_min, 1e-6)
-            coords = np.clip((vertices - grid_min) / span, 0.0, 1.0) * np.maximum(grid_shape - 1, 1)
-            lower = np.floor(coords).astype(np.int32)
-            upper = np.minimum(lower + 1, np.maximum(grid_shape - 1, 0))
-            return RenderSectionMixin._sample_field_values_at_coords(values, lower, upper, coords - lower)
-
-        @staticmethod
-        def _sample_field_values_at_coords(values, lower, upper, weights):
-            x0, y0, z0 = lower[:, 0], lower[:, 1], lower[:, 2]
-            x1, y1, z1 = upper[:, 0], upper[:, 1], upper[:, 2]
-            wx, wy, wz = weights[:, 0], weights[:, 1], weights[:, 2]
-            c00 = values[x0, y0, z0] * (1.0 - wx) + values[x1, y0, z0] * wx
-            c10 = values[x0, y1, z0] * (1.0 - wx) + values[x1, y1, z0] * wx
-            c01 = values[x0, y0, z1] * (1.0 - wx) + values[x1, y0, z1] * wx
-            c11 = values[x0, y1, z1] * (1.0 - wx) + values[x1, y1, z1] * wx
-            c0 = c00 * (1.0 - wy) + c10 * wy
-            c1 = c01 * (1.0 - wy) + c11 * wy
-            return (c0 * (1.0 - wz) + c1 * wz).astype(np.float32, copy=False)
-
-        def _section_signed_field(self: "RenderModelHost"):
-            model = getattr(self, "current_model", None)
-            if model is None:
-                return None
-            field = getattr(model, "field_view_field", None)
-            label = str(getattr(model, "field_view_label", "") or "")
-            if isinstance(field, np.ndarray) and field.ndim == 3 and label == "Signed Field":
-                return np.asarray(field, dtype=np.float32)
-            if isinstance(field, np.ndarray) and field.ndim == 3 and label == "Implicit Field":
-                thickness = np.asarray(getattr(model, "thickness_field", 0.0), dtype=np.float32)
-                return np.abs(field).astype(np.float32, copy=False) - thickness
-            return None
-
-        @staticmethod
-        def _section_slice_mask_mesh(axis_index, plane_value, grid_min, grid_max, slice_values):
-            cell_values = 0.25 * (
-                slice_values[:-1, :-1] + slice_values[1:, :-1] + slice_values[:-1, 1:] + slice_values[1:, 1:]
-            )
-            solid_cells = np.argwhere(cell_values <= 0.0)
-            if solid_cells.size == 0:
-                return None
-            import pyvista as pv
-
-            remaining_axes = [index for index in range(3) if index != axis_index]
-            u_axis, v_axis = remaining_axes[0], remaining_axes[1]
-            u_values = np.linspace(grid_min[u_axis], grid_max[u_axis], slice_values.shape[0], dtype=np.float32)
-            v_values = np.linspace(grid_min[v_axis], grid_max[v_axis], slice_values.shape[1], dtype=np.float32)
-            return RenderSectionMixin._section_cells_to_mesh(
-                axis_index,
-                u_axis,
-                v_axis,
-                plane_value,
-                u_values,
-                v_values,
-                solid_cells,
-                pv,
-            )
-
-        @staticmethod
-        def _cross_section_sample_points(axis_index, plane_value, grid_min, grid_max, grid_shape):
-            upscale = max(int(SECTION_CROSS_SECTION_FIELD_UPSCALE), 1)
-            remaining_axes = [index for index in range(3) if index != axis_index]
-            u_axis, v_axis = remaining_axes[0], remaining_axes[1]
-            u_count = max((int(grid_shape[u_axis]) - 1) * upscale + 1, 2)
-            v_count = max((int(grid_shape[v_axis]) - 1) * upscale + 1, 2)
-            u_values = np.linspace(grid_min[u_axis], grid_max[u_axis], u_count, dtype=np.float32)
-            v_values = np.linspace(grid_min[v_axis], grid_max[v_axis], v_count, dtype=np.float32)
-            uu, vv = np.meshgrid(u_values, v_values, indexing="ij")
-            points = np.zeros((u_count * v_count, 3), dtype=np.float32)
-            points[:, axis_index] = plane_value
-            points[:, u_axis] = uu.reshape(-1)
-            points[:, v_axis] = vv.reshape(-1)
-            return points, (u_count, v_count)
-
-        @staticmethod
-        def _section_cells_to_mesh(axis_index, u_axis, v_axis, plane_value, u_values, v_values, solid_cells, pv):
-            vertices = RenderSectionMixin._section_grid_vertices(
-                axis_index, u_axis, v_axis, plane_value, u_values, v_values
-            )
-            faces = RenderSectionMixin._section_grid_faces(len(v_values), solid_cells)
-            return pv.PolyData(vertices, faces.reshape(-1))
-
-        @staticmethod
-        def _section_grid_vertices(axis_index, u_axis, v_axis, plane_value, u_values, v_values):
-            uu, vv = np.meshgrid(u_values, v_values, indexing="ij")
-            vertices = np.zeros((len(u_values) * len(v_values), 3), dtype=np.float32)
-            vertices[:, axis_index] = plane_value
-            vertices[:, u_axis] = uu.reshape(-1)
-            vertices[:, v_axis] = vv.reshape(-1)
-            return vertices
-
-        @staticmethod
-        def _section_grid_faces(v_count, solid_cells):
-            base = solid_cells[:, 0] * int(v_count) + solid_cells[:, 1]
-            faces = np.zeros((int(len(solid_cells)) * 2, 4), dtype=np.int32)
-            faces[:, 0] = 3
-            faces[0::2, 1:] = np.column_stack((base, base + v_count, base + 1))
-            faces[1::2, 1:] = np.column_stack((base + v_count, base + v_count + 1, base + 1))
-            return faces
+                section_lines = merge(lines).clean()
+            section_mesh = self._section_fill_polygon_mesh(section_lines, normal)
+            return (section_mesh, True) if section_mesh is not None and section_mesh.n_cells > 0 else (None, False)
 
         def _cross_section_lines(self, mesh, normal, origin):
             try:
@@ -613,7 +420,7 @@ class RenderSectionMixin:
                     contour=False,
                     generate_triangles=False,
                 )
-                if section_lines.n_points < SECTION_CROSS_SECTION_MIN_SLICE_POINTS or section_lines.n_cells == 0:
+                if section_lines.n_points < 2 or section_lines.n_cells == 0:
                     return None
                 return section_lines.extract_all_edges().clean()
             except Exception:
@@ -787,12 +594,6 @@ class RenderSectionMixin:
             if not np.isfinite(vmin) or not np.isfinite(vmax):
                 return 0.0, 0.0
             return vmin, vmax
-
-        def _update_gradient_overlay_labels(self) -> None:
-            return
-
-        def _add_plotly_style_axes_box(self) -> None:
-            return
 
         def _configure_preview_lights(self) -> None:
             import pyvista as pv

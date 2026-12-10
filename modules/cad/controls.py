@@ -8,6 +8,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from ui_components.form_controls import with_stepper_unit
+
 from constants import (
     C_BTN_GREEN, C_BTN_RED, C_BORDER, DEFAULT_TPMS_ITEM,
 )
@@ -382,6 +384,7 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
             decimals: int,
             width: int,
             tooltip: str,
+            unit: str = "",
         ) -> dict:
             box = QWidget()
             box.setFixedWidth(width)
@@ -399,10 +402,10 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
             range_label.setStyleSheet("color: #334155; font-size: 10px; background: transparent;")
             range_label.setToolTip(tooltip)
             spin = self._region_studio_spin(minimum, maximum, value, decimals)
-            spin.setFixedSize(width, 22)
+            spin.setFixedSize(56 if unit else width, 22)
             spin.setToolTip(tooltip)
             box_layout.addWidget(name)
-            box_layout.addWidget(spin)
+            box_layout.addWidget(with_stepper_unit(spin, unit))
             box_layout.addWidget(range_label)
             return {"box": box, "input": spin, "label": name, "range_label": range_label}
 
@@ -411,15 +414,13 @@ class RegionStudioControlsMixin(RegionStudioVisualSyncMixin):
             mode = str(getattr(recipe, THICKNESS_CONTROL_MODE_KEY, DENSITY_CONTROL_MODE))
             density = self._region_studio_labeled_spin(
                 "Density", 0.1, 99.9, getattr(recipe, "density", 30.0), 2, 82,
-                "Target relative density (%).",
+                "Target relative density (%).", "%",
             )
             thickness = self._region_studio_labeled_spin(
                 "Thickness", 0.01, 500.0,
                 getattr(recipe, FIELD_THICKNESS_KEY, DEFAULT_FIELD_THICKNESS_MM), 3, 82,
-                "Physical structure thickness (mm).",
+                "Physical structure thickness (mm).", "mm",
             )
-            density["input"].setSuffix("%")
-            thickness["input"].setSuffix(" mm")
             box = QWidget()
             box.setFixedWidth(82)
             box_layout = QVBoxLayout(box)

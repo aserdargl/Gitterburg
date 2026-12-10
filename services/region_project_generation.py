@@ -5,7 +5,6 @@ from typing import Any
 
 from services.generated_model_npz import load_generated_model_npz, save_generated_model_npz
 from services.mesh_export_constants import MESH_EXPORT_FORMAT_STL
-from services.mesh_exporter import export_mesh
 from services.model_entities import GeneratedModel
 from services.region_project_domain import (
     RegionProject,

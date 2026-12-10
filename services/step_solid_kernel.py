@@ -6,11 +6,13 @@ from pathlib import Path
 
 import numpy as np
 import trimesh
+from core.triangle_geometry import triangle_cross_products
 from OCP.BRep import BRep_Builder
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.Interface import Interface_Static
+from OCP.Precision import Precision
 from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.BRepLib import BRepLib
@@ -32,6 +34,7 @@ from services.step_geometry_constants import STEP_STAGE_READING, STEP_SURFACE_NO
 from services.step_mesh_diagnostic_constants import STEP_DIAGNOSTIC_SAMPLE_LIMIT
 from services.step_shell_nesting import assemble_nested_solids
 from services.step_indexed_shell import build_indexed_step_shell
+from services.step_shape_normalization import normalized_coordinates
 
 
 def export_step_solid(path: Path, vertices: np.ndarray, faces: np.ndarray, progress=ignore_step_progress, *, allow_open=False) -> dict:
@@ -135,10 +138,30 @@ def _component_solid(component: trimesh.Trimesh, progress):
     progress(STEP_STAGE_VALIDATING)
     if not BRepCheck_Analyzer(original).IsValid():
         raise ValueError("STEP solid export requires a closed, valid surface mesh.")
+    if not _has_nearly_parallel_neighbors(component):
+        return original
     progress(STEP_STAGE_OPTIMIZING)
-    optimized = _shell_solid(_merge_coplanar_faces(shell))
+    merged = _merge_coplanar_faces(shell)
+    if merged.IsSame(shell):
+        return original
+    optimized = _shell_solid(merged)
     progress(STEP_STAGE_VALIDATING)
     return _accepted_optimization(original, optimized, progress)
+
+
+def _has_nearly_parallel_neighbors(component):
+    """Cheap angular prefilter for merging the planar faces of an indexed shell."""
+    first, second = component.face_adjacency.T
+    vertices, _ = normalized_coordinates(component.vertices)
+    normals = triangle_cross_products(vertices[component.faces])
+    lengths = np.linalg.norm(normals, axis=1)
+    if not np.all(np.isfinite(lengths) & (lengths > 0)):
+        return True
+    normals /= lengths[:, None]
+    # A wider threshold than OCCT's angular tolerance absorbs floating-point noise.
+    dot_slack = max(Precision.Angular_s(), np.finfo(np.float64).eps * 32)
+    dots = np.einsum("ij,ij->i", normals[first], normals[second])
+    return bool(np.any(np.abs(dots) >= 1 - dot_slack))
 
 
 def _accepted_optimization(original, optimized, progress):

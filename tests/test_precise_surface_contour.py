@@ -10,7 +10,6 @@ from vtkmodules.util.numpy_support import numpy_to_vtk
 
 from core.analysis import _flying_edges_mesh
 from core.precise_surface_contour import precise_contour_mesh
-from services.adaptive_tetra_mesher import tetrahedralize_surface
 from services.model_service import generate_model
 from services.mesh_topology_diagnostic import mesh_topology_diagnostic
 
@@ -24,17 +23,6 @@ def test_normal_contours_preserve_closed_manifold_topology(structure):
     assert diagnostic["boundary_edges"] == 0
     assert diagnostic["nonmanifold_edges"] == 0
     assert trimesh.Trimesh(model.vertices, model.faces, process=False).is_winding_consistent
-
-
-def test_generated_gyroid_fills_with_positive_volume_tetrahedra():
-    """A regular generation must retain the working tetra path."""
-    model = generate_model("Normal", _values("Gyroid"), is_preview=False)
-    result = tetrahedralize_surface(model.vertices, model.faces, 1.2)
-    assert result.is_success, result.error
-    volumes = result.value.compute_cell_sizes().cell_data["Volume"]
-    source = trimesh.Trimesh(model.vertices, model.faces, process=False)
-    assert np.all(volumes > 0)
-    assert volumes.sum() == pytest.approx(abs(source.volume), rel=1e-6)
 
 
 def test_regular_contour_keeps_fast_path():

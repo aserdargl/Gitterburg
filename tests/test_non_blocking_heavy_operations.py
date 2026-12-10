@@ -34,22 +34,6 @@ def test_geometry_import_and_exact_export_use_background_tasks():
     assert task[3] == host._handle_surface_mesh_exported
 
 
-def test_fem_preparation_has_no_direct_ui_execution():
-    from types import SimpleNamespace
-    from unittest.mock import Mock, patch
-    from ui_components import mesh_workspace_page as module
-
-    host = module.MeshWorkspacePageMixin()
-    host.app = SimpleNamespace(current_mesh=object(), current_model=object(), _start_background_task=Mock())
-    with patch.object(module, "prepare_solid_mesh", return_value="solid") as prepare:
-        host._solid_mesh_current_object()
-        prepare.assert_not_called()
-        task = host.app._start_background_task.call_args.args
-        assert task[2]() == "solid"
-        prepare.assert_called_once_with(host.app.current_mesh, host.app.current_model)
-        assert task[3] == host._commit_solid_mesh
-
-
 def test_project_fdm_and_texture_imports_keep_shared_worker_boundary():
     from unittest.mock import Mock, patch
     from ui_components import main_window_project_file_mixin as project

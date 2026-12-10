@@ -23,7 +23,7 @@ from constants import (
 )
 from services.generated_model_npz import load_generated_model_npz
 from services.product_action_queue import REGION_PRODUCT_CACHE_KEY
-from services.region_project_domain import RegionProject, RegionRecipe
+from services.region_project_domain import RegionProject
 from services.region_project_repository import region_project_to_dict
 from services.region_single_model_builder import RegionSingleModelBuildInput
 from ui_components.custom_widgets import _NoScrollSlider
@@ -39,22 +39,11 @@ logger = logging.getLogger(__name__)
 
 
 class RegionStudioGenerationMixin:
-        def _region_studio_update_live_button(self, button: QPushButton, active: bool) -> None:
-            color = "#285EA6" if active else "#F1F5F9"
-            text_color = "white" if active else "#0F172A"
+        def _region_studio_style_live_button(self, button: QPushButton, font_px: int = 10) -> None:
             button.setText("Live")
-            button.setStyleSheet(local_action_button_style(color, text_color, 10))
-
-        def _region_studio_update_region_live_button(self, button: QPushButton, active: bool) -> None:
-            color = "#285EA6" if active else "#F1F5F9"
-            text_color = "white" if active else "#0F172A"
-            button.setText("Live")
-            button.setStyleSheet(self._region_studio_local_action_button_style(color, text_color))
+            button.setStyleSheet(local_action_button_style("#F1F5F9", "#0F172A", font_px, checked_color=C_BTN_GREEN))
 
         def _region_studio_local_live_toggled(self, control: dict, active: bool) -> None:
-            button = control.get(REGION_LOCAL_LIVE_KEY)
-            if button is not None:
-                self._region_studio_update_region_live_button(button, active)
             if active:
                 self._region_studio_schedule_single_region(control)
 
@@ -97,15 +86,8 @@ class RegionStudioGenerationMixin:
         def _cad_live_preview_lightweight_active(self) -> bool:
             return bool(getattr(self.app, "_live_preview_lightweight_active", False))
 
-        def _lightweight_cad_recipe(self, recipe: RegionRecipe) -> RegionRecipe:
-            return recipe
-
         def _lightweight_cad_project(self, project: RegionProject) -> RegionProject:
             return project
-
-        def _cad_live_preview_status(self) -> None:
-            if self._cad_live_preview_lightweight_active():
-                self._region_studio_set_status("CAD live preview is using the user mesh value.")
 
         def _region_studio_control_index(self, control: dict) -> int:
             try:
@@ -444,60 +426,6 @@ class RegionStudioGenerationMixin:
                 return False
             return all(recipe.name in cache for recipe in project.regions)
 
-        def _region_studio_generate_merge_only(self, preview: bool = False) -> None:
-            if self._region_studio_process_running():
-                self.app.status.setText("Region generation already running.")
-                return
-            controller = getattr(self.app, "chunked_generation", None)
-            if controller is not None and controller.button.isChecked():
-                # Keep chunk delivery and cancellation in the isolated CAD worker.
-                self._region_studio_generate_async(preview=preview)
-                return
-            self._region_studio_sync_project()
-            project = copy.deepcopy(self.app.region_studio_project)
-            if not self._region_studio_region_model_cache_valid(project):
-                self._region_studio_set_status("Region cache missing or stale; running full generate.")
-                self._region_studio_generate_async(preview=preview)
-                return
-            cache = getattr(self.app, "region_studio_region_model_cache", {})
-            gradient_requested = bool(getattr(self.app, "gradient_enabled", False))
-            csa_requested = bool(getattr(self.app, "csa_enabled", False))
-            field_requested = bool(getattr(self.app, "field_view_enabled", False))
-            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-            try:
-                self._region_studio_clear_view_before_generate()
-                self._region_studio_set_status("Merge update running...")
-                QApplication.processEvents()
-                from services.region_project_generation import generate_region_project_from_region_models
-
-                model = generate_region_project_from_region_models(project, cache, preview=preview)
-                self.app.current_model = model
-                from ui_components.sample_naming import naming_snapshot
-                self.app._sample_naming_product = (id(model), naming_snapshot(self.app))
-                gradient_available = self.app._gradient_data_available("gradient")
-                csa_available = self.app._gradient_data_available("csa")
-                field_available = self.app._gradient_data_available("field")
-                self.app.gradient_enabled = bool(gradient_requested and gradient_available)
-                self.app.csa_enabled = bool((not self.app.gradient_enabled) and csa_requested and csa_available)
-                self.app.field_view_enabled = bool(
-                    (not self.app.gradient_enabled) and (not self.app.csa_enabled) and field_requested and field_available
-                )
-                self.app._render_current_model("Region Studio", preview=preview)
-                if not preview:
-                    self.app.record_last_generated_product(self.app.current_mode)
-                self._region_studio_set_status(self._region_studio_model_status("Merge update", model))
-                self._region_studio_show_generation_warnings(model)
-            except Exception as exc:
-                reason = str(exc).splitlines()[0] if str(exc) else "Unknown error"
-                self._region_studio_set_status(f"Merge update failed: {reason}")
-            finally:
-                try:
-                    QApplication.restoreOverrideCursor()
-                except RuntimeError:
-                    logger.debug('Cursor cleanup failed', exc_info=True)
-                except Exception:
-                    logger.warning('Unexpected cursor cleanup failure', exc_info=True)
-
         def _region_studio_set_status(self, text: str) -> None:
             status = getattr(self.app, "status", None)
             if status is None or not self._qobject_is_valid(status):
@@ -571,10 +499,7 @@ class RegionStudioGenerationMixin:
             contacts_live_btn.setCheckable(True)
             contacts_live_btn.setFixedSize(95, 25)
             contacts_live_btn.setToolTip("Enable lightweight live 3D preview for contact edits.")
-            contacts_live_btn.toggled.connect(
-                lambda checked, b=contacts_live_btn: self._region_studio_update_live_button(b, checked)
-            )
-            self._region_studio_update_live_button(contacts_live_btn, False)
+            self._region_studio_style_live_button(contacts_live_btn)
             self.app.inputs["Contacts_live_preview"] = contacts_live_btn
             self.app.register_live_preview_widget(contacts_live_btn, "Contacts")
             self.app.region_contact_transparent_btn = self._region_contact_state_button("Transparent")

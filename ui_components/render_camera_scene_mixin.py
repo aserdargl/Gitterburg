@@ -7,11 +7,11 @@ if TYPE_CHECKING:
 from services.render_scheduler import request_plotter_render
 
 import logging
+from math import radians, tan
 
 
 import importlib
 from services.generation_display_timing import current_display_timing, display_step
-from services.mesh_workbench_constants import MESH_MODE
 
 import numpy as np
 from PySide6.QtWidgets import QMenu
@@ -26,6 +26,7 @@ from constants import (
 )
 from ui_components.camera_view_orientation import camera_vectors
 from ui_components.render_camera_constants import (
+    CAMERA_AXIS_DIRECTIONS,
     CAMERA_VIEW_AXIS_NAMES,
     ISO_CAMERA_VIEW,
     ORTHO_CAMERA_VIEW,
@@ -39,10 +40,6 @@ from ui_components.render_style_constants import (
     SURFACE_MESH_EDGE_COLOR,
     SURFACE_MESH_EDGE_OPACITY,
     SURFACE_MESH_EDGE_LINE_WIDTH,
-    TETRA_SECTION_EDGE_COLOR,
-    TETRA_SECTION_EDGE_LINE_WIDTH,
-    TETRA_SECTION_EDGE_OPACITY,
-    TETRA_VOLUME_DEFAULT_COLOR,
 )
 from ui_components.render_lighting import main_material_lighting
 from ui_components.main_renderer_defaults import restore_main_renderer_defaults
@@ -62,6 +59,8 @@ from services.surface_interaction_constants import (
 logger = logging.getLogger(__name__)
 
 class RenderCameraSceneMixin:
+        _viewport_perspective = False
+
         @staticmethod
         def _bounds_center(bounds: tuple[float, ...]) -> np.ndarray:
             return np.asarray(
@@ -87,21 +86,6 @@ class RenderCameraSceneMixin:
                 for name, button in self.viewport_view_buttons.items():
                     button.blockSignals(True)
                     button.setChecked(name == view_name)
-                    button.blockSignals(False)
-            axis_active = {
-                "Right": "X", "Side": "X", "X": "X", "X'": "X'",
-                "Front": "Y", "Back": "Y'",
-                "Y": "Y",
-                "Y'": "Y'",
-                "R-Side": "X", "L-Side": "X'", "Top": "Z",
-                "Z": "Z",
-                "Bottom": "Z'",
-                "Z'": "Z'",
-            }.get(view_name)
-            if hasattr(self, "axis_view_buttons"):
-                for name, button in self.axis_view_buttons.items():
-                    button.blockSignals(True)
-                    button.setChecked(name == axis_active)
                     button.blockSignals(False)
 
         @staticmethod
@@ -136,12 +120,6 @@ class RenderCameraSceneMixin:
             return max(spans[0], spans[1]) * 0.62
 
         def _camera_bounds(self) -> tuple[float, ...]:
-            topology = getattr(self, "topology_workspace", None)
-            if self.current_mode == "Topology Optimization" and topology is not None and topology.viewport.mesh is not None:
-                return tuple(float(value) for value in topology.viewport.mesh.bounds)
-            mesh_grid = self._mesh_workbench_grid()
-            if mesh_grid is not None:
-                return tuple(float(value) for value in mesh_grid.bounds)
             chunked_bounds = self._chunked_camera_bounds()
             if chunked_bounds is not None:
                 return chunked_bounds
@@ -178,7 +156,7 @@ class RenderCameraSceneMixin:
             )
 
         def _current_camera_vectors(self) -> tuple[np.ndarray, np.ndarray] | None:
-            if self.plotter is None or (self.current_mesh is None and self._mesh_workbench_grid() is None):
+            if self.plotter is None or self.current_mesh is None:
                 return None
             cam = self.plotter.renderer.GetActiveCamera()
             b = self._camera_bounds()
@@ -229,9 +207,7 @@ class RenderCameraSceneMixin:
                 self._set_custom_camera_default("Side" if view_name == "R-Side" else view_name)
 
         def rotate_camera_roll(self, angle: float) -> None:
-            if self.plotter is None or (
-                self.current_mesh is None and self.current_mode != "Topology Optimization" and self._mesh_workbench_grid() is None
-            ):
+            if self.plotter is None or self.current_mesh is None:
                 return
             cam = self.plotter.renderer.GetActiveCamera()
             cam.Roll(float(angle))
@@ -360,8 +336,34 @@ class RenderCameraSceneMixin:
                 use_global=False,
             )
 
+        def set_viewport_perspective(self, enabled: bool) -> None:
+            self._viewport_perspective = enabled
+            if self.plotter is None:
+                return
+            renderer = self.plotter.renderer
+            camera = renderer.GetActiveCamera()
+            if bool(camera.GetParallelProjection()) == (not enabled):
+                return
+            # Match the two projections at the focal plane to preserve the apparent zoom.
+            slope = tan(radians(camera.GetViewAngle()) / 2.0)
+            if enabled:
+                focus = np.asarray(camera.GetFocalPoint())
+                direction = np.asarray(camera.GetDirectionOfProjection())
+                camera.SetPosition(*(focus - direction * (camera.GetParallelScale() / slope)))
+                camera.ParallelProjectionOff()
+            else:
+                camera.SetParallelScale(camera.GetDistance() * slope)
+                camera.ParallelProjectionOn()
+            clip_renderer = renderer if self._has_preview_camera_target() else self.origin_reference_scene.renderer
+            clip_renderer.ResetCameraClippingRange()
+            request_plotter_render(self.plotter)
+            self._refresh_embedded_preview()
+
         def _apply_camera_projection_policy(self, view_name: str, bounds: tuple[float, ...]) -> bool:
             cam = self.plotter.renderer.GetActiveCamera()
+            if self._viewport_perspective:
+                cam.ParallelProjectionOff()
+                return False
             cam.ParallelProjectionOn()
             cam.SetParallelScale(self._camera_parallel_scale(bounds, view_name))
             return True
@@ -376,13 +378,34 @@ class RenderCameraSceneMixin:
                 except Exception:
                     logger.warning('Failed to reset camera after bounds fallback', exc_info=True)
 
-        def set_camera_view(self, view_name: str) -> None:
-            self._sync_view_button_states(view_name)
-            if self.plotter is None or (
-                self.current_mesh is None and self.current_mode != "Topology Optimization" and self._mesh_workbench_grid() is None
-            ):
+        def _has_preview_camera_target(self) -> bool:
+            if self.plotter is None:
+                return False
+            return self.current_mesh is not None
+
+        def _select_view_cube_orientation(self, direction: tuple[int, int, int]) -> None:
+            axis = CAMERA_AXIS_DIRECTIONS.get(direction)
+            if axis is not None:
+                self.set_camera_view(axis)
                 return
-            if self.current_mode == "Topology Optimization" and self.topology_workspace.viewport.mesh is None:
+            self._orbit_from_view_cube(direction, (0, 0, 1))
+
+        def _orbit_from_view_cube(self, direction: tuple, up: tuple) -> None:
+            if not self._has_preview_camera_target():
+                return
+            camera = self.plotter.renderer.GetActiveCamera()
+            focus = np.asarray(camera.GetFocalPoint())
+            camera.SetPosition(*(focus + self._unit_vector(direction) * camera.GetDistance()))
+            camera.SetViewUp(*up)
+            camera.OrthogonalizeViewUp()
+            self._sync_view_button_states("")
+            self.plotter.renderer.ResetCameraClippingRange(*self._camera_bounds())
+            request_plotter_render(self.plotter)
+            self._refresh_embedded_preview()
+
+        def set_camera_view(self, view_name: str, *, world_axes: bool = False) -> None:
+            self._sync_view_button_states(view_name)
+            if not self._has_preview_camera_target():
                 return
             b = self._camera_bounds()
             center = ((b[0] + b[1]) / 2.0, (b[2] + b[3]) / 2.0, (b[4] + b[5]) / 2.0)
@@ -391,7 +414,7 @@ class RenderCameraSceneMixin:
             cam.SetWindowCenter(0.0, 0.0)
             cam.SetFocalPoint(*center)
             axis_view_name = self._camera_view_alias(view_name)
-            custom = self._custom_camera_vectors(view_name)
+            custom = None if world_axes else self._custom_camera_vectors(view_name)
             if custom is not None:
                 normal, up = custom
                 position = np.asarray(center, dtype=float) + self._unit_vector(normal) * dist
@@ -426,11 +449,6 @@ class RenderCameraSceneMixin:
             if is_orthographic_view and view_name != ORTHO_CAMERA_VIEW:
                 self._apply_camera_projection_policy(view_name, b)
             try:
-                if not is_orthographic_view:
-                    cam.Zoom(0.88)
-            except Exception:
-                logger.warning('Failed to zoom camera', exc_info=True)
-            try:
                 self.plotter.renderer.ResetCameraClippingRange(*b)
             except Exception:
                 try:
@@ -457,7 +475,6 @@ class RenderCameraSceneMixin:
                 "current_scalarbar_actor",
                 "current_mesh_actor",
                 "current_axes_actor",
-                "current_section_volume_edges_actor",
                 "current_section_cap_actor",
             ):
                 actor = getattr(self, actor_name, None)
@@ -491,7 +508,6 @@ class RenderCameraSceneMixin:
             self.current_region_mesh_actors = []
             self.current_scalar_actor = None
             self.current_scalarbar_actor = None
-            self.current_section_volume_edges_actor = None
             self._rendered_display_mesh_id = None
             self._surface_actor_base_opacities = {}
 
@@ -509,9 +525,6 @@ class RenderCameraSceneMixin:
             controller = getattr(self, "surface_interaction_controller", None)
             if controller is None:
                 return
-            if self.current_mode == MESH_MODE:
-                controller.set_enabled(False, render=False)
-                return
             actors = [getattr(self, "current_mesh_actor", None)]
             actors.extend(getattr(self, "current_region_mesh_actors", []) or [])
             controller.set_enabled(self._surface_interaction_enabled(), render=False)
@@ -520,8 +533,6 @@ class RenderCameraSceneMixin:
             )
 
         def _surface_interaction_enabled(self) -> bool:
-            if self.current_mode in ("Topology Optimization", MESH_MODE):
-                return False
             from services.multiple_design_constants import MULTIPLE_MODE
             from services.texture.surface_style_catalog import TEXTURE_WORKSPACE_MODES
 
@@ -740,11 +751,6 @@ class RenderCameraSceneMixin:
                 cancel = getattr(self, "cancel_background_key", None)
                 if cancel is not None:
                     cancel("render-settings")
-            if self.current_mode == "Topology Optimization" and hasattr(self, "topology_workspace"):
-                self.topology_workspace.viewport.show(reset_camera=reset_camera)
-                return
-            if self._render_mesh_workbench_result(reset_camera):
-                return
             if self.current_mesh is None:
                 return
             self._ensure_render_viewport()
@@ -760,8 +766,7 @@ class RenderCameraSceneMixin:
             if getattr(self, "_periodic_bounds_only", False):
                 self._build_pyvista_mesh(self.current_model, allow_periodic=False)
 
-            beam_geometry = getattr(self.current_model, "beam_lattice_geometry", None)
-            beam_geometry = beam_geometry or getattr(self.current_model, "beam_preview_geometry", None)
+            beam_geometry = getattr(self.current_model, "beam_preview_geometry", None)
             if beam_geometry is not None:
                 self._render_beam_preview_geometry(beam_geometry, render_color, reset_camera)
                 return
@@ -793,13 +798,6 @@ class RenderCameraSceneMixin:
 
             self.current_region_vedo_meshes = []
             self.current_region_mesh_actors = []
-            solid_display = self._solid_volume_for_display()
-            if solid_display is not None:
-                self._add_solid_volume_actor(solid_display, render_color)
-                self._sync_solid_volume_section()
-                self.current_axes_actor = None
-                self._finish_render_view(reset_camera, tuple(float(v) for v in solid_display.bounds))
-                return
             scalar_overlay_enabled = self._scalar_overlay_enabled() and not self._physical_core_material_overlay_active()
             if scalar_overlay_enabled:
                 if self._add_scalar_actor_direct(display_mesh):
@@ -982,7 +980,6 @@ class RenderCameraSceneMixin:
             return not (
                 self._scalar_overlay_enabled()
                 or getattr(self, "designer_render_enabled", False)
-                or self._solid_volume_for_display() is not None
             )
 
         def _chunked_scalar_render_required(self) -> bool:
@@ -1012,7 +1009,6 @@ class RenderCameraSceneMixin:
                 model.vertices, model.faces, model.mesh_chunks = vertices, faces, ()
                 self.current_mesh = mesh
                 self.current_mesh_parts = [mesh]
-                self.current_solid_mesh = getattr(model, "volume_mesh", None)
                 self.apply_render_settings(reset_camera)
 
             self.submit_background(
@@ -1124,111 +1120,6 @@ class RenderCameraSceneMixin:
             )
             controller.set_pick_actor(self.current_mesh_actor)
             controller.update_selection_visual()
-
-        def _solid_volume_for_display(self, solid=None):
-            if solid is None:
-                solid = getattr(self, "current_solid_mesh", None)
-            if solid is None or int(getattr(solid, "n_cells", 0) or 0) <= 0:
-                return None
-            if not getattr(self, "section_enabled", False):
-                return solid
-            plane = self._section_plane_definition()
-            if plane is None:
-                return solid
-            normal, origin = plane
-            return solid.clip(normal=normal, origin=origin, invert=False)
-
-        def _mesh_workbench_grid(self):
-            if getattr(self, "current_mode", None) != MESH_MODE:
-                return None
-            result = getattr(getattr(self, "mesh_workbench", None), "result", None)
-            return result.preview if result is not None else None
-
-        def _render_mesh_workbench_result(self, reset_camera: bool) -> bool:
-            grid = self._mesh_workbench_grid()
-            if grid is None:
-                return False
-            self._ensure_render_viewport()
-            self.preview_hint.hide()
-            self._prepare_surface_scene()
-            display = self._solid_volume_for_display(grid)
-            self._add_solid_volume_actor(display, self._current_material_render_color(), workbench=True)
-            self._mesh_workbench_preview_visible = True
-            self._finish_render_view(reset_camera, tuple(float(value) for value in grid.bounds))
-            return True
-
-        def _add_solid_volume_actor(self, solid, render_color: str, *, workbench=False) -> None:
-            import pyvista as pv
-            import vtk
-
-            mapper = vtk.vtkDataSetMapper()
-            mapper.SetInputData(solid)
-            mapper.ScalarVisibilityOff()
-            actor = vtk.vtkActor()
-            actor.SetMapper(mapper)
-            color = render_color if workbench else self._solid_volume_render_color(render_color)
-            actor.GetProperty().SetColor(*pv.Color(color).float_rgb)
-            self._style_main_mesh_actor(actor)
-            self.plotter.renderer.AddActor(actor)
-            self.current_mesh_actor = actor
-            self.current_vedo_mesh = None
-            self._rendered_display_mesh_id = id(solid)
-
-        def _solid_volume_render_color(self, render_color: str) -> str:
-            """Use warning red once per generated volume, then honor user color."""
-            source_id = id(getattr(self, "current_solid_mesh", None))
-            if getattr(self, "_solid_volume_color_mesh_id", None) == source_id:
-                return render_color
-            self._solid_volume_color_mesh_id = source_id
-            self.current_color = TETRA_VOLUME_DEFAULT_COLOR
-            self._sync_material_color_controls(TETRA_VOLUME_DEFAULT_COLOR)
-            return TETRA_VOLUME_DEFAULT_COLOR
-
-        def _sync_solid_volume_section(self) -> None:
-            self._clear_volume_section_edges_actor()
-            if not getattr(self, "section_enabled", False):
-                return
-            plane = self._section_plane_definition()
-            if plane is None:
-                return
-            normal, origin = plane
-            self._sync_volume_section_edges_actor(normal, origin)
-            self._request_section_area(normal, origin, render=False)
-
-        def _clear_volume_section_edges_actor(self) -> None:
-            actor = getattr(self, "current_section_volume_edges_actor", None)
-            renderer = getattr(getattr(self, "plotter", None), "renderer", None)
-            if actor is not None and renderer is not None:
-                renderer.RemoveActor(actor)
-            self.current_section_volume_edges_actor = None
-
-        def _sync_volume_section_edges_actor(self, normal, origin) -> None:
-            from services.tetrahedral_section_mesh import tetrahedral_section_edges
-
-            result = tetrahedral_section_edges(self.current_solid_mesh, normal, origin)
-            if not result.is_success or result.value is None:
-                return
-            self._add_volume_section_edges_actor(result.value)
-
-        def _add_volume_section_edges_actor(self, edges) -> None:
-            import pyvista as pv
-            import vtk
-
-            mapper = vtk.vtkPolyDataMapper()
-            mapper.SetInputData(edges)
-            actor = vtk.vtkActor()
-            actor.SetMapper(mapper)
-            self._style_volume_section_edges(actor, pv)
-            self.plotter.renderer.AddActor(actor)
-            self.current_section_volume_edges_actor = actor
-
-        @staticmethod
-        def _style_volume_section_edges(actor, pyvista) -> None:
-            prop = actor.GetProperty()
-            prop.SetColor(*pyvista.Color(TETRA_SECTION_EDGE_COLOR).float_rgb)
-            prop.SetLineWidth(TETRA_SECTION_EDGE_LINE_WIDTH)
-            prop.SetOpacity(TETRA_SECTION_EDGE_OPACITY)
-            prop.LightingOff()
 
         def _style_main_mesh_actor(self, actor, base_opacity: float | None = None) -> None:
             prop = actor.GetProperty()

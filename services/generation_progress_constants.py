@@ -22,7 +22,6 @@ GENERATION_STAGE_PERCENTAGES = {
     "final model assembly": GENERATION_PROGRESS_FINAL_MODEL_PERCENT,
     "surface mesh finalization": 94,
     GENERATION_PREVIEW_VERIFICATION_STAGE: 93,
-    "volume mesh generation": 94,
     "ready for viewport": 96,
     "completed": GENERATION_PROGRESS_COMPLETE_PERCENT,
 }
@@ -34,6 +33,8 @@ STREAM_THICKNESS_ESTIMATE_PERCENT = 29
 STREAM_MESH_PROGRESS_RANGE = (30, 90)
 STREAM_EXPORT_PROGRESS_RANGE = (10, 94)
 STREAM_FINALIZATION_PERCENT = GENERATION_PROGRESS_FINAL_MODEL_PERCENT
+TILED_FIELD_PROGRESS_RANGE = (12, 72)
+TILED_VALIDATION_PROGRESS_RANGE = (73, 88)
 
 # User-facing wording for the internal streamed (block-by-block) stage names.
 # Internal names stay unchanged because progress percentages are keyed on them.

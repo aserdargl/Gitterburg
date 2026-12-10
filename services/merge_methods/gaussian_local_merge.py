@@ -9,9 +9,10 @@ from .base_merge_method import (
     MergeContext,
     MergeFieldState,
     MergeMethodParameter,
-    _as_float_array,
+    _RUST_MERGE,
+    _transition_profile,
     gaussian_mask,
-    smoothstep,
+    interpolated_merge_state,
 )
 from .gaussian_local_constants import (
     GAUSSIAN_DEFAULT_ANISOTROPY,
@@ -60,7 +61,9 @@ class GaussianLocalMergeMethod(BaseMergeMethod):
     ) -> MergeFieldState:
         """Blend both structures locally without changing their signed morphology."""
         weight = _localized_transition_weight(context, params)
-        return _merged_state(left, right, weight)
+        merged = interpolated_merge_state(left, right, weight)
+        merged.signed_field_authoritative = True
+        return merged
 
 
 def _localized_transition_weight(context: MergeContext, params: Mapping[str, float]) -> np.ndarray:
@@ -79,10 +82,13 @@ def _resolved_transition_width(coordinate: np.ndarray, target_width: float) -> f
 
 def _transition_weight(context: MergeContext, width: float) -> np.ndarray:
     start = context.boundary_position - (width * 0.5)
-    return smoothstep((context.coord - start) / width)
+    return _transition_profile(context.coord, start, width, "smoothstep")
 
 
 def _coordinate_spacing(coordinate: np.ndarray) -> float:
+    native = _RUST_MERGE.merge_coordinate_spacing(coordinate, GAUSSIAN_SPACING_EPSILON)
+    if native is not None:
+        return native
     differences = [np.abs(np.diff(coordinate, axis=axis)) for axis in range(coordinate.ndim) if coordinate.shape[axis] > 1]
     positive = [values[values > GAUSSIAN_SPACING_EPSILON] for values in differences]
     minimums = [float(np.min(values)) for values in positive if values.size]
@@ -100,22 +106,6 @@ def _gaussian_influence(context: MergeContext, params: Mapping[str, float]) -> n
         _value(params, "anisotropy_y", GAUSSIAN_DEFAULT_ANISOTROPY),
         _value(params, "anisotropy_z", GAUSSIAN_DEFAULT_ANISOTROPY),
     )
-
-
-def _merged_state(left: MergeFieldState, right: MergeFieldState, weight: np.ndarray) -> MergeFieldState:
-    left_threshold = _as_float_array(left.threshold, left.raw_field)
-    right_threshold = _as_float_array(right.threshold, right.raw_field)
-    return MergeFieldState(
-        name=right.name, family=right.family,
-        raw_field=_interpolate(left.raw_field, right.raw_field, weight).astype(np.float32, copy=False),
-        threshold=_interpolate(left_threshold, right_threshold, weight).astype(np.float32, copy=False),
-        signed_field=_interpolate(left.as_signed(), right.as_signed(), weight).astype(np.float32, copy=False),
-        signed_field_authoritative=True,
-    )
-
-
-def _interpolate(left: np.ndarray, right: np.ndarray, weight: np.ndarray) -> np.ndarray:
-    return (1.0 - weight) * left + weight * right
 
 
 def _value(params: Mapping[str, float], key: str, default: float) -> float:

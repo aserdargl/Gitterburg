@@ -1,15 +1,19 @@
 from __future__ import annotations
 
 import logging
+from collections import OrderedDict
 from dataclasses import dataclass
 from hashlib import blake2b
 from pathlib import Path
+from threading import Lock
 from typing import Any
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
 import numpy as np
 import pyvista as pv
+from vtkmodules.vtkCommonCore import vtkDoubleArray
+from vtkmodules.vtkFiltersCore import vtkImplicitPolyDataDistance
 
 from services.import_geometry_constants import (
     IMPORTED_CAD_FACE_ID_ARRAY,
@@ -20,7 +24,9 @@ from services.import_geometry_constants import (
 
 _log = logging.getLogger(__name__)
 _BOUNDARY_CACHE_LIMIT = 8
-_BOUNDARY_CACHE: dict[tuple, tuple[np.ndarray, np.ndarray, Any]] = {}
+_BOUNDARY_CACHE_BYTE_LIMIT = 128 * 1024 * 1024
+_BOUNDARY_CACHE_LOCK = Lock()
+_BOUNDARY_CACHE: OrderedDict[tuple, tuple[tuple[np.ndarray, np.ndarray, Any], int]] = OrderedDict()
 
 
 @dataclass
@@ -171,7 +177,8 @@ def fit_mesh_to_box(mesh: Any, lengths: np.ndarray) -> Any:
 
 def clear_imported_boundary_cache() -> None:
     """Clear cached imported boundary masks."""
-    _BOUNDARY_CACHE.clear()
+    with _BOUNDARY_CACHE_LOCK:
+        _BOUNDARY_CACHE.clear()
 
 
 def build_imported_boundary(
@@ -185,9 +192,11 @@ def build_imported_boundary(
     """Return imported CAD mask/boundary fields with grid-aware caching."""
     padding = max(float(boundary_padding), 0.0)
     key = _boundary_cache_key(imported_geometry, real_x, real_y, real_z, lengths, padding)
-    cached = _BOUNDARY_CACHE.get(key)
-    if cached is not None:
-        return cached
+    with _BOUNDARY_CACHE_LOCK:
+        cached = _BOUNDARY_CACHE.get(key)
+        if cached is not None:
+            _BOUNDARY_CACHE.move_to_end(key)
+            return cached[0]
     result = _build_imported_boundary_uncached(imported_geometry, real_x, real_y, real_z, lengths, padding)
     _store_boundary_cache(key, result)
     return result
@@ -203,18 +212,21 @@ def _build_imported_boundary_uncached(
 ) -> tuple[np.ndarray, np.ndarray, Any]:
     fitted_mesh = fit_mesh_to_box(imported_geometry.mesh, lengths)
     sample_points = np.column_stack([real_x.ravel(), real_y.ravel(), real_z.ravel()])
-    cloud = pv.PolyData(sample_points)
 
     try:
-        cloud = cloud.compute_implicit_distance(fitted_mesh, inplace=False)
-        distances = np.asarray(cloud["implicit_distance"], dtype=float).reshape(real_x.shape)
-        mask = distances <= padding
-        boundary_field = distances - padding
+        distance = vtkImplicitPolyDataDistance()
+        distance.SetInput(fitted_mesh)
+        values = vtkDoubleArray()
+        distance.FunctionValue(pv.convert_array(sample_points), values)
+        boundary_field = pv.convert_array(values).reshape(real_x.shape)
+        mask = boundary_field <= padding
+        np.subtract(boundary_field, padding, out=boundary_field)
     except Exception:
         _log.warning(
             "compute_implicit_distance failed; falling back to select_enclosed_points.",
             exc_info=True,
         )
+        cloud = pv.PolyData(sample_points)
         enclosed = cloud.select_enclosed_points(fitted_mesh, tolerance=padding, check_surface=False)
         mask = np.asarray(enclosed["SelectedPoints"]).astype(bool).reshape(real_x.shape)
         boundary_field = np.where(mask, -1.0, 1.0)
@@ -225,9 +237,19 @@ def _build_imported_boundary_uncached(
 
 
 def _store_boundary_cache(key: tuple, result: tuple[np.ndarray, np.ndarray, Any]) -> None:
-    if len(_BOUNDARY_CACHE) >= _BOUNDARY_CACHE_LIMIT:
-        del _BOUNDARY_CACHE[next(iter(_BOUNDARY_CACHE))]
-    _BOUNDARY_CACHE[key] = result
+    mask, field, mesh = result
+    size = mask.nbytes + field.nbytes + mesh.GetActualMemorySize() * 1024
+    if size > _BOUNDARY_CACHE_BYTE_LIMIT:
+        return
+    with _BOUNDARY_CACHE_LOCK:
+        _BOUNDARY_CACHE.pop(key, None)
+        retained = sum(entry_size for _, entry_size in _BOUNDARY_CACHE.values())
+        while _BOUNDARY_CACHE and (
+            len(_BOUNDARY_CACHE) >= _BOUNDARY_CACHE_LIMIT or retained + size > _BOUNDARY_CACHE_BYTE_LIMIT
+        ):
+            _, (_, removed_size) = _BOUNDARY_CACHE.popitem(last=False)
+            retained -= removed_size
+        _BOUNDARY_CACHE[key] = result, size
 
 
 def _boundary_cache_key(
@@ -252,19 +274,21 @@ def _boundary_cache_key(
 
 def _mesh_signature(mesh: Any) -> tuple:
     return (
-        _float_tuple(getattr(mesh, "bounds", ())),
-        int(getattr(mesh, "n_points", len(getattr(mesh, "points", [])))),
-        int(getattr(mesh, "n_cells", 0)),
+        _array_signature(mesh.points),
+        _array_signature(mesh.faces),
+        _array_signature(mesh.lines),
+        _array_signature(mesh.strips),
+        _array_signature(mesh.verts),
     )
 
 
 def _axis_signature(axis: np.ndarray) -> tuple:
-    values = np.ascontiguousarray(np.asarray(axis, dtype=np.float32))
-    return (tuple(int(v) for v in values.shape), _digest(values))
+    return _array_signature(axis)
 
 
-def _digest(values: np.ndarray) -> str:
-    return blake2b(values.view(np.uint8), digest_size=12).hexdigest()
+def _array_signature(array: np.ndarray) -> tuple:
+    values = np.ascontiguousarray(array)
+    return values.shape, values.dtype.str, blake2b(values.view(np.uint8), digest_size=16).digest()
 
 
 def _float_tuple(values: Any) -> tuple[float, ...]:

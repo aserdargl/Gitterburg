@@ -8,9 +8,8 @@ The shared Gitterburg workbench composes these features:
 | `tpms` | TPMS (`tpms`) | Catalog, page entry, Custom Field page, morphology/field values and route |
 | `porous` | Porous (`porous`) | Catalog, pages, values, page routes and advanced generation adapter |
 | `cad` | CAD (`regions`) | Catalog, Studio pages, contacts, controls and generation coordination |
-| `topology` | Topology (`topology`) | Catalog, inspector, workspace controller and route |
 | `texture` | Texture (`texture`) | Catalog, Texture/Pattern pages and routes |
-| `printing` | 3D Printing (`printing`) | Catalog, FDM inspector and route |
+| `printing` | FDM (`fdm`) and SLA (`sla`) | Catalog, printing inspectors and routes |
 
 `structures/pages.py` contains the single cooperative form implementation shared
 by Truss and TPMS. Their page entry points select the existing sequential builder
@@ -32,7 +31,7 @@ value methods stay available through their family mixins.
 The shared host continues to own navigation, viewport, project/left-panel state,
 window geometry and splitter persistence, background lifecycle, mesh and export
 infrastructure. Numerical engines and reusable services stay at their existing
-`core`/`services` paths for CAD, Fusion, Multiple and browser consumers. Main-window
+`core`/`services` paths for CAD, Fusion and Multiple. Main-window
 Region Studio lazy imports and `application_bootstrap.py` are unchanged.
 
 Multiple, Fusion and Advanced retain their existing implementation locations.

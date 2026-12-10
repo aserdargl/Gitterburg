@@ -9,6 +9,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from ui_components.form_controls import KEEP_FORM_WIDTH
+
 from .command_button import configure_command_button, refresh_command_button
 from .command_bar_constants import COMMAND_DESTRUCTIVE
 from .feature_workbench_constants import (
@@ -33,6 +35,7 @@ class FeatureHistoryDialog(QDialog):
         self.resize(FEATURE_HISTORY_DIALOG_WIDTH, FEATURE_HISTORY_DIALOG_HEIGHT)
         self.setMinimumSize(FEATURE_HISTORY_MIN_WIDTH, FEATURE_HISTORY_MIN_HEIGHT)
         self.search = QLineEdit()
+        self.search.setProperty(KEEP_FORM_WIDTH, True)
         self.search.setPlaceholderText("Search models, families or sources")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self.apply_filter)

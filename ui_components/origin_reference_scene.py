@@ -4,9 +4,11 @@ from ui_components.origin_reference_constants import (
     ORIGIN_REFERENCE_AXIS_COLORS,
     ORIGIN_REFERENCE_AXIS_OPACITY,
     ORIGIN_REFERENCE_BOUNDS_RATIO,
+    ORIGIN_REFERENCE_BORDER_COLOR,
+    ORIGIN_REFERENCE_BORDER_WIDTH,
     ORIGIN_REFERENCE_DEFAULT_SIZE,
     ORIGIN_REFERENCE_LABEL_FONT_SIZE,
-    ORIGIN_REFERENCE_LABEL_POSITION,
+    ORIGIN_REFERENCE_LABEL_OFFSET,
     ORIGIN_REFERENCE_LINE_WIDTH,
     ORIGIN_REFERENCE_INITIAL_CAMERA_FOCAL_POINT,
     ORIGIN_REFERENCE_INITIAL_CAMERA_POSITION,
@@ -33,6 +35,28 @@ def origin_reference_size(bounds: tuple[float, ...] | None) -> float:
     return min(max(proposed, ORIGIN_REFERENCE_MIN_SIZE), ORIGIN_REFERENCE_MAX_SIZE)
 
 
+def style_viewport_axes(actor, font_size: int, opacity: float = 1.0) -> None:
+    """Give the main viewport's XYZ markers a consistent palette and typography."""
+    for axis, color in ORIGIN_REFERENCE_AXIS_COLORS.items():
+        axis_name = axis.upper()
+        for part in ("Shaft", "Tip"):
+            prop = getattr(actor, f"Get{axis_name}Axis{part}Property")()
+            prop.SetColor(*color)
+            prop.SetOpacity(opacity)
+            prop.LightingOff()
+
+        caption = getattr(actor, f"Get{axis_name}AxisCaptionActor2D")()
+        caption.LeaderOff()
+        caption.GetTextActor().SetTextScaleModeToNone()
+        label = caption.GetCaptionTextProperty()
+        label.SetFontFamilyToArial()
+        label.SetFontSize(font_size)
+        label.SetColor(*color)
+        label.BoldOn()
+        label.ItalicOff()
+        label.ShadowOff()
+
+
 class OriginReferenceScene:
     """Own the translucent datum planes and XYZ origin marker."""
 
@@ -42,9 +66,14 @@ class OriginReferenceScene:
         self._renderer = self._reference_renderer(renderer, render_window)
         self._plane_sources = self._create_plane_sources()
         self._planes = self._create_plane_actors()
+        self._plane_borders = {name: self._plane_border(plane) for name, plane in self._planes.items()}
         self._negative_axes = self._create_negative_axis_actors()
         self._axes = self._create_axes_actor()
-        self._actors = (*self._planes.values(), *self._negative_axes.values(), self._axes)
+        self._axis_labels = self._create_axis_labels()
+        self._actors = (
+            *self._planes.values(), *self._plane_borders.values(), *self._negative_axes.values(), self._axes,
+            *self._axis_labels.values(),
+        )
 
     def _reference_renderer(self, renderer, render_window):
         if render_window is None:
@@ -110,6 +139,18 @@ class OriginReferenceScene:
         actor.GetProperty().LightingOff()
         actor.PickableOff()
 
+    def _plane_border(self, plane):
+        # Each plane source is one quad, so wireframe draws only the perimeter.
+        actor = self._vtk.vtkActor()
+        actor.SetMapper(plane.GetMapper())
+        prop = actor.GetProperty()
+        prop.SetRepresentationToWireframe()
+        prop.SetColor(*ORIGIN_REFERENCE_BORDER_COLOR)
+        prop.SetLineWidth(ORIGIN_REFERENCE_BORDER_WIDTH)
+        prop.LightingOff()
+        actor.PickableOff()
+        return actor
+
     def _create_negative_axis_actors(self) -> dict[str, object]:
         return {
             axis: self._line_actor(ORIGIN_REFERENCE_AXIS_COLORS[axis])
@@ -138,33 +179,27 @@ class OriginReferenceScene:
         actor.SetShaftTypeToCylinder()
         actor.SetCylinderRadius(ORIGIN_REFERENCE_SHAFT_RADIUS)
         actor.SetConeRadius(ORIGIN_REFERENCE_TIP_RADIUS)
+        actor.SetConeResolution(48)
+        actor.SetNormalizedShaftLength(*([1.0 - ORIGIN_REFERENCE_TIP_LENGTH] * 3))
         actor.SetNormalizedTipLength(*([ORIGIN_REFERENCE_TIP_LENGTH] * 3))
-        actor.SetNormalizedLabelPosition(*([ORIGIN_REFERENCE_LABEL_POSITION] * 3))
-        self._style_axes(actor)
+        actor.AxisLabelsOff()
+        style_viewport_axes(actor, ORIGIN_REFERENCE_LABEL_FONT_SIZE, ORIGIN_REFERENCE_AXIS_OPACITY)
+        actor.PickableOff()
         return actor
 
-    @staticmethod
-    def _style_axes(actor) -> None:
-        for prop in OriginReferenceScene._axis_properties(actor):
-            prop.SetOpacity(ORIGIN_REFERENCE_AXIS_OPACITY)
-        colors = ORIGIN_REFERENCE_AXIS_COLORS.values()
-        for caption, color in zip(OriginReferenceScene._axis_captions(actor), colors, strict=True):
-            caption.LeaderOff()
-            caption.GetTextActor().SetTextScaleModeToNone()
-            caption.GetCaptionTextProperty().SetFontSize(ORIGIN_REFERENCE_LABEL_FONT_SIZE)
-            caption.GetCaptionTextProperty().SetColor(*color)
-        actor.PickableOff()
-
-    @staticmethod
-    def _axis_properties(actor) -> tuple[object, ...]:
-        return (
-            actor.GetXAxisShaftProperty(), actor.GetYAxisShaftProperty(), actor.GetZAxisShaftProperty(),
-            actor.GetXAxisTipProperty(), actor.GetYAxisTipProperty(), actor.GetZAxisTipProperty(),
-        )
-
-    @staticmethod
-    def _axis_captions(actor) -> tuple[object, ...]:
-        return (actor.GetXAxisCaptionActor2D(), actor.GetYAxisCaptionActor2D(), actor.GetZAxisCaptionActor2D())
+    def _create_axis_labels(self):
+        labels = {}
+        for axis in ORIGIN_REFERENCE_AXIS_COLORS:
+            name = axis.upper()
+            caption = getattr(self._axes, f"Get{name}AxisCaptionActor2D")()
+            label = self._vtk.vtkBillboardTextActor3D()
+            label.SetInput(name)
+            label.GetTextProperty().ShallowCopy(caption.GetCaptionTextProperty())
+            label.SetDisplayOffset(*ORIGIN_REFERENCE_LABEL_OFFSET)
+            label.PickableOff()
+            label.UseBoundsOff()
+            labels[axis] = label
+        return labels
 
     def _update_plane_geometry(self, extent: float) -> None:
         points = {
@@ -184,9 +219,10 @@ class OriginReferenceScene:
 
     def _update_axis_geometry(self, size: float) -> None:
         self._axes.SetTotalLength(size, size, size)
-        endpoints = {"x": (-size, 0.0, 0.0), "y": (0.0, -size, 0.0), "z": (0.0, 0.0, -size)}
-        for axis, endpoint in endpoints.items():
+        tips = {"x": (size, 0.0, 0.0), "y": (0.0, size, 0.0), "z": (0.0, 0.0, size)}
+        for axis, tip in tips.items():
+            self._axis_labels[axis].SetPosition(*tip)
             source = self._negative_axes[axis]._origin_line_source
             source.SetPoint1(0.0, 0.0, 0.0)
-            source.SetPoint2(*endpoint)
+            source.SetPoint2(*(-coordinate for coordinate in tip))
             source.Update()

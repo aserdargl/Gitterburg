@@ -318,19 +318,6 @@ def _mask_effective_thickness(inside_distance: np.ndarray, solid_mask: np.ndarra
     half_thickness = float(np.percentile(distances, WALL_LAYERS_EFFECTIVE_THICKNESS_PERCENTILE))
     return max(half_thickness * 2.0, 0.0)
 
-def _apply_sandwich_panels(
-    signed_field: np.ndarray,
-    boundary_field: np.ndarray,
-    real_z: np.ndarray,
-    sample_height: float,
-    panel_thickness: float,
-) -> np.ndarray:
-    from services.model_service_fields import _sandwich_signed_field
-
-    sandwich_field = _sandwich_signed_field(real_z, sample_height, panel_thickness)
-    combined = np.minimum(np.asarray(signed_field, dtype=np.float32), sandwich_field)
-    return np.maximum(combined, boundary_field)
-
 def _gradient_coordinates(
     system: str,
     real_x: np.ndarray,

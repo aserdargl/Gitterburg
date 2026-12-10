@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 
+from constants import MODEL_FIELD_BACKEND_RUST
 from services.node_sphere_field import union_node_spheres
 from services.sandwich_rounding import rounded_sandwich_union, sandwich_footprint
 from services.sandwich_rounding_constants import SANDWICH_ROUNDING_KEY
@@ -81,19 +82,39 @@ class MeshExtractionResult:
     wall_layer_parts: dict | None
 
 
-def extract_model_mesh(input_data: MeshExtractionInput, dependencies: MeshExtractionDependencies) -> MeshExtractionResult:
+def extract_model_mesh(input_data: MeshExtractionInput, dependencies: MeshExtractionDependencies,
+                       *, field_backend=None) -> MeshExtractionResult:
     """Build the signed field and extract vertices/faces."""
     if is_zero_thickness_tpms_surface(input_data.values):
         return _extract_zero_thickness_surface(input_data, dependencies)
+    from core.surface_extraction_context import active_surface_extractor, use_surface_extractor
+
+    active = active_surface_extractor()
+    if getattr(active, "fusion_tile_generator", None) is not None:
+        from services.fusion_tile_generation import extract_native_fusion_tile
+
+        native = extract_native_fusion_tile(active, input_data)
+        if native is not None:
+            return MeshExtractionResult(*native, wall_layer_parts=None)
+    if getattr(active, "porous_tile_generator", None) is not None:
+        from services.porous_tile_generation import extract_native_porous_tile
+
+        native = extract_native_porous_tile(active, input_data)
+        if native is not None:
+            return MeshExtractionResult(*native, wall_layer_parts=None)
+    if active is not None and field_backend == MODEL_FIELD_BACKEND_RUST:
+        from services.tpms_tile_generation import extract_native_tpms_tile
+
+        native = extract_native_tpms_tile(active, input_data)
+        if native is not None:
+            return MeshExtractionResult(*native, wall_layer_parts=None)
     signed_field = _base_signed_field(input_data)
     signed_field = _apply_boundary_layers(signed_field, input_data, dependencies)
     _raise_if_cancelled(input_data.cancel_check)
     signed_field = _apply_sandwich(signed_field, input_data, dependencies)
     _raise_if_cancelled(input_data.cancel_check)
-    from core.surface_extraction_context import active_surface_extractor, use_surface_extractor
     from services.progressive_generation import ProgressiveSurfaceExtractor
 
-    active = active_surface_extractor()
     # Layer meshes are intermediate metadata; publish only the combined surface.
     silent = ProgressiveSurfaceExtractor(None, input_data.cancel_check, active.target) if active is not None else None
     with use_surface_extractor(silent):

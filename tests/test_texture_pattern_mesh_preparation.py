@@ -40,7 +40,6 @@ def test_pattern_is_an_independent_page_without_redundant_mesh_stage(texture_pag
     assert "Pattern_mesh_size" not in window.inputs
     assert "Pattern_generate_mesh_btn" not in window.inputs
     assert window.inputs["Pattern_apply_btn"] is window.sticky_generate_btn
-    assert window.inputs["Pattern_preview_btn"] is window.sticky_preview_btn
 
 def test_adaptive_mesh_generation_runs_in_the_shared_background_runner():
     host = MainWindowGeometryProjectMixin()
@@ -65,7 +64,6 @@ def test_advanced_pattern_separates_visual_preview_from_stl_apply(texture_page_f
     window, page = texture_page_factory("Pattern")
     _register_commands(window)
     assert window.pattern_alignment_group.accessibleName() == "Pattern Direction"
-    assert window.sticky_preview_btn is not window.sticky_generate_btn
     labels = {label.text() for label in page.findChildren(QLabel)}
     buttons = {button.text() for button in page.findChildren(QPushButton)}
     assert "Local angle" in labels
@@ -141,7 +139,6 @@ def test_obsolete_brick_proxy_module_cannot_return() -> None:
 
 def _register_commands(owner):
     from ui_components.texture_actions_dock import register_texture_action_buttons
-    owner.sticky_preview_btn = QPushButton("P", owner)
     owner.sticky_generate_btn = QPushButton("Apply", owner)
     owner.sticky_output_btn = QPushButton("Output", owner)
     register_texture_action_buttons(owner)

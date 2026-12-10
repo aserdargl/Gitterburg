@@ -1,6 +1,5 @@
 """Exercise the actual shared workbench and support settings lifecycle."""
 
-from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QPoint, Qt
@@ -38,7 +37,7 @@ def test_output_menu_exports_surface_with_current_support_state(window, monkeypa
         return mesh_format, str(tmp_path / f"model.{mesh_format.lower()}")
 
     monkeypatch.setattr(window, "ensure_product_for_action", ensure_product)
-    monkeypatch.setattr("ui_components.main_window_geometry_project_mixin.select_mesh_export_path", select_path)
+    monkeypatch.setattr("ui_components.geometry_product_export_mixin.select_mesh_export_path", select_path)
     monkeypatch.setattr(window, "_start_background_task", lambda _id, _status, task, *_args: task())
     try:
         menu = window.sticky_output_btn.menu()
@@ -86,9 +85,11 @@ def test_toggle_settings_reversible_application_and_deferred_export(window, monk
     monkeypatch.setattr(window, "_start_background_task", dispatch)
     assert controls.options() is None
     assert controls.section.isVisible()
-    assert all(field.isHidden() for field in controls.fields.values())
+    assert all(not field.isVisible() for field in controls.fields.values())
+    assert controls.form_body.parentWidget() is window.left_panel
     QTest.mouseClick(controls.section, Qt.MouseButton.LeftButton, pos=QPoint(18, 10))
     assert controls.section.isChecked()
+    assert controls.form_body.parentWidget() is controls.section
     assert all(field.isVisible() and field.isEnabled() for field in controls.fields.values())
     controls.timer.stop()
     controls.sync_model()
@@ -123,7 +124,8 @@ def test_toggle_settings_reversible_application_and_deferred_export(window, monk
     controls.sync_model()
     assert window.current_model is source
     assert controls.section.isVisible()
-    assert all(field.isHidden() for field in controls.fields.values())
+    assert all(not field.isVisible() for field in controls.fields.values())
+    assert controls.form_body.parentWidget() is window.left_panel
     controls.fields["spacing"].setValue(5.)
     controls.fields["count"].setValue(0)
     controls.timer.stop()
@@ -214,18 +216,16 @@ def test_delete_only_intercepts_armed_ctrl_click_and_defers_export(window, monke
     controls.timer.stop()
 
 
-def test_support_section_fits_minimum_and_default_sizes(window):
-    directory = Path("artifacts/ui_screenshots/conical_supports")
+def test_support_section_fits_minimum_and_default_sizes(window, tmp_path):
+    directory = tmp_path / "conical_supports_x"
     directory.mkdir(parents=True, exist_ok=True)
     controls = window.conical_supports
     window.showNormal()
-    advanced_panel = window._grouped_inspectors[window.current_mode].panels[-1].parentWidget()
     for width, height in ((1360, 880), (1120, 700)):
         window.resize(width, height)
         QApplication.processEvents()
         page = window.stacked_widget.currentWidget()
         section = controls.section
-        assert advanced_panel.isAncestorOf(section)
         assert page.isAncestorOf(section)
         page.ensureWidgetVisible(section)
         assert section.isVisible()
@@ -243,7 +243,6 @@ def test_support_section_fits_minimum_and_default_sizes(window):
 
 
 def test_support_settings_persist_and_section_is_shared_across_tabs(window, monkeypatch):
-    monkeypatch.setattr("ui_components.topology_viewport.TopologyViewport.enter", lambda self: None)
     controls = window.conical_supports
     controls.section.setChecked(True)
     controls.fields["height"].setValue(3.0)
@@ -268,22 +267,18 @@ def test_support_settings_persist_and_section_is_shared_across_tabs(window, monk
         window.switch_main_tab(tab)
         QApplication.processEvents()
         mode = window.current_mode
-        advanced = window.page_meta[mode].get("advanced_group")
-        if advanced is not None:
-            assert advanced.isAncestorOf(controls.section), tab
-            advanced.setChecked(True)
-        else:
-            inspector = window._grouped_inspectors[mode]
-            advanced_panel = inspector.panels[-1].parentWidget()
-            assert advanced_panel.isAncestorOf(controls.section), tab
+        page = window.stacked_widget.currentWidget()
+        if mode in {"FDM", "SLA"}:
+            assert not controls.section.isVisible()
+            continue
+        assert page.isAncestorOf(controls.section), tab
         assert controls.section.isVisible(), tab
         assert controls.options() is None
+        advanced = window.page_meta.get(mode, {}).get("advanced_group")
         if advanced is not None:
-            controls.section.setChecked(True)
+            assert not advanced.isAncestorOf(controls.section)
             advanced.setChecked(False)
-            assert not controls.section.isVisible()
-            assert controls.options()["count"] == 9
-            controls.section.setChecked(False)
+            assert controls.section.isVisible()
     controls.fields["height"].setValue(5.0)
     controls.fields["count"].setValue(0)
     controls.timer.stop()

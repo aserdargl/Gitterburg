@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import numpy as np
-from scipy.spatial import cKDTree
 
 from core.generated_mesh_cleanup import clean_generated_mesh
 
@@ -31,6 +30,8 @@ def stitch_streamed_mesh(
     )
     if rust_mesh is not None:
         return clean_generated_mesh(*rust_mesh)
+    from scipy.spatial import cKDTree
+
     pairs = cKDTree(vertices).query_pairs(tolerance, output_type="ndarray")
     representatives = _union_representatives(len(vertices), pairs)
     stitched_faces = representatives[faces].astype(np.int32, copy=False)

@@ -18,6 +18,10 @@ class IconName(str, Enum):
     SETTINGS = "settings.svg"
     LIVE = "preview_live.svg"
     NEGATIVE = "geometry_negative.svg"
+    DRAW_AREA = "draw_area.svg"
+    DRAW_FRAME = "draw_frame.svg"
+    PLATE_VIEW_UNLOCKED = "plate_view_unlocked.svg"
+    PLATE_VIEW_LOCKED = "plate_view_locked.svg"
 
 
 COORDINATE_SYSTEM_ICONS = {

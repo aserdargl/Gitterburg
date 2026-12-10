@@ -1,0 +1,3 @@
+[workspace]
+members = ["gitterburg_accel", "gitterburg_core", "gitterburg_ffi"]
+resolver = "2"

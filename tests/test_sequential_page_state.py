@@ -63,7 +63,8 @@ def test_saved_project_restores_lazy_modes(window):
     window.apply_project_state(json.loads((FIXTURES / "project.json").read_text(encoding="utf-8")))
 
 
-def test_generation_golden(window):
+def test_generation_golden(window, monkeypatch):
+    monkeypatch.setattr("services.generation_request_builder.streamed_generation_enabled", lambda: True)
     actual = {}
     window.architecture_regions_sources = {window.current_main_tab: {
         "length": 8.0, "width": 6.0, "height": 4.0, "boundary": "Cuboid",
@@ -86,7 +87,7 @@ def test_generation_golden(window):
         request = window._prepare_generation_request(mode, True)
         actual[mode] = {key: getattr(request, key) for key in (
             "mode", "values", "preview", "mesh_override", "point_budget",
-            "performance_profile", "cache_key", "direct_geometry",
+            "performance_profile", "cache_key",
         )}
     actual = json.loads(json.dumps(actual))
     assert actual == json.loads((FIXTURES / "generation.json").read_text(encoding="utf-8"))

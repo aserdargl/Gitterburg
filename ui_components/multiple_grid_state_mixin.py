@@ -8,7 +8,6 @@ from services.multiple_design_constants import (
     MULTIPLE_FAMILY_LATTICE,
     MULTIPLE_FAMILY_POROUS,
     MULTIPLE_FAMILY_TPMS,
-    MULTIPLE_ORIGIN_MATCH_TOLERANCE,
     MULTIPLE_SAMPLE_MESH_KEY,
     MULTIPLE_SAMPLE_SPACING_KEY,
     MULTIPLE_SAMPLE_ORIGIN_AUTO,
@@ -25,7 +24,6 @@ from services.multiple_workspace_state import (
     default_sample,
     grid_position,
     inferred_origin_mode,
-    origin_cell,
 )
 
 
@@ -88,12 +86,6 @@ class MultipleGridStateMixin:
             getattr(self.app, "multiple_grid_x", 1),
             getattr(self.app, "multiple_grid_y", 1),
         )
-    def _multiple_origin_cell(self) -> tuple[float, float, float]:
-        return origin_cell(
-            getattr(self.app, "multiple_samples", []) or [],
-            self._multiple_spacing_value(),
-        )
-
     def _multiple_spacing_value(self) -> float:
         if MULTIPLE_SPACING_INPUT_KEY in getattr(self.app, "inputs", {}):
             spacing = float(self.app.get_val(MULTIPLE_SPACING_INPUT_KEY))
@@ -160,13 +152,6 @@ class MultipleGridStateMixin:
     def _inferred_origin_mode(self, sample: dict, index: int) -> str:
         return inferred_origin_mode(sample, self._default_multiple_origin(index))
 
-    def _origin_matches(self, sample: dict, expected: dict[str, float]) -> bool:
-        for key, expected_value in expected.items():
-            delta = abs(self._sample_float(sample, key, expected_value) - expected_value)
-            if delta > MULTIPLE_ORIGIN_MATCH_TOLERANCE:
-                return False
-        return True
-
     def _sample_float(self, sample: dict, key: str, default: float) -> float:
         return float(sample.get(key, default) or default)
 
@@ -227,4 +212,3 @@ class MultipleGridStateMixin:
         scheduler = getattr(self.app, "_schedule_left_panel_state_save", None)
         if scheduler is not None:
             scheduler()
-

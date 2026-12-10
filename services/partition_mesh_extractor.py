@@ -5,8 +5,9 @@ from __future__ import annotations
 import numpy as np
 
 from core.analysis import extract_solid_mesh_partition, extract_solid_mesh_region
+from core.acceleration_warning_state import set_rust_acceleration_warning
 from core.rust_backend import RustGridBackend
-from core.analysis import _seal_padding, _contour_buffer, _partition_image
+from core.analysis import _seal_padding, _contour_buffer, _partition_image, _partition_origin
 from core.precise_surface_contour import precise_contour_mesh
 from core.generated_mesh_cleanup import clean_generated_mesh
 from services.grid_partitioning import GridPartition
@@ -16,20 +17,46 @@ GridAxes = tuple[np.ndarray, np.ndarray, np.ndarray]
 _RUST_MESH_BACKEND = RustGridBackend()
 
 
+class RustTpmsContourError(RuntimeError):
+    """Require one contour backend for all partitions in a solid mesh."""
+
+
 def extract_partition_surface(
     signed: np.ndarray,
     grid: ModelGrid,
     axes: GridAxes,
     partition: GridPartition,
     precise: bool = False,
+    *,
+    contour_cache=None,
+    raw_contour=False,
+    rust_contour=None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Extract and crop one halo-backed partition to its owned cell bounds."""
-    if precise:
+    if precise or rust_contour is not None:
         coordinates = _global_extraction_coordinates(grid, axes)
         padding = _seal_padding(partition.seal_flags())
         spacing = tuple(float(axis[1] - axis[0]) for axis in axes)
-        image = _partition_image(_contour_buffer(signed, padding), coordinates, padding, spacing)
-        vertices, faces = clean_generated_mesh(*precise_contour_mesh(image))
+        padded = _contour_buffer(signed, padding, order="C" if rust_contour is not None else "F")
+        origin = _partition_origin(coordinates, padding, spacing)
+        contour = None
+        if rust_contour is not None:
+            try:
+                contour = rust_contour(padded, origin, spacing)
+            except (ValueError, RuntimeError, MemoryError) as exc:
+                message = f"Rust TPMS contour failed: {exc}"
+                set_rust_acceleration_warning(message)
+                if partition.total > 1:
+                    raise RustTpmsContourError(message) from exc
+        if contour is None:
+            def image():
+                return _partition_image(padded, coordinates, padding, spacing)
+
+            contour = (precise_contour_mesh(image()) if contour_cache is None else
+                       contour_cache.extract(padded, image, origin, spacing, padding))
+        if raw_contour:
+            return contour
+        vertices, faces = clean_generated_mesh(*contour)
     else:
         vertices, faces = _raw_partition_surface(signed, grid, partition, axes)
     return crop_partition_surface(vertices, faces, axes, partition)

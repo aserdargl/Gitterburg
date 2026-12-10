@@ -6,8 +6,6 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QMainWindow,
-    QVBoxLayout,
-    QWidget,
 )
 
 from branding import BrandProfile, active_brand
@@ -60,6 +58,7 @@ from ui_components.main_window_startup_constants import (
     UPDATE_CHECK_DELAY_MS,
 )
 from ui_components.main_window_state import MainWindowInitialState, apply_main_window_initial_state
+from ui_components.native_workbench import build_main_layout
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 5
@@ -101,6 +100,9 @@ class GitterburgApp(
         self._initialize_application(initial_state)
 
     def _initialize_application(self, initial_state: MainWindowInitialState) -> None:
+        from ui_components.form_controls import install_form_control_sizing
+
+        install_form_control_sizing(QApplication.instance())
         install_text_selection(QApplication.instance())
         self._initialize_main_window_state(initial_state)
         self._initialize_theme_state()
@@ -222,16 +224,7 @@ class GitterburgApp(
         self._apply_tooltip_style()
 
     def _build_main_layout(self) -> None:
-        main_widget = QWidget()
-        self.setCentralWidget(main_widget)
-        self.main_layout = QVBoxLayout(main_widget)
-        self.main_layout.setContentsMargins(
-            MAIN_WINDOW_LAYOUT_MARGIN,
-            MAIN_WINDOW_LAYOUT_MARGIN,
-            MAIN_WINDOW_LAYOUT_MARGIN,
-            MAIN_WINDOW_LAYOUT_MARGIN,
-        )
-        self.main_layout.setSpacing(MAIN_WINDOW_LAYOUT_SPACING)
+        self.main_layout = build_main_layout(self, MAIN_WINDOW_LAYOUT_MARGIN, MAIN_WINDOW_LAYOUT_SPACING)
 
     def _build_main_content(self) -> None:
         self.build_header()

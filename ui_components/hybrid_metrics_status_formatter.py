@@ -59,10 +59,14 @@ def _structure_text(metric: dict[str, Any], labels: dict[str, str]) -> str:
     marker = "~" if bool(metric.get(METRIC_THICKNESS_APPROXIMATE_KEY)) else "="
     name = str(metric.get(METRIC_NAME_KEY, STRUCTURE_LABEL_DEFAULT))
     generator = str(metric.get(METRIC_GENERATOR_KEY, ""))
+    porosity = float(metric.get(METRIC_POROSITY_KEY, 1.0))
+    volume_fraction = 1.0 - porosity
     return (
         f" | {name} ({generator}): "
         f"{_label(labels, SOLID_VOLUME_LABEL_KEY, SOLID_VOLUME_LABEL_DEFAULT)}={float(metric.get(METRIC_SOLID_VOLUME_KEY, 0.0)):.4f} {VOLUME_UNIT}, "
-        f"{_label(labels, POROSITY_LABEL_KEY, POROSITY_LABEL_DEFAULT)}={float(metric.get(METRIC_POROSITY_KEY, 1.0)) * 100:.2f}%, "
+        f"{_label(labels, 'metrics_volume_fraction', 'Volume Fraction')}={volume_fraction:.4f}, "
+        f"{_label(labels, 'metrics_density', 'Density')}={volume_fraction * 100:.2f}%, "
+        f"{_label(labels, POROSITY_LABEL_KEY, POROSITY_LABEL_DEFAULT)}={porosity * 100:.2f}%, "
         f"{_label(labels, THICKNESS_LABEL_KEY, THICKNESS_LABEL_DEFAULT)}{marker}{float(metric.get(METRIC_THICKNESS_KEY, 0.0)):.3g} {THICKNESS_UNIT}, "
         f"{_label(labels, SURFACE_AREA_LABEL_KEY, SURFACE_AREA_LABEL_DEFAULT)}={float(metric.get(METRIC_SURFACE_AREA_KEY, 0.0)):.3f} {AREA_UNIT}"
     )

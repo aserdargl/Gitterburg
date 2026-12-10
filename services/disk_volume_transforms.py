@@ -1,13 +1,16 @@
 """Global separable FFT and Euclidean-distance transforms with bounded line batches."""
 
+from functools import partial
 from itertools import product
 from math import prod
 
 import numpy as np
-from scipy.fft import fft, ifft
 
+from core.rust_backend import RustGridBackend
 from services.disk_volume import DiskVolume
 from services.model_service_fields import _raise_if_cancelled
+
+_RUST_TRANSFORMS = RustGridBackend()
 
 
 def line_batches(shape, axis, target):
@@ -23,18 +26,46 @@ def line_batches(shape, axis, target):
         yield tuple(slice(start,min(n,start+size)) for start,n,size in zip(starts,shape,sizes))
 
 
+def _axis_fft_transform(dtype, length, axis, inverse):
+    if dtype in (np.float32, np.complex64):
+        component_bytes = 4
+    elif dtype in (np.float64, np.complex128):
+        component_bytes = 8
+    else:
+        component_bytes = None
+    if component_bytes is not None:
+        plan = _RUST_TRANSFORMS.disk_fft_plan(length, component_bytes, inverse)
+        if plan is not None:
+            return partial(plan.transform, axis=axis)
+
+    from scipy.fft import fft, ifft
+
+    return partial(ifft if inverse else fft, axis=axis, workers=1)
+
+
 def disk_fft(source, path, target, cancel_check=None, inverse=False):
-    current=source
-    for axis in range(3):
-        output=DiskVolume(str(path)+f"-axis{axis}.npy",source.shape,np.complex128)
-        for core in line_batches(source.shape,axis,target):
-            _raise_if_cancelled(cancel_check)
-            values=current.read(core)
-            output.write(core,(ifft if inverse else fft)(values,axis=axis,workers=1))
+    current = source
+    pending = None
+    try:
+        for axis in range(3):
+            pending = DiskVolume(str(path) + f"-axis{axis}.npy", source.shape, np.complex128)
+            transform = None
+            for core in line_batches(source.shape, axis, target):
+                _raise_if_cancelled(cancel_check)
+                values = current.read(core)
+                if transform is None:
+                    transform = _axis_fft_transform(values.dtype, values.shape[axis], axis, inverse)
+                pending.write(core, transform(values))
+            if current is not source:
+                current.close()
+            current, pending = pending, None
+        return current
+    except BaseException:
+        if pending is not None:
+            pending.close()
         if current is not source:
             current.close()
-        current=output
-    return current
+        raise
 
 
 def _distance_lines(cost,spacing=1.):
@@ -81,6 +112,21 @@ def _distance_lines(cost,spacing=1.):
     return distance,nearest
 
 
+def _distance_axis_batch(cost, axis, spacing, source_ids):
+    weight = float(spacing) ** 2
+    native = _RUST_TRANSFORMS.distance_axis_batch(cost, axis, weight, source_ids)
+    if native is not None:
+        return native
+
+    lines = np.moveaxis(cost, axis, 0)
+    distance, indices = _distance_lines(lines.reshape(lines.shape[0], -1), spacing)
+    nearest = None
+    if source_ids is not None:
+        sources = np.moveaxis(source_ids, axis, 0).reshape(lines.shape[0], -1)
+        nearest = np.moveaxis(np.take_along_axis(sources, indices, axis=0).reshape(lines.shape), 0, axis)
+    return np.moveaxis(distance.reshape(lines.shape), 0, axis), nearest
+
+
 def disk_distance_transform(binary, path, target, cancel_check=None, *, return_nearest=False,sampling=(1.,1.,1.)):
     cost=DiskVolume(str(path)+"-cost.npy",binary.shape,np.float64)
     nearest=DiskVolume(str(path)+"-nearest.npy",binary.shape,np.int64) if return_nearest else None
@@ -111,13 +157,11 @@ def disk_distance_transform(binary, path, target, cancel_check=None, *, return_n
         next_nearest=DiskVolume(str(path)+f"-nearest{axis}.npy",binary.shape,np.int64) if nearest else None
         for core in line_batches(binary.shape,axis,target):
             _raise_if_cancelled(cancel_check)
-            values=np.moveaxis(cost.read(core),axis,0)
-            distance,indices=_distance_lines(values.reshape(values.shape[0],-1),sampling[axis])
-            output.write(core,np.moveaxis(distance.reshape(values.shape),0,axis))
-            if nearest is not None:
-                sources=np.moveaxis(nearest.read(core),axis,0).reshape(values.shape[0],-1)
-                chosen=np.take_along_axis(sources,indices,axis=0).reshape(values.shape)
-                next_nearest.write(core,np.moveaxis(chosen,0,axis))
+            source_ids = nearest.read(core) if nearest is not None else None
+            distance, chosen = _distance_axis_batch(cost.read(core), axis, sampling[axis], source_ids)
+            output.write(core, distance)
+            if next_nearest is not None:
+                next_nearest.write(core, chosen)
         cost.close()
         cost=output
         if nearest is not None:

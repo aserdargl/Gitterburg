@@ -1,15 +1,16 @@
 from ui_components.sandwich_rounding_controls import create_sandwich_rounding_row
 from ui_components.sandwich_layout_constants import (
-    SANDWICH_AXIS_BUTTON_WIDTH, SANDWICH_ROW_SPACING, SANDWICH_TOGGLE_WIDTH,
+    SANDWICH_AXIS_BUTTON_WIDTH, SANDWICH_INPUT_WIDTH, SANDWICH_ROW_SPACING, SANDWICH_TOGGLE_WIDTH,
 )
 from PySide6.QtCore import QLocale, Qt
-from PySide6.QtGui import QDoubleValidator, QFont
+from PySide6.QtGui import QDoubleValidator, QFont, QPainter, QPalette
 from PySide6.QtWidgets import (
     QCheckBox, QHBoxLayout, QLabel,
     QButtonGroup, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from constants import (
+    C_BTN_GREEN,
     LATTICE_LABEL,
     MESH_SPACING_MAX_MM,
     MESH_SPACING_MIN_MM,
@@ -38,12 +39,12 @@ from .custom_widgets import (
     _DragScrollArea,
 )
 from .dropdown_styles import STANDARD_DROPDOWN_WIDTH
+from .form_controls import FORM_CONTROL_WIDTH
 from .button_styles import (
     density_thickness_mode_button_style,
     merge_group_button_style,
     merge_method_button_style,
     sandwich_toggle_button_style,
-    unavailable_merge_button_style,
 )
 from .density_thickness_memory import (
     initialize_density_thickness_memory,
@@ -78,6 +79,25 @@ FORM_LABEL_MIN_WIDTH = 108
 FORM_ROW_SPACING = 1
 
 
+class _CompactModePageTitle(QLabel):
+    """Keep room for the header buttons when the inspector is narrowed."""
+
+    def minimumSizeHint(self):
+        size = super().minimumSizeHint()
+        size.setWidth(0)
+        return size
+
+    def paintEvent(self, event):
+        if self.width() >= super().minimumSizeHint().width():
+            super().paintEvent(event)
+            return
+        text_rect = self.contentsRect()
+        title = self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, text_rect.width())
+        with QPainter(self) as painter:
+            painter.setPen(self.palette().color(QPalette.ColorRole.WindowText))
+            painter.drawText(text_rect, self.alignment(), title)
+
+
 class ModePageCoreMixin:
         def _input_button_font_px(self) -> int:
             return int(getattr(self.app, "input_button_font_size", DEFAULT_INPUT_BUTTON_FONT_SIZE))
@@ -98,7 +118,7 @@ class ModePageCoreMixin:
             return FORM_ROW_SPACING
 
         def _numeric_input_width_px(self) -> int:
-            return 46
+            return FORM_CONTROL_WIDTH
 
         def _combo_style(self) -> str:
             return self.app._global_dropdown_style()
@@ -135,10 +155,6 @@ class ModePageCoreMixin:
         def _merge_group_button_style(self, active: bool) -> str:
             font_px = int(getattr(self.app, "merge_button_font_size", DEFAULT_MERGE_BUTTON_FONT_SIZE))
             return merge_group_button_style(active, font_px)
-
-        def _merge_method_unavailable_style(self) -> str:
-            font_px = int(getattr(self.app, "merge_button_font_size", DEFAULT_MERGE_BUTTON_FONT_SIZE))
-            return unavailable_merge_button_style(font_px)
 
         def _create_sandwich_row(self, mode: str, default_thickness: float = 1.0) -> QWidget:
             from ui_components.gui_slices import drain_slices
@@ -180,8 +196,7 @@ class ModePageCoreMixin:
             validator = QDoubleValidator(0.01, 99999.9, 3)
             validator.setLocale(QLocale(QLocale.C))
             field.setValidator(validator)
-            field.setMinimumWidth(self._numeric_input_width_px())
-            field.setMaximumWidth(self._numeric_input_width_px())
+            field.setFixedWidth(SANDWICH_INPUT_WIDTH)
             field.setEnabled(False)
 
             unit = QLabel("mm")
@@ -243,6 +258,30 @@ class ModePageCoreMixin:
             density_default: float = 30.0,
             thickness_default: float = DEFAULT_FIELD_THICKNESS_MM,
         ) -> None:
+            thickness_key = f"{mode}{DENSITY_THICKNESS_INPUT_SUFFIX}"
+            density_input, thickness_input = self._add_density_thickness_row(
+                layout, key, thickness_key, label_text, density_default, thickness_default,
+            )
+            density_validator = QDoubleValidator(0.1, 99.9, 2)
+            density_validator.setLocale(QLocale(QLocale.C))
+            thickness_validator = QDoubleValidator(0.01, 99999.9, 3)
+            thickness_validator.setLocale(QLocale(QLocale.C))
+            density_input.setValidator(density_validator)
+            thickness_input.setValidator(thickness_validator)
+            density_input.setToolTip(DENSITY_TOOLTIP)
+            thickness_input.setToolTip(THICKNESS_TOOLTIP)
+            density_input.setProperty(DENSITY_THICKNESS_SOURCE_PROPERTY, DENSITY_SOURCE)
+            initialize_density_thickness_memory(density_input, density_default, thickness_default)
+            density_input.editingFinished.connect(
+                lambda m=mode: self._recompute_density_thickness_pair(m, DENSITY_SOURCE)
+            )
+            thickness_input.editingFinished.connect(
+                lambda m=mode: self._recompute_density_thickness_pair(m, THICKNESS_SOURCE)
+            )
+
+        def _add_density_thickness_row(
+            self, layout, key, thickness_key, label_text, density_default, thickness_default, *, input_width=46,
+        ):
             row_widget = QWidget()
             row = QHBoxLayout(row_widget)
             row.setContentsMargins(0, 0, 0, 0)
@@ -253,27 +292,15 @@ class ModePageCoreMixin:
 
             density_input = QLineEdit(f"{density_default}")
             density_input.setAlignment(Qt.AlignLeft)
-            density_validator = QDoubleValidator(0.1, 99.9, 2)
-            density_validator.setLocale(QLocale(QLocale.C))
-            thickness_validator = QDoubleValidator(0.01, 99999.9, 3)
-            thickness_validator.setLocale(QLocale(QLocale.C))
-            density_input.setValidator(density_validator)
-            density_input.setMinimumWidth(46)
-            density_input.setMaximumWidth(46)
-            density_input.setMinimumHeight(20)
-            density_input.setMaximumHeight(20)
+            density_input.setFixedSize(input_width, 20)
             density_input.setStyleSheet(self.app._global_line_edit_style())
-            density_input.setToolTip(DENSITY_TOOLTIP)
-            density_input.setProperty(DENSITY_THICKNESS_SOURCE_PROPERTY, DENSITY_SOURCE)
 
             thickness_label = QLabel("Thickness")
             thickness_label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
             thickness_input = QLineEdit(f"{thickness_default}")
             thickness_input.setAlignment(Qt.AlignLeft)
-            thickness_input.setValidator(thickness_validator)
-            thickness_input.setFixedSize(46, 20)
+            thickness_input.setFixedSize(input_width, 20)
             thickness_input.setStyleSheet(self.app._global_line_edit_style())
-            thickness_input.setToolTip(THICKNESS_TOOLTIP)
 
             unit = QLabel("%")
             unit.setMinimumWidth(18)
@@ -282,7 +309,6 @@ class ModePageCoreMixin:
             thickness_unit.setMinimumWidth(18)
             thickness_unit.setStyleSheet("font-size: 10px; color: #1E3018;")
 
-            thickness_key = f"{mode}{DENSITY_THICKNESS_INPUT_SUFFIX}"
             self.app.inputs[key] = density_input
             self.app.inputs[thickness_key] = thickness_input
             self.app.input_meta[key] = {
@@ -298,14 +324,6 @@ class ModePageCoreMixin:
                 "row": row_widget,
             }
 
-            initialize_density_thickness_memory(density_input, density_default, thickness_default)
-            density_input.editingFinished.connect(
-                lambda m=mode: self._recompute_density_thickness_pair(m, DENSITY_SOURCE)
-            )
-            thickness_input.editingFinished.connect(
-                lambda m=mode: self._recompute_density_thickness_pair(m, THICKNESS_SOURCE)
-            )
-
             row.addWidget(field_label)
             row.addWidget(density_input)
             row.addWidget(unit)
@@ -315,6 +333,7 @@ class ModePageCoreMixin:
             row.addWidget(thickness_unit)
             row.addStretch()
             layout.addWidget(row_widget)
+            return density_input, thickness_input
 
         def _fusion_method_specs(self) -> dict[str, list[dict[str, object]]]:
             specs: dict[str, list[dict[str, object]]] = {}
@@ -425,12 +444,14 @@ class ModePageCoreMixin:
 
         def _add_header_live_toggle(self, mode: str) -> QPushButton:
             toggle = create_mode_text_toggle(
-                INLINE_LIVE_TOGGLE_TEXT, f"{INLINE_LIVE_TOGGLE_TEXT}: {INLINE_LIVE_TOGGLE_TOOLTIP}"
+                INLINE_LIVE_TOGGLE_TEXT,
+                f"{INLINE_LIVE_TOGGLE_TEXT}: {INLINE_LIVE_TOGGLE_TOOLTIP}",
+                checked_color=C_BTN_GREEN,
             )
             key = self.app.live_preview_policy.toggle_key(mode)
             self.app.inputs[key] = toggle
             header = self._mode_header_layouts[mode]
-            # The title and stretch precede mode toggles; keep Live before Negative.
+            # Keep Live after the stretch and before Negative.
             stretch = next((i for i in range(header.count()) if header.itemAt(i).spacerItem() is not None), header.count() - 1)
             header.insertWidget(stretch + 1, toggle)
             return toggle
@@ -536,6 +557,10 @@ class ModePageCoreMixin:
             layout.setContentsMargins(8, 8, 8, 8)
             layout.setSpacing(8)
             scroll.setWidget(container)
+            # Set the inherited font floor before the page owns any controls.
+            from ui_components.inspector_typography import enforce_inspector_font
+
+            enforce_inspector_font(container)
             return scroll, container, layout
 
         def _mode_page_title_text(self, mode: str) -> str:
@@ -564,7 +589,8 @@ class ModePageCoreMixin:
             trailing_title_widgets: tuple[QWidget, ...] = (),
         ) -> tuple[QLabel, QLabel | None]:
             """Add the selected sub-tab name before all page content."""
-            title = QLabel(self._mode_page_title_text(mode))
+            title_type = _CompactModePageTitle if coordinate_selector else QLabel
+            title = title_type(self._mode_page_title_text(mode))
             self._configure_mode_page_title(title)
             yield
             title_row = QHBoxLayout()
@@ -575,7 +601,7 @@ class ModePageCoreMixin:
             yield
             morphology_selector = self._create_tpms_morphology_selector(mode)
             yield
-            if morphology_selector is not None:
+            if morphology_selector is not None and not coordinate_selector:
                 title_row.addWidget(morphology_selector)
             title_row.addStretch()
             for widget in post_title_widgets:
@@ -584,10 +610,12 @@ class ModePageCoreMixin:
                 title_row.addWidget(widget)
             layout.addLayout(title_row)
             if morphology_selector is not None:
+                if coordinate_selector:
+                    layout.addWidget(morphology_selector, alignment=Qt.AlignmentFlag.AlignLeft)
                 morphology_selector.setVisible(self.app.current_main_tab == "tpms")
             yield
             if coordinate_selector:
-                self._add_coordinate_selector(layout, mode)
+                self._add_coordinate_selector(mode)
                 yield
             return title, self._add_mode_page_subtitle(layout, subtitle_text)
 
@@ -610,7 +638,6 @@ class ModePageCoreMixin:
             row_widget = self.app.input_meta.get(f"{mode}_type", {}).get("row")
             if selector is None or row_widget is None or row_widget.layout() is None:
                 return
-            self._mode_header_layouts[mode].removeWidget(selector)
             row_widget.layout().insertWidget(2, selector)
 
         def _configure_mode_page_title(self, title: QLabel) -> None:

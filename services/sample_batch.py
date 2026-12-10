@@ -5,9 +5,11 @@ from decimal import Decimal, InvalidOperation
 from math import isfinite, prod
 from pathlib import Path
 
+from core.rust_backend import RustGridBackend
 from services.sample_naming import sample_name
 
 MAX_COMBINATIONS = 10000
+_RUST_MATRIX = RustGridBackend()
 
 
 def parse_values(text, varying=False, kind="text", choices=(), minimum=None, maximum=None):
@@ -66,19 +68,25 @@ class SampleAxis:
 
 
 class SamplePlan:
-    def __init__(self, axes, rule, extension, existing=(), rows=None):
-        if not rule.get("fields"):
+    def __init__(self, axes, rule, extension, existing=(), *, default_names=False,
+                 derive_values=None, derived_keys=None):
+        fields = rule.get("fields")
+        if not fields and not default_names:
             raise ValueError("Select naming fields in R first.")
         self.axes, self.rule = tuple(axes), rule
-        self._rows = tuple(dict(row) for row in rows) if rows is not None else None
-        self.count = len(self._rows) if self._rows is not None else prod(len(axis.values) for axis in axes)
+        self._derive_values = derive_values
+        self.derived_keys = derived_keys
+        level_counts = tuple(len(axis.values) for axis in self.axes)
+        self._matrix = _RUST_MATRIX.cartesian_sample_matrix(level_counts, MAX_COMBINATIONS)
+        self.count = prod(level_counts) if self._matrix is None else self._matrix.row_count
         if not self.count or self.count > MAX_COMBINATIONS:
             raise ValueError(f"Combination count must be between 1 and {MAX_COMBINATIONS}.")
         self.filenames = []
         used = {str(name).casefold() for name in existing}
         next_suffix = {}
+        derived_names = derived_keys is None or any(field["key"] in derived_keys for field in fields or ())
         for index in range(self.count):
-            name = sample_name(rule, self.values(index))
+            name = sample_name(rule, self.values(index, derive=derived_names)) if fields else f"EXP-{index + 1:04d}"
             if not name:
                 raise ValueError("Naming fields must produce a non-empty filename for every sample.")
             filename, suffix = name + extension, next_suffix.get(name.casefold(), 2)
@@ -93,15 +101,19 @@ class SamplePlan:
             used.update(candidate.casefold() for candidate in reserved(filename))
             self.filenames.append(filename)
 
-    def values(self, index):
+    def values(self, index, *, derive=True):
         if not 0 <= index < self.count:
             raise IndexError(index)
-        if self._rows is not None:
-            return dict(self._rows[index])
-        result = {}
-        for axis in reversed(self.axes):
-            index, offset = divmod(index, len(axis.values))
-            result[axis.key] = axis.values[offset]
+        if self._matrix is not None:
+            result = {axis.key: axis.values[offset] for axis, offset in
+                      zip(reversed(self.axes), reversed(self._matrix.levels(index)))}
+        else:
+            result = {}
+            for axis in reversed(self.axes):
+                index, offset = divmod(index, len(axis.values))
+                result[axis.key] = axis.values[offset]
+        if derive and self._derive_values is not None:
+            result.update(self._derive_values(result))
         return result
 
 

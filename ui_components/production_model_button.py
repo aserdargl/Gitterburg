@@ -3,10 +3,11 @@
 from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import QMenu, QPushButton
 from ui_components.cad_surface_settings import add_cad_surface_settings
+from ui_components.command_bar import set_command_format_label
 
 from services.production_model_constants import CAD_SUPPORT_NOTICE
 from services.generation_format import (
-    GENERATION_FORMAT_BUTTON_TEXT, GENERATION_FORMAT_KEY, GENERATION_FORMATS,
+    GENERATION_FORMAT_KEY, GENERATION_FORMATS,
     generation_backend, normalized_generation_format,
 )
 
@@ -39,7 +40,7 @@ def _select(owner, button, value, persist=False):
     selected = normalized_generation_format(value)
     owner.generation_format = selected
     owner.production_model = generation_backend(selected)
-    button.setText(GENERATION_FORMAT_BUTTON_TEXT.format(label=selected))
+    set_command_format_label(button, selected)
     button.setToolTip(f"Generate geometry for {selected} output.\n" + CAD_SUPPORT_NOTICE)
     for action in button.menu().actions():
         if action.isCheckable():

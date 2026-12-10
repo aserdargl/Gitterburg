@@ -5,6 +5,7 @@ from typing import Any
 from ui_components.sequential_page_state import SequentialPageState, create_sequential_pages
 
 from constants import (
+    DEFAULT_SECTION_CAP_ENABLED,
     SECTION_CAP_COLOR,
     INPUT_PANEL_DEFAULT_WIDTH,
     MESH_AXIS_MIN_POINTS,
@@ -14,7 +15,6 @@ from constants import (
     MODEL_LIVE_PREVIEW_POINT_BUDGET,
     MODEL_PREVIEW_POINT_BUDGET,
 )
-from services.mesh_representation import DEFAULT_MESH_REPRESENTATION
 from services.performance_constants import DEFAULT_PERFORMANCE_PROFILE
 from ui_components.main_window_state_constants import (
     DEFAULT_ABOUT_MUSIC_INDEX,
@@ -77,7 +77,6 @@ class MainWindowInitialState:
     music_index: int = DEFAULT_MUSIC_INDEX
     about_music_index: int = DEFAULT_ABOUT_MUSIC_INDEX
     current_main_tab: str = DEFAULT_MAIN_TAB
-    mesh_representation: str = DEFAULT_MESH_REPRESENTATION
 
 
 def apply_main_window_initial_state(window: Any, state: MainWindowInitialState, app_version: str) -> None:
@@ -116,7 +115,6 @@ def _apply_model_state(window: Any, state: MainWindowInitialState) -> None:
     window.current_mesh_actor = None
     window.current_vedo_mesh = None
     window.current_axes_actor = None
-    window.current_section_volume_edges_actor = None
     window.selection_controller = None
     window.surface_interaction_controller = None
     window.selected_surface_reference = None
@@ -138,7 +136,7 @@ def _apply_render_state(window: Any, state: MainWindowInitialState) -> None:
     window.current_lighting = state.current_lighting
     window.designer_render_enabled = DEFAULT_DESIGNER_RENDER_ENABLED
     window.section_enabled = False
-    window.section_cap_enabled = False
+    window.section_cap_enabled = DEFAULT_SECTION_CAP_ENABLED
     window.section_cap_color = SECTION_CAP_COLOR
     window.section_axis = state.section_axis
     window.section_position = 0
@@ -202,7 +200,6 @@ def _apply_generation_state(window: Any, state: MainWindowInitialState, app_vers
     window.performance_profile = state.performance_profile
     window._generation_counter = state.generation_counter
     window._app_version = app_version
-    window.mesh_representation = state.mesh_representation
 
 
 def _apply_audio_state(window: Any, state: MainWindowInitialState) -> None:

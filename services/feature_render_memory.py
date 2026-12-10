@@ -14,7 +14,6 @@ class FeatureRenderSnapshot:
     model: Any
     mesh: Any
     mesh_parts: tuple[Any, ...]
-    solid_mesh: Any
     is_visual_preview: bool
     is_direct_geometry: bool
     product_cache_key: str | None

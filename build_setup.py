@@ -16,6 +16,10 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory, gettempdir
 
 from setup_build_status import pyinstaller_stage
+from setup_build_process import BuildStopped, join_build_job, run_build_tree
+from services.qt_widgets_bundle import qt_widgets_build_environment
+from setup_orca_runtime import cache_orca_runtime, stage_orca_runtime
+from setup_sla_runtime import cache_sla_runtimes, stage_sla_runtimes
 from setup_release_version import (
     NUMERIC_VERSION, RELEASE_SETUP_ASSET_NAME, installer_basename,
     normalize_release_version, release_tag, selected_version_label,
@@ -67,7 +71,9 @@ import zipfile
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory, gettempdir
 from tkinter import BooleanVar, StringVar, Tk, filedialog, messagebox, ttk
-from services.update_installation import UPDATE_SCRIPT_NAME, register_update_task, replace_application
+from services.update_installation import (
+    UPDATE_SCRIPT_NAME, register_update_task, replace_application, require_application_stopped,
+)
 
 
 APP_NAME = "Gitterburg"
@@ -486,6 +492,7 @@ class SetupWizard:
 
     def install(self, target_dir: Path) -> None:
         try:
+            require_application_stopped(target_dir)
             self.update_install_status("Preparing setup files...")
             with tempfile.TemporaryDirectory(prefix="GitterburgSetupPayload_") as directory:
                 source_dir = self.source_dir(Path(directory))
@@ -511,7 +518,8 @@ class SetupWizard:
             message = str(exc)
             if isinstance(exc, PermissionError):
                 message = ("Windows denied access to an installation file. Close all Gitterburg "
-                           "windows and try again. If the error persists, run Setup as administrator."
+                           "windows and check Task Manager for background Gitterburg.exe processes. "
+                           "If the error persists, run Setup as administrator."
                            f"\n\n{message}")
             self.root.after(0, lambda message=message: self.finish_error(message))
 
@@ -547,6 +555,7 @@ def run_silent_update(target: Path) -> int:
             current = json.loads(state_path.read_text(encoding="utf-8"))
             if int(current.get("sequence", 0)) >= APP_UPDATE_SEQUENCE:
                 return 0
+        require_application_stopped(target)
         with tempfile.TemporaryDirectory(prefix="GitterburgSetupPayload_") as directory:
             with zipfile.ZipFile(bundled_path(SETUP_ZIP_NAME)) as archive:
                 archive.extractall(directory)
@@ -605,11 +614,13 @@ def run(command: list[str]) -> None:
     subprocess.run(command, cwd=ROOT, check=True)
 
 
-def run_pyinstaller(command: list[str], progress_start: int, progress_end: int) -> None:
+def run_pyinstaller(
+    command: list[str], progress_start: int, progress_end: int, *, environment: dict[str, str] | None = None,
+) -> None:
     """Run PyInstaller while forwarding meaningful build details."""
     process = subprocess.Popen(
         command, cwd=ROOT, stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT, text=True,
+        stderr=subprocess.STDOUT, text=True, env=environment,
     )
     assert process.stdout is not None
     current_progress = progress_start
@@ -766,12 +777,13 @@ def build_app(workspace: Path) -> None:
     ensure_build_dependencies()
     progress(12, "Building shared Rust calculation core...")
     build_rust_acceleration()
+    environment = qt_widgets_build_environment(workspace)
     progress(18, "Building Gitterburg app with PyInstaller...")
     command = [
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
         "--distpath", str(workspace / "dist_release"), "--workpath", str(workspace / "build_release"), "Gitterburg.spec",
     ]
-    run_pyinstaller(command, APP_PACKAGE_PROGRESS_START, APP_PACKAGE_PROGRESS_END)
+    run_pyinstaller(command, APP_PACKAGE_PROGRESS_START, APP_PACKAGE_PROGRESS_END, environment=environment)
 
 
 def build_rust_acceleration() -> None:
@@ -1065,22 +1077,60 @@ def ensure_build_dependencies() -> None:
 
 
 def run_build_steps(version: str, sequence: int, publish_github: bool, delete_old_releases: bool,
-                    repo_override: str = "", user_notes: str = "") -> None:
+                    repo_override: str = "", user_notes: str = "", *, decision: Path | None = None) -> None:
     with TemporaryDirectory(prefix="gitterburg-setup-") as directory:
         workspace = Path(directory)
-        write_version(version, sequence)
-        write_build_sequence(sequence)
-        detail("Bu asama buyuk kutuphaneler nedeniyle uzun surebilir; islem devam ettikce ayrintilar burada yenilenir.")
-        build_app(workspace)
-        progress(70, "Preparing Gitterburg setup payload...")
-        setup_zip = write_setup_zip(workspace / "dist_release" / APP_NAME, workspace)
-        progress(78, "Building classic setup wizard...")
-        installer = build_setup_exe(version, setup_zip)
-        progress(86, "Copying setup to publish folder...")
-        target = copy_installer_to_publish_dir(installer)
+        if decision is not None and decision.exists():
+            raise BuildStopped
+        # Both entry points commit release metadata when the Drive copy succeeds.
+        originals = {}
+        for path in (VERSION_FILE, APP_VERSION_FILE, BUILD_SEQUENCE_FILE, ROOT / "pyproject.toml"):
+            try:
+                originals[path] = path.read_bytes()
+            except FileNotFoundError:
+                originals[path] = None
+        try:
+            write_version(version, sequence)
+            write_build_sequence(sequence)
+            if decision is None:
+                installer = package_setup(version, workspace)
+            else:
+                run_build_tree([__file__, "--version", version, "--setupmaker-decision", str(decision),
+                                "--setupmaker-stage", str(workspace), "--setupmaker-job"], decision)
+                installer = workspace / "setup_dist" / f"{setup_name_for_version(version)}.exe"
+                try:
+                    decision.touch(exist_ok=False)
+                except FileExistsError:
+                    raise BuildStopped from None
+                print("DELIVERY|Kurulum dosyası Drive klasörüne aktarılıyor...", flush=True)
+            progress(86, "Copying setup to publish folder...")
+            target = copy_installer_to_publish_dir(installer)
+        except (Exception, KeyboardInterrupt):
+            for path, contents in originals.items():
+                if contents is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.write_bytes(contents)
+            raise
+        print(f"Installer ready: {target}", flush=True)
         maybe_publish_github(installer, version, sequence, publish_github, delete_old_releases, repo_override, user_notes)
     progress(100, "Setup build completed.")
-    print(f"Installer ready: {target}")
+
+
+def package_setup(version: str, workspace: Path) -> Path:
+    detail("Bu asama buyuk kutuphaneler nedeniyle uzun surebilir; islem devam ettikce ayrintilar burada yenilenir.")
+    detail("Preparing the OrcaSlicer runtime and printer profiles...")
+    orca_archive = cache_orca_runtime()
+    detail("Preparing the PrusaSlicer and UVtools runtimes for SLA printing...")
+    sla_archives = cache_sla_runtimes()
+    build_app(workspace)
+    progress(70, "Preparing Gitterburg setup payload...")
+    app_directory = workspace / "dist_release" / APP_NAME
+    stage_orca_runtime(orca_archive, app_directory)
+    stage_sla_runtimes(sla_archives, app_directory)
+    setup_zip = write_setup_zip(app_directory, workspace)
+    progress(78, "Building classic setup wizard...")
+    return build_setup_exe(version, setup_zip)
 
 
 def maybe_publish_github(
@@ -1116,11 +1166,13 @@ def build_without_lock(
     delete_old_releases: bool,
     repo_override: str = "",
     user_notes: str = "",
+    decision: Path | None = None,
 ) -> None:
     if publish_github:
         ensure_release_source_branch()
     version = resolve_build_version(read_version(), bump_minor_version, bump_major_version, manual_version)
-    run_build_steps(version, next_build_sequence(), publish_github, delete_old_releases, repo_override, user_notes)
+    run_build_steps(version, next_build_sequence(), publish_github, delete_old_releases, repo_override, user_notes,
+                    decision=decision)
 
 
 def build(
@@ -1132,6 +1184,7 @@ def build(
     delete_old_releases: bool,
     repo_override: str = "",
     user_notes: str = "",
+    decision: Path | None = None,
 ) -> None:
     lock = acquire_build_lock()
     try:
@@ -1143,6 +1196,7 @@ def build(
             delete_old_releases=delete_old_releases,
             repo_override=repo_override,
             user_notes=user_notes,
+            decision=decision,
         )
     finally:
         release_build_lock(lock)
@@ -1157,17 +1211,35 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--delete-old-releases", "--delete-old-github-releases", action="store_true")
     parser.add_argument("--github-repo", default="")
     parser.add_argument("--release-notes-file", type=Path)
+    parser.add_argument("--setupmaker-decision", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--setupmaker-stage", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--setupmaker-job", help=argparse.SUPPRESS)
     return parser.parse_args()
 
 
-if __name__ == "__main__":
+def main() -> int:
     args = parse_args()
-    build(
-        bump_minor_version=args.bump_minor,
-        bump_major_version=args.bump_major,
-        manual_version=args.version,
-        publish_github=args.publish_github,
-        delete_old_releases=args.delete_old_releases,
-        repo_override=args.github_repo,
-        user_notes=args.release_notes_file.read_text(encoding="utf-8") if args.release_notes_file else "",
-    )
+    if args.setupmaker_job:
+        join_build_job(args.setupmaker_job)
+        if not args.setupmaker_decision.exists():
+            package_setup(args.version, args.setupmaker_stage)
+        return 0
+    try:
+        build(
+            bump_minor_version=args.bump_minor,
+            bump_major_version=args.bump_major,
+            manual_version=args.version,
+            publish_github=args.publish_github,
+            delete_old_releases=args.delete_old_releases,
+            repo_override=args.github_repo,
+            user_notes=args.release_notes_file.read_text(encoding="utf-8") if args.release_notes_file else "",
+            decision=args.setupmaker_decision,
+        )
+    except BuildStopped:
+        print("STOPPED|Derleme durduruldu.", flush=True)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -14,10 +14,16 @@ def declarations(style, selector):
 
 
 def test_global_line_edit_padding_is_zero():
-    values = declarations(MainWindowFormMixin()._global_line_edit_style(), "QLineEdit")
-    assert values["padding"].strip() == "0px"
+    # Form controls use the shared Datenburg form stylesheet; its line edits
+    # keep a 3 px horizontal text inset and no vertical padding.
+    from ui_components.datenburg_theme import datenburg_stylesheet
+
+    style = MainWindowFormMixin()._global_line_edit_style()
+    assert style.startswith(datenburg_stylesheet())
+    values = declarations(style, "QLineEdit")
+    assert values["padding"].strip() == "0px 3px"
     assert values["border-radius"].strip() == "4px"
-    assert values["font-size"].strip() == "10pt"
+    assert values["font-size"].strip() == "11px"
 
 
 def test_app_stylesheet_line_edit_padding_is_zero():
@@ -32,17 +38,20 @@ def test_dropdown_right_padding_is_zero_in_shared_styles():
         declarations(get_global_stylesheet(), "QComboBox")["padding"].strip()
         == "2px 0px 2px 6px"
     )
+    # Widget-level form dropdowns use the shared Datenburg form stylesheet.
     assert (
         declarations(MainWindowFormMixin()._global_dropdown_style(), "QComboBox")[
             "padding"
         ].strip()
-        == "2px 0px 2px 6px"
+        == "0 2px"
     )
-    from ui_components.sticky_actions_bar_constants import STICKY_MESH_UNIT_COMBO_STYLE
+    # The sticky mesh unit is a borderless text selector; one rule covers
+    # every state, so match it through its last selector.
+    from ui_components.sticky_actions_bar_constants import STICKY_MESH_UNIT_TEXT_STYLE
 
     assert (
-        declarations(STICKY_MESH_UNIT_COMBO_STYLE, "QComboBox")["padding"].strip()
-        == "0px 0px 0px 2px"
+        declarations(STICKY_MESH_UNIT_TEXT_STYLE, "QComboBox:disabled")["padding"].strip()
+        == "0px"
     )
 
     from types import SimpleNamespace

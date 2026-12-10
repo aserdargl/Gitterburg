@@ -16,7 +16,7 @@ FEATURE_TITLES = {"Gradient": "Gradient", "Hybrid": "Hybrid Regions", "Twist": "
 class AssemblyFeatureStack:
     """Keep the visible feature groups and their saved execution order in sync."""
 
-    def __init__(self, app, layout, groups, toggles, on_change) -> None:
+    def build_steps(self, app, layout, groups, toggles, on_change):
         self.app = app
         self.layout = layout
         self.groups = groups
@@ -45,6 +45,7 @@ class AssemblyFeatureStack:
         self.add_button = add_button
         self.button_row = row
         self.first_group_index = layout.count()
+        yield
 
         for name in ASSEMBLY_FEATURES:
             group = groups[name]
@@ -58,6 +59,7 @@ class AssemblyFeatureStack:
             group.hide()
             layout.addWidget(group)
             toggles[name].toggled.connect(lambda checked, selected=name: self._on_toggle(selected, checked))
+            yield
         self.order_field.textChanged.connect(self._restore_order)
 
     def order(self) -> list[str]:

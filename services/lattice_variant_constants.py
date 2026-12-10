@@ -1,4 +1,4 @@
-"""Shared lattice form constants for desktop, browser, and generation."""
+"""Shared lattice form constants for desktop and generation."""
 
 LATTICE_VARIANT_KEY = "lattice_variant"
 LATTICE_VARIANT_STRUT = "Strut"

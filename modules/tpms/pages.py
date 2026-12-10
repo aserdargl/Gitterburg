@@ -2,22 +2,20 @@
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QCheckBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
-    QPushButton,
     QWidget,
 )
 
 from core.libraries import extract_equation_parameters, parse_custom_parameters
 from localization import PAGE_TITLES
 from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X_LABEL, SAMPLE_WIDTH_Y_LABEL
-from ui_components.custom_widgets import _NoScrollComboBox, _NoScrollSlider
+from ui_components.custom_widgets import _NoScrollSlider
 from ui_components.collapsible_group_box import create_collapsible_group_box
 from ui_components.equation_editor_factory import create_custom_equation_editor
-from ui_components.inline_live_slider_constants import INLINE_LIVE_TOGGLE_TEXT, INLINE_LIVE_TOGGLE_TOOLTIP
+from ui_components.gui_slices import drain_slices
 
 _SLIDER_MIN = -500
 _SLIDER_MAX = 500
@@ -29,6 +27,9 @@ from modules.tpms.morph_page import MorphPageMixin
 
 class TPMSPageMixin(MorphPageMixin):
     def _create_custom_field_page(self):
+        return drain_slices(self._create_custom_field_page_steps())
+
+    def _create_custom_field_page_steps(self):
         scroll, _, layout = self._make_scroll_page()
         mode = "Custom Field"
         title, subtitle = self._add_mode_page_header(
@@ -39,6 +40,7 @@ class TPMSPageMixin(MorphPageMixin):
         )
 
         live_toggle = self._add_header_live_toggle(mode)
+        yield
 
         equation_group = self._make_group("Equation Studio")
         eq_layout = equation_group.layout()
@@ -69,6 +71,7 @@ class TPMSPageMixin(MorphPageMixin):
         params_editor.setMaximumHeight(78)
         self.app.inputs["cf_params"] = params_editor
         eq_layout.addWidget(params_editor)
+        yield
         self._add_custom_equation_save_row(eq_layout, name_input, equation_editor, params_editor)
 
         sliders_group = create_collapsible_group_box("Parameter Sliders")
@@ -158,6 +161,7 @@ class TPMSPageMixin(MorphPageMixin):
 
         self.app.inputs[self.app.live_preview_policy.toggle_key(mode)] = live_toggle
         layout.addWidget(equation_group)
+        yield
 
         parameters = self._make_group(PAGE_TITLES["EN"]["parameters"])
         parameters_layout = parameters.layout()
@@ -174,22 +178,26 @@ class TPMSPageMixin(MorphPageMixin):
         if unit_cell_group is not None:
             layout.addWidget(unit_cell_group)
         layout.addWidget(parameters)
+        yield
 
         sample = self._make_group(PAGE_TITLES["EN"]["sample"])
         sample_layout = sample.layout()
         self.add_input(sample_layout, "Custom Field_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
         self.add_input(sample_layout, "Custom Field_radius", "Radius", 1, "mm")
+        yield
         self.add_input(sample_layout, "Custom Field_lx", SAMPLE_LENGTH_X_LABEL, 5, "mm")
         self.add_input(sample_layout, "Custom Field_ly", SAMPLE_WIDTH_Y_LABEL, 5, "mm")
         self.add_input(sample_layout, "Custom Field_lz", SAMPLE_HEIGHT_Z_LABEL, 5, "mm")
         self.add_input(sample_layout, "Custom Field_mesh", "Mesh Spacing", 0.05, "mm")
         sample_layout.addWidget(self._create_sandwich_row(mode, default_thickness=1.0))
+        yield
         self.app.inputs["Custom Field_bound"].currentTextChanged.connect(
             lambda _, m=mode: self.app.update_radius_state(m)
         )
         layout.addWidget(sample)
         twist_group = self._add_twist_fields(mode)
         layout.addWidget(twist_group)
+        yield
 
         for widget in [
             name_input,

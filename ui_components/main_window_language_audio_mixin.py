@@ -28,10 +28,7 @@ from localization import (
 )
 from resources import audio_asset_path, brand_asset_path
 from version_display import app_version_title
-from ui_components.app_bootstrap_components import (
-    AboutImageLabel,
-    SquareDialog,
-)
+from ui_components.app_bootstrap_components import AboutDialog, AboutImageLabel
 from ui_components.language_update_helpers import (
     apply_mode_page_language,
     apply_sequential_region_language,
@@ -50,7 +47,6 @@ from services.dimension_label_text import (
 )
 from ui_components.compact_button_tooltips import set_button_purpose
 from ui_components.icon_button_constants import IconName, header_icon_purpose
-from ui_components.compact_button_tooltips import set_button_purpose
 from ui_components.render_camera_constants import CAMERA_VIEW_BUTTON_LABELS, RENDER_VIEW_BUTTON_TOOLTIP
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
@@ -223,7 +219,7 @@ class MainWindowLanguageAudioMixin:
             self.btn_about.setAccessibleName(self.tr("about"))
             self.workbench_toolbar.fit_navigation()
             yield
-            self.status.setText(self.tr("ready"))
+            self.status.setText("")
             yield
             self.preview_hint.setText(self._empty_preview_text())
             yield
@@ -280,6 +276,12 @@ class MainWindowLanguageAudioMixin:
                 set_button_purpose(btn, field_labels.get(name, CAMERA_VIEW_BUTTON_LABELS[name]))
             set_button_purpose(self.view_rotate_minus_btn, "Gorunumu sola dondur" if is_tr else "Rotate view left")
             set_button_purpose(self.view_rotate_plus_btn, "Gorunumu saga dondur" if is_tr else "Rotate view right")
+            self.perspective_button.setText("Perspektif" if is_tr else "Perspective")
+            set_button_purpose(
+                self.perspective_button,
+                "Perspektif ve ortografik gorunum arasinda gecis yap" if is_tr
+                else "Switch between perspective and orthographic projection",
+            )
             set_button_purpose(self.render_button, "Gelismis render onizlemesini ac" if is_tr else RENDER_VIEW_BUTTON_TOOLTIP)
             yield
             for name, btn in getattr(self, "viewport_view_buttons", {}).items():
@@ -312,16 +314,22 @@ class MainWindowLanguageAudioMixin:
             apply_mode_page_language(self, ui, section_titles)
             for inspector in self._grouped_inspectors.values():
                 inspector.set_language(self.current_language)
+            for controls, attribute in ((getattr(self, "sla_slicer_controls", None), "plate"),
+                                        (getattr(self, "orca_slicer_controls", None), "groups")):
+                plate = getattr(controls, attribute, None)
+                if plate is not None:
+                    plate.set_frame_number_language(ui)
             self.chunked_generation._sync_toggle_label()
-            output_label = "Cikti" if is_tr else "Output"
-            self.sticky_output_btn.setText(output_label)
-            self.sticky_output_btn.setProperty("commandFullLabel", output_label)
-            self.sticky_output_btn.setToolTip(output_label)
-            self.sticky_output_btn.setAccessibleName(output_label)
+            self.rustmech_export_action.setText("RustMech'e gonder" if is_tr else "Send to RustMech")
+            export_label = "Disa aktar" if is_tr else "Export"
+            self.sticky_output_btn.setText("Aktar" if is_tr else export_label)
+            self.sticky_output_btn.setToolTip(export_label)
+            self.sticky_output_btn.setAccessibleName(export_label)
             if hasattr(self, "workspace_commands"):
                 self.workspace_commands.sync()
             yield
             yield from self._normalize_button_layout_steps()
+            self.feature_workbench.command_bar._fit_commands()
 
         def _apply_appearance_dialog_language(self, ui, field_labels, is_tr: bool) -> None:
             if self.appearance_dialog is None:
@@ -474,13 +482,8 @@ class MainWindowLanguageAudioMixin:
             )
             if about_image.isNull():
                 return
-            dialog = SquareDialog(
-                ABOUT_DIALOG_INITIAL_SIDE,
-                ABOUT_DIALOG_MIN_SIDE,
-                parent=self,
-            )
+            dialog = AboutDialog(about_image.size(), ABOUT_DIALOG_INITIAL_SIDE, ABOUT_DIALOG_MIN_SIDE, self)
             dialog.setWindowTitle(app_version_title())
-            dialog.setStyleSheet("background-color: #000000;")
             bind_window_size_state(dialog, WINDOW_GEOMETRY_KEY_ABOUT_DIALOG)
 
             layout = QVBoxLayout(dialog)
@@ -499,6 +502,7 @@ class MainWindowLanguageAudioMixin:
                 dialog.exec()
             finally:
                 self._stop_about_music()
+                dialog.deleteLater()
 
         def show_academics(self) -> None:
             dialog = QDialog(self)

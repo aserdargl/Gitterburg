@@ -1,0 +1,42 @@
+//! Geometry and numerical kernels shared by Gitterburg frontends.
+
+pub mod advanced_voronoi;
+pub mod binary_stl;
+pub mod cahn_hilliard;
+pub mod contact_fields;
+mod custom_field;
+pub mod density;
+pub mod disk_fft;
+pub mod disk_filter;
+pub mod disk_quantile;
+pub mod distance_transform;
+pub mod edge_incidence;
+pub mod export;
+pub mod fea_export;
+pub mod field_merge;
+pub mod fusion_tile;
+pub mod generator;
+pub mod gradient;
+pub mod grid;
+pub mod indexed_mesh;
+pub mod lattice;
+pub mod marching_cubes;
+mod marching_cubes_lut;
+pub mod merge_geometry;
+pub mod merge_transition;
+pub mod mesh;
+pub mod mesh_block;
+pub mod porous_tile;
+mod number_format;
+mod research_lattice;
+pub mod sample_matrix;
+pub mod surface_gradient;
+pub mod surface_stats;
+pub mod tpms;
+pub mod tpms_morph;
+pub mod tpms_tile;
+pub mod structure_mode;
+pub mod volume_sampling;
+pub mod voxel_connectivity;
+
+const AXIS_COUNT: usize = 3;

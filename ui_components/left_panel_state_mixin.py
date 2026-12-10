@@ -68,6 +68,7 @@ from ui_components.scalar_bar_state import (
 
 LEFT_PANEL_STATE_FILE = "left_panel_state.json"
 LEFT_PANEL_STATE_VERSION = 9
+VIEWPORT_PERSPECTIVE_STATE_KEY = "viewport_perspective"
 LEFT_PANEL_MODE_OPTIONS_KEY = "mode_options"
 LEFT_PANEL_MULTIPLE_STATE_KEY = "multiple_state"
 LEFT_PANEL_SEQUENTIAL_STATES_KEY = "sequential_states"
@@ -225,6 +226,7 @@ class LeftPanelStateMixin:
                 CAD_SURFACE_TOLERANCE_KEY: getattr(self, CAD_SURFACE_TOLERANCE_KEY, None),
             },
             STREAMED_GENERATION_STATE_KEY: bool(getattr(getattr(self, "chunked_generation", None), "button", None) and self.chunked_generation.button.isChecked()),
+            VIEWPORT_PERSPECTIVE_STATE_KEY: getattr(self, "_viewport_perspective", False),
             "version": LEFT_PANEL_STATE_VERSION,
             "inputs": self._collect_left_panel_inputs(),
             FEATURE_ROUTES_STATE_KEY: self._collect_feature_workbench_routes(),
@@ -393,6 +395,9 @@ class LeftPanelStateMixin:
         from ui_components.production_model_button import restore_generation_settings
 
         restore_generation_settings(self, state)
+        perspective_button = getattr(self, "perspective_button", None)
+        if perspective_button is not None:
+            perspective_button.setChecked(state.get(VIEWPORT_PERSPECTIVE_STATE_KEY) is True)
         controller = getattr(self, "chunked_generation", None)
         if controller is not None:
             controller.button.setChecked(bool(state.get(STREAMED_GENERATION_STATE_KEY, False)))
@@ -552,7 +557,7 @@ class LeftPanelStateMixin:
             self._apply_left_panel_mode_options(mode)
             self._apply_pending_left_panel_multiple_state(mode)
             self._apply_left_panel_input_values(input_values, version, input_keys)
-            self._apply_pending_left_panel_sequential_state(mode)
+            self._apply_pending_left_panel_sequential_state(mode, reuse_cards=True)
         finally:
             setattr(self, LEFT_PANEL_RESTORING_ATTR, was_restoring)
 
@@ -617,23 +622,34 @@ class LeftPanelStateMixin:
         if spacing is not None and hasattr(spacing, "setText"):
             spacing.setText(str(getattr(self, "multiple_sample_spacing", MULTIPLE_DEFAULT_SPACING_MM)))
 
-    def _apply_pending_left_panel_sequential_state(self, mode: str) -> None:
-        states = getattr(self, LEFT_PANEL_RESTORED_SEQUENTIAL_ATTR, {})
+    def _pending_left_panel_sequential_state(self, mode: str) -> dict | None:
+        # Embedded Multiple editors have their own controls and saved samples.
+        states = vars(self).get(LEFT_PANEL_RESTORED_SEQUENTIAL_ATTR, {})
         mode_state = states.get(mode) if isinstance(states, dict) else None
         if not isinstance(mode_state, dict) or not self._is_left_panel_sequential_mode(mode):
-            return
-        self._rebuild_left_panel_sequential_mode(mode, mode_state)
-        self._apply_left_panel_sequential_widgets(mode, mode_state)
+            return None
+        return mode_state
 
-    def _rebuild_left_panel_sequential_mode(self, mode: str, mode_state: dict) -> None:
+    def _left_panel_sequential_region_count(self, mode: str, default: int) -> int:
+        mode_state = self._pending_left_panel_sequential_state(mode)
+        if mode_state is None:
+            return default
         regions = mode_state.get("regions", [])
         minimum = 1 if mode == "Advanced" else 2
-        region_count = max(minimum, int(mode_state.get("region_count", len(regions) or 3)))
-        self.page_builder._rebuild_sequential_regions(mode, region_count)
+        return max(minimum, int(mode_state.get("region_count", len(regions) or 3)))
+
+    def _apply_pending_left_panel_sequential_state(self, mode: str, *, reuse_cards: bool = False) -> None:
+        mode_state = self._pending_left_panel_sequential_state(mode)
+        if mode_state is None:
+            return
+        region_count = self._left_panel_sequential_region_count(mode, 3)
         state = self.sequential_pages[mode]
-        count_input = state.count_input
-        if count_input is not None:
-            count_input.setText(str(region_count))
+        with self.page_builder._defer_sequential_refresh(mode):
+            if not reuse_cards or len(state.structures) != region_count:
+                self.page_builder._rebuild_sequential_regions(mode, region_count)
+            if state.count_input is not None:
+                state.count_input.setText(str(region_count))
+            self._apply_left_panel_sequential_widgets(mode, mode_state)
 
     def _apply_left_panel_sequential_widgets(self, mode: str, mode_state: dict) -> None:
         state = self.sequential_pages[mode]
@@ -674,8 +690,6 @@ class LeftPanelStateMixin:
             return
         chip.setProperty("structure_color", color)
         chip.setStyleSheet(styler(color))
-        if "frame" in region and hasattr(self.page_builder, "_refresh_sequential_ui"):
-            self.page_builder._refresh_sequential_ui(self.current_mode)
 
     def _apply_left_panel_merge_state(self, region: dict, state: dict) -> None:
         self._apply_widget_value(region["method"], state.get("method_display", state.get("method")))

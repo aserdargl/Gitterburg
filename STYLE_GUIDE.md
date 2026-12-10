@@ -25,8 +25,12 @@ Use these first. Add new colors only when the existing palette cannot express a 
 
 - Use a two-pane workbench: inspector at the left edge, preview on the right.
 - Keep feature, mesh, and generation actions in the shared bottom command bar.
-- Left-align the bottom groups in this order: generation/output, separator, mesh controls, feature actions.
-- Keep View, Axes, and Display directly accessible in their classic right-side vertical groups.
+- Place Auto Mesh and its settings immediately after Format in the bottom command bar.
+- Start the bottom bar at the left with the primary action, Export, Format, and Auto Mesh.
+- Keep each command in the same slot when switching workspaces. Hidden controls leave their slots open. Put the CAD Mesh button after the shared controls.
+- Keep the resource readout and Chunked Mode together at the right edge.
+- Keep Send to RustMech in the Export menu.
+- Place the orientation cube above the View, Display, and Render groups in the shared right column. Keep the framed column available in every workspace.
 - Use the shared inspector width (385 px default); group detailed fields in collapsible sections.
 
 - Main window default: `1360 x 880`.

@@ -1,23 +1,37 @@
+use gitterburg_core::gradient::{cartesian_gradient_signed_values, cartesian_gradient_values};
+use gitterburg_core::{advanced_voronoi, density, edge_incidence, grid, lattice, mesh, tpms};
 use ndarray::{Array2, Array3, Ix3};
 use numpy::{
     IntoPyArray, PyArray1, PyArray2, PyArray3, PyReadonlyArray1, PyReadonlyArray2,
     PyReadonlyArrayDyn, PyUntypedArrayMethods,
 };
 use pyo3::prelude::*;
-use rayon::prelude::*;
 
-mod advanced_voronoi;
-mod lattice;
-mod mesh;
-mod research_lattice;
+mod binary_stl;
+mod cahn_hilliard;
+mod contact_fields;
+mod disk_fft;
+mod disk_filter;
+mod disk_quantile;
+mod distance_transform;
+mod fea_export;
+mod field_merge;
+mod fusion_tile;
+mod indexed_mesh;
+mod merge_geometry;
+mod mesh_block;
+mod porous_tile;
+mod sample_matrix;
+mod section_cap;
 mod surface_stats;
-mod tpms;
-mod topology;
+mod tpms_tile;
+mod tpms_morph;
+mod volume_sampling;
+mod voxel_connectivity;
 
 use surface_stats::{surface_area_value, MeshVertices};
 
 const AXIS_COUNT: usize = 3;
-const TWO_PI: f32 = std::f32::consts::PI * 2.0;
 
 #[pyfunction]
 fn build_uniform_grid<'py>(
@@ -37,16 +51,15 @@ fn build_uniform_grid<'py>(
     let cells = read_axis3(cell_size.as_slice()?)?;
     let dims = read_axis3(dims.as_slice()?)?;
     let counts = read_counts(point_counts.as_slice()?)?;
-    let lengths = axis_lengths(cells, dims);
-    let axes = build_axes(cells, lengths, counts);
-    let grids = build_meshgrids(&axes, counts);
+    let [phase_x, phase_y, phase_z, real_x, real_y, real_z] =
+        grid::uniform_grid(cells, dims, counts).map_err(value_error)?;
     Ok((
-        grids.0.into_pyarray(py),
-        grids.1.into_pyarray(py),
-        grids.2.into_pyarray(py),
-        grids.3.into_pyarray(py),
-        grids.4.into_pyarray(py),
-        grids.5.into_pyarray(py),
+        phase_x.into_pyarray(py),
+        phase_y.into_pyarray(py),
+        phase_z.into_pyarray(py),
+        real_x.into_pyarray(py),
+        real_y.into_pyarray(py),
+        real_z.into_pyarray(py),
         vec![counts[0] as i32, counts[1] as i32, counts[2] as i32].into_pyarray(py),
     ))
 }
@@ -61,7 +74,6 @@ fn build_boundary_field<'py>(
     boundary_type: &str,
     radius_value: f64,
 ) -> PyResult<&'py PyArray3<f32>> {
-    let shape = read_shape3(real_x.shape())?;
     let lens = read_axis3(lengths.as_slice()?)?;
     let arrays = (
         real_x
@@ -77,16 +89,15 @@ fn build_boundary_field<'py>(
             .into_dimensionality::<Ix3>()
             .map_err(|_| value_error("Expected a 3D Z array."))?,
     );
-    Ok(Array3::from_shape_fn(shape, |index| {
-        boundary_value(
-            arrays.0[index],
-            arrays.1[index],
-            arrays.2[index],
-            lens,
-            boundary_type,
-            radius_value as f32,
-        )
-    })
+    Ok(grid::boundary_field(
+        arrays.0,
+        arrays.1,
+        arrays.2,
+        lens,
+        boundary_type,
+        radius_value as f32,
+    )
+    .map_err(value_error)?
     .into_pyarray(py))
 }
 
@@ -272,124 +283,6 @@ fn crop_partition_surface<'py>(
     ))
 }
 
-fn cartesian_gradient_values(
-    axes: [&[f32]; AXIS_COUNT],
-    starts: [f32; AXIS_COUNT],
-    middles: [f32; AXIS_COUNT],
-    ends: [f32; AXIS_COUNT],
-    active: [bool; AXIS_COUNT],
-) -> Vec<f32> {
-    let ny = axes[1].len();
-    let nz = axes[2].len();
-    let count = axes[0].len() * ny * nz;
-    let active_count = active.iter().filter(|enabled| **enabled).count();
-    (0..count)
-        .into_par_iter()
-        .map(|index| {
-            gradient_value(
-                index,
-                ny,
-                nz,
-                axes,
-                starts,
-                middles,
-                ends,
-                active,
-                active_count,
-            )
-        })
-        .collect()
-}
-
-fn gradient_value(
-    index: usize,
-    ny: usize,
-    nz: usize,
-    axes: [&[f32]; AXIS_COUNT],
-    starts: [f32; AXIS_COUNT],
-    middles: [f32; AXIS_COUNT],
-    ends: [f32; AXIS_COUNT],
-    active: [bool; AXIS_COUNT],
-    active_count: usize,
-) -> f32 {
-    if active_count == 0 {
-        return starts[0];
-    }
-    let coordinates = [index / (ny * nz), (index / nz) % ny, index % nz];
-    let total: f32 = (0..AXIS_COUNT)
-        .filter(|axis| active[*axis])
-        .map(|axis| {
-            piecewise_gradient(
-                axes[axis][coordinates[axis]],
-                starts[axis],
-                middles[axis],
-                ends[axis],
-            )
-        })
-        .sum();
-    total / active_count as f32
-}
-
-fn piecewise_gradient(position: f32, start: f32, middle: f32, end: f32) -> f32 {
-    if position <= 0.5 {
-        start + (middle - start) * position * 2.0
-    } else {
-        middle + (end - middle) * (position - 0.5) * 2.0
-    }
-}
-
-fn cartesian_gradient_signed_values(
-    field: &[f32],
-    boundary: &[f32],
-    axes: [&[f32]; AXIS_COUNT],
-    starts: [f32; AXIS_COUNT],
-    middles: [f32; AXIS_COUNT],
-    ends: [f32; AXIS_COUNT],
-    active: [bool; AXIS_COUNT],
-    morphology: &str,
-    phase: &str,
-) -> Vec<f32> {
-    let ny = axes[1].len();
-    let nz = axes[2].len();
-    let active_count = active.iter().filter(|enabled| **enabled).count();
-    field
-        .par_iter()
-        .zip(boundary.par_iter())
-        .enumerate()
-        .map(|(index, (value, limit))| {
-            let threshold = gradient_value(
-                index,
-                ny,
-                nz,
-                axes,
-                starts,
-                middles,
-                ends,
-                active,
-                active_count,
-            );
-            signed_gradient_value(*value, threshold, *limit, morphology, phase)
-        })
-        .collect()
-}
-
-fn signed_gradient_value(
-    field: f32,
-    threshold: f32,
-    boundary: f32,
-    morphology: &str,
-    phase: &str,
-) -> f32 {
-    let signed = if morphology == "Sheet" {
-        field.abs() - threshold
-    } else if phase == "Phase B" {
-        threshold - field
-    } else {
-        field - threshold
-    };
-    signed.max(boundary)
-}
-
 fn validate_gradient_axes(
     shape: (usize, usize, usize),
     axes: [&[f32]; AXIS_COUNT],
@@ -532,17 +425,8 @@ fn find_density_threshold(
     mask: PyReadonlyArrayDyn<'_, bool>,
     density_pct: f64,
 ) -> PyResult<f32> {
-    if density_pct <= 0.0 || density_pct >= 100.0 {
-        return Err(value_error("Relative density must be between 0 and 100."));
-    }
-    let mut values = masked_abs_values(field_values, mask)?;
-    if values.is_empty() {
-        return Err(value_error("Boundary mask contains no valid voxels."));
-    }
-    let target = ((density_pct / 100.0) * values.len() as f64).ceil() as usize;
-    let index = target.saturating_sub(1).min(values.len() - 1);
-    let (_, value, _) = values.select_nth_unstable_by(index, compare_f32);
-    Ok(*value)
+    density::find_density_threshold(field_values.as_array(), mask.as_array(), density_pct)
+        .map_err(value_error)
 }
 
 #[pyfunction]
@@ -573,27 +457,26 @@ fn calculate_mesh_stats(
     let counts = read_counts(point_counts.as_slice()?)?;
     let cells = read_axis3(cell_size.as_slice()?)?;
     let dims = read_axis3(dims.as_slice()?)?;
-    let total_valid = count_valid(mask.as_array());
-    let solid_count = count_solid_voxels(
-        field_values,
-        thickness_array,
+    let total_valid = density::count_valid(mask.as_array());
+    let solid_count = density::count_solid_voxels(
+        field_values.as_array(),
+        thickness_array.as_ref().map(|values| values.as_array()),
         thickness_scalar,
-        mask,
-        signed_field_override,
-    )?;
-    let relative_density = density_value(solid_count, total_valid);
+        mask.as_array(),
+        signed_field_override
+            .as_ref()
+            .map(|values| values.as_array()),
+    )
+    .map_err(value_error)?;
+    let relative_density = density::density_value(solid_count, total_valid);
     let surface_area = surface_area_value(faces, vertices)?;
     Ok((
         relative_density,
         1.0 - relative_density,
-        solid_volume(solid_count, cells, dims, counts),
+        density::solid_volume(solid_count, cells, dims, counts),
         surface_area,
     ))
 }
-
-const MIN_GRADIENT: f32 = 1e-9;
-const NEAR_SURFACE_PERCENTILE: f64 = 20.0;
-const MIN_SURFACE_SAMPLES: usize = 16;
 
 /// Robust median of the field-gradient magnitude near the implicit surface.
 ///
@@ -618,159 +501,72 @@ fn surface_gradient_median(
         .as_array()
         .into_dimensionality::<Ix3>()
         .map_err(|_| value_error("Mask must be a 3D array."))?;
-    let (nx, ny, nz) = field.dim();
-    if mask.dim() != (nx, ny, nz) {
-        return Err(value_error("Field and mask shapes must match."));
-    }
-    let xs = ax.as_slice()?;
-    let ys = ay.as_slice()?;
-    let zs = az.as_slice()?;
-    if xs.len() != nx || ys.len() != ny || zs.len() != nz {
-        return Err(value_error("Axis lengths must match the field shape."));
-    }
-    if nx < 2 || ny < 2 || nz < 2 {
-        return Ok(None);
-    }
-
-    let samples: Vec<(f32, f32)> = (0..nx)
-        .into_par_iter()
-        .flat_map_iter(|i| {
-            let field = &field;
-            let mask = &mask;
-            (0..ny).flat_map(move |j| {
-                (0..nz).filter_map(move |k| {
-                    if !mask[[i, j, k]] {
-                        return None;
-                    }
-                    let value = field[[i, j, k]];
-                    if !value.is_finite() {
-                        return None;
-                    }
-                    let gx = axis_derivative(
-                        field[[i.saturating_sub(1), j, k]],
-                        value,
-                        neighbor_hi(field, i, nx, |m| [m, j, k]),
-                        i,
-                        nx,
-                        xs,
-                    );
-                    let gy = axis_derivative(
-                        field[[i, j.saturating_sub(1), k]],
-                        value,
-                        neighbor_hi(field, j, ny, |m| [i, m, k]),
-                        j,
-                        ny,
-                        ys,
-                    );
-                    let gz = axis_derivative(
-                        field[[i, j, k.saturating_sub(1)]],
-                        value,
-                        neighbor_hi(field, k, nz, |m| [i, j, m]),
-                        k,
-                        nz,
-                        zs,
-                    );
-                    let magnitude = (gx * gx + gy * gy + gz * gz).sqrt();
-                    if magnitude.is_finite() && magnitude > MIN_GRADIENT {
-                        Some((value.abs(), magnitude))
-                    } else {
-                        None
-                    }
-                })
-            })
-        })
-        .collect();
-
-    Ok(robust_median(samples))
-}
-
-fn neighbor_hi<F>(
-    field: &ndarray::ArrayView3<'_, f32>,
-    index: usize,
-    count: usize,
-    locate: F,
-) -> f32
-where
-    F: Fn(usize) -> [usize; AXIS_COUNT],
-{
-    let hi = if index + 1 < count { index + 1 } else { index };
-    field[locate(hi)]
-}
-
-/// First-order (boundary) / non-uniform second-order (interior) derivative,
-/// matching ``numpy.gradient(..., edge_order=1)`` with coordinate spacing.
-fn axis_derivative(
-    f_lo: f32,
-    f_mid: f32,
-    f_hi: f32,
-    index: usize,
-    count: usize,
-    coords: &[f32],
-) -> f32 {
-    if index == 0 {
-        return (f_hi - f_mid) / (coords[1] - coords[0]);
-    }
-    if index == count - 1 {
-        return (f_mid - f_lo) / (coords[count - 1] - coords[count - 2]);
-    }
-    let dx1 = coords[index] - coords[index - 1];
-    let dx2 = coords[index + 1] - coords[index];
-    let a = -dx2 / (dx1 * (dx1 + dx2));
-    let b = (dx2 - dx1) / (dx1 * dx2);
-    let c = dx1 / (dx2 * (dx1 + dx2));
-    a * f_lo + b * f_mid + c * f_hi
-}
-
-fn robust_median(samples: Vec<(f32, f32)>) -> Option<f64> {
-    if samples.is_empty() {
-        return None;
-    }
-    let mut abs_values: Vec<f32> = samples.iter().map(|(value, _)| *value).collect();
-    abs_values.sort_by(compare_f32);
-    let limit = percentile_linear(&abs_values, NEAR_SURFACE_PERCENTILE).max(1e-6);
-
-    let mut near: Vec<f32> = samples
-        .iter()
-        .filter_map(|(value, grad)| ((*value as f64) <= limit).then_some(*grad))
-        .collect();
-    if near.len() < MIN_SURFACE_SAMPLES {
-        near = samples.iter().map(|(_, grad)| *grad).collect();
-    }
-    near.sort_by(compare_f32);
-    let robust = percentile_linear(&near, 50.0);
-    if robust.is_finite() && robust > MIN_GRADIENT as f64 {
-        Some(robust)
-    } else {
-        None
-    }
-}
-
-/// Linear-interpolated percentile over a pre-sorted slice (NumPy default).
-fn percentile_linear(sorted: &[f32], q: f64) -> f64 {
-    let n = sorted.len();
-    if n == 0 {
-        return 0.0;
-    }
-    if n == 1 {
-        return sorted[0] as f64;
-    }
-    let rank = q / 100.0 * (n - 1) as f64;
-    let lower = rank.floor() as usize;
-    let upper = rank.ceil() as usize;
-    let frac = rank - lower as f64;
-    let lo = sorted[lower] as f64;
-    let hi = sorted[upper] as f64;
-    lo + (hi - lo) * frac
+    gitterburg_core::surface_gradient::surface_gradient_median(
+        field,
+        mask,
+        [ax.as_slice()?, ay.as_slice()?, az.as_slice()?],
+    )
+    .map_err(value_error)
 }
 
 #[pymodule]
 fn gitterburg_accel(_py: Python<'_>, module: &PyModule) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(section_cap::build_section_cap, module)?)?;
+    module.add_class::<binary_stl::PyBinaryStlWriter>()?;
+    module.add_class::<disk_fft::PyDiskFftPlan>()?;
+    module.add_class::<indexed_mesh::PyIndexedMeshEncoder>()?;
+    module.add_class::<sample_matrix::PyCartesianSampleMatrix>()?;
+    module.add_function(wrap_pyfunction!(fea_export::write_fea_mesh, module)?)?;
+    module.add_function(wrap_pyfunction!(fea_export::select_fea_cells, module)?)?;
+    module.add_function(wrap_pyfunction!(field_merge::blend_merge_fields, module)?)?;
+    module.add_function(wrap_pyfunction!(field_merge::merge_voxel_fields, module)?)?;
+    module.add_function(wrap_pyfunction!(field_merge::merge_transition_weights, module)?)?;
+    module.add_function(wrap_pyfunction!(field_merge::merge_gaussian_mask, module)?)?;
+    module.add_function(wrap_pyfunction!(field_merge::merge_coordinate_spacing, module)?)?;
+    module.add_function(wrap_pyfunction!(field_merge::merge_pseudo_distance, module)?)?;
+    module.add_function(wrap_pyfunction!(field_merge::merge_owned_values, module)?)?;
+    module.add_function(wrap_pyfunction!(merge_geometry::merge_axial_coordinate, module)?)?;
+    module.add_function(wrap_pyfunction!(merge_geometry::merge_projected_coordinate, module)?)?;
+    module.add_function(wrap_pyfunction!(merge_geometry::merge_volume_coordinate, module)?)?;
+    module.add_function(wrap_pyfunction!(merge_geometry::merge_volume_mask, module)?)?;
+    module.add_function(wrap_pyfunction!(merge_geometry::merge_range_mask, module)?)?;
+    module.add_function(wrap_pyfunction!(volume_sampling::sample_scalar_volume, module)?)?;
+    module.add_function(wrap_pyfunction!(volume_sampling::sample_mesh_scalar_field, module)?)?;
+    module.add_function(wrap_pyfunction!(volume_sampling::sample_placed_fields, module)?)?;
+    module.add_function(wrap_pyfunction!(contact_fields::normalize_contact_field, module)?)?;
+    module.add_function(wrap_pyfunction!(contact_fields::minimum_contact_field, module)?)?;
+    module.add_function(wrap_pyfunction!(contact_fields::closest_region_indices, module)?)?;
+    module.add_function(wrap_pyfunction!(contact_fields::extend_contact_field, module)?)?;
+    module.add_function(wrap_pyfunction!(disk_quantile::disk_volume_quantile, module)?)?;
+    module.add_function(wrap_pyfunction!(disk_filter::gaussian_voxel_tile, module)?)?;
+    module.add_function(wrap_pyfunction!(cahn_hilliard::cahn_hilliard_chemical_bulk, module)?)?;
+    module.add_function(wrap_pyfunction!(cahn_hilliard::cahn_hilliard_step_spectrum, module)?)?;
+    module.add_function(wrap_pyfunction!(distance_transform::distance_axis_batch, module)?)?;
+    module.add_function(wrap_pyfunction!(voxel_connectivity::label_voxel_tile, module)?)?;
+    module.add_function(wrap_pyfunction!(voxel_connectivity::voxel_seam_pairs, module)?)?;
+    module.add_function(wrap_pyfunction!(voxel_connectivity::voxel_bridge_candidates, module)?)?;
+    module.add_function(wrap_pyfunction!(voxel_connectivity::add_voxel_bridge_halo, module)?)?;
     module.add_function(wrap_pyfunction!(build_uniform_grid, module)?)?;
-    module.add_function(wrap_pyfunction!(topology::topology_hex_stiffness, module)?)?;
-    module.add_function(wrap_pyfunction!(topology::topology_analyze, module)?)?;
-    module.add_function(wrap_pyfunction!(topology::topology_update, module)?)?;
     module.add_function(wrap_pyfunction!(build_boundary_field, module)?)?;
     module.add_function(wrap_pyfunction!(evaluate_tpms_field, module)?)?;
+    module.add_function(wrap_pyfunction!(tpms_morph::sample_tpms_morph_grid, module)?)?;
+    module.add_function(wrap_pyfunction!(tpms_morph::extract_morph_contour, module)?)?;
+    module.add_function(wrap_pyfunction!(tpms_morph::clip_morph_mesh, module)?)?;
+    module.add_function(wrap_pyfunction!(tpms_morph::crop_morph_partition, module)?)?;
+    module.add_function(wrap_pyfunction!(tpms_morph::morph_signed_volume, module)?)?;
+    module.add_function(wrap_pyfunction!(tpms_morph::retain_morph_body, module)?)?;
+    module.add_function(wrap_pyfunction!(tpms_morph::solve_morph_thickness, module)?)?;
+    module.add_function(wrap_pyfunction!(tpms_tile::generate_tpms_tile, module)?)?;
+    module.add_function(wrap_pyfunction!(tpms_tile::extract_tpms_contour, module)?)?;
+    module.add("TPMS_TILE_PER_VOXEL_THRESHOLDS", true)?;
+    module.add_function(wrap_pyfunction!(fusion_tile::fusion_component_signed, module)?)?;
+    module.add_function(wrap_pyfunction!(fusion_tile::interpolate_fusion_fields, module)?)?;
+    module.add_function(wrap_pyfunction!(fusion_tile::mask_fusion_fields, module)?)?;
+    module.add_function(wrap_pyfunction!(tpms_tile::finish_fusion_tile, module)?)?;
+    module.add_function(wrap_pyfunction!(porous_tile::porous_voronoi_gap, module)?)?;
+    module.add_function(wrap_pyfunction!(porous_tile::finish_porous_tile, module)?)?;
+    module.add_function(wrap_pyfunction!(porous_tile::porous_threshold_binary, module)?)?;
+    module.add_function(wrap_pyfunction!(porous_tile::finish_binary_porous_tile, module)?)?;
     module.add_function(wrap_pyfunction!(evaluate_lattice_field, module)?)?;
     module.add_function(wrap_pyfunction!(evaluate_weighted_voronoi_field, module)?)?;
     module.add_function(wrap_pyfunction!(build_cartesian_gradient_field, module)?)?;
@@ -790,7 +586,32 @@ fn gitterburg_accel(_py: Python<'_>, module: &PyModule) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(find_density_threshold, module)?)?;
     module.add_function(wrap_pyfunction!(calculate_mesh_stats, module)?)?;
     module.add_function(wrap_pyfunction!(surface_gradient_median, module)?)?;
+    module.add_function(wrap_pyfunction!(packed_edge_counts, module)?)?;
+    module.add_function(wrap_pyfunction!(mesh_block::group_mesh_block_vertices, module)?)?;
+    module.add_function(wrap_pyfunction!(mesh_block::compact_welded_mesh_block, module)?)?;
+    module.add_function(wrap_pyfunction!(mesh_block::mesh_block_face_topology, module)?)?;
+    module.add_function(wrap_pyfunction!(mesh_block::mesh_block_seam_edge_routes, module)?)?;
+    module.add_function(wrap_pyfunction!(surface_stats::triangle_batch_metrics, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        surface_stats::zero_area_triangle_mask,
+        module
+    )?)?;
     Ok(())
+}
+
+#[pyfunction]
+fn packed_edge_counts<'py>(
+    py: Python<'py>,
+    edges: PyReadonlyArray2<'py, u32>,
+) -> PyResult<(&'py PyArray1<u64>, &'py PyArray1<isize>)> {
+    if edges.shape()[1] != 2 {
+        return Err(value_error("Each edge must have two endpoints."));
+    }
+    let values = edges.as_slice()?;
+    let (keys, counts) = py
+        .allow_threads(|| edge_incidence::packed_edge_counts(values))
+        .map_err(value_error)?;
+    Ok((keys.into_pyarray(py), counts.into_pyarray(py)))
 }
 
 fn read_axis3(values: &[f64]) -> PyResult<[f32; AXIS_COUNT]> {
@@ -837,199 +658,6 @@ fn valid_count(value: i32) -> PyResult<usize> {
         return Err(value_error("Point counts must be at least two."));
     }
     Ok(value as usize)
-}
-
-fn axis_lengths(cells: [f32; AXIS_COUNT], dims: [f32; AXIS_COUNT]) -> [f32; AXIS_COUNT] {
-    [cells[0] * dims[0], cells[1] * dims[1], cells[2] * dims[2]]
-}
-
-fn build_axes(
-    cells: [f32; AXIS_COUNT],
-    lengths: [f32; AXIS_COUNT],
-    counts: [usize; AXIS_COUNT],
-) -> ([Vec<f32>; AXIS_COUNT], [Vec<f32>; AXIS_COUNT]) {
-    let real = [
-        linspace(lengths[0], counts[0]),
-        linspace(lengths[1], counts[1]),
-        linspace(lengths[2], counts[2]),
-    ];
-    let phase = [
-        phase_axis(&real[0], cells[0]),
-        phase_axis(&real[1], cells[1]),
-        phase_axis(&real[2], cells[2]),
-    ];
-    (phase, real)
-}
-
-fn linspace(length: f32, count: usize) -> Vec<f32> {
-    let step = f64::from(length) / ((count - 1) as f64);
-    (0..count)
-        .map(|index| (step * (index as f64)) as f32)
-        .collect()
-}
-
-fn phase_axis(axis: &[f32], cell: f32) -> Vec<f32> {
-    axis.iter().map(|value| TWO_PI * *value / cell).collect()
-}
-
-fn build_meshgrids(
-    axes: &([Vec<f32>; AXIS_COUNT], [Vec<f32>; AXIS_COUNT]),
-    counts: [usize; AXIS_COUNT],
-) -> (
-    Array3<f32>,
-    Array3<f32>,
-    Array3<f32>,
-    Array3<f32>,
-    Array3<f32>,
-    Array3<f32>,
-) {
-    let shape = (counts[0], counts[1], counts[2]);
-    (
-        Array3::from_shape_fn(shape, |(i, _, _)| axes.0[0][i]),
-        Array3::from_shape_fn(shape, |(_, j, _)| axes.0[1][j]),
-        Array3::from_shape_fn(shape, |(_, _, k)| axes.0[2][k]),
-        Array3::from_shape_fn(shape, |(i, _, _)| axes.1[0][i]),
-        Array3::from_shape_fn(shape, |(_, j, _)| axes.1[1][j]),
-        Array3::from_shape_fn(shape, |(_, _, k)| axes.1[2][k]),
-    )
-}
-
-fn boundary_value(
-    x: f32,
-    y: f32,
-    z: f32,
-    lengths: [f32; AXIS_COUNT],
-    boundary_type: &str,
-    radius: f32,
-) -> f32 {
-    let center = [lengths[0] / 2.0, lengths[1] / 2.0, lengths[2] / 2.0];
-    if boundary_type == "Cylindrical" {
-        let r = if radius > 0.0 {
-            radius
-        } else {
-            lengths[0].min(lengths[1]) / 2.0
-        };
-        return ((x - center[0]).powi(2) + (y - center[1]).powi(2)).sqrt() - r;
-    }
-    if boundary_type == "Spherical" {
-        let r = if radius > 0.0 {
-            radius
-        } else {
-            lengths[0].min(lengths[1]).min(lengths[2]) / 2.0
-        };
-        return ((x - center[0]).powi(2) + (y - center[1]).powi(2) + (z - center[2]).powi(2))
-            .sqrt()
-            - r;
-    }
-    -1.0
-}
-
-fn masked_abs_values(
-    field_values: PyReadonlyArrayDyn<'_, f32>,
-    mask: PyReadonlyArrayDyn<'_, bool>,
-) -> PyResult<Vec<f32>> {
-    same_len(field_values.len(), mask.len())?;
-    Ok(field_values
-        .as_array()
-        .iter()
-        .zip(mask.as_array().iter())
-        .filter_map(|(value, inside)| inside.then_some(value.abs()))
-        .collect())
-}
-
-fn compare_f32(left: &f32, right: &f32) -> std::cmp::Ordering {
-    left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal)
-}
-
-fn count_valid(mask: ndarray::ArrayViewD<'_, bool>) -> usize {
-    mask.iter().filter(|inside| **inside).count()
-}
-
-fn count_solid_voxels(
-    field_values: PyReadonlyArrayDyn<'_, f32>,
-    thickness_array: Option<PyReadonlyArrayDyn<'_, f32>>,
-    thickness_scalar: Option<f64>,
-    mask: PyReadonlyArrayDyn<'_, bool>,
-    signed_field_override: Option<PyReadonlyArrayDyn<'_, f32>>,
-) -> PyResult<usize> {
-    same_len(field_values.len(), mask.len())?;
-    if let Some(signed_field) = signed_field_override {
-        return count_signed_solid(signed_field, mask);
-    }
-    match thickness_array {
-        Some(thickness) => count_array_thickness_solid(field_values, thickness, mask),
-        None => {
-            count_scalar_thickness_solid(field_values, thickness_scalar.unwrap_or(0.0) as f32, mask)
-        }
-    }
-}
-
-fn count_signed_solid(
-    signed_field: PyReadonlyArrayDyn<'_, f32>,
-    mask: PyReadonlyArrayDyn<'_, bool>,
-) -> PyResult<usize> {
-    same_len(signed_field.len(), mask.len())?;
-    Ok(signed_field
-        .as_array()
-        .iter()
-        .zip(mask.as_array().iter())
-        .filter(|(value, inside)| **inside && **value <= 0.0)
-        .count())
-}
-
-fn count_array_thickness_solid(
-    field_values: PyReadonlyArrayDyn<'_, f32>,
-    thickness: PyReadonlyArrayDyn<'_, f32>,
-    mask: PyReadonlyArrayDyn<'_, bool>,
-) -> PyResult<usize> {
-    same_len(field_values.len(), thickness.len())?;
-    Ok(field_values
-        .as_array()
-        .iter()
-        .zip(thickness.as_array().iter())
-        .zip(mask.as_array().iter())
-        .filter(|((value, limit), inside)| **inside && value.abs() <= **limit)
-        .count())
-}
-
-fn count_scalar_thickness_solid(
-    field_values: PyReadonlyArrayDyn<'_, f32>,
-    thickness: f32,
-    mask: PyReadonlyArrayDyn<'_, bool>,
-) -> PyResult<usize> {
-    Ok(field_values
-        .as_array()
-        .iter()
-        .zip(mask.as_array().iter())
-        .filter(|(value, inside)| **inside && value.abs() <= thickness)
-        .count())
-}
-
-fn density_value(solid_count: usize, total_valid: usize) -> f64 {
-    if total_valid == 0 {
-        0.0
-    } else {
-        solid_count as f64 / total_valid as f64
-    }
-}
-
-fn solid_volume(
-    solid_count: usize,
-    cells: [f32; AXIS_COUNT],
-    dims: [f32; AXIS_COUNT],
-    counts: [usize; AXIS_COUNT],
-) -> f64 {
-    let voxel = (cells[0] * dims[0] / counts[0] as f32)
-        * (cells[1] * dims[1] / counts[1] as f32)
-        * (cells[2] * dims[2] / counts[2] as f32);
-    solid_count as f64 * voxel as f64
-}
-
-fn same_len(left: usize, right: usize) -> PyResult<()> {
-    if left != right {
-        return Err(value_error("Array sizes must match."));
-    }
-    Ok(())
 }
 
 fn same_shape(left: &[usize], right: &[usize]) -> PyResult<()> {

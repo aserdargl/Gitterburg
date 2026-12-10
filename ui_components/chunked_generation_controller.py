@@ -16,6 +16,7 @@ from services.process_memory import (
 from services.process_cpu import CpuUsageSampler
 from services.generation_resource_history import GenerationResourceHistory
 from services.streamed_generation_settings import set_streamed_generation_enabled
+from ui_components.command_bar_constants import COMMAND_TEXT_OPTIONS_PROPERTY
 from ui_components.chunked_readout import ChunkedReadout
 
 
@@ -43,8 +44,6 @@ class ChunkedGenerationController(QObject):
         self._cpu_final = None
         self.resource_history = GenerationResourceHistory()
         self._resource_dialog = None
-        # Both the readout and the toggle live in the bottom command bar
-        # (attach_to_command_bar): the readout sits left of the toggle at its height.
         self.panel = ChunkedReadout()
         self.panel.clicked.connect(self.show_resource_analysis)
         self.measurements = self.panel.label
@@ -65,14 +64,13 @@ class ChunkedGenerationController(QObject):
         self.update_measurements()
 
     def attach_to_command_bar(self, layout):
-        """Place the RAM readout and, right of it, the toggle at the right end of the bottom command bar."""
+        """Keep the resource readout and toggle together at the right edge."""
         from ui_components.command_bar_constants import COMMAND_BUTTON_PRIMARY_WIDTH, COMMAND_SWITCH
         from ui_components.command_button import configure_command_button
 
-        configure_command_button(self.button, COMMAND_BUTTON_PRIMARY_WIDTH, role=COMMAND_SWITCH)
-        alignment = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        layout.addWidget(self.panel, 0, alignment)
-        layout.addWidget(self.button, 0, alignment)
+        configure_command_button(self.button, COMMAND_BUTTON_PRIMARY_WIDTH, role=COMMAND_SWITCH, bottom=True)
+        layout.addWidget(self.panel, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(self.button, 0, Qt.AlignmentFlag.AlignVCenter)
 
     def _toggle(self, enabled):
         self._sync_toggle_label()
@@ -83,8 +81,10 @@ class ChunkedGenerationController(QObject):
 
     def _sync_toggle_label(self):
         is_tr = getattr(self.window, "current_language", "EN") == "TR"
-        state = ("Acik" if self.button.isChecked() else "Kapali") if is_tr else ("On" if self.button.isChecked() else "Off")
-        self.button.setText(f"Chunked: {state}")
+        states = ("Kapali", "Acik") if is_tr else ("Off", "On")
+        labels = tuple(f"Chunked: {state}" for state in states)
+        self.button.setProperty(COMMAND_TEXT_OPTIONS_PROPERTY, labels)
+        self.button.setText(labels[self.button.isChecked()])
         self.button.setAccessibleName(self.button.text())
 
     def start(self, request):

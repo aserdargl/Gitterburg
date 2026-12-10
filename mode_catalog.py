@@ -1,15 +1,11 @@
 from modules.printing.catalog import NON_GENERATIVE_MODES as PRINTING_NON_GENERATIVE, PLACEHOLDER_MODES as PRINTING_PLACEHOLDERS
 from modules.texture.catalog import NON_GENERATIVE_MODES as TEXTURE_NON_GENERATIVE
-from modules.topology.catalog import NON_GENERATIVE_MODES as TOPOLOGY_NON_GENERATIVE
 from services.fusion_mode_constants import FUSION_NESTED_MODE, FUSION_STANDARD_MODE
 from services.multiple_design_constants import MULTIPLE_MAIN_TAB, MULTIPLE_MODE
-from services.mesh_workbench_constants import MESH_MAIN_TAB, MESH_MODE
 from services.texture.surface_style_catalog import PATTERN_MODE, TEXTURE_STUDIO_MODE
-from constants import TRUSS_LATTICE_LABEL
 from modules.porous.catalog import MAIN_TAB as POROUS_MAIN_TAB, MODES as POROUS_SUB_TABS
-from modules.printing.catalog import MAIN_TAB as PRINTING_MAIN_TAB, MODES as PRINTING_SUB_TABS
+from modules.printing.catalog import FDM_MAIN_TAB, SLA_MAIN_TAB, TAB_BY_MODE as PRINTING_TAB_BY_MODE
 from modules.texture.catalog import MAIN_TAB as TEXTURE_MAIN_TAB, MODES as TEXTURE_SUB_TABS
-from modules.topology.catalog import MAIN_TAB as TOPOLOGY_MAIN_TAB, MODES as TOPOLOGY_SUB_TABS
 from modules.cad.catalog import MAIN_TAB as CAD_MAIN_TAB, MODES as CAD_SUB_TABS
 from modules.tpms.catalog import MAIN_TAB as TPMS_MAIN_TAB, MODES as TPMS_SUB_TABS
 from modules.truss.catalog import MAIN_TAB as TRUSS_MAIN_TAB, MODES as TRUSS_SUB_TABS
@@ -58,15 +54,12 @@ MAIN_TABS = [
     ("fusion", "Fusion"),
     ("advanced", "Advanced"),
     CAD_MAIN_TAB,
-    (MESH_MAIN_TAB, MESH_MODE),
-    TOPOLOGY_MAIN_TAB,
     TEXTURE_MAIN_TAB,
-    PRINTING_MAIN_TAB,
+    FDM_MAIN_TAB,
+    SLA_MAIN_TAB,
 ]
 
 SUB_TABS = {
-    MESH_MAIN_TAB: [MESH_MODE],
-    TOPOLOGY_MAIN_TAB[0]: list(TOPOLOGY_SUB_TABS),
     "advanced": [
         "Equation",
         "Weierstrass Parametric",
@@ -74,7 +67,7 @@ SUB_TABS = {
     ],
     CAD_MAIN_TAB[0]: list(CAD_SUB_TABS),
     TEXTURE_MAIN_TAB[0]: list(TEXTURE_SUB_TABS),
-    PRINTING_MAIN_TAB[0]: list(PRINTING_SUB_TABS),
+    **{tab: [mode] for mode, tab in PRINTING_TAB_BY_MODE.items()},
     TRUSS_MAIN_TAB[0]: list(TRUSS_SUB_TABS),
     TPMS_MAIN_TAB[0]: list(TPMS_SUB_TABS),
     POROUS_MAIN_TAB[0]: list(POROUS_SUB_TABS),
@@ -95,18 +88,16 @@ PLACEHOLDER_MODES = {
 }
 
 NON_GENERATIVE_MODES = {
-    MESH_MODE,
-    *TOPOLOGY_NON_GENERATIVE,
     *PRINTING_NON_GENERATIVE,
     *TEXTURE_NON_GENERATIVE,
 }
 
 MODE_TITLES = {
     "Gyroid-Diamond Morphing": "Morph",
-    "Topology Optimization": "Topology",
     TEXTURE_STUDIO_MODE: "Texture",
     PATTERN_MODE: "Architecture",
     "FDM": "FDM",
+    "SLA": "SLA",
     "Region Studio": "Studio",
     "Contacts": "Contacts",
     "Equation": "Equation",

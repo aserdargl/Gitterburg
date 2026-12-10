@@ -2,14 +2,13 @@ from __future__ import annotations
 
 from enum import Enum
 
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QPushButton
+from PySide6.QtWidgets import QAbstractButton, QGraphicsDropShadowEffect, QPushButton
 
 from constants import (
     BUTTON_BORDER_RADIUS_PX,
     C_BG_PANEL,
-    C_BG_SOFT,
-    C_BORDER,
     C_BTN_BEIGE,
     C_BTN_BLUE,
     C_BTN_GREEN,
@@ -136,13 +135,17 @@ def coordinate_button_style(active: bool, font_px: int) -> str:
     return _choice_style("#F0ECD8", "#3A3020", "#C0AE7A", font_px, 6, "#E3D7AF")
 
 
-def coordinate_icon_button_style() -> str:
-    """Return the shared coordinate icon-selector style."""
+def coordinate_icon_button_style(*, checked_color: str | None = None) -> str:
+    """Return the shared style for compact coordinate and mode toggles."""
+    checked_background = checked_color or "#E8EEF5"
+    checked_text = "white" if checked_color else "#0F172A"
+    checked_border = checked_color or C_BTN_BLUE
     return (
         "QPushButton { background: #FFFFFF; color: #0F172A; border: 1px solid #B8C3D1; "
         f"border-radius: {_button_radius(6)}px; padding: 0px; }}"
         "QPushButton:hover { background: #F3F6FA; border-color: #6A7F99; }"
-        f"QPushButton:checked {{ background: #E8EEF5; color: #0F172A; border: 2px solid {C_BTN_BLUE}; padding: 0px; }}"
+        f"QPushButton:checked {{ background: {checked_background}; color: {checked_text}; "
+        f"border: 2px solid {checked_border}; padding: 0px; }}"
         "QPushButton:pressed { background: #DCE6F1; color: #0F172A; }"
         "QPushButton:disabled { background: #F1F3F5; color: #526174; border-color: #D5DAE0; }"
     )
@@ -334,63 +337,69 @@ def tpms_phase_button_style() -> str:
     return _compact_panel_button_style(C_BTN_BLUE, "white", "#1C3555", 9)
 
 
-def local_action_button_style(color: str, text_color: str = "white", font_px: int = 10) -> str:
+def local_action_button_style(
+    color: str, text_color: str = "white", font_px: int = 10, *, checked_color: str | None = None
+) -> str:
     """Return a compact local action button style."""
+    checked_style = (
+        f"QPushButton:checked {{ background: {checked_color}; color: white; border-color: {checked_color}; }}"
+        if checked_color else ""
+    )
     return (
         f"QPushButton {{ background: {color}; color: {text_color}; border: 1px solid {color}; "
         f"border-radius: {_button_radius(3)}px; padding: 2px 8px; text-align: center; font-weight: 400; font-size: {font_px}px; }}"
         "QPushButton:hover { border: 1px solid rgba(30,46,74,0.45); }"
+        f"{checked_style}"
         "QPushButton:pressed { padding: 2px 8px; }"
         "QPushButton:disabled { background: #D8D2C2; color: #8A8272; border: 1px solid #C9C0AD; }"
     )
 
 
-def texture_selection_button_style(active: bool, font_px: int) -> str:
-    """Return the Texture Studio selection mode style."""
-    if active:
-        return _choice_style(C_BTN_BLUE, "white", "rgba(0,0,0,0.10)", font_px, 6)
-    return _choice_style("#FFFFFF", "#3A3424", "#CDBE90", font_px, 6, "#F8F3E3")
-
-
-def surface_selection_style(font_px: int) -> str:
-    """Style the surface scope switch and its separate clear action."""
+def texture_selection_button_style(active: bool, font_px: int, *, destructive: bool = False) -> str:
+    """Use the compact Datenburg command face for Texture actions and choices."""
+    selector = 'QAbstractButton[textureCommand="true"]'
+    background = "#285EA6" if active else "#F1F5F9"
+    color = "#FFFFFF" if active else C_BTN_RED if destructive else "#0F172A"
+    border = "#1E4D8D" if active else C_BTN_RED if destructive else "#A6B8CA"
+    pressed = "#1E4D8D" if active else "#D7E6F6"
     return (
-        f"QFrame#surfaceScopeSwitch {{ background: {C_BG_SOFT}; border: 1px solid {C_BORDER}; border-radius: 6px; }}"
-        f"QPushButton {{ background: transparent; color: {C_BTN_BLUE}; border: 1px solid transparent; "
-        f"border-radius: 4px; padding: 0px 8px; font-size: {font_px}px; font-weight: 500; }}"
-        f"QPushButton:hover {{ background: {C_BG_PANEL}; border-color: {C_BORDER}; }}"
-        f"QPushButton:checked {{ background: {C_BTN_BLUE}; color: white; border-color: {C_BTN_BLUE}; }}"
-        f"QPushButton:focus {{ border-color: {C_BTN_BLUE}; }}"
-        f"QPushButton#surfaceSelectionClear:hover {{ color: {C_BTN_RED}; border-color: {C_BTN_RED}; }}"
-        f"QPushButton:disabled {{ color: {C_BORDER}; background: transparent; }}"
+        f"{selector} {{ background: {background}; color: {color}; border: 1px solid {border}; "
+        f"border-radius: 4px; text-align: center; padding: 0px; font-size: {font_px}px; "
+        "font-weight: 400; }"
+        f"{selector}:hover {{ border-color: #3978BE; }}"
+        f"{selector}:pressed {{ background: {pressed}; border-color: #3978BE; }}"
+        f"{selector}:focus {{ border: 2px solid #3978BE; }}"
+        f"{selector}:disabled {{ background: #E9EDF2; color: #526174; border: 1px solid #CBD5E1; }}"
     )
 
 
-def texture_effect_button_style(active: bool, font_px: int = 9, *, custom: bool = False) -> str:
-    """Return the central square Texture effect thumbnail style."""
-    border = C_BTN_BLUE if active else "#CDBE90"
-    background = "#E8EEF5" if active else "#FFFFFF"
-    if custom:
-        background = "#ECE5D2" if active else "#F7F4E8"
-    hover = "#ECE5D2" if custom else "#F3F6FA"
-    checked = "#ECE5D2" if custom else "#E8EEF5"
-    return (
-        f"QToolButton {{ background: {background}; color: #26384D; border: 1px solid {border}; "
-        f"border-radius: {_button_radius(6)}px; padding: 2px 8px; font-size: {font_px}px; font-weight: 400; }}"
-        f"QToolButton:hover {{ background: {hover}; border-color: #6A7F99; }}"
-        f"QToolButton:checked {{ background: {checked}; color: #26384D; border-color: {C_BTN_BLUE}; }}"
-    )
+def configure_texture_command(button: QAbstractButton, font_px: int, *, destructive: bool = False) -> None:
+    """Keep the Texture command appearance and geometry through global style refreshes."""
+    button.setProperty("textureCommand", True)
+    button.setProperty("_gitterburg_keep_button_size", True)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setStyleSheet(texture_selection_button_style(False, font_px, destructive=destructive))
+    CompactCommandShadow(button)
 
 
-def texture_history_button_style() -> str:
-    """Return the compact icon-only Texture history style."""
-    return (
-        "QPushButton { background: #F7F4E8; border: 1px solid #CDBE90; "
-        f"border-radius: {_button_radius(5)}px; padding: 2px 8px; }}"
-        "QPushButton:hover { background: #ECE5D2; border-color: #6A7F99; }"
-        "QPushButton:pressed { background: #DDD4BE; padding: 2px 8px; }"
-        "QPushButton:disabled { background: #EEEAE0; border-color: #D8D2C2; }"
-    )
+class CompactCommandShadow(QGraphicsDropShadowEffect):
+    """Keep command elevation subtle and remove it for pressed/disabled buttons."""
+
+    def __init__(self, button: QAbstractButton) -> None:
+        super().__init__(button)
+        self.setBlurRadius(2)
+        self.setOffset(0, 1)
+        self.setColor(QColor(15, 23, 42, 28))
+        button.setGraphicsEffect(self)
+        button.installEventFilter(self)
+        button.pressed.connect(lambda: self.setEnabled(False))
+        button.released.connect(lambda: self.setEnabled(button.isEnabled()))
+        self.setEnabled(button.isEnabled())
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.EnabledChange:
+            self.setEnabled(watched.isEnabled() and not watched.isDown())
+        return super().eventFilter(watched, event)
 
 
 def neutral_compact_button_style(font_pt: int = 9, radius: int = 5) -> str:

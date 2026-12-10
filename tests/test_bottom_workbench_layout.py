@@ -9,7 +9,7 @@ import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, Qt
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QPushButton, QSplitter
+from PySide6.QtWidgets import QApplication, QPushButton, QSplitter, QStyleOptionComboBox, QWidget
 
 from ui_components.command_bar_constants import INSPECTOR_DEFAULT_WIDTH
 
@@ -66,7 +66,9 @@ def settle():
     QApplication.processEvents()
 
 
-def test_auto_mesh_quality_updates_display_and_generation_and_restores(window):
+@pytest.mark.parametrize('size', [(1360, 880), (1120, 700)])
+def test_auto_mesh_quality_updates_display_and_generation_and_restores(window, size):
+    window.resize(*size)
     window.switch_main_tab("lattice")
     window.switch_sub_tab("Normal")
     window.sticky_mesh_auto_btn.setChecked(True)
@@ -77,7 +79,22 @@ def test_auto_mesh_quality_updates_display_and_generation_and_restores(window):
         combo.setCurrentIndex(combo.findData("fine"))
         fine = window.get_val("Normal_mesh")
         assert fine == pytest.approx(moderate * 0.75)
-        assert window.sticky_mesh_input.value() == pytest.approx(fine, abs=0.0005)
+        assert combo.isVisible()
+        assert window.sticky_mesh_input.isHidden()
+        option = QStyleOptionComboBox()
+        combo.init_display_style_option(option)
+        assert option.currentText == f"Fine ({fine:.2f})"
+        assert combo.currentText() == "Fine"
+        settle()
+        bar = window.feature_workbench.command_bar
+        mesh_input = window.sticky_mesh_input
+        unit = window.sticky_mesh_unit_combo
+        fixed_controls = [button for button in bar.findChildren(QPushButton) if button.isVisible()]
+        fixed_controls.append(unit)
+        fixed_positions = [control.mapTo(bar, QPoint()) for control in fixed_controls]
+        combo_position = combo.mapTo(bar, QPoint())
+        assert unit.x() - window.sticky_mesh_value_stack.geometry().right() == 2
+        assert window.sticky_mesh_unit_combo.currentText() == "mm"
         values = {"cell": window.get_val("Normal_cell")}
         generated = window._apply_auto_mesh_resolution("Normal", values)
         assert generated["mesh"] == pytest.approx(fine)
@@ -85,12 +102,23 @@ def test_auto_mesh_quality_updates_display_and_generation_and_restores(window):
         saved = window._collect_left_panel_state()
         assert saved["inputs"]["auto_mesh_quality"] == "Fine"
         combo.setCurrentIndex(combo.findData("coarse"))
+        settle()
+        assert [control.mapTo(bar, QPoint()) for control in fixed_controls] == fixed_positions
         assert window.get_val("Normal_mesh") == pytest.approx(moderate * 1.5)
         window._apply_left_panel_input_values(saved["inputs"], saved["version"], {"auto_mesh_quality"})
         assert combo.currentData() == "fine"
         assert window.get_val("Normal_mesh") == pytest.approx(fine)
         window.sticky_mesh_auto_btn.setChecked(False)
-        assert not combo.isEnabled()
+        settle()
+        assert combo.isHidden()
+        assert mesh_input.isVisible() and mesh_input.isEnabled()
+        assert mesh_input.size() == combo.size()
+        assert mesh_input.mapTo(bar, QPoint()) == combo_position
+        assert [control.mapTo(bar, QPoint()) for control in fixed_controls] == fixed_positions
+        mesh_input.setValue(0.312)
+        settle()
+        assert [control.mapTo(bar, QPoint()) for control in fixed_controls] == fixed_positions
+        assert window.get_val("Normal_mesh") == pytest.approx(0.312)
         manual = window.get_val("Normal_mesh")
         combo.setCurrentIndex(combo.findData("coarse"))
         assert window.get_val("Normal_mesh") == manual
@@ -105,18 +133,18 @@ def test_surface_workspaces_share_fixed_generation_slots(window, monkeypatch, si
     """Real shared buttons keep their x positions and dispatch to each workspace."""
     window.resize(*size)
     calls = []
-    for method in ("run_parametric_generator", "run_generator", "preview_texture_operation", "apply_texture_operation", "preview_advanced_brick_pattern", "apply_advanced_brick_pattern"):
+    for method in ("run_generator", "apply_texture_operation", "apply_advanced_brick_pattern"):
         monkeypatch.setattr(window, method, lambda *args, name=method: calls.append(name))
-    controls = (window.sticky_preview_btn, window.sticky_generate_btn,
+    controls = (window.sticky_generate_btn,
                 window.sticky_output_btn, window.production_model_btn, window.sticky_mesh_auto_btn,
                 window.feature_workbench.history_button, window.feature_workbench.add_button)
     baseline = None
     for family, mode, expected in (
-        ("lattice", "Normal", ("run_parametric_generator", "run_generator")),
-        ("tpms", "Normal", ("run_parametric_generator", "run_generator")),
-        ("texture", "Texture Studio", ("preview_texture_operation", "apply_texture_operation")),
-        ("texture", "Pattern", ("preview_advanced_brick_pattern", "apply_advanced_brick_pattern")),
-        ("lattice", "Normal", ("run_parametric_generator", "run_generator")),
+        ("lattice", "Normal", ("run_generator",)),
+        ("tpms", "Normal", ("run_generator",)),
+        ("texture", "Texture Studio", ("apply_texture_operation",)),
+        ("texture", "Pattern", ("apply_advanced_brick_pattern",)),
+        ("lattice", "Normal", ("run_generator",)),
     ):
         window.switch_main_tab(family)
         window.switch_sub_tab(mode)
@@ -124,17 +152,102 @@ def test_surface_workspaces_share_fixed_generation_slots(window, monkeypatch, si
         positions = [(button.mapTo(window, QPoint()).x(), button.width()) for button in controls]
         if baseline is None:
             baseline = positions
-        assert positions[:2] == baseline[:2], (family, mode, positions, baseline)
-        assert all(button.isVisible() for button in (window.sticky_preview_btn, window.sticky_generate_btn, window.sticky_output_btn))
+        assert positions[0] == baseline[0], (family, mode, positions, baseline)
+        assert window.sticky_generate_btn.isVisible()
+        assert window.sticky_output_btn.isVisible()
+        if window.sticky_mesh_auto_btn.isVisible():
+            format_button = window.production_model_btn
+            format_right = format_button.mapTo(window, format_button.rect().topRight()).x()
+            auto_left = window.sticky_mesh_auto_btn.mapTo(window, QPoint()).x()
+            assert auto_left - format_right == window.feature_workbench.command_bar.layout().spacing() + 1
         assert window.sticky_actions_group.isVisible() == (family != "texture")
         assert window.production_model_btn.isVisible() == (family != "texture")
         calls.clear()
-        window.sticky_preview_btn.click()
         window.sticky_generate_btn.click()
         assert calls == list(expected)
         if family == "texture":
             assert window.inputs[f"{mode}_apply_btn"] is window.sticky_generate_btn
-            assert window.inputs[f"{mode}_preview_btn"] is window.sticky_preview_btn
+
+
+@pytest.mark.parametrize("size, language", [((1360, 880), "EN"), ((1120, 700), "TR")])
+def test_bottom_commands_keep_their_slots_across_all_tabs(window, size, language):
+    from mode_catalog import MAIN_TABS, SUB_TABS
+    from modules.printing.catalog import FDM_GCODE_WORKFLOW, FDM_MODEL_WORKFLOW
+    bar = window.feature_workbench.command_bar
+    workbench = window.feature_workbench
+    shared_controls = (
+        window.sticky_output_btn, window.production_model_btn, window.sticky_mesh_value_stack,
+        window.sticky_mesh_unit_combo,
+        window.workspace_object_add_button, window.workspace_objects_button, workbench.history_button,
+        workbench.add_button, window.surface_select_button, workbench.remove_button,
+        window.sticky_mesh_auto_btn, window.sticky_cad_mesh_btn,
+        window.chunked_generation.panel, window.chunked_generation.button,
+    )
+    positions = {}
+
+    def visible_controls(layout):
+        for index in range(layout.count()):
+            item = layout.itemAt(index)
+            if item.layout() is not None:
+                yield from visible_controls(item.layout())
+            elif (widget := item.widget()) is not None and widget.isVisibleTo(bar):
+                yield widget
+
+    def check_grouping(state):
+        settle()
+        assert (window.width(), window.height()) == size
+        layout = bar.layout()
+        rectangles = [widget.rect().translated(widget.mapTo(bar, QPoint())) for widget in visible_controls(layout)]
+        assert all(bar.rect().contains(rect) for rect in rectangles), state
+        commands = rectangles[:-2]
+        readout, chunked = rectangles[-2:]
+        assert all(left.right() < right.left() for left, right in zip(commands, commands[1:])), (state, rectangles)
+        assert commands[-1].right() < readout.left()
+        assert chunked.left() - readout.right() - 1 == layout.spacing()
+        assert chunked.right() == bar.contentsRect().right() - layout.contentsMargins().right()
+        primary = window.sticky_generate_btn
+        if primary.isVisibleTo(bar):
+            assert primary.mapTo(bar, QPoint()).x() == bar.contentsRect().left() + layout.contentsMargins().left()
+        controls = [("primary", primary)]
+        controls.extend((control, control) for control in shared_controls)
+        for key, widget in controls:
+            if widget.isVisibleTo(bar):
+                footprint = widget.rect().translated(widget.mapTo(bar, QPoint()))
+                assert footprint == positions.setdefault(key, footprint), (state, widget.objectName(), footprint, positions[key])
+
+    window.resize(*size)
+    previous_language = window.current_language
+    try:
+        window.current_language = language
+        window.apply_language()
+        for tab, _label in MAIN_TABS:
+            for mode in SUB_TABS[tab]:
+                window.switch_main_tab(tab)
+                window.switch_sub_tab(mode)
+                assert (window.current_main_tab, window.current_mode) == (tab, mode)
+                check_grouping(mode)
+
+        window.switch_main_tab("fdm")
+        for workflow in (FDM_MODEL_WORKFLOW, FDM_GCODE_WORKFLOW, FDM_MODEL_WORKFLOW):
+            tabs = window.sub_tab_bar
+            tabs.setCurrentIndex(next(index for index in range(tabs.count()) if tabs.tabData(index) == workflow))
+            assert window.sticky_output_btn.isHidden() == (workflow == FDM_GCODE_WORKFLOW)
+            check_grouping(workflow)
+
+        window.switch_main_tab("lattice")
+        window.switch_sub_tab("Normal")
+        chunked = window.chunked_generation.button
+        was_checked = chunked.isChecked()
+        try:
+            chunked.setChecked(not was_checked)
+            check_grouping(chunked.text())
+        finally:
+            chunked.setChecked(was_checked)
+    finally:
+        window.switch_main_tab("lattice")
+        window.switch_sub_tab("Normal")
+        window.current_language = previous_language
+        window.apply_language()
 
 
 def test_assembly_features_start_hidden_until_added(window):
@@ -421,19 +534,17 @@ def test_assembly_twist_feature_uses_its_position(window):
     assert window._collect_advanced_assembly_values("Advanced")["twist_after_generated"]
 
 
-def test_production_selector_is_next_to_generate_and_changes_request(window, monkeypatch):
+def test_production_selector_changes_generation_request(window, monkeypatch):
     """The real shared control must feed CAD into the generation request."""
     window.switch_main_tab("lattice")
     window.switch_sub_tab("Normal")
     settle()
     button = window.production_model_btn
     original_width = button.width()
-    assert button.text() == "Format: STL"
-    layout = window.generation_actions_group.layout()
-    assert layout.indexOf(button) == layout.indexOf(window.sticky_generate_btn) + 1
+    assert button.accessibleName() == "Format: STL"
     button.menu().actions()[1].trigger()
     settle()
-    assert button.text() == "Format: STEP"
+    assert button.accessibleName() == "Format: STEP"
     assert button.width() == original_width
     assert window._collect_mode_values("Normal")["production_model"] == "cad"
     monkeypatch.setattr(window, "_apply_auto_mesh_resolution", lambda *args: pytest.fail("mesh sizing restored"))
@@ -441,7 +552,7 @@ def test_production_selector_is_next_to_generate_and_changes_request(window, mon
     assert request.values["production_model"] == "cad"
     button.menu().actions()[0].trigger()
     settle()
-    assert button.text() == "Format: STL"
+    assert button.accessibleName() == "Format: STL"
     assert button.width() == original_width
     assert window._collect_mode_values("Normal")["production_model"] == "mesh"
 
@@ -459,7 +570,7 @@ def test_generation_format_survives_real_window_restart(window):
     dependencies = build_default_main_window_dependencies(generate_region_model, generate_region_project, replace_region_in_project_model)
     reopened = GitterburgApp(dependencies, MainWindowInitialState())
     try:
-        assert reopened.production_model_btn.text() == "Format: STEP"
+        assert reopened.production_model_btn.accessibleName() == "Format: STEP"
         assert reopened.production_model_btn.menu().actions()[1].isChecked()
         assert reopened.cad_surface_tolerance_input.text() == "0.001"
         request = reopened._collect_mode_values("Normal")
@@ -475,12 +586,12 @@ def test_invalid_or_missing_saved_format_defaults_to_stl(window, settings):
     from ui_components.production_model_button import restore_generation_settings
 
     restore_generation_settings(window, settings)
-    assert window.production_model_btn.text() == "Format: STL"
+    assert window.production_model_btn.accessibleName() == "Format: STL"
     assert window._collect_mode_values("Normal")["production_model"] == "mesh"
 
 
 @pytest.mark.parametrize("size", [(1360, 880), (1120, 700)])
-@pytest.mark.parametrize("family,mode", [("lattice", "Normal"), ("lattice", "Hybrid"), ("tpms", "Custom Field"), ("multiple", "Multiple"), ("texture", "Texture Studio"), ("printing", "FDM")])
+@pytest.mark.parametrize("family,mode", [("lattice", "Normal"), ("lattice", "Hybrid"), ("tpms", "Custom Field"), ("multiple", "Multiple"), ("texture", "Texture Studio"), ("fdm", "FDM")])
 def test_commands_fit_on_one_bottom_row(window, size, family, mode):
     """Every visible command must stay below the two panes, without overlap or clipping."""
     window.resize(*size)
@@ -519,41 +630,73 @@ def test_width_survives_modes_and_ignores_old_rail_settings(window):
 
 
 @pytest.mark.parametrize("width", [1360, 1120])
-def test_bottom_groups_keep_requested_left_aligned_order(window, width):
-    """Generation, mesh, and feature actions must not return to spread-out groups."""
+def test_cad_keeps_normal_command_positions(window, width):
+    window.resize(width, 880)
+    bar = window.feature_workbench.command_bar
+    workbench = window.feature_workbench
+    controls = (
+        window.sticky_generate_btn, window.sticky_output_btn, window.production_model_btn,
+        window.sticky_mesh_value_stack, window.sticky_mesh_unit_combo,
+        window.workspace_objects_control, workbench.history_button, workbench.add_button,
+        window.surface_select_button, workbench.remove_button,
+        window.chunked_generation.panel, window.chunked_generation.button,
+    )
+    try:
+        window.switch_main_tab("lattice")
+        window.switch_sub_tab("Normal")
+        settle()
+        positions = [widget.mapTo(bar, QPoint()) for widget in controls]
+        auto_position = window.sticky_mesh_auto_btn.mapTo(bar, QPoint())
+        assert window.sticky_mesh_auto_btn.isVisibleTo(bar)
+        assert window.sticky_cad_mesh_btn.isHidden()
+        cad_position = None
+        for mode in ("Region Studio", "Contacts"):
+            window.switch_main_tab("regions")
+            window.switch_sub_tab(mode)
+            settle()
+            assert window.current_mode == mode
+            cad_mesh = window.sticky_cad_mesh_btn
+            assert cad_mesh.isVisibleTo(bar)
+            mesh_position = cad_mesh.mapTo(bar, QPoint())
+            if cad_position is None:
+                cad_position = mesh_position
+            assert mesh_position == cad_position
+            if window.sticky_mesh_auto_btn.isVisibleTo(bar):
+                assert window.sticky_mesh_auto_btn.mapTo(bar, QPoint()) == auto_position
+            assert [widget.mapTo(bar, QPoint()) for widget in controls] == positions
+    finally:
+        window.switch_main_tab("lattice")
+        window.switch_sub_tab("Normal")
+
+
+@pytest.mark.parametrize("width", [1360, 1120])
+def test_bottom_groups_keep_frequent_commands_at_the_left(window, width):
+    """The four frequent controls lead the row, then the contextual groups."""
     window.resize(width, 880)
     window.switch_main_tab("lattice")
     window.switch_sub_tab("Normal")
     settle()
     bar = window.feature_workbench.command_bar
-    controls = [window.sticky_preview_btn, window.sticky_generate_btn, window.sticky_output_btn, window.sticky_actions_group, window.feature_workbench.history_button]
+    layout = bar.layout()
+    controls = [
+        window.sticky_generate_btn, window.sticky_output_btn, window.production_model_btn,
+        window.sticky_mesh_auto_btn, window.workspace_objects_control, window.feature_workbench.history_button,
+        window.chunked_generation.panel, window.chunked_generation.button,
+    ]
     positions = [control.mapTo(bar, QPoint()).x() for control in controls]
     assert positions == sorted(positions)
-    assert positions[0] == bar.contentsRect().left() + bar.layout().contentsMargins().left()
-    assert positions[-1] - (positions[-2] + window.sticky_actions_group.width()) == bar.layout().spacing()
+    assert positions[0] == bar.contentsRect().left() + layout.contentsMargins().left()
+    for control, right in zip(controls[:3], positions[1:4]):
+        assert right - control.mapTo(bar, QPoint()).x() - control.width() == layout.spacing()
 
 
-def test_generation_and_preview_keep_distinct_connections(window, monkeypatch):
-    """Clicking the relocated primary buttons must call their original generation paths."""
-    window.switch_main_tab("lattice")
-    window.switch_sub_tab("Normal")
-    calls = []
-    monkeypatch.setattr(window, "run_generator", lambda mode: calls.append(("generate", mode)))
-    monkeypatch.setattr(window, "run_parametric_generator", lambda mode: calls.append(("parametric", mode)))
-    QTest.mouseClick(window.sticky_generate_btn, Qt.MouseButton.LeftButton)
-    QTest.mouseClick(window.sticky_preview_btn, Qt.MouseButton.LeftButton)
-    assert calls == [("generate", "Normal"), ("parametric", "Normal")]
-
-
-def test_right_camera_and_axes_use_same_camera(window, monkeypatch):
-    """Right-side views and all six axes must call the central camera handler."""
+def test_right_camera_presets_use_same_camera(window, monkeypatch):
+    """Right-side view presets must call the central camera handler."""
     calls = []
     monkeypatch.setattr(window, "set_camera_view", calls.append)
     for name in ("Iso", "Front", "Top"):
         window.view_buttons[name].click()
-    for name, button in window.axis_view_buttons.items():
-        button.click()
-    assert calls == ["Iso", "Front", "Top", "X", "X'", "Y", "Y'", "Z", "Z'"]
+    assert calls == ["Iso", "Front", "Top"]
 
 
 @pytest.mark.parametrize("size", [(1360, 880), (1120, 700)])
@@ -566,17 +709,17 @@ def test_right_groups_retain_controls_and_export_choices(window, size):
     rack = window.right_panel.findChild(QScrollArea, RIGHT_TOOLBAR_SCROLL_OBJECT_NAME)
     groups = (
         (window.view_group, (window.view_buttons["Iso"], window.view_buttons["Ortho"])),
-        (window.axes_group, (window.axis_view_buttons["Z"],)),
         (window.display_group, (window.material_color_button, window.display_mesh_edges_button)),
         (window.render_group, (window.render_button, window.export_btn)),
     )
     for index, (group, children) in enumerate(groups):
         assert rack.isAncestorOf(group)
-        assert rack.widget().layout().indexOf(group) == index
+        assert rack.widget().layout().indexOf(group) == index + 1
         assert all(group.isAncestorOf(child) for child in children)
         assert group.isVisible()
         for button in group.findChildren(QPushButton):
             assert button.height() == 25, button.accessibleName() or button.text()
+    assert rack.parentWidget().objectName() == "PanelFrame"
     rack.ensureWidgetVisible(window.export_btn, 0, 0)
     export_bottom = window.export_btn.mapTo(rack.viewport(), window.export_btn.rect().bottomLeft()).y()
     assert export_bottom <= rack.viewport().rect().bottom()
@@ -586,7 +729,46 @@ def test_right_groups_retain_controls_and_export_choices(window, size):
     assert iso.parentWidget() is ortho.parentWidget()
     assert window.view_group.layout().itemAt(1).layout().itemAt(3).widget() is iso.parentWidget()
     assert not hasattr(window, "viewport_toolbar")
-    assert [a.text() for a in window.sticky_output_btn.menu().actions() if not a.isSeparator()] == ["Save selected format...", "Surface", "STL", "3MF", "FEM Mesh", "STEP", "Send to RustMech", "Objects", "DoE"]
+
+
+def test_export_and_objects_replace_inspector_output(window, monkeypatch):
+    export = window.sticky_output_btn
+    objects = window.workspace_objects_control
+    layout = window.feature_workbench.command_bar.layout()
+    assert layout.indexOf(objects) > layout.indexOf(export)
+    window.resize(window.minimumSize())
+    for tab, mode in (("tpms", "Normal"), ("texture", "Texture Studio"), ("sla", "SLA"), ("fdm", "FDM")):
+        window.switch_main_tab(tab)
+        window.switch_sub_tab(mode)
+        settle()
+        assert export.isVisible() and objects.isVisible()
+        assert not window.left_panel.findChildren(QWidget, "inspectorOutputSection")
+    menu = export.menu()
+    menu.aboutToShow.emit()
+    assert [a.text() for a in menu.actions() if a.isVisible() and not a.isSeparator()][1:] == [
+        "Surface", "STL", "3MF", "STEP", "Send to RustMech",
+    ]
+    calls = []
+    monkeypatch.setattr(window, "send_to_rustmech", lambda: calls.append("RustMech"))
+    window.rustmech_export_action.trigger()
+    assert calls == ["RustMech"]
+    window.switch_main_tab("lattice")
+
+
+def test_output_popup_background_is_light(window):
+    window.switch_main_tab("lattice")
+    window.switch_sub_tab("Normal")
+    settle()
+    button = window.sticky_output_btn
+    menu = button.menu()
+    menu.popup(button.mapToGlobal(QPoint(0, button.height())))
+    try:
+        QApplication.processEvents()
+        screenshot = menu.grab().toImage()
+        background = screenshot.pixelColor(3, screenshot.height() // 2)
+        assert background.alpha() == 255 and background.lightness() > 200, button.text()
+    finally:
+        menu.close()
 
 
 def test_output_stl_action_selects_format_and_uses_shared_export(window, tmp_path, monkeypatch):
@@ -611,17 +793,13 @@ def test_output_3mf_action_selects_format_and_uses_shared_export(window, tmp_pat
     assert requests == [(str(tmp_path / "tpms.3mf"), "3MF")]
 
 
-def test_feature_history_and_mesh_options_open(window):
-    """Feature history and tetrahedral options remain accessible from the bottom bar."""
+def test_feature_history_opens_without_volume_options(window):
     window.feature_workbench.history_button.click()
     settle()
     assert window.feature_workbench.history_dialog.isVisible()
     window.feature_workbench.history_dialog.close()
-    window.mesh_representation_combo.setCurrentIndex(1)
-    settle()
-    assert not window.mesh_options_button.isHidden()
-    window.mesh_representation_combo.setCurrentIndex(0)
-    assert window.mesh_options_button.isHidden()
+    assert not hasattr(window, "mesh_representation_combo")
+    assert not hasattr(window, "mesh_options_button")
 
 
 def test_normal_advanced_contains_support_and_keeps_equations_collapsible(window):
@@ -630,7 +808,23 @@ def test_normal_advanced_contains_support_and_keeps_equations_collapsible(window
     meta = window.page_meta["Normal"]
     assert "advanced_group" not in meta
     inspector = window._grouped_inspectors["Normal"]
-    assert inspector.panels[-1].parentWidget().isAncestorOf(window.conical_supports.section)
+    # Support is mounted in the page content after the grouped panels and
+    # before the inspector footer, not inside a separate Advanced panel.
+    section = window.conical_supports.section
+    content = window.stacked_widget.currentWidget().widget()
+    content_layout = content.layout()
+
+    def content_index(widget):
+        while widget is not None and widget.parentWidget() is not content:
+            widget = widget.parentWidget()
+        return content_layout.indexOf(widget)
+
+    support_index = content_index(section)
+    assert section.isVisible()
+    assert support_index > max(content_index(panel.parentWidget()) for panel in inspector.panels)
+    footer = meta.get("inspector_footer")
+    if footer is not None:
+        assert support_index < content_layout.indexOf(footer)
     assert window.conical_supports.options() is None
     assert meta["unit_cell_geometry"]["layout"] is not None
     assert meta["section_titles"]["twist"] is not None
@@ -674,7 +868,7 @@ def test_section_header_supports_keyboard_toggle(window):
     assert not group.isChecked()
 
 
-@pytest.mark.parametrize("family,mode", [("lattice", "Normal"), ("lattice", "Hybrid"), ("tpms", "Custom Field"), ("tpms", "Wall Layers"), ("porous", "Stochastic Foam"), ("porous", "Spinodal / Cahn-Hilliard"), ("fusion", "Fusion"), ("fusion", "Nested"), ("advanced", "Equation"), ("texture", "Texture Studio"), ("regions", "Region Studio"), ("regions", "Contacts"), ("printing", "FDM")])
+@pytest.mark.parametrize("family,mode", [("lattice", "Normal"), ("lattice", "Hybrid"), ("tpms", "Custom Field"), ("tpms", "Wall Layers"), ("porous", "Stochastic Foam"), ("porous", "Spinodal / Cahn-Hilliard"), ("fusion", "Fusion"), ("fusion", "Nested"), ("advanced", "Equation"), ("texture", "Texture Studio"), ("regions", "Region Studio"), ("regions", "Contacts"), ("fdm", "FDM")])
 def test_inspector_has_no_clipped_horizontal_content(window, family, mode):
     """Long mode forms must fit the shared inspector without a hidden horizontal overflow."""
     from PySide6.QtWidgets import QScrollArea, QWidget
@@ -717,7 +911,6 @@ def test_language_refresh_retains_toolbar_and_inspector_geometry(window):
     window.current_language = "TR"
     window.apply_language()
     settle()
-    assert window.axes_group.isVisible()
     assert window.display_group.isVisible()
     assert "advanced_group" not in window.page_meta["Normal"]
     window.current_language = "EN"
@@ -775,3 +968,24 @@ def test_removed_command_column_has_no_construction_source(window):
     from PySide6.QtWidgets import QTabBar
     assert not window.feature_workbench.command_bar.findChildren(QTabBar)
     assert not any(type(widget).__name__ in {"FeatureTreePanel", "VerticalCommandButton"} for widget in window.feature_workbench.command_bar.findChildren(QPushButton))
+
+
+
+def test_viewport_perspective_preference_round_trips(window):
+    from services.serial_settings_writer import settings_writer
+    from ui_components.left_panel_state_mixin import VIEWPORT_PERSPECTIVE_STATE_KEY
+
+    button = window.perspective_button
+    old_preferences = window._collect_left_panel_state()
+    old_preferences.pop(VIEWPORT_PERSPECTIVE_STATE_KEY)
+    window._apply_left_panel_state(old_preferences)
+    assert not button.isChecked()
+
+    for enabled in (True, False):
+        button.setChecked(enabled)
+        window._save_left_panel_state()
+        settings_writer.flush()
+        button.setChecked(not enabled)
+        window._restore_left_panel_state()
+        assert button.isChecked() is enabled
+        assert window._viewport_perspective is enabled

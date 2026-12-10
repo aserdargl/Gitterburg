@@ -9,9 +9,9 @@ from .base_merge_method import (
     MergeContext,
     MergeFieldState,
     MergeMethodParameter,
+    _RUST_MERGE,
     interpolated_threshold,
-    smoothstep,
-    transition_coordinate,
+    transition_weights,
 )
 from .iq_smin_constants import (
     IQ_BLEND_ENVELOPE_SCALE,
@@ -41,6 +41,11 @@ def _localized_smooth_union(
     smoothing: float,
 ) -> np.ndarray:
     smoothing = max(float(smoothing), IQ_MIN_SMOOTHING)
+    merged = _RUST_MERGE.blend_merge_fields(
+        "iq_smin", left, right, weight, smoothing, IQ_BLEND_ENVELOPE_SCALE,
+    )
+    if merged is not None:
+        return merged
     base = (1.0 - weight) * left + weight * right
     contrast = np.clip(np.abs(left - right) / smoothing, 0.0, 1.0)
     envelope = IQ_BLEND_ENVELOPE_SCALE * weight * (1.0 - weight) * contrast
@@ -90,7 +95,7 @@ class IQSmoothMinMergeMethod(BaseMergeMethod):
     ) -> MergeFieldState:
         """Return a contact-local, endpoint-preserving smooth union."""
         width = float(params.get("blend_width", IQ_DEFAULT_BLEND_WIDTH))
-        weight = smoothstep(transition_coordinate(context, width))
+        weight = transition_weights(context, width, profile="smoothstep")
         left_signed = left.as_signed()
         right_signed = right.as_signed()
         smoothing = float(params.get("smoothing_k", IQ_DEFAULT_SMOOTHING))

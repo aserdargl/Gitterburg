@@ -65,6 +65,7 @@ class SupportPlacement:
     shift: np.ndarray
     low: np.ndarray
     high: np.ndarray
+    mesh: MeshChunk | None = None
 
 
 def editable_supports(model):
@@ -107,11 +108,12 @@ def remove_conical_support(model, index):
                               deleted=model.profile.get(DELETED_SUPPORT_COUNT_KEY, 0) + 1)
 
 
-def add_conical_supports(model, settings, cancel_check=None):
+def add_conical_supports(model, settings, cancel_check=None, *, contact_points=()):
     """Support the points where the specimen would rest on a level plate.
 
     Flat-bottomed TPMS uses the nominal material section and seats tips on its
-    extracted cap. Other meshes use their lowest plane.
+    extracted cap. Other meshes use their lowest plane. Manually selected
+    contact points can be above the base.
     Never consolidate disk meshes or enable Chunked Mode implicitly.
     """
     source = support_source(model)
@@ -123,7 +125,7 @@ def add_conical_supports(model, settings, cancel_check=None):
         settings = SupportSettings(**options)
     settings.validate()
     requested = asdict(settings)
-    if model.profile.get(SUPPORT_REQUEST_KEY) == requested:
+    if not contact_points and model.profile.get(SUPPORT_REQUEST_KEY) == requested:
         return model
     low, high = _bounds(source, cancel_check)
     settings = settings.fit(high - low)
@@ -133,7 +135,16 @@ def add_conical_supports(model, settings, cancel_check=None):
         tops = contact_z + shift[2]
     else:
         sites, settings = _contact_supports(source, low, high, settings, cancel_check)
+        if not len(sites) and not contact_points:
+            raise ValueError("No mesh contacts found on the specimen's lowest plane.")
         tops = np.full(len(sites), settings.height)
+    if contact_points:
+        points = np.asarray(contact_points)
+        # The manual contact takes precedence over a nearby automatic support.
+        separation = np.linalg.norm(sites[:, None, :] - points[None, :, :2], axis=2)
+        keep = (separation >= settings.base_diameter).all(axis=1)
+        sites = np.vstack((sites[keep], points[:, :2]))
+        tops = np.concatenate((tops[keep], points[:, 2] + shift[2]))
     placement = SupportPlacement(settings, sites, tops, shift, low, high)
     return _assemble_supports(source, requested, placement, cancel_check=cancel_check)
 
@@ -153,6 +164,7 @@ def _assemble_supports(source, requested, placement, *, deleted=0, cancel_check=
         return result
     shift = placement.shift
     supports = _frustums(sites, tops, settings)
+    placement = replace(placement, mesh=supports)
     if getattr(source, "mesh_chunks", ()):
         from services.disk_mesh_chunks import DiskMeshChunks
 
@@ -173,7 +185,7 @@ def _assemble_supports(source, requested, placement, *, deleted=0, cancel_check=
                      profile=profile, grid_min=tuple(bounds_low), grid_max=tuple(bounds_high),
                      description=source.description + f" | Conical supports: {len(sites)} (specimen statistics)",
                      display_mesh=None, wall_layer_parts=None, beam_preview_geometry=None,
-                     beam_lattice_geometry=None, step_native_source=None, volume_mesh=None,
+                     step_native_source=None,
                      solid_signed_field=None, solid_point_transform=None, solid_field_store=None,
                      tpms_support_section=None,
                      raw_field_store=None, threshold_field_store=None, visualization_field=None,
@@ -232,8 +244,6 @@ def _contact_supports(model, low, high, settings, cancel_check):
     minimum_spacing = 0. if settings.count else settings.spacing
     indices, separation = spread_sites(candidates, count, check_cancel, minimum_spacing)
     sites = candidates[indices]
-    if not len(sites):
-        raise ValueError("No mesh contacts found on the specimen's lowest plane.")
     return sites, _fit_contact_spacing(settings, separation)
 
 
@@ -250,12 +260,9 @@ def _tpms_contact_supports(model, low, high, settings, cancel_check):
         _check_cancel(cancel_check)
 
     check_cancel()
-    section, layers = bottom_section(model)
+    section, _ = bottom_section(model)
     lower, upper = np.asarray(model.grid_min), np.asarray(model.grid_max)
-    step_z = (upper[2] - lower[2]) / max(layers - 1, 1)
-    # The padded contour closes the cap just below the nominal base.
-    # Leave a small numerical allowance above it for the extracted mesh.
-    ceiling = lower[2] + .05 * step_z
+    ceiling = lower[2]
     plate = low[2] - settings.height
     grid = _sites(lower, upper, settings) if not settings.count else np.empty((0, 2))
     size = settings.count or len(grid)

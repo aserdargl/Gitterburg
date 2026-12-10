@@ -85,7 +85,7 @@ class CoordinateSystemSelector(QWidget):
         return self._labels.get(system, system)
 
 
-def create_mode_text_toggle(label: str, purpose: str) -> QPushButton:
+def create_mode_text_toggle(label: str, purpose: str, *, checked_color: str | None = None) -> QPushButton:
     """Build a labeled mode button with a visible checked state."""
     button = QPushButton(label)
     button.setCheckable(True)
@@ -93,5 +93,5 @@ def create_mode_text_toggle(label: str, purpose: str) -> QPushButton:
     button.setProperty("_gitterburg_keep_button_size", True)
     set_button_family(button, ButtonFamily.COORDINATE_OPTION)
     set_button_purpose(button, purpose)
-    button.setStyleSheet(coordinate_icon_button_style())
+    button.setStyleSheet(coordinate_icon_button_style(checked_color=checked_color))
     return button

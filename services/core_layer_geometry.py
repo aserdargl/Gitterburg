@@ -4,6 +4,7 @@ from typing import Any
 
 import numpy as np
 
+from core.rust_backend import RustGridBackend, VolumeParameters
 from services.model_service_constants import (
     CORE_LAYER_CENTER_X_KEY,
     CORE_LAYER_CENTER_Y_KEY,
@@ -23,6 +24,10 @@ from services.model_service_constants import (
     CORE_LAYER_VOLUME_SPHERE,
     CORE_LAYER_WIDTH_Y_KEY,
 )
+
+
+_RUST_GEOMETRY = RustGridBackend()
+_MIN_VOLUME_SPAN = 1e-9
 
 
 def core_layer_structure_has_physical_range(structure: dict[str, Any]) -> bool:
@@ -82,10 +87,16 @@ def core_layer_volume_mask(
     structure: dict[str, Any],
 ) -> np.ndarray:
     """Return the explicit volume mask for one Core Layer structure."""
-    mask = _volume_mask(real_x, real_y, real_z, structure, "")
-    if not bool(structure.get(CORE_LAYER_SUBTRACT_ENABLED_KEY, False)):
+    axes = (real_x, real_y, real_z)
+    volume = _volume_parameters(structure, "")
+    cutout = _volume_parameters(structure, "subtract_") if structure.get(CORE_LAYER_SUBTRACT_ENABLED_KEY, False) else None
+    native = _RUST_GEOMETRY.merge_volume_mask(axes, volume, cutout)
+    if native is not None:
+        return native
+    mask = _volume_mask(axes, volume)
+    if cutout is None:
         return mask
-    return mask & ~_volume_mask(real_x, real_y, real_z, structure, "subtract_")
+    return mask & ~_volume_mask(axes, cutout)
 
 
 def core_layer_volume_coordinate(
@@ -95,12 +106,21 @@ def core_layer_volume_coordinate(
     structure: dict[str, Any],
 ) -> np.ndarray:
     """Return a normalized coordinate that reaches one at the volume boundary."""
-    shape = _volume_shape(structure, "")
+    volume = _volume_parameters(structure, "")
+    native = _RUST_GEOMETRY.merge_volume_coordinate((real_x, real_y, real_z), volume, _MIN_VOLUME_SPAN)
+    if native is not None:
+        return native
+    shape, (cx, cy, cz), (hx, hy, hz) = volume
     if shape == CORE_LAYER_VOLUME_CYLINDER:
-        return _cylinder_coordinate(real_x, real_y, real_z, structure)
+        radial = np.hypot(real_x - cx, real_y - cy) / max(hx, _MIN_VOLUME_SPAN)
+        axial = np.abs(real_z - cz) / max(hz, _MIN_VOLUME_SPAN)
+        return np.maximum(radial, axial).astype(np.float32, copy=False)
     if shape == CORE_LAYER_VOLUME_SPHERE:
-        return _sphere_coordinate(real_x, real_y, real_z, structure)
-    return _box_coordinate(real_x, real_y, real_z, structure)
+        distance = np.sqrt((real_x - cx) ** 2 + (real_y - cy) ** 2 + (real_z - cz) ** 2)
+        return (distance / max(hx, _MIN_VOLUME_SPAN)).astype(np.float32, copy=False)
+    half_size = np.maximum(np.asarray((hx, hy, hz), dtype=float), _MIN_VOLUME_SPAN)
+    offsets = np.stack((np.abs(real_x - cx), np.abs(real_y - cy), np.abs(real_z - cz)))
+    return np.max(offsets / half_size.reshape((-1,) + (1,) * real_x.ndim), axis=0).astype(np.float32)
 
 
 def core_layer_region_mask(
@@ -111,23 +131,18 @@ def core_layer_region_mask(
     structure: dict[str, Any],
 ) -> np.ndarray:
     """Return the physical XY/Z mask for one Core Layer structure."""
-    coord = _xy_half_distance(real_x, real_y, lengths)
-    z_coord = np.abs(real_z - (float(lengths[2]) * 0.5))
-    return (
-        (coord >= _range_from(structure))
-        & (coord <= _range_to(structure))
-        & (z_coord <= (_height_z(structure, float(lengths[2])) * 0.5))
+    length_z = float(lengths[2])
+    center = (float(lengths[0]) * 0.5, float(lengths[1]) * 0.5, length_z * 0.5)
+    limits = (_range_from(structure), _range_to(structure))
+    half_height = _height_z(structure, length_z) * 0.5
+    native = _RUST_GEOMETRY.merge_range_mask(
+        (real_x, real_y, real_z), center, limits, half_height,
     )
-
-
-def _xy_half_distance(
-    real_x: np.ndarray,
-    real_y: np.ndarray,
-    lengths: list[float] | tuple[float, float, float],
-) -> np.ndarray:
-    center_x = float(lengths[0]) * 0.5
-    center_y = float(lengths[1]) * 0.5
-    return np.maximum(np.abs(real_x - center_x), np.abs(real_y - center_y))
+    if native is not None:
+        return native
+    coord = np.maximum(np.abs(real_x - center[0]), np.abs(real_y - center[1]))
+    z_coord = np.abs(real_z - center[2])
+    return (coord >= limits[0]) & (coord <= limits[1]) & (z_coord <= half_height)
 
 
 def _apply_core_layer_volume_dimensions(values: dict[str, Any], structures: list[dict[str, Any]]) -> dict[str, Any]:
@@ -140,58 +155,34 @@ def _apply_core_layer_volume_dimensions(values: dict[str, Any], structures: list
     return next_values
 
 
-def _volume_mask(real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray, structure: dict[str, Any], prefix: str) -> np.ndarray:
+def _volume_parameters(structure: dict[str, Any], prefix: str) -> VolumeParameters:
     shape = _volume_shape(structure, prefix)
+    center = _box_center(structure, prefix)
     if shape == CORE_LAYER_VOLUME_CYLINDER:
-        return _cylinder_mask(real_x, real_y, real_z, structure, prefix)
+        radius = _radius(structure, prefix)
+        half_size = (radius, radius, _positive(structure, f"{prefix}{CORE_LAYER_HEIGHT_KEY}") * 0.5)
+    elif shape == CORE_LAYER_VOLUME_SPHERE:
+        radius = _radius(structure, prefix)
+        half_size = (radius, radius, radius)
+    else:
+        sx, sy, sz = _box_size(structure, prefix)
+        half_size = (sx * 0.5, sy * 0.5, sz * 0.5)
+    return shape, center, half_size
+
+
+def _volume_mask(
+    axes: tuple[np.ndarray, np.ndarray, np.ndarray],
+    volume: VolumeParameters,
+) -> np.ndarray:
+    real_x, real_y, real_z = axes
+    shape, (cx, cy, cz), (hx, hy, hz) = volume
+    if shape == CORE_LAYER_VOLUME_CYLINDER:
+        radial = np.sqrt((real_x - cx) ** 2 + (real_y - cy) ** 2)
+        return (radial <= hx) & (np.abs(real_z - cz) <= hz)
     if shape == CORE_LAYER_VOLUME_SPHERE:
-        return _sphere_mask(real_x, real_y, real_z, structure, prefix)
-    return _box_mask(real_x, real_y, real_z, structure, prefix)
-
-
-def _box_mask(real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray, structure: dict[str, Any], prefix: str) -> np.ndarray:
-    center = _box_center(structure, prefix)
-    size = _box_size(structure, prefix)
-    return (
-        (np.abs(real_x - center[0]) <= size[0] * 0.5)
-        & (np.abs(real_y - center[1]) <= size[1] * 0.5)
-        & (np.abs(real_z - center[2]) <= size[2] * 0.5)
-    )
-
-
-def _box_coordinate(real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray, structure: dict[str, Any]) -> np.ndarray:
-    center = _box_center(structure, "")
-    half_size = np.maximum(np.asarray(_box_size(structure, ""), dtype=float) * 0.5, 1e-9)
-    offsets = np.stack((np.abs(real_x - center[0]), np.abs(real_y - center[1]), np.abs(real_z - center[2])))
-    return np.max(offsets / half_size.reshape((-1,) + (1,) * real_x.ndim), axis=0).astype(np.float32)
-
-
-def _cylinder_coordinate(real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray, structure: dict[str, Any]) -> np.ndarray:
-    center = _box_center(structure, "")
-    radial = np.hypot(real_x - center[0], real_y - center[1]) / max(_radius(structure, ""), 1e-9)
-    axial = np.abs(real_z - center[2]) / max(_positive(structure, CORE_LAYER_HEIGHT_KEY) * 0.5, 1e-9)
-    return np.maximum(radial, axial).astype(np.float32, copy=False)
-
-
-def _sphere_coordinate(real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray, structure: dict[str, Any]) -> np.ndarray:
-    center = _box_center(structure, "")
-    distance = np.sqrt((real_x - center[0]) ** 2 + (real_y - center[1]) ** 2 + (real_z - center[2]) ** 2)
-    return (distance / max(_radius(structure, ""), 1e-9)).astype(np.float32, copy=False)
-
-
-def _cylinder_mask(real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray, structure: dict[str, Any], prefix: str) -> np.ndarray:
-    center = _box_center(structure, prefix)
-    radius = _radius(structure, prefix)
-    height = _positive(structure, f"{prefix}{CORE_LAYER_HEIGHT_KEY}")
-    radial = np.sqrt((real_x - center[0]) ** 2 + (real_y - center[1]) ** 2)
-    return (radial <= radius) & (np.abs(real_z - center[2]) <= height * 0.5)
-
-
-def _sphere_mask(real_x: np.ndarray, real_y: np.ndarray, real_z: np.ndarray, structure: dict[str, Any], prefix: str) -> np.ndarray:
-    center = _box_center(structure, prefix)
-    radius = _radius(structure, prefix)
-    distance = np.sqrt((real_x - center[0]) ** 2 + (real_y - center[1]) ** 2 + (real_z - center[2]) ** 2)
-    return distance <= radius
+        distance = np.sqrt((real_x - cx) ** 2 + (real_y - cy) ** 2 + (real_z - cz) ** 2)
+        return distance <= hx
+    return (np.abs(real_x - cx) <= hx) & (np.abs(real_y - cy) <= hy) & (np.abs(real_z - cz) <= hz)
 
 
 def _box_center(structure: dict[str, Any], prefix: str) -> tuple[float, float, float]:

@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QComboBox, QLabel, QPushButton, QWidget
 from constants import MESH_UNIT_COMBO_WIDTH, STICKY_MESH_INPUT_WIDTH
 from source_behavior_fixtures import containing_layout, select_mode, clean_widgets as clean_widgets
@@ -13,7 +14,7 @@ from ui_components.collapsible_group_box import CollapsibleGroupBox
 
 def test_status_action_row_has_no_generation_controls(window):
     status = window.status_frame
-    for button in (window.sticky_preview_btn, window.sticky_generate_btn, window.sticky_output_btn):
+    for button in (window.sticky_generate_btn, window.sticky_output_btn):
         assert not status.isAncestorOf(button)
     assert status.isAncestorOf(window.status_stop_button)
 
@@ -60,36 +61,29 @@ def test_resize_refresh_does_not_force_synchronous_full_repaints():
     layout.activate.assert_called_once_with()
 
 
-def test_p_preview_precedes_generate_and_uses_preview_path(window, monkeypatch):
+def test_preview_command_and_shortcut_are_removed(window):
     select_mode(window, "lattice", "Normal")
-    calls = []
-    monkeypatch.setattr(window, "run_parametric_generator", lambda mode: calls.append(mode))
-    row = containing_layout(window.generation_actions_group.layout(), window.sticky_preview_btn)
-    assert row.indexOf(window.sticky_preview_btn) < row.indexOf(window.sticky_generate_btn)
-    assert window.sticky_preview_btn.text() == "P"
-    from ui_components.sticky_actions_bar import _make_preview_button
-    probe = _make_preview_button(window)
-    probe.setParent(window)
-    assert "mesh-free beam geometry" in probe.toolTip()
-    window.sticky_preview_btn.click()
-    assert calls == ["Normal"]
+    assert all(button.text() != "P" for button in window.feature_workbench.command_bar.findChildren(QPushButton))
+    assert all(shortcut.key() != QKeySequence("F5") for shortcut in window.findChildren(QShortcut))
+    assert window.status.text() == ""
 
 
-def test_export_actions_keep_surface_fem_and_step_paths_distinct(window, monkeypatch):
+def test_export_actions_keep_surface_and_step_paths_distinct(window, monkeypatch):
     calls = []
     # Each menu widget invokes a dedicated owner method; replace the export dependencies.
     monkeypatch.setattr(window, "_save_current_surface_mesh", lambda value: calls.append("surface"))
-    monkeypatch.setattr(window.page_builder, "open_fem_mesh_dialog", lambda: calls.append("fem"))
     monkeypatch.setattr(window, "_select_step_solid_filename", lambda: calls.append("step") or "")
     monkeypatch.setattr(window, "current_mesh", object())
     menu = window.sticky_output_btn.menu()
     buttons = menu.actions()
     labels = [button.text() for button in buttons]
-    assert labels.index("Surface") < labels.index("FEM Mesh") < labels.index("STEP")
-    for label in ("Surface", "FEM Mesh", "STEP"):
+    assert "FEM Mesh" not in labels
+    assert labels.index("Surface") < labels.index("STEP")
+    for label in ("Surface", "STEP"):
         buttons[labels.index(label)].trigger()
-    assert calls == ["surface", "fem", "step"]
-    assert window.sticky_mesh_input.width() == STICKY_MESH_INPUT_WIDTH == 54
+    assert calls == ["surface", "step"]
+    assert window.sticky_mesh_input.width() == STICKY_MESH_INPUT_WIDTH
+    assert window.sticky_mesh_input.size() == window.sticky_mesh_quality_combo.size()
 
 
 def test_solid_phase_right_click_path_stays_removed(window):
@@ -114,9 +108,15 @@ def test_active_generate_button_is_removed(window):
 
 def test_auto_mesh_replaces_sticky_mesh_label(window):
     row = window.sticky_actions_group.layout()
-    assert row.indexOf(window.sticky_mesh_auto_btn) < row.indexOf(window.sticky_mesh_input)
+    stack = window.sticky_mesh_value_stack
+    assert stack.indexOf(window.sticky_mesh_input) >= 0
+    assert stack.indexOf(window.sticky_mesh_quality_combo) >= 0
+    value_row = containing_layout(row, stack)
+    value_group = row.itemAt(row.indexOf(window.sticky_mesh_auto_btn) + 1).widget()
+    assert value_group.layout() is value_row
+    assert value_row.spacing() == 1
     assert not hasattr(window, "sticky_mesh_label")
-    assert window.sticky_cad_mesh_btn.text() == "Mesh"
+    assert window.sticky_cad_mesh_btn.text() == "Regions"
 
 
 def test_display_group_owns_mesh_edges_toggle(window):
@@ -147,9 +147,10 @@ def test_status_bar_text_is_selectable(window):
     assert window.status.cursor().shape() == Qt.IBeamCursor
 
 
-def test_status_stop_button_follows_sound_button(window):
+def test_status_bar_keeps_info_and_sound_after_scrolling_text(window):
     row = window.status_frame.layout()
-    assert row.indexOf(window.status_message_button) < row.indexOf(window.sound_button) < row.indexOf(window.status_stop_button)
+    assert row.indexOf(window.status) < row.indexOf(window.status_message_button)
+    assert row.indexOf(window.status_message_button) < row.indexOf(window.sound_button)
 
 
 def test_status_stop_only_uses_the_shared_stop_owner(window, monkeypatch):
@@ -172,7 +173,7 @@ def test_status_stop_only_uses_the_shared_stop_owner(window, monkeypatch):
 
 def test_contextual_model_and_camera_controls_remain_available(window):
     from ui_components.render_camera_constants import CAMERA_VIEW_BUTTON_NAMES
-    assert window.generation_actions_group.isAncestorOf(window.sticky_preview_btn)
-    assert window.generation_actions_group.isAncestorOf(window.sticky_output_btn)
+    assert window.generation_actions_group.isAncestorOf(window.sticky_generate_btn)
+    assert window.feature_workbench.command_bar.isAncestorOf(window.sticky_output_btn)
     assert set(CAMERA_VIEW_BUTTON_NAMES) <= set(window.view_buttons)
     assert all(window.view_group.isAncestorOf(window.view_buttons[name]) for name in CAMERA_VIEW_BUTTON_NAMES)

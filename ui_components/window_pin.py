@@ -5,14 +5,22 @@ import sys
 from ctypes import wintypes
 from functools import cache
 
-from PySide6.QtCore import QPointF, Qt, QSignalBlocker
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QSignalBlocker
+from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPainterPath, QPen, QRegion
 from PySide6.QtWidgets import QApplication, QAbstractButton, QStyle, QStyleOptionFocusRect, QWidget
 
-CAPTION_SIZE = 25
-TITLE_INSET = 8
-ICON_SIZE = 16
-ICON_GAP = 5
+CAPTION_SIZE = 35
+CAPTION_BUTTON_WIDTH = 25
+CAPTION_BACKGROUND = "#EFEFEF"
+CAPTION_SEPARATOR = "#D5DBE2"
+OUTLINE_COLOR = "#8793A1"
+OUTLINE_RADIUS = 8
+TITLE_INSET = 4
+ICON_INSET = 8
+ICON_SIZE = 20
+ICON_GAP = 3
+ICON_BOTTOM_PADDING = 3
+TITLE_POINT_SIZE = 9.5
 
 
 @cache
@@ -75,8 +83,9 @@ class _CaptionButton(QAbstractButton):
         super().__init__(parent if parent is not None else window)
         self.owner = window
         self.action = action
-        self.setFixedSize(CAPTION_SIZE, CAPTION_SIZE)
+        self.setFixedSize(CAPTION_BUTTON_WIDTH, getattr(window, "integrated_caption_height", CAPTION_SIZE))
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setMouseTracking(True)
         self.setObjectName("WindowCaption" + action.title())
 
     def refresh_language(self):
@@ -107,7 +116,7 @@ class _CaptionButton(QAbstractButton):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        hot = self.underMouse()
+        hot = self.isVisible() and self.rect().contains(self.mapFromGlobal(QCursor.pos()))
         selected = self.isChecked()
         if hot and self.isDown():
             painter.fillRect(self.rect(), QColor(0, 0, 0, 16))
@@ -135,23 +144,24 @@ class _CaptionButton(QAbstractButton):
             pen.setCapStyle(Qt.PenCapStyle.FlatCap)
             painter.setPen(pen)
             ratio = painter.device().devicePixelRatioF()
-            center = round(CAPTION_SIZE * ratio) / (2 * ratio)
-            painter.translate(center, center)
+            center_x = round(self.width() * ratio) / (2 * ratio)
+            center_y = round(self.height() * ratio) / (2 * ratio)
+            painter.translate(center_x, center_y)
             painter.drawLine(QPointF(-4.5, -4.5), QPointF(4.5, 4.5))
             painter.drawLine(QPointF(-4.5, 4.5), QPointF(4.5, -4.5))
         elif self.action == "help":
             painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "?")
         else:
-            painter.translate((self.width() - 10) / 2, (self.height() - 10) / 2)
+            painter.translate(self.width() / 2, self.height() / 2)
             if self.action == "minimize":
-                painter.drawLine(0, 5, 9, 5)
+                painter.drawLine(-4, 0, 5, 0)
             elif self.owner.isMaximized():
-                painter.drawLine(2, 0, 9, 0)
-                painter.drawLine(9, 0, 9, 7)
-                painter.drawLine(2, 0, 2, 1)
-                painter.drawRect(0, 2, 7, 7)
+                painter.drawLine(-2, -5, 5, -5)
+                painter.drawLine(5, -5, 5, 2)
+                painter.drawLine(-2, -5, -2, -4)
+                painter.drawRect(-4, -3, 7, 7)
             else:
-                painter.drawRect(0, 0, 9, 9)
+                painter.drawRect(-4, -5, 9, 9)
 
     def _draw_pin(self, painter):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -169,6 +179,10 @@ class _CaptionButton(QAbstractButton):
 
     def enterEvent(self, event):
         super().enterEvent(event)
+        self.update()
+
+    def mouseMoveEvent(self, event):
+        super().mouseMoveEvent(event)
         self.update()
 
     def leaveEvent(self, event):
@@ -191,14 +205,42 @@ class WindowPinButton(_CaptionButton):
         self.refresh_language()
 
 
+class _WindowOutline(QWidget):
+    """Paint the perimeter inside the compositor's clip."""
+
+    def __init__(self, owner, rounded):
+        super().__init__(owner)
+        self.rounded = rounded
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.hide()
+
+    def resizeEvent(self, event):
+        outer = self.rect()
+        band = OUTLINE_RADIUS if self.rounded else 1
+        self.setMask(QRegion(outer).subtracted(QRegion(outer.adjusted(band, band, -band, -band))))
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        if self.rounded:
+            inset = 1.5
+            bounds = QRectF(self.rect()).adjusted(inset, inset, -inset, -inset)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QPen(QColor(OUTLINE_COLOR), 1))
+            painter.drawRoundedRect(bounds, OUTLINE_RADIUS - inset, OUTLINE_RADIUS - inset)
+        else:
+            painter.fillRect(event.rect(), QColor(OUTLINE_COLOR))
+
+
 class WindowCaption(QWidget):
     """Title, independent pin, and the window's supported frame actions."""
 
-    def __init__(self, window):
+    def __init__(self, window, *, rounded=False):
         super().__init__(window)
         self.owner = window
         self.setObjectName("WindowCaption")
-        self.title_font = QFont("Segoe UI", 9)
+        self.title_font = QFont("Segoe UI", weight=QFont.Weight.Normal)
+        self.title_font.setPointSizeF(TITLE_POINT_SIZE)
+        self.outline = _WindowOutline(window, rounded)
         self.pin = WindowPinButton(window, self)
         self.actions = {}
         for action, callback in (
@@ -210,7 +252,7 @@ class WindowCaption(QWidget):
             button = _CaptionButton(window, action, self)
             button.clicked.connect(callback)
             self.actions[action] = button
-        self.setFixedHeight(CAPTION_SIZE)
+        self.setFixedHeight(getattr(window, "integrated_caption_height", CAPTION_SIZE))
         self.sync()
 
     def sync(self):
@@ -225,15 +267,24 @@ class WindowCaption(QWidget):
             button = self.actions[action]
             button.setVisible(bool(flags & hint))
             if flags & hint:
-                right -= CAPTION_SIZE
+                right -= CAPTION_BUTTON_WIDTH
                 button.move(right, 0)
                 button.refresh_language()
-        self.pin.move(right - CAPTION_SIZE, 0)
-        self.pin.refresh_language()
+        pin_visible = getattr(self.owner, "integrated_caption_pin", True)
+        self.pin.setVisible(pin_visible)
+        if pin_visible:
+            right -= CAPTION_BUTTON_WIDTH
+            self.pin.move(right, 0)
+            self.pin.refresh_language()
+        self._title_right = right
         self.update()
 
     def resizeEvent(self, event):
         self.sync()
+
+    def icon_rect(self):
+        top = self.height() - 1 - ICON_BOTTOM_PADDING - ICON_SIZE
+        return QRect(ICON_INSET, top, ICON_SIZE, ICON_SIZE)
 
     def toggle_maximized(self):
         if self.owner.isMaximized():
@@ -247,19 +298,25 @@ class WindowCaption(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.fillRect(self.rect(), self.owner.palette().window().color())
+        title_height = self.height() - 1
+        painter.fillRect(event.rect(), QColor(CAPTION_BACKGROUND))
+        painter.fillRect(0, title_height, self.width(), 1, QColor(CAPTION_SEPARATOR))
         left = TITLE_INSET
         icon = self.owner.windowIcon()
+        icon_rect = self.icon_rect()
         if not icon.isNull():
-            icon.paint(painter, left, (CAPTION_SIZE - ICON_SIZE) // 2, ICON_SIZE, ICON_SIZE)
-            left += ICON_SIZE + ICON_GAP
+            icon.paint(painter, icon_rect)
+            left = icon_rect.right() + 1 + ICON_GAP
         painter.setPen(self.owner.palette().windowText().color())
         painter.setFont(self.title_font)
-        bounds = self.rect().adjusted(left, 0, 0, 0)
-        bounds.setWidth(max(0, self.pin.x() - left - ICON_GAP))
-        title = painter.fontMetrics().elidedText(self.owner.windowTitle(),
-                                                Qt.TextElideMode.ElideRight, bounds.width())
-        painter.drawText(bounds, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, title)
+        bounds = QRect(left, 0, max(0, self._title_right - left - ICON_GAP), title_height)
+        metrics = painter.fontMetrics()
+        title = metrics.elidedText(self.owner.windowTitle(), Qt.TextElideMode.ElideRight, bounds.width())
+        ink = metrics.tightBoundingRect(title)
+        baseline = icon_rect.y() + icon_rect.height() / 2 - (ink.top() + ink.height() / 2)
+        ratio = painter.device().devicePixelRatioF()
+        painter.setClipRect(bounds)
+        painter.drawText(QPointF(left, round(baseline * ratio) / ratio), title)
 
     def mousePressEvent(self, event):
         handle = self.owner.windowHandle()

@@ -1,93 +1,13 @@
 """Porous inspector pages using shared workbench form helpers."""
 
-from .catalog import MODES
-from PySide6.QtWidgets import QCheckBox, QGridLayout, QLabel
+from PySide6.QtWidgets import QCheckBox, QLabel
 
 from localization import PAGE_TITLES
-from services.advanced_porous_registry import ADVANCED_POROUS_MODES, get_advanced_porous_generator
+from services.advanced_porous_registry import get_advanced_porous_generator
 from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X_LABEL, SAMPLE_WIDTH_Y_LABEL
-from ui_components.collapsible_group_box import create_collapsible_group_box
 
 
 class PorousPageMixin:
-    def _create_boundary_layers_group(self, mode: str):
-        from PySide6.QtWidgets import QHBoxLayout, QLabel, QCheckBox, QComboBox, QLineEdit
-        from PySide6.QtGui import QDoubleValidator, QLocale
-
-        group = create_collapsible_group_box("Boundary Layers")
-        layout = group.layout()
-
-        enable_layout = QHBoxLayout()
-        enable_cb = QCheckBox("Enable Boundary Layers")
-        self.app.inputs[f"{mode}_boundary_layers_en"] = enable_cb
-        enable_layout.addWidget(enable_cb)
-        layout.addLayout(enable_layout)
-
-        dir_layout = QHBoxLayout()
-        dir_lbl = QLabel("Direction")
-        dir_combo = QComboBox()
-        dir_combo.addItems(["Outward", "Inward"])
-        self.app.inputs[f"{mode}_boundary_layer_direction"] = dir_combo
-        dir_layout.addWidget(dir_lbl)
-        dir_layout.addWidget(dir_combo)
-        layout.addLayout(dir_layout)
-
-        thick_layout = QHBoxLayout()
-        thick_lbl = QLabel("Thickness")
-        thick_field = QLineEdit("1.0")
-        validator = QDoubleValidator(0.01, 100.0, 2)
-        validator.setLocale(QLocale(QLocale.C))
-        thick_field.setValidator(validator)
-        self.app.inputs[f"{mode}_boundary_layer_thickness"] = thick_field
-        thick_layout.addWidget(thick_lbl)
-        thick_layout.addWidget(thick_field)
-        layout.addLayout(thick_layout)
-
-        sides_layout = QGridLayout()
-        xmin_cb = QCheckBox("X Min")
-        xmax_cb = QCheckBox("X Max")
-        ymin_cb = QCheckBox("Y Min")
-        ymax_cb = QCheckBox("Y Max")
-        zmin_cb = QCheckBox("Z Min")
-        zmax_cb = QCheckBox("Z Max")
-        radial_cb = QCheckBox("Radial")
-        sphere_cb = QCheckBox("Sphere")
-
-        self.app.inputs[f"{mode}_boundary_layer_xmin"] = xmin_cb
-        self.app.inputs[f"{mode}_boundary_layer_xmax"] = xmax_cb
-        self.app.inputs[f"{mode}_boundary_layer_ymin"] = ymin_cb
-        self.app.inputs[f"{mode}_boundary_layer_ymax"] = ymax_cb
-        self.app.inputs[f"{mode}_boundary_layer_zmin"] = zmin_cb
-        self.app.inputs[f"{mode}_boundary_layer_zmax"] = zmax_cb
-        self.app.inputs[f"{mode}_boundary_layer_radial"] = radial_cb
-        self.app.inputs[f"{mode}_boundary_layer_sphere"] = sphere_cb
-
-        sides_layout.addWidget(xmin_cb, 0, 0)
-        sides_layout.addWidget(xmax_cb, 0, 1)
-        sides_layout.addWidget(ymin_cb, 1, 0)
-        sides_layout.addWidget(ymax_cb, 1, 1)
-        sides_layout.addWidget(zmin_cb, 2, 0)
-        sides_layout.addWidget(zmax_cb, 2, 1)
-        sides_layout.addWidget(radial_cb, 3, 0)
-        sides_layout.addWidget(sphere_cb, 3, 1)
-
-        layout.addLayout(sides_layout)
-
-        def _sync(state):
-            enabled = bool(state)
-            dir_combo.setEnabled(enabled)
-            thick_field.setEnabled(enabled)
-            for cb in (xmin_cb, xmax_cb, ymin_cb, ymax_cb, zmin_cb, zmax_cb, radial_cb, sphere_cb):
-                cb.setEnabled(enabled)
-
-        enable_cb.toggled.connect(_sync)
-        _sync(False)
-
-        return group
-
-    def _porous_live_modes(self) -> set[str]:
-        return set(MODES)
-
     def _create_advanced_porous_page(self, mode):
         generator = get_advanced_porous_generator(mode)
         scroll, _, layout = self._make_scroll_page()
@@ -322,17 +242,3 @@ class PorousPageMixin:
             "- Export uses the normal STL pipeline.\n\n"
             f"Registered parameters:\n{details}"
         )
-
-    def _bind_porous_equation(self, mode, box):
-        def _update():
-            self._set_equation_text(box, self._porous_equation_text(mode))
-
-        self.app.inputs[f"{mode}_custom_enabled"].toggled.connect(lambda _checked: _update())
-        self.app.inputs[f"{mode}_custom_eq"].textChanged.connect(_update)
-        twist_toggle = self.app.inputs.get(f"{mode}_twist_enabled")
-        generated_toggle = self.app.inputs.get(f"{mode}_twist_after_generated")
-        if twist_toggle is not None:
-            twist_toggle.toggled.connect(lambda _checked: _update())
-        if generated_toggle is not None:
-            generated_toggle.toggled.connect(lambda _checked: _update())
-        _update()

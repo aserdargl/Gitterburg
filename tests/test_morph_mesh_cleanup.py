@@ -30,6 +30,16 @@ def test_main_body_selection_uses_volume_not_triangle_count():
     assert kept.is_watertight and kept.volume == pytest.approx(8)
 
 
+def test_main_body_selection_handles_shells_touching_at_an_edge():
+    main = trimesh.creation.box(bounds=[[0, 0, 0], [2, 2, 2]])
+    island = trimesh.creation.box(bounds=[[2, 2, 0], [3, 3, 2]])
+    mesh = trimesh.util.concatenate((main, island))
+    mesh.merge_vertices()
+    kept, removed = retain_morph_body(mesh)
+    assert removed == 1
+    assert kept.is_watertight and kept.volume == pytest.approx(8)
+
+
 def test_disk_component_selection_joins_across_blocks_before_filtering(tmp_path):
     main = trimesh.creation.box(bounds=[[0, 0, 0], [2, 2, 2]])
     island = trimesh.creation.icosphere(subdivisions=1, radius=.1)

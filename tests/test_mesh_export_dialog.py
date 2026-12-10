@@ -46,8 +46,13 @@ class MeshExportDialogTest(unittest.TestCase):
 
     def test_shared_no_scroll_dropdown_uses_the_light_popup_family(self) -> None:
         """Dialog-owned selectors must not fall back to the native dark popup."""
+        # The shared popup style lives on the popup view; the closed combo
+        # keeps its own form style.
         combo = _NoScrollComboBox()
-        self.assertIn(standard_dropdown_popup_style(), combo.styleSheet())
+        view = combo.view()
+        self.assertIn(standard_dropdown_popup_style("QAbstractItemView"), view.styleSheet())
+        self.assertIn(standard_dropdown_popup_style("QListView"), view.styleSheet())
+        self.assertEqual("#f8fafc", view.palette().color(view.palette().ColorRole.Base).name())
 
 
 def test_direct_3mf_skips_format_dialog_and_replaces_stl_suffix(tmp_path, monkeypatch):

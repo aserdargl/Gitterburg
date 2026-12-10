@@ -9,6 +9,8 @@ from PySide6.QtWidgets import (
     QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
+from ui_components.form_controls import with_stepper_unit
+
 from services.solid_primitive_constants import (
     SOLID_BOX, SOLID_MAX_DIMENSION_MM, SOLID_MIN_DIMENSION_MM, SOLID_PLANES,
     SOLID_SURFACE_LABELS, SOLID_SURFACE_PICK_HINT, SOLID_SURFACE_PICK_LABEL,
@@ -73,7 +75,7 @@ class SolidPropertiesPanel(QWidget):
         control.setDecimals(2)
         control.setSuffix(" mm")
         control.setKeyboardTracking(False)
-        form.addRow(label, control)
+        form.addRow(label, with_stepper_unit(control))
         self.controls[key] = control
 
     def _add_surface(self, form: QFormLayout) -> None:
@@ -124,8 +126,7 @@ class SolidPropertiesPanel(QWidget):
     def _set_dimension_visibility(self, kind: str) -> None:
         form = self._form_layout()
         for key, shown in self._visible_dimensions(kind).items():
-            form.labelForField(self.controls[key]).setVisible(shown)
-            self.controls[key].setVisible(shown)
+            form.setRowVisible(self.controls[key].parentWidget(), shown)
 
     def _form_layout(self) -> QFormLayout:
         return self.layout().itemAt(0).layout()

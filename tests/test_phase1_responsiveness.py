@@ -24,7 +24,6 @@ from ui_components.region_designer_preview_mixin import RegionDesignerPreviewMix
 from ui_components.region_studio_contacts_mixin import RegionStudioContactsMixin
 from ui_components.region_studio_generation_mixin import RegionStudioGenerationMixin
 from ui_components.texture_selection_mixin import TextureSelectionMixin
-from ui_components.topology_workspace import TopologyWorkspace
 
 
 def delayed(value, app):
@@ -130,34 +129,6 @@ def test_studio_result_loading_responsiveness(monkeypatch, qt_application, tmp_p
     host._region_studio_generation_cleanup.assert_called_once()
 
 
-def test_topology_preprocessing_and_export(monkeypatch, qt_application, tmp_path):
-    app = TaskHost()
-    mesh = pv.Sphere(theta_resolution=24, phi_resolution=24)
-    page = SimpleNamespace(status=QLabel(), sync_actions=Mock())
-    committed = []
-    host = SimpleNamespace(app=app, page=page, cancel_region_edit=Mock(), _commit_source=gui_callback(qt_application, lambda surface, name: committed.append(surface)))
-    original = pv.PolyData.clean
-    def clean(mesh, *args, **kwargs):
-        assert QThread.currentThread() != qt_application.thread()
-        sleep(.3)
-        return original(mesh, *args, **kwargs)
-    monkeypatch.setattr(pv.PolyData, "clean", clean)
-    responsive(app, lambda: TopologyWorkspace.set_source(host, mesh, "sphere"), "topology preprocessing")
-    assert committed[0].n_cells == mesh.n_cells
-    host.busy = False
-    host.output = SimpleNamespace(surface=committed[0])
-    target = tmp_path / "result.stl"
-    monkeypatch.setattr("ui_components.topology_workspace.get_save_file_name", lambda *a: str(target))
-    original_save = pv.PolyData.save
-    def save(mesh, *args, **kwargs):
-        assert QThread.currentThread() != qt_application.thread()
-        sleep(.3)
-        return original_save(mesh, *args, **kwargs)
-    monkeypatch.setattr(pv.PolyData, "save", save)
-    responsive(app, lambda: TopologyWorkspace.export_result(host), "topology STL export")
-    assert pv.read(target).n_cells == mesh.n_cells
-
-
 class HistoryHost(TextureSelectionMixin, TaskHost):
     def _restore_texture_preview_mesh(self):
         pass
@@ -229,31 +200,6 @@ def test_studio_standalone_cache_load(monkeypatch, qt_application):
     host = SimpleNamespace(app=app, _region_studio_clear_region_model_cache=Mock())
     responsive(app, lambda: RegionStudioGenerationMixin._region_studio_load_region_model_cache(host), "standalone region cache")
     assert app.region_studio_region_model_cache == value.cache
-
-
-def test_topology_mesh_preparation_progress(monkeypatch, qt_application):
-    app = TaskHost()
-    mesh = pv.ImageData(dimensions=(3, 3, 3)).cast_to_unstructured_grid()
-    domain = SimpleNamespace(mesh=mesh)
-    committed, progress = [], []
-    page = SimpleNamespace(settings=lambda: object(), progress=Mock(), reveal_section=Mock(), sync_actions=Mock())
-    host = SimpleNamespace(app=app, page=page, source=pv.Cube(), busy=False, editing=False,
-                           _mesh_completed=gui_callback(qt_application, committed.append),
-                           _progress=gui_callback(qt_application, lambda *args: progress.append(args)))
-
-    def prepare(source, settings, *, progress, cancelled):
-        assert QThread.currentThread() != qt_application.thread()
-        progress(20, "Preparing...", None)
-        sleep(.3)
-        assert not cancelled()
-        return Result.ok(domain)
-
-    monkeypatch.setattr("ui_components.topology_workspace.prepare_topology_mesh", prepare)
-    responsive(app, lambda: TopologyWorkspace.preview_mesh(host), "topology solver mesh + surface")
-    assert committed[0][0].value is domain
-    assert committed[0][1].n_cells > 0
-    assert progress[0][:2] == (20, "Preparing...")
-    assert not host._preparing
 
 
 def make_history_host(path, app):

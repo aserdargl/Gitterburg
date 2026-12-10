@@ -47,7 +47,7 @@ def test_export_notification_has_required_actions_and_timeout(monkeypatch, tmp_p
 
 
 def test_main_stl_export_shows_export_notification(monkeypatch):
-    from ui_components import main_window_geometry_project_mixin as module
+    from ui_components import geometry_product_export_mixin as module
 
     host = MainWindowGeometryProjectMixin()
     host._current_export_sources = Mock(return_value=(object(), object()))

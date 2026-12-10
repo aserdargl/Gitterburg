@@ -4,7 +4,6 @@ from PySide6.QtWidgets import QAbstractButton
 
 from .compact_button_tooltip_constants import (
     AXIS_SELECTION_TOOLTIP,
-    AXIS_VIEW_TOOLTIP,
     COLOR_PICKER_TOOLTIP,
     COLOR_SWATCH_TOOLTIP,
     LANGUAGE_BUTTON_TOOLTIPS,
@@ -27,11 +26,6 @@ def set_language_button_purpose(button: QAbstractButton, language: str) -> None:
 def set_axis_selection_purpose(button: QAbstractButton, axis: str) -> None:
     """Describe a compact axis selection button."""
     set_button_purpose(button, AXIS_SELECTION_TOOLTIP.format(axis=axis))
-
-
-def set_axis_view_purpose(button: QAbstractButton, axis: str) -> None:
-    """Describe a compact camera-axis button."""
-    set_button_purpose(button, AXIS_VIEW_TOOLTIP.format(axis=axis))
 
 
 def set_color_picker_purpose(button: QAbstractButton, target: str) -> None:

@@ -1,9 +1,9 @@
 # Shared bounded quad STEP conversion
 
 The production mesh STEP kernel now attempts bounded triangle pairing for all
-mesh inputs. Desktop mesh/STEP output and browser STEP attachments both use the
-same isolated worker and kernel. Exact imported CAD and native analytic primitives
-continue to use their original CAD geometry. No UI layout or generator is changed.
+mesh inputs. Desktop mesh/STEP output uses the isolated worker and kernel.
+Exact imported CAD and native analytic primitives continue to use their original
+CAD geometry. No UI layout or generator is changed.
 
 ## Geometry and acceptance
 

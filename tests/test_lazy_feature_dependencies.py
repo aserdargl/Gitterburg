@@ -7,8 +7,6 @@ import pytest
 
 
 @pytest.mark.parametrize("module,dependency", [
-    ("services.mesh_workspace", "services.adaptive_tetra_mesher"),
-    ("services.model_volume_mesh", "services.adaptive_tetra_mesher"),
     ("core.porous", "trimesh"),
     ("services.model_generator_service", "services.model_generation_result"),
     ("services.weierstrass_surfaces", "scipy.spatial"),

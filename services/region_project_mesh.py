@@ -9,6 +9,7 @@ import numpy as np
 
 from constants import DEFAULT_TPMS_ITEM
 from core.analysis import MeshStats
+from core.mesh_edge_incidence import unique_edge_counts
 from services.advanced_porous_registry import ADVANCED_POROUS_MODES
 from services.model_entities import GeneratedModel
 from services.model_generation_result import generate_model_result
@@ -244,12 +245,9 @@ def _nonmanifold_edge_count(mesh: Any) -> int:
     if faces_raw.size == 0 or faces_raw.size % 4 != 0:
         return 0
     faces = faces_raw.reshape(-1, 4)[:, 1:4]
-    edge_to_faces: dict[tuple[int, int], int] = {}
-    for face in faces:
-        for left, right in ((face[0], face[1]), (face[1], face[2]), (face[2], face[0])):
-            key = (min(int(left), int(right)), max(int(left), int(right)))
-            edge_to_faces[key] = edge_to_faces.get(key, 0) + 1
-    return sum(1 for owner_count in edge_to_faces.values() if owner_count > 2)
+    edges = faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+    _, counts = unique_edge_counts(edges)
+    return int(np.count_nonzero(counts > 2))
 
 def _components_are_spatially_separate(components: list[Any]) -> bool:
     if len(components) <= 1:

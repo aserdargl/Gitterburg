@@ -83,7 +83,6 @@ def test_chunked_section_render_does_not_require_materialization():
     host.current_model = SimpleNamespace(mesh_chunks=(object(),))
     host.current_mesh_parts = (pv.Cube().triangulate(),)
     host._scalar_overlay_enabled = lambda: False
-    host._solid_volume_for_display = lambda: None
     assert host._chunked_render_allowed()
     host._prepare_chunked_scene = Mock()
     host._style_main_mesh_actor = Mock()
@@ -95,14 +94,15 @@ def test_chunked_section_render_does_not_require_materialization():
     assert len(host.current_region_mesh_actors) == 1
     assert host.current_mesh_actor.GetMapper().GetStatic()
 
-@pytest.mark.parametrize("dragging", [False, True])
-def test_section_clipping_is_visible_before_area_calculation_starts(dragging):
+@pytest.mark.parametrize(("dragging", "cap_enabled"), [(False, False), (True, False), (True, True)])
+def test_section_clipping_is_visible_before_area_calculation_starts(dragging, cap_enabled):
     host = RenderMixin()
     mapper = vtk.vtkPolyDataMapper()
     actor = vtk.vtkActor()
     actor.SetMapper(mapper)
     host.current_mesh_actor = actor
     host.section_enabled = True
+    host.section_cap_enabled = cap_enabled
     host._section_interaction_active = dragging
     normal, origin = (0, 0, 1), (0, 0, 0)
     host._section_plane_definition = lambda: (normal, origin)
@@ -112,7 +112,7 @@ def test_section_clipping_is_visible_before_area_calculation_starts(dragging):
     host._schedule_section_area_update = lambda *args: calls.append("area")
     assert host._apply_fast_section_plane()
     assert mapper.GetNumberOfClippingPlanes() == 1
-    assert calls == (["render", "refresh"] if dragging else ["render", "refresh", "area"])
+    assert calls == (["render", "refresh"] if dragging and not cap_enabled else ["render", "refresh", "area"])
     assert actor.GetVisibility()
 
 def test_section_area_uses_the_shared_background_worker():
@@ -126,13 +126,15 @@ def test_section_area_uses_the_shared_background_worker():
     assert task() == "area"
     host._calculate_section_area.assert_called_once_with(host._pending_section_area_request)
 
-def test_csa_and_section_area_do_not_build_mask_meshes():
+def test_csa_uses_the_surface_section_area():
     host = RenderMixin()
-    host._cross_section_field_area = Mock(return_value=3.25)
-    host._cross_section_mesh_with_quality = Mock(side_effect=AssertionError("Area-only signed field path must not build mask geometry"))
+    host._cross_section_mesh_with_quality = Mock(return_value=(SimpleNamespace(n_cells=2, area=3.25), True))
     host._csa_origin = lambda z: (0, 0, z)
     assert host._csa_area_at_z(0.5) == 3.25
-    host._cross_section_field_area.assert_called_once()
+    host._cross_section_mesh_with_quality.assert_called_once()
+    normal, origin = host._cross_section_mesh_with_quality.call_args.args
+    assert tuple(normal) == (0, 0, 1)
+    assert origin == (0, 0, 0.5)
 
 def test_section_slider_defers_area_until_interaction_finishes():
     host = AppearanceSectionMixin()

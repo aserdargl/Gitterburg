@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 
+from core.rust_backend import RustGridBackend
 from services.merge_methods import MergeContext
 from services.model_service_constants import (
     CORE_LAYER_CENTER_X_KEY,
@@ -23,6 +24,7 @@ CONTACT_CENTER_TOLERANCE = 1.0e-9
 GAUSSIAN_LOCAL_MERGE_KEY = "gaussian_local"
 GAUSSIAN_CENTER_DEFAULT = 0.5
 GAUSSIAN_CENTER_KEYS = ("center_x", "center_y", "center_z")
+_RUST_GEOMETRY = RustGridBackend()
 
 
 @dataclass(frozen=True)
@@ -77,8 +79,13 @@ def fusion_contact_frame(left: dict[str, Any], right: dict[str, Any]) -> FusionC
 
 
 def _normalized_coordinate(values: np.ndarray, frame: FusionContactFrame) -> np.ndarray:
-    coordinate = (np.asarray(values, dtype=np.float32) - frame.start) / frame.span
-    return coordinate if frame.direction > 0.0 else 1.0 - coordinate
+    values = np.asarray(values, dtype=np.float32)
+    reversed_axis = not frame.direction > 0.0
+    coordinate = _RUST_GEOMETRY.merge_axial_coordinate(values, frame.start, frame.span, reversed_axis)
+    if coordinate is not None:
+        return coordinate
+    coordinate = (values - frame.start) / frame.span
+    return 1.0 - coordinate if reversed_axis else coordinate
 
 
 def _normalized_contact_center(

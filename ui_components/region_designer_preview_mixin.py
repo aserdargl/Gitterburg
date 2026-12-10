@@ -17,7 +17,6 @@ from ui_components.export_notification import show_export_notification
 from ui_components.mesh_export_dialog import select_mesh_export_path
 from ui_components.message_dialogs import show_error_box
 
-from services.mesh_exporter import export_mesh
 from services.responsiveness_constants import (
     REGION_DESIGNER_EXPORT_STATUS,
     REGION_DESIGNER_EXPORT_TASK_ID,
@@ -581,35 +580,6 @@ class RegionDesignerPreviewMixin:
             """Render imported R1, R2 surfaces with their assigned colors."""
             self.current_model = preview
             self._render_model(preview)
-
-        def _region_preview_meshes(self, vedo, vertices, faces, overlay_info) -> list:
-            if faces.size == 0:
-                return []
-            meshes = []
-            if isinstance(overlay_info, dict) and overlay_info.get("mode") == "regions":
-                for index, region in enumerate(overlay_info.get("regions", [])):
-                    start = int(region.get("start", 0))
-                    end = int(region.get("end", 0))
-                    region_vertices, region_faces = self._section_preview_geometry(vertices, faces[start:end])
-                    if len(region_faces):
-                        meshes.append(self._make_preview_mesh(vedo, region_vertices, region_faces, self._region_color(index)))
-            elif isinstance(overlay_info, dict) and overlay_info.get("mode") == "region_merge":
-                axis_index = {"X": 0, "Y": 1, "Z": 2}.get(str(overlay_info.get("axis", "X")).upper(), 0)
-                boundaries = [float(value) for value in overlay_info.get("boundaries", [])]
-                centers = vertices[faces].mean(axis=1)[:, axis_index]
-                low = float("-inf")
-                for index, high in enumerate([*boundaries, float("inf")]):
-                    mask = (centers >= low) & (centers <= high if index == len(boundaries) else centers < high)
-                    region_vertices, region_faces = self._section_preview_geometry(vertices, faces[mask])
-                    if len(region_faces):
-                        meshes.append(self._make_preview_mesh(vedo, region_vertices, region_faces, self._region_color(index)))
-                    low = high
-            if not meshes:
-                display_vertices, display_faces = self._section_preview_geometry(vertices, faces)
-                if len(display_faces):
-                    meshes.append(self._make_preview_mesh(vedo, display_vertices, display_faces, self._region_color(0)))
-            self.preview_mesh = meshes[0] if meshes else None
-            return meshes
 
         def _section_preview_geometry(self, vertices, faces):
             from services.region_preview_geometry import section_preview_geometry

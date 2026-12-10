@@ -139,6 +139,5 @@ def test_optional_controllers_none_skip_dependent_operations():
 
 def test_section_without_model_or_mesh_keeps_empty_results():
     host = SimpleNamespace(current_model=None, current_mesh=None)
-    assert RenderSectionMixin._section_signed_field(host) is None
     assert RenderSectionMixin._section_bounds(host) is None
     assert RenderScalarMixin._region_overlay_for_display(host) is None

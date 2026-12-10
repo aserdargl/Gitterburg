@@ -1,14 +1,18 @@
-param([string]$Python = 'D:\MySoftware\Gitterburg\.venv\Scripts\python.exe')
+param([string]$Python = (Join-Path $PSScriptRoot '..\.venv\Scripts\python.exe'))
 
 $ErrorActionPreference = 'Stop'
-$env:GITTERBURG_WORK_DIR = 'D:\GitterburgTemp\tests'
+$sourceRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$runId = [guid]::NewGuid().ToString('N')
+$outputRoot = & $Python -B -c 'from tools.project_test_storage import WINDOWS_TEST_OUTPUT; print(WINDOWS_TEST_OUTPUT)'
+if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the test output directory.' }
+$outputDirectory = Join-Path (Join-Path $outputRoot 'parcali-efficiency_x') "run-${runId}_x"
+$env:GITTERBURG_WORK_DIR = Join-Path $outputDirectory 'work_x'
 $env:TEMP = $env:GITTERBURG_WORK_DIR
 $env:TMP = $env:GITTERBURG_WORK_DIR
 $env:PYTHONDONTWRITEBYTECODE = '1'
-$env:GITTERBURG_APP_DATA_DIR = 'D:\GitterburgTemp\tests\benchmark-appdata'
-$env:GITTERBURG_TEST_ASSET_ROOT = 'D:\MySoftware\Gitterburg'
+$env:GITTERBURG_APP_DATA_DIR = Join-Path $env:GITTERBURG_WORK_DIR 'appdata_x'
+$env:GITTERBURG_TEST_ASSET_ROOT = $sourceRoot
 $env:QT_QPA_PLATFORM = 'offscreen'
-$outputDirectory = Join-Path $PSScriptRoot '..\artifacts\parcali-efficiency'
 New-Item -ItemType Directory -Force $env:GITTERBURG_WORK_DIR | Out-Null
 New-Item -ItemType Directory -Force $outputDirectory | Out-Null
 
@@ -41,3 +45,4 @@ foreach ($operation in @('actors', 'seams')) {
         Invoke-Measurement "$operation-$run" @('tools/benchmark_parcali_efficiency.py', $operation)
     }
 }
+Write-Output "Reports: $outputDirectory"

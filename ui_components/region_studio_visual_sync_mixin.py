@@ -8,7 +8,6 @@ from PySide6.QtWidgets import (
 )
 
 from constants import C_BORDER
-from services.mesh_exporter import export_mesh
 from services.region_project_domain import CAD_BOUNDARY_PADDING_MM, TransitionRecipe
 from services.mesh_spacing import normalized_mesh_spacing
 from services.model_service_constants import (
@@ -17,7 +16,6 @@ from services.model_service_constants import (
 )
 from services.cad_region_mapping import normalized_preserved_shell_thickness
 from services.structure_item_catalog import structure_items_for_family
-from .custom_widgets import _NoScrollSlider
 from .button_styles import compact_toggle_button_style, menu_popup_style
 from .mesh_export_dialog import select_mesh_export_path
 from .region_designer_dialog import (
@@ -40,17 +38,6 @@ def _export_region_project(project, path: str, mesh_format: str) -> str:
 class RegionStudioVisualSyncMixin:
             def _region_studio_opacity_button_style(self, active: bool) -> str:
                 return compact_toggle_button_style(active)
-
-            def _region_studio_toggle_opacity_slider(
-                self,
-                button: QPushButton,
-                slider: _NoScrollSlider,
-                value_label: QLabel,
-                active: bool,
-            ) -> None:
-                slider.setVisible(bool(active))
-                value_label.setVisible(bool(active))
-                button.setStyleSheet(self._region_studio_opacity_button_style(bool(active)))
 
             def _region_studio_card_opacity_changed(self, value: int, value_label: QLabel | None = None) -> None:
                 self.app.region_card_alpha = int(max(0, min(120, int(value))))

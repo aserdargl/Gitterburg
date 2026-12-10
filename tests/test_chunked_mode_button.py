@@ -6,9 +6,10 @@ import os
 
 import pytest
 from PySide6.QtCore import QPoint
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication
 
-from constants import C_BTN_GREEN, C_BTN_RED, PARCALI_BUTTON_LABEL, PARCALI_BUTTON_TOOLTIP
+from constants import C_BTN_GREEN, PARCALI_BUTTON_LABEL, PARCALI_BUTTON_TOOLTIP
 from test_bottom_workbench_layout import window as _window
 
 window = _window
@@ -36,10 +37,12 @@ def test_button_is_neutral_when_off_and_green_when_on(window):
     try:
         button.setChecked(False)
         QApplication.processEvents()
-        assert _background(button) == "#F1F5F9"
+        assert QColor(_background(button)).saturation() < 50
         button.setChecked(True)
         QApplication.processEvents()
-        assert _background(button) == C_BTN_GREEN.upper()
+        active = QColor(_background(button))
+        assert active.saturation() >= 100
+        assert abs(active.hue() - QColor(C_BTN_GREEN).hue()) <= 2
         if os.environ.get("GB_SAVE_CHUNKED_SHOT"):
             window.feature_workbench.command_bar.grab().save(os.environ["GB_SAVE_CHUNKED_SHOT"])
     finally:
@@ -48,14 +51,14 @@ def test_button_is_neutral_when_off_and_green_when_on(window):
 
 
 @pytest.mark.parametrize("width", [1280, 1920])
-def test_button_stays_at_the_right_end_inside_the_bar(window, width):
+def test_button_stays_at_the_end_of_the_commands(window, width):
     window.resize(width, 900)
     for _ in range(4):
         QApplication.processEvents()
     bar = window.feature_workbench.command_bar
     button = window.chunked_generation.button
     assert button.isVisible()
-    assert button.geometry().right() <= bar.width()
+    assert button.geometry().right() == bar.contentsRect().right() - bar.layout().contentsMargins().right()
     others = [w for w in bar.findChildren(type(button)) if w is not button and w.isVisible() and w.parentWidget() is bar]
     assert all(w.geometry().x() < button.geometry().x() for w in others)
 
@@ -66,8 +69,8 @@ def _settle_at(window, width):
         QApplication.processEvents()
 
 
-def test_ram_readout_sits_left_of_the_button_at_its_height(window):
-    from ui_components.command_bar_constants import COMMAND_BUTTON_HEIGHT
+def test_ram_readout_sits_next_to_chunked_toggle_at_its_height(window):
+    from ui_components.command_bar_constants import CHUNKED_READOUT_HEIGHT, COMMAND_BUTTON_HEIGHT
 
     _settle_at(window, 1920)
     controller = window.chunked_generation
@@ -75,13 +78,30 @@ def test_ram_readout_sits_left_of_the_button_at_its_height(window):
     assert readout.isVisible()
     assert readout.parentWidget() is window.feature_workbench.command_bar
     assert readout.width() == readout.full_width
-    assert readout.height() == button.height() == COMMAND_BUTTON_HEIGHT
-    assert readout.geometry().top() == button.geometry().top()
-    assert readout.geometry().right() < button.geometry().left()
-    assert button.geometry().left() - readout.geometry().right() <= 12
+    assert readout.height() == CHUNKED_READOUT_HEIGHT
+    assert button.height() == COMMAND_BUTTON_HEIGHT
+    assert abs(readout.geometry().center().y() - button.geometry().center().y()) <= 1
+    assert 0 < button.geometry().left() - readout.geometry().right() <= 12
     assert "Peak" in readout.displayed_text()
     if os.environ.get("GB_SAVE_CHUNKED_SHOT"):
         window.feature_workbench.command_bar.grab().save(os.environ["GB_SAVE_CHUNKED_SHOT"].replace(".png", "_1920.png"))
+
+
+def test_three_viewport_follows_printing_tabs_without_a_toggle(window, monkeypatch):
+    from unittest.mock import Mock
+    from PySide6.QtWidgets import QPushButton
+
+    viewport = Mock()
+    monkeypatch.setattr(window, "_three_viewport", viewport)
+    window.switch_main_tab("lattice")
+    state = window._collect_left_panel_state()
+    window._apply_left_panel_state_values({**state, "three_viewport": True})
+    assert "three_viewport" not in window._collect_left_panel_state()
+    assert window.findChild(QPushButton, "ThreeViewportButton") is None
+    for tab in ("fdm", "sla", "lattice"):
+        window.switch_main_tab(tab)
+        window.right_preview_stack.setCurrentWidget(window.geometry_preview_panel)
+        viewport.set_enabled.assert_called_with(tab in {"fdm", "sla"})
 
 
 def test_widest_full_text_fits_inside_the_box(window):

@@ -49,9 +49,9 @@ def test_advanced_pattern_owns_one_central_color_control() -> None:
 
 def test_export_path_still_uses_geometry_arrays_only() -> None:
     from types import SimpleNamespace
-    from ui_components.geometry_background_callbacks_mixin import GeometryBackgroundCallbacksMixin
+    from ui_components.geometry_product_export_mixin import GeometryProductExportMixin
     points = np.asarray([[0, 0, 0], [1, 0, 0], [0, 1, 0]])
     mesh = SimpleNamespace(points=points, faces=np.asarray([3, 0, 1, 2]))
-    vertices, faces = GeometryBackgroundCallbacksMixin._export_mesh_arrays(None, mesh)
+    vertices, faces = GeometryProductExportMixin._export_mesh_arrays(None, mesh)
     np.testing.assert_array_equal(vertices, points)
     np.testing.assert_array_equal(faces, [[0, 1, 2]])

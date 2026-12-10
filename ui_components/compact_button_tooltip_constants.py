@@ -5,7 +5,6 @@ LANGUAGE_BUTTON_TOOLTIPS = {
     "TR": "Arayuz dilini Turkce olarak degistir.",
 }
 AXIS_SELECTION_TOOLTIP = "Select the {axis} axis."
-AXIS_VIEW_TOOLTIP = "View the model along the {axis} axis."
 DECREASE_VALUE_TOOLTIP = "Decrease the section position."
 INCREASE_VALUE_TOOLTIP = "Increase the section position."
 COLOR_PICKER_TOOLTIP = "Choose the {target} color."

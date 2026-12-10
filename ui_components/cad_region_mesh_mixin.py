@@ -4,12 +4,11 @@ from services.mesh_spacing import normalized_mesh_spacing
 from ui_components.cad_region_mesh_constants import (
     CAD_MESH_BUTTON_TEXT,
     CAD_MESH_DISABLED_STATUS,
-    CAD_MESH_DISABLED_STYLE,
     CAD_MESH_DISABLED_TOOLTIP,
     CAD_MESH_EMPTY_STATUS,
-    CAD_MESH_ENABLED_STYLE,
     CAD_MESH_ENABLED_TOOLTIP,
 )
+from ui_components.command_button import refresh_command_button
 
 
 CAD_REGION_MODES = frozenset({"Region Studio", "Contacts"})
@@ -25,7 +24,7 @@ class CadRegionMeshMixin:
         button.setText(CAD_MESH_BUTTON_TEXT)
         tooltip = CAD_MESH_ENABLED_TOOLTIP if active else CAD_MESH_DISABLED_TOOLTIP
         button.setToolTip(tooltip)
-        button.setStyleSheet(CAD_MESH_ENABLED_STYLE if active else CAD_MESH_DISABLED_STYLE)
+        refresh_command_button(button)
 
     def apply_sticky_mesh_to_cad_regions(self) -> None:
         """Apply the shared mesh spacing to every active CAD region."""

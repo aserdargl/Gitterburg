@@ -65,23 +65,32 @@ def import_gcode_as_fdm_model(
 
 def parse_gcode_extrusions(content: str, *, mesh_size: float | None = None) -> list[GCodeExtrusionSegment]:
     """Parse G-code and return only positive-extrusion motion segments."""
-    state = _initial_state()
-    segments = []
-    for raw_line in content.splitlines():
+    reader = GCodeExtrusionReader(mesh_size)
+    return [segment for line in content.splitlines() for segment in reader.read(line)]
+
+
+class GCodeExtrusionReader:
+    """Track motion and extrusion modes across successive lines of G-code."""
+
+    def __init__(self, mesh_size: float | None = None):
+        self.state = _initial_state()
+        self.mesh_size = mesh_size
+
+    def read(self, raw_line: str) -> tuple[GCodeExtrusionSegment, ...] | list[GCodeExtrusionSegment]:
         command, params = _parse_line(raw_line)
+        state = self.state
         if command is None:
-            continue
+            return ()
         _update_modes(command, state)
         if command == GCODE_SET_POSITION_COMMAND:
             _apply_set_position(params, state)
-            continue
-        if command in GCODE_POSITION_COMMANDS:
+        elif command in GCODE_POSITION_COMMANDS:
             segment = _move_segment(params, state)
             if segment is not None:
-                segments.append(segment)
+                return (segment,)
         elif command in GCODE_CLOCKWISE_ARC_COMMANDS | GCODE_COUNTERCLOCKWISE_ARC_COMMANDS:
-            segments.extend(_arc_segments(command, params, state, mesh_size))
-    return segments
+            return _arc_segments(command, params, state, self.mesh_size)
+        return ()
 
 
 def parse_gcode_printing_metadata(content: str) -> dict[str, float]:
@@ -437,26 +446,20 @@ def _metrics(
     layer_thickness: float,
     nozzle_diameter: float,
 ) -> dict[str, float | int | bool]:
+    from services.streamed_mesh_geometry import surface_area
+
     return {
         "enabled": bool(vertices.size),
         "layer_thickness": float(layer_thickness),
         "nozzle_diameter": float(nozzle_diameter),
         "layer_count": _layer_count(segments),
         "path_count": len(segments),
-        "surface_area": _surface_area(vertices, faces),
+        "surface_area": surface_area(vertices, faces),
     }
 
 
 def _layer_count(segments: list[GCodeExtrusionSegment]) -> int:
     return len({round(float(segment.end[2]), 6) for segment in segments})
-
-
-def _surface_area(vertices: np.ndarray, faces: np.ndarray) -> float:
-    if vertices.size == 0 or faces.size == 0:
-        return 0.0
-    edge_a = vertices[faces[:, 1]] - vertices[faces[:, 0]]
-    edge_b = vertices[faces[:, 2]] - vertices[faces[:, 0]]
-    return float(np.sum(0.5 * np.linalg.norm(np.cross(edge_a, edge_b), axis=1)))
 
 
 def _model(path: str | Path, vertices: np.ndarray, faces: np.ndarray, metrics: dict) -> GeneratedModel:

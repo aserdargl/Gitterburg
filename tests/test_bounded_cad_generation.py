@@ -8,7 +8,6 @@ from services.disk_mesh_chunks import DiskMeshChunks
 from services.disk_scalar_field import DiskScalarField
 from services.mesh_chunk import MeshChunk
 from services.generated_model_npz import save_generated_model_npz,load_generated_model_npz
-from services.model_mesh_parts import iter_model_mesh_parts
 from services.region_contact_field_merge import merge_contact_region_models
 from test_region_contact_field_merge import _model,_project
 
@@ -23,7 +22,11 @@ def close(model):
 @pytest.mark.parametrize("method",["Voxel Boolean Union","Voxel Boolean Difference","Polynomial Smooth Boolean / IQ Smooth Min"])
 def test_tiled_contact_fields_match_unpartitioned_model(monkeypatch,method):
     sources={"Left":_model(0.,1.),"Right":_model(1.,2.)}
+    # Bounded contact tiling follows the shared Chunked Mode switch only.
+    monkeypatch.setattr("services.streamed_generation_settings._enabled",False)
     full=merge_contact_region_models(_project(method),sources,[])
+    assert not isinstance(getattr(full,"mesh_chunks",None),DiskMeshChunks)
+    monkeypatch.setattr("services.streamed_generation_settings._enabled",True)
     monkeypatch.setattr("services.bounded_contact_merge.current_generation_target_voxels",lambda:400)
     model=merge_contact_region_models(_project(method),sources,[])
     try:

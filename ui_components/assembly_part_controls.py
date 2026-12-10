@@ -6,6 +6,8 @@ import json
 
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
+from ui_components.form_controls import with_stepper_unit
+
 from services.advanced_assembly_constants import ADVANCED_ASSEMBLY_MODE
 from services.model_service_constants import CORE_LAYER_HEIGHT_KEY, CORE_LAYER_LENGTH_X_KEY, CORE_LAYER_WIDTH_Y_KEY
 from ui_components.fusion_card_builders import make_structure_card
@@ -96,8 +98,7 @@ class AssemblyPartControls:
     def _add_cell_row(layout, cell: NumericStepper) -> None:
         row = QHBoxLayout()
         row.addWidget(QLabel("Unit Cell Size"))
-        row.addWidget(cell)
-        row.addWidget(QLabel("mm"))
+        row.addWidget(with_stepper_unit(cell, "mm"))
         row.addStretch()
         layout.insertLayout(4, row)
 

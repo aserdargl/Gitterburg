@@ -84,8 +84,10 @@ def test_mode_page_builder_delegates_specialized_dispatch() -> None:
     from ui_components.mode_pages import ModePageBuilder
     page = QWidget()
     host = SimpleNamespace(_registry=Mock(), _place_dimensions_first=Mock())
+    host._registry.find_steps.return_value = None
     host._registry.resolve.return_value = SimpleNamespace(matched=True, page=page)
     assert ModePageBuilder.create_mode_page(host, "Texture Studio") is page
+    host._registry.find_steps.assert_called_once_with(host, "Texture Studio")
     host._registry.resolve.assert_called_once_with(host, "Texture Studio")
     host._place_dimensions_first.assert_called_once_with(page)
 
@@ -180,6 +182,6 @@ def test_feature_workbench_owns_shared_mesh_controls(window):
     assert isinstance(window.feature_workbench, FeatureWorkbench)
     assert window.feature_workbench.mesh_controls_builder is build_command_bar_controls
     bar = window.feature_workbench.command_bar
-    for button in (window.sticky_preview_btn, window.sticky_generate_btn, window.sticky_output_btn):
+    for button in (window.sticky_generate_btn, window.sticky_output_btn, window.workspace_objects_button):
         assert bar.isAncestorOf(button)
     assert not hasattr(window, "_build_sticky_actions_bar")

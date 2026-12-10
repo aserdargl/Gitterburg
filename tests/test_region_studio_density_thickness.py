@@ -51,10 +51,21 @@ class RegionStudioDensityThicknessTest(unittest.TestCase):
         self.pair["box"].show()
         QApplication.processEvents()
         self.assertEqual(82, self.pair["box"].width())
+        self.assertEqual(
+            self.pair["density"]["input"].width(), self.pair["thickness"]["input"].width()
+        )
         for key in ("density", "thickness"):
             field = self.pair[key]
             self.assertEqual(18, field["range_label"].height())
-            self.assertEqual(field["label"].width(), field["input"].width())
+            # The stepper and its separate unit label fit inside the column.
+            unit_row = field["input"].parentWidget()
+            self.assertIs(field["box"], unit_row.parentWidget())
+            self.assertTrue(unit_row.unit_label.text())
+            self.assertGreaterEqual(unit_row.x(), field["label"].x())
+            self.assertLessEqual(unit_row.geometry().right(), field["label"].geometry().right())
+            self.assertLessEqual(
+                unit_row.unit_label.geometry().right(), unit_row.width() - 1
+            )
 
     @patch("ui_components.region_studio_controls_mixin.build_calibration")
     def test_cell_change_recomputes_last_edited_value(self, build) -> None:

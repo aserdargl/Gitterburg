@@ -15,6 +15,13 @@ import pytest
 from source_behavior_fixtures import behavior_window  # noqa: F401
 
 
+def _item_after_header_stretch(header):
+    """Return the first widget after the header stretch (Live comes before Negative)."""
+    stretches = [i for i in range(header.count()) if header.itemAt(i).spacerItem() is not None]
+    assert len(stretches) == 1, stretches
+    return header.itemAt(stretches[0] + 1).widget()
+
+
 class ModePageLayoutRulesTest(unittest.TestCase):
     """Regression checks for shared mode-page layout placement."""
 
@@ -76,7 +83,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         for family, mode in (
             ("lattice", "Normal"),
             ("fusion", "Fusion"),
-            ("printing", "FDM"),
+            ("fdm", "FDM"),
         ):
             page = self.page(family, mode)
             self.assertEqual(
@@ -129,7 +136,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
             ("lattice", "Normal"),
             ("lattice", "Advanced"),
             ("fusion", "Fusion"),
-            ("printing", "FDM"),
+            ("fdm", "FDM"),
             ("porous", "Stochastic Foam"),
             ("texture", "Texture Studio"),
         ):
@@ -141,7 +148,6 @@ class ModePageLayoutRulesTest(unittest.TestCase):
 
     def test_mode_page_title_and_negative_fonts_are_centralized(self):
         from ui_components.mode_page_core_mixin import MODE_PAGE_TITLE_FONT_PX
-        from ui_components.icon_button_constants import COORDINATE_ICON_BUTTON_SIZE
 
         for mode in ("Normal", "Gradient"):
             self.page(mode=mode)
@@ -208,13 +214,14 @@ class ModePageLayoutRulesTest(unittest.TestCase):
 
         self.page("lattice")
         w = self.window
-        self.assertIsNotNone(w.page_meta["Normal"]["unit_cell_geometry"]["group"])
+        original_group = w.page_meta["Normal"]["unit_cell_geometry"]["group"]
+        self.assertIsNotNone(original_group)
         self.page("tpms")
         self.assertIsNone(w.page_meta["Normal"]["unit_cell_geometry"]["group"])
         for key in unit_cell_metric_input_keys("Normal"):
             self.assertNotIn(key, w.inputs)
         self.page("lattice")
-        self.assertIsNotNone(w.page_meta["Normal"]["unit_cell_geometry"]["group"])
+        self.assertIs(original_group, w.page_meta["Normal"]["unit_cell_geometry"]["group"])
 
     def test_coordinate_icons_are_inline_beside_mode_title(self):
         from ui_components.coordinate_system_selector import CoordinateSystemSelector
@@ -224,14 +231,15 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         w = self.window
         selector = w.coordinate_system_selectors["Normal"]
         self.assertIsInstance(selector, CoordinateSystemSelector)
-        row = selector.parentWidget()
         layout = page.widget().layout()
         title_row = w.page_builder._mode_header_layouts["Normal"]
-        self.assertLess(title_row.indexOf(row), 0)
-        self.assertGreaterEqual(layout.indexOf(row), 1)
-        self.assertGreaterEqual(
-            containing_layout(row.layout(), selector).indexOf(selector), 0
+        # The icons sit in the header row directly after the mode title.
+        self.assertIs(title_row, containing_layout(layout, selector))
+        self.assertEqual(
+            w.page_builder._mode_page_title_text("Normal"),
+            title_row.itemAt(0).widget().text(),
         )
+        self.assertEqual(1, title_row.indexOf(selector))
 
     def test_coordinate_buttons_share_row_with_spaced_mode_toggles(self):
         from source_behavior_fixtures import containing_layout
@@ -247,8 +255,16 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         self.assertGreater(header.indexOf(live), 0)
         self.assertGreater(header.indexOf(negative), header.indexOf(live))
         self.assertEqual(live.mapTo(w, QPoint()).y(), negative.mapTo(w, QPoint()).y())
-        from ui_components.mode_pages import COORDINATE_TOGGLE_GROUP_GAP
-        self.assertGreater(selector.mapTo(w, QPoint()).y(), negative.mapTo(w, QPoint()).y())
+        # Coordinate icons share the header row, left of the spaced toggles.
+        self.assertGreater(header.indexOf(selector), 0)
+        self.assertLess(header.indexOf(selector), header.indexOf(live))
+        self.assertLess(
+            selector.mapTo(w, QPoint(selector.width(), 0)).x(), live.mapTo(w, QPoint()).x()
+        )
+        self.assertEqual(
+            selector.mapTo(w, selector.rect().center()).y(),
+            negative.mapTo(w, negative.rect().center()).y(),
+        )
         row = containing_layout(w.input_meta["Normal_type"]["row"].layout(), combo)
         self.assertEqual(w.page_builder._form_row_spacing_px(), row.spacing())
         self.assertGreaterEqual(
@@ -562,7 +578,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
         w = self.window
         toggle = w.page_meta["Normal"]["live_toggle"]
         self.assertIs(
-            toggle, w.page_builder._mode_header_layouts["Normal"].itemAt(2).widget()
+            toggle, _item_after_header_stretch(w.page_builder._mode_header_layouts["Normal"])
         )
         with patch.object(
             w.inline_live_slider_controller, "set_mode_enabled"
@@ -594,7 +610,7 @@ class ModePageLayoutRulesTest(unittest.TestCase):
             toggle = self.window.page_meta[mode]["live_toggle"]
             self.assertIs(
                 toggle,
-                self.window.page_builder._mode_header_layouts[mode].itemAt(2).widget(),
+                _item_after_header_stretch(self.window.page_builder._mode_header_layouts[mode]),
             )
             self.assertIs(toggle, self.window.inputs[f"{mode}_live_preview"])
 

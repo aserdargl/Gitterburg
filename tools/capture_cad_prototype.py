@@ -9,8 +9,9 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY_ROOT))
 
 from cad_workspace.launcher import SCREENSHOT_FLAG, SCREENSHOT_TAB_FLAG, run
+from tools.capture_output import capture_output_path
 
-DEFAULT_DESTINATION = Path("artifacts/ui_screenshots/cad_prototype.png")
+DEFAULT_DESTINATION = capture_output_path("cad_prototype.png", "artifacts/ui_screenshots/cad_prototype.png")
 
 
 def main() -> int:

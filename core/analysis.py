@@ -192,10 +192,10 @@ def _partition_image(padded, coordinates, padding, spacing):
     return image
 
 
-def _contour_buffer(signed_field, padding):
-    """Copy once into VTK point order, sealing only requested outer planes."""
+def _contour_buffer(signed_field, padding, *, order="F"):
+    """Copy into contour point order, sealing only requested outer planes."""
     shape = tuple(size + low + high for size, (low, high) in zip(signed_field.shape, padding))
-    padded = np.empty(shape, dtype=np.float32, order="F")
+    padded = np.empty(shape, dtype=np.float32, order=order)
     interior = tuple(slice(low, low + size) for size, (low, _) in zip(signed_field.shape, padding))
     padded[interior] = signed_field
     for axis, (low, high) in enumerate(padding):

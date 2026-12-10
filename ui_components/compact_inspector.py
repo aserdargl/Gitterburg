@@ -4,7 +4,8 @@ from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QSizePolicy, QVBoxLay
 
 from localization import UI_LABELS
 
-from .collapsible_group_box import CollapsibleGroupBox
+from .collapsible_group_box import CollapsibleGroupBox, StaticSectionGroupBox
+from .gui_slices import drain_slices
 from .inspector_control_heights import InspectorControlHeights
 from .inspector_profiles import inspector_profile
 from .section_header_constants import COMPACT_CARD_INSET, COMPACT_HEADER_HEIGHT
@@ -21,10 +22,8 @@ FORM_SPACING = 3
 class CompactInspector:
     """Move existing settings into labeled panels."""
 
-    def __init__(self, page: QScrollArea, meta: dict, language: str, mode: str) -> None:
-        from .inspector_typography import prepare_inspector_fonts
-
-        prepare_inspector_fonts(page.widget())
+    def __init__(self, page: QScrollArea, meta: dict, language: str, mode: str, *, incremental: bool = False) -> None:
+        self._page_root = page.widget()
         self.profile = inspector_profile(mode)
         self.meta = meta
         self.layout = page.widget().layout()
@@ -37,13 +36,29 @@ class CompactInspector:
         host_layout.setSpacing(SECTION_SPACING)
         self.headings = []
         self.panels = [self._add_panel(host_layout) for _ in self.profile]
-        self.cell_heading = QLabel()
-        self.cell_heading.setObjectName("InspectorSectionDivider")
         self.set_language(language)
-        self._populate()
+        if not incremental:
+            drain_slices(self.build_steps())
+
+    def build_steps(self):
+        """Prepare and group controls before exposing the page to the user."""
+        yield from self.group_steps()
+        yield from self.size_control_steps()
+
+    def group_steps(self):
+        yield from self._populate_steps()
         for panel, heading in zip(self.panels, self.headings):
             self._present_panel(panel, heading)
-        self.control_heights = InspectorControlHeights(page.widget(), self.host)
+            yield
+            for widget in _layout_widgets(panel):
+                if isinstance(widget, (CollapsibleGroupBox, StaticSectionGroupBox)):
+                    widget.use_compact_header()
+                    yield
+
+    def size_control_steps(self):
+        self.control_heights = InspectorControlHeights(self._page_root, self.host, defer_sync=True)
+        yield
+        yield from self.control_heights.sync_steps()
 
     def _add_panel(self, host_layout):
         frame = QFrame()
@@ -62,10 +77,10 @@ class CompactInspector:
         frame.setVisible(bool(widgets))
         if not widgets:
             return
-        groups = [widget for widget in widgets if isinstance(widget, CollapsibleGroupBox)]
+        groups = [widget for widget in widgets if isinstance(widget, (CollapsibleGroupBox, StaticSectionGroupBox))]
         has_form_rows = any(widget not in groups and not widget.property(SAMPLE_CONTROL) for widget in widgets)
         if groups and not has_form_rows:
-            # Existing disclosures already supply the framed section and caption.
+            # Existing section boxes already supply the frame and caption.
             if len(groups) == 1:
                 heading.hide()
             else:
@@ -83,23 +98,12 @@ class CompactInspector:
     def set_language(self, language: str) -> None:
         labels = UI_LABELS[language]
         for heading, (key, _) in zip(self.headings, self.profile):
+            if key is None:
+                continue
             heading.setText(labels[f"inspector_{key}"])
             heading.setToolTip(heading.text())
-        self.cell_heading.setText(labels["inspector_cell"])
 
-    def advanced_panel_layout(self):
-        """Expose the existing Advanced panel for shared optional controls."""
-        for (key, _), panel, heading in zip(self.profile, self.panels, self.headings):
-            if key == "advanced":
-                if panel.indexOf(heading) < 0:
-                    heading.setObjectName("InspectorSectionDivider")
-                    panel.insertWidget(0, heading)
-                    heading.show()
-                panel.parentWidget().show()
-                return panel
-        return None
-
-    def _populate(self) -> None:
+    def _populate_steps(self):
         widgets = _layout_widgets(self.layout)
         first_section = next((widget for widget in widgets if self._is_section(widget)), None)
         if first_section is None:
@@ -108,9 +112,15 @@ class CompactInspector:
         self.layout.setContentsMargins(4, margins.top(), 4, margins.bottom())
         self.layout.setSpacing(SECTION_SPACING)
         self.layout.insertWidget(self.layout.indexOf(first_section), self.host)
+        yield
+        footer = self.meta.get("inspector_footer")
         for widget in widgets[widgets.index(first_section):]:
+            if widget is footer:
+                continue
             self._move(widget, self.layout, self._panel_index(widget))
+            yield
         self._move_cell_controls()
+        yield
         subtitle = self.meta.get("inspector_subtitle", self.meta.get("subtitle"))
         if subtitle is not None:
             subtitle.hide()
@@ -146,8 +156,7 @@ class CompactInspector:
         selector = next((widget for widget in _layout_widgets(structure)
                          if widget.property(STRUCTURE_CONTROL) is True), None)
         start = structure.indexOf(selector) + 1 if selector is not None else 0
-        structure.insertWidget(start, self.cell_heading)
-        for index, widget in enumerate(cells, start + 1):
+        for index, widget in enumerate(cells, start):
             self._move(widget, source, STRUCTURE, index)
         self.sample.setChecked(expanded)
 

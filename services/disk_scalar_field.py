@@ -5,11 +5,26 @@ from weakref import finalize
 
 import numpy as np
 
+from core.acceleration_settings import current_acceleration_settings
+from core.rust_backend import RustGridBackend
 from services.disk_volume import DiskVolume
 from services.work_directory import temporary_work_directory
 
+_RUST_SAMPLER = RustGridBackend()
+
 
 def sample_disk_volume(volume, coordinates, *, mode="constant", cval=0.):
+    if (
+        isinstance(volume, DiskVolume)
+        and volume.dtype == np.float32
+        and mode in {"nearest", "constant"}
+        and current_acceleration_settings().rust_enabled
+    ):
+        with volume.read_mapping() as mapping:
+            native = _RUST_SAMPLER.sample_scalar_volume(mapping, tuple(coordinates), mode, cval, disk=True)
+        if native is not None:
+            return native
+
     shape=np.broadcast_shapes(*(axis.shape for axis in coordinates))
     points=np.column_stack([np.broadcast_to(axis,shape).ravel() for axis in coordinates]).astype(np.float64)
     inside=np.all((points>=0)&(points<=np.asarray(volume.shape)-1),axis=1)

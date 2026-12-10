@@ -84,7 +84,7 @@ class CollapsibleModeGroupsTest(unittest.TestCase):
         self.assertIs(group, geometry["group"])
         self.assertEqual(2, layout.count())
 
-    def test_removed_unit_cell_group_hides_before_deferred_delete(self) -> None:
+    def test_inactive_unit_cell_group_is_hidden_and_saved_for_reuse(self) -> None:
         from types import SimpleNamespace
         from PySide6.QtWidgets import QVBoxLayout, QWidget
         from ui_components.mode_page_fields_mixin import ModePageFieldsMixin
@@ -98,6 +98,7 @@ class CollapsibleModeGroupsTest(unittest.TestCase):
         self.assertTrue(group.isHidden())
         self.assertEqual(-1, layout.indexOf(group))
         self.assertIsNone(geometry["group"])
+        self.assertIs(group, geometry["inactive_group"][0])
 
     def test_mode_tab_groups_do_not_restore_direct_group_boxes(self) -> None:
         """Architecture: page factories must use the shared group owner."""
@@ -105,7 +106,7 @@ class CollapsibleModeGroupsTest(unittest.TestCase):
         paths = ("advanced_pages.py", "custom_pages.py", "fusion_pages.py", "mode_page_core_mixin.py", "mode_page_equation_mixin.py", "mode_pages.py", "multiple_page.py", "porous_pages.py", "texture_studio_mixin.py")
         source_paths = [ROOT / "ui_components" / name for name in paths]
         source_paths.extend(ROOT / "modules" / family / "pages.py" for family in (
-            "cad", "topology", "texture", "printing", "porous", "tpms", "truss", "structures",
+            "cad", "texture", "printing", "porous", "tpms", "truss", "structures",
         ))
         for path in source_paths:
             name = str(path.relative_to(ROOT))
@@ -180,18 +181,14 @@ def test_grouped_inspector_preserves_inputs_and_disclosure_across_navigation(win
     assert cell.text() == "2.5"
 
 
-def test_grouped_inspector_uses_workspace_sections_and_preserves_controls(window, monkeypatch):
-    from ui_components.topology_viewport import TopologyViewport
-
-    monkeypatch.setattr(TopologyViewport, "enter", lambda self: None)
+def test_grouped_inspector_uses_workspace_sections_and_preserves_controls(window):
     for workspace, mode, caption, section_key in (
         ("porous", "Stochastic Foam", "Generation", "parameters"),
         ("multiple", "Multiple", "Workspace", "workspace"),
         ("advanced", "Equation", "Equation", "equation"),
         ("regions", "Region Studio", "Source", "source"),
-        ("texture", "Texture Studio", "Setup", "selection"),
-        ("printing", "FDM", "Target", "target"),
-        ("topology", "Topology Optimization", "Setup", "Geometry"),
+        ("texture", "Texture Studio", "Select Surface", "selection"),
+        ("fdm", "FDM", "", "printer"),
     ):
         window.switch_main_tab(workspace)
         window.switch_sub_tab(mode)

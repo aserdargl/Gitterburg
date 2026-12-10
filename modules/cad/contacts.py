@@ -307,7 +307,7 @@ class RegionStudioContactsMixin(RegionAttachmentMixin, RegionStudioMergeCardMixi
             density["thickness"]["input"].valueChanged.connect(
                 lambda _value, c=control: self._region_studio_recompute_density_thickness(c, "thickness")
             )
-            self._region_studio_update_region_live_button(local_live_btn, False)
+            self._region_studio_style_live_button(local_live_btn, self._action_button_font_px())
             self._region_studio_set_structure_items(control, recipe.structure)
             self._region_studio_rebuild_region_parameters(control, getattr(recipe, "parameters", {}))
             transparent_btn.setChecked(bool(getattr(recipe, "transparent", False)))
@@ -707,27 +707,6 @@ class RegionStudioContactsMixin(RegionAttachmentMixin, RegionStudioMergeCardMixi
             self._region_contacts_refresh()
             self.app.schedule_live_preview("Contacts")
             return True
-
-        def _region_studio_add_contact(self) -> None:
-            self._region_studio_sync_region_cards_only()
-            project = self.app.region_studio_project
-            if len(project.regions) < 2:
-                return
-            existing = {tuple(sorted((transition.left, transition.right))) for transition in project.transitions}
-            for left_index, left in enumerate(project.regions):
-                for right in project.regions[left_index + 1:]:
-                    key = tuple(sorted((left.name, right.name)))
-                    if key not in existing:
-                        project.transitions.append(
-                            TransitionRecipe(
-                                left=left.name,
-                                right=right.name,
-                                contact_tolerance=float(getattr(project, "contact_tolerance", CAD_BOUNDARY_PADDING_MM)),
-                            )
-                        )
-                        self._region_contacts_refresh()
-                        self.app.schedule_live_preview("Contacts" if self.app.current_mode == "Contacts" else "Region Studio")
-                        return
 
         def _region_studio_open_merge_dialog(self, index: int) -> None:
             project = self.app.region_studio_project

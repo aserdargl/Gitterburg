@@ -1,6 +1,6 @@
 from constants import (
     C_BG_SOFT, C_BG_PANEL, C_BORDER,
-    C_BTN_GREEN, C_BTN_BEIGE, C_BTN_BLUE, C_BTN_RED,
+    C_UI_ACCENT_GREEN, C_BTN_BEIGE, C_BTN_BLUE, C_BTN_RED,
     C_ERROR_BG, C_ERROR_TEXT,
     C_TEXT_BLUE,
     DROPDOWN_BACKGROUND,
@@ -9,33 +9,6 @@ from resources import image_asset_path
 from ui_components.datenburg_theme import datenburg_stylesheet
 from ui_components.dropdown_styles import standard_dropdown_popup_style
 from tooltip_style import tooltip_stylesheet_rule
-
-
-def get_topology_inspector_stylesheet() -> str:
-    """Style the topology inspector without changing other workbench pages."""
-    return f"""
-        QWidget#TopologyInspector {{ background: transparent; }}
-        QWidget#TopologyInspector QLabel {{ background: transparent; }}
-        QWidget#TopologyInspector QDoubleSpinBox,
-        QWidget#TopologyInspector QComboBox {{
-            background: {C_BG_PANEL}; border: 1px solid {C_BORDER};
-            border-radius: 5px; padding-left: 7px;
-        }}
-        QWidget#TopologyInspector QDoubleSpinBox:focus,
-        QWidget#TopologyInspector QComboBox:focus {{ border-color: {C_BTN_BLUE}; }}
-        QWidget#TopologyInspector QDoubleSpinBox:disabled {{ background: {C_BG_SOFT}; }}
-        QWidget#TopologyInspector QListWidget {{
-            background: {C_BG_PANEL}; border: 1px solid {C_BORDER};
-            border-radius: 5px; padding: 3px;
-        }}
-        QWidget#TopologyInspector QLabel#TopologyMeshSummary {{ color: {C_TEXT_BLUE}; }}
-        QWidget#TopologyInspector QLabel#TopologyMeshSummary[invalid="true"] {{ color: {C_ERROR_TEXT}; }}
-        QWidget#TopologyInspector QProgressBar {{
-            border: 1px solid {C_BORDER}; border-radius: 5px;
-            background: {C_BG_SOFT}; text-align: center;
-        }}
-        QWidget#TopologyInspector QProgressBar::chunk {{ background: {C_BTN_GREEN}; border-radius: 4px; }}
-    """
 
 
 def get_global_stylesheet(theme: dict | None = None) -> str:
@@ -57,18 +30,21 @@ def get_global_stylesheet(theme: dict | None = None) -> str:
     field_disabled_text = "#8B98A9"
     dropdown_bg = DROPDOWN_BACKGROUND
     popup_bg = DROPDOWN_BACKGROUND
-    popup_hover = "#F1F4EE"
     popup_selected = "#DEE4D6"
     scrollbar_handle = "#B6C4D6"
     scrollbar_handle_hover = "#94A8C0"
     return f"""
         QMainWindow {{ background: {c_bg_main}; }}
+        QColorDialog {{ background: {c_bg_panel}; color: {text_primary}; }}
+        QMenu {{ background: {c_bg_panel}; color: {text_primary}; }}
+        QComboBoxPrivateContainer {{ background: {popup_bg}; }}
 
         QFrame#PanelFrame, QGroupBox {{
             background: {c_bg_panel};
             border: 1px solid {c_border};
             border-radius: 2px;
         }}
+        QFrame#WorkspaceObjectsPopup,
         QFrame#InlineLiveSliderPopup {{
             background: {c_bg_panel};
             border: 1px solid {c_border};
@@ -355,13 +331,9 @@ _SECTION_DIALOG_SURFACES = """
 """
 
 
-def get_section_control_stylesheet(theme: dict | None = None) -> str:
-    accent = (theme or {}).get("btn_blue", C_BTN_BLUE)
-    return datenburg_stylesheet() + _SECTION_DIALOG_SURFACES + f"""
-        QWidget#sectionAreaBar {{
-            background: #E5ECF4; border: 1px solid #D5DBE2; border-radius: 5px;
-        }}
-        QLabel#sectionAreaLabel {{ color: #0F172A; font-size: 12px; font-weight: 400; }}
+def compact_slider_stylesheet(accent: str = C_BTN_BLUE) -> str:
+    """Draw a slim track and a high-contrast thumb for compact desktop sliders."""
+    return f"""
         QSlider::groove:horizontal {{
             height: 6px; border-radius: 3px; background: #D9E2EC;
         }}
@@ -376,6 +348,16 @@ def get_section_control_stylesheet(theme: dict | None = None) -> str:
         QSlider::sub-page:horizontal:disabled {{ background: #CBD5E1; }}
         QSlider::handle:horizontal:disabled {{ background: #F1F5F9; border-color: #CBD5E1; }}
     """
+
+
+def get_section_control_stylesheet(theme: dict | None = None) -> str:
+    accent = (theme or {}).get("btn_blue", C_BTN_BLUE)
+    return datenburg_stylesheet() + _SECTION_DIALOG_SURFACES + """
+        QWidget#sectionAreaBar {
+            background: #E5ECF4; border: 1px solid #D5DBE2; border-radius: 5px;
+        }
+        QLabel#sectionAreaLabel { color: #0F172A; font-size: 12px; font-weight: 400; }
+    """ + compact_slider_stylesheet(accent)
 
 
 def get_export_dialog_stylesheet(theme: dict | None = None) -> str:
@@ -483,7 +465,7 @@ def get_export_dialog_stylesheet(theme: dict | None = None) -> str:
 
 
 def get_section_advanced_stylesheet(theme: dict | None = None) -> str:
-    progress = (theme or {}).get("btn_green", C_BTN_GREEN)
+    progress = (theme or {}).get("btn_green", C_UI_ACCENT_GREEN)
     arrow = image_asset_path("spin-down-blue.svg").as_posix()
     return datenburg_stylesheet() + _SECTION_DIALOG_SURFACES + f"""
         QWidget#sectionProfileChart, QTableWidget {{

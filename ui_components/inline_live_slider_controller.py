@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt
-from PySide6.QtWidgets import QApplication, QFrame, QLabel, QLineEdit, QVBoxLayout
+from PySide6.QtWidgets import QApplication, QFrame, QLabel, QLineEdit, QPushButton, QVBoxLayout
 
 from .bound_slider_row import BoundSliderRow, create_bound_slider_row
 from .inline_live_slider_constants import (
@@ -39,23 +39,26 @@ class InlineLiveSliderController(QObject):
 
     def __init__(self) -> None:
         super().__init__()
-        self._bindings: dict[QLabel, InlineLiveSliderBinding] = {}
+        self._bindings: dict[QLabel | QPushButton, InlineLiveSliderBinding] = {}
         self._popup: QFrame | None = None
         self._active_row: BoundSliderRow | None = None
 
-    def bind(self, label: QLabel, binding: InlineLiveSliderBinding) -> None:
-        """Bind a numeric parameter label to the shared Live slider."""
-        self._bindings[label] = binding
-        label.installEventFilter(self)
-        label.destroyed.connect(lambda _obj=None, item=label: self._bindings.pop(item, None))
-        label.setToolTip(INLINE_LIVE_LABEL_TOOLTIP)
-        self._set_label_enabled(label, binding.is_enabled())
+    def bind(self, trigger: QLabel | QPushButton, binding: InlineLiveSliderBinding) -> None:
+        """Bind a parameter label or mode button to the shared Live slider."""
+        self._bindings[trigger] = binding
+        trigger.installEventFilter(self)
+        trigger.destroyed.connect(lambda _obj=None, item=trigger: self._bindings.pop(item, None))
+        if isinstance(trigger, QPushButton):
+            trigger.setToolTip("Click to switch between density and thickness. Right-click to adjust with Live enabled.")
+        else:
+            trigger.setToolTip(INLINE_LIVE_LABEL_TOOLTIP)
+            self._set_label_enabled(trigger, binding.is_enabled())
 
     def set_mode_enabled(self, mode: str, enabled: bool) -> None:
         """Expose click affordance for one mode's registered labels."""
-        for label, binding in self._bindings.items():
-            if binding.mode == mode:
-                self._set_label_enabled(label, enabled)
+        for trigger, binding in self._bindings.items():
+            if binding.mode == mode and isinstance(trigger, QLabel):
+                self._set_label_enabled(trigger, enabled)
         if not enabled:
             self.close()
 
@@ -64,11 +67,13 @@ class InlineLiveSliderController(QObject):
         label.setCursor(cursor)
 
     def eventFilter(self, watched, event) -> bool:
-        """Open the bound slider when an enabled parameter label is clicked."""
+        """Open the slider on a label click or right-click of a mode button."""
         binding = self._bindings.get(watched)
         if binding is None or event.type() != QEvent.Type.MouseButtonPress:
             return False
         if not binding.is_enabled():
+            return False
+        if isinstance(watched, QPushButton) and event.button() != Qt.MouseButton.RightButton:
             return False
         self._open(watched, binding)
         return True
@@ -80,14 +85,14 @@ class InlineLiveSliderController(QObject):
         self._popup = None
         self._active_row = None
 
-    def _open(self, label: QLabel, binding: InlineLiveSliderBinding) -> None:
+    def _open(self, trigger: QLabel | QPushButton, binding: InlineLiveSliderBinding) -> None:
         self.close()
         popup = self._create_popup()
         row = self._create_row(binding)
         popup.layout().addWidget(row.widget)
         self._popup = popup
         self._active_row = row
-        self._show_below_label(popup, label)
+        self._show_below_trigger(popup, trigger)
 
     def _create_popup(self) -> QFrame:
         popup = QFrame(None, Qt.WindowType.Popup)
@@ -111,8 +116,8 @@ class InlineLiveSliderController(QObject):
             binding.schedule_preview,
         )
 
-    def _show_below_label(self, popup: QFrame, label: QLabel) -> None:
-        position = label.mapToGlobal(QPoint(0, label.height() + INLINE_LIVE_POPUP_OFFSET_PX))
+    def _show_below_trigger(self, popup: QFrame, trigger: QLabel | QPushButton) -> None:
+        position = trigger.mapToGlobal(QPoint(0, trigger.height() + INLINE_LIVE_POPUP_OFFSET_PX))
         popup.move(self._bounded_position(popup, position))
         popup.show()
         popup.raise_()

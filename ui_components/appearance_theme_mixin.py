@@ -7,6 +7,8 @@ from PySide6.QtWidgets import (
     QFontComboBox, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QSpinBox, QSlider, QVBoxLayout,
 )
+
+from ui_components.form_controls import FORM_CONTROL_WIDTH, KEEP_FORM_WIDTH, with_stepper_unit
 from services.window_size_state import bind_window_size_state
 from services.fusion_mode_constants import FUSION_WORKSPACE_MODES
 
@@ -16,10 +18,9 @@ from constants import (
     INPUT_PANEL_RIGHT_MIN_WIDTH,
     INPUT_PANEL_SPLITTER_INITIAL_TOTAL_WIDTH,
     INPUT_PANEL_WIDTH_SLIDER_WIDTH,
-    INPUT_PANEL_WIDTH_SPIN_WIDTH,
     SECTION_AXIS_ITEMS, WINDOW_GEOMETRY_KEY_THEME_DIALOG,
     C_BG_MAIN, C_BG_SOFT, C_BG_PANEL, C_BG_HEADER_DARK, C_BORDER,
-    C_BTN_GREEN, C_BTN_BEIGE, C_BTN_RED, C_BTN_BLUE, C_TEXT_BLUE, MODEL_COLOR,
+    C_BTN_GREEN, C_BTN_BEIGE, C_BTN_RED, C_BTN_BLUE, C_TEXT_BLUE, C_UI_ACCENT_GREEN, MODEL_COLOR,
 )
 from ui_components.main_window_startup_constants import (
     INPUT_BUTTON_FONT_SIZE_PROPERTY,
@@ -97,7 +98,7 @@ class AppearanceThemeMixin:
                 "bg_panel": C_BG_PANEL,
                 "header_dark": C_BG_HEADER_DARK,
                 "border": C_BORDER,
-                "btn_green": C_BTN_GREEN,
+                "btn_green": C_UI_ACCENT_GREEN,
                 "btn_beige": C_BTN_BEIGE,
                 "btn_red": C_BTN_RED,
                 "btn_blue": C_BTN_BLUE,
@@ -127,6 +128,7 @@ class AppearanceThemeMixin:
 
         def _build_theme_dialog(self) -> None:
             self.theme_dialog = QDialog(self)
+            self.theme_dialog.setWindowIcon(self.btn_settings.icon())
             self.theme_dialog.setModal(False)
             self.theme_dialog.setWindowTitle("Theme Settings")
             self.theme_dialog.resize(450, 620)
@@ -182,7 +184,7 @@ class AppearanceThemeMixin:
             action_font_label = QLabel("Actions Button Font")
             action_font_spin = QSpinBox()
             action_font_spin.setRange(12, 18)
-            action_font_spin.setFixedWidth(70)
+            action_font_spin.setFixedWidth(FORM_CONTROL_WIDTH)
             action_font_spin.setValue(max(12, int(self.action_button_font_size)))
             action_font_spin.valueChanged.connect(self._on_action_button_font_size_changed)
             self.action_font_spin = action_font_spin
@@ -192,7 +194,7 @@ class AppearanceThemeMixin:
             input_font_label = QLabel("Input Button Font")
             input_font_spin = QSpinBox()
             input_font_spin.setRange(DEFAULT_INPUT_BUTTON_FONT_SIZE, 18)
-            input_font_spin.setFixedWidth(70)
+            input_font_spin.setFixedWidth(FORM_CONTROL_WIDTH)
             input_font_spin.setValue(max(DEFAULT_INPUT_BUTTON_FONT_SIZE, int(self.input_button_font_size)))
             input_font_spin.valueChanged.connect(self._on_input_button_font_size_changed)
             self.input_font_spin = input_font_spin
@@ -202,7 +204,7 @@ class AppearanceThemeMixin:
             input_text_font_label = QLabel("Input Text Font")
             input_text_font_spin = QSpinBox()
             input_text_font_spin.setRange(DEFAULT_INPUT_TEXT_FONT_SIZE, 18)
-            input_text_font_spin.setFixedWidth(70)
+            input_text_font_spin.setFixedWidth(FORM_CONTROL_WIDTH)
             input_text_font_spin.setValue(max(DEFAULT_INPUT_TEXT_FONT_SIZE, int(self.input_text_font_size)))
             input_text_font_spin.valueChanged.connect(self._on_input_text_font_size_changed)
             self.input_text_font_spin = input_text_font_spin
@@ -212,7 +214,7 @@ class AppearanceThemeMixin:
             merge_font_label = QLabel("Merge Button Font")
             merge_font_spin = QSpinBox()
             merge_font_spin.setRange(10, 16)
-            merge_font_spin.setFixedWidth(70)
+            merge_font_spin.setFixedWidth(FORM_CONTROL_WIDTH)
             merge_font_spin.setValue(max(10, int(self.merge_button_font_size)))
             merge_font_spin.valueChanged.connect(self._on_merge_button_font_size_changed)
             self.merge_font_spin = merge_font_spin
@@ -222,20 +224,20 @@ class AppearanceThemeMixin:
             panel_width_label = QLabel("Input Panel Width")
             panel_width_slider = _NoScrollSlider(Qt.Orientation.Horizontal)
             panel_width_slider.setRange(INPUT_PANEL_CONTROL_MIN_WIDTH, INPUT_PANEL_CONTROL_MAX_WIDTH)
-            panel_width_slider.setFixedWidth(INPUT_PANEL_WIDTH_SLIDER_WIDTH)
+            panel_width_slider.setMaximumWidth(INPUT_PANEL_WIDTH_SLIDER_WIDTH)
             panel_width_slider.setValue(int(self.input_panel_width_px))
             panel_width_slider.valueChanged.connect(self._on_input_panel_width_slider_changed)
             self.panel_width_slider = panel_width_slider
             panel_width_spin = QSpinBox()
             panel_width_spin.setRange(INPUT_PANEL_CONTROL_MIN_WIDTH, INPUT_PANEL_CONTROL_MAX_WIDTH)
             panel_width_spin.setSuffix(" px")
-            panel_width_spin.setFixedWidth(INPUT_PANEL_WIDTH_SPIN_WIDTH)
+            panel_width_spin.setFixedWidth(FORM_CONTROL_WIDTH)
             panel_width_spin.setValue(int(self.input_panel_width_px))
             panel_width_spin.valueChanged.connect(self._on_input_panel_width_spin_changed)
             self.panel_width_spin = panel_width_spin
             ui_layout.addWidget(panel_width_label, 6, 0)
-            ui_layout.addWidget(panel_width_slider, 6, 1)
-            ui_layout.addWidget(panel_width_spin, 6, 2)
+            ui_layout.addWidget(with_stepper_unit(panel_width_spin), 6, 1)
+            ui_layout.addWidget(panel_width_slider, 6, 2)
 
             left_column.addStretch(1)
 
@@ -273,7 +275,7 @@ class AppearanceThemeMixin:
                 spin.valueChanged.connect(self._apply_ui_edit_geometry)
                 self.ui_edit_geometry_controls[key] = spin
                 edit_layout.addWidget(QLabel(label_text), row, 0)
-                edit_layout.addWidget(spin, row, 1)
+                edit_layout.addWidget(with_stepper_unit(spin), row, 1)
 
             style_combo = QComboBox()
             style_combo.addItems(self._ui_edit_button_presets().keys())
@@ -311,13 +313,14 @@ class AppearanceThemeMixin:
             self.ui_edit_font_size_spin = font_size_spin
             self.ui_edit_bold_checkbox = bold_checkbox
             self.ui_edit_italic_checkbox = italic_checkbox
-            font_row.addWidget(font_size_spin)
+            font_row.addWidget(with_stepper_unit(font_size_spin))
             font_row.addWidget(bold_checkbox)
             font_row.addWidget(italic_checkbox)
             edit_layout.addWidget(QLabel("Text Style"), 9, 0)
             edit_layout.addLayout(font_row, 9, 1, 1, 2)
 
             text_edit = QLineEdit()
+            text_edit.setProperty(KEEP_FORM_WIDTH, True)
             text_edit.setPlaceholderText("Selected widget text")
             text_edit.textEdited.connect(self._apply_ui_edit_text)
             self.ui_edit_text_edit = text_edit
@@ -336,8 +339,8 @@ class AppearanceThemeMixin:
             padding_y_spin.valueChanged.connect(lambda _value: self._apply_ui_edit_layout_style())
             self.ui_edit_padding_x_spin = padding_x_spin
             self.ui_edit_padding_y_spin = padding_y_spin
-            padding_row.addWidget(padding_x_spin)
-            padding_row.addWidget(padding_y_spin)
+            padding_row.addWidget(with_stepper_unit(padding_x_spin))
+            padding_row.addWidget(with_stepper_unit(padding_y_spin))
             edit_layout.addWidget(QLabel("Inner Space"), 11, 0)
             edit_layout.addLayout(padding_row, 11, 1, 1, 2)
 
@@ -355,7 +358,7 @@ class AppearanceThemeMixin:
             radius_spin.valueChanged.connect(lambda _value: self._apply_ui_edit_layout_style())
             self.ui_edit_radius_spin = radius_spin
             edit_layout.addWidget(QLabel("Corner Radius"), 13, 0)
-            edit_layout.addWidget(radius_spin, 13, 1, 1, 2)
+            edit_layout.addWidget(with_stepper_unit(radius_spin), 13, 1, 1, 2)
 
             snap_row = QHBoxLayout()
             snap_row.setSpacing(5)
@@ -370,7 +373,7 @@ class AppearanceThemeMixin:
             self.ui_edit_snap_toggle = snap_toggle
             self.ui_edit_snap_size_spin = snap_size_spin
             snap_row.addWidget(snap_toggle)
-            snap_row.addWidget(snap_size_spin)
+            snap_row.addWidget(with_stepper_unit(snap_size_spin))
             edit_layout.addWidget(QLabel("Snap Grid"), 14, 0)
             edit_layout.addLayout(snap_row, 14, 1, 1, 2)
 
@@ -387,7 +390,7 @@ class AppearanceThemeMixin:
             self.ui_edit_guides_toggle = guides_toggle
             self.ui_edit_guide_tolerance_spin = guide_tolerance_spin
             guide_row.addWidget(guides_toggle)
-            guide_row.addWidget(guide_tolerance_spin)
+            guide_row.addWidget(with_stepper_unit(guide_tolerance_spin))
             edit_layout.addWidget(QLabel("Smart Guides"), 15, 0)
             edit_layout.addLayout(guide_row, 15, 1, 1, 2)
 
@@ -509,8 +512,11 @@ class AppearanceThemeMixin:
                 self.left_panel.setMinimumWidth(INPUT_PANEL_CONTROL_MIN_WIDTH)
                 self.left_panel.setMaximumWidth(INPUT_PANEL_CONTROL_MAX_WIDTH)
             if hasattr(self, "content_splitter") and self.content_splitter is not None:
-                total = sum(self.content_splitter.sizes()) or INPUT_PANEL_SPLITTER_INITIAL_TOTAL_WIDTH
-                self.content_splitter.setSizes([width, max(INPUT_PANEL_RIGHT_MIN_WIDTH, total - width)])
+                sizes = self.content_splitter.sizes()
+                total = sum(sizes) or INPUT_PANEL_SPLITTER_INITIAL_TOTAL_WIDTH
+                target = [width, max(INPUT_PANEL_RIGHT_MIN_WIDTH, total - width)]
+                if sizes != target:
+                    self.content_splitter.setSizes(target)
             if update_controls:
                 if hasattr(self, "panel_width_slider"):
                     self.panel_width_slider.blockSignals(True)
@@ -545,11 +551,9 @@ class AppearanceThemeMixin:
 
         def _refresh_action_button_styles(self) -> None:
             if hasattr(self, "sticky_generate_btn"):
-                self.sticky_preview_btn.setStyleSheet(self.page_builder._action_button_style(C_BTN_BLUE))
                 self.sticky_generate_btn.setStyleSheet(self.page_builder._action_button_style(C_BTN_GREEN))
                 self.sticky_save_btn.setStyleSheet(self.page_builder._action_button_style(C_BTN_BLUE))
-                if hasattr(self, "sticky_fem_mesh_btn"):
-                    self.sticky_fem_mesh_btn.setStyleSheet(self.page_builder._action_button_style(C_BTN_BEIGE))
+                if hasattr(self, "sticky_step_solid_btn"):
                     self.sticky_step_solid_btn.setStyleSheet(self.page_builder._action_button_style(C_BTN_BEIGE))
 
             for button in self.findChildren(QPushButton):

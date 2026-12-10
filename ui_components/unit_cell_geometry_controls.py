@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import QSignalBlocker
+
 from services.unit_cell_metric import (
     UNIT_CELL_B_OVER_A_KEY,
     UNIT_CELL_C_OVER_A_KEY,
@@ -59,6 +61,19 @@ def unit_cell_metric_input_keys(mode: str) -> tuple[str, str, str]:
         UNIT_CELL_B_OVER_A_KEY,
         UNIT_CELL_C_OVER_A_KEY,
     ))
+
+
+def reset_unit_cell_geometry_controls(app, mode: str) -> None:
+    """Restore the same defaults as a newly created lattice metric form."""
+    keys = unit_cell_metric_input_keys(mode)
+    if not all(key in app.inputs for key in keys):
+        return
+    system, b_over_a, c_over_a = (app.inputs[key] for key in keys)
+    with QSignalBlocker(system), QSignalBlocker(b_over_a), QSignalBlocker(c_over_a):
+        system.setCurrentText(UNIT_CELL_CUBIC)
+        b_over_a.setText("1.0")
+        c_over_a.setText("1.0")
+    _set_metric_visibility(app, mode, UNIT_CELL_CUBIC)
 
 
 def _connect_visibility(page, mode: str) -> None:

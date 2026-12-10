@@ -3,8 +3,11 @@
 import numpy as np
 import pytest
 import trimesh
+from scipy.spatial import cKDTree
 
+from constants import SCHWARZ_PRIMITIVE_NAME
 from core.analysis import extract_partitioned_solid_mesh
+from services.model_mesh_parts import materialize_model_mesh
 from services.model_service import generate_model
 from services.sandwich_rounding import rounded_sandwich_union
 
@@ -71,3 +74,35 @@ def test_bcc_generation_retains_z_panel_contacts(spacing):
     mesh = trimesh.Trimesh(model.vertices, model.faces, process=False)
     assert mesh.is_watertight
     assert len(mesh.split(only_watertight=False)) == 1
+
+
+@pytest.mark.parametrize("chunked", [False, True])
+def test_schwarz_primitive_core_is_symmetric_with_wider_panels(chunked):
+    values = {
+        "length": 15.0, "width": 15.0, "height": 37.5, "mesh": 0.1875,
+        "boundary": "Cuboid", "cell": 7.5, "density": 35.0,
+        "tpms": SCHWARZ_PRIMITIVE_NAME, "lattice_family": "tpms",
+        "sandwich_enabled": True, "sandwich_axis": "z", "sandwich_thickness": 5.0,
+        "sandwich_size_x": 20.0, "sandwich_size_y": 20.0, "sandwich_rounding_mm": 2.0,
+        "streamed_generation_requested": chunked,
+    }
+    model = generate_model("Normal", values)
+    stores = (model.mesh_chunks, model.solid_field_store, model.raw_field_store,
+              model.threshold_field_store)
+    try:
+        vertices, _ = materialize_model_mesh(model)
+        z_min, z_max = vertices[:, 2].min(), vertices[:, 2].max()
+        for plate in (vertices[vertices[:, 2] < z_min + 1.0],
+                      vertices[vertices[:, 2] > z_max - 1.0]):
+            np.testing.assert_allclose(np.ptp(plate[:, :2], axis=0), [20.0, 20.0], atol=0.01)
+
+        tree = cKDTree(vertices)
+        for axis in (0, 1):
+            reflected = vertices.copy()
+            reflected[:, axis] = vertices[:, axis].min() + vertices[:, axis].max() - vertices[:, axis]
+            distances, _ = tree.query(reflected)
+            assert distances.max() < 0.001
+    finally:
+        for store in stores:
+            if hasattr(store, "close"):
+                store.close()

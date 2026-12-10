@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import csv
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPaintEvent, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -10,7 +10,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QDoubleSpinBox,
     QFrame,
-    QGraphicsDropShadowEffect,
     QGridLayout,
     QHeaderView,
     QHBoxLayout,
@@ -27,6 +26,8 @@ from PySide6.QtWidgets import (
     QWidget,
     QWidgetAction,
 )
+
+from ui_components.form_controls import with_stepper_unit
 from services.file_dialog_history import get_save_file_name
 from services.window_size_state import bind_window_size_state
 from .compact_button_tooltip_constants import DECREASE_VALUE_TOOLTIP, INCREASE_VALUE_TOOLTIP
@@ -80,7 +81,7 @@ from constants import (
     SECTION_PROFILE_CHART_LINE_COLOR,
     SECTION_PROFILE_CHART_LINE_WIDTH,
 )
-from .button_styles import family_for_action_color, set_button_family
+from .button_styles import CompactCommandShadow, family_for_action_color, set_button_family
 from .copyable_table_widget import CopyableTableWidget
 from .custom_widgets import _NoScrollSlider
 from styles import get_section_advanced_stylesheet, get_section_control_stylesheet
@@ -93,26 +94,6 @@ _WINDOW_FLAGS = (
     | Qt.WindowMinimizeButtonHint
     | Qt.WindowMaximizeButtonHint
 )
-
-
-class _SectionCommandShadow(QGraphicsDropShadowEffect):
-    """Keep command elevation subtle and remove it for pressed/disabled buttons."""
-
-    def __init__(self, button: QPushButton) -> None:
-        super().__init__(button)
-        self.setBlurRadius(2)
-        self.setOffset(0, 1)
-        self.setColor(QColor(15, 23, 42, 28))
-        button.setGraphicsEffect(self)
-        button.installEventFilter(self)
-        button.pressed.connect(lambda: self.setEnabled(False))
-        button.released.connect(lambda: self.setEnabled(button.isEnabled()))
-        self.setEnabled(button.isEnabled())
-
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        if event.type() == QEvent.Type.EnabledChange:
-            self.setEnabled(watched.isEnabled() and not watched.isDown())
-        return super().eventFilter(watched, event)
 
 
 class SectionControlDialog(QDialog):
@@ -155,7 +136,7 @@ class SectionControlDialog(QDialog):
         self.section_toggle_button = QPushButton()
         self.section_toggle_button.setCheckable(True)
         self.section_toggle_button.setFixedSize(104, _CONTROL_HEIGHT)
-        _SectionCommandShadow(self.section_toggle_button)
+        CompactCommandShadow(self.section_toggle_button)
         self.section_toggle_button.clicked.connect(self._on_section_toggle_clicked)
         layout.addWidget(self.section_toggle_button, alignment=Qt.AlignmentFlag.AlignLeft)
         panel = QFrame()
@@ -283,7 +264,7 @@ class SectionControlDialog(QDialog):
         row.addWidget(self.minus_button)
         row.addWidget(self.slider, 1)
         row.addWidget(self.plus_button)
-        row.addWidget(self.spin)
+        row.addWidget(with_stepper_unit(self.spin))
         return row
 
     def _create_position_widgets(self) -> None:
@@ -695,8 +676,8 @@ class SectionAdvancedPage(QWidget):
         self.export_button.setFixedSize(SECTION_ADVANCED_ACTION_BUTTON_WIDTH, _CONTROL_HEIGHT)
         self.export_button.setToolTip(SECTION_ADVANCED_EXPORT_LABEL)
         self.export_button.clicked.connect(self._export_csv)
-        _SectionCommandShadow(self.calculate_button)
-        _SectionCommandShadow(self.export_button)
+        CompactCommandShadow(self.calculate_button)
+        CompactCommandShadow(self.export_button)
 
     def _labeled_control(self, label_text: str, control: QWidget) -> QWidget:
         box = QWidget()
@@ -710,7 +691,7 @@ class SectionAdvancedPage(QWidget):
             control.setAccessibleName(label_text)
         control.setFixedHeight(_CONTROL_HEIGHT)
         layout.addWidget(label)
-        layout.addWidget(control)
+        layout.addWidget(with_stepper_unit(control))
         return box
 
     def _build_progress_bar(self) -> QProgressBar:

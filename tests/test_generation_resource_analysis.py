@@ -82,8 +82,8 @@ def test_csv_exports_original_samples(qt_application, monkeypatch, tmp_path):
     dialog = GenerationResourceDialog(history)
     path = tmp_path / "resources.csv"
     monkeypatch.setattr(
-        "ui_components.generation_resource_dialog.QFileDialog.getSaveFileName",
-        lambda *args: (str(path), "CSV (*.csv)"),
+        "ui_components.generation_resource_dialog.get_save_file_name",
+        lambda *args, **kwargs: str(path),
     )
     try:
         dialog._export()

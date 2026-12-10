@@ -36,7 +36,8 @@ class ModelCenterGapTest(unittest.TestCase):
     def test_wall_layers_generation_builds_a_center_gapped_tpms(self) -> None:
         """The Wall Layers mode must generate through the new centered-gap path."""
         values = _generation_values()
-        model = generate_model("Wall Layers", values, is_preview=True)
+        # Physical wall thickness is reported for full generations only; previews skip it.
+        model = generate_model("Wall Layers", values, is_preview=False)
         self.assertGreater(len(model.faces), 0)
         self.assertGreater(float(model.profile["physical_thickness_mm"]), values["center_gap_mm"])
         self.assertGreater(float(values["center_gap_threshold"]), 0.0)

@@ -21,13 +21,13 @@ if TYPE_CHECKING:
     from services.solid_surface_reference import SolidSurfaceReference
     from ui_components.feature_workbench import FeatureWorkbench
     from ui_components.origin_reference_scene import OriginReferenceScene
-    from ui_components.topology_workspace import TopologyWorkspace
 
 
 class RenderViewportHost(Protocol):
     """Lazy viewport access supplied by MainWindowLayoutMixin."""
 
     _initialize_preview_viewport: Callable[[], None] | None
+    _viewport_perspective: bool
     origin_reference_scene: OriginReferenceScene | None
     plotter: Plotter | None
     preview_interactor: Any | None
@@ -44,7 +44,6 @@ class RenderModelHost(Protocol):
     current_mesh_parts: Sequence[Any] | None
     current_mode: str
     current_model: GeneratedModel | None
-    current_solid_mesh: Any | None
 
 
 class RenderActorHost(Protocol):
@@ -57,7 +56,6 @@ class RenderActorHost(Protocol):
     _prepared_cell_colors: Any | None
     _region_render_committing: bool | None
     _rendered_display_mesh_id: int | None
-    _solid_volume_color_mesh_id: int | None
     _surface_actor_base_opacities: dict[Any, Any] | None
     current_axes_actor: Any | None
     current_mesh_actor: Any | None
@@ -66,7 +64,6 @@ class RenderActorHost(Protocol):
     current_scalar_actor: Any | None
     current_scalarbar_actor: Any | None
     current_section_cap_actor: Any | None
-    current_section_volume_edges_actor: Any | None
     current_vedo_mesh: Any | None
 
 
@@ -77,6 +74,7 @@ class RenderDisplayHost(Protocol):
     csa_enabled: bool
     current_color: str
     current_lighting: int
+    current_tone: int
     designer_render_enabled: bool
     field_view_enabled: bool
     gradient_enabled: bool
@@ -92,7 +90,6 @@ class RenderDisplayHost(Protocol):
 class RenderControlsHost(Protocol):
     """Layout controls; optional widgets can be unbuilt on partial hosts."""
 
-    axis_view_buttons: dict[str, QPushButton] | None
     csa_button: QPushButton | None
     field_view_button: QPushButton | None
     gradient_button: QPushButton | None
@@ -117,7 +114,6 @@ class RenderInteractionHost(Protocol):
     selected_surface_reference: SolidSurfaceReference | None
     selection_controller: SelectionController | None
     surface_interaction_controller: SurfaceInteractionController | None
-    topology_workspace: TopologyWorkspace | None
 
 
 class RenderSectionHost(Protocol):

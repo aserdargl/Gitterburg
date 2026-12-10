@@ -385,6 +385,7 @@ class RenderExportMixin:
             }
 
             dlg = QDialog(self)
+            dlg.setWindowIcon(self.export_btn.icon())
             dlg.setObjectName(VIEWPORT_EXPORT_DIALOG_OBJECT_NAME)
             dlg.setWindowTitle(VIEWPORT_EXPORT_DIALOG_TITLE)
             dlg.setFixedWidth(VIEWPORT_EXPORT_DIALOG_WIDTH)
@@ -466,6 +467,7 @@ class RenderExportMixin:
                 VIEWPORT_EXPORT_DIALOG_TITLE,
                 f"viewport.{fmt.lower()}",
                 export_formats[fmt],
+                launcher=self.export_btn,
             )
             if not filepath:
                 return
@@ -496,6 +498,7 @@ class RenderExportMixin:
                 self.main_render_settings_window = window
             else:
                 window.refresh_target()
+            window.setWindowIcon(self.render_button.icon())
             window.show()
             window.raise_()
             window.activateWindow()

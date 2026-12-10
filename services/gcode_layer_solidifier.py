@@ -287,6 +287,8 @@ def _metrics(
     layer_count: int,
     layer_thickness: float,
 ) -> dict[str, float | int | bool]:
+    from services.streamed_mesh_geometry import surface_area
+
     return {
         "enabled": bool(vertices.size),
         "layer_thickness": float(layer_thickness),
@@ -294,16 +296,8 @@ def _metrics(
         "layer_count": int(layer_count),
         "vertex_count": int(len(vertices)),
         "face_count": int(len(faces)),
-        "surface_area": _surface_area(vertices, faces),
+        "surface_area": surface_area(vertices, faces),
     }
-
-
-def _surface_area(vertices: np.ndarray, faces: np.ndarray) -> float:
-    if vertices.size == 0 or faces.size == 0:
-        return 0.0
-    edge_a = vertices[faces[:, 1]] - vertices[faces[:, 0]]
-    edge_b = vertices[faces[:, 2]] - vertices[faces[:, 0]]
-    return float(np.sum(0.5 * np.linalg.norm(np.cross(edge_a, edge_b), axis=1)))
 
 
 def _model(path: str | Path, vertices: np.ndarray, faces: np.ndarray, metrics: dict) -> GeneratedModel:

@@ -40,7 +40,6 @@ class _ImportHost(GeometryBackgroundCallbacksMixin):
         self.imported_geometry_label = _Label()
         self.status = _Label()
         self.current_model = object()
-        self.current_solid_mesh = object()
         self.current_mesh_parts = [object()]
         self.gradient_enabled = True
         self.csa_enabled = True
@@ -78,7 +77,6 @@ def test_boundary_import_renders_raw_mesh_immediately() -> None:
 
     assert host.rendered == (mesh, True)
     assert host.current_model is None
-    assert host.current_solid_mesh is None
     assert host.current_mesh_parts == []
     assert not host.gradient_enabled
 

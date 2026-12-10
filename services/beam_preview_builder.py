@@ -12,8 +12,6 @@ from core.analysis import MeshStats, find_density_threshold
 from core.libraries import lattice_library
 from services.beam_lattice_catalog import classic_beam_edges
 from services.beam_preview_constants import (
-    BEAM_DIRECT_BACKEND,
-    BEAM_DIRECT_DESCRIPTION_SUFFIX,
     BEAM_PREVIEW_BACKEND,
     BEAM_PREVIEW_BEAM_COUNT_KEY,
     BEAM_PREVIEW_COORDINATE_DECIMALS,
@@ -25,7 +23,6 @@ from services.beam_preview_constants import (
 )
 from services.beam_preview_geometry import BeamPreviewGeometry
 from services.lattice_variant_constants import LATTICE_VARIANT_STRUT
-from services.generation_request_constants import GENERATION_DIRECT_GEOMETRY_VALUE_KEY
 from services.model_entities import GeneratedModel
 from services.model_service_constants import FIELD_THICKNESS_KEY, THICKNESS_CONTROL_MODE, THICKNESS_CONTROL_MODE_KEY
 from services.preview_strategy import beam_preview_cell_counts
@@ -102,30 +99,26 @@ def _bounds(values: dict[str, Any]) -> tuple[float, float, float, float, float, 
 def _model_values(values: dict[str, Any], geometry: BeamPreviewGeometry, elapsed: float) -> dict[str, Any]:
     density = float(values["density"]) / 100.0
     dimensions = tuple(float(values[key]) for key in ("length", "width", "height"))
-    direct = bool(values.get(GENERATION_DIRECT_GEOMETRY_VALUE_KEY))
-    backend = BEAM_DIRECT_BACKEND if direct else BEAM_PREVIEW_BACKEND
-    suffix = BEAM_DIRECT_DESCRIPTION_SUFFIX if direct else BEAM_PREVIEW_DESCRIPTION_SUFFIX
-    geometry_value = {"beam_lattice_geometry" if direct else "beam_preview_geometry": geometry}
     return {
         "vertices": EMPTY_VERTICES, "faces": EMPTY_FACES,
         "stats": MeshStats(density, 1.0 - density, density * float(np.prod(dimensions)), 0.0),
         "thickness_field": geometry.radius, "visualization_field": None,
-        "visualization_label": backend, "title": f'{values["tpms"]} | {backend}',
-        "description": f'rho={values["density"]:g}% | {LATTICE_VARIANT_STRUT} | {suffix}',
-        "profile": _profile(geometry, elapsed, backend), "grid_min": (0.0, 0.0, 0.0),
+        "visualization_label": BEAM_PREVIEW_BACKEND, "title": f'{values["tpms"]} | {BEAM_PREVIEW_BACKEND}',
+        "description": f'rho={values["density"]:g}% | {LATTICE_VARIANT_STRUT} | {BEAM_PREVIEW_DESCRIPTION_SUFFIX}',
+        "profile": _profile(geometry, elapsed), "grid_min": (0.0, 0.0, 0.0),
         "grid_max": dimensions, "grid_shape": beam_preview_cell_counts(values),
-        **geometry_value,
+        "beam_preview_geometry": geometry,
     }
 
 
-def _profile(geometry: BeamPreviewGeometry, elapsed: float, backend: str) -> dict[str, float | str]:
+def _profile(geometry: BeamPreviewGeometry, elapsed: float) -> dict[str, float | str]:
     return {
         "total": elapsed,
-        "field_backend": backend,
+        "field_backend": BEAM_PREVIEW_BACKEND,
         BEAM_PREVIEW_PROFILE_KEY: BEAM_PREVIEW_BACKEND,
         BEAM_PREVIEW_BEAM_COUNT_KEY: float(len(geometry.centers)),
         BEAM_PREVIEW_NODE_COUNT_KEY: float(len(geometry.nodes)),
-        "geometry_backend": backend,
+        "geometry_backend": BEAM_PREVIEW_BACKEND,
     }
 
 

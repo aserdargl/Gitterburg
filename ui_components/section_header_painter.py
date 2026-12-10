@@ -17,7 +17,8 @@ from .section_header_constants import (
 from .inspector_typography import INSPECTOR_MIN_FONT_PT
 
 
-def paint_section_header(group, title: str, hovered: bool, *, show_arrow: bool = True, compact: bool = False) -> None:
+def paint_section_header(group, title: str, hovered: bool, *, show_arrow: bool = True, compact: bool = False,
+                         header_background: str | None = None) -> None:
     """Draw a stable header with disclosure, elided text, and keyboard focus."""
     painter = QPainter(group)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -31,7 +32,8 @@ def paint_section_header(group, title: str, hovered: bool, *, show_arrow: bool =
         radius = COMPACT_CARD_RADIUS
         border = COMPACT_CARD_BORDER
     border = C_TEXT_BLUE if group.hasFocus() else "#3978BE" if hovered else border
-    _paint_frame(painter, rect, border, "#DCEEFF" if hovered else COMPACT_HEADER_BACKGROUND, radius)
+    background = "#DCEEFF" if hovered else (header_background or COMPACT_HEADER_BACKGROUND)
+    _paint_frame(painter, rect, border, background, radius)
     _paint_label(painter, rect, title, group, compact, show_arrow)
     if show_arrow:
         _paint_arrow(painter, rect, group, compact)

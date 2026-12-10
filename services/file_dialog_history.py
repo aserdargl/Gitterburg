@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtWidgets import QFileDialog
+from PySide6.QtCore import QDir, QEvent, QFileInfo, QObject, Qt
+from PySide6.QtWidgets import QAbstractButton, QApplication, QDialog, QFileDialog, QLineEdit, QWidget
 
 from constants import (
     FILE_DIALOG_HISTORY_FILE,
@@ -71,15 +72,11 @@ def get_open_file_name(
     *,
     options: Any | None = None,
     state_file: Path | None = None,
+    launcher=None,
 ) -> str:
     """Show file-open dialog and remember used directory for future operations."""
-    path, _ = QFileDialog.getOpenFileName(
-        parent,
-        title,
-        resolve_dialog_start_path(suggested_path, history_key=FILE_DIALOG_OPEN_HISTORY_KEY, state_file=state_file),
-        filter_spec,
-        **_dialog_options(options),
-    )
+    start = resolve_dialog_start_path(suggested_path, history_key=FILE_DIALOG_OPEN_HISTORY_KEY, state_file=state_file)
+    path = _pick_file_name(parent, title, start, filter_spec, options, launcher, save=False)
     remember_file_path(path, history_key=FILE_DIALOG_OPEN_HISTORY_KEY, state_file=state_file)
     return path
 
@@ -114,32 +111,32 @@ def get_save_file_name(
     *,
     options: Any | None = None,
     state_file: Path | None = None,
+    launcher=None,
 ) -> str:
     """Show file-save dialog and remember used directory for future operations."""
-    path, _ = QFileDialog.getSaveFileName(
-        parent,
-        title,
-        resolve_dialog_start_path(suggested_path, history_key=FILE_DIALOG_SAVE_HISTORY_KEY, state_file=state_file),
-        filter_spec,
-        **_dialog_options(options),
-    )
+    start = resolve_dialog_start_path(suggested_path, history_key=FILE_DIALOG_SAVE_HISTORY_KEY, state_file=state_file)
+    path = _pick_file_name(parent, title, start, filter_spec, options, launcher, save=True)
     remember_file_path(path, history_key=FILE_DIALOG_SAVE_HISTORY_KEY, state_file=state_file)
     return path
 
 
-def get_save_file_name_with_filter(
-    parent: Any,
-    title: str,
-    suggested_path: str = "",
-    filter_spec: str = "All Files (*.*)",
-    *,
-    state_file: Path | None = None,
-) -> tuple[str, str]:
-    """Show a save dialog and return both the path and selected filter."""
-    start = resolve_dialog_start_path(suggested_path, history_key=FILE_DIALOG_SAVE_HISTORY_KEY, state_file=state_file)
-    path, selected_filter = QFileDialog.getSaveFileName(parent, title, start, filter_spec)
-    remember_file_path(path, history_key=FILE_DIALOG_SAVE_HISTORY_KEY, state_file=state_file)
-    return path, selected_filter
+def _pick_file_name(parent, title, start, file_filter, options, launcher, *, save):
+    icon = launcher.icon() if launcher is not None else None
+    if icon is None or icon.isNull():
+        pick = QFileDialog.getSaveFileName if save else QFileDialog.getOpenFileName
+        path, _ = pick(parent, title, start, file_filter, **_dialog_options(options))
+        return path
+
+    dialog = QFileDialog(parent, title, start, file_filter)
+    dialog.setOptions((options or QFileDialog.Option(0)) | QFileDialog.Option.DontUseNativeDialog)
+    dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave if save else QFileDialog.AcceptMode.AcceptOpen)
+    dialog.setFileMode(QFileDialog.FileMode.AnyFile if save else QFileDialog.FileMode.ExistingFile)
+    dialog.setWindowIcon(icon)
+    try:
+        files = dialog.selectedFiles() if dialog.exec() == QDialog.DialogCode.Accepted else []
+        return files[0] if files else ""
+    finally:
+        dialog.deleteLater()
 
 
 def _state_file_path() -> Path:
@@ -175,3 +172,49 @@ def _save_history(history: dict[str, Any], state_file: Path | None = None) -> No
         path.write_text(json.dumps(snapshot, ensure_ascii=False), encoding="utf-8")
 
     settings_writer.submit(str(path), dict(history), write)
+
+
+class FilePickerNavigation(QObject):
+    """Keep visited locations and route mouse side buttons to the Qt history."""
+
+    def __init__(self, dialog):
+        super().__init__(dialog)
+        self._key = f"visited/{dialog.acceptMode().name}/{dialog.fileMode().name}/{dialog.windowTitle()}"
+        self._buttons = {
+            Qt.MouseButton.BackButton: dialog.findChild(QAbstractButton, "backButton"),
+            Qt.MouseButton.ForwardButton: dialog.findChild(QAbstractButton, "forwardButton"),
+        }
+        saved = _load_history().get(self._key)
+        if isinstance(saved, str) and saved and QDir(saved).exists() and saved != dialog.directory().absolutePath():
+            field = dialog.findChild(QLineEdit, "fileNameEdit")
+            save = dialog.acceptMode() == QFileDialog.AcceptMode.AcceptSave
+            name = QFileInfo(field.text()).fileName() if save and field is not None else ""
+            dialog.setDirectory(saved)
+            if name:
+                dialog.selectFile(name)
+        QApplication.instance().installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        dialog = self.parent()
+        if kind == QEvent.Type.Hide and watched is dialog and not event.spontaneous():
+            directory = dialog.directory()
+            if dialog.fileMode() == QFileDialog.FileMode.Directory and dialog.result() == QDialog.DialogCode.Accepted:
+                files = dialog.selectedFiles()
+                if files:
+                    directory = QDir(files[0])
+            if directory.exists():
+                history = _load_history()
+                history[self._key] = directory.absolutePath()
+                _save_history(history)
+        if kind not in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease, QEvent.Type.MouseButtonDblClick):
+            return False
+        if not isinstance(watched, QWidget) or watched.window() is not dialog:
+            return False
+        action = self._buttons.get(event.button())
+        if action is None:
+            return False
+        if kind == QEvent.Type.MouseButtonRelease and action.isEnabled():
+            action.click()
+        event.accept()
+        return True

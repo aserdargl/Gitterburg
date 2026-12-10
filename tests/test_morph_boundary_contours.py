@@ -9,13 +9,42 @@ from services.tpms_morph_field import MorphParameters
 from services.tpms_morph_mesh import generate_morph
 
 
+def test_rust_and_vtk_agree_on_all_hexahedron_contour_cases():
+    import vtk
+    from vtkmodules.util.numpy_support import numpy_to_vtk
+
+    from core.precise_surface_contour import precise_contour_mesh
+
+    native = getattr(pytest.importorskip("gitterburg_accel"), "extract_morph_contour", None)
+    if native is None:
+        pytest.skip("Installed accelerator predates precise Morph contouring")
+    corners = ((0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),
+               (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1))
+    origin, spacing = (.234123456789, 1.45, -2.7), (.16, .23, .31)
+    image = vtk.vtkImageData()
+    image.SetDimensions(2, 2, 2)
+    image.SetOrigin(*origin)
+    image.SetSpacing(*spacing)
+
+    def triangles(vertices, faces):
+        return sorted(tuple(sorted(map(tuple, triangle))) for triangle in np.round(vertices[faces], 12))
+
+    for case in range(256):
+        values = np.empty((2, 2, 2), np.float32)
+        for i, corner in enumerate(corners, 1):
+            values[corner] = -i if case & (1 << (i - 1)) else i
+        image.GetPointData().SetScalars(numpy_to_vtk(values.ravel(order="F"), deep=True))
+        assert triangles(*native(values, origin, spacing)) == triangles(*precise_contour_mesh(image)), case
+
+
 @pytest.mark.parametrize("chunked", [False, True])
 def test_oblique_sheet_has_exact_boundary_rims_and_closed_stl(monkeypatch, tmp_path, chunked):
-    def plane(x, y, z, parameters):
-        return x + .4 * y + .2 * z - 1.5, (1., .4, .2), 0., 0.
+    def plane(axes, parameters):
+        x, y, z = np.meshgrid(*axes, indexing="ij", sparse=True)
+        return np.abs(x + .4 * y + .2 * z - 1.5) / np.sqrt(1.2), 0., 0.
 
-    monkeypatch.setattr("services.tpms_morph_mesh.evaluate_morph", plane)
-    monkeypatch.setattr("services.tpms_morph_streamed.evaluate_morph", plane)
+    monkeypatch.setattr("services.tpms_morph_mesh.sample_morph_grid", plane)
+    monkeypatch.setattr("services.tpms_morph_streamed.sample_morph_grid", plane)
     parameters = MorphParameters(dimensions=(2., 2., 2.), cell=2., spacing=.16,
                                  match_density=False, thickness=.5)
     model = generate_morph(parameters, chunked_enabled=chunked,

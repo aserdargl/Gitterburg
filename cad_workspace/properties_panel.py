@@ -9,6 +9,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from ui_components.form_controls import with_stepper_unit
+
 from .command_registry import ParameterDefinition, ParameterField
 from .constants import MAX_EXTRUDE_DEPTH_MM
 
@@ -137,7 +139,7 @@ class PropertiesPanel(QWidget):
         widget.setValue(field.default_value)
         widget.setSuffix(" mm")
         self.parameter_grid.addWidget(QLabel(field.label), row, 0)
-        self.parameter_grid.addWidget(widget, row, 1)
+        self.parameter_grid.addWidget(with_stepper_unit(widget), row, 1)
         self._inputs[field.identifier] = widget
 
     def _clear_parameter_grid(self) -> None:

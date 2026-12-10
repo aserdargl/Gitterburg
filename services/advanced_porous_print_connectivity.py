@@ -8,7 +8,6 @@ from scipy.ndimage import (
     distance_transform_edt,
     generate_binary_structure,
     label,
-    minimum_position,
 )
 
 from services.advanced_porous_connectivity_constants import (

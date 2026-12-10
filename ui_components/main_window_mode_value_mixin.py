@@ -14,7 +14,6 @@ from services.model_service_constants import (
     CORE_LAYER_COORDINATES_ENABLED_KEY,
     CORE_LAYERS_MODE,
 )
-from ui_components.node_sphere_controls import collect_node_sphere_control
 from services.lattice_variant_constants import LATTICE_VARIANT_KEY
 from services.structure_equation_choice import is_equation_structure
 from services.fusion_mode_constants import (
@@ -34,7 +33,6 @@ from services.multiple_design_constants import (
     MULTIPLE_SPACING_INPUT_KEY,
     MULTIPLE_SELECTED_INDEX_KEY,
 )
-from services.tpms_morphology import TPMS_MORPHOLOGY_KEY, TPMS_SOLID_PHASE_KEY
 from services.z_origin import normalized_z_origin, z_origin_input_key
 from services.z_origin_constants import Z_ORIGIN_MODE_KEY
 from services.gradient_spatial_profile_constants import (
@@ -67,7 +65,6 @@ from ui_components.mode_value_collection_constants import (
     SPECIAL_MODE_COLLECTOR_METHODS,
     WEIERSTRASS_IMPLICIT_MODE,
 )
-from ui_components.unit_cell_geometry_controls import collect_unit_cell_metric
 from services.production_model_constants import MESH_PRODUCTION, PRODUCTION_MODEL_KEY
 from services.generation_format import GENERATION_FORMAT_KEY, generation_backend, normalized_generation_format
 from services.cad_surface_constants import CAD_SURFACE_TOLERANCE_KEY
@@ -80,8 +77,11 @@ from modules.truss.values import TrussValueMixin
 class MainWindowModeValueMixin(PorousValueMixin, TPMSValueMixin, TrussValueMixin):
     """Collect generation values from mode-owned UI controls."""
 
-    def _collect_mode_values(self, mode: str) -> dict:
-        values = self._mode_values_before_z_origin(mode)
+    def _collect_mode_values(self, mode: str, *, reload_multiple_controls=True) -> dict:
+        if mode == MULTIPLE_MODE and not reload_multiple_controls:
+            values = self._collect_multiple_values(reload_controls=False)
+        else:
+            values = self._mode_values_before_z_origin(mode)
         values[PRODUCTION_MODEL_KEY] = getattr(self, PRODUCTION_MODEL_KEY, MESH_PRODUCTION)
         if hasattr(self, GENERATION_FORMAT_KEY):
             values[GENERATION_FORMAT_KEY] = normalized_generation_format(self.generation_format)
@@ -470,9 +470,9 @@ class MainWindowModeValueMixin(PorousValueMixin, TPMSValueMixin, TrussValueMixin
         values = {"cell": self.get_val("Normal_cell"), "density": self.get_val("Normal_dens")}
         return self._with_density_thickness_control(mode, values, "Normal_dens")
 
-    def _collect_multiple_values(self) -> dict:
+    def _collect_multiple_values(self, *, reload_controls=True) -> dict:
         if hasattr(self.page_builder, "_prepare_multiple_samples_for_generation"):
-            self.page_builder._prepare_multiple_samples_for_generation()
+            self.page_builder._prepare_multiple_samples_for_generation(reload_controls=reload_controls)
         elif hasattr(self.page_builder, "_store_selected_multiple_sample"):
             self.page_builder._store_selected_multiple_sample()
         return {

@@ -104,45 +104,10 @@ def _region_density_vertex_field(project: RegionProject, vertices_parts: list[np
         else np.zeros(0, dtype=np.float32)
     )
 
-def _model_visualization_values_for_vertices(model: GeneratedModel, vertices: np.ndarray) -> np.ndarray:
-    vertices = np.asarray(vertices, dtype=np.float32)
-    field = getattr(model, "visualization_field", None)
-    if isinstance(field, np.ndarray):
-        values = np.asarray(field, dtype=np.float32)
-        if values.ndim == 1 and len(values) == len(vertices):
-            return values.astype(np.float32, copy=False)
-        if values.ndim == 3:
-            return _sample_model_field_on_vertices(model, values, vertices)
-    return np.full(len(vertices), np.nan, dtype=np.float32)
-
 def _sample_model_field_on_vertices(model: GeneratedModel, field: np.ndarray, vertices: np.ndarray) -> np.ndarray:
     grid_min = np.asarray(getattr(model, "grid_min", (0.0, 0.0, 0.0)), dtype=np.float32)
     grid_max = np.asarray(getattr(model, "grid_max", (1.0, 1.0, 1.0)), dtype=np.float32)
     return sample_volume_field(field, vertices, grid_min, grid_max)
-
-def _points_inside_model(points: np.ndarray, model: GeneratedModel) -> np.ndarray | None:
-    points = np.asarray(points, dtype=np.float32)
-    vertices = np.asarray(model.vertices, dtype=np.float32)
-    faces = np.asarray(model.faces, dtype=np.int32)
-    if len(points) == 0 or len(vertices) == 0 or len(faces) == 0:
-        return None
-    try:
-        padded_faces = np.column_stack((np.full(len(faces), 3, dtype=np.int32), faces)).ravel()
-        surface: Any = _pv().PolyData(vertices, padded_faces).triangulate().clean()
-        if surface.n_points <= 0 or surface.n_cells <= 0:
-            return None
-        probe = _pv().PolyData(points)
-        if hasattr(probe, "select_interior_points"):
-            enclosed = probe.select_interior_points(surface, check_surface=False)
-            selected = enclosed.point_data.get("selected_points")
-        else:
-            enclosed = probe.select_enclosed_points(surface, tolerance=1e-5, check_surface=False)
-            selected = enclosed.point_data.get("SelectedPoints")
-        if selected is None:
-            return None
-        return np.asarray(selected, dtype=bool)
-    except Exception:
-        return None
 
 def _contact_axis(left_model: GeneratedModel, right_model: GeneratedModel) -> np.ndarray | None:
     if getattr(left_model,"mesh_chunks",()) or getattr(right_model,"mesh_chunks",()):
@@ -633,9 +598,6 @@ def generate_merged_region_project(project: RegionProject, preview: bool = False
         ],
     }
     return model
-
-def _triangulated_polydata(vertices: np.ndarray, faces: np.ndarray) -> Any:
-    return _triangulated_polydata_from_mesh(_pv().PolyData(vertices, faces))
 
 def _triangulated_polydata_from_mesh(mesh: Any) -> Any:
     surface = mesh.extract_surface(algorithm="dataset_surface").triangulate().clean()

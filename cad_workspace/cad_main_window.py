@@ -6,8 +6,9 @@ from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFileDialog, QMainWindow, QSplitter, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFileDialog, QMainWindow, QSplitter, QTabWidget
 from services.window_size_state import bind_window_size_state
+from ui_components.native_workbench import build_main_layout
 
 from .cad_boolean_operation import CadBooleanOperation
 from .cad_export_service import CadExportService
@@ -73,20 +74,14 @@ class CadMainWindow(QMainWindow):
         self.resize(WINDOW_WIDTH, WINDOW_HEIGHT)
         self.setMinimumSize(WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT)
         self.setStyleSheet(cad_workspace_stylesheet())
-        self.setCentralWidget(self._central_widget())
-        self._build_menu()
-        self.statusBar().showMessage("XY Plane selected. Start a sketch to begin.")
-        bind_window_size_state(self, splitter=self.workspace_splitter)
-
-    def _central_widget(self) -> QWidget:
-        central = QWidget()
-        layout = QVBoxLayout(central)
+        layout = build_main_layout(self, 6, 5)
         layout.setContentsMargins(6, 4, 6, 5)
-        layout.setSpacing(5)
         layout.addWidget(self.ribbon)
         self.workspace_splitter = self._workspace_splitter()
         layout.addWidget(self.workspace_splitter, 1)
-        return central
+        self._build_menu()
+        self.statusBar().showMessage("XY Plane selected. Start a sketch to begin.")
+        bind_window_size_state(self, splitter=self.workspace_splitter)
 
     def _workspace_splitter(self) -> QSplitter:
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -246,16 +241,12 @@ class CadMainWindow(QMainWindow):
         definition = self.document.feature_definitions[identifier]
         mode = self.properties.result_mode() or None
         parameters = {**definition.parameters, **self.properties.parameter_values()}
-        updated = self.document.update_feature_parameters(identifier, parameters, mode)
+        updated = self.document.update_feature_parameters(
+            identifier, parameters, mode, recompute=self.recompute_service.recompute,
+        )
         if not updated.is_success:
             self._show_error(updated.error)
             return
-        result = self.recompute_service.recompute(self.document.ordered_definitions())
-        if not result.is_success:
-            self.document.undo()
-            self._show_error(result.error)
-            return
-        self.document.apply_recomputed_shape(result.value)
         self._render_document_shape()
         self._sync_document(f"{definition.feature_type} parameters recomputed.")
 

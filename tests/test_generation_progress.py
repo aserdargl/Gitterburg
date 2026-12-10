@@ -23,7 +23,6 @@ def test_finalization_stages_explain_work_after_mesh_generation() -> None:
     expected = {
         "final model assembly": 92,
         "surface mesh finalization": 94,
-        "volume mesh generation": 94,
         "completed": 100,
     }
 

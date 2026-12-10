@@ -2,9 +2,7 @@ from __future__ import annotations
 
 from typing import Mapping
 
-import numpy as np
-
-from .base_merge_method import BaseMergeMethod, MergeContext, MergeFieldState, MergeMethodParameter, interpolated_merge_state, transition_coordinate
+from .base_merge_method import BaseMergeMethod, MergeContext, MergeFieldState, MergeMethodParameter, interpolated_merge_state, transition_weights
 from .cosine_merge_constants import (
     COSINE_BLEND_WIDTH_DEFAULT,
     COSINE_BLEND_WIDTH_MAXIMUM,
@@ -49,6 +47,5 @@ class CosineMergeMethod(BaseMergeMethod):
         """Return fields interpolated with a monotonic raised-cosine weight."""
         width = float(params.get("blend_width", COSINE_BLEND_WIDTH_DEFAULT))
         shift = float(params.get("center_shift", COSINE_CENTER_SHIFT_DEFAULT))
-        coordinate = transition_coordinate(context, width, shift)
-        weight = 0.5 * (1.0 - np.cos(np.pi * coordinate))
+        weight = transition_weights(context, width, shift, profile="cosine")
         return interpolated_merge_state(left, right, weight)

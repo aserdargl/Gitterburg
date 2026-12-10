@@ -9,10 +9,8 @@ from .base_merge_method import (
     MergeContext,
     MergeFieldState,
     MergeMethodParameter,
-    clamp01,
     interpolated_merge_state,
-    smoothstep,
-    transition_coordinate,
+    transition_weights,
 )
 from .periodic_merge_constants import (
     PERIODIC_AMPLITUDE_DEFAULT,
@@ -57,15 +55,11 @@ class PeriodicMergeMethod(BaseMergeMethod):
         params: Mapping[str, float],
     ) -> MergeFieldState:
         """Return an endpoint-preserving oscillatory field transition."""
-        t = transition_coordinate(context, float(params.get("blend_width", PERIODIC_BLEND_WIDTH_DEFAULT)), 0.0)
-        envelope = smoothstep(t)
-        weight = _periodic_weight(t, envelope, params)
+        width = float(params.get("blend_width", PERIODIC_BLEND_WIDTH_DEFAULT))
+        phase = float(np.radians(float(params.get("phase", PERIODIC_PHASE_DEFAULT))))
+        frequency = float(params.get("frequency", PERIODIC_FREQUENCY_DEFAULT))
+        amplitude = float(params.get("amplitude", PERIODIC_AMPLITUDE_DEFAULT))
+        weight = transition_weights(
+            context, width, profile="periodic", parameters=(frequency, phase, amplitude),
+        )
         return interpolated_merge_state(left, right, weight)
-
-
-def _periodic_weight(t: np.ndarray, envelope: np.ndarray, params: Mapping[str, float]) -> np.ndarray:
-    phase = np.radians(float(params.get("phase", PERIODIC_PHASE_DEFAULT)))
-    frequency = float(params.get("frequency", PERIODIC_FREQUENCY_DEFAULT))
-    amplitude = float(params.get("amplitude", PERIODIC_AMPLITUDE_DEFAULT))
-    oscillation = np.sin((2.0 * np.pi * frequency * t) + phase)
-    return clamp01(envelope + amplitude * envelope * (1.0 - envelope) * oscillation)

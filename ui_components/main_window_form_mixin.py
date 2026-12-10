@@ -2,12 +2,12 @@ import re
 
 from PySide6.QtWidgets import (
     QApplication,
+    QAbstractSpinBox,
     QComboBox,
     QLineEdit,
     QMessageBox,
     QPushButton,
     QSpinBox,
-    QSizePolicy,
     QToolTip,
 )
 from constants import C_BTN_RED, MESH_UNIT_COMBO_COMPACT_PROPERTY
@@ -31,6 +31,7 @@ from ui_components.button_layout import (
     standard_button_min_width,
 )
 from ui_components.button_layout_constants import STANDARD_BUTTON_FONT_PT
+from ui_components.form_controls import FORM_CONTROL_HEIGHT, KEEP_FORM_WIDTH, apply_default_form_size
 from ui_components.message_dialogs import show_message_box
 from ui_components.status_notification_model import StatusSeverity
 
@@ -98,7 +99,7 @@ class MainWindowFormMixin:
                 f'QWidget[liveInputInvalid="true"] {{ border-color: {C_BTN_RED}; }}'
             )
 
-        def _global_dropdown_style(self, control_height: int = 25) -> str:
+        def _global_dropdown_style(self, control_height: int = FORM_CONTROL_HEIGHT) -> str:
             return self._datenburg_form_stylesheet()
 
         def _global_line_edit_style(self) -> str:
@@ -117,17 +118,15 @@ class MainWindowFormMixin:
                     continue
                 is_command = combo.property(COMMAND_CONTROL_PROPERTY) is True
                 combo.setStyleSheet(self._global_dropdown_style(COMMAND_BUTTON_HEIGHT) if is_command else dropdown_style)
-                height = COMMAND_BUTTON_HEIGHT if is_command else 25
-                width = STANDARD_DROPDOWN_WIDTH
                 if is_command:
-                    text_width = max((combo.fontMetrics().horizontalAdvance(combo.itemText(i))
-                                      for i in range(combo.count())), default=0)
-                    width = max(width, min(text_width + 26, 100))
+                    if not combo.property(KEEP_FORM_WIDTH):
+                        combo.setFixedWidth(STANDARD_DROPDOWN_WIDTH)
+                    combo.setFixedHeight(COMMAND_BUTTON_HEIGHT)
                 elif combo.property(TPMS_STRUCTURE_DROPDOWN_PROPERTY):
-                    width = TPMS_STRUCTURE_DROPDOWN_WIDTH
-                combo.setFixedSize(width, height)
+                    combo.setFixedSize(TPMS_STRUCTURE_DROPDOWN_WIDTH, FORM_CONTROL_HEIGHT)
+                else:
+                    apply_default_form_size(combo)
                 _fit_combo_popup_width(combo)
-                combo.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             navigation_buttons = set()
             for button in self.findChildren(QPushButton):
                 if self._is_standard_button_layout_exempt(button, navigation_buttons):
@@ -136,19 +135,17 @@ class MainWindowFormMixin:
                     button.setFixedHeight(standard_button_height(button))
             line_edit_style = self._global_line_edit_style()
             for line_edit in self.findChildren(QLineEdit):
-                if line_edit.parentWidget() is getattr(self, "sticky_mesh_input", None):
+                if isinstance(line_edit.parentWidget(), (QAbstractSpinBox, QComboBox)):
                     continue
                 if hasattr(line_edit, "_apply_label_style") and hasattr(line_edit, "_is_editing"):
                     if not getattr(line_edit, "_is_editing", False):
                         line_edit._apply_label_style()
                     continue
-                line_edit.setMinimumHeight(25)
-                line_edit.setMaximumHeight(25)
+                apply_default_form_size(line_edit)
                 line_edit.setStyleSheet(line_edit_style)
             spinbox_style = self._global_spinbox_style()
             for spinbox in self.findChildren(QSpinBox):
-                spinbox.setMinimumHeight(25)
-                spinbox.setMaximumHeight(25)
+                apply_default_form_size(spinbox)
                 spinbox.setStyleSheet(spinbox_style)
             self._normalize_button_layout()
 
@@ -160,7 +157,6 @@ class MainWindowFormMixin:
         def _normalize_button_layout_steps(self, root=None):
             for button in (root if root is not None else self).findChildren(QPushButton):
                 yield
-                self._sync_3d_button_effect(button)
                 if button.property("workbenchCommand"):
                     from .command_button import refresh_command_button
                     refresh_command_button(button)
@@ -225,28 +221,3 @@ class MainWindowFormMixin:
                 normalized = (normalized + "\nQPushButton { text-align: center; padding: 0px; }").strip()
             frame = "QPushButton { border-radius: 4px; border: 1px solid #6A8FB5; font-weight: 600; } QPushButton:hover { border-color: #3978BE; } QPushButton:focus { border: 1px solid #245A92; }"
             return normalized if frame in normalized else normalized + frame
-
-        def _sync_3d_button_effect(self, button: QPushButton) -> None:
-            if button.property("_custom_ui_3d_enabled") is not None:
-                return
-            from ui_components.button_styles import BUTTON_FAMILY_PROPERTY, ButtonFamily
-
-            family = button.property(BUTTON_FAMILY_PROPERTY)
-            if family in {ButtonFamily.COORDINATE_OPTION.value}:
-                return
-            if family or button.property("workbenchCommand") or button.property("_gitterburg_header_button"):
-                self._apply_3d_button_effect(button)
-
-        def _apply_3d_button_effect(self, button: QPushButton) -> None:
-            if button.property("_gitterburg_3d_button") is True:
-                return
-            button.setProperty("_gitterburg_3d_button", True)
-            self._set_3d_button_shadow(button, pressed=button.isChecked() or button.isDown())
-            button.pressed.connect(lambda b=button: self._set_3d_button_shadow(b, pressed=True))
-            button.released.connect(lambda b=button: self._set_3d_button_shadow(b, pressed=b.isChecked()))
-            button.toggled.connect(lambda checked, b=button: self._set_3d_button_shadow(b, pressed=checked))
-
-        def _set_3d_button_shadow(self, button: QPushButton, pressed: bool = False) -> None:
-            from ui_components.datenburg_theme import configure_button_shadow
-
-            configure_button_shadow(button, enabled=False)

@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 from ui_components.command_button import configure_command_button
-from ui_components.command_bar_constants import COMMAND_NEUTRAL, COMMAND_PRIMARY, COMMAND_DESTRUCTIVE
+from ui_components.command_bar_constants import (
+    COMMAND_BAR_SPACING, COMMAND_BUTTON_HEIGHT, COMMAND_DESTRUCTIVE, COMMAND_NEUTRAL, COMMAND_PRIMARY,
+)
+from ui_components.gui_slices import drain_slices
+from ui_components.printing_section_resize import enable_printing_section_resize
+from modules.printing.catalog import FDM_GCODE_WORKFLOW
 
-from PySide6.QtCore import QLocale
+from PySide6.QtCore import QLocale, Qt
 from PySide6.QtGui import QDoubleValidator
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QWidget
 
@@ -20,13 +25,10 @@ FDM_ROW_SPACING = 5
 FDM_DOUBLE_DECIMALS = 3
 FDM_MESH_SIZE_INPUT_NAME = "mesh_size"
 FDM_AUTO_MESH_BUTTON_TEXT = "Auto Mesh"
-FDM_AUTO_MESH_BUTTON_WIDTH = 82
-FDM_AUTO_MESH_BUTTON_HEIGHT = 22
 FDM_OVERRIDE_INPUT_NAMES = ("layer_thickness", "nozzle_diameter")
 FDM_OVERRIDE_BUTTON_TEXT = "Edit"
 FDM_OVERRIDE_BUTTON_WIDTH = 48
 FDM_OVERRIDE_BUTTON_HEIGHT = 22
-FDM_ACTIONS_SPACING = 5
 FDM_ACTION_BUTTON_WIDTH = STICKY_ACTION_BUTTON_WIDTH
 FDM_ACTION_BUTTON_HEIGHT = ACTION_BUTTON_HEIGHT
 FDM_IMPORT_BUTTON_WIDTH = 58
@@ -34,47 +36,109 @@ FDM_IMPORT_BUTTON_HEIGHT = 22
 
 
 class FdmPrintingPageMixin:
-    """Builds the FDM deposition page."""
+    """Builds the FDM and SLA printing pages."""
+
+    def _create_sla_printing_page(self, prepared_printers=None):
+        return drain_slices(self._create_sla_printing_page_steps(prepared_printers))
+
+    def _create_sla_printing_page_steps(self, prepared_printers=None):
+        from ui_components.sla_plate_controls import SlaPlateControls
+        from ui_components.sla_slicer_controls import SlaSlicerControls
+
+        scroll, _container, layout = self._make_scroll_page()
+        scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        parameters = self._make_group("Printing Parameters")
+        printer = self._make_group("Printer")
+        plate = self._make_group("Build Plate")
+        supports = self._make_group("Supports")
+        yield
+        plate_controls = SlaPlateControls()
+        yield from plate_controls.build_steps(self, scroll, plate.layout())
+        plate.layout().insertWidget(0, plate_controls)
+        yield
+        import_button = self._make_printing_import_button(
+            plate_controls._add_files, "Import specimen meshes to the SLA plate."
+        )
+        import_button.setAccessibleName("Import specimens to the SLA plate")
+        title, subtitle = self._add_printing_header(layout, "SLA", import_button)
+        controls = SlaSlicerControls(parameters)
+        yield from controls.build_steps(
+            self, plate_controls, printer.layout(), parameters.layout(), supports.layout(), prepared_printers,
+        )
+        self.app.sla_slicer_controls = controls
+        groups = [printer, plate, parameters, supports]
+        for group in groups:
+            self._keep_printing_widget_compact(group)
+            layout.addWidget(group)
+            yield
+        for group in (parameters, supports):
+            group.setChecked(False)
+        objects = self.app.build_printing_objects_group(scroll.widget(), plate_controls.add_library_object)
+        layout.addWidget(objects)
+        layout.addStretch()
+        sections = {"printer": printer, "plate": plate, "parameters": parameters, "supports": supports}
+        enable_printing_section_resize("SLA", {**sections, "objects": objects})
+        self.app.page_meta["SLA"] = {
+            "title": title, "subtitle": subtitle, "groups": groups,
+            "inspector_sections": sections,
+            "inspector_footer": objects,
+        }
+        return scroll
 
     def _create_fdm_printing_page(self):
+        return drain_slices(self._create_fdm_printing_page_steps())
+
+    def _create_fdm_printing_page_steps(self):
         scroll, _container, layout = self._make_scroll_page()
         scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._add_fdm_header(layout)
-        target = self._create_fdm_target_group()
+        yield
         parameters = self._create_fdm_parameters_group()
-        layout.addWidget(target)
-        layout.addWidget(parameters)
-        self.app.page_meta[FDM_MODE]["inspector_sections"] = {"target": target, "parameters": parameters}
-        layout.addStretch()
+        printer = self._register_fdm_group(self._make_group("Printer"))
+        plate = self._register_fdm_group(self._make_group("Build Plate"))
+        supports = self._register_fdm_group(self._make_group("Supports"))
         self.app.fdm_actions_group = self._create_fdm_actions_group()
-        command_layout = self.app.feature_workbench.command_bar.layout()
-        command_layout.insertWidget(command_layout.indexOf(self.app.generation_actions_group) + 1, self.app.fdm_actions_group)
+        yield
+        controls = yield from self._create_fdm_slicer_control_steps(scroll, printer, parameters, supports)
+        plate.layout().addWidget(controls)
+        controls.plate_group = plate
+        for group in (printer, plate, parameters, supports):
+            layout.addWidget(group)
+            yield
+        supports.setChecked(False)
+        controls.set_workflow(self.app.navigation_builder.fdm_workflow == FDM_GCODE_WORKFLOW)
+        sections = {
+            "printer": printer, "plate": plate, "parameters": parameters, "supports": supports,
+        }
+        self.app.page_meta[FDM_MODE]["inspector_sections"] = sections
+        objects = self.app.build_printing_objects_group(
+            scroll.widget(), controls.open_library_object,
+        )
+        layout.addWidget(objects)
+        layout.addStretch()
+        enable_printing_section_resize(FDM_MODE, {**sections, "objects": objects})
+        self.app.page_meta[FDM_MODE]["inspector_footer"] = objects
+        self.app.mesh_command_slot.addWidget(self.app.fdm_actions_group, 0, 0, Qt.AlignmentFlag.AlignLeft)
         return scroll
 
     def _add_fdm_header(self, layout) -> None:
-        import_button = self._make_fdm_import_button()
-        title, subtitle = self._add_mode_page_header(
-            layout,
-            FDM_MODE,
-            self._subtitle_for_mode(FDM_MODE),
-            trailing_title_widgets=(import_button,),
+        import_button = self._make_printing_import_button(
+            self.app.import_file_for_fdm, "Import a model for slicing or open existing G-code."
         )
-        self._keep_fdm_widget_compact(title)
-        self._keep_fdm_widget_compact(subtitle)
-        self.app.printing_import_gcode_button = import_button
+        title, subtitle = self._add_printing_header(layout, FDM_MODE, import_button)
+        self.app.printing_import_button = import_button
         self.app.page_meta[FDM_MODE] = {"title": title, "subtitle": subtitle, "groups": []}
 
-    def _create_fdm_target_group(self):
-        group = self._make_group("Target Model")
-        layout = group.layout()
-        target = QLabel("Current Target: None")
-        target.setWordWrap(True)
-        target.setProperty("role", "subtle")
-        layout.addWidget(target)
-        self.app.printing_target_summary_label = target
-        if hasattr(self.app, "_refresh_fdm_target_summary"):
-            self.app._refresh_fdm_target_summary()
-        return self._register_fdm_group(group)
+    def _add_printing_header(self, layout, mode, import_button):
+        title, subtitle = self._add_mode_page_header(
+            layout,
+            mode,
+            self._subtitle_for_mode(mode),
+            trailing_title_widgets=(import_button,),
+        )
+        self._keep_printing_widget_compact(title)
+        self._keep_printing_widget_compact(subtitle)
+        return title, subtitle
 
     def _create_fdm_parameters_group(self):
         group = self._make_group("Printing Parameters")
@@ -83,17 +147,32 @@ class FdmPrintingPageMixin:
         self._add_fdm_number(group.layout(), FDM_MESH_SIZE_INPUT_NAME, "Mesh Size", 0.5, "mm", 0.05, 5.0)
         return self._register_fdm_group(group)
 
+    def _create_fdm_slicer_control_steps(self, page, printer, parameters, supports):
+        from ui_components.orca_slicer_controls import OrcaSlicerControls
+
+        yield
+        slice_button = self._make_action_button("Slice", C_BTN_GREEN)
+        configure_command_button(slice_button, role=COMMAND_PRIMARY, bottom=True)
+        slice_button.setParent(self.app.fdm_actions_group)
+        slice_button.hide()
+        controls = OrcaSlicerControls()
+        yield from controls.build_steps(self, slice_button, page, printer, parameters.layout(), supports.layout())
+        self.app.orca_slicer_controls = controls
+        return controls
+
     def _create_fdm_actions_group(self):
-        group = QWidget()
+        # Keep the command group a child widget while the FDM page is being built.
+        group = QWidget(self.app.mesh_command_slot.parentWidget())
+        group.hide()
         layout = QHBoxLayout(group)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(FDM_ACTIONS_SPACING)
+        layout.setSpacing(COMMAND_BAR_SPACING)
         # Keep the registered field and toggle (and their persistence bindings).
         meta = self.app.input_meta["printing_fdm_mesh_size"]
         field = self.app.inputs["printing_fdm_mesh_size"]
         meta["row"].hide()
         auto = meta["auto"]
-        configure_command_button(auto, width=76)
+        field.setFixedHeight(COMMAND_BUTTON_HEIGHT)
         layout.addWidget(auto)
         layout.addWidget(field)
         layout.addWidget(meta["unit"])
@@ -116,17 +195,27 @@ class FdmPrintingPageMixin:
         configure_command_button(button, role=role)
         return button
 
-    def _make_fdm_import_button(self) -> QPushButton:
-        """Create the compact G-Code import action beside the FDM title."""
+    def _make_printing_import_button(self, callback, tooltip) -> QPushButton:
+        """Create the compact import action beside the printing mode title."""
         button = QPushButton("Import")
         button.setFixedSize(FDM_IMPORT_BUTTON_WIDTH, FDM_IMPORT_BUTTON_HEIGHT)
         button.setProperty("_gitterburg_keep_button_size", True)
-        button.setToolTip("Import G-Code")
+        button.setToolTip(tooltip)
         set_button_family(button, ButtonFamily.NEUTRAL_ACTION)
         from ui_components.workbench_styles import command_button_style
         button.setStyleSheet(command_button_style("neutral"))
-        button.clicked.connect(self.app.import_gcode_for_fdm)
+        button.clicked.connect(callback)
         return button
+
+    def _add_printing_form_row(self, layout, text, field, *, control=None):
+        row = QHBoxLayout()
+        row.setSpacing(FDM_ROW_SPACING)
+        label = self._make_fdm_label(text)
+        label.setBuddy(field)
+        row.addWidget(label)
+        row.addWidget(field if control is None else control)
+        row.addStretch()
+        layout.addLayout(row)
 
     def _add_fdm_layer_thickness(self, layout) -> None:
         self._add_fdm_number(layout, "layer_thickness", "Layer Thickness", 0.2, "mm", 0.02, 1.0)
@@ -135,7 +224,7 @@ class FdmPrintingPageMixin:
         field = self._make_fdm_line_edit(default, minimum, maximum)
         row_widget, row = self._make_fdm_row()
         label_widget = self._make_fdm_label(label)
-        unit_widget = self._make_fdm_unit(unit)
+        unit_widget = QLabel(unit) if name == FDM_MESH_SIZE_INPUT_NAME else self._make_fdm_unit(unit)
         auto_button = self._make_fdm_auto_mesh_button(name)
         override_button = self._make_fdm_override_button(name)
         row.addWidget(label_widget)
@@ -181,8 +270,8 @@ class FdmPrintingPageMixin:
             return None
         button = QPushButton(FDM_AUTO_MESH_BUTTON_TEXT)
         button.setCheckable(True)
-        button.setFixedSize(FDM_AUTO_MESH_BUTTON_WIDTH, FDM_AUTO_MESH_BUTTON_HEIGHT)
-        button.setToolTip("Use the target model size to choose FDM mesh spacing.")
+        button.setToolTip("Use the current model size to choose FDM mesh spacing.")
+        configure_command_button(button, width=76, bottom=True)
         button.toggled.connect(self.app._on_fdm_mesh_auto_toggled)
         return button
 
@@ -214,7 +303,7 @@ class FdmPrintingPageMixin:
 
     def _register_fdm_group(self, group):
         self.app.page_meta[FDM_MODE]["groups"].append(group)
-        self._keep_fdm_widget_compact(group)
+        self._keep_printing_widget_compact(group)
         return group
 
     @staticmethod
@@ -222,5 +311,5 @@ class FdmPrintingPageMixin:
         return f"{FDM_INPUT_PREFIX}_{name}"
 
     @staticmethod
-    def _keep_fdm_widget_compact(widget: QWidget) -> None:
+    def _keep_printing_widget_compact(widget: QWidget) -> None:
         widget.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)

@@ -23,12 +23,6 @@ from services.mesh_export_constants import (
 )
 from services.mesh_exporter import export_mesh, export_mesh_path
 from services.step_mesh_exporter import export_step_solid
-from services.fea_mesh_exporter import (
-    export_abaqus_tet4_inp,
-    export_abaqus_volume_inp,
-    export_ansys_tet4_cdb,
-    export_ansys_volume_cdb,
-)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -75,44 +69,6 @@ class MeshExporterTest(unittest.TestCase):
             declarations,
         )
 
-    def test_abaqus_solid_export_uses_c3d4_tetrahedra(self) -> None:
-        """Abaqus solid export must write volume tetra elements."""
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "solid.inp"
-            export_abaqus_tet4_inp(path, _FakeSolidMesh())
-            text = path.read_text(encoding="ascii")
-        self.assertIn("*ELEMENT, TYPE=C3D4", text)
-        self.assertIn("1, 1, 2, 3, 4", text)
-
-    def test_ansys_solid_export_uses_solid285_tetrahedra(self) -> None:
-        """Ansys solid export must write tetrahedral solid elements."""
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "solid.cdb"
-            export_ansys_tet4_cdb(path, _FakeSolidMesh())
-            text = path.read_text(encoding="ascii")
-        self.assertIn("ET,1,285", text)
-        self.assertIn("NBLOCK,6,SOLID,4,4", text)
-        self.assertIn("EBLOCK,19,SOLID,1,1", text)
-
-    def test_abaqus_volume_export_uses_c3d8_hexahedra(self) -> None:
-        """Abaqus volume export must support Fast Hex meshes."""
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "solid_hex.inp"
-            export_abaqus_volume_inp(path, _FakeHexMesh())
-            text = path.read_text(encoding="ascii")
-        self.assertIn("*ELEMENT, TYPE=C3D8", text)
-        self.assertIn("1, 1, 2, 3, 4, 5, 6, 7, 8", text)
-
-    def test_ansys_volume_export_uses_solid185_hexahedra(self) -> None:
-        """Ansys volume export must support Fast Hex meshes."""
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "solid_hex.cdb"
-            export_ansys_volume_cdb(path, _FakeHexMesh())
-            text = path.read_text(encoding="ascii")
-        self.assertIn("ET,1,185", text)
-        self.assertIn("NBLOCK,6,SOLID,8,8", text)
-        self.assertIn("EBLOCK,19,SOLID,1,1", text)
-
     def test_export_path_replaces_old_extension(self) -> None:
         """Choosing another mesh format must not keep the old STL extension."""
         path = export_mesh_path("Gitterburg_output.stl", MESH_EXPORT_FORMAT_3MF)
@@ -145,6 +101,7 @@ class MeshExporterTest(unittest.TestCase):
     def test_export_buttons_use_shared_mesh_export_dialog(self):
         from types import SimpleNamespace
         from unittest.mock import Mock, patch
+        from ui_components import geometry_product_export_mixin as product
         from ui_components import main_window_geometry_project_mixin as main
         from ui_components import region_studio_visual_sync_mixin as studio
         from ui_components import region_designer_preview_mixin as designer
@@ -155,7 +112,7 @@ class MeshExporterTest(unittest.TestCase):
         host.ensure_product_for_action = Mock(side_effect=lambda action: action())
         host._start_surface_mesh_export = Mock()
         with patch.object(
-            main, "select_mesh_export_path", return_value=("obj", "chosen.obj")
+            product, "select_mesh_export_path", return_value=("obj", "chosen.obj")
         ) as picker:
             host.save_current_surface_mesh()
         picker.assert_called_once_with(host, "part.stl", mesh_format=None)
@@ -208,37 +165,6 @@ class MeshExporterTest(unittest.TestCase):
             count += 1
             explorer.Next()
         return count
-
-
-class _FakeSolidMesh:
-    """Minimal VTK-like tetra mesh for solid FEA export tests."""
-
-    points = np.array(
-        [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]],
-        dtype=np.float64,
-    )
-    cells = np.array([4, 0, 1, 2, 3], dtype=np.int64)
-    celltypes = np.array([10], dtype=np.uint8)
-
-
-class _FakeHexMesh:
-    """Minimal VTK-like hexahedral mesh for solid FEA export tests."""
-
-    points = np.array(
-        [
-            [0, 0, 0],
-            [1, 0, 0],
-            [1, 1, 0],
-            [0, 1, 0],
-            [0, 0, 1],
-            [1, 0, 1],
-            [1, 1, 1],
-            [0, 1, 1],
-        ],
-        dtype=np.float64,
-    )
-    cells = np.array([8, 0, 1, 2, 3, 4, 5, 6, 7], dtype=np.int64)
-    celltypes = np.array([12], dtype=np.uint8)
 
 
 if __name__ == "__main__":

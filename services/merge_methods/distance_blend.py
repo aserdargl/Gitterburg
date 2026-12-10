@@ -20,7 +20,15 @@ from .advanced_blend_constants import (
     GRADIENT_FLOOR_MAXIMUM,
     GRADIENT_FLOOR_MINIMUM,
 )
-from .base_merge_method import BaseMergeMethod, MergeContext, MergeFieldState, MergeMethodParameter, interpolated_threshold, smootherstep, transition_coordinate
+from .base_merge_method import (
+    BaseMergeMethod,
+    MergeContext,
+    MergeFieldState,
+    MergeMethodParameter,
+    _RUST_MERGE,
+    interpolated_threshold,
+    transition_weights,
+)
 
 
 class GradientNormalizedDistanceBlendMethod(BaseMergeMethod):
@@ -51,8 +59,9 @@ class GradientNormalizedDistanceBlendMethod(BaseMergeMethod):
         params: Mapping[str, float],
     ) -> MergeFieldState:
         """Return a blend of gradient-normalized signed fields."""
-        coordinate = transition_coordinate(context, _width(params), _shift(params))
-        weight = smootherstep(coordinate)
+        weight = transition_weights(
+            context, _width(params), _shift(params), profile="smootherstep", parameters=(1.0, 0.0, 0.0),
+        )
         floor = max(float(params.get("gradient_floor", GRADIENT_FLOOR_DEFAULT)), GRADIENT_FLOOR_MINIMUM)
         left_distance = _pseudo_distance(left.as_signed(), context.lengths, floor)
         right_distance = _pseudo_distance(right.as_signed(), context.lengths, floor)
@@ -71,6 +80,9 @@ def _blend_distances(left: np.ndarray, right: np.ndarray, weight: np.ndarray) ->
 
 
 def _pseudo_distance(field: np.ndarray, lengths: tuple[float, float, float], floor: float) -> np.ndarray:
+    native = _RUST_MERGE.merge_pseudo_distance(field, lengths, floor)
+    if native is not None:
+        return native
     gradient_sq = np.zeros_like(field, dtype=np.float32)
     for axis in range(min(field.ndim, len(lengths))):
         if field.shape[axis] > 1:

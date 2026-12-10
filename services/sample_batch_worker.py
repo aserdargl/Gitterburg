@@ -51,7 +51,7 @@ class SampleBatchWorker(QThread):
                 raise_if_task_cancelled(self.cancelled.is_set)
                 self.paths = publish_sample(temporary, self.output.parent, paths)
         except TaskCancelledError:
-            pass
+            return
         except Exception as error:
             self.error = str(error)
         finally:

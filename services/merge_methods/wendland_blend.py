@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from typing import Mapping
 
-import numpy as np
-
 from .advanced_blend_constants import (
     ADVANCED_BLEND_WIDTH_DEFAULT,
     ADVANCED_BLEND_WIDTH_MAXIMUM,
@@ -18,7 +16,7 @@ from .advanced_blend_constants import (
     WENDLAND_BLEND_KEY,
     WENDLAND_BLEND_NOTE,
 )
-from .base_merge_method import BaseMergeMethod, MergeContext, MergeFieldState, MergeMethodParameter, interpolated_merge_state, transition_coordinate
+from .base_merge_method import BaseMergeMethod, MergeContext, MergeFieldState, MergeMethodParameter, interpolated_merge_state, transition_weights
 
 
 class WendlandCompactBlendMethod(BaseMergeMethod):
@@ -48,20 +46,11 @@ class WendlandCompactBlendMethod(BaseMergeMethod):
         params: Mapping[str, float],
     ) -> MergeFieldState:
         """Return fields interpolated by a Wendland C2 partition of unity."""
-        coordinate = transition_coordinate(context, _width(params), _shift(params))
-        weight = _wendland_weight(coordinate)
+        weight = transition_weights(
+            context, _width(params), _shift(params),
+            profile="wendland", parameters=(NUMERICAL_EPSILON, 0.0, 0.0),
+        )
         return interpolated_merge_state(left, right, weight)
-
-
-def _wendland_weight(coordinate: np.ndarray) -> np.ndarray:
-    left_influence = _wendland_c2(coordinate)
-    right_influence = _wendland_c2(1.0 - coordinate)
-    return right_influence / np.maximum(left_influence + right_influence, NUMERICAL_EPSILON)
-
-
-def _wendland_c2(radius: np.ndarray) -> np.ndarray:
-    support = np.maximum(1.0 - np.clip(radius, 0.0, 1.0), 0.0)
-    return np.power(support, 4) * ((4.0 * np.clip(radius, 0.0, 1.0)) + 1.0)
 
 
 def _width(params: Mapping[str, float]) -> float:

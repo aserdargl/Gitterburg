@@ -42,8 +42,15 @@ def test_viewport_initialization_does_not_enable_image_effects(monkeypatch):
     host._on_viewport_surface_changed = Mock()
     host._write_preview_viewport_error = Mock()
     host._clear_failed_preview_viewport = Mock()
+    host._viewport_perspective = False
+    host._three_viewport = None
+    host.perspective_button = Mock()
+    host.right_preview_stack = Mock()
+    host.geometry_preview_panel = Mock()
+    host.view_cube = Mock()
     widget, plotter, vtk = Mock(), Mock(), Mock()
     monkeypatch.setattr("ui_components.cursor_zoom_vtk_interactor.CursorZoomVTKInteractor", Mock(return_value=widget))
+    monkeypatch.setattr("ui_components.corner_axes_interaction.CornerAxesInteraction", Mock())
     monkeypatch.setattr(module, "ScalarBarInteractionFilter", Mock())
     monkeypatch.setattr(module, "OriginReferenceScene", Mock())
     monkeypatch.setattr(vedo, "Plotter", Mock(return_value=plotter))

@@ -2,10 +2,12 @@
 
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPushButton
 
+from ui_components.form_controls import KEEP_FORM_WIDTH
+
 from services.file_dialog_history import get_open_file_name
 from services.texture.coating_constants import BASIC_COATING_SHAPES, COATING_SHAPES
 from ui_components.command_button import configure_command_button
-from ui_components.command_bar_constants import COMMAND_BUTTON_HEIGHT
+from ui_components.command_bar_constants import STANDARD_COMMAND_BUTTON_HEIGHT
 
 
 COATING_DEFAULTS = {"size_mm": 2.0, "length_mm": 2.0, "height_mm": 2.0, "protrusion_mm": 1.7, "gap_mm": 1.0, "embed_mm": 0.3, "rotation_degrees": 0.0}
@@ -23,10 +25,11 @@ def build_coating_group(builder, mode="Texture Studio"):
     shape = builder._make_combo([*BASIC_COATING_SHAPES, *ARCHITECTURAL_LABELS.values(), "STL"] if mode == "Pattern" else list(COATING_SHAPES))
     shape.setFixedWidth(COATING_SHAPE_SELECTOR_WIDTH)
     path = QLineEdit()
+    path.setProperty(KEEP_FORM_WIDTH, True)
     path.setReadOnly(True)
     path.setPlaceholderText("Coating STL (+Z points outward)")
     load = QPushButton("+")
-    configure_command_button(load, COMMAND_BUTTON_HEIGHT)
+    configure_command_button(load, STANDARD_COMMAND_BUTTON_HEIGHT)
     load.setToolTip("Import coating STL")
     load.setAccessibleName("Import coating STL")
     load.clicked.connect(lambda: _load_stl(owner, path, shape))

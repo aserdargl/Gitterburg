@@ -36,13 +36,17 @@ class WindowSizePersistenceTests(unittest.TestCase):
             bind_window_size_state(original, WINDOW_GEOMETRY_KEY_MAIN_WINDOW, state_file)
             self.assertEqual((original.width(), original.height()), (1290, 820))
 
-            original.resize(1400, 900)
+            # Use bounds that fit the active screen, including Qt's headless screen.
+            area = original.screen().availableGeometry()
+            width = min(1400, area.width() * 3 // 4)
+            height = min(900, area.height() * 3 // 4)
+            original.resize(width, height)
             QApplication.processEvents()
             original.close()
 
             reopened = QWidget()
             bind_window_size_state(reopened, WINDOW_GEOMETRY_KEY_MAIN_WINDOW, state_file)
-            self.assertEqual((reopened.width(), reopened.height()), (1400, 900))
+            self.assertEqual((reopened.width(), reopened.height()), (width, height))
 
     def test_legacy_key_does_not_reapply_without_exact_match(self) -> None:
         """A removed/legacy key should not be used during restore for new key."""

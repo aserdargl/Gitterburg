@@ -8,21 +8,13 @@ from PySide6.QtWidgets import QApplication, QPushButton, QScrollArea
 from test_bottom_workbench_layout import window, settle, dispose_window
 
 
-@pytest.fixture(autouse=True)
-def no_native_topology(monkeypatch):
-    from ui_components.topology_viewport import TopologyViewport
-    monkeypatch.setattr(TopologyViewport, "enter", lambda self: None)
-    monkeypatch.setattr(TopologyViewport, "leave", lambda self: None)
-
-
 @pytest.mark.parametrize("size", [(1360, 880), (1120, 700)])
 @pytest.mark.parametrize("language", ["EN", "TR"])
 def test_command_geometry_in_both_languages(window, size, language):
     window.resize(*size)
     window.current_language = language
     window.apply_language()
-    for family, mode in (("lattice", "Normal"), ("texture", "Texture Studio"),
-                         ("printing", "FDM"), ("topology", "Topology Optimization")):
+    for family, mode in (("lattice", "Normal"), ("texture", "Texture Studio"), ("fdm", "FDM")):
         window.switch_main_tab(family)
         window.switch_sub_tab(mode)
         settle()
@@ -107,7 +99,7 @@ def test_saved_chunked_and_inspector_survive_reopening(window):
         settle()
         assert reopened.chunked_generation.button.isChecked()
         assert reopened.inspector_width == 410
-        for family in ("tpms", "printing", "texture", "lattice"):
+        for family in ("tpms", "fdm", "sla", "texture", "lattice"):
             reopened.switch_main_tab(family)
             settle()
             assert reopened.chunked_generation.button.isChecked()
@@ -117,22 +109,13 @@ def test_saved_chunked_and_inspector_survive_reopening(window):
         window.chunked_generation.button.setChecked(False)
 
 
-def test_topology_and_fdm_dispatch_through_shared_slot(window, monkeypatch):
+def test_fdm_dispatch_through_shared_slot(window, monkeypatch):
     calls = []
-    window.switch_main_tab("topology")
-    monkeypatch.setattr(window.topology_workspace, "optimize", lambda: calls.append("optimize"))
-    monkeypatch.setattr(window.topology_workspace, "export_result", lambda: calls.append("export"))
-    window.sticky_generate_btn.setEnabled(True)
-    assert window.topology_actions_group.size().isEmpty()
-    window.sticky_generate_btn.click()
-    window.sticky_output_btn.menu().actions()[0].trigger()
-    window.switch_main_tab("printing")
+    window.switch_main_tab("fdm")
     monkeypatch.setattr(window, "apply_fdm_printing_settings", lambda: calls.append("fdm"))
     window.sticky_generate_btn.click()
-    assert calls == ["optimize", "export", "fdm"]
+    assert calls == ["fdm"]
     assert window.printing_generate_button is window.sticky_generate_btn
-    assert window.topology_page.optimize_button is window.sticky_generate_btn
-    assert window.sticky_preview_btn.isHidden()
 
 
 @pytest.mark.parametrize("family,mode", [("lattice", "Hybrid"), ("tpms", "Custom Field")])

@@ -4,9 +4,14 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-from scipy.ndimage import map_coordinates, shift
 
 from core.analysis import MeshStats, extract_solid_mesh
+from services.contact_field_reductions import (
+    closest_region_indices,
+    extend_contact_field,
+    minimum_contact_field,
+    normalize_contact_field,
+)
 from services.merge_methods import MergeContext, MergeFieldState, merge_method_by_display_name
 from services.merge_methods.no_merge_constants import NO_MERGE_KEY
 from services.mesh_scalar_sampling import sample_volume_field
@@ -23,6 +28,7 @@ from services.region_contact_merge_constants import (
 from services.region_project_domain import RegionProject, TransitionRecipe
 from services.region_project_fields import _contact_axis, _mesh_stats_from_vertices_faces, _penetrating_region_selection
 from services.region_project_repository import normalize_merge_method_name
+from services.volume_sampling import sample_volume
 
 
 @dataclass(frozen=True)
@@ -113,14 +119,18 @@ def _sample_source_chunk(
 ) -> np.ndarray:
     lower = np.asarray(model.grid_min, dtype=np.float32)
     upper = np.asarray(model.grid_max, dtype=np.float32)
-    points = np.meshgrid(grid.axes[0][start:stop], grid.axes[1], grid.axes[2], indexing="ij")
+    points = np.meshgrid(grid.axes[0][start:stop], grid.axes[1], grid.axes[2], indexing="ij", sparse=True)
     store=getattr(model,"solid_field_store",None)
     shape=store.shape if store is not None else field.shape
-    coordinates = [((points[index] - lower[index]) / max(upper[index] - lower[index], CONTACT_MERGE_FIELD_EPSILON)) * (shape[index] - 1) for index in range(3)]
+    coordinates = tuple(
+        ((points[index] - lower[index]) / max(upper[index] - lower[index], CONTACT_MERGE_FIELD_EPSILON))
+        * (shape[index] - 1)
+        for index in range(3)
+    )
     exterior = max(grid.spacing * CONTACT_MERGE_EXTERIOR_SCALE, CONTACT_MERGE_FIELD_EPSILON)
     if store is not None:
         return store.sample(coordinates,cval=exterior)
-    return map_coordinates(field, coordinates, order=1, mode="constant", cval=exterior).astype(np.float32, copy=False)
+    return sample_volume(field, coordinates, mode="constant", cval=exterior)
 
 
 def _mesh_signed_distance(model: GeneratedModel, grid: _ContactGrid) -> np.ndarray:
@@ -143,11 +153,7 @@ def _normalized_signed_field(field: np.ndarray, _family: str) -> np.ndarray:
     tiled=tiled_generation_state()
     if tiled is not None:
         return tiled.normalized_signed(field)
-    values = np.asarray(field, dtype=np.float32)
-    finite = np.abs(values[np.isfinite(values)])
-    scale_value = float(np.percentile(finite, 90.0)) if finite.size else 1.0
-    scale_value = max(scale_value, CONTACT_MERGE_FIELD_EPSILON)
-    return np.clip(values / scale_value, -4.0, 4.0).astype(np.float32, copy=False)
+    return normalize_contact_field(field)
 
 
 def _merge_transition_fields(
@@ -202,7 +208,7 @@ def _combine_components(components: list[_FieldComponent], sources: dict[str, np
     fields.extend(field for name, field in sources.items() if name not in included)
     if not fields:
         raise ValueError("CAD contact merge has no source fields.")
-    return np.minimum.reduce(fields).astype(np.float32, copy=False)
+    return minimum_contact_field(fields)
 
 
 def _apply_pair_method(
@@ -257,11 +263,7 @@ def _extend_field(field: np.ndarray, axis_index: int, voxels: float) -> np.ndarr
     tiled=tiled_generation_state()
     if tiled is not None:
         return tiled.shifted_field(field,axis_index,voxels)
-    offsets = [0.0, 0.0, 0.0]
-    offsets[axis_index] = float(voxels)
-    exterior = float(np.max(field))
-    moved = shift(field, offsets, order=1, mode="constant", cval=exterior, prefilter=False)
-    return np.minimum(field, moved).astype(np.float32, copy=False)
+    return extend_contact_field(field, axis_index, voxels)
 
 
 def _dominant_contact_axis(left: GeneratedModel, right: GeneratedModel) -> tuple[int, int]:
@@ -327,8 +329,7 @@ def _ordered_region_faces(
     if not len(faces):
         return vertices, faces, []
     centers = vertices[faces].mean(axis=1)
-    values = np.vstack([np.abs(sample_volume_field(sources[item.name], centers, grid.lower, grid.upper)) for item in project.regions])
-    owners = np.argmin(values, axis=0)
+    owners = _sampled_region_owners(project, centers, grid, sources)
     order = np.argsort(owners, kind="stable")
     return vertices, faces[order], _region_ranges(project, owners[order])
 
@@ -377,11 +378,20 @@ def _vertex_fields(
     if not len(vertices):
         empty = np.empty(0, dtype=np.float32)
         return empty, empty
-    values = np.vstack([np.abs(sample_volume_field(sources[item.name], vertices, grid.lower, grid.upper)) for item in project.regions])
-    owners = np.argmin(values, axis=0)
+    owners = _sampled_region_owners(project, vertices, grid, sources)
     field = owners.astype(np.float32) + 1.0
-    density = np.asarray([project.regions[index].density for index in owners], dtype=np.float32)
+    density = np.asarray([item.density for item in project.regions], dtype=np.float32)[owners]
     return field, density
+
+
+def _sampled_region_owners(
+    project: RegionProject, points: np.ndarray, grid: _ContactGrid, sources: dict[str, np.ndarray],
+) -> np.ndarray:
+    samples = [
+        sample_volume_field(sources[item.name], points, grid.lower, grid.upper)
+        for item in project.regions
+    ]
+    return closest_region_indices(samples)
 
 
 def _safe_stats(vertices: np.ndarray, faces: np.ndarray) -> MeshStats:

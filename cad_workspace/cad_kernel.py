@@ -13,7 +13,21 @@ from .cad_topology_mesh import CadTopologyMesh
 from .models import SketchProfile
 
 
-class CadKernel(Protocol):
+class CadSurfaceTessellator(Protocol):
+    """Derive an indexed surface for mesh exports and sampling."""
+
+    def tessellate(self, shape: object) -> Result[tuple[np.ndarray, np.ndarray]]:
+        """Create an indexed render mesh without replacing the exact BRep."""
+
+
+class CadTopologyTessellator(Protocol):
+    """Derive a render surface with exact face identifiers."""
+
+    def tessellate_topology(self, shape: object) -> Result[CadTopologyMesh]:
+        """Create a render mesh mapped to exact BRep face identifiers."""
+
+
+class CadKernel(CadSurfaceTessellator, CadTopologyTessellator, Protocol):
     """Define the exact-CAD boundary consumed by the workspace."""
 
     def warmup(self) -> None:
@@ -65,9 +79,3 @@ class CadKernel(Protocol):
 
     def validate(self, shape: object) -> Result[None]:
         """Verify that a backend shape is a valid BRep."""
-
-    def tessellate(self, shape: object) -> Result[tuple[np.ndarray, np.ndarray]]:
-        """Create an indexed render mesh without replacing the exact BRep."""
-
-    def tessellate_topology(self, shape: object) -> Result[CadTopologyMesh]:
-        """Create a render mesh mapped to exact BRep face identifiers."""

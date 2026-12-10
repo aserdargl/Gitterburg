@@ -1,10 +1,5 @@
 from services.lattice_export_filename import build_lattice_export_filename
 from ui_components.main_window_geometry_project_mixin import MainWindowGeometryProjectMixin
-from ui_components.solid_mesh_export_constants import (
-    SOLID_MESH_EXPORT_ABAQUS_PREFIX,
-    SOLID_MESH_EXPORT_ANSYS_PREFIX,
-)
-from ui_components.solid_mesh_export_dialog import solid_mesh_export_path
 
 
 class _Selector:
@@ -44,9 +39,3 @@ def test_main_export_path_reads_the_current_structure_selector() -> None:
         _ExportHost(), "Gitterburg_solid.step"
     )
     assert filename == "BCC.step"
-
-
-def test_fem_export_adds_only_the_selected_solver_extension() -> None:
-    """A format-neutral lattice basename must not retain the old INP suffix."""
-    assert solid_mesh_export_path("BCC", SOLID_MESH_EXPORT_ABAQUS_PREFIX) == "BCC.inp"
-    assert solid_mesh_export_path("Gyroid", SOLID_MESH_EXPORT_ANSYS_PREFIX) == "Gyroid.cdb"

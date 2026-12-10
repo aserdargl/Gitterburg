@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-from types import SimpleNamespace
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QLineEdit, QWidget
@@ -129,8 +128,8 @@ class _ClearSpy:
 class _LifecycleStub:
     @property
     def active_request(self):
-        from services.generation_display_timing import GenerationDisplayTiming
-        return SimpleNamespace(direct_geometry=False, generation_id=1, display_timing=GenerationDisplayTiming())
+        from services.generation_request import GenerationRequest
+        return GenerationRequest(1, "Normal", {}, True, None, None, "Balanced", "cache")
 
     def should_ignore_result(self, _generation_id: int) -> bool:
         """Accept the simulated worker result."""

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .command_bar import CommandBar
+from .command_bar import CommandBar, retain_command_slot
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from constants import MODEL_COLOR
+from modules.printing.catalog import TAB_BY_MODE as PRINTING_TAB_BY_MODE
 
 from .feature_catalog import FeatureRoute, build_feature_routes
 from .feature_history_dialog import FeatureHistoryDialog
@@ -22,14 +23,13 @@ from .feature_workbench_constants import (
     SEQUENTIAL_FEATURE_MODES, SOLID_GROUP_LABEL,
 )
 from .sticky_actions_bar import build_command_bar_controls
-from services.mesh_workbench_constants import MESH_MODE
 from .solid_primitive_icons import solid_primitive_icon
 from .solid_properties_panel import SolidPropertiesPanel
 from .render_camera_constants import ISO_CAMERA_VIEW
 from .workbench_styles import workbench_stylesheet
 from .command_button import configure_command_button
 from .command_bar_constants import (
-    COMMAND_BAR_MARGIN, COMMAND_BAR_SPACING,
+    COMMAND_BAR_HORIZONTAL_MARGIN, COMMAND_BAR_MARGIN, COMMAND_BAR_SPACING,
     COMMAND_BUTTON_PRIMARY_WIDTH, COMMAND_DESTRUCTIVE,
 )
 from services.existing_hybrid_source import ExistingHybridSource
@@ -84,12 +84,14 @@ class FeatureWorkbench:
         bar = CommandBar()
         bar.setStyleSheet(workbench_stylesheet())
         layout = QHBoxLayout(bar)
-        layout.setContentsMargins(*(COMMAND_BAR_MARGIN,) * 4)
+        layout.setContentsMargins(
+            COMMAND_BAR_HORIZONTAL_MARGIN, COMMAND_BAR_MARGIN,
+            COMMAND_BAR_HORIZONTAL_MARGIN, COMMAND_BAR_MARGIN,
+        )
         layout.setSpacing(COMMAND_BAR_SPACING)
-        layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
         actions = self._build_feature_actions()
+        self.feature_actions = actions
         self.mesh_controls_builder(self.app, layout, actions)
-        layout.addLayout(actions)
         layout.addStretch(1)
         self.auto_mesh_button = getattr(self.app, "sticky_mesh_auto_btn", None)
         return bar
@@ -119,7 +121,7 @@ class FeatureWorkbench:
     def _build_history_button(self) -> QPushButton:
         button = QPushButton(FEATURE_TREE_LABEL)
         button.setObjectName("FeatureTreeButton")
-        configure_command_button(button)
+        configure_command_button(button, bottom=True)
         button.clicked.connect(self.history_dialog.open_window)
         self.history_button = button
         return button
@@ -132,9 +134,11 @@ class FeatureWorkbench:
         layout.addWidget(self._build_add_button())
         surface = getattr(self.app, "surface_select_button", None)
         if surface is not None:
-            configure_command_button(surface, COMMAND_BUTTON_PRIMARY_WIDTH)
+            configure_command_button(surface, COMMAND_BUTTON_PRIMARY_WIDTH, bottom=True)
             layout.addWidget(surface)
         layout.addWidget(self._build_remove_button())
+        for index in range(layout.count()):
+            retain_command_slot(layout.itemAt(index).widget())
         return layout
 
     def _build_add_button(self) -> QPushButton:
@@ -147,7 +151,7 @@ class FeatureWorkbench:
     def _build_remove_button(self) -> QPushButton:
         button = QPushButton(FEATURE_REMOVE_LABEL)
         button.setObjectName("WorkbenchCommand")
-        configure_command_button(button, 76, COMMAND_DESTRUCTIVE)
+        configure_command_button(button, 65, COMMAND_DESTRUCTIVE, bottom=True)
         button.clicked.connect(self.remove_selected_feature)
         self.remove_button = button
         return button
@@ -155,7 +159,7 @@ class FeatureWorkbench:
     @staticmethod
     def _configure_command_button(button: QPushButton) -> None:
         button.setObjectName("WorkbenchCommand")
-        configure_command_button(button, 76)
+        configure_command_button(button, 62, bottom=True)
 
     def _build_add_menu(self, modes=None, callback=None) -> QMenu:
         menu = QMenu(self.app)
@@ -667,7 +671,10 @@ class FeatureWorkbench:
             button.setVisible(visible)
 
     def _switch_route_controls(self, route: FeatureRoute) -> None:
-        if self._is_current(route) and route.mode in getattr(self.app, "_created_mode_pages", ()):
+        if self._is_current(route) and (
+            getattr(self.app, "_incremental_navigation_requested", False)
+            or route.mode in getattr(self.app, "_created_mode_pages", ())
+        ):
             return
         self._activating_route = True
         try:
@@ -781,11 +788,7 @@ class FeatureWorkbench:
         self.active_solid_id = None
         self._allow_route_autocreate = False
         self.app.left_panel.setAccessibleName(PROPERTIES_LABEL)
-        self.solid_properties.hide()
-        stack = getattr(self.app, "stacked_widget", None)
-        if stack is not None:
-            stack.show()
-        self._set_auto_mesh_visible(True)
+        self._show_route_properties()
         clear = getattr(self.app, "clear_feature_render", None)
         if callable(clear):
             clear()
@@ -804,8 +807,10 @@ class FeatureWorkbench:
             return
         self._clear_features()
         self._allow_route_autocreate = bool(value)
+        legacy_keys = {f"printing:{mode}": f"{tab}:{mode}" for mode, tab in PRINTING_TAB_BY_MODE.items()}
         for route_key in value:
-            route = self._route_by_key(route_key)
+            key = legacy_keys.get(route_key, route_key) if isinstance(route_key, str) else route_key
+            route = self._route_by_key(key)
             if route is not None:
                 self._create_feature_item(route)
         self._activate_available_route()
@@ -830,23 +835,6 @@ class FeatureWorkbench:
 
     def refresh_selection(self) -> None:
         """Synchronize the current family and feature selection."""
-        editing = self.app.current_mode not in {"Topology Optimization", MESH_MODE}
-        for button in (getattr(self, name, None) for name in ("history_button", "add_button", "remove_button")):
-            if button is not None:
-                button.setVisible(editing)
-        surface = getattr(self.app, "surface_select_button", None)
-        if surface is not None:
-            surface.setVisible(editing)
-        if not editing:
-            if not hasattr(self, "_saved_solid_panel_visible"):
-                self._saved_solid_panel_visible = self.solid_properties.isVisible()
-            self.solid_properties.hide()
-            self.app.stacked_widget.show()
-            return
-        if hasattr(self, "_saved_solid_panel_visible"):
-            self.solid_properties.setVisible(self._saved_solid_panel_visible)
-            self.app.stacked_widget.setVisible(not self._saved_solid_panel_visible)
-            del self._saved_solid_panel_visible
         if self._activating_route:
             return
         if self.active_solid_id is not None:
@@ -856,6 +844,10 @@ class FeatureWorkbench:
             return
         item = self.items.get(route.key)
         if item is None and not self._allow_route_autocreate:
+            return
+        stack = getattr(self.app, "stacked_widget", None)
+        if (item is not None and self.active_route_key == route.key and self.tree.currentItem() is item
+                and (stack is None or not stack.isHidden())):
             return
         item = item or self._create_feature_item(route)
         self._select_item(item)
@@ -869,6 +861,14 @@ class FeatureWorkbench:
 
     def _current_route(self) -> FeatureRoute | None:
         return next((route for route in self.routes if self._is_current(route)), None)
+
+    def open_workspace(self, main_tab_id: str, mode: str) -> None:
+        """Select a workspace in place of any active Solid properties."""
+        route = self._route_by_key(f"{main_tab_id}:{mode}")
+        if route is not None:
+            item = self.items.get(route.key) or self._create_feature_item(route)
+            self._select_item(item)
+            self._activate_route(route)
 
     def _is_current(self, route: FeatureRoute) -> bool:
         return route.main_tab_id == self.app.current_main_tab and route.mode == self.app.current_mode

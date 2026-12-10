@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+from core.rust_backend import RustGridBackend
 from services.work_directory import disk_write_guard
 
 from services.binary_stl_constants import (
@@ -12,23 +13,36 @@ from services.binary_stl_constants import (
     BINARY_STL_TRIANGLE_DTYPE,
 )
 
+_RUST_STL = RustGridBackend()
+
 
 class BinaryStlStreamWriter:
     """Write binary STL triangle chunks without retaining the complete mesh."""
 
     def __init__(self, path: Path, solid_name: str) -> None:
         self._path = path
-        self._file = path.open("w+b", buffering=4 * 1024**2)
+        self._native = _RUST_STL.binary_stl_writer(path, solid_name)
         self._face_count = 0
-        self._write_header(solid_name)
+        if self._native is None:
+            self._file = path.open("w+b", buffering=4 * 1024**2)
+            self._write_header(solid_name)
 
     @property
     def face_count(self) -> int:
         """Return the number of valid triangles written so far."""
+        if self._native is not None:
+            return self._native.face_count
         return self._face_count
 
     def append(self, vertices: np.ndarray, faces: np.ndarray) -> None:
         """Append one independently generated triangle-mesh chunk."""
+        if self._native is not None:
+            points = np.ascontiguousarray(vertices, dtype=np.float32)
+            indices = np.ascontiguousarray(np.asarray(faces, dtype=np.int32)[:, :3])
+            records = self._native.encode(points, indices)
+            with disk_write_guard(self._path.parent, records.nbytes):
+                self._native.append_records(records)
+            return
         triangles = _triangle_records(vertices, faces)
         with disk_write_guard(self._path.parent, triangles.nbytes):
             self._file.write(memoryview(triangles).cast("B"))
@@ -36,13 +50,19 @@ class BinaryStlStreamWriter:
 
     def finish(self) -> None:
         """Finalize the triangle count and close the output file."""
+        if self._native is not None:
+            self._native.finish()
+            return
         self._file.seek(BINARY_STL_HEADER_BYTES)
         self._file.write(np.uint32(self._face_count).tobytes())
         self._file.close()
 
     def abort(self) -> None:
         """Close and remove an incomplete output file."""
-        self._file.close()
+        if self._native is not None:
+            self._native.close()
+        else:
+            self._file.close()
         self._path.unlink(missing_ok=True)
 
     def _write_header(self, solid_name: str) -> None:

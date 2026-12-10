@@ -2,40 +2,74 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QMouseEvent
-from PySide6.QtWidgets import QGraphicsDropShadowEffect, QGroupBox, QPushButton
+from PySide6.QtCore import QMargins, QSize, QTimer, Qt
+from PySide6.QtGui import QIcon, QMouseEvent
+from PySide6.QtWidgets import QGroupBox, QPushButton, QScrollArea
 
 from constants import C_BG_PANEL
 from resources import image_asset_path
 
 from .button_styles import ButtonFamily, set_button_family, viewport_toolbar_button_style
 from .compact_button_tooltips import set_button_purpose
-from .datenburg_theme import _update_button_shadow
+from .desktop_button_appearance import configure_button_shadow
 from .render_camera_constants import CAMERA_VIEW_BUTTON_HEIGHT, CAMERA_VIEW_ICON_SIZE
 
 
 RIGHT_TOOLBAR_CONTROLS_OBJECT_NAME = "rightToolbarControls"
-RIGHT_TOOLBAR_GROUP_TOP_MARGIN = 6
-RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN = 4
+RIGHT_TOOLBAR_GROUP_SIDE_MARGIN = 3
+RIGHT_TOOLBAR_GROUP_TOP_MARGIN = 7
+RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN = 7
+RIGHT_TOOLBAR_DISPLAY_BOTTOM_MARGIN = 8
 RIGHT_TOOLBAR_SCROLL_OBJECT_NAME = "rightToolbarScroll"
+
+
+class RightToolbarScrollArea(QScrollArea):
+    """Keep the preview buttons within reach when the viewport is short."""
+
+    def __init__(self, group_layouts):
+        super().__init__()
+        self._group_margins = [(layout, layout.contentsMargins()) for layout in group_layouts]
+        self._margin_update = QTimer(self)
+        self._margin_update.setSingleShot(True)
+        self._margin_update.timeout.connect(self._fit_group_margins)
+        self.verticalScrollBar().rangeChanged.connect(lambda *_: self._margin_update.start(0))
+
+    def resizeEvent(self, event):
+        self._fit_group_margins(event.size().height())
+        super().resizeEvent(event)
+        self._margin_update.start(0)
+
+    def _fit_group_margins(self, viewport_height=None) -> None:
+        content = self.widget()
+        if content is None:
+            return
+        current_insets = sum(layout.contentsMargins().top() + layout.contentsMargins().bottom()
+                             for layout, _ in self._group_margins)
+        standard_insets = sum(margin.top() + margin.bottom() for _, margin in self._group_margins)
+        if viewport_height is None:
+            viewport_height = self.viewport().height()
+        available_insets = viewport_height - content.minimumSizeHint().height() + current_insets
+        # Display needs one extra pixel below its last button for the shadow.
+        compact_insets = 8 * len(self._group_margins) + 1
+        compact_margin = 4 if available_insets >= compact_insets else 1
+        changed = False
+        for layout, margin in self._group_margins:
+            target = margin
+            if available_insets < standard_insets:
+                display_inset = int(margin.bottom() == RIGHT_TOOLBAR_DISPLAY_BOTTOM_MARGIN)
+                target = QMargins(margin.left(), compact_margin, margin.right(), compact_margin + display_inset)
+            if layout.contentsMargins() != target:
+                layout.setContentsMargins(target)
+                changed = True
+        if changed:
+            content.layout().activate()
 
 
 def configure_toolbar_button(button: QPushButton, width: int) -> None:
     """Reserve a fixed face and add the compact command shadow."""
     button.setFixedSize(width, CAMERA_VIEW_BUTTON_HEIGHT)
     button.setProperty("viewportToolbarButton", True)
-    button.setProperty("_gitterburg_3d_button", True)
-    button.setProperty("subtleButtonShadowEnabled", True)
-    button.setProperty("subtleButtonShadowConnected", True)
-    shadow = QGraphicsDropShadowEffect(button)
-    shadow.setBlurRadius(2)
-    shadow.setOffset(0, 1)
-    shadow.setColor(QColor(15, 23, 42, 28))
-    button.setGraphicsEffect(shadow)
-    _update_button_shadow(button)
-    button.pressed.connect(lambda: _update_button_shadow(button, pressed=True))
-    button.released.connect(lambda: _update_button_shadow(button))
+    configure_button_shadow(button)
 
 
 def configure_camera_button(button: QPushButton, icon: str, purpose: str, width: int, *, primary: bool = False) -> None:

@@ -63,12 +63,16 @@ class InterphaseStepperStyleTest(unittest.TestCase):
         w = self.window
         select_mode(w, "lattice", "Hybrid")
         merge = w.sequential_pages["Hybrid"].merges[0]
-        column = containing_layout(merge["frame"].layout(), merge["title"])
-        self.assertGreaterEqual(column.indexOf(merge["title"]), 0)
+        # The compact Hybrid merge card keeps one header row:
+        # title, Interphase toggle, then the merge-method selector.
+        row = containing_layout(merge["frame"].layout(), merge["title"])
+        self.assertEqual(0, row.indexOf(merge["title"]))
         self.assertGreater(
-            column.indexOf(merge["interphase_enabled"]), column.indexOf(merge["title"])
+            row.indexOf(merge["interphase_enabled"]), row.indexOf(merge["title"])
         )
-        self.assertLess(column.indexOf(merge["method"]), 0)
+        self.assertGreater(
+            row.indexOf(merge["method"]), row.indexOf(merge["interphase_enabled"])
+        )
 
     def test_interphase_button_uses_merge_button_font(self):
         from ui_components.fusion_card_builders import _merge_button_font_px
@@ -89,16 +93,21 @@ class InterphaseStepperStyleTest(unittest.TestCase):
             _merge_button_font_px,
         )
 
+        from ui_components.inspector_typography import minimum_font_stylesheet
+
         w = self.window
         select_mode(w, "lattice", "Hybrid")
         self.assertEqual(
             _merge_button_font_px(w.page_builder),
             _merge_title_font_px(w.page_builder, "Hybrid"),
         )
-        self.assertIn(
-            f"font-size: {_merge_button_font_px(w.page_builder)}px",
-            w.sequential_pages["Hybrid"].merges[0]["title"].styleSheet(),
+        # The inspector's 10 pt readability floor (STYLE_GUIDE.md) may raise
+        # the button-sized title font, so compare against that same rule.
+        title = w.sequential_pages["Hybrid"].merges[0]["title"]
+        expected = minimum_font_stylesheet(
+            title, f"font-size: {_merge_button_font_px(w.page_builder)}px"
         )
+        self.assertIn(expected, title.styleSheet())
 
     def test_merge_font_setting_allows_compact_button_text(self):
         w = self.window

@@ -21,5 +21,5 @@ def test_memory_evicts_the_old_route_when_budget_is_exceeded() -> None:
 
 
 def _snapshot(model, mesh) -> FeatureRenderSnapshot:
-    return FeatureRenderSnapshot(model, mesh, (), None, False, False, "cache-key")
+    return FeatureRenderSnapshot(model, mesh, (), False, False, "cache-key")
 

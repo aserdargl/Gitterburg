@@ -56,7 +56,7 @@ def _wait_for_generation(app, window) -> set[tuple]:
 
 
 def _generate(window, app) -> tuple[object, set[tuple]]:
-    window.run_parametric_generator("Normal")
+    window.run_generator("Normal", preview=True)
     samples = _wait_for_generation(app, window)
     return window.current_model, samples
 

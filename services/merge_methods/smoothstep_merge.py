@@ -2,16 +2,13 @@ from __future__ import annotations
 
 from typing import Mapping
 
-import numpy as np
-
 from .base_merge_method import (
     BaseMergeMethod,
     MergeContext,
     MergeFieldState,
     MergeMethodParameter,
     interpolated_merge_state,
-    smootherstep,
-    transition_coordinate,
+    transition_weights,
 )
 
 
@@ -39,11 +36,12 @@ class SmoothstepMergeMethod(BaseMergeMethod):
         context: MergeContext,
         params: Mapping[str, float],
     ) -> MergeFieldState:
-        t = transition_coordinate(
+        power = max(float(params.get("profile_power", 1.0)), 1e-3)
+        weight = transition_weights(
             context,
             float(params.get("blend_width", 0.18)),
             float(params.get("center_shift", 0.0)),
+            profile="smootherstep",
+            parameters=(1.0 / power, 0.0, 0.0),
         )
-        power = max(float(params.get("profile_power", 1.0)), 1e-3)
-        weight = smootherstep(np.power(t, 1.0 / power))
         return interpolated_merge_state(left, right, weight)

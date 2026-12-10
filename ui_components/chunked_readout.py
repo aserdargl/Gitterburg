@@ -7,19 +7,20 @@ from PySide6.QtWidgets import QFrame, QLabel, QSizePolicy
 from styles import chunked_generation_stylesheet
 from ui_components.command_bar_constants import (
     CHUNKED_READOUT_COMPACT_SAMPLE_LINES, CHUNKED_READOUT_FONT_PX, CHUNKED_READOUT_PADDING_X,
-    CHUNKED_READOUT_SAMPLE_LINES, CHUNKED_READOUT_TINY_SAMPLE_LINES, COMMAND_BUTTON_HEIGHT,
+    CHUNKED_READOUT_SAMPLE_LINES, CHUNKED_READOUT_TINY_SAMPLE_LINES, CHUNKED_READOUT_HEIGHT,
+    CHUNKED_READOUT_TINY_PADDING_X,
     COMMAND_FONT_FAMILY,
 )
 
 READOUT_COLLAPSED_PROPERTY = "collapsed"
 
 
-def _text_box_width(lines) -> int:
+def _text_box_width(lines, padding=CHUNKED_READOUT_PADDING_X) -> int:
     """Return the frame width that fits the widest sample line."""
     font = QFont(COMMAND_FONT_FAMILY)
     font.setPixelSize(CHUNKED_READOUT_FONT_PX)
     metrics = QFontMetrics(font)
-    return max(metrics.horizontalAdvance(line) for line in lines) + 2 * CHUNKED_READOUT_PADDING_X + 2
+    return max(metrics.horizontalAdvance(line) for line in lines) + 2 * padding + 2
 
 
 class ChunkedReadout(QFrame):
@@ -36,12 +37,12 @@ class ChunkedReadout(QFrame):
         super().__init__(parent)
         self.setObjectName("ChunkedGeneration")
         self.setStyleSheet(chunked_generation_stylesheet())
-        self.setFixedHeight(COMMAND_BUTTON_HEIGHT)
+        self.setFixedHeight(CHUNKED_READOUT_HEIGHT)
         self.setMinimumWidth(0)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.full_width = _text_box_width(CHUNKED_READOUT_SAMPLE_LINES)
         self.compact_width = _text_box_width(CHUNKED_READOUT_COMPACT_SAMPLE_LINES)
-        self.tiny_width = _text_box_width(CHUNKED_READOUT_TINY_SAMPLE_LINES)
+        self.tiny_width = _text_box_width(CHUNKED_READOUT_TINY_SAMPLE_LINES, CHUNKED_READOUT_TINY_PADDING_X)
         self.setMaximumWidth(self.full_width)
         self.label = QLabel(self)
         self.label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -54,10 +55,10 @@ class ChunkedReadout(QFrame):
         self._tiny_text = ""
 
     def sizeHint(self) -> QSize:
-        return QSize(self.full_width, COMMAND_BUTTON_HEIGHT)
+        return QSize(self.full_width, CHUNKED_READOUT_HEIGHT)
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(0, COMMAND_BUTTON_HEIGHT)
+        return QSize(0, CHUNKED_READOUT_HEIGHT)
 
     def set_measurements(self, full_text: str, compact_text: str, tiny_text: str) -> None:
         """Store all renderings and show the widest one that fits the current width."""
@@ -97,7 +98,8 @@ class ChunkedReadout(QFrame):
             text = "" if collapsed else self._tiny_text
         if self.label.text() != text:
             self.label.setText(text)
-        rect = self.contentsRect().adjusted(CHUNKED_READOUT_PADDING_X, 0, -CHUNKED_READOUT_PADDING_X, 0)
+        padding = CHUNKED_READOUT_TINY_PADDING_X if width < self.compact_width else CHUNKED_READOUT_PADDING_X
+        rect = self.contentsRect().adjusted(padding, 0, -padding, 0)
         self.label.setGeometry(rect)
         self.label.setVisible(not collapsed)
         if bool(self.property(READOUT_COLLAPSED_PROPERTY)) != collapsed:

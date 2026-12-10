@@ -10,7 +10,7 @@ BASE_KEYS = frozenset({
     "density", "tpms", "lattice_family", "thickness_control_mode",
     "field_thickness", "tpms_morphology", "tpms_solid_phase",
     "retain_mesh_chunks", "streamed_generation_requested", "preview",
-    "point_budget", "direct_geometry", "preview_memory_optimized",
+    "point_budget", "preview_memory_optimized",
     "production_model", "generation_format", "cad_surface_tolerance",
     "z_origin_mode", "custom_equation", "lattice_variant", "unit_cell_system",
     "unit_cell_b_over_a", "unit_cell_c_over_a", "node_sphere_diameter_mm",
@@ -18,9 +18,9 @@ BASE_KEYS = frozenset({
     "sandwich_size_x", "sandwich_size_y", "sandwich_size_z",
     "boundary_layer_thickness", "boundary_layer_direction", "boundary_layer_sides",
     "wall_layer_thickness", "wall_layer_gap", "wall_layer_count",
-    "mesh_representation", "adaptive_tetra_interior", "_auto_mesh_active",
+    "_auto_mesh_active",
     "_auto_mesh_estimated_points", "_auto_mesh_feature_limited",
-    "_direct_geometry", "_preview", "_point_budget", "cad_surface_tolerance_mm",
+    "_preview", "_point_budget", "cad_surface_tolerance_mm",
 })
 DISABLED_KEYS = frozenset({
     "custom_enabled", "twist_enabled", "twist_after_generated",
@@ -42,18 +42,17 @@ def periodic_display_eligible(mode: str, values: dict) -> bool:
     """Accept only audited periodic structures, scalar pitch and whole Cuboids."""
     if mode not in {"Normal", "TPMS", "Lattice"}:
         return False
-    if set(values) - BASE_KEYS - DISABLED_KEYS:
+    # Older projects can still supply these retired display preferences.
+    if set(values) - BASE_KEYS - DISABLED_KEYS - {"mesh_representation", "adaptive_tetra_interior"}:
         return False
     if any(values.get(key) for key in DISABLED_KEYS):
         return False
-    if values.get("boundary") != "Cuboid" or values.get("direct_geometry") or values.get("_direct_geometry"):
+    if values.get("boundary") != "Cuboid":
         return False
     family = values.get("lattice_family", "tpms")
     if values.get("tpms") not in STRUCTURES.get(family, ()):
         return False
     if values.get("production_model", "mesh") != "mesh" or values.get("generation_format") == "STEP":
-        return False
-    if values.get("mesh_representation", "surface") != "surface":
         return False
     if values.get("z_origin_mode", "positive") != "positive":
         return False

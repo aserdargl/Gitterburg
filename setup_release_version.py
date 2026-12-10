@@ -72,6 +72,16 @@ def installer_basename(value: str) -> str:
     return f"{artifact_label(selected_version_label(value))} Gitterburg"
 
 
+def release_identity(value: str, sequence: int) -> dict[str, str]:
+    """Describe the published label, tag, installer file and asset for one release."""
+    return {
+        "version": selected_version_label(value),
+        "tag": release_tag(int(sequence)),
+        "filename": installer_basename(value) + ".exe",
+        "asset": RELEASE_SETUP_ASSET_NAME,
+    }
+
+
 def artifact_label(value: str, *, tag: bool = False) -> str:
     """Create a bounded safe filename or Git tag with collision protection."""
     label = version_label(value)

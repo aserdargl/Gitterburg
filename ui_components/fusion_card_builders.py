@@ -49,6 +49,7 @@ from services.fusion_mode_constants import is_fusion_mode
 from services.advanced_assembly_constants import ADVANCED_ASSEMBLY_MODE, ARCHITECTURE_REGIONS_MODE
 from ui_components.custom_widgets import _EditableLabel
 from ui_components.dropdown_styles import STANDARD_DROPDOWN_WIDTH
+from ui_components.inspector_control_heights import INSPECTOR_CONTROL_HEIGHT
 from ui_components.numeric_stepper import NumericStepper
 from ui_components.button_styles import (
     display_toggle_button_style,
@@ -67,7 +68,7 @@ from ui_components.density_thickness_memory import (
     remember_density_thickness_text,
 )
 from ui_components.structure_card_styles import _hybrid_card_style
-from ui_components.fusion_layout_constants import FUSION_CARD_SPACING, FUSION_NAME_WIDTH
+from ui_components.fusion_layout_constants import FUSION_CARD_SPACING
 from .button_factory import make_display_toggle_button
 from .equation_editor_factory import create_custom_equation_editor
 from .structure_equation_selection import sync_structure_equation_editor
@@ -81,7 +82,6 @@ INTERPHASE_STEPPER_WIDTH = 70
 FUSION_HEADER_NAME_WIDTH = 76
 FUSION_HEADER_DENSITY_WIDTH = 42
 FUSION_HEADER_CELL_WIDTH = 42
-FUSION_HEADER_FIELD_SPACING = 4
 
 
 def _is_hybrid_composer(mode: str) -> bool:
@@ -159,7 +159,7 @@ def _make_structure_cell_input(preserved: dict | None) -> QLineEdit:
     return field
 
 
-def _make_structure_density_mode_button(builder, preserved: dict | None, field: QLineEdit, label: QLabel) -> QPushButton:
+def _make_structure_density_mode_button(builder, preserved: dict | None, field: QLineEdit, label: QLabel | None) -> QPushButton:
     button = QPushButton()
     button.setCheckable(True)
     button.setFixedSize(STRUCTURE_MODE_WIDTH, STRUCTURE_CONTROL_HEIGHT)
@@ -180,9 +180,10 @@ def _initialize_structure_density_values(field: QLineEdit, preserved: dict | Non
     )
 
 
-def _sync_structure_density_mode(builder, button: QPushButton, field: QLineEdit, label: QLabel, is_density: bool) -> None:
+def _sync_structure_density_mode(builder, button: QPushButton, field: QLineEdit, label: QLabel | None, is_density: bool) -> None:
     _set_structure_density_validator(field, is_density)
-    label.setText("Density" if is_density else "Thick.")
+    if label is not None:
+        label.setText("Density" if is_density else "Thick.")
     field.setPlaceholderText("Density" if is_density else "Thick.")
     button.setText("Density" if is_density else "Thickness")
     button.setStyleSheet(builder._density_thickness_mode_button_style(is_density))
@@ -206,21 +207,6 @@ def _remember_structure_density_text(button: QPushButton, field: QLineEdit, text
     remember_density_thickness_text(field, button.isChecked(), text)
 
 
-def _add_fusion_structure_header_controls(
-    layout, density_label, density_mode, density_input, cell_label, cell_input
-) -> None:
-    header_row = QHBoxLayout()
-    header_row.setSpacing(FUSION_HEADER_FIELD_SPACING)
-    layout.addLayout(header_row)
-    density_label.hide()
-    header_row.addWidget(density_mode)
-    header_row.addWidget(density_input)
-    if cell_input is not None:
-        header_row.addWidget(cell_label)
-        header_row.addWidget(cell_input)
-    header_row.addStretch()
-
-
 def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
     from ui_components.gui_slices import drain_slices
 
@@ -228,6 +214,8 @@ def make_structure_card(builder, mode: str, index: int, preserved: dict | None):
 
 
 def make_structure_card_steps(builder, mode: str, index: int, preserved: dict | None):
+    fusion = is_fusion_mode(mode)
+    compact_card = mode == HYBRID_MODE or fusion
     frame = QFrame()
     yield
     core_controls_enabled = _core_structure_controls_enabled(mode, preserved)
@@ -265,7 +253,12 @@ def make_structure_card_steps(builder, mode: str, index: int, preserved: dict | 
     yield
     color_chip = QPushButton("")
     yield
-    color_chip.setFixedSize(20, 20)
+    chip_size = INSPECTOR_CONTROL_HEIGHT if compact_card else 20
+    color_chip.setFixedSize(chip_size, chip_size)
+    if compact_card:
+        color_chip.setObjectName("StructureColorChip")
+        color_chip.setProperty("_gitterburg_keep_button_size", True)
+        color_chip.setAccessibleName("Choose sample color")
     yield
     color_chip.setToolTip("Choose sample color")
     yield
@@ -273,17 +266,19 @@ def make_structure_card_steps(builder, mode: str, index: int, preserved: dict | 
         qcolor = QColor(color if color else "#FFFFFF")
         if not qcolor.isValid():
             qcolor = QColor("#FFFFFF")
+        selector = "QPushButton#StructureColorChip" if compact_card else "QPushButton"
         return (
-            f"QPushButton {{ background: {qcolor.name()}; border: 2px solid #42546A; "
-            "border-radius: 5px; padding: 0px; }}"
-            "QPushButton:hover { border: 2px solid #1E2E4A; }"
-            "QPushButton:pressed { padding: 0px; }"
+            f"{selector} {{ background: {qcolor.name()}; border: 2px solid #42546A; "
+            f"border-radius: {0 if compact_card else 5}px; padding: 0px; }}"
+            f"{selector}:hover {{ border: 2px solid #1E2E4A; }}"
+            f"{selector}:pressed {{ padding: 0px; }}"
         )
     color_chip.setStyleSheet(_color_chip_style(structure_color))
     yield
     color_chip.setProperty("structure_color", structure_color)
     yield
-    header_row.addWidget(header)
+    if not fusion:
+        header_row.addWidget(header)
     yield
 
     family_key, structure_name = sequential_structure_defaults(builder, mode, index)
@@ -348,7 +343,7 @@ def make_structure_card_steps(builder, mode: str, index: int, preserved: dict | 
             label.setFixedWidth(width)
         return label
 
-    dens_lbl = _field_label("Density", "Relative density percentage", width=46)
+    dens_lbl = None if compact_card else _field_label("Density", "Relative density percentage", width=46)
     yield
     dens_input = QLineEdit(str((preserved or {}).get("density", "30")))
     yield
@@ -376,37 +371,58 @@ def make_structure_card_steps(builder, mode: str, index: int, preserved: dict | 
     yield
 
     if _is_hybrid_composer(mode):
-        header.setFixedWidth(44)
+        if mode == HYBRID_MODE:
+            header_row.setStretchFactor(header, 1)
+        else:
+            header.setFixedWidth(44)
         type_combo.setFixedWidth(STANDARD_DROPDOWN_WIDTH)
-        header_row.insertWidget(0, color_chip)
         header_row.addWidget(type_combo)
         header_row.addWidget(variant_combo)
-        header_row.addStretch()
+        if mode == HYBRID_MODE:
+            header_row.addWidget(color_chip)
+        else:
+            header_row.addStretch()
+            header_row.insertWidget(0, color_chip)
         fl.addLayout(header_row)
         hybrid_row = QHBoxLayout()
         hybrid_row.setContentsMargins(0, 0, 0, 0)
         hybrid_row.setSpacing(4)
         hybrid_row.addStretch()
-        hybrid_row.addWidget(dens_lbl)
+        if dens_lbl is not None:
+            hybrid_row.addWidget(dens_lbl)
         hybrid_row.addWidget(density_mode)
         hybrid_row.addWidget(dens_input)
         fl.addLayout(hybrid_row)
     else:
-        header.setFixedWidth(FUSION_NAME_WIDTH if is_fusion_mode(mode) else FUSION_HEADER_NAME_WIDTH)
         header_row.setSpacing(4)
         dens_input.setFixedWidth(FUSION_HEADER_DENSITY_WIDTH)
         if cell_input is not None:
             cell_input.setFixedWidth(FUSION_HEADER_CELL_WIDTH)
         if density_mode is not None:
             density_mode.setFixedWidth(STRUCTURE_MODE_WIDTH)
-        header_row.insertWidget(0, color_chip)
-        if builder._is_fusion_mode(mode):
+        if fusion:
+            if cell_input is not None:
+                header_row.addWidget(cell_lbl)
+                header_row.addWidget(cell_input)
+            header_row.addWidget(density_mode)
+            header_row.addWidget(dens_input)
             header_row.addStretch()
-            fl.addLayout(header_row)
-            _add_fusion_structure_header_controls(
-                fl, dens_lbl, density_mode, dens_input, cell_lbl, cell_input
-            )
+            header_layout = QVBoxLayout()
+            header_layout.setSpacing(FUSION_CARD_SPACING)
+            header_layout.addWidget(header)
+            header_layout.addLayout(header_row)
+            fl.addLayout(header_layout)
+            family_combo.setFixedWidth(STANDARD_DROPDOWN_WIDTH)
+            family_combo.setAccessibleName("Family")
+            type_combo.setAccessibleName("Structure")
+            variant_combo.setAccessibleName("Form")
+            fields.addWidget(family_combo, 0, 0)
+            fields.addWidget(type_combo, 0, 1)
+            fields.addWidget(variant_combo, 0, 2)
+            fields.addWidget(color_chip, 0, 3)
         else:
+            header.setFixedWidth(FUSION_HEADER_NAME_WIDTH)
+            header_row.insertWidget(0, color_chip)
             header_row.addWidget(dens_lbl)
             header_row.addWidget(dens_input)
             if cell_input is not None:
@@ -415,43 +431,13 @@ def make_structure_card_steps(builder, mode: str, index: int, preserved: dict | 
             if density_mode is not None:
                 header_row.addWidget(density_mode)
             header_row.addStretch()
+            fields.addWidget(_field_label("Structure", width=STANDARD_DROPDOWN_WIDTH), 0, 0)
+            fields.addWidget(type_combo, 1, 0)
+            variant_label = _field_label("Form", width=72)
+            fields.addWidget(variant_label, 0, 1)
+            fields.addWidget(variant_combo, 1, 1)
             fl.addLayout(header_row)
-
-        # Grid columns: name column removed (now the editable header label in header_row).
-        # Fusion keeps density by the structure name and Equation by the selectors.
-        family_combo_width = STANDARD_DROPDOWN_WIDTH
-        structure_combo_width = STANDARD_DROPDOWN_WIDTH
-        next_col = 0
-        structure_col = 0
-        if builder._is_fusion_mode(mode):
-            fields.addWidget(_field_label("Family", width=family_combo_width), 0, structure_col)
-            next_col = structure_col + 1
-        else:
-            next_col = structure_col
-        fields.addWidget(_field_label("Structure", width=structure_combo_width), 0, next_col)
-
-        if builder._is_fusion_mode(mode):
-            family_combo.setFixedWidth(family_combo_width)
-            type_combo.setFixedWidth(structure_combo_width)
-            fields.addWidget(family_combo, 1, structure_col)
-            fields.addWidget(type_combo, 1, next_col)
-            equation_col = next_col
-        else:
-            type_combo.setFixedWidth(structure_combo_width)
-            fields.addWidget(type_combo, 1, next_col)
-            equation_col = next_col
-        form_col = equation_col + 1
-        variant_label = _field_label("Form", width=72)
-        fields.addWidget(variant_label, 0, form_col)
-        fields.addWidget(variant_combo, 1, form_col)
-
-        fields.setColumnStretch(0, 0)
-        if builder._is_fusion_mode(mode):
-            for column in range(next_col + 1):
-                fields.setColumnStretch(column, 0)
-        else:
-            for column in range(next_col + 1):
-                fields.setColumnStretch(column, 0)
+        type_combo.setFixedWidth(STANDARD_DROPDOWN_WIDTH)
         fl.addLayout(fields)
     yield
 
@@ -547,7 +533,8 @@ def make_structure_card_steps(builder, mode: str, index: int, preserved: dict | 
             widget.currentTextChanged.connect(lambda _text, m=mode: builder._refresh_sequential_ui(m))
     yield
 
-    _bind_structure_inline_sliders(builder, mode, dens_lbl, dens_input, cell_lbl, cell_input)
+    density_slider_trigger = density_mode if compact_card else dens_lbl
+    _bind_structure_inline_sliders(builder, mode, density_slider_trigger, dens_input, cell_lbl, cell_input)
     yield
     return frame, {
         "header": header,
@@ -570,12 +557,12 @@ def make_structure_card_steps(builder, mode: str, index: int, preserved: dict | 
     }
 
 
-def _bind_structure_inline_sliders(builder, mode, density_label, density_input, cell_label, cell_input) -> None:
+def _bind_structure_inline_sliders(builder, mode, density_trigger, density_input, cell_label, cell_input) -> None:
     toggle = builder.app.inputs.get(builder.app.live_preview_policy.toggle_key(mode))
     if toggle is None:
         return
     builder._bind_external_inline_live_slider(
-        mode, density_label, density_input, "Density / Thickness", (0.01, 95.0, 100, False), toggle
+        mode, density_trigger, density_input, "Density / Thickness", (0.01, 95.0, 100, False), toggle
     )
     if cell_input is not None:
         builder._bind_external_inline_live_slider(mode, cell_label, cell_input, "Cell", (0.1, 20.0, 100, False), toggle)
@@ -612,6 +599,7 @@ def make_merge_card(builder, mode: str, index: int, preserved: dict | None):
 
 
 def make_merge_card_steps(builder, mode: str, index: int, preserved: dict | None):
+    compact_card = mode == HYBRID_MODE or is_fusion_mode(mode)
     frame = QFrame()
     yield
     hybrid_style = (
@@ -621,7 +609,13 @@ def make_merge_card_steps(builder, mode: str, index: int, preserved: dict | None
     yield
     default_style = f"QFrame {{ background: #FCFBF5; border: 1px solid {C_BORDER}; border-radius: 6px; }}"
     yield
-    frame.setStyleSheet(hybrid_style if _is_hybrid_composer(mode) else default_style)
+    if compact_card:
+        frame.setObjectName("SequentialMergeCard")
+        frame.setStyleSheet(
+            f"QFrame#SequentialMergeCard {{ background: {C_BG_SOFT}; border: 1px solid {C_BORDER}; border-radius: 0; }}"
+        )
+    else:
+        frame.setStyleSheet(hybrid_style if _is_hybrid_composer(mode) else default_style)
     yield
     fl = QVBoxLayout(frame)
     yield
@@ -629,7 +623,7 @@ def make_merge_card_steps(builder, mode: str, index: int, preserved: dict | None
     yield
     fl.setSpacing(2)
     yield
-    title = QLabel("")
+    title = QLabel(f"Merge R{index + 1}" if compact_card else "")
     yield
     title.setStyleSheet(
         f"font-size: {_merge_title_font_px(builder, mode)}px; font-weight: 700; "
@@ -645,7 +639,7 @@ def make_merge_card_steps(builder, mode: str, index: int, preserved: dict | None
     yield
     title_column = None
     yield
-    if _is_hybrid_composer(mode):
+    if _is_hybrid_composer(mode) and mode != HYBRID_MODE:
         title_column = QVBoxLayout()
         title_column.setContentsMargins(0, 0, 0, 0)
         title_column.setSpacing(2)
@@ -653,6 +647,8 @@ def make_merge_card_steps(builder, mode: str, index: int, preserved: dict | None
         title_row.addLayout(title_column)
     else:
         title_row.addWidget(title)
+        if compact_card:
+            title_row.addStretch()
     yield
 
     method_combo = builder._make_combo([])
@@ -674,12 +670,6 @@ def make_merge_card_steps(builder, mode: str, index: int, preserved: dict | None
     yield
     method_combo.setToolTip("Merge Method")
     yield
-    if _is_hybrid_composer(mode):
-        title_row.addWidget(method_combo, 0, Qt.AlignTop)
-    else:
-        title_row.addWidget(method_combo)
-    yield
-
     interphase_btn = None
     yield
     interphase_thickness = None
@@ -701,21 +691,28 @@ def make_merge_card_steps(builder, mode: str, index: int, preserved: dict | None
         interphase_enabled = bool((preserved or {}).get("interphase_enabled", False))
         interphase_btn.setChecked(interphase_enabled)
 
-        title_column.addWidget(interphase_btn, 0, Qt.AlignLeft)
+        if mode == HYBRID_MODE:
+            title_row.addWidget(interphase_btn)
+        else:
+            title_column.addWidget(interphase_btn, 0, Qt.AlignLeft)
     yield
 
-    title_row.addStretch()
+    if compact_card:
+        title_row.addWidget(method_combo)
+    else:
+        alignment = Qt.AlignTop if title_column is not None else Qt.AlignmentFlag(0)
+        title_row.addWidget(method_combo, 0, alignment)
+        title_row.addStretch()
     yield
     fl.addLayout(title_row)
     yield
 
-    desc = QLabel("")
-    yield
-    desc.setWordWrap(True)
-    yield
-    desc.setStyleSheet("font-size: 11px; color: #5A5240; border: none; background: transparent;")
-    yield
-    fl.addWidget(desc)
+    desc = None
+    if not compact_card:
+        desc = QLabel("")
+        desc.setWordWrap(True)
+        desc.setStyleSheet("font-size: 11px; color: #5A5240; border: none; background: transparent;")
+        fl.addWidget(desc)
     yield
 
     if _is_hybrid_composer(mode):
@@ -724,11 +721,16 @@ def make_merge_card_steps(builder, mode: str, index: int, preserved: dict | None
         interphase_panel.setToolTip(
             "Hybrid interphase controls. Solid is the default physical transition band; Blend keeps only a mathematical smooth transition."
         )
-        interphase_panel.setStyleSheet(
-            "QFrame#HybridInterphasePanel { background: rgba(246, 200, 95, 0.26); "
-            "border: 1px solid rgba(166, 119, 24, 0.34); border-radius: 5px; }"
-            "QFrame#HybridInterphasePanel QLabel { background: transparent; color: #2F2817; }"
-        )
+        if mode == HYBRID_MODE:
+            interphase_panel.setStyleSheet(
+                f"QFrame#HybridInterphasePanel {{ background: transparent; border: 1px solid {C_BORDER}; }}"
+            )
+        else:
+            interphase_panel.setStyleSheet(
+                "QFrame#HybridInterphasePanel { background: rgba(246, 200, 95, 0.26); "
+                "border: 1px solid rgba(166, 119, 24, 0.34); border-radius: 5px; }"
+                "QFrame#HybridInterphasePanel QLabel { background: transparent; color: #2F2817; }"
+            )
         ip_layout = QGridLayout(interphase_panel)
         ip_layout.setContentsMargins(5, 4, 5, 4)
         ip_layout.setHorizontalSpacing(5)
@@ -751,6 +753,7 @@ def make_merge_card_steps(builder, mode: str, index: int, preserved: dict | None
         thickness_box_layout.setSpacing(2)
         thickness_box_layout.addWidget(interphase_thickness)
         thickness_box_layout.addWidget(unit_label)
+        yield
 
         interphase_family = builder._make_combo(list(VISIBLE_INTERPHASE_LABELS))
         interphase_family.setFixedWidth(STANDARD_DROPDOWN_WIDTH)
@@ -771,6 +774,7 @@ def make_merge_card_steps(builder, mode: str, index: int, preserved: dict | None
         interphase_structure = builder._make_combo([])
         interphase_structure.setFixedWidth(STANDARD_DROPDOWN_WIDTH)
         interphase_structure.setToolTip("Structure used inside the interphase band when TPMS, Truss Lattice, or Porous is selected.")
+        yield
 
         interphase_cell = NumericStepper(0.001, 9999.0, 3, 0.1)
         interphase_cell.setFixedSize(INTERPHASE_STEPPER_WIDTH, 25)
@@ -781,18 +785,29 @@ def make_merge_card_steps(builder, mode: str, index: int, preserved: dict | None
         interphase_density.setFixedSize(INTERPHASE_STEPPER_WIDTH, 25)
         interphase_density.setValue(float((preserved or {}).get("interphase_density", 30.0)))
         interphase_density.setToolTip("Target relative density for the interphase structure. Active only for structured interphase types.")
+        yield
 
+        if mode == HYBRID_MODE:
+            first_field_span = 1
+            density_row, density_column = 2, 0
+            stretch_column = 4
+        else:
+            first_field_span = 2
+            density_row, density_column = 1, 5
+            stretch_column = 7
+        second_label_column = 1 + first_field_span
+        second_field_column = second_label_column + 1
         ip_layout.addWidget(_ip_label("Thickness"), 0, 0)
-        ip_layout.addWidget(thickness_box, 0, 1, 1, 2)
-        ip_layout.addWidget(_ip_label("Type"), 0, 3)
-        ip_layout.addWidget(interphase_family, 0, 4)
+        ip_layout.addWidget(thickness_box, 0, 1, 1, first_field_span)
+        ip_layout.addWidget(_ip_label("Type"), 0, second_label_column)
+        ip_layout.addWidget(interphase_family, 0, second_field_column)
         ip_layout.addWidget(_ip_label("Structure"), 1, 0)
-        ip_layout.addWidget(interphase_structure, 1, 1, 1, 2)
-        ip_layout.addWidget(_ip_label("Cell"), 1, 3)
-        ip_layout.addWidget(interphase_cell, 1, 4)
-        ip_layout.addWidget(_ip_label("Density"), 1, 5)
-        ip_layout.addWidget(interphase_density, 1, 6)
-        ip_layout.setColumnStretch(7, 1)
+        ip_layout.addWidget(interphase_structure, 1, 1, 1, first_field_span)
+        ip_layout.addWidget(_ip_label("Cell"), 1, second_label_column)
+        ip_layout.addWidget(interphase_cell, 1, second_field_column)
+        ip_layout.addWidget(_ip_label("Density"), density_row, density_column)
+        ip_layout.addWidget(interphase_density, density_row, density_column + 1)
+        ip_layout.setColumnStretch(stretch_column, 1)
 
         def _family_key() -> str:
             text = interphase_family.currentText().strip().lower()
@@ -870,22 +885,23 @@ def make_merge_card_steps(builder, mode: str, index: int, preserved: dict | None
     }
     yield
 
-    def _on_method_changed(_text):
+    def _sync_method(preserved_state=None):
         method = merge_method_by_display_name(builder._selected_merge_display_name(method_combo))
-        desc.setText(method.short_description)
+        if desc is not None:
+            desc.setText(method.short_description)
         for display_name, button in method_buttons.items():
             button.blockSignals(True)
             button.setChecked(display_name == method.display_name)
             button.setStyleSheet(builder._merge_method_button_style(display_name == method.display_name))
             button.blockSignals(False)
-        builder._populate_merge_parameter_panel(mode, merge_widget)
+        builder._populate_merge_parameter_panel(mode, merge_widget, preserved_state)
+
+    def _on_method_changed(_text):
+        _sync_method()
         builder._refresh_sequential_ui(mode)
 
+    _sync_method(preserved)
+    yield
     method_combo.currentTextChanged.connect(_on_method_changed)
-    yield
-    _on_method_changed(method_combo.currentText())
-    yield
-    if preserved:
-        builder._populate_merge_parameter_panel(mode, merge_widget, preserved)
     yield
     return frame, merge_widget

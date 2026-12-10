@@ -3,12 +3,9 @@ from services.sandwich_rounding_constants import SANDWICH_ROUNDING_KEY, SANDWICH
 from .language_update_helpers import refresh_active_inspector_labels
 from .command_bar_constants import INSPECTOR_DEFAULT_WIDTH
 from .command_button import refresh_command_button
-import numpy as np
 
-from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QComboBox, QWidget
 
-from services.file_dialog_history import get_open_file_name
 from services.application_edition_constants import (
     PUBLIC_RELEASE_CAD_MAIN_TAB_ID,
     PUBLIC_RELEASE_CAD_STUDIO_MODE,
@@ -64,17 +61,15 @@ from services.ui_performance_log import (
 
 from constants import (
     C_BTN_GREEN, C_BTN_RED,
-    STICKY_AUTO_MESH_BUTTON_TEXT,
 )
 from localization import UI_LABELS
 from mode_catalog import FUSION_METHOD_DEFAULTS, NON_GENERATIVE_MODES, TPMS_MAIN_TAB_ID
-from services.mesh_workbench_constants import MESH_MODE
 from services.fusion_mode_constants import is_fusion_mode
 from ui_components import (
     _NoScrollComboBox,
 )
 from ui_components.button_styles import tight_action_button_style
-from ui_components.cad_region_mesh_mixin import CadRegionMeshMixin
+from ui_components.cad_region_mesh_mixin import CAD_REGION_MODES, CadRegionMeshMixin
 from ui_components.main_window_mode_value_mixin import MainWindowModeValueMixin
 from ui_components.fdm_background_operations_mixin import FdmBackgroundOperationsMixin
 from ui_components.sticky_actions_bar import set_status_action_buttons_visible
@@ -256,8 +251,10 @@ class MainWindowModeStateMixin(
             minimum, maximum = mesh_spacing_unit_range(unit)
             self.sticky_mesh_input.blockSignals(True)
             self.sticky_mesh_input.setRange(minimum, maximum)
-            self.sticky_mesh_input.setValue(mesh_spacing_from_mm(spacing_mm, unit))
+            value = mesh_spacing_from_mm(spacing_mm, unit)
+            self.sticky_mesh_input.setValue(value)
             self.sticky_mesh_input.blockSignals(False)
+            self.sticky_mesh_quality_combo.set_spacing(value, unit)
 
         def _on_sticky_mesh_unit_changed(self, unit: str) -> None:
             old_unit = str(getattr(self, "_sticky_mesh_previous_unit", "mm"))
@@ -288,14 +285,14 @@ class MainWindowModeStateMixin(
             self._style_sticky_mesh_auto_button(bool(checked))
             combo = getattr(self, "sticky_mesh_quality_combo", None)
             if combo is not None:
-                combo.setVisible(bool(visible))
-                combo.setEnabled(bool(checked))
+                auto = bool(visible and checked)
+                combo.setEnabled(auto)
+                self.sticky_mesh_value_stack.setCurrentWidget(combo if auto else self.sticky_mesh_input)
 
         def _style_sticky_mesh_auto_button(self, active: bool) -> None:
             button = getattr(self, "sticky_mesh_auto_btn", None)
             if button is None:
                 return
-            button.setText(STICKY_AUTO_MESH_BUTTON_TEXT)
             refresh_command_button(button)
 
         def _sandwich_values(self, mode: str) -> dict:
@@ -441,8 +438,6 @@ class MainWindowModeStateMixin(
         def switch_main_tab(self, main_tab_id: str) -> None:
             if main_tab_id not in self.sub_tabs_by_main:
                 return
-            if self.current_main_tab == "topology" and main_tab_id != "topology":
-                self.topology_workspace.viewport.leave()
             available_modes = self.sub_tabs_by_main[main_tab_id]
             entering_tpms = main_tab_id == TPMS_MAIN_TAB_ID and self.current_main_tab != main_tab_id
             if entering_tpms:
@@ -476,7 +471,8 @@ class MainWindowModeStateMixin(
             session = begin_ui_performance(UI_ACTION_SUB_TAB_SWITCH, mode)
             try:
                 self._run_sub_tab_switch(mode)
-                self._apply_pending_tpms_default(mode)
+                if not getattr(self, "_incremental_navigation_requested", False):
+                    self._apply_pending_tpms_default(mode)
             except Exception as error:
                 finish_ui_performance(session, error)
                 raise
@@ -500,7 +496,9 @@ class MainWindowModeStateMixin(
             record_ui_performance_step(UI_STEP_MODE_STATE_UPDATED)
             self.stacked_widget.setCurrentIndex(self.page_index_by_mode[mode])
             if getattr(self, "_incremental_navigation_requested", False):
+                self._show_pending_settings(mode)
                 self._pending_navigation_mode = mode
+                self._pending_navigation_family = self.current_main_tab
                 self._start_pending_navigation_page()
                 return
             self._ensure_mode_page(mode)
@@ -508,6 +506,7 @@ class MainWindowModeStateMixin(
             self._sync_sub_tab_dependencies(mode)
 
         def _sync_sub_tab_dependencies(self, mode: str) -> None:
+            self._sync_three_viewport()
             self._sync_mode_controls(mode)
             record_ui_performance_step(UI_STEP_MODE_CONTROLS_SYNCHRONIZED)
             self._sync_mode_workspace(mode)
@@ -518,8 +517,6 @@ class MainWindowModeStateMixin(
             record_ui_performance_step(UI_STEP_NAVIGATION_FINALIZED)
 
         def _leave_current_mode(self, mode: str) -> None:
-            if self.current_mode == "Topology Optimization" and mode != self.current_mode:
-                self.topology_workspace.viewport.leave()
             if self.current_mode == "Texture Studio" and mode != "Texture Studio":
                 self._restore_texture_preview_mesh()
             from services.texture.surface_style_catalog import PATTERN_MODE
@@ -543,23 +540,9 @@ class MainWindowModeStateMixin(
         def _sync_mode_controls(self, mode: str) -> None:
             self._sync_sticky_mesh_control()
             self._sync_empty_preview_hint(mode)
-            if hasattr(self, "_sync_left_panel_stack_height"):
-                self._sync_left_panel_stack_height()
 
         def _sync_mode_workspace(self, mode: str) -> None:
             self._sync_global_surface_interaction()
-            if mode == MESH_MODE and getattr(getattr(self, "mesh_workbench", None), "result", None):
-                self.apply_render_settings(reset_camera=True)
-            elif getattr(self, "_mesh_workbench_preview_visible", False):
-                self._mesh_workbench_preview_visible = False
-                if self.current_mesh is None:
-                    self._clear_render_scene()
-                    self.preview_hint.show()
-                    self._render_preview_without_camera_reset()
-                elif mode != "Topology Optimization":
-                    self.apply_render_settings(reset_camera=True)
-            if mode == "Topology Optimization":
-                self.topology_workspace.viewport.enter()
             if mode == "Region Studio":
                 self.page_builder._region_studio_refresh_table()
             elif mode == "Contacts":
@@ -598,7 +581,7 @@ class MainWindowModeStateMixin(
             self.navigation_builder._apply_tab_styles()
             self._apply_mode_panel_width(mode)
             self._normalize_button_layout()
-            self.status.setText(self.tr("ready"))
+            self.status.setText("")
             if hasattr(self, "_schedule_left_panel_state_save"):
                 self._schedule_left_panel_state_save()
 
@@ -652,50 +635,32 @@ class MainWindowModeStateMixin(
             return getattr(self, "inspector_width", INSPECTOR_DEFAULT_WIDTH)
 
         def _sync_sticky_mesh_control(self) -> None:
+            cad_region = self.current_mode in CAD_REGION_MODES
             if hasattr(self, "sticky_actions_group"):
                 from services.texture.surface_style_catalog import TEXTURE_WORKSPACE_MODES
                 surface_workspace = self.current_mode in TEXTURE_WORKSPACE_MODES
                 hidden = self.current_mode in NON_GENERATIVE_MODES and not surface_workspace
-                shared_actions = not hidden or self.current_mode in {"FDM", "Topology Optimization"}
-                self.sticky_actions_group.setMaximumHeight(0 if hidden or surface_workspace else 16777215)
+                shared_actions = not hidden or self.current_mode in {"FDM", "SLA"}
                 self.sticky_actions_group.setVisible(not hidden and not surface_workspace)
                 self.production_model_btn.setEnabled(not surface_workspace)
                 self.sticky_mesh_auto_btn.setVisible(not hidden)
+                self.sticky_cad_mesh_btn.setVisible(cad_region)
                 set_status_action_buttons_visible(self, shared_actions)
                 self.generation_actions_group.setVisible(shared_actions)
                 if not getattr(getattr(self, "workspace_commands", None), "busy", lambda: False)():
                     self.sticky_generate_btn.setEnabled(shared_actions)
-                    topology_page = getattr(self, "topology_page", None)
-                    if self.current_mode == "Topology Optimization" and topology_page is not None:
-                        topology_page.sync_actions()
-                self.sticky_preview_btn.setVisible(shared_actions and self.current_mode not in {"Topology Optimization", "FDM"})
-                self.production_model_btn.setVisible(shared_actions and not surface_workspace and self.current_mode not in {"FDM", "Topology Optimization"})
-                for button in (self.feature_workbench.history_button, self.feature_workbench.add_button,
-                               self.surface_select_button, self.feature_workbench.remove_button):
-                    button.setVisible(self.current_mode not in {"Topology Optimization", MESH_MODE})
+                action_only_mode = self.current_mode in {"FDM", "SLA"}
+                self.production_model_btn.setVisible(shared_actions and not surface_workspace and not action_only_mode)
                 self.sticky_generate_btn.setText(("Uygula" if self.current_language == "TR" else "Apply") if surface_workspace else UI_LABELS[self.current_language]["generate"])
-                self.sticky_preview_btn.setToolTip("Preview the active workspace" if surface_workspace else "Generate a parametric preview")
-                from ui_components.texture_actions_dock import sync_workspace_preview_label
-                sync_workspace_preview_label(self)
-                if surface_workspace:
-                    self.sticky_cad_mesh_btn.setVisible(False)
                 fdm_actions = getattr(self, "fdm_actions_group", None)
                 if fdm_actions is not None:
                     fdm_actions.setVisible(self.current_mode == "FDM")
-                topology_actions = getattr(self, "topology_actions_group", None)
-                if topology_actions is not None:
-                    topology_actions.setVisible(self.current_mode == "Topology Optimization")
-                mesh_actions = getattr(self, "mesh_workbench_actions", None)
-                if mesh_actions is not None:
-                    mesh_actions.setVisible(self.current_mode == MESH_MODE)
                 if hasattr(self, "workspace_commands"):
                     self.workspace_commands.sync()
             if self.current_mode in NON_GENERATIVE_MODES:
                 return
-            if hasattr(self, "sticky_cad_mesh_btn"):
-                self.sticky_cad_mesh_btn.setVisible(self.current_mode in {"Region Studio", "Contacts"})
+            if cad_region:
                 self._style_sticky_cad_mesh_button(bool(getattr(self, "general_cad_mesh_enabled", False)))
-            if self.current_mode in {"Region Studio", "Contacts"}:
                 self._set_sticky_mesh_auto_state(False, False)
                 if hasattr(self, "sticky_mesh_input"):
                     self.sticky_mesh_input.setEnabled(True)
@@ -717,283 +682,6 @@ class MainWindowModeStateMixin(
                 value = normalized_mesh_spacing(self.sticky_mesh_input.value())
             self._set_sticky_mesh_value_mm(value)
             self.sticky_mesh_input.setEnabled(not self._is_auto_mesh_enabled(f"{self.current_mode}_mesh"))
-
-        def _refresh_fdm_target_summary(self) -> None:
-            label = getattr(self, "printing_target_summary_label", None)
-            if label is None:
-                return
-            label.setText(self._fdm_target_summary_text())
-
-        def _fdm_target_summary_text(self) -> str:
-            model = getattr(self, "printing_target_model", None)
-            if model is None:
-                gcode_path = getattr(self, "printing_gcode_source_path", None)
-                if gcode_path:
-                    return f"G-Code Loaded: {self._gcode_file_name(gcode_path)}"
-                return "Current Target: None"
-            title = getattr(model, "title", None) or getattr(model, "description", None) or "Generated Model"
-            source = getattr(self, "printing_target_source_mode", "Current Model")
-            applied = self._fdm_target_profile_summary()
-            return f"Current Target: {title} | Source: {self.mode_titles.get(source, source)}{applied}"
-
-        def _fdm_target_profile_summary(self) -> str:
-            profile = getattr(self, "printing_target_fdm_profile", None)
-            if not profile:
-                return ""
-            layer = float(profile.get("layer_thickness", 0.0) or 0.0)
-            status = self._fdm_profile_status(profile)
-            return f" | FDM: layer {layer:.3g} mm, {status}"
-
-        def apply_fdm_printing_settings(self) -> bool:
-            if getattr(self, "printing_gcode_source_path", None):
-                return self._solidify_gcode_layers_for_fdm()
-            target_model = self._active_fdm_target_model()
-            if target_model is None:
-                self.status.setText("Generate or import a model before applying FDM settings.")
-                return False
-            self._begin_fdm_apply_feedback()
-            self.printing_target_model = target_model
-            self._refresh_fdm_auto_mesh_value()
-            profile = self._collect_fdm_printing_profile()
-            self._set_fdm_apply_progress(35)
-            return self._start_fdm_surface_task(target_model, profile)
-
-        def import_gcode_for_fdm(self) -> bool:
-            """Import a G-Code file using the shared last-directory dialog history."""
-            filename = get_open_file_name(
-                self,
-                "Import G-Code",
-                "",
-                "G-Code Files (*.gcode *.gco *.gc *.nc *.txt);;All Files (*)",
-            )
-            if not filename:
-                return False
-            return self._import_gcode_for_fdm_path(filename)
-
-        def _import_gcode_for_fdm_path(self, filename: str) -> bool:
-            self._begin_fdm_apply_feedback()
-            profile = self._collect_fdm_printing_profile()
-            return self._start_gcode_import_task(filename, profile)
-
-        def _apply_gcode_metadata_to_fdm_inputs(self, metrics: dict) -> None:
-            gcode_keys = set(metrics.get("metadata_keys") or ())
-            for name in ("layer_thickness", "nozzle_diameter"):
-                from_gcode = name in gcode_keys
-                if from_gcode:
-                    self._set_fdm_input_value(name, metrics.get(name))
-                self._set_fdm_field_locked(name, from_gcode)
-
-        def _set_fdm_input_value(self, name: str, value) -> None:
-            if value is None:
-                return
-            widget = self.inputs.get(f"printing_fdm_{name}")
-            if widget is not None and hasattr(widget, "setText"):
-                widget.setText(f"{float(value):.4g}")
-
-        def _set_fdm_field_locked(self, name: str, locked: bool) -> None:
-            key = f"printing_fdm_{name}"
-            widget = self.inputs.get(key)
-            if widget is not None and hasattr(widget, "setReadOnly"):
-                widget.setReadOnly(locked)
-            button = self.input_meta.get(key, {}).get("override")
-            if button is not None and hasattr(button, "setVisible"):
-                button.setVisible(locked)
-
-        def _on_fdm_override_clicked(self, name: str) -> None:
-            self._set_fdm_field_locked(name, False)
-            widget = self.inputs.get(f"printing_fdm_{name}")
-            if widget is not None and hasattr(widget, "setFocus"):
-                widget.setFocus()
-
-        def _solidify_gcode_layers_for_fdm(self) -> bool:
-            filename = getattr(self, "printing_gcode_source_path", None)
-            if not filename:
-                self.status.setText("Import G-Code before solidifying layers.")
-                return False
-            self._begin_fdm_apply_feedback()
-            profile = self._collect_fdm_printing_profile()
-            return self._start_gcode_solidify_task(filename, profile)
-
-        def _show_gcode_result_model(self, model, profile: dict, source_mode: str, status_text: str, metrics: dict) -> bool:
-            self._set_fdm_apply_progress(70)
-            self.current_model = model
-            self.current_model_is_visual_preview = False
-            self._store_fdm_layer_metrics(self.current_model, profile, metrics)
-            self.printing_target_model = model
-            self.printing_target_source_mode = source_mode
-            self.printing_target_fdm_profile = profile
-            self._refresh_fdm_target_summary()
-            self._render_current_model("FDM", preview=False)
-            self._finish_fdm_apply_feedback()
-            self.status.setText(status_text)
-            return True
-
-        def _begin_fdm_apply_feedback(self) -> None:
-            self.status.setText("Applying FDM settings...")
-            if hasattr(self, "_progress_timer"):
-                self._progress_timer.stop()
-            self._set_fdm_apply_progress(0)
-
-        def _set_fdm_apply_progress(self, value: int) -> None:
-            if not hasattr(self, "spinner"):
-                return
-            self.spinner.setValue(int(value))
-            self.spinner.show()
-
-        def _finish_fdm_apply_feedback(self) -> None:
-            self._set_fdm_apply_progress(100)
-            if hasattr(self, "spinner"):
-                QTimer.singleShot(800, self.spinner.hide)
-
-        def _active_fdm_target_model(self):
-            target_model = getattr(self, "printing_target_model", None)
-            if target_model is not None:
-                return target_model
-            current_model = getattr(self, "current_model", None)
-            if current_model is None:
-                return None
-            self.printing_target_source_mode = getattr(self, "printing_target_source_mode", "Current Model")
-            return current_model
-
-        @staticmethod
-        def _fdm_apply_status(layer_metrics: dict, profile: dict) -> str:
-            if not layer_metrics.get("enabled"):
-                return "No FDM extrusion paths were generated."
-            count = int(layer_metrics.get("layer_count", 0) or 0)
-            thickness = float(layer_metrics.get("layer_thickness", 0.0) or 0.0)
-            settings = MainWindowModeStateMixin._fdm_profile_status(profile)
-            paths = int(layer_metrics.get("path_count", 0))
-            return f"FDM generated {paths} paths in {count} layers at {thickness:.3g} mm, {settings}."
-
-        @staticmethod
-        def _fdm_profile_status(profile: dict) -> str:
-            nozzle = float(profile.get("nozzle_diameter", 0.0) or 0.0)
-            return f"nozzle {nozzle:.3g} mm"
-
-        @staticmethod
-        def _gcode_import_status(metrics: dict) -> str:
-            layers = int(metrics.get("layer_count", 0) or 0)
-            paths = int(metrics.get("path_count", 0) or 0)
-            nozzle = float(metrics.get("nozzle_diameter", 0.0) or 0.0)
-            layer = float(metrics.get("layer_thickness", 0.0) or 0.0)
-            return f"G-code imported: {paths} extrusion path(s), {layers} layer(s), nozzle {nozzle:.3g} mm, layer {layer:.3g} mm."
-
-        @staticmethod
-        def _gcode_loaded_status(metrics: dict) -> str:
-            layers = int(metrics.get("layer_count", 0) or 0)
-            paths = int(metrics.get("path_count", 0) or 0)
-            return f"G-code loaded: {paths} extrusion path(s), {layers} layer(s). Solid mesh is generated automatically."
-
-        @staticmethod
-        def _gcode_file_name(filename: str) -> str:
-            from pathlib import Path
-
-            return Path(filename).name
-
-        @staticmethod
-        def _gcode_solidify_status(metrics: dict) -> str:
-            layers = int(metrics.get("layer_count", 0) or 0)
-            loops = int(metrics.get("loop_count", 0) or 0)
-            faces = int(metrics.get("face_count", 0) or 0)
-            layer = float(metrics.get("layer_thickness", 0.0) or 0.0)
-            return f"G-code layers solidified: {loops} contour loop(s), {layers} solid layer(s), {faces} face(s), layer {layer:.3g} mm."
-
-        @staticmethod
-        def _gcode_toolpath_fallback_status(metrics: dict) -> str:
-            layers = int(metrics.get("layer_count", 0) or 0)
-            paths = int(metrics.get("path_count", 0) or 0)
-            nozzle = float(metrics.get("nozzle_diameter", 0.0) or 0.0)
-            return f"No closed contours found; showing nozzle toolpath mesh: {paths} path(s), {layers} layer(s), nozzle {nozzle:.3g} mm."
-
-        def stop_fdm_printing_operation(self) -> None:
-            self.stop_active_operations()
-            self.status.setText("FDM operation stopped.")
-
-        @staticmethod
-        def _store_fdm_layer_metrics(model, profile: dict, layer_metrics: dict) -> None:
-            payload = dict(getattr(model, "profile", {}) or {})
-            payload["fdm_printing"] = dict(profile)
-            payload["fdm_layer_metrics"] = dict(layer_metrics)
-            model.profile = payload
-
-        def _collect_fdm_printing_profile(self) -> dict:
-            prefix = "printing_fdm_"
-            profile = {}
-            for key, widget in self.inputs.items():
-                if not key.startswith(prefix):
-                    continue
-                name = key.removeprefix(prefix)
-                profile[name] = self._fdm_profile_value(name, widget)
-            return profile
-
-        def _fdm_profile_value(self, name: str, widget):
-            if name == "mesh_size" and self._is_fdm_auto_mesh_enabled():
-                return self._fdm_auto_mesh_spacing()
-            return self._fdm_widget_value(widget)
-
-        def _on_fdm_mesh_auto_toggled(self, checked: bool) -> None:
-            button = self._fdm_mesh_auto_button()
-            widget = self.inputs.get("printing_fdm_mesh_size")
-            if widget is not None:
-                widget.setEnabled(not checked)
-            if button is not None:
-                button.setStyleSheet(self._fdm_auto_mesh_style(checked))
-            self._refresh_fdm_auto_mesh_value()
-
-        def _refresh_fdm_auto_mesh_value(self) -> None:
-            if not self._is_fdm_auto_mesh_enabled():
-                return
-            widget = self.inputs.get("printing_fdm_mesh_size")
-            if widget is not None and hasattr(widget, "setText"):
-                widget.setText(f"{self._fdm_auto_mesh_spacing():.4g}")
-
-        def _is_fdm_auto_mesh_enabled(self) -> bool:
-            button = self._fdm_mesh_auto_button()
-            return bool(button is not None and button.isChecked())
-
-        def _fdm_mesh_auto_button(self):
-            return self.input_meta.get("printing_fdm_mesh_size", {}).get("auto")
-
-        @staticmethod
-        def _fdm_auto_mesh_style(checked: bool) -> str:
-            from ui_components.workbench_styles import command_button_style
-            return command_button_style("neutral")
-
-        def _fdm_auto_mesh_spacing(self) -> float:
-            length, width, height = self._fdm_target_dimensions()
-            return auto_mesh_spacing(length, width, height)
-
-        def _fdm_target_dimensions(self) -> tuple[float, float, float]:
-            model = self._active_fdm_target_model()
-            if model is None:
-                return 1.0, 1.0, 1.0
-            bounds = self._fdm_model_bounds(model)
-            return tuple(float(max(value, 0.001)) for value in bounds)
-
-        @staticmethod
-        def _fdm_model_bounds(model) -> tuple[float, float, float]:
-            mins = np.asarray(getattr(model, "grid_min", (0.0, 0.0, 0.0)), dtype=np.float32)
-            maxs = np.asarray(getattr(model, "grid_max", (0.0, 0.0, 0.0)), dtype=np.float32)
-            if np.any(maxs > mins):
-                return tuple((maxs - mins).tolist())
-            vertices = np.asarray(getattr(model, "vertices", []), dtype=np.float32)
-            if vertices.size == 0:
-                return 1.0, 1.0, 1.0
-            return tuple((np.max(vertices, axis=0) - np.min(vertices, axis=0)).tolist())
-
-        @staticmethod
-        def _fdm_widget_value(widget):
-            if hasattr(widget, "isChecked"):
-                return bool(widget.isChecked())
-            if hasattr(widget, "currentText"):
-                return widget.currentText()
-            if hasattr(widget, "text"):
-                text = widget.text().strip()
-                try:
-                    return float(text)
-                except ValueError:
-                    return text
-            return None
 
         def _on_sticky_mesh_changed(self, value: float) -> None:
             spacing_mm = normalized_mesh_spacing(value, self._sticky_mesh_unit())

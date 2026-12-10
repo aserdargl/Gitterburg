@@ -280,23 +280,21 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import Mock
         from PySide6.QtWidgets import QPushButton
-        from ui_components.texture_actions_dock import register_texture_action_buttons, preview_workspace
-        owner = SimpleNamespace(inputs={}, sticky_preview_btn=QPushButton(), sticky_generate_btn=QPushButton(), sticky_output_btn=QPushButton(), current_mode="Texture Studio", preview_texture_operation=Mock(), preview_advanced_brick_pattern=Mock())
+        from ui_components.texture_actions_dock import register_texture_action_buttons, apply_workspace
+        owner = SimpleNamespace(inputs={}, sticky_generate_btn=QPushButton(), sticky_output_btn=QPushButton(), current_mode="Texture Studio", apply_texture_operation=Mock(), apply_advanced_brick_pattern=Mock())
         register_texture_action_buttons(owner)
         for mode in ("Texture Studio", "Pattern"):
-            self.assertIs(owner.sticky_preview_btn, owner.inputs[f"{mode}_preview_btn"])
             self.assertIs(owner.sticky_generate_btn, owner.inputs[f"{mode}_apply_btn"])
             owner.current_mode = mode
-            preview_workspace(owner)
-        owner.preview_texture_operation.assert_called_once_with()
-        owner.preview_advanced_brick_pattern.assert_called_once_with()
+            apply_workspace(owner)
+        owner.apply_texture_operation.assert_called_once_with()
+        owner.apply_advanced_brick_pattern.assert_called_once_with()
         self.assertEqual("Visual Preview", TEXTURE_PREVIEW_BUTTON_TEXT)
         self.assertGreater(TEXTURE_VISUAL_PREVIEW_BUTTON_WIDTH, 80)
 
     def test_texture_import_uses_the_central_stl_import_path(self) -> None:
         from types import SimpleNamespace
         from unittest.mock import Mock
-        from constants import C_BTN_RED
         from ui_components.texture_studio_mixin import TextureStudioPageMixin
         from ui_components.button_styles import BUTTON_FAMILY_PROPERTY, ButtonFamily
         host = SimpleNamespace(app=SimpleNamespace(import_texture_stl=Mock()), _header_button_style=Mock(return_value="color: red;"))
@@ -305,8 +303,11 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
         host.app.import_texture_stl.assert_called_once_with()
         self.assertEqual("Import", button.text())
         self.assertEqual(ButtonFamily.NEUTRAL_ACTION.value, button.property(BUTTON_FAMILY_PROPERTY))
-        from ui_components.workbench_styles import command_button_style
-        self.assertEqual(command_button_style("neutral"), button.styleSheet())
+        # Texture actions share the compact Texture command face.
+        from ui_components.button_styles import texture_selection_button_style
+        from ui_components.texture_studio_constants import TEXTURE_BUTTON_FONT_PX
+        self.assertIs(True, button.property("textureCommand"))
+        self.assertEqual(texture_selection_button_style(False, TEXTURE_BUTTON_FONT_PX), button.styleSheet())
         host._header_button_style.assert_not_called()
 
 
@@ -351,12 +352,14 @@ if __name__ == "__main__":
 def test_advanced_pattern_uses_the_shared_compact_stepper(window):
     from ui_components.compact_decimal_stepper import CompactDecimalStepper
     from services.texture.surface_style_catalog import TEXTURE_PATTERN_PREFIX
+    from ui_components.form_controls import FORM_CONTROL_HEIGHT, FORM_CONTROL_WIDTH
     window.switch_main_tab("texture")
     window.switch_sub_tab("Pattern")
     for name in ("brick_width", "brick_height", "joint_width", "relief_depth", "grid_angle"):
         control = window.inputs[f"{TEXTURE_PATTERN_PREFIX}_{name}"]
         assert isinstance(control, CompactDecimalStepper)
-        assert (control.width(), control.height()) == (72, 25)
+        # Steppers use the shared form-control size.
+        assert (control.width(), control.height()) == (FORM_CONTROL_WIDTH, FORM_CONTROL_HEIGHT)
 
 
 def test_active_texture_pages_use_the_shared_import_button(window, monkeypatch):

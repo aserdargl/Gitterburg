@@ -54,6 +54,27 @@ def test_sequence_and_mapping_tracking_do_not_accumulate():
     assert not directory.exists()
 
 
+def test_staging_spills_at_the_limit_and_reads_in_original_order():
+    source = triangle()
+    bytes_per_block = source.vertices.nbytes + source.faces.nbytes + 1024
+    store = DiskMeshChunks(staging_bytes=bytes_per_block)
+    directory = Path(store._directory.name)
+    try:
+        store.append(source)
+        source.vertices[:] += 1.
+        store.append(source)
+        assert len(list(directory.glob("*.npy"))) == 2
+        assert not isinstance(store[0].vertices, np.memmap)
+        assert isinstance(store[1].vertices, np.memmap)
+        cached, spilled = store.read_blocks()
+        np.testing.assert_array_equal(cached.vertices, triangle().vertices)
+        np.testing.assert_array_equal(spilled.vertices, source.vertices)
+        assert not cached.vertices.flags.writeable
+    finally:
+        store.close()
+    assert not directory.exists()
+
+
 def test_owner_collection_releases_borrowed_mappings():
     store = DiskMeshChunks()
     store.append(triangle())

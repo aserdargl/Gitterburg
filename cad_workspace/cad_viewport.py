@@ -13,7 +13,7 @@ from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
 
 from services.result import Result
 
-from .cad_kernel import CadKernel
+from .cad_kernel import CadTopologyTessellator
 from .cad_mesh_preparation import CadMeshPreparationService
 from .constants import (
     GRID_COLOR, GRID_INITIAL_HALF_SIZE_MM, GRID_INITIAL_VIEWPORT_WIDTH, GRID_LINE_WIDTH,
@@ -34,7 +34,7 @@ class CadViewport(QWidget):
     sketch_selected = Signal()
     face_selected = Signal(int)
 
-    def __init__(self, cad_kernel: CadKernel, mesh_preparer: CadMeshPreparationService) -> None:
+    def __init__(self, cad_kernel: CadTopologyTessellator, mesh_preparer: CadMeshPreparationService) -> None:
         super().__init__()
         self.cad_kernel = cad_kernel
         self.mesh_preparer = mesh_preparer

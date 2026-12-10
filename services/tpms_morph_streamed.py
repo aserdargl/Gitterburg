@@ -1,6 +1,6 @@
 """Disk-backed Morph fields and bounded mesh-volume density trials."""
 
-from math import prod
+from math import ceil, prod
 from contextlib import closing
 from pathlib import Path
 from time import perf_counter
@@ -14,9 +14,9 @@ from services.grid_partitioning import build_grid_partitions, shared_plane_cuts
 from services.mesh_chunk import MeshChunk
 from services.mesh_chunk_progress import MeshChunkProgress
 from services.model_service_fields import _raise_if_cancelled, set_generation_stage
-from services.partition_mesh_extractor import crop_partition_surface, _global_extraction_coordinates
-from services.tpms_morph_clipping import clip_morph_mesh, extract_morph_sheet
-from services.tpms_morph_field import evaluate_morph
+from services.partition_mesh_extractor import _global_extraction_coordinates
+from services.tpms_morph_clipping import clip_morph_mesh, crop_morph_partition, extract_morph_sheet
+from services.tpms_morph_field import sample_morph_grid
 from services.work_directory import temporary_work_directory
 from services.bounded_array_cache import BoundedArrayCache
 from services.bounded_parallel_policy import bounded_parallel_workers
@@ -64,9 +64,9 @@ def _partitions(shape, target):
                                    for n, tile in zip(shape, tiles)))
 
 
-def _coordinates(axes, partition):
-    slices = tuple(slice(max(0, start - 1), min(len(axis), stop + 2))
-                   for axis, start, stop in zip(axes, partition.bounds[::2], partition.bounds[1::2]))
+def _coordinates(axes, partition, halo=(1, 1, 1)):
+    slices = tuple(slice(max(0, start - margin), min(len(axis), stop + margin + 1))
+                   for axis, start, stop, margin in zip(axes, partition.bounds[::2], partition.bounds[1::2], halo))
     local_axes = tuple(axis[part] for axis, part in zip(axes, slices))
     # Broadcast views retain only the three small coordinate vectors.
     xyz = np.broadcast_arrays(*np.meshgrid(*local_axes, indexing="ij", sparse=True))
@@ -80,13 +80,9 @@ def _boundary(xyz, dimensions):
     return boundary
 
 
-def _fields(xyz, parameters):
-    # Trigonometric terms on a rectilinear grid only need their own axis.
-    coordinates = (xyz[0][:, :1, :1], xyz[1][:1, :, :1], xyz[2][:1, :1, :])
-    field, gradient, eta, phi = evaluate_morph(*coordinates, parameters)
-    norm = np.sqrt(sum(item * item for item in gradient))
-    distance = np.abs(field) / np.maximum(norm, (2 * np.pi / parameters.cell) * 1e-6)
-    return distance, eta, phi
+def _fields(xyz, parameters, plates):
+    axes = (xyz[0][:, 0, 0], xyz[1][0, :, 0], xyz[2][0, 0, :])
+    return sample_morph_grid(plates.core_axes(axes, parameters.dimensions) if plates else axes, parameters)
 
 
 def _view_axes(axes):
@@ -119,13 +115,23 @@ def _copy_owned(output, values, slices, partition):
 class MorphBlockFields:
     """Own temporary distances; each read/write and evaluation handles one block."""
 
-    def __init__(self, parameters, counts, target, directory, cancel_check):
+    def __init__(self, parameters, counts, target, directory, cancel_check, *, plates=None):
         self.parameters, self.target = parameters, target
+        self.plates = plates
+        self.dimensions = plates.dimensions(parameters.dimensions) if plates else parameters.dimensions
         self.directory, self.cancel_check = Path(directory), cancel_check
         self.axes = tuple(_Axis(-length / n, length / n, n + 3, length)
-                          for n, length in zip(counts, parameters.dimensions))
+                          for n, length in zip(counts, self.dimensions))
         self.shape = tuple(len(axis) for axis in self.axes)
         self.partitions = _partitions(self.shape, target)
+        self.rounding_halo = None
+        block_points = target
+        if plates is not None and plates.rounding:
+            self.rounding_halo = tuple(ceil(plates.rounding / axis.step) + 3 for axis in self.axes)
+            block_points = max(prod(
+                min(n, stop - start + 1 + 2 * halo)
+                for n, start, stop, halo in zip(self.shape, partition.bounds[::2], partition.bounds[1::2], self.rounding_halo)
+            ) for partition in self.partitions)
         self.view_axes = _view_axes(self.axes)
         self.view_shape = tuple(len(axis) for axis in self.view_axes)
         self.distance_view = np.empty(self.view_shape, dtype=np.float64)
@@ -139,7 +145,7 @@ class MorphBlockFields:
         self.cache = BoundedArrayCache(self.directory, streamed_field_cache_limit_bytes())
         # Meshing and local validation overlap, so admit their combined working
         # sets against the shared block memory budget.
-        self.workers = bounded_parallel_workers(len(self.partitions), 2 * target)
+        self.workers = bounded_parallel_workers(len(self.partitions), 2 * block_points)
 
     def block_bounds(self):
         # Ownership is by triangle centroid. Each contour triangle lies in one
@@ -149,7 +155,7 @@ class MorphBlockFields:
         for partition in self.partitions:
             lower, upper = [], []
             for axis, start, stop, length in zip(self.axes, partition.bounds[::2],
-                                                partition.bounds[1::2], self.parameters.dimensions):
+                                                partition.bounds[1::2], self.dimensions):
                 step = abs(float(axis[1] - axis[0]))
                 lower.append(max(0., float(axis[start]) - step))
                 upper.append(min(length, float(axis[stop]) + step))
@@ -183,7 +189,7 @@ class MorphBlockFields:
         slices, xyz = _coordinates(axes, partition)
         with self.cache.lock:
             self.peak_points = max(self.peak_points, xyz[0].size)
-        distance, eta, phi = _fields(xyz, self.parameters)
+        distance, eta, phi = _fields(xyz, self.parameters, self.plates)
         _raise_if_cancelled(self.cancel_check)
         if not view_only:
             self.cache.put((partition.index, "distance"), distance)
@@ -205,8 +211,28 @@ class MorphBlockFields:
 
     def signed_view(self, thickness):
         xyz = np.broadcast_arrays(*np.meshgrid(*(axis[:] for axis in self.view_axes), indexing="ij", sparse=True))
-        return np.maximum(self.distance_view - thickness / 2,
-                          _boundary(xyz, self.parameters.dimensions)).astype(np.float32)
+        sheet = self.distance_view - thickness / 2
+        if self.plates is not None:
+            sheet = self.plates.union(sheet, xyz, self.parameters.dimensions)
+        return np.maximum(sheet, _boundary(xyz, self.dimensions)).astype(np.float32)
+
+    def _plate_sheet(self, partition, slices, xyz, sheet, thickness):
+        plates = self.plates
+        if self.rounding_halo is not None:
+            axis = plates.axis
+            normal = self.axes[axis]
+            current = slices[axis]
+            core_bottom = plates.bottom
+            core_top = core_bottom + self.parameters.dimensions[axis]
+            if any(normal[current.start] - plates.rounding <= face <= normal[current.stop - 1] + plates.rounding
+                   for face in (core_bottom, core_top)):
+                expanded, coordinates = _coordinates(self.axes, partition, self.rounding_halo)
+                distance, _, _ = _fields(coordinates, self.parameters, plates)
+                rounded = plates.union(distance - thickness / 2, coordinates, self.parameters.dimensions)
+                owned = tuple(slice(part.start - full.start, part.stop - full.start)
+                              for part, full in zip(slices, expanded))
+                return rounded[owned].copy()
+        return plates.union(sheet, xyz, self.parameters.dimensions)
 
     def sample(self, thickness, *, chunks=None, reporter=None, invert=False, chunk_transform=None,
                validator=None):
@@ -221,7 +247,9 @@ class MorphBlockFields:
             slices, xyz = _coordinates(self.axes, partition)
             distance = self.cache.get((partition.index, "distance"))
             sheet = (distance - thickness / 2).astype(np.float32)
-            boundary = _boundary(xyz, self.parameters.dimensions)
+            if self.plates is not None:
+                sheet = self._plate_sheet(partition, slices, xyz, sheet, thickness)
+            boundary = _boundary(xyz, self.dimensions)
             signed = np.maximum(sheet, boundary).astype(np.float32)
             grid = SimpleNamespace(real_x=xyz[0], real_y=xyz[1], real_z=xyz[2])
             coordinates = _global_extraction_coordinates(grid, self.axes)
@@ -229,8 +257,8 @@ class MorphBlockFields:
                 np.where(boundary > 0, 1., sheet).astype(np.float32), *coordinates)
             if _signed_mesh_volume(vertices, faces) < 0:
                 faces = faces[:, ::-1]
-            vertices, faces = clip_morph_mesh(vertices, faces, self.parameters.dimensions)
-            vertices, faces = crop_partition_surface(vertices, faces, self.axes, partition)
+            vertices, faces = clip_morph_mesh(vertices, faces, self.dimensions)
+            vertices, faces = crop_morph_partition(vertices, faces, self.axes, partition)
             return slices, signed, vertices, faces, _signed_mesh_volume(vertices, faces)
 
         def computed_chunks(results):
@@ -269,13 +297,13 @@ class MorphBlockFields:
                     if reporter is not None:
                         reporter(MeshChunkProgress(index, len(self.partitions), chunk, bounds))
         _raise_if_cancelled(self.cancel_check)
-        density = abs(signed_volume) / prod(self.parameters.dimensions)
+        density = abs(signed_volume) / prod(self.dimensions)
         return vertex_count, signed_volume, density
 
 
-def generate_morph_streamed(p, counts, target, cancel_check, started):
+def generate_morph_streamed(p, counts, target, cancel_check, started, *, plates=None):
     with temporary_work_directory(prefix="gitterburg-morph-fields-") as directory:
-        fields = MorphBlockFields(p, counts, target, directory, cancel_check)
+        fields = MorphBlockFields(p, counts, target, directory, cancel_check, plates=plates)
         try:
             return _generate_with_fields(fields, p, target, cancel_check, started)
         finally:
@@ -301,8 +329,8 @@ def _generate_with_fields(fields, p, target, cancel_check, started):
         validation_started = perf_counter()
         for _ in range(5):
             chunks, quality, volume, area, removed, removed_density = _clean_morph_chunks(
-                fields, p, thickness, orientation, cancel_check)
-            density = volume / prod(p.dimensions)
+                fields, thickness, orientation, cancel_check)
+            density = volume / prod(fields.dimensions)
             if not p.match_density or abs(density - p.target) <= .001:
                 break
             chunks.close()
@@ -342,7 +370,8 @@ def _generate_with_fields(fields, p, target, cancel_check, started):
         }
         signed = fields.signed_view(thickness)
         model=assemble_morph_model(p, fields.view_axes, None, signed, fields.eta, fields.phi,
-                                   profile, mesh_chunks=chunks, quality=quality, surface_area=area)
+                                   profile, mesh_chunks=chunks, quality=quality, surface_area=area,
+                                   dimensions=fields.dimensions)
         model.solid_field_store=fields.solid_field_store
         model.raw_field_store=fields.raw_field_store
         if reporter is not None:
@@ -361,13 +390,13 @@ def _generate_with_fields(fields, p, target, cancel_check, started):
         raise
 
 
-def _clean_morph_chunks(fields, p, thickness, orientation, cancel_check):
+def _clean_morph_chunks(fields, thickness, orientation, cancel_check):
     """Select the main globally joined body without materializing a chunked mesh."""
     raw = DiskMeshChunks()
     cleaned = None
     try:
         with temporary_work_directory(prefix="gitterburg-morph-topology-") as topology:
-            with DiskMeshValidator(topology, p.dimensions, cancel_check,
+            with DiskMeshValidator(topology, fields.dimensions, cancel_check,
                                    block_bounds=fields.block_bounds(), track_components=True) as validator:
                 fields.sample(thickness, chunks=raw, invert=orientation < 0, validator=validator)
                 set_generation_stage("morph global edge validation")
@@ -377,13 +406,13 @@ def _clean_morph_chunks(fields, p, thickness, orientation, cancel_check):
                     return raw, quality, validator.volume, validator.area, 0, 0.
                 cleaned = DiskMeshChunks()
                 with temporary_work_directory(prefix="gitterburg-morph-retained-") as retained:
-                    with DiskMeshValidator(retained, p.dimensions, cancel_check,
+                    with DiskMeshValidator(retained, fields.dimensions, cancel_check,
                                            block_bounds=fields.block_bounds()) as checked:
                         for chunk in validator.largest_component_chunks(raw):
                             cleaned.append(checked.append(chunk))
                         quality = checked.finish()
                         result = (cleaned, quality, checked.volume, checked.area, removed,
-                                  (validator.volume - checked.volume) / prod(p.dimensions))
+                                  (validator.volume - checked.volume) / prod(fields.dimensions))
         raw.close()
         return result
     except BaseException:

@@ -157,7 +157,6 @@ def test_multiple_toolbar_does_not_restore_duplicate_or_clear(multiple_window):
 
 
 def test_multiple_toolbar_chain_lives_between_color_and_add(multiple_window):
-    from constants import C_BTN_GREEN
 
     app = multiple_window
     group = app.multiple_chain_button.parentWidget()

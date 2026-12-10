@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
+import pyvista as pv
 
 from services.import_geometry import (
     ImportedGeometry,
@@ -47,7 +48,7 @@ class ImportedBoundaryCacheTests(unittest.TestCase):
 
 
 def _geometry() -> ImportedGeometry:
-    return ImportedGeometry("part.stl", "part.stl", _Mesh())
+    return ImportedGeometry("part.stl", "part.stl", pv.Cube(bounds=(0.0, 1.0, 0.0, 1.0, 0.0, 1.0)).triangulate())
 
 
 def _grid(count: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -58,13 +59,7 @@ def _grid(count: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 def _fake_boundary(_geometry, real_x, _real_y, _real_z, _lengths, _padding):
     mask = np.ones_like(real_x, dtype=bool)
     boundary = np.full_like(real_x, -1.0, dtype=np.float32)
-    return mask, boundary, object()
-
-
-class _Mesh:
-    bounds = (0.0, 1.0, 0.0, 1.0, 0.0, 1.0)
-    n_cells = 12
-    n_points = 8
+    return mask, boundary, pv.PolyData()
 
 
 if __name__ == "__main__":

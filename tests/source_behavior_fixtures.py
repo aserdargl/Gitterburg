@@ -122,7 +122,7 @@ def texture_page_factory(qt_application):
             setattr(owner, name, Mock())
         for name, callback in (callbacks or {}).items():
             setattr(owner, name, callback)
-        for name in ("_global_dropdown_style", "_global_line_edit_style"):
+        for name in ("_datenburg_form_stylesheet", "_global_dropdown_style", "_global_line_edit_style"):
             setattr(owner, name, MethodType(getattr(MainWindowFormMixin, name), owner))
         owner.page_builder = ModePageBuilder(owner)
         page = owner.page_builder.create_mode_page(mode)

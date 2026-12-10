@@ -1,14 +1,25 @@
 """Bounded reads and writes of scalar volumes with short-lived file mappings."""
 
+from contextlib import contextmanager
 from itertools import product
 from math import prod
+from numbers import Integral, Real
 from pathlib import Path
 
 import numpy as np
-from scipy.ndimage import gaussian_filter1d
 
+from core.rust_backend import RustGridBackend
 from services.model_service_fields import _raise_if_cancelled
 from services.work_directory import disk_write_guard
+
+_RUST_DISK = RustGridBackend()
+
+
+def _gaussian_half_kernel(sigma, radius):
+    offsets = np.arange(-radius, radius + 1, dtype=np.int64)
+    density = np.exp((-0.5 / (sigma * sigma)) * np.square(offsets))
+    normalized = density / density.sum()
+    return np.ascontiguousarray(normalized[:radius + 1], dtype=np.float64)
 
 
 def volume_tiles(shape, target, halo=(0,0,0)):
@@ -30,12 +41,18 @@ class DiskVolume:
             mapping = np.lib.format.open_memmap(self.path,mode="w+",dtype=self.dtype,shape=self.shape)
             mapping._mmap.close()
 
-    def read(self, selection):
-        mapping = np.load(self.path,mmap_mode="r",allow_pickle=False)
+    @contextmanager
+    def read_mapping(self):
+        """Borrow a read-only view for a synchronous calculation."""
+        mapping = np.load(self.path, mmap_mode="r", allow_pickle=False)
         try:
-            return np.array(mapping[selection])
+            yield np.asarray(mapping)
         finally:
             mapping._mmap.close()
+
+    def read(self, selection):
+        with self.read_mapping() as mapping:
+            return np.array(mapping[selection])
 
     def write(self, selection, values):
         with disk_write_guard(self.path.parent,0):
@@ -120,21 +137,51 @@ class DiskVolume:
                 self.flat_write(start,values)
 
     def gaussian(self, sigma, mode, target, cancel_check=None):
-        radius = int(4*float(sigma)+.5)
+        radius = int(4 * float(sigma) + 0.5)
+        native = None
+        if (
+            len(self.shape) == 3
+            and self.dtype in (np.float32, np.float64)
+            and isinstance(sigma, Real)
+            and 0.0 < sigma
+            and mode in ("wrap", "reflect", "nearest", "constant")
+        ):
+            native = _RUST_DISK.disk_gaussian_filter()
+        weights = None
+        if native is None:
+            from scipy.ndimage import gaussian_filter1d
+
         for axis in range(3):
-            temporary = DiskVolume(self.path.with_name(self.path.stem+f"-filter-{axis}.npy"),self.shape,self.dtype)
-            widths = tuple(radius if i==axis else 0 for i in range(3))
-            for core in volume_tiles(self.shape,target,widths):
-                _raise_if_cancelled(cancel_check)
-                local = self.halo(core,widths,mode)
-                filtered = gaussian_filter1d(local,sigma,axis=axis,mode=mode)
-                selection = tuple(slice(width,width+part.stop-part.start) for part,width in zip(core,widths))
-                temporary.write(core,filtered[selection])
-            self.path.unlink()
-            temporary.path.replace(self.path)
+            temporary = DiskVolume(
+                self.path.with_name(self.path.stem + f"-filter-{axis}.npy"), self.shape, self.dtype,
+            )
+            widths = tuple(radius if i == axis else 0 for i in range(3))
+            try:
+                for core in volume_tiles(self.shape, target, widths):
+                    _raise_if_cancelled(cancel_check)
+                    shape = tuple(part.stop - part.start for part in core)
+                    if native is not None:
+                        if weights is None:
+                            weights = _gaussian_half_kernel(sigma, radius)
+                        origin = tuple(part.start for part in core)
+                        with self.read_mapping() as source:
+                            filtered = native(source, origin, shape, axis, weights, mode)
+                    else:
+                        local = self.halo(core, widths, mode)
+                        filtered = gaussian_filter1d(local, sigma, axis=axis, mode=mode)
+                        selection = tuple(slice(width, width + size) for width, size in zip(widths, shape))
+                        filtered = filtered[selection]
+                    temporary.write(core, filtered)
+                temporary.path.replace(self.path)
+            finally:
+                temporary.close()
 
     def quantile(self, fraction, target, mask=None, cancel_check=None, *,method="linear"):
         """Select exact masked order statistics by bounded IEEE radix scans."""
+        native = self._native_quantile(fraction, target, mask, cancel_check, method)
+        if native is not None:
+            return native
+
         count=0
         for start in range(0,self.size,target):
             _raise_if_cancelled(cancel_check)
@@ -182,6 +229,26 @@ class DiskVolume:
         high=int(np.ceil(position))
         a=select(low)
         return a if low==high else a+(select(high)-a)*(position-low)
+
+    def _native_quantile(self, fraction, target, mask, cancel_check, method):
+        if self.dtype not in (np.float32, np.float64) or method not in ("linear", "inverted_cdf"):
+            return None
+        if mask is not None and (not isinstance(mask, DiskVolume) or mask.dtype != np.bool_ or mask.size != self.size):
+            return None
+        if not isinstance(fraction, Real) or not 0.0 <= fraction <= 1.0:
+            return None
+        if not isinstance(target, Integral) or target <= 0:
+            return None
+
+        def read_batch(start, stop):
+            _raise_if_cancelled(cancel_check)
+            values = self.flat_read(start, stop)
+            active = mask.flat_read(start, stop) if mask is not None else None
+            return values, active
+
+        return _RUST_DISK.disk_volume_quantile(
+            self.dtype.itemsize, self.size, int(target), float(fraction), method, read_batch,
+        )
 
     def close(self):
         self.path.unlink(missing_ok=True)

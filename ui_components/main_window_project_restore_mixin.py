@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import numpy as np
+from modules.printing.catalog import FDM_MAIN_TAB, TAB_BY_MODE as PRINTING_TAB_BY_MODE
 from services.workspace_objects import OBJECTS_STATE_KEY
 from PySide6.QtGui import QColor
 
-from constants import SECTION_CAP_COLOR, SECTION_POSITION_MAX, SECTION_POSITION_MIN
+from constants import DEFAULT_SECTION_CAP_ENABLED, SECTION_CAP_COLOR, SECTION_POSITION_MAX, SECTION_POSITION_MIN
 from mode_catalog import FUSION_METHOD_DEFAULTS
 from services.gradient_coordinate_system_constants import (
     GRADIENT_COORDINATE_SYSTEM_KEY,
@@ -37,11 +38,12 @@ class MainWindowProjectRestoreMixin:
     def apply_project_state(self, state: dict) -> list[str]:
         """Apply a serialized project and return non-fatal restore warnings."""
         warnings: list[str] = []
-        self._workspace_project_revision = getattr(self, "_workspace_project_revision", 0) + 1
+        self._advance_workspace_project_revision()
         if OBJECTS_STATE_KEY in state:
             result = self.workspace_objects.merge_legacy(state[OBJECTS_STATE_KEY])
             if not result.is_success:
                 warnings.append(result.error)
+            self._refresh_workspace_object_list()
         self._reset_texture_history()
         version = int(state.get("version", 1) or 1)
         self._restore_project_values(state, version, warnings)
@@ -51,9 +53,11 @@ class MainWindowProjectRestoreMixin:
     def apply_project_state_steps(self, state, library_result):
         """Restore controls between event turns after importing legacy objects."""
         warnings = []
-        self._workspace_project_revision = getattr(self, "_workspace_project_revision", 0) + 1
+        self._advance_workspace_project_revision()
         if not library_result.is_success:
             warnings.append(library_result.error)
+        if OBJECTS_STATE_KEY in state:
+            self._refresh_workspace_object_list()
         self._reset_texture_history()
         version = int(state.get("version", 1) or 1)
         yield
@@ -86,6 +90,12 @@ class MainWindowProjectRestoreMixin:
         self._restore_boundary_controls()
         yield from self.apply_language_steps()
         return warnings
+
+    def _advance_workspace_project_revision(self):
+        self._workspace_project_revision = getattr(self, "_workspace_project_revision", 0) + 1
+        slicer = getattr(self, "orca_slicer_controls", None)
+        if slicer is not None:
+            slicer.sync_layer_preview()
 
     def _restore_sequential_steps(self, mode, state, prefix):
         from ui_components.fusion_pages import rebuild_sequential_regions_steps
@@ -336,6 +346,8 @@ class MainWindowProjectRestoreMixin:
 
     def _project_navigation_target(self, state: dict):
         main_tab = state.get("main_tab_id", "lattice")
+        if main_tab == "printing":
+            main_tab = PRINTING_TAB_BY_MODE.get(state.get("sub_tab_id"), FDM_MAIN_TAB[0])
         fallback = self.sub_tabs_by_main.get(main_tab, ["Normal"])[0]
         sub_tab = state.get("sub_tab_id", fallback)
         if main_tab == "fusion" and (sub_tab == "Fusion Studio" or sub_tab in FUSION_METHOD_DEFAULTS):
@@ -382,7 +394,7 @@ class MainWindowProjectRestoreMixin:
 
     def _restore_section_appearance(self, appearance: dict, version: int) -> None:
         self.section_enabled = bool(appearance.get("section_enabled", self.section_enabled))
-        self.section_cap_enabled = bool(appearance.get("section_cap_enabled", False))
+        self.section_cap_enabled = bool(appearance.get("section_cap_enabled", DEFAULT_SECTION_CAP_ENABLED))
         cap_color = str(appearance.get("section_cap_color") or SECTION_CAP_COLOR)
         self.section_cap_color = cap_color if QColor(cap_color).isValid() else SECTION_CAP_COLOR
         self.section_axis = str(appearance.get("section_axis", self.section_axis))

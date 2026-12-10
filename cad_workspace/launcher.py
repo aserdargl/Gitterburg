@@ -61,6 +61,8 @@ def _schedule_modeling_warmup(service: CadKernel, arguments: list[str]) -> None:
 
 
 def _application(arguments: list[str]) -> QApplication:
+    from ui_components.desktop_button_appearance import install_desktop_button_appearance
+    from ui_components.form_controls import install_form_control_sizing
     from ui_components.window_caption_service import install_window_captions
 
     app = QApplication(arguments)
@@ -69,7 +71,9 @@ def _application(arguments: list[str]) -> QApplication:
     styles = {name.lower(): name for name in QStyleFactory.keys()}
     if "windowsvista" in styles:
         app.setStyle(QStyleFactory.create(styles["windowsvista"]))
+    install_desktop_button_appearance(app)
     install_window_captions(app)
+    install_form_control_sizing(app)
     return app
 
 

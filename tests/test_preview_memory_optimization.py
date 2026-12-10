@@ -9,7 +9,6 @@ import numpy as np
 from services.model_generation_result import generate_model_result
 from services.preview_generation_policy import with_memory_optimized_preview
 from services.process_memory import ProcessMemorySnapshot
-from services.solid_volume_source import solid_volume_input_from_model
 
 
 class PreviewMemoryOptimizationTest(unittest.TestCase):
@@ -37,7 +36,6 @@ class PreviewMemoryOptimizationTest(unittest.TestCase):
         self.assertIs(result.value.solid_signed_field, field)
         self.assertNotIn("preview_memory_optimized", result.value.profile)
         self.assertIn("preview_process_peak_rss_mib", result.value.profile)
-        self.assertTrue(solid_volume_input_from_model(result.value).is_success)
         trim.assert_called_with(0)
 
     def test_generate_path_does_not_compact_or_add_preview_telemetry(self) -> None:

@@ -5,6 +5,12 @@ from typing import Any, Mapping
 
 import numpy as np
 
+from core.rust_backend import RustGridBackend
+from core.tiled_generation_context import active_fusion_tile_generator
+
+
+_RUST_MERGE = RustGridBackend()
+
 
 @dataclass(frozen=True)
 class MergeMethodParameter:
@@ -82,10 +88,59 @@ def transition_coordinate(
     width: float,
     center_shift: float = 0.0,
 ) -> np.ndarray:
+    return transition_weights(context, width, center_shift)
+
+
+def transition_weights(
+    context: MergeContext,
+    width: float,
+    center_shift: float = 0.0,
+    *,
+    profile: str = "linear",
+    parameters: tuple[float, float, float] = (0.0, 0.0, 0.0),
+) -> np.ndarray:
     half_width = max(float(width), 1e-5) * 0.5
     center = float(context.boundary_position) + float(center_shift) + float(getattr(context, "penetration_shift", 0.0))
     start = center - half_width
-    return clamp01((context.coord - start) / max(2.0 * half_width, 1e-5))
+    return _transition_profile(context.coord, start, max(2.0 * half_width, 1e-5), profile, parameters)
+
+
+def _transition_profile(
+    coordinate: np.ndarray,
+    start: float,
+    width: float,
+    profile: str,
+    parameters: tuple[float, float, float] = (0.0, 0.0, 0.0),
+) -> np.ndarray:
+    native = _RUST_MERGE.merge_transition_weights(coordinate, start, width, profile, parameters)
+    if native is not None:
+        return native
+    t = clamp01((coordinate - start) / width)
+    if profile == "linear":
+        return t
+    if profile == "smoothstep":
+        return smoothstep(t)
+    if profile == "smootherstep":
+        exponent = parameters[0]
+        return smootherstep(t if exponent == 1.0 else np.power(t, exponent))
+    if profile == "cosine":
+        return 0.5 * (1.0 - np.cos(np.pi * t))
+    if profile == "wendland":
+        left = _wendland_c2(t)
+        right = _wendland_c2(1.0 - t)
+        return right / np.maximum(left + right, parameters[0])
+    if profile == "periodic":
+        frequency, phase, amplitude = parameters
+        envelope = smoothstep(t)
+        oscillation = np.sin((2.0 * np.pi * frequency * t) + np.float64(phase))
+        return clamp01(envelope + amplitude * envelope * (1.0 - envelope) * oscillation)
+    raise ValueError(f"Unknown transition profile: {profile}")
+
+
+def _wendland_c2(radius: np.ndarray) -> np.ndarray:
+    radius = clamp01(radius)
+    support = np.maximum(1.0 - radius, 0.0)
+    return np.power(support, 4) * ((4.0 * radius) + 1.0)
 
 
 def gaussian_mask(
@@ -95,12 +150,20 @@ def gaussian_mask(
     anisotropy_y: float = 1.0,
     anisotropy_z: float = 1.0,
 ) -> np.ndarray:
-    nx, ny, nz = context.normalized_position_fields()
-    dx = (nx - float(center_x)) / max(float(anisotropy_x), 1e-6)
-    dy = (ny - float(center_y)) / max(float(anisotropy_y), 1e-6)
-    dz = (nz - float(center_z)) / max(float(anisotropy_z), 1e-6)
-    radius_sq = dx * dx + dy * dy + dz * dz
+    lengths = tuple(max(length, 1e-9) for length in context.lengths)
+    center = (float(center_x), float(center_y), float(center_z))
+    anisotropy = (max(float(anisotropy_x), 1e-6), max(float(anisotropy_y), 1e-6), max(float(anisotropy_z), 1e-6))
     sigma_sq = max(float(sigma), 1e-6) ** 2
+    native = _RUST_MERGE.merge_gaussian_mask(
+        (context.real_x, context.real_y, context.real_z), lengths, center, anisotropy, sigma_sq,
+    )
+    if native is not None:
+        return native
+    nx, ny, nz = context.normalized_position_fields()
+    dx = (nx - center[0]) / anisotropy[0]
+    dy = (ny - center[1]) / anisotropy[1]
+    dz = (nz - center[2]) / anisotropy[2]
+    radius_sq = dx * dx + dy * dy + dz * dz
     return np.exp(-0.5 * radius_sq / sigma_sq).astype(np.float32, copy=False)
 
 
@@ -115,6 +178,14 @@ def interpolated_merge_state(
     right_threshold = _as_float_array(right.threshold, right.raw_field) if right_threshold is None else right_threshold
     left_signed = left.as_signed() if left_signed is None else left_signed
     right_signed = right.as_signed() if right_signed is None else right_signed
+    if active_fusion_tile_generator() is not None:
+        fields = _RUST_MERGE.interpolate_fusion_fields(
+            (left.raw_field, left_threshold, left_signed),
+            (right.raw_field, right_threshold, right_signed),
+            weight,
+        )
+        if fields is not None:
+            return MergeFieldState(right.name, right.family, *fields)
     raw = _interpolate(left.raw_field, right.raw_field, weight)
     threshold = _interpolate(left_threshold, right_threshold, weight)
     signed = _interpolate(left_signed, right_signed, weight)
@@ -132,18 +203,10 @@ def interpolated_threshold(
     return _interpolate(left_threshold, right_threshold, weight)
 
 
-def selected_threshold(
-    left: MergeFieldState,
-    right: MergeFieldState,
-    use_right: np.ndarray,
-) -> np.ndarray:
-    """Select the contributing source threshold for scalar visualization."""
-    left_threshold = _as_float_array(left.threshold, left.raw_field)
-    right_threshold = _as_float_array(right.threshold, right.raw_field)
-    return np.where(use_right, right_threshold, left_threshold).astype(np.float32, copy=False)
-
-
 def _interpolate(left: np.ndarray, right: np.ndarray, weight: np.ndarray) -> np.ndarray:
+    merged = _RUST_MERGE.blend_merge_fields("linear", left, right, weight)
+    if merged is not None:
+        return merged
     return ((1.0 - weight) * left + weight * right).astype(np.float32, copy=False)
 
 

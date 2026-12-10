@@ -21,8 +21,7 @@ exposes its previous methods through PorousValueMixin.
 Shared infrastructure stays in `ui_components`, `services` and `core`: viewport,
 window/splitter persistence, project storage, validation, mesh extraction and
 export. Existing numerical engines (`core/porous.py` and
-`services/advanced_porous_*`) also remain available to Fusion, Multiple, CAD and
-browser callers. This extraction changes feature ownership and integration,
+`services/advanced_porous_*`) also remain available to Fusion, Multiple and CAD. This extraction changes feature ownership and integration,
 without relocating those shared engines or changing generation algorithms.
 
 For the next family, follow the same catalog/pages/values/routes structure and

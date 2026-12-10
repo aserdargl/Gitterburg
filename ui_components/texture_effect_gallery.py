@@ -7,7 +7,7 @@ from PySide6.QtGui import QIcon, QImage, QPixmap
 from PySide6.QtWidgets import QButtonGroup, QGridLayout, QToolButton, QWidget
 
 from services.texture.effect_thumbnail import build_effect_thumbnail
-from ui_components.button_styles import texture_effect_button_style
+from ui_components.button_styles import configure_texture_command, texture_selection_button_style
 from ui_components.texture_studio_constants import (
     TEXTURE_BUTTON_FONT_PX,
     TEXTURE_EFFECT_BUTTON_SIZE,
@@ -100,6 +100,7 @@ class TextureEffectGallery(QWidget):
 
     def _add_button(self, index: int, label: str, texture_type: str) -> None:
         button = QToolButton(self)
+        configure_texture_command(button, TEXTURE_BUTTON_FONT_PX)
         button.setCheckable(True)
         button.setAccessibleName(label)
         button.setToolTip(label)
@@ -123,11 +124,7 @@ class TextureEffectGallery(QWidget):
         selected = self.currentIndex()
         for index, button in enumerate(self._buttons):
             button.setStyleSheet(
-                texture_effect_button_style(
-                    index == selected,
-                    TEXTURE_BUTTON_FONT_PX,
-                    custom=self._types[index] == "custom",
-                )
+                texture_selection_button_style(index == selected, TEXTURE_BUTTON_FONT_PX)
             )
 
     def _clear_buttons(self) -> None:

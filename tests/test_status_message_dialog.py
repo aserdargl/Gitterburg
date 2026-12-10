@@ -7,7 +7,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from types import SimpleNamespace
 
-from PySide6.QtWidgets import QApplication, QGroupBox, QSplitter, QTextEdit
+import pyvista as pv
+from PySide6.QtWidgets import QApplication, QDialogButtonBox, QGroupBox, QSplitter, QTextEdit
+from source_behavior_fixtures import behavior_window  # noqa: F401
 
 from ui_components.status_message_dialog import StatusMessageDialog
 from ui_components.status_message_dialog_constants import (
@@ -78,6 +80,49 @@ class StatusMessageDialogTest(unittest.TestCase):
         self.assertIn("Relative Density: 30.00%", text)
         self.assertIn("Grid: 20 × 21 × 22", text)
         self.assertIn("Faces: 2", text)
+
+    def test_product_information_separates_cad_density_and_stl_volume(self) -> None:
+        surface = pv.Box(bounds=(0, 2, 0, 3, 0, 4)).triangulate()
+        model = SimpleNamespace(
+            stats=SimpleNamespace(relative_density=0.3, porosity=0.7, solid_volume=25.0),
+            profile={"geometry_backend": "Native CAD"},
+            step_native_source=SimpleNamespace(kind="brep"),
+            vertices=surface.points,
+            faces=surface.regular_faces,
+        )
+
+        text = format_status_product_information(model)
+
+        self.assertIn("Volume Fraction: 0.3000", text)
+        self.assertIn("Relative Density: 30.00%", text)
+        self.assertIn("Porosity: 70.00%", text)
+        self.assertIn("CAD Relative Density: 30.00%", text)
+        self.assertIn("STL Solid Material Volume: 24.0000 mm", text)
+
+    def test_open_stl_surface_has_no_solid_material_volume(self) -> None:
+        surface = pv.Plane().triangulate()
+
+        text = format_status_product_information(None, surface)
+
+        self.assertIn("STL Solid Material Volume: -", text)
+
+
+def test_information_button_toggles_dialog_and_all_close_paths_can_reopen(window):
+    button = window.status_message_button
+    assert not button.isChecked()
+    for close_dialog in (
+        lambda dialog: button.click(),
+        lambda dialog: dialog.close(),
+        lambda dialog: dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Close).click(),
+    ):
+        button.click()
+        dialog = window._status_message_dialog
+        assert dialog.isVisible()
+        assert not dialog.isModal()
+        assert button.isChecked()
+        close_dialog(dialog)
+        assert window._status_message_dialog is None
+        assert not button.isChecked()
 
 
 if __name__ == "__main__":

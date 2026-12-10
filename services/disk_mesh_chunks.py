@@ -13,23 +13,33 @@ from services.work_directory import temporary_work_directory, disk_write_guard
 class DiskMeshChunks(Sequence[MeshChunk]):
     """Keep exact mesh blocks on disk for the lifetime of the model."""
 
-    def __init__(self):
+    def __init__(self, *, staging_bytes=0):
         self._directory = temporary_work_directory(prefix="gitterburg-mesh-")
         self._count = 0
         self.face_count = 0
+        self._staging_remaining = max(0, staging_bytes)
+        self._staged = []
         self._mappings = WeakValueDictionary()
-        self._cleanup = finalize(self, _close_storage, self._directory, self._mappings)
+        self._cleanup = finalize(self, _close_storage, self._directory, self._mappings, self._staged)
 
     def __len__(self):
         return self._count
 
     def append(self, chunk: MeshChunk) -> None:
-        """Persist a block without retaining its arrays in memory."""
+        """Save a block, spilling to disk once its staging allowance is exhausted."""
         try:
             size = chunk.vertices.nbytes + chunk.faces.nbytes + 1024
-            with disk_write_guard(Path(self._directory.name), size):
-                for name in ("vertices", "faces"):
-                    np.save(self._path(self._count, name), getattr(chunk, name), allow_pickle=False)
+            if self._cleanup.alive and size <= self._staging_remaining:
+                vertices, faces = chunk.vertices.copy(), chunk.faces.copy()
+                vertices.setflags(write=False)
+                faces.setflags(write=False)
+                self._staged.append(MeshChunk(vertices, faces))
+                self._staging_remaining -= size
+            else:
+                self._staging_remaining = 0
+                with disk_write_guard(Path(self._directory.name), size):
+                    for name in ("vertices", "faces"):
+                        np.save(self._path(self._count, name), getattr(chunk, name), allow_pickle=False)
         except OSError:
             self.close()
             raise
@@ -43,10 +53,21 @@ class DiskMeshChunks(Sequence[MeshChunk]):
             index += self._count
         if not 0 <= index < self._count:
             raise IndexError(index)
+        if index < len(self._staged):
+            return self._staged[index]
         return MeshChunk(self._load(index, "vertices"), self._load(index, "faces"))
 
     def _path(self, index, name):
         return Path(self._directory.name) / f"{index}-{name}.npy"
+
+    def read_blocks(self):
+        """Read each block once for processing that consumes its full arrays."""
+        yield from self._staged
+        for index in range(len(self._staged), self._count):
+            yield MeshChunk(
+                np.load(self._path(index, "vertices"), allow_pickle=False),
+                np.load(self._path(index, "faces"), allow_pickle=False),
+            )
 
     def _load(self, index, name):
         array = np.load(self._path(index, name), mmap_mode="r", allow_pickle=False)
@@ -60,8 +81,9 @@ class DiskMeshChunks(Sequence[MeshChunk]):
         self._cleanup()
 
 
-def _close_storage(directory, mappings):
+def _close_storage(directory, mappings, staged):
     for mapping in list(mappings.values()):
         mapping.close()
     mappings.clear()
+    staged.clear()
     directory.cleanup()

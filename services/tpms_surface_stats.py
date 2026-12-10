@@ -11,20 +11,15 @@ def calculate_tpms_surface_stats(
     vertices: np.ndarray, faces: np.ndarray, include_surface_area: bool,
 ) -> MeshStats:
     """Return zero material volume with the triangle manifold area."""
-    surface_area = _surface_area(vertices, faces) if include_surface_area else 0.0
+    area = 0.0
+    if include_surface_area and len(vertices) and len(faces):
+        from services.streamed_mesh_geometry import surface_area
+
+        area = surface_area(vertices, faces)
     return MeshStats(
         relative_density=0.0,
         porosity=1.0,
         solid_volume=0.0,
-        surface_area=surface_area,
+        surface_area=area,
     )
-
-
-def _surface_area(vertices: np.ndarray, faces: np.ndarray) -> float:
-    if len(vertices) == 0 or len(faces) == 0:
-        return 0.0
-    edge_a = vertices[faces[:, 1]] - vertices[faces[:, 0]]
-    edge_b = vertices[faces[:, 2]] - vertices[faces[:, 0]]
-    cross = np.cross(edge_a, edge_b)
-    return float(0.5 * np.linalg.norm(cross, axis=1).sum())
 

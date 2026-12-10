@@ -8,14 +8,14 @@ import pyvista as pv
 from services.import_geometry import ImportedGeometry, build_imported_boundary
 from services.result import Result
 
-from .cad_kernel import CadKernel
+from .cad_kernel import CadSurfaceTessellator
 from .constants import IN_MEMORY_CAD_PATH_PREFIX
 
 
 class CadTpmsBridge:
     """Derive TPMS sampling data without replacing the source BRep."""
 
-    def __init__(self, cad_kernel: CadKernel) -> None:
+    def __init__(self, cad_kernel: CadSurfaceTessellator) -> None:
         self.cad_kernel = cad_kernel
 
     def to_imported_geometry(self, shape: object, name: str) -> Result[ImportedGeometry]:

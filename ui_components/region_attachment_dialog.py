@@ -10,6 +10,8 @@ from PySide6.QtWidgets import (
     QFormLayout, QLabel, QVBoxLayout,
 )
 
+from ui_components.form_controls import with_stepper_unit
+
 from services.region_attachment_constants import (
     ATTACHMENT_DIRECTION_LABELS,
     ATTACHMENT_DIRECTIONS,
@@ -118,8 +120,8 @@ def _form(direction, placement, dimensions, distance) -> QFormLayout:
     form.addRow("Direction", direction)
     form.addRow("Placement", placement)
     for label, widget in zip(("Length X", "Width Y", "Height Z"), dimensions, strict=True):
-        form.addRow(label, widget)
-    form.addRow("Distance", distance)
+        form.addRow(label, with_stepper_unit(widget))
+    form.addRow("Distance", with_stepper_unit(distance))
     return form
 
 

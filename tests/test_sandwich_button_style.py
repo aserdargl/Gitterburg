@@ -1,6 +1,6 @@
 import unittest
 
-from constants import SANDWICH_BUTTON_ACTIVE_TEXT, SANDWICH_BUTTON_INACTIVE_TEXT
+from constants import C_BTN_BLUE, SANDWICH_BUTTON_ACTIVE_TEXT, SANDWICH_BUTTON_INACTIVE_TEXT
 from ui_components.button_styles import sandwich_toggle_button_style
 
 
@@ -17,7 +17,7 @@ class SandwichButtonStyleTest(unittest.TestCase):
         """The selected blue button must retain white text."""
         style = sandwich_toggle_button_style(True, 10)
 
-        self.assertIn("background: #245A92", style)
+        self.assertIn(f"background: {C_BTN_BLUE}", style)
         self.assertIn(f"color: {SANDWICH_BUTTON_ACTIVE_TEXT}", style)
 
 

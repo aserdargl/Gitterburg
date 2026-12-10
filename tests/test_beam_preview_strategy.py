@@ -5,7 +5,6 @@ from unittest.mock import patch
 import pytest
 
 from services.model_generation_result import generate_model_result
-from services.generation_request_constants import GENERATION_DIRECT_GEOMETRY_VALUE_KEY
 from services.preview_strategy import PreviewStrategy, resolve_preview_strategy
 from ui_components.main_window_generation_mixin import MainWindowGenerationMixin
 
@@ -46,7 +45,6 @@ def test_direct_preview_never_restores_mesh_generation() -> None:
     assert result.is_success
     assert len(result.value.faces) == 0
     assert result.value.beam_preview_geometry is not None
-    assert result.value.beam_lattice_geometry is None
     generate.assert_not_called()
 
 
@@ -69,34 +67,7 @@ def test_generate_keeps_the_exact_mesh_path() -> None:
     generate.assert_called_once()
 
 
-def test_direct_production_builds_beam_graph_without_preview_or_mesh() -> None:
-    """P production must create the primary beam graph on a non-preview request."""
-    values = {**_values("BCC"), GENERATION_DIRECT_GEOMETRY_VALUE_KEY: True}
-    with patch("services.model_generation_result.generate_model", side_effect=AssertionError("mesh path restored")) as generate:
-        result = generate_model_result("Normal", values, None, None, None, False)
-    assert result.is_success
-    assert result.value.beam_lattice_geometry is not None
-    assert result.value.beam_preview_geometry is None
-    assert "Direct mesh-free beam lattice" in result.value.description
-    assert len(result.value.faces) == 0
-    generate.assert_not_called()
-
-
-def test_unsupported_direct_production_does_not_fall_back_to_coarse_mesh() -> None:
-    """P production must reject unsupported geometry instead of making a visual fallback."""
-    values = {
-        **_values("BCC"),
-        "twist_enabled": True,
-        GENERATION_DIRECT_GEOMETRY_VALUE_KEY: True,
-    }
-    with patch("services.model_generation_result.generate_model") as generate:
-        result = generate_model_result("Normal", values, None, None, None, False)
-    assert not result.is_success
-    assert "Direct parametric production is not supported" in str(result.error)
-    generate.assert_not_called()
-
-
-def test_direct_production_always_resets_camera_for_its_bounds() -> None:
+def test_direct_solid_always_resets_camera_for_its_bounds() -> None:
     """A direct model must stay visible after replacing a differently scaled mesh."""
     host = object.__new__(MainWindowGenerationMixin)
     host.current_model_is_direct_geometry = True

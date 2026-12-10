@@ -1,16 +1,18 @@
 """Global face-connected voxel components and printable bridges on disk."""
 
 from pathlib import Path
-from math import prod
 
 import numpy as np
-from scipy.ndimage import label,binary_dilation,generate_binary_structure
 
+from core.rust_backend import RustGridBackend
 from services.disk_mesh_validation import DiskMeshValidator,TOPOLOGY_BATCH_ROWS
 from services.disk_volume import DiskVolume,volume_tiles
 from services.disk_volume_transforms import disk_distance_transform
 from services.model_service_fields import _raise_if_cancelled,set_generation_stage
 from services.work_directory import disk_write_guard
+
+
+_RUST_CONNECTIVITY = RustGridBackend()
 
 
 def _flat_indices(core,shape):
@@ -19,12 +21,75 @@ def _flat_indices(core,shape):
     return x*shape[1]*shape[2]+y*shape[2]+z
 
 
+def _label_tile(solid, core, shape, first_id, axis, plate):
+    origin = tuple(part.start for part in core)
+    native = _RUST_CONNECTIVITY.label_voxel_tile(solid, origin, shape, first_id, axis, plate)
+    if native is not None:
+        return native
+
+    from scipy.ndimage import generate_binary_structure, label
+
+    local, count = label(solid, structure=generate_binary_structure(3, 1))
+    counts = np.bincount(local.ravel(), minlength=count + 1)
+    first = np.full(count + 1, np.iinfo(np.int64).max, np.int64)
+    np.minimum.at(first, local.ravel(), _flat_indices(core, shape).ravel())
+    anchored = np.zeros(count + 1, dtype=np.int64)
+    if core[axis].start <= plate < core[axis].stop:
+        on_plate = np.take(local, plate - core[axis].start, axis=axis)
+        anchored[np.unique(on_plate)] = 1
+    properties = np.column_stack((counts[1:], anchored[1:], first[1:]))
+    labels = np.where(local, local + first_id - 1, 0).astype(np.int64)
+    return labels, properties
+
+
+def _seam_pairs(previous, current):
+    native = _RUST_CONNECTIVITY.voxel_seam_pairs(previous, current)
+    if native is not None:
+        return native
+    active = (previous > 0) & (current > 0)
+    return np.unique(np.column_stack((previous[active], current[active])), axis=0)
+
+
+def _bridge_candidates(components, values, destinations, core, shape, anchor):
+    origin = tuple(part.start for part in core)
+    native = _RUST_CONNECTIVITY.voxel_bridge_candidates(
+        components, values, destinations, origin, shape, anchor,
+    )
+    if native is not None:
+        return native
+
+    components, values, destinations = components.ravel(), values.ravel(), destinations.ravel()
+    positions = _flat_indices(core, shape).ravel()
+    active = (components != 0) & (components != anchor)
+    order = np.lexsort((positions[active], values[active], components[active]))
+    ids = components[active][order]
+    first = np.r_[True, ids[1:] != ids[:-1]] if len(ids) else np.empty(0, bool)
+    order = order[first]
+    return [
+        (int(component), float(distance), int(start), int(end))
+        for component, distance, start, end in zip(
+            components[active][order], values[active][order],
+            positions[active][order], destinations[active][order],
+        )
+    ]
+
+
+def _apply_bridge_halo(solid, halo):
+    native = _RUST_CONNECTIVITY.add_voxel_bridge_halo(solid, halo)
+    if native is not None:
+        return native
+
+    from scipy.ndimage import binary_dilation, generate_binary_structure
+
+    dilated = binary_dilation(halo, structure=generate_binary_structure(3, 1))[1:-1, 1:-1, 1:-1]
+    return solid | dilated, int(np.count_nonzero(dilated & ~solid))
+
+
 def enforce_disk_connectivity(binary, directory, method, direction, target, cancel_check=None):
     directory=Path(directory)
     labels=DiskVolume(directory/"components.npy",binary.shape,np.int64)
     axis={"X":0,"Y":1,"Z":2}.get(str(direction)[:1].upper(),2)
     plate=binary.shape[axis]-1 if str(direction).endswith("-") else 0
-    structure=generate_binary_structure(3,1)
     with DiskMeshValidator(directory,(1,1,1),cancel_check) as forest:
         db=forest.connection
         db.execute("CREATE TABLE properties (id INTEGER PRIMARY KEY,plate INTEGER,first INTEGER)")
@@ -45,22 +110,21 @@ def enforce_disk_connectivity(binary, directory, method, direction, target, canc
         for core in volume_tiles(binary.shape,target):
             _raise_if_cancelled(cancel_check)
             set_generation_stage("bounded voxel component labeling")
-            local,count=label(binary.read(core),structure=structure)
-            counts=np.bincount(local.ravel(),minlength=count+1)
-            first=np.full(count+1,np.iinfo(np.int64).max,np.int64)
-            np.minimum.at(first,local.ravel(),_flat_indices(core,binary.shape).ravel())
-            anchored=set()
-            if core[axis].start<=plate<core[axis].stop:
-                anchored=set(np.unique(np.take(local,plate-core[axis].start,axis=axis)).tolist())
+            local, properties = _label_tile(binary.read(core), core, binary.shape, next_id, axis, plate)
+            count = len(properties)
             with disk_write_guard(directory,(count+1)*160):
-                for start in range(1,count+1,TOPOLOGY_BATCH_ROWS):
-                    stop=min(count+1,start+TOPOLOGY_BATCH_ROWS)
-                    db.executemany("INSERT INTO parents VALUES (?,?,?)",
-                                   [(next_id+i-1,next_id+i-1,int(counts[i])) for i in range(start,stop)])
-                    db.executemany("INSERT INTO properties VALUES (?,?,?)",
-                                   [(next_id+i-1,int(i in anchored),int(first[i])) for i in range(start,stop)])
+                for start in range(0, count, TOPOLOGY_BATCH_ROWS):
+                    records = properties[start:start + TOPOLOGY_BATCH_ROWS].tolist()
+                    first_id = next_id + start
+                    db.executemany(
+                        "INSERT INTO parents VALUES (?,?,?)",
+                        ((i, i, size) for i, (size, _, _) in enumerate(records, first_id)),
+                    )
+                    db.executemany(
+                        "INSERT INTO properties VALUES (?,?,?)",
+                        ((i, on_plate, first) for i, (_, on_plate, first) in enumerate(records, first_id)),
+                    )
             forest.components+=count
-            local=np.where(local,local+next_id-1,0).astype(np.int64)
             next_id+=count
             for dimension in range(3):
                 if core[dimension].start==0:
@@ -69,9 +133,7 @@ def enforce_disk_connectivity(binary, directory, method, direction, target, canc
                 before[dimension]=slice(core[dimension].start-1,core[dimension].start)
                 previous=np.squeeze(labels.read(tuple(before)),axis=dimension)
                 current=np.take(local,0,axis=dimension)
-                active=(previous>0)&(current>0)
-                pairs=np.unique(np.column_stack((previous[active],current[active])),axis=0)
-                for a,b in pairs:
+                for a,b in _seam_pairs(previous, current):
                     _raise_if_cancelled(cancel_check)
                     union(a,b)
             labels.write(core,local)
@@ -106,17 +168,10 @@ def enforce_disk_connectivity(binary, directory, method, direction, target, canc
         outside.close()
         for core in volume_tiles(binary.shape,target):
             _raise_if_cancelled(cancel_check)
-            components=roots(labels.read(core)).ravel()
-            values=distances.read(core).ravel()
-            destinations=nearest.read(core).ravel()
-            positions=_flat_indices(core,binary.shape).ravel()
-            active=(components!=0)&(components!=anchor)
-            order=np.lexsort((positions[active],values[active],components[active]))
-            ids=components[active][order]
-            first=np.r_[True,ids[1:]!=ids[:-1]] if len(ids) else np.empty(0,bool)
-            order=order[first]
-            rows=[(int(component),float(distance),int(start),int(end)) for component,distance,start,end in
-                  zip(components[active][order],values[active][order],positions[active][order],destinations[active][order])]
+            rows = _bridge_candidates(
+                roots(labels.read(core)), distances.read(core), nearest.read(core),
+                core, binary.shape, anchor,
+            )
             for start in range(0,len(rows),TOPOLOGY_BATCH_ROWS):
                 with disk_write_guard(directory,len(rows[start:start+TOPOLOGY_BATCH_ROWS])*128):
                     db.executemany("""INSERT INTO best VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET
@@ -140,10 +195,10 @@ def enforce_disk_connectivity(binary, directory, method, direction, target, canc
         for core in volume_tiles(binary.shape,target,(1,1,1)):
             _raise_if_cancelled(cancel_check)
             local=bridges.halo(core,(1,1,1),"constant")
-            dilated=binary_dilation(local,structure=structure)[1:-1,1:-1,1:-1]
             original=binary.read(core)
-            added+=int(np.count_nonzero(dilated & ~original))
-            binary.write(core,original | dilated)
+            combined, count_added = _apply_bridge_halo(original, local)
+            added += count_added
+            binary.write(core, combined)
         for volume in (bridges,distances,nearest,labels):
             volume.close()
         return dict(components=float(count),removed_voxels=0.,bridge_voxels=float(added))

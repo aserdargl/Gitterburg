@@ -31,7 +31,6 @@ def test_truss_morph_preserves_controls_across_tpms_switch(window):
         assert p.amplitude == .45
         assert p.dimensions == (6., 6., 6.)
         assert window.sticky_generate_btn.isEnabled()
-        assert window.sticky_preview_btn.isEnabled()
     model = generate_model(MORPH_MODE, values)
     assert model.profile["morph_quality"]["valid"]
     assert abs(model.stats.relative_density - p.target) <= .001
@@ -106,8 +105,44 @@ def test_phase_targets_follow_names_and_density_controls(window):
     match = window.inputs["morph_match_density"]
     for checked in (True, False):
         match.setChecked(checked)
-        assert window.inputs["morph_density"].isEnabled() == checked
-        assert window.inputs["morph_thickness"].isEnabled() != checked
+        assert window.inputs["morph_density"].isEnabled()
+        assert window.inputs["morph_thickness"].isEnabled()
+
+
+def test_morph_density_and_thickness_edits_drive_generation(window):
+    window.switch_main_tab("tpms")
+    window.switch_sub_tab(MORPH_MODE)
+    for suffix, value in (("lx", "6"), ("ly", "6"), ("lz", "6"), ("cell", "3"), ("mesh", "0.15")):
+        window.inputs[f"{MORPH_MODE}_{suffix}"].setText(value)
+    window.inputs["morph_start"].setText("2")
+    window.inputs["morph_end"].setText("4")
+    density = window.inputs["morph_density"]
+    thickness = window.inputs["morph_thickness"]
+
+    density.selectAll()
+    QTest.keyClicks(density, "35")
+    values = window._collect_mode_values(MORPH_MODE)
+    assert values["morph_match_density"]
+    model = generate_model(MORPH_MODE, values)
+    assert model.stats.relative_density == pytest.approx(.35, abs=.001)
+    assert float(thickness.text()) == pytest.approx(model.thickness_field, rel=.05)
+
+    thickness.selectAll()
+    QTest.keyClicks(thickness, "0.4")
+    values = window._collect_mode_values(MORPH_MODE)
+    assert not values["morph_match_density"]
+    model = generate_model(MORPH_MODE, values)
+    assert model.thickness_field == .4
+    assert float(density.text()) / 100 == pytest.approx(model.stats.relative_density, abs=.02)
+    previous_density = float(density.text())
+
+    cell = window.inputs[f"{MORPH_MODE}_cell"]
+    cell.setFocus()
+    cell.selectAll()
+    QTest.keyClicks(cell, "4")
+    QTest.keyClick(cell, Qt.Key.Key_Return)
+    assert float(thickness.text()) == .4
+    assert float(density.text()) < previous_density
 
 
 @pytest.mark.parametrize("mesh_auto,fixed", [(False, False), (True, True)])
@@ -155,7 +190,8 @@ def test_morph_all_inputs_survive_a_new_window(window, tmp_path, monkeypatch, me
         assert reopened.inputs["morph_mesh_auto"].isChecked() == mesh_auto
         assert reopened.inputs["morph_phase_target"].currentIndex() == 0
         assert reopened.inputs["morph_thickness"].isEnabled()
-        assert not reopened.inputs["morph_density"].isEnabled()
+        assert reopened.inputs["morph_density"].isEnabled()
+        assert not reopened.inputs["morph_match_density"].isChecked()
         assert "batch" not in reopened.page_meta[MORPH_MODE]["section_titles"]
     finally:
         dispose_window(reopened)

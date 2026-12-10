@@ -22,9 +22,11 @@ class GuiSlices(QObject):
     # Optional in-memory diagnostic hook; never perform trace I/O in the GUI loop.
     step_observer = None
 
-    def __init__(self, owner, iterator, done, failed):
+    def __init__(self, owner, iterator, done, failed, *, budget_seconds=SLICE_BUDGET_SECONDS,
+                 interval_ms=SLICE_INTERVAL_MS):
         super().__init__(owner)
         self.iterator, self.done, self.failed = iterator, done, failed
+        self.budget_seconds = budget_seconds
         if not hasattr(owner, "_gui_slice_tasks"):
             owner._gui_slice_tasks = set()
         owner._gui_slice_tasks.add(self)
@@ -32,7 +34,7 @@ class GuiSlices(QObject):
         # These short, finite UI jobs need millisecond scheduling on Windows;
         # coarse timers can add a platform timer tick between every slice.
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
-        self.timer.setInterval(SLICE_INTERVAL_MS)
+        self.timer.setInterval(interval_ms)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.advance)
         self.timer.start()
@@ -43,7 +45,7 @@ class GuiSlices(QObject):
             self.finish()
             return
         try:
-            deadline = perf_counter() + SLICE_BUDGET_SECONDS
+            deadline = perf_counter() + self.budget_seconds
             while True:
                 self._advance_step()
                 if perf_counter() >= deadline:

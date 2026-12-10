@@ -8,7 +8,6 @@ from math import dist
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT_DIRECTORY = ROOT / "artifacts" / "ui_screenshots" / "surface_interaction_live"
 WINDOW_WIDTH = 1360
 WINDOW_HEIGHT = 880
 SETTLE_SECONDS = 0.5
@@ -21,6 +20,12 @@ CAMERA_POSITION_TOLERANCE = 1.0e-6
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+from tools.capture_output import capture_output_path
+
+OUTPUT_DIRECTORY = capture_output_path(
+    "surface_interaction_live_x", ROOT / "artifacts/ui_screenshots/surface_interaction_live"
+)
 
 def _window(app):
     import main_ui

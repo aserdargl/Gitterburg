@@ -45,7 +45,6 @@ def test_uniform_whole_cuboid_eligible(mode):
     {"core_layer_coordinates_enabled": True}, {"fdm_enabled": True},
     {"negative_geometry": True}, {"center_gap_enabled": True}, {"production_model": "cad"},
     {"generation_format": "STEP"}, {"tpms": "Custom Field"}, {"tpms_morphology": "Surface"},
-    {"_direct_geometry": True}, {"mesh_representation": "tetrahedral"},
     {"unit_cell_system": "Tetragonal"}, {"lattice_variant": "Sheet"},
     {"density": 100.}, {"field_thickness": -1.}, {"future_geometry_modifier": False},
     {"z_origin_mode": "centered"},
@@ -67,9 +66,9 @@ def test_audited_disabled_ui_values_are_eligible():
 
 
 def test_desktop_request_metadata_is_supported():
-    assert periodic_display_eligible("Normal", {**values(), "_direct_geometry": False,
+    assert periodic_display_eligible("Normal", {**values(),
         "_preview": False, "_point_budget": None, "cad_surface_tolerance_mm": None,
-        "mesh_representation": "surface", "adaptive_tetra_interior": True})
+        "mesh_representation": "tetrahedral", "adaptive_tetra_interior": True})
 
 
 def test_instance_origins_and_external_caps():

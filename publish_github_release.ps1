@@ -39,7 +39,15 @@ function Run-Gh {
 function Normalize-Version {
     param([string]$Value, [int]$Sequence)
     $python = Join-Path $root ".venv\Scripts\python.exe"
-    $identity = & $python -c 'import json,sys; from setup_release_version import RELEASE_SETUP_ASSET_NAME,selected_version_label,release_tag,installer_basename; v=sys.argv[1]; print(json.dumps(dict(version=selected_version_label(v),tag=release_tag(int(sys.argv[2])),filename=installer_basename(v)+".exe",asset=RELEASE_SETUP_ASSET_NAME)))' $Value $Sequence
+    # Windows PowerShell 5.1 drops embedded double quotes from native arguments, so the
+    # label travels through the environment and the inline code avoids double quotes.
+    $previousLabel = $env:GITTERBURG_RELEASE_LABEL
+    $env:GITTERBURG_RELEASE_LABEL = $Value
+    try {
+        $identity = & $python -c 'import json,os,sys; from setup_release_version import release_identity; print(json.dumps(release_identity(os.environ[''GITTERBURG_RELEASE_LABEL''], int(sys.argv[1]))))' $Sequence
+    } finally {
+        $env:GITTERBURG_RELEASE_LABEL = $previousLabel
+    }
     if ($LASTEXITCODE -ne 0) { throw "Invalid release name." }
     return ($identity | ConvertFrom-Json)
 }
@@ -134,6 +142,7 @@ if (-not $installer) {
     throw "Installer not found for version $Version. Build setup first."
 }
 
+Write-Host "Installer ready: $($installer.FullName)"
 Assert-ReleaseSourceBranch
 
 $gh = Find-GitHubCli

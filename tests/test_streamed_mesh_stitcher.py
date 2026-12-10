@@ -50,7 +50,7 @@ def test_closed_solid_skips_redundant_spatial_stitch() -> None:
     with patch(
         "services.streamed_mesh_stitcher._RUST_MESH_BACKEND.weld_vertices_by_tolerance",
         return_value=(vertices, faces),
-    ), patch("services.streamed_mesh_stitcher.cKDTree", side_effect=AssertionError):
+    ), patch("scipy.spatial.cKDTree", side_effect=AssertionError):
         stitched_vertices, stitched_faces = stitch_streamed_mesh(vertices, faces, 0.01)
 
     assert stitched_vertices is vertices

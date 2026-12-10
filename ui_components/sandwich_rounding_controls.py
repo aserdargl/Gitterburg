@@ -1,4 +1,6 @@
 """Shared compact sandwich rounding input."""
+from ui_components.sandwich_layout_constants import SANDWICH_INPUT_WIDTH
+
 from PySide6.QtCore import QLocale, Qt
 from PySide6.QtGui import QDoubleValidator
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QWidget
@@ -34,7 +36,7 @@ def _radius_field(builder) -> QLineEdit:
     validator.setLocale(QLocale(QLocale.C))
     field.setValidator(validator)
     field.setAlignment(Qt.AlignLeft)
-    field.setFixedWidth(builder._numeric_input_width_px())
+    field.setFixedWidth(SANDWICH_INPUT_WIDTH)
     field.setToolTip(ROUNDING_TOOLTIP)
     return field
 

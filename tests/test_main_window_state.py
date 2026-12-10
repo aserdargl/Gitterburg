@@ -4,7 +4,6 @@ from pathlib import Path
 import unittest
 
 from constants import MODEL_PREVIEW_POINT_BUDGET
-from services.mesh_representation import DEFAULT_MESH_REPRESENTATION
 from ui_components.main_window_state import (
     MainWindowInitialState,
     apply_main_window_initial_state,
@@ -25,13 +24,6 @@ class MainWindowStateTest(unittest.TestCase):
 
         self.assertEqual(MODEL_PREVIEW_POINT_BUDGET, window.preview_point_budget)
         self.assertEqual(10, window.cad_live_preview_mesh_points)
-
-    def test_initial_state_uses_shared_mesh_representation_default(self) -> None:
-        """Mesh representation must use the shared service contract."""
-        window = DummyWindow()
-        apply_main_window_initial_state(window, MainWindowInitialState(), "2.0")
-
-        self.assertEqual(DEFAULT_MESH_REPRESENTATION, window.mesh_representation)
 
     def test_initial_state_uses_fresh_containers(self) -> None:
         """Each window must receive independent mutable containers."""

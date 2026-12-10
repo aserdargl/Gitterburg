@@ -58,7 +58,6 @@ def test_each_texture_sub_tab_uses_the_shared_stl_export_button(texture_page_fac
     owner, page = texture_page_factory()
     pattern = owner.page_builder.create_mode_page("Pattern")
     owner.layout().addWidget(pattern)
-    owner.sticky_preview_btn = QPushButton("P", owner)
     owner.sticky_generate_btn = QPushButton("Apply", owner)
     owner.sticky_output_btn = QPushButton("Output", owner)
     register_texture_action_buttons(owner)

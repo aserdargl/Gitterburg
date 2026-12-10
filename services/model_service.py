@@ -58,7 +58,6 @@ from services.model_service_constants import (
     PHYSICAL_THICKNESS_PROFILE_KEY,
     THICKNESS_CONTROL_MODE,
     THICKNESS_CONTROL_MODE_KEY,
-    WALL_LAYERS_MODE,
 )
 from services.preview_generation_policy import memory_optimized_preview_requested
 from services.multiple_design_constants import MULTIPLE_MODE
@@ -156,6 +155,7 @@ def generate_model(
     is_preview: bool = False,
     mesh_chunk_reporter: Callable[[MeshChunkProgress], None] | None = None,
     route_registry: ModelGenerationRegistry = DEFAULT_MODEL_GENERATION_REGISTRY,
+    *, center_tiled_output: bool = False,
 ) -> GeneratedModel:
     """Generate with progressive extraction across all model strategies."""
     from services.progressive_generation import progressive_generation
@@ -171,12 +171,19 @@ def generate_model(
             mesh_chunk_reporter = None
         model = None
         if extractor is not None:
+            from services.partition_mesh_extractor import RustTpmsContourError
             from services.tiled_model_generation import maybe_generate_tiled_model
 
-            model = maybe_generate_tiled_model(
+            generate_tiled = partial(
+                maybe_generate_tiled_model,
                 mode, values, mesh_pts_override, point_budget, cancel_check, is_preview,
-                mesh_chunk_reporter, route_registry, _generate_model,
+                mesh_chunk_reporter, route_registry, _generate_model, center_z_output=center_tiled_output,
             )
+            try:
+                model = generate_tiled()
+            except RustTpmsContourError:
+                # Tiled generation only publishes chunks after all contours succeed.
+                model = generate_tiled(use_rust_contour=False)
         if model is None:
             model = _generate_model(mode, values, mesh_pts_override, point_budget,
                                     cancel_check, is_preview, mesh_chunk_reporter, route_registry)
@@ -354,6 +361,7 @@ def _generate_model(
             lengths=lengths,
             mask=mask,
             assembly_object_axes=(object_real_x, object_real_y, object_real_z),
+            object_offset=context.object_offset,
         )
     )
     field_result = (evaluate_model_field(field_input) if tiled is None
@@ -475,6 +483,7 @@ def _generate_model(
             wall_layer_meshes_from_signed_field=_wall_layer_meshes_from_signed_field,
             apply_twist_to_vertices=_apply_twist_to_vertices,
         ),
+        field_backend=field_result.backend,
     )
     signed_field = mesh_result.signed_field
     vertices = mesh_result.vertices

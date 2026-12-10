@@ -19,7 +19,7 @@ class TpmsMorphologySelectorTest(unittest.TestCase):
         """Create the Qt application required by selector widgets."""
         cls.application = QApplication.instance() or QApplication([])
 
-    def test_menu_exposes_sheet_networks_and_reference_surface(self) -> None:
+    def test_menu_exposes_sheet_networks_and_zero_thickness_surface(self) -> None:
         """The menu must expose both structural forms and the non-solid reference."""
         selector = self._selector(TPMS_SHEET)
         labels = [label for label, _morphology, _phase in MORPHOLOGY_OPTIONS]
@@ -42,11 +42,12 @@ class TpmsMorphologySelectorTest(unittest.TestCase):
         selector._combo.setCurrentText("Network B")
         self.assertEqual((TPMS_SOLID, TPMS_PHASE_B), changes[-1])
 
-    def test_reference_surface_is_clearly_not_labeled_as_network(self) -> None:
-        """The legacy zero-thickness Surface path must remain explicit and selectable."""
+    def test_zero_thickness_surface_selects_existing_surface_mode(self) -> None:
+        """The displayed label must select the existing zero-thickness Surface mode."""
         changes = []
         selector = self._selector(TPMS_SHEET, changes)
-        selector._combo.setCurrentText("Reference Surface")
+        selector._combo.setCurrentText("Zero-Thickness Surface")
+        self.assertEqual("Zero-Thickness Surface", selector._combo.currentText())
         self.assertEqual((TPMS_SURFACE, TPMS_PHASE_A), changes[-1])
 
     def test_restoring_selection_does_not_emit_change(self) -> None:

@@ -66,7 +66,7 @@ class AcademicNotesExtractionTest(unittest.TestCase):
         for equation_type in EQUATION_TEMPLATES:
             self.assertIn(equation_type, notes)
         self.assertIn("Texture Studio", notes)
-        self.assertIn("3D Printing / FDM", notes)
+        self.assertIn("FDM is a post-processing workspace", notes)
 
 
 if __name__ == "__main__":

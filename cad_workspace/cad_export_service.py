@@ -16,13 +16,13 @@ from OCP.XCAFDoc import XCAFDoc_ColorGen, XCAFDoc_DocumentTool
 from services.result import Result
 from services.three_mf_package import build_3mf_package
 
-from .cad_kernel import CadKernel
+from .cad_kernel import CadSurfaceTessellator
 
 
 class CadExportService:
     """Export the exact BRep or its explicitly derived manufacturing mesh."""
 
-    def __init__(self, cad_kernel: CadKernel) -> None:
+    def __init__(self, cad_kernel: CadSurfaceTessellator) -> None:
         self.cad_kernel = cad_kernel
 
     def export_step(self, path: Path, shape: object) -> Result[Path]:

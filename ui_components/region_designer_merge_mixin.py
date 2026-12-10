@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ui_components.form_controls import KEEP_FORM_WIDTH
+
 from services.region_project_domain import CAD_BOUNDARY_PADDING_MM
 from .compact_button_tooltips import set_color_picker_purpose
 from services.merge_methods import merge_method_options
@@ -208,6 +210,7 @@ class RegionDesignerMergeMixin:
             )
             color_chip.clicked.connect(lambda _checked=False, row=index: self._pick_custom_region_color(row))
             name = QLineEdit(recipe.name)
+            name.setProperty(KEEP_FORM_WIDTH, True)
             name.setFixedHeight(22)
             name.setStyleSheet(
                 f"QLineEdit {{ background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY}; border: 1px solid {ALD_FIELD_BORDER}; "
@@ -475,70 +478,6 @@ class RegionDesignerMergeMixin:
                     title = self.merge_controls[index].get("title")
                     if isinstance(title, QLabel):
                         title.setText(f"M{index + 1}: {transition.left}-{transition.right}")
-
-        def _populate_merge_controls(self) -> None:
-            while self.merge_scroll_layout.count():
-                item = self.merge_scroll_layout.takeAt(0)
-                if item.widget():
-                    item.widget().deleteLater()
-            self.merge_controls = []
-
-            if not self.project.transitions:
-                empty = QLabel("Add at least two regions to edit merge settings.")
-                empty.setProperty("role", "subtle")
-                self.merge_scroll_layout.addWidget(empty)
-                self.merge_scroll_layout.addStretch(1)
-                return
-
-            for index, transition in enumerate(self.project.transitions):
-                card = QFrame()
-                card.setObjectName("MergeCard")
-                card.setStyleSheet(
-                    f"QFrame#MergeCard {{ background: {C_BG_PANEL}; border: 1px solid {C_BORDER}; border-radius: 16px; }}"
-                )
-                layout = QVBoxLayout(card)
-                layout.setContentsMargins(REGION_INNER_GAP, REGION_INNER_GAP, REGION_INNER_GAP, REGION_INNER_GAP)
-                layout.setSpacing(REGION_INNER_GAP)
-
-                title_row = QHBoxLayout()
-                title_row.setContentsMargins(0, 0, 0, 0)
-                title_row.setSpacing(5)
-                title = QLabel(f"M{index + 1}: {transition.left}-{transition.right}")
-                title_row.addWidget(title)
-                method_combo = _LightPopupComboBox()
-                for display_name in merge_method_options():
-                    method_combo.addItem(self._short_method_name(display_name), display_name)
-                self._apply_ald_combo_style(method_combo, MERGE_METHOD_WIDTH)
-                selected_index = method_combo.findData(transition.method)
-                method_combo.setCurrentIndex(selected_index if selected_index >= 0 else 0)
-                title_row.addWidget(method_combo, 1)
-                layout.addLayout(title_row)
-
-                desc = QLabel("")
-                desc.setWordWrap(True)
-                desc.setProperty("role", "subtle")
-                layout.addWidget(desc)
-
-                params_widget = QWidget()
-                params_layout = QVBoxLayout(params_widget)
-                params_layout.setContentsMargins(0, 0, 0, 0)
-                params_layout.setSpacing(2)
-                layout.addWidget(params_widget)
-
-                merge_control = {
-                    "title": title,
-                    "method": method_combo,
-                    "params": {},
-                    "params_layout": params_layout,
-                    "description": desc,
-                    "transition": transition,
-                }
-                method_combo.currentIndexChanged.connect(lambda _idx, ctl=merge_control: self._rebuild_merge_parameters(ctl))
-                self.merge_controls.append(merge_control)
-                self.merge_scroll_layout.addWidget(card)
-                self._rebuild_merge_parameters(merge_control)
-
-            self.merge_scroll_layout.addStretch(1)
 
         def _rebuild_merge_parameters(self, control: dict) -> None:
             layout = control["params_layout"]

@@ -237,6 +237,7 @@ def test_powershell_publisher_uses_the_same_release_identity(tmp_path):
     script.write_text(r'''
 param([string]$ProjectRoot, [string]$InputPath)
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $root = $ProjectRoot
 Set-Location -LiteralPath $root
 $tokens = $null; $parseErrors = $null

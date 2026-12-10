@@ -1,12 +1,13 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 from pathlib import Path
+from services.qt_widgets_bundle import qt_widgets_binaries
 
 
 a = Analysis(
     ["setup_builder_ui.py"],
     pathex=[],
-    binaries=[],
+    binaries=qt_widgets_binaries(),
     datas=[
         ("assets/images/spin-up-blue.svg", "assets/images"),
         ("assets/images/spin-down-blue.svg", "assets/images"),

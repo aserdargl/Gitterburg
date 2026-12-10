@@ -56,6 +56,7 @@ class RegionStudioStatusFormatter:
             prefix=prefix,
             surface_area=stats.surface_area,
             solid_volume=stats.solid_volume,
+            volume_fraction=stats.relative_density,
             density=stats.relative_density * 100,
             porosity=stats.porosity * 100,
             faces=faces,

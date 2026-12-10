@@ -40,18 +40,6 @@ class ModePageEquationMixin:
         def _on_sequential_apply(self, mode: str):
             return _on_sequential_apply_helper(self, mode)
 
-        def _create_fusion_page(self):
-            return self._create_sequential_merge_page("Fusion")
-
-        def _on_fusion_apply(self):
-            self._on_sequential_apply("Fusion")
-
-        def _rebuild_fusion_regions(self, count):
-            self._rebuild_sequential_regions("Fusion", count)
-
-        def _fusion_equation_text(self):
-            return self._sequential_equation_text("Fusion")
-
         def _make_group(self, title):
             return create_collapsible_group_box(title, getattr(self, "_incremental_page_container", None))
 
@@ -270,9 +258,6 @@ class ModePageEquationMixin:
 
         def _hybrid_equation_text(self):
             return self._sequential_equation_text("Hybrid")
-
-        def _bind_hybrid_equation(self, box):
-            self._set_equation_text(box, self._hybrid_equation_text())
 
         def _subtitle_for_mode(self, mode):
             family = self._family_for_mode(mode)

@@ -50,8 +50,7 @@ class RegionStudioMixin(RegionStudioGenerationMixin, RegionStudioContactsMixin, 
         live_btn.setCheckable(True)
         live_btn.setFixedSize(48, 30)
         live_btn.setToolTip("Enable lightweight live 3D preview for CAD edits.")
-        live_btn.toggled.connect(lambda checked, b=live_btn: self._region_studio_update_live_button(b, checked))
-        self._region_studio_update_live_button(live_btn, False)
+        self._region_studio_style_live_button(live_btn)
         self.app.inputs["Region Studio_live_preview"] = live_btn
         self.app.register_live_preview_widget(live_btn, "Region Studio")
         import_btn = self._region_studio_button("Import", C_BTN_GREEN, 80)

@@ -2,6 +2,8 @@
 
 from PySide6.QtGui import QColor
 
+from services.responsiveness_constants import ADVANCED_BRICK_PREVIEW_STATUS, ADVANCED_BRICK_PREVIEW_TASK_ID
+
 
 class AdvancedBrickPreviewMixin:
     def _advanced_brick_definition(self):
@@ -104,3 +106,55 @@ class AdvancedBrickPreviewMixin:
             self.plotter.remove(overlay)
         self._brick_pattern_preview = None
         self.plotter.render()
+
+    def preview_advanced_brick_pattern(self) -> None:
+        """Show a texture-only brick preview without generating brick geometry."""
+        from ui_components.texture_coating_controls import pattern_uses_coating
+        if pattern_uses_coating(self):
+            self.preview_texture_operation()
+            return
+        context = self._advanced_brick_preview_context()
+        if context is None:
+            return
+        payload, selected, pattern, alignment = context
+        self._start_advanced_brick_preview(payload, selected, pattern, alignment)
+
+    def _advanced_brick_preview_context(self):
+        """Collect validated UI state for a worker-owned brick preview."""
+        from services.advanced_brick_apply_log import log_advanced_brick_apply
+        controller = getattr(self, "selection_controller", None)
+        if controller is None or not controller.selected_face_indices or self.current_mesh is None:
+            log_advanced_brick_apply("UI visual preview rejected: no selected surface")
+            self.status.setText("Select surface faces before previewing the architectural pattern.")
+            return None
+        payload = self._texture_mesh_payload(self.current_mesh)
+        selected = set(controller.selected_face_indices)
+        pattern = self._advanced_brick_definition()
+        alignment = self._advanced_brick_alignment_definition()
+        return payload, selected, pattern, alignment
+
+    def _start_advanced_brick_preview(self, payload, selected, pattern, alignment) -> None:
+        """Dispatch procedural brick preview preparation."""
+        self._start_background_task(
+            ADVANCED_BRICK_PREVIEW_TASK_ID,
+            ADVANCED_BRICK_PREVIEW_STATUS,
+            lambda: self._build_advanced_brick_preview(payload, selected, pattern, alignment),
+            self._commit_advanced_brick_preview,
+            self._handle_advanced_brick_preview_failed,
+        )
+
+    def set_advanced_brick_angle(self, _value: float) -> None:
+        """Discard an outdated preview after its in-plane rotation changes."""
+        self._clear_brick_pattern_preview()
+        self.status.setText("Grid angle changed. Preview the brick pattern again.")
+
+    def rotate_advanced_brick_angle_quarter_turn(self, direction: int) -> None:
+        """Rotate the advanced brick grid by one signed 90-degree step."""
+        from services.texture.advanced_brick_pattern_definition import ADVANCED_BRICK_QUARTER_TURN, rotated_advanced_brick_angle
+
+        from services.texture.surface_style_catalog import TEXTURE_PATTERN_PREFIX
+        angle = self.inputs.get(f"{TEXTURE_PATTERN_PREFIX}_grid_angle")
+        if angle is None:
+            return
+        angle.setValue(rotated_advanced_brick_angle(angle.value(), direction))
+        self.status.setText(f"Grid rotated {direction * ADVANCED_BRICK_QUARTER_TURN:+.0f}\N{DEGREE SIGN}. Preview the brick pattern again.")

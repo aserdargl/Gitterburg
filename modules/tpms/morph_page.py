@@ -6,7 +6,9 @@ from PySide6.QtWidgets import QCheckBox, QLabel
 
 from core.libraries import TPMS_FUNCTIONS
 from constants import SCHWARZ_DIAMOND_NAME
+from modules.tpms.morph_density_controls import connect_morph_density_controls
 from services.tpms_morph_field import MORPH_MODE, VARIANTS
+from ui_components.gui_slices import drain_slices
 
 PREFIX = "morph_"
 
@@ -16,14 +18,14 @@ def field_key(key):
     return f"{MORPH_MODE}_{suffix}" if suffix else PREFIX + key
 
 
-def collect_morph_values(app):
+def _collect_morph_geometry(app):
     fixed_blend = app.inputs["morph_blend_mode"].currentIndex() == 1
-    numeric = {key: ((0. if key == "start" else 1.) if fixed_blend and key in ("start", "end")
-                     else app.get_val(field_key(key))) for key in (
-        "length", "width", "height", "cell", "start", "end", "amplitude", "density", "mesh", "thickness")}
+    dimensions = {key: app.get_val(field_key(key)) for key in ("length", "width", "height", "cell")}
     return {
-        **{k: numeric[k] for k in ("length", "width", "height", "cell", "density", "mesh")},
-        **{PREFIX + k: numeric[k] for k in ("start", "end", "amplitude", "thickness")},
+        **dimensions,
+        "morph_start": 0. if fixed_blend else app.get_val("morph_start"),
+        "morph_end": 1. if fixed_blend else app.get_val("morph_end"),
+        "morph_amplitude": app.get_val("morph_amplitude"),
         **{f"morph_phase_{axis}": app.get_val(f"morph_phase_{axis}") for axis in "xyz"},
         "morph_phase_target": app.inputs["morph_phase_target"].currentIndex() + 1,
         "morph_fixed_blend": fixed_blend,
@@ -31,13 +33,23 @@ def collect_morph_values(app):
         "morph_axis": app.inputs["morph_axis"].currentText(),
         "morph_variant": VARIANTS[app.inputs["morph_variant"].currentIndex()],
         "morph_phase_enabled": app.inputs["morph_phase_enabled"].isChecked(),
-        "morph_match_density": app.inputs["morph_match_density"].isChecked(),
         "morph_full_transition": app.inputs["morph_extent"].currentIndex() == 1,
         "morph_material_1": app.inputs["morph_material_1"].currentText(),
         "morph_material_2": app.inputs["morph_material_2"].currentText(),
-        "morph_cell_2": numeric["cell"],
+        "morph_cell_2": dimensions["cell"],
         "tpms": app.inputs["morph_material_1"].currentText(), "lattice_family": "tpms", "boundary": "Cuboid", "radius": 0.,
     }
+
+
+def collect_morph_values(app):
+    values = {
+        **_collect_morph_geometry(app),
+        "density": app.get_val("morph_density"),
+        "mesh": app.get_val(field_key("mesh")),
+        "morph_thickness": app.get_val("morph_thickness"),
+        "morph_match_density": app.inputs["morph_match_density"].isChecked(),
+    }
+    return app._with_sandwich(MORPH_MODE, values)
 
 
 class MorphPageMixin:
@@ -48,6 +60,9 @@ class MorphPageMixin:
     add_input: Callable[..., Any]
 
     def _create_morph_page(self):
+        return drain_slices(self._create_morph_page_steps())
+
+    def _create_morph_page_steps(self):
         def set_field_tooltip(key, text):
             self.app.inputs[key].setToolTip(text)
             # Keep help reachable on the label/row when the input is disabled.
@@ -62,20 +77,32 @@ class MorphPageMixin:
             layout, MORPH_MODE, "Transition between two selected TPMS materials.")
         title.setText("Morph")
         materials = self._make_group("Dimensions")
+        geometry = self._make_group("Morphing")
+        layout.addWidget(materials)
+        layout.addWidget(geometry)
+        self.app.page_meta[MORPH_MODE] = {
+            "title": title, "subtitle": subtitle,
+            "section_titles": {"morph": geometry, "sample": materials},
+            "groups": [materials, geometry],
+        }
+        layout.addStretch()
+        yield
+        if getattr(self, "_incremental_page_build", False):
+            yield from self.group_empty_inspector_steps(MORPH_MODE, scroll)
         for index, default in ((1, "Gyroid"), (2, SCHWARZ_DIAMOND_NAME)):
             self.add_input(materials.layout(), f"morph_material_{index}", f"Material {index}",
                            is_dropdown=True, combo_items=list(TPMS_FUNCTIONS), wide=172)
             self.app.inputs[f"morph_material_{index}"].setCurrentText(default)
-        layout.addWidget(materials)
+            yield
         sample = materials
         form = sample.layout()
         for key, label, value in (("length", "Length X", 30), ("width", "Width Y", 30),
-                                  ("height", "Height Z", 30), ("mesh", "Mesh spacing", .2)):
+                                  ("height", "Core height Z", 30), ("mesh", "Mesh spacing", .2)):
             self.add_input(form, field_key(key), label, value, "mm")
+            yield
         self.app.inputs["morph_mesh_auto"] = self.app.input_meta[field_key("mesh")]["auto"]
         self.app.inputs["morph_mesh_auto"].setChecked(False)
         self.app.inputs[field_key("mesh")].setText("0.20")
-        geometry = self._make_group("Morphing")
         form = geometry.layout()
         self.add_input(sample.layout(), field_key("cell"), "Unit-cell size", 10, "mm")
         self.add_input(form, "morph_blend_mode", "Blend mode", is_dropdown=True,
@@ -88,6 +115,7 @@ class MorphPageMixin:
         blend_summary.setObjectName("morph_blend_summary")
         blend_summary.setWordWrap(True)
         form.addWidget(blend_summary)
+        yield
 
         def update_blend_summary():
             try:
@@ -104,6 +132,7 @@ class MorphPageMixin:
         for index in (1, 2):
             self.app.inputs[f"morph_material_{index}"].currentTextChanged.connect(update_blend_summary)
         update_blend_summary()
+        yield
         self.add_input(form, "morph_variant", "Geometry mode", is_dropdown=True,
                        combo_items=["Normal", "Persistent phase", "Local phase"], wide=172)
         mode_hints = (
@@ -130,12 +159,14 @@ class MorphPageMixin:
 
         for index in (1, 2):
             self.app.inputs[f"morph_material_{index}"].currentTextChanged.connect(update_phase_targets)
+        yield
         for axis in "xyz":
             self.add_input(form, f"morph_phase_{axis}", f"Phase shift {axis.upper()}", 0, "%")
             set_field_tooltip(f"morph_phase_{axis}",
                 f"Fixed phase shift along {axis.upper()} for the selected structure, independent of the other axes.\n"
                 "25% = quarter unit cell; 100% = one full period; 0% = no shift. Negative values reverse the shift.\n"
                 "Works in all modes, even when phase modulation is off; separate from Phase amplitude.")
+            yield
         self.add_input(form, "morph_axis", "Transition direction", is_dropdown=True, combo_items=["Z", "X", "Y"])
         set_field_tooltip("morph_axis",
                           "Direction of the transition from material 1 to material 2; independent of the phase shift axes.")
@@ -149,6 +180,7 @@ class MorphPageMixin:
             ("amplitude", "Phase amplitude", .6, "rad"),
         ):
             self.add_input(form, PREFIX + key, label, value, unit)
+            yield
         for key, text in (("phase_enabled", "Enable phase modulation"),
                           ("match_density", "Match relative density")):
             check = QCheckBox(text)
@@ -158,25 +190,19 @@ class MorphPageMixin:
         self.app.inputs["morph_phase_enabled"].setToolTip(
             "Enable extra spatial phase modulation in Persistent phase or Local phase mode.\n"
             "Fixed X/Y/Z phase shifts remain active when unchecked. Normal mode has no extra modulation.")
-        self.add_input(sample.layout(), "morph_density", "Target density", 30, "%")
-        self.add_input(sample.layout(), "morph_thickness", "Sheet thickness", 1, "mm")
-        self.app.inputs["morph_thickness"].setToolTip("First-order distance approximation; used when density matching is disabled.")
+        density, thickness = self._add_density_thickness_row(
+            sample.layout(), "morph_density", "morph_thickness", "Target density", 30, 1, input_width=64,
+        )
+        density.setValidator(self._numeric_input_validator("morph_density", "%"))
+        thickness.setValidator(self._numeric_input_validator("morph_thickness", "mm"))
         density_hint = QLabel()
         density_hint.setWordWrap(True)
         density_hint.setObjectName("morph_density_hint")
         sample.layout().addWidget(density_hint)
+        yield
 
-        def update_density_controls(checked):
-            self.app.inputs["morph_thickness"].setEnabled(not checked)
-            self.app.inputs["morph_density"].setEnabled(checked)
-            density_hint.setText(
-                "Thickness is calculated to reach the target solid volume fraction."
-                if checked else "Density is a result of the specified nominal sheet thickness.")
-
-        self.app.inputs["morph_match_density"].setToolTip(
-            "Automatically solve sheet thickness so solid volume / specimen volume matches Target density.")
-        self.app.inputs["morph_match_density"].toggled.connect(update_density_controls)
-        update_density_controls(True)
+        sample.layout().addWidget((yield from self._create_sandwich_row_steps(MORPH_MODE)))
+        yield
 
         def update_phase_controls():
             enabled = (self.app.inputs["morph_variant"].currentIndex() > 0
@@ -195,15 +221,10 @@ class MorphPageMixin:
         self.app.inputs["morph_variant"].currentIndexChanged.connect(update_phase_controls)
         self.app.inputs["morph_phase_enabled"].toggled.connect(update_phase_controls)
         update_phase_controls()
-        layout.addWidget(geometry)
 
         from modules.tpms.morph_transition_controls import connect_transition_controls
         connect_transition_controls(self.app, geometry.layout(), field_key)
-        self.app.page_meta[MORPH_MODE] = {
-            "title": title, "subtitle": subtitle,
-            "section_titles": {"morph": geometry, "sample": sample},
-            "groups": [sample, geometry],
-        }
-        layout.addStretch()
+        connect_morph_density_controls(
+            self.app, density_hint, field_key, lambda: _collect_morph_geometry(self.app))
         return scroll
 

@@ -1,6 +1,7 @@
 """Semantic groups for each workspace's single-column inspector."""
 
 from mode_catalog import SUB_TABS
+from modules.printing.catalog import TAB_BY_MODE as PRINTING_TAB_BY_MODE
 
 WORKSPACE_BY_MODE = {mode: workspace for workspace, modes in SUB_TABS.items() for mode in modes}
 
@@ -31,20 +32,24 @@ WORKSPACE_PROFILES = {
         ("boundary", ("sample",)),
         ("analysis", ()),
     ),
-    "topology": (
-        ("setup", ("Geometry", "Mesh")),
-        ("optimization", ("Loads and design regions", "Material", "Optimization", "Solver")),
-        ("results", ("Results",)),
-    ),
     "texture": (
-        ("setup", ("selection", "resolution", "operation")),
-        ("effect", ("displacement", "mapping", "equation", "coating", "alignment", "pattern")),
-        ("history", ("operation_tree",)),
+        ("select_surface", ("selection",)),
+        (None, ("resolution",)),
+        (None, ("operation",)),
+        (None, ("displacement",)),
+        (None, ("mapping",)),
+        (None, ("equation",)),
+        (None, ("coating",)),
+        (None, ("pattern",)),
+        (None, ("alignment",)),
+        (None, ("operation_tree",)),
     ),
-    "printing": (
-        ("target", ("target",)),
-        ("printing", ("parameters",)),
-    ),
+    **dict.fromkeys(PRINTING_TAB_BY_MODE.values(), (
+        (None, ("printer",)),
+        (None, ("plate",)),
+        (None, ("parameters",)),
+        (None, ("supports",)),
+    )),
 }
 
 MODE_PROFILES = {

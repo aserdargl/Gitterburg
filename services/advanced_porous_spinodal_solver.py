@@ -6,6 +6,8 @@ from typing import Callable
 import numpy as np
 from scipy.fft import fftfreq, fftn, ifftn
 
+from services.cahn_hilliard_step import chemical_bulk_and_curvature, step_spectrum
+
 
 @dataclass(frozen=True)
 class CahnHilliardSolverSettings:
@@ -48,12 +50,13 @@ def advance_cahn_hilliard(
 ) -> np.ndarray:
     """Advance one stabilized semi-implicit Fourier-spectral time step."""
     field_spectrum = fftn(field)
-    chemical_bulk = fftn(field ** 3 - field)
-    scale = settings.time_step * settings.mobility * wave_number_squared
-    stabilization = _stabilization(field, settings.stabilization)
-    numerator = field_spectrum - scale * (chemical_bulk - stabilization * field_spectrum)
-    denominator = 1.0 + scale * (stabilization + settings.epsilon ** 2 * wave_number_squared)
-    return ifftn(numerator / denominator).real
+    bulk, curvature = chemical_bulk_and_curvature(field)
+    updated = step_spectrum(
+        field_spectrum, fftn(bulk), wave_number_squared,
+        settings.time_step * settings.mobility, settings.epsilon ** 2,
+        max(settings.stabilization, curvature),
+    )
+    return ifftn(updated).real
 
 
 def cahn_hilliard_free_energy(
@@ -77,11 +80,6 @@ def periodic_lengths_for_endpoint_grid(
 ) -> tuple[float, ...]:
     """Return periodic lengths consistent with endpoint-inclusive mesh samples."""
     return tuple(extent * size / max(size - 1, 1) for size, extent in zip(shape, extents))
-
-
-def _stabilization(field: np.ndarray, minimum: float) -> float:
-    curvature_bound = 0.5 * float(np.max(np.abs(3.0 * field ** 2 - 1.0)))
-    return max(minimum, curvature_bound)
 
 
 def _wave_number_squared(

@@ -638,6 +638,8 @@ class AppearanceSectionMixin:
         def _schedule_section_area_update(self, normal, origin) -> None:
             request = self._section_area_request(normal, origin)
             self._pending_section_area_request = request
+            if getattr(self, "_section_area_performance", None) is not None:
+                return
             started = self._start_background_task(
                 SECTION_AREA_TASK_ID,
                 SECTION_AREA_STATUS,
@@ -659,12 +661,7 @@ class AppearanceSectionMixin:
         def _calculate_section_area(self, request: tuple) -> tuple:
             if request[4]:
                 cap_mesh, is_exact = self._cross_section_mesh_with_quality(request[1], request[2])
-                area = self._cross_section_field_area(request[1], request[2])
-                if area is None:
-                    area = self._cross_section_area(cap_mesh)
-                else:
-                    is_exact = True
-                return request, area, bool(is_exact), cap_mesh
+                return request, self._cross_section_area(cap_mesh), bool(is_exact), cap_mesh
             area, is_exact = self._cross_section_area_with_quality(request[1], request[2])
             return request, area, bool(is_exact), None
 
@@ -777,11 +774,7 @@ class AppearanceSectionMixin:
             return self._profile_cross_section_mesh_with_quality(mesh, normal, origin)
 
         def _profile_cross_section_mesh_with_quality(self, mesh, normal, origin):
-            section_lines = self._cross_section_lines(mesh, normal, origin)
-            section_mesh = self._section_fill_polygon_mesh(section_lines, normal) if section_lines is not None else None
-            if section_mesh is not None and section_mesh.n_cells > 0:
-                return section_mesh, True
-            return None, False
+            return self._surface_cross_section_mesh((mesh,), normal, origin)
 
         def _section_profile_mesh(self, sample_index: int | None = None):
             mesh = getattr(self, "current_mesh", None)

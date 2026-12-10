@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_DIRS = ("core", "services", "ui_components", "cad_workspace", "branding", "browser")
+SOURCE_DIRS = ("core", "services", "ui_components", "cad_workspace", "branding", "modules")
 ROOT_MODULES = ("localization.py", "main_ui.py", "constants.py", "mode_catalog.py", "styles.py")
 # UTF-8 bytes of Turkish letters (c, g, i, o, s, u with marks) re-read as Latin-1
 # start with U+00C3, U+00C4 or U+00C5 followed by a continuation-range character.

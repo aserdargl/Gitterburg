@@ -616,9 +616,6 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
                 return pv.Box(bounds=_physical_box_bounds(structure))
             return pv.Box(bounds=_physical_xy_box_bounds(center, structure.get(CORE_LAYER_RANGE_TO_KEY, 0.0), structure.get(CORE_LAYER_HEIGHT_Z_KEY, bounds[5] - bounds[4])))
 
-        def _clear_gradient_overlays(self) -> None:
-            return
-
         def _refresh_embedded_preview(self: "RenderViewportHost") -> None:
             widget = getattr(self, "preview_vtk_widget", None)
             if widget is None:
@@ -663,14 +660,6 @@ class RenderScalarMixin(RenderScalarSettingsMixin):
                 except (TypeError, ValueError):
                     return False
             return False
-
-        @staticmethod
-        def _scalar_field_has_variation(field: np.ndarray, eps: float = 1e-9) -> bool:
-            values = np.asarray(field, dtype=np.float32)
-            finite = values[np.isfinite(values)]
-            if finite.size == 0:
-                return False
-            return float(np.max(finite) - np.min(finite)) > eps
 
         def _active_scalar_field(self, mode: str | None = None):
             active_mode = mode or self._active_scalar_overlay_mode()

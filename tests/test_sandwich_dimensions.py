@@ -124,6 +124,25 @@ def test_input_state_survives_reopen_and_sample_changes(tmp_path):
     assert qapp is not None
 
 
+def test_all_panel_dimensions_share_one_row_and_follow_the_sandwich_toggle():
+    app, toggle = ui()
+    keys = [f"Normal_sandwich_size_{axis}" for axis in "xyz"]
+    fields = [app.inputs[key] for key in keys]
+    labels = [app.input_meta[key]["label"] for key in keys]
+    row = fields[0].parentWidget()
+    assert all(field.parentWidget() is row and not field.isHidden() and not field.isEnabled() for field in fields)
+    assert [label.text() for label in labels] == ["X", "Y", "Z"]
+    assert [row.layout().indexOf(field) for field in fields] == [1, 3, 5]
+    assert len({app.input_meta[key]["unit"] for key in keys}) == 1
+
+    toggle.setChecked(True)
+    assert all(field.isEnabled() for field in fields)
+    app.inputs["Normal_sandwich_axis_x"].setChecked(True)
+    assert all(field.isEnabled() and not field.isHidden() for field in fields)
+    toggle.setChecked(False)
+    assert all(not field.isHidden() and not field.isEnabled() for field in fields)
+
+
 @pytest.mark.parametrize("invalid", (0., -1., float("nan"), float("inf")))
 def test_invalid_panel_size_is_rejected(invalid):
     assert panel_dimension_problem((20.,) * 3, dict(values(), sandwich_size_x=invalid), "z")

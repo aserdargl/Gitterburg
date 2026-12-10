@@ -5,10 +5,11 @@ import csv
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.figure import Figure
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QFileDialog, QLabel, QMessageBox, QPushButton, QVBoxLayout,
+    QDialog, QDialogButtonBox, QLabel, QMessageBox, QPushButton, QVBoxLayout,
 )
 
-from constants import C_BG_PANEL, C_BTN_BLUE, C_BTN_GREEN, C_TEXT_BLUE
+from constants import C_BG_PANEL, C_BTN_BLUE, C_TEXT_BLUE, C_UI_ACCENT_GREEN
+from services.file_dialog_history import get_save_file_name
 from services.generation_resource_history import GenerationResourceHistory
 
 BYTES_PER_MIB = 1024 * 1024
@@ -33,7 +34,7 @@ class GenerationResourceDialog(QDialog):
         self.canvas = FigureCanvasQTAgg(figure)
         self.memory_plot, self.cpu_plot = figure.subplots(2, 1, sharex=True)
         self.memory_curve = self._plot(self.memory_plot, "RAM (MiB)", C_BTN_BLUE)
-        self.cpu_curve = self._plot(self.cpu_plot, "CPU (busy cores)", C_BTN_GREEN)
+        self.cpu_curve = self._plot(self.cpu_plot, "CPU (busy cores)", C_UI_ACCENT_GREEN)
         self.cpu_plot.set_xlabel("Elapsed (s)")
         layout.addWidget(NavigationToolbar2QT(self.canvas, self))
         layout.addWidget(self.canvas, 1)
@@ -106,7 +107,7 @@ class GenerationResourceDialog(QDialog):
         self.canvas.draw_idle()
 
     def _export(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, "Export resource history", "generation_resources.csv", "CSV (*.csv)")
+        path = get_save_file_name(self, "Export resource history", "generation_resources.csv", "CSV (*.csv)")
         if not path:
             return
         try:

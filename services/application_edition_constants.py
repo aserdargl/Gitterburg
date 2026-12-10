@@ -4,14 +4,13 @@ PUBLIC_RELEASE_ENABLED_MAIN_TAB_IDS = frozenset(
         "advanced",
         "fusion",
         "lattice",
-        "mesh",
         "multiple",
         "porous",
-        "printing",
+        "fdm",
+        "sla",
         "regions",
         "texture",
         "tpms",
-        "topology",
     }
 )
 PUBLIC_RELEASE_CAD_MAIN_TAB_ID = "regions"

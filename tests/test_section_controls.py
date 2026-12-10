@@ -3,10 +3,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 import pytest
 import numpy as np
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QLabel, QPushButton, QSpinBox, QWidget
 from constants import (SECTION_POSITION_MIN, SECTION_POSITION_MAX, SECTION_ANALYSIS_SAMPLE_MIN,
-                       SECTION_ANALYSIS_SAMPLE_MAX, SECTION_ADVANCED_PRECISION_SPINBOX_WIDTH, C_BTN_GREEN)
+                       SECTION_ANALYSIS_SAMPLE_MAX, SECTION_ADVANCED_PRECISION_SPINBOX_WIDTH, C_UI_ACCENT_GREEN)
 from source_behavior_fixtures import clean_widgets as clean_widgets
 from ui_components.appearance_section_mixin import AppearanceSectionMixin, _SectionProfileWorker
 from ui_components.section_control_dialog import SectionControlDialog, SectionAdvancedPage
@@ -69,7 +69,7 @@ def test_section_axis_and_position_controls_share_the_same_start(dialogs):
     QApplication.processEvents()
     assert control.minus_button.x() == control.axis_buttons["X"].x()
     position_controls = (control.minus_button, control.plus_button, control.spin)
-    assert len({widget.y() for widget in position_controls}) == 1
+    assert len({widget.mapTo(control, QPoint()).y() for widget in position_controls}) == 1
     assert len({widget.height() for widget in position_controls}) == 1
 
 
@@ -216,7 +216,7 @@ def test_section_advanced_shows_green_progress_bar(dialogs):
     control.resize(920, 680)
     control.show()
     image = dialog.progress_bar.grab().toImage()
-    assert any(image.pixelColor(x, image.height() // 2).name().lower() == C_BTN_GREEN.lower() for x in range(image.width() // 2))
+    assert any(image.pixelColor(x, image.height() // 2).name().lower() == C_UI_ACCENT_GREEN.lower() for x in range(image.width() // 2))
 
 def test_section_advanced_buttons_labels_alignment_and_steppers(dialogs):
     _, control, dialog = dialogs
@@ -352,37 +352,17 @@ def test_display_dialog_section_cut_controls_stay_inline(appearance):
     assert appearance["surface_mesh_edge_opacity"] == window.surface_mesh_edge_opacity
 
 
-def test_tetrahedral_section_always_uses_cell_edges():
-    import pyvista as pv
-    from services.result import Result
-    from unittest.mock import patch
-    host = RenderMixin()
-    host.section_enabled = True
-    host.current_solid_mesh = object()
-    host.current_section_volume_edges_actor = None
-    host.plotter = SimpleNamespace(renderer=Mock())
-    normal, origin = (0, 0, 1), (0, 0, 0)
-    host._section_plane_definition = lambda: (normal, origin)
-    edges = pv.Line((0, 0, 0), (1, 0, 0))
-    with patch("services.tetrahedral_section_mesh.tetrahedral_section_edges", return_value=Result.ok(edges)) as section:
-        host._sync_solid_volume_section()
-    section.assert_called_once_with(host.current_solid_mesh, normal, origin)
-    actor = host.current_section_volume_edges_actor
-    assert actor is not None
-    assert actor.GetMapper().GetInput().GetNumberOfCells() == edges.n_cells
-    host.plotter.renderer.AddActor.assert_called_once_with(actor)
-
-
-def test_cut_face_prefers_exact_signed_field_and_avoids_fill_holes(monkeypatch):
+def test_cut_face_and_area_follow_surface_even_with_a_legacy_field(monkeypatch):
     import pyvista as pv
     host = RenderMixin()
-    host.current_mesh = pv.Cube().triangulate()
-    expected = pv.Plane().triangulate()
-    host._cross_section_field_mesh = Mock(return_value=expected)
-    host._cross_section_lines = Mock(side_effect=AssertionError("Exact signed field must precede polygon reconstruction"))
+    host.current_mesh = pv.Cube(x_length=2, y_length=3).triangulate()
+    host.current_model = SimpleNamespace(field_view_field=-np.ones((2, 2, 2)), field_view_label="Signed Field",
+                                         grid_min=(0, 0, 0), grid_max=(1, 1, 1))
     monkeypatch.setattr(pv.PolyData, "fill_holes", Mock(side_effect=AssertionError("Slider sections must not rebuild capped geometry")))
     result, exact = host._cross_section_mesh_with_quality((0, 0, 1), (0, 0, 0))
-    assert result is expected and exact
+    assert exact and result.area == pytest.approx(6.0)
+    area, exact = host._cross_section_area_with_quality((0, 0, 1), (0, 0, 0))
+    assert exact and area == pytest.approx(6.0)
 
 
 def test_multiple_section_profile_uses_selected_region_mesh(host):
@@ -518,6 +498,20 @@ def test_section_polygon_fill_preserves_disjoint_boxes(normal):
     assert cap.area == pytest.approx(2.0)
     hits, _ = cap.ray_trace(-np.asarray(normal), np.asarray(normal))
     assert len(hits) == 0, "The gap between disconnected solids must remain empty"
+
+
+def test_surface_section_joins_segments_from_all_mesh_parts(monkeypatch):
+    import pyvista as pv
+
+    monkeypatch.setattr("services.surface_section_cap.native_surface_section", lambda *_: None)
+    cube = pv.Cube(x_length=2, y_length=3).triangulate()
+    parts = [pv.PolyData.from_regular_faces(cube.points[face], np.array([[0, 1, 2]]))
+             for face in cube.regular_faces]
+    host = RenderMixin()
+    host.current_mesh = parts[0]
+    host.current_mesh_parts = parts
+    area, exact = host._cross_section_area_with_quality((0, 0, 1), (0, 0, 0))
+    assert exact and area == pytest.approx(6.0)
 
 
 @pytest.mark.parametrize("checked_axis", [None, "Y"])

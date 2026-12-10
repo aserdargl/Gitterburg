@@ -30,14 +30,27 @@ def graphcalc_workbench_surface_stylesheet() -> str:
 
 def file_picker_stylesheet() -> str:
     return datenburg_stylesheet() + """
+        QFileDialog { background: #F1F5F9; }
         QFileDialog QLabel { color: #475569; }
-        QFileDialog #stackedWidget QAbstractItemView {
-            border: 1px solid #D5DBE2; border-radius: 4px;
+        QFileDialog #fileNameEdit, QFileDialog #fileTypeCombo, QFileDialog #lookInCombo {
+            background: #FFFFFF; color: #0F172A; border: 1px solid #CBD5E1;
+            border-radius: 4px; min-height: 23px; padding: 0 6px;
         }
-        QFileDialog #stackedWidget QAbstractItemView::item { min-height: 22px; }
+        QFileDialog #fileNameEdit:focus, QFileDialog #fileTypeCombo:focus,
+        QFileDialog #lookInCombo:focus { border-color: #3978BE; }
+        QFileDialog #stackedWidget QAbstractItemView {
+            background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 4px;
+            selection-background-color: #D6E8FA; selection-color: #172B4D;
+        }
+        QFileDialog #stackedWidget QAbstractItemView::item { min-height: 23px; }
+        QFileDialog #stackedWidget QHeaderView::section {
+            background: #E8EFF7; color: #334155; padding: 3px 6px; border: 0;
+            border-right: 1px solid #CBD5E1; border-bottom: 1px solid #CBD5E1;
+        }
         QFileDialog QToolButton {
             background: #F1F5F9; border-color: #CBD5E1; min-width: 23px;
         }
+        QFileDialog QToolButton#filePickerLocations { padding: 0 14px 0 6px; }
         QFileDialog QToolButton:hover { background: #EFF6FF; border-color: #93C5FD; }
         QFileDialog QToolButton:checked, QFileDialog QToolButton:pressed {
             background: #DBEAFE; border-color: #93C5FD;
@@ -305,63 +318,3 @@ QToolButton:disabled {
 }
 
 """
-
-
-def configure_button_shadow(button, enabled=True):
-    """Keep buttons flat and preserve unrelated component effects."""
-    from PySide6.QtWidgets import QGraphicsDropShadowEffect
-
-    button.setProperty("subtleButtonShadowEnabled", False)
-    effect = button.graphicsEffect()
-    if isinstance(effect, QGraphicsDropShadowEffect):
-        effect.setEnabled(False)
-
-
-def _update_button_shadow(button, pressed=False):
-    effect = button.graphicsEffect()
-    if effect is not None:
-        effect.setEnabled(bool(button.property("subtleButtonShadowEnabled"))
-                          and button.isEnabled() and not pressed)
-
-
-def install_button_shadows(app):
-    """Install once at the composition root, including later-created dialogs."""
-    from PySide6.QtCore import QEvent, QObject, Qt
-    from PySide6.QtWidgets import QAbstractSpinBox, QPushButton, QToolButton
-
-    if hasattr(app, "_subtle_button_shadow_filter"):
-        return
-
-    class ButtonShadowFilter(QObject):
-        def eventFilter(self, obj, event):
-            if isinstance(obj, (QPushButton, QToolButton)):
-                if event.type() == QEvent.Type.Polish:
-                    # Arrow columns and auto-raised glyphs remain integrated.
-                    parent = obj.parentWidget()
-                    in_stepper = False
-                    while parent is not None:
-                        if isinstance(parent, QAbstractSpinBox) or parent.metaObject().className() in {
-                            "CompactButtonStepper", "CompactDoubleButtonStepper"
-                        }:
-                            in_stepper = True
-                            break
-                        parent = parent.parentWidget()
-                    if (not in_stepper
-                            and not (isinstance(obj, QToolButton) and obj.autoRaise())
-                            and obj.graphicsEffect() is None
-                            and obj.property("_custom_ui_3d_enabled") is not False):
-                        configure_button_shadow(obj)
-                elif event.type() == QEvent.Type.EnabledChange:
-                    if obj.property("subtleButtonShadowConnected"):
-                        _update_button_shadow(obj, obj.isDown())
-            return False
-
-    guard = ButtonShadowFilter(app)
-    app.installEventFilter(guard)
-    app._subtle_button_shadow_filter = guard
-    for widget in app.allWidgets():
-        if isinstance(widget, (QPushButton, QToolButton)) and widget.testAttribute(
-            Qt.WidgetAttribute.WA_WState_Polished
-        ):
-            # Reuse the same eligibility rules for controls created before install.
-            guard.eventFilter(widget, QEvent(QEvent.Type.Polish))

@@ -19,8 +19,8 @@ class SharedInstallationIdentity:
             with self.path.open("x", encoding="ascii") as output:
                 output.write(candidate + "\n")
         except FileExistsError:
-            pass
-        return str(UUID(self.path.read_text(encoding="ascii").strip()))
+            return str(UUID(self.path.read_text(encoding="ascii").strip()))
+        return str(UUID(candidate))
 
 
 class UsageTrackingStore:

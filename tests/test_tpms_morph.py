@@ -8,9 +8,37 @@ import trimesh
 
 from core.libraries import TPMS_FUNCTIONS
 
-from services.tpms_morph_field import MORPH_MODE, VARIANTS, MorphParameters, evaluate_morph, smootherstep
+from services.tpms_morph_field import (
+    MORPH_MODE, REFERENCE_VARIANTS, VARIANTS, MorphParameters, evaluate_morph, sample_morph_grid, smootherstep,
+)
 from services.tpms_morph_mesh import generate_morph, validate_morph_mesh
 from services.model_mesh_parts import iter_model_mesh_parts
+
+
+@pytest.mark.parametrize("material", list(TPMS_FUNCTIONS))
+@pytest.mark.parametrize("variant", [*VARIANTS, *REFERENCE_VARIANTS])
+def test_native_grid_matches_numpy_reference(monkeypatch, material, variant):
+    from services.tpms_morph_field import _RUST_BACKEND
+
+    native = getattr(pytest.importorskip("gitterburg_accel"), "sample_tpms_morph_grid", None)
+    if native is None:
+        pytest.skip("Installed accelerator predates Morph sampling")
+    axes = tuple(np.linspace(-.4, length + .3, count)
+                 for length, count in zip((3., 4., 5.), (7, 8, 9)))
+    for axis, target, fixed in (("X", 1, False), ("Y", 2, True), ("Z", 2, False)):
+        p = MorphParameters(material_1=material, material_2="Gyroid", axis=axis,
+                            start=.5, end=2.5, variant=variant, cell=2.7, cell_2=3.4,
+                            phase_shift=(.1, -.2, .3), phase_target=target, fixed_blend=fixed)
+        monkeypatch.setattr(_RUST_BACKEND, "tpms_morph_sampler", lambda: native)
+        actual = sample_morph_grid(axes, p)
+        monkeypatch.setattr(_RUST_BACKEND, "tpms_morph_sampler", lambda: None)
+        expected = sample_morph_grid(axes, p)
+        for output, reference_values in zip(actual, expected):
+            np.testing.assert_allclose(
+                np.broadcast_to(output, actual[0].shape),
+                np.broadcast_to(reference_values, actual[0].shape),
+                rtol=1e-11, atol=1e-12,
+            )
 
 
 def small_test_mesh(model):
@@ -255,10 +283,11 @@ def test_reported_27_million_point_grid_keeps_requested_spacing(monkeypatch, bud
     requested = MorphParameters.from_values(values)
     assert math.prod(n + 3 for n in module._morph_grid_counts(requested)) == 27_818_127
 
-    def capture(p, cancel_check, *, point_budget, chunked_enabled):
+    def capture(p, cancel_check, *, point_budget, chunked_enabled, plates):
         assert math.prod(n + 3 for n in module._morph_grid_counts(p)) == 27_818_127
         assert point_budget == budget
         assert p.spacing == requested.spacing
+        assert plates is None
         return SimpleNamespace(profile={}, description="Morph")
 
     monkeypatch.setattr(module, "generate_morph", capture)
@@ -266,6 +295,46 @@ def test_reported_27_million_point_grid_keeps_requested_spacing(monkeypatch, bud
         values=values, is_preview=False, point_budget=budget,
         mesh_pts_override=None, cancel_check=None))
     assert not model.profile["morph_grid_spacing_adjusted"]
+
+
+def test_external_end_plates_preserve_the_density_target_of_the_core():
+    from services.tpms_morph_mesh import generate_morph
+    from services.tpms_morph_plates import MorphPlates
+
+    p = MorphParameters(dimensions=(4., 4., 4.), cell=2., spacing=.2, target=.3,
+                        material_2="Gyroid", full_transition=True)
+    plates = MorphPlates.from_values({"morph_plate_bottom": True, "morph_plate_bottom_thickness": 5.,
+                                     "morph_plate_overlap": .2}, p.dimensions)
+    model = generate_morph(p, chunked_enabled=False, plates=plates)
+    assert model.profile["morph_core_height_mm"] == 4.
+    assert model.profile["morph_total_height_mm"] == 9.
+    assert model.profile["morph_density_matched"]
+    assert model.profile["morph_actual_density"] == pytest.approx(.3, abs=.001)
+    assert model.vertices[:, 2].min() == pytest.approx(0.)
+    assert model.vertices[:, 2].max() == pytest.approx(9.)
+    assert model.stats.relative_density == pytest.approx(model.stats.solid_volume / (4 * 4 * 9))
+
+
+def test_sandwich_rounding_matches_across_morph_blocks():
+    from services.tpms_morph_mesh import generate_morph
+    from services.tpms_morph_plates import MorphPlates
+
+    p = MorphParameters(dimensions=(4., 4., 4.), cell=2., spacing=.2, thickness=.3, match_density=False,
+                        material_2="Gyroid", full_transition=True)
+    values = {"sandwich_enabled": True, "sandwich_axis": "x", "sandwich_thickness": .4,
+              "sandwich_size_y": 3.6, "sandwich_size_z": 4.2}
+    sharp = generate_morph(p, chunked_enabled=False, plates=MorphPlates.from_values(values, p.dimensions))
+    rounding = MorphPlates.from_values({**values, "sandwich_rounding_mm": .35}, p.dimensions)
+    rounded = generate_morph(p, chunked_enabled=False, plates=rounding)
+    streamed = generate_morph(p, chunked_enabled=True, block_target_points=2000, plates=rounding)
+    try:
+        assert rounded.stats.solid_volume > sharp.stats.solid_volume
+        assert streamed.profile["generation_blocks"] > 1
+        assert streamed.stats.solid_volume == pytest.approx(rounded.stats.solid_volume, rel=1e-5)
+    finally:
+        streamed.mesh_chunks.close()
+        streamed.solid_field_store.close()
+        streamed.raw_field_store.close()
 
 
 def test_spacing_planner_preserves_small_grids_and_handles_thin_domains():

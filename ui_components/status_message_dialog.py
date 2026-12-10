@@ -82,12 +82,3 @@ class StatusMessageDialog(QDialog):
         layout.setContentsMargins(8, 8, 8, 8)
         layout.addWidget(view)
         return panel
-
-
-def show_status_message(
-    parent: QWidget,
-    message: str,
-    product_information: str = "",
-) -> None:
-    """Show product properties and complete status history in one dialog."""
-    StatusMessageDialog(message, parent, product_information).exec()

@@ -2,7 +2,7 @@
 
 import re
 
-from PySide6.QtCore import QByteArray, QEvent, QRect, Qt
+from PySide6.QtCore import QByteArray, QEvent, QRect, QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea,
@@ -10,7 +10,11 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate, QStyle, QStyleOptionViewItem, QStackedWidget,
 )
 
+from ui_components.form_controls import KEEP_FORM_WIDTH
+
 from ui_components.custom_widgets import _NoScrollComboBox
+from ui_components.navigation_constants import MAIN_MODE_TAB_HEIGHT
+from ui_components.navigation_styles import mode_selector_style
 
 from services.sample_naming import load_rules, sample_name, save_rule
 from services.app_data_paths import app_data_file
@@ -52,7 +56,15 @@ def _walk_layout(layout):
             yield from _walk_layout(item.layout())
 
 
-def form_fields(owner, include_widgets=False):
+def active_mode_form(owner):
+    if not hasattr(owner, "stacked_widget"):
+        return None
+    index = getattr(owner, "page_index_by_mode", {}).get(owner.current_mode)
+    return (owner.stacked_widget.widget(index) if index is not None
+            else owner.stacked_widget.currentWidget())
+
+
+def form_fields(owner, include_widgets=False, *, include_inactive=False):
     """List editable parameters of the active mode, including collapsed groups."""
     if not hasattr(owner, "stacked_widget"):
         return []
@@ -65,9 +77,7 @@ def form_fields(owner, include_widgets=False):
                     if isinstance(widget, QWidget):
                         known[id(widget)] = f"{group}.{index}.{key}"
     result, seen, counts = [], set(), {}
-    index = getattr(owner, "page_index_by_mode", {}).get(owner.current_mode)
-    root = (owner.stacked_widget.widget(index) if index is not None
-            else owner.stacked_widget.currentWidget())
+    root = active_mode_form(owner)
     if root is None:
         return []
     for widget in _walk(root):
@@ -82,7 +92,9 @@ def form_fields(owner, include_widgets=False):
         key = known.get(id(widget))
         if key and key.endswith("_live_preview"):
             continue
-        if not widget.isEnabled() or (hasattr(widget, "isReadOnly") and widget.isReadOnly()):
+        if not include_inactive and (
+            not widget.isEnabled() or (hasattr(widget, "isReadOnly") and widget.isReadOnly())
+        ):
             continue
         if isinstance(widget, QComboBox) and not widget.isEditable() and widget.count() < 2:
             continue
@@ -121,13 +133,6 @@ def form_fields(owner, include_widgets=False):
 
 def naming_snapshot(owner):
     return {"context": naming_context(owner), "values": {key: value for key, _, value in form_fields(owner)}}
-
-
-def record_doe_snapshot(owner, snapshot):
-    from copy import deepcopy
-    if not hasattr(owner, "_doe_parameter_snapshots"):
-        owner._doe_parameter_snapshots = {}
-    owner._doe_parameter_snapshots[snapshot["context"]] = deepcopy(snapshot)
 
 
 def configured_name(owner, snapshot=None):
@@ -178,31 +183,47 @@ class SampleNamingDialog(QDialog):
         from ui_components.sample_naming_blocks import NamingBlocks
         from ui_components.sample_naming_styles import naming_stylesheet, compact_naming_widgets
         super().__init__(owner)
+        self.owner = owner
         self.setObjectName("SampleNamingDialog")
+        self.setWindowFlag(Qt.WindowType.WindowMinMaxButtonsHint)
         self.context = naming_context(owner)
         self.fields = form_fields(owner)
         self.values = {key: value for key, _, value in self.fields}
         self.field_labels = {key: label for key, label, _ in self.fields}
         tr = owner.current_language == "TR"
         self.tr_mode = tr
-        self.setWindowTitle("DoE - " + self.context)
-        self.resize(720, 580)
+        self.setWindowTitle(("Deney Tasarımı" if tr else "Experimental Design") + " · Gitterburg")
+        self.resize(1180, 780)
         self.setMinimumSize(480, 400)
         self.setStyleSheet(naming_stylesheet())
         root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(2, 1, 2, 1)
+        root_layout.setSpacing(2)
+        self.studio_header = QWidget()
+        self.studio_header.setObjectName("DoeHeader")
+        self.studio_header.hide()
+        self.studio_header_layout = QHBoxLayout(self.studio_header)
+        self.studio_header_layout.setContentsMargins(8, 0, 3, 0)
+        self.studio_header_layout.setSpacing(4)
+        self.rename_button = QPushButton("Yeniden adlandır" if tr else "Rename")
+        self.rename_button.setAutoDefault(False)
+        self.studio_header_layout.addStretch()
+        self.studio_header_layout.addWidget(self.rename_button)
+        self.rename_button.clicked.connect(self._open_rename)
+        self.rename_button.setEnabled(False)
+        root_layout.addWidget(self.studio_header)
         self.tabs = QTabWidget()
         self.tabs.setObjectName("SampleSettingsTabs")
         self.tabs.setDocumentMode(True)
         self.tabs.tabBar().setExpanding(False)
         self.naming_page = QWidget()
         self.batch_page = QWidget()
-        self.sample_table_page = QWidget()
         self.tabs.addTab(self.naming_page, "Otomatik isimlendirme" if tr else "Automatic naming")
-        self.tabs.addTab(self.batch_page, "Combination Matrix")
-        self.tabs.addTab(self.sample_table_page, "Numune tablosu" if tr else "Sample table")
+        self.tabs.addTab(self.batch_page, "Deney matrisi" if tr else "DoE")
         root_layout.addWidget(self.tabs, 1)
+        self.batch_layout = QVBoxLayout(self.batch_page)
+        self.batch_layout.setContentsMargins(0, 0, 0, 0)
         self.batch = None
-        self.sample_table = None
         self._pending_close_result = QDialog.DialogCode.Rejected
         outer = QVBoxLayout(self.naming_page)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -227,6 +248,7 @@ class SampleNamingDialog(QDialog):
         self.splitter.addWidget(parameter_panel)
         self._heading(layout, "1  Parametre ekle" if tr else "1  Add parameters")
         self.search = QLineEdit()
+        self.search.setProperty(KEEP_FORM_WIDTH, True)
         self.search.setPlaceholderText("Parametre ara..." if tr else "Search parameters...")
         search_row = QHBoxLayout()
         self.filter_column = _NoScrollComboBox()
@@ -341,6 +363,7 @@ class SampleNamingDialog(QDialog):
         options.addWidget(self.labels)
         layout.addLayout(options)
         self.preview = QLineEdit()
+        self.preview.setProperty(KEEP_FORM_WIDTH, True)
         self.preview.setObjectName("NamingPreview")
         self.preview.setReadOnly(True)
         self.preview.setPlaceholderText("Yukaridan parametre ekleyin" if tr else "Add parameters above")
@@ -382,14 +405,12 @@ class SampleNamingDialog(QDialog):
         self.update_preview()
         self.tabs.currentChanged.connect(self._tab_changed)
         compact_naming_widgets(self)
+        self.studio_header_layout.setContentsMargins(8, 0, 3, 0)
+        self.studio_header_layout.setSpacing(4)
+        self.rename_button.setFixedSize(120 if tr else 100, 25)
         bind_window_size_state(self, "SampleNamingDialog")
 
     def done(self, result):
-        if self.sample_table is not None and self.sample_table._running:
-            self._pending_close_result = result
-            self.sample_table._close_after_stop = True
-            self.sample_table.stop_batch()
-            return
         if self.batch is not None and self.batch._running:
             self._pending_close_result = result
             self.batch._close_after_stop = True
@@ -397,8 +418,6 @@ class SampleNamingDialog(QDialog):
             return
         if self.batch is not None:
             self.batch.done(result)
-        if self.sample_table is not None:
-            self.sample_table.done(result)
         try:
             save_rule(self.context, {"widths": [self.available.columnWidth(column) for column in range(3)],
                                      "splitter": bytes(self.splitter.saveState().toBase64()).decode("ascii")},
@@ -412,59 +431,131 @@ class SampleNamingDialog(QDialog):
         self.tabs.setCurrentIndex(1)
 
     def _tab_changed(self, index):
-        if self.batch is not None:
-            self.batch.action_bar.setVisible(index == 1)
-        if self.sample_table is not None:
-            self.sample_table.action_bar.setVisible(index == 2)
-        if index == 2:
-            self._open_sample_table()
-            return
+        self.buttons.button(QDialogButtonBox.StandardButton.Save).setVisible(index != 1)
+        self.buttons.setVisible(index != 1)
         if index != 1:
             return
-        from ui_components.sample_batch_dialog import SampleBatchDialog
-        from ui_components.sample_naming_styles import compact_naming_widgets
-        if self.batch is None:
-            self.batch = SampleBatchDialog(self.parentWidget(), self.rule(), self.batch_page, embedded=True)
-            layout = QVBoxLayout(self.batch_page)
-            layout.setContentsMargins(0, 0, 0, 0)
-            layout.setSpacing(2)
-            scroll = QScrollArea()
-            scroll.setWidgetResizable(True)
-            scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            scroll.setWidget(self.batch)
-            layout.addWidget(scroll)
-            self.footer_actions.insertWidget(0, self.batch.action_bar)
-            compact_naming_widgets(self)
-            self.batch.runningChanged.connect(self._batch_running_changed)
-            self.batch.readyToClose.connect(lambda: self.done(self._pending_close_result))
-        else:
+        from ui_components.sample_naming_styles import doe_stylesheet
+        self.studio_header.show()
+        self.tabs.tabBar().hide()
+        self.tabs.setStyleSheet("QTabWidget::pane { border: 0; background: transparent; }")
+        self.setObjectName("DoeStudio")
+        if not hasattr(self, "batch_main_tab"):
+            self.setStyleSheet(self.styleSheet() + doe_stylesheet())
+            self._build_workspace_selectors()
+        elif self.batch is not None and self.context == self.batch.context:
             self.batch.set_naming_rule(self.rule())
 
-    def _open_sample_table(self):
-        from ui_components.sample_table import SampleTableDialog
-        if self.sample_table is None:
-            self.sample_table = SampleTableDialog(self.parentWidget(), self.rule(), self.sample_table_page, embedded=True)
-            layout = QVBoxLayout(self.sample_table_page)
-            layout.setContentsMargins(0, 0, 0, 0)
-            scroll = QScrollArea()
-            scroll.setWidgetResizable(True)
-            scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-            scroll.setWidget(self.sample_table)
-            layout.addWidget(scroll)
-            self.footer_actions.insertWidget(0, self.sample_table.action_bar)
-            self.sample_table.runningChanged.connect(self._batch_running_changed)
-            self.sample_table.readyToClose.connect(lambda: self.done(self._pending_close_result))
-            from ui_components.sample_naming_styles import compact_naming_widgets
-            compact_naming_widgets(self)
-            self.sample_table.setMinimumSize(self.sample_table.layout().minimumSize())
-        else:
-            self.sample_table.set_naming_rule(self.rule())
+    def _build_workspace_selectors(self):
+        from mode_catalog import NON_GENERATIVE_MODES
+
+        owner = self.owner
+        excluded = NON_GENERATIVE_MODES | owner.placeholder_modes
+        self._batch_modes = {}
+        self.batch_main_tab = _NoScrollComboBox()
+        self.batch_sub_tab = _NoScrollComboBox()
+        for index, (combo, label, width) in enumerate((
+            (self.batch_main_tab, "Ana sekme" if self.tr_mode else "Main tab", 130),
+            (self.batch_sub_tab, "Alt sekme" if self.tr_mode else "Sub-tab", 165),
+        )):
+            combo.setAccessibleName(label)
+            combo.setFixedSize(width, MAIN_MODE_TAB_HEIGHT)
+            combo.setStyleSheet(mode_selector_style(main=index == 0))
+            self.studio_header_layout.insertWidget(index, combo)
+
+        for key, label in owner.main_tabs:
+            modes = [mode for mode in owner.sub_tabs_by_main[key] if mode not in excluded]
+            if modes:
+                self._batch_modes[key] = modes
+                self.batch_main_tab.addItem(label, key)
+        self.batch_main_tab.setCurrentIndex(max(0, self.batch_main_tab.findData(owner.current_main_tab)))
+        self._populate_batch_sub_tabs()
+        context = f"{self.batch_main_tab.currentData()}/{self.batch_sub_tab.currentData()}"
+        self._load_batch(self.rule() if context == self.context else None)
+        self.batch_main_tab.currentIndexChanged.connect(self._batch_main_tab_changed)
+        self.batch_sub_tab.currentIndexChanged.connect(lambda: self._load_batch())
+
+    def _populate_batch_sub_tabs(self):
+        with QSignalBlocker(self.batch_sub_tab):
+            self.batch_sub_tab.clear()
+            for mode in self._batch_modes.get(self.batch_main_tab.currentData(), ()):
+                self.batch_sub_tab.addItem(self.owner.mode_titles.get(mode, mode), mode)
+                self.batch_sub_tab.setItemData(self.batch_sub_tab.count() - 1, mode, Qt.ItemDataRole.ToolTipRole)
+            self.batch_sub_tab.setCurrentIndex(max(0, self.batch_sub_tab.findData(self.owner.current_mode)))
+
+    def _batch_main_tab_changed(self):
+        self._populate_batch_sub_tabs()
+        self._load_batch()
+
+    def _load_batch(self, rule=None):
+        from ui_components.sample_batch_dialog import SampleBatchDialog
+
+        main_tab, mode = self.batch_main_tab.currentData(), self.batch_sub_tab.currentData()
+        if main_tab is None or mode is None:
+            return
+        context = f"{main_tab}/{mode}"
+        previous = self.batch
+        if previous is not None and (previous._running or previous.context == context):
+            return
+        if previous is not None:
+            previous.done(QDialog.DialogCode.Rejected)
+            self.studio_header_layout.removeWidget(previous.format)
+            previous.format.hide()
+            previous.format.deleteLater()
+            self.batch_layout.removeWidget(previous)
+            previous.hide()
+            previous.deleteLater()
+
+        if self.owner.current_main_tab != main_tab:
+            self.owner.switch_main_tab(main_tab)
+        if self.owner.current_mode != mode:
+            self.owner.switch_sub_tab(mode)
+        if rule is None:
+            rule = load_rules().get(context, {})
+        batch = self.batch = SampleBatchDialog(self.owner, rule, self.batch_page, embedded=True)
+        self.batch_layout.addWidget(batch)
+        batch.layout().removeItem(batch.format_bar)
+        self.studio_header_layout.insertWidget(2, batch.format)
+        batch.format.show()
+        batch.runningChanged.connect(self._batch_running_changed)
+        batch.readyToClose.connect(lambda: self.done(self._pending_close_result))
+        batch.matrixReady.connect(self.rename_button.setEnabled)
+        self.rename_button.setEnabled(False)
+
+    def _open_rename(self):
+        from ui_components.doe_rename import DoeRenameDialog
+
+        if self.batch is None or self.batch.plan is None:
+            return
+        popup = DoeRenameDialog(self, self.batch)
+        try:
+            if popup.exec() != QDialog.DialogCode.Accepted:
+                return
+            rule = popup.rule()
+            try:
+                save_rule(self.batch.context, rule)
+            except OSError as error:
+                self.batch.status.setText(str(error))
+                return
+            if self.batch.context == self.context:
+                self.sequence.clear()
+                for field in rule["fields"]:
+                    self.add_field(field["key"], field["label"])
+                self.separator.setCurrentIndex(self.separator.findData(rule.get("separator", "-")))
+                self.decimal.setCurrentIndex(self.decimal.findData(rule.get("decimal", ".")))
+                self.labels.setChecked(rule.get("labels", False))
+                self.update_preview()
+            self.batch.set_naming_rule(rule)
+            self.batch.build_matrix()
+        finally:
+            popup.deleteLater()
 
     def _batch_running_changed(self, running):
-        for index in range(self.tabs.count()):
-            self.tabs.setTabEnabled(index, not running or index == self.tabs.currentIndex())
+        self.tabs.setTabEnabled(0, not running)
         self.buttons.button(QDialogButtonBox.StandardButton.Save).setEnabled(not running)
+        self.batch_main_tab.setEnabled(not running)
+        self.batch_sub_tab.setEnabled(not running)
+        self.rename_button.setEnabled(not running and self.batch.plan is not None)
 
     @staticmethod
     def _heading(layout, text, object_name="NamingSection"):

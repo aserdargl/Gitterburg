@@ -10,6 +10,8 @@ Use this checklist before and after changing the interface.
 
 ## Layout Safety
 
+- Standard desktop captions use a 35 px row with an `#EFEFEF` background, regular Segoe UI 9.5 pt, a 20 px icon, and contiguous 25 px wide actions. Use the opening button's icon when the button has one. Center artwork on square, DPI-specific canvases for both the caption and the Windows taskbar. Keep the explicitly compact DoE caption heights and each window's saved placement.
+
 - Do not restore a separate vertical command column or its reserved splitter space.
 - Persist the shared `inspector_width`; ignore legacy per-mode width settings.
 - Verify bottom commands and form contents fit at 1360 x 880 and 1120 x 700.
@@ -41,7 +43,7 @@ Use this checklist before and after changing the interface.
 Capture screenshots after UI changes:
 
 ```powershell
-.\.venv\Scripts\python.exe tools\capture_ui_screenshots.py --output artifacts\ui_screenshots\current
+.\.venv\Scripts\python.exe tools\capture_ui_screenshots.py
 ```
 
 The default capture set includes:
@@ -72,7 +74,7 @@ Create or update a reviewed baseline only after manually approving the screensho
 Compare a later run against the baseline:
 
 ```powershell
-.\.venv\Scripts\python.exe tools\compare_ui_screenshots.py tests\ui_baselines artifacts\ui_screenshots\current
+.\.venv\Scripts\python.exe tools\compare_ui_screenshots.py tests\ui_baselines D:/Temp_Test/Gitterburg_test/temp_test/test_x/gitterburg_x/ui_screenshots_x/current_x
 ```
 
 Expected intentional visual changes should be reviewed by eye before updating `tests/ui_baselines`.

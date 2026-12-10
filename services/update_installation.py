@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import shutil
@@ -13,6 +14,29 @@ UPDATE_TASK_NAME = "Gitterburg Automatic Update"
 UPDATE_SCRIPT_NAME = "gitterburg_auto_update.ps1"
 UPDATE_STATE_NAME = "update_state.json"
 APPLICATION_FILES = ("Gitterburg.exe", "_internal")
+
+
+def require_application_stopped(target: Path) -> None:
+    """Check for a running copy of this installation before unpacking setup."""
+    executable = target / APPLICATION_FILES[0]
+    if os.name != "nt" or not executable.is_file():
+        return
+    running = subprocess.run([
+        "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+        "ConvertTo-Json -Compress -InputObject @(Get-Process -Name Gitterburg "
+        "-ErrorAction SilentlyContinue | Select-Object Id,Path)",
+    ], check=True, capture_output=True, encoding="utf-8", creationflags=subprocess.CREATE_NO_WINDOW)
+    executable = executable.resolve()
+    process_ids = ", ".join(
+        str(process["Id"]) for process in json.loads(running.stdout)
+        if process["Path"] and Path(process["Path"]).resolve() == executable
+    )
+    if process_ids:
+        raise RuntimeError(
+            f"Gitterburg is still running (PID {process_ids}). Close Gitterburg and try again. "
+            "If no window is visible, check the Details tab in Task Manager for Gitterburg.exe."
+        )
 
 
 def replace_application(source: Path, target: Path, *, allow_repair: bool = False) -> None:

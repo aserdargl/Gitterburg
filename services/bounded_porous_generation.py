@@ -6,7 +6,7 @@ from time import perf_counter
 import numpy as np
 
 from core.analysis import MeshStats
-from core.surface_extraction_context import active_surface_extractor,use_surface_extractor
+from core.surface_extraction_context import active_surface_extractor
 from core.tiled_generation_context import use_tiled_generation
 from services.disk_mesh_chunks import DiskMeshChunks
 from services.disk_porous_fields import DiskPorousFields
@@ -110,6 +110,7 @@ def _build_binary_model(binary,visual,runner,generator,values,target,cancel_chec
 
     geometry=_geometry(binary.shape,runner.lengths,values)
     state=TiledModelState(target,runner.directory,cancel_check)
+    state.porous_tile_generator = runner.porous_tile_generator
     state.shape=geometry["shape"]
     state.lengths=geometry["lengths"]
     state.cell=state.lengths.copy()
@@ -144,7 +145,6 @@ def _build_binary_model(binary,visual,runner,generator,values,target,cancel_chec
                     indices.append(np.clip(index,0,n-1))
                 vx,vy,vz=np.meshgrid(*valid,indexing="ij",sparse=True)
                 core=binary.read(np.ix_(*indices)) & vx & vy & vz
-                original_core=core
                 footprint=None
                 panel=None
                 if geometry["thickness"]>0:
@@ -178,13 +178,19 @@ def _build_binary_model(binary,visual,runner,generator,values,target,cancel_chec
                 layer=boundary_layer_mask(*object_xyz,tuple(geometry["object_lengths"]),values)
                 if panel is not None:
                     mask |= (panel<=0)|core
-                mask |= layer
-                core=(core & mask)|layer
-                signed=np.where(core,-1.,1.).astype(np.float32)
-                signed[~mask]=1.
+                if state.porous_tile_generator is not None:
+                    def contour(signed):
+                        return state.extract(signed, *xyz, raw_contour=True)
+
+                    mask, (signed, vertices, faces) = state.porous_tile_generator(core, mask, layer, contour)
+                else:
+                    mask |= layer
+                    core = (core & mask) | layer
+                    signed = np.where(core, -1., 1.).astype(np.float32)
+                    signed[~mask] = 1.
+                    vertices, faces = state.extract(signed, *xyz)
                 state.mask=mask
                 state.peak_points=max(state.peak_points,signed.size)
-                vertices,faces=state.extract(signed,*xyz)
                 vertices=quantize_vertices_to_fdm_layers(vertices,values)
                 raw.append(MeshChunk(vertices,faces))
                 visible=visual.read(np.ix_(*indices))

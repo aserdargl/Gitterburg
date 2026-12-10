@@ -8,23 +8,12 @@ from dataclasses import asdict
 os.environ.setdefault("QT_QPA_PLATFORM", "windows" if os.name == "nt" else "offscreen")
 
 import numpy as np
+import pytest
 from PySide6.QtTest import QTest
-from PySide6.QtCore import QTimer, Qt
-from PySide6.QtWidgets import QApplication, QDialogButtonBox, QInputDialog, QPushButton
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtWidgets import QApplication, QInputDialog, QLineEdit, QPushButton
 
 from services.workspace_objects import OBJECTS_STATE_KEY, object_surface, snapshot_surface
-from ui_components.button_layout_constants import STANDARD_ACTION_BUTTON_MIN_WIDTH, STANDARD_BUTTON_TEXT_PADDING
-
-
-def _accept_object_name(dialog, name):
-    buttons = dialog.findChild(QDialogButtonBox).buttons()
-    assert len(buttons) == 2
-    assert buttons[0].minimumWidth() == buttons[1].minimumWidth()
-    for button in buttons:
-        assert button.minimumWidth() >= STANDARD_ACTION_BUTTON_MIN_WIDTH
-        assert button.minimumWidth() >= button.fontMetrics().horizontalAdvance(button.text()) + STANDARD_BUTTON_TEXT_PADDING
-    dialog.setTextValue(name)
-    return QInputDialog.DialogCode.Accepted
 
 
 def _wait(window):
@@ -36,7 +25,7 @@ def _wait(window):
     assert not getattr(window, "_gui_slice_tasks", set()), window.status.text()
 
 
-def test_solid_menu_to_texture_and_project_reopen(monkeypatch, tmp_path):
+def test_objects_dropdown_transfer_and_project_reopen(monkeypatch, tmp_path):
     from application_composition import build_default_main_window_dependencies
     from branding import active_brand
     from main_ui import GitterburgApp
@@ -64,37 +53,82 @@ def test_solid_menu_to_texture_and_project_reopen(monkeypatch, tmp_path):
     app.processEvents()
     try:
         objects_button = window.workspace_objects_button
-        for family in ("lattice", "tpms", "porous", "multiple", "regions", "texture", "printing"):
+        control = window.workspace_objects_control
+        for family in ("lattice", "tpms", "porous", "multiple", "regions", "texture", "fdm", "sla"):
             window.switch_main_tab(family)
-            app.processEvents()
+            QTest.qWait(60)
             assert objects_button.isVisible()
-            assert objects_button.parentWidget().rect().contains(objects_button.geometry())
-        opened_menus = []
-
-        def close_objects_menu():
-            opened_menus.append(objects_button.menu().isVisible())
-            objects_button.menu().close()
-
-        QTimer.singleShot(200, close_objects_menu)
+            bar = window.feature_workbench.command_bar
+            assert bar.rect().contains(control.geometry()), (family, bar.size(), control.geometry())
         QTest.mouseClick(objects_button, Qt.MouseButton.LeftButton)
-        QTest.qWait(250)
-        assert opened_menus == [True]
+        panel = window.workspace_objects_window
+        assert panel.isVisible() and panel.windowType() == Qt.WindowType.Popup
+        assert panel.geometry().bottom() < control.mapToGlobal(QPoint()).y()
+        assert objects_button.isChecked()
+        QTest.mouseClick(objects_button, Qt.MouseButton.LeftButton)
+        assert not panel.isVisible() and not objects_button.isChecked()
+        objects_button.click()
+        assert panel.isVisible() and objects_button.isChecked()
+        QTest.mouseClick(window.header_frame, Qt.MouseButton.LeftButton)
+        assert not panel.isVisible() and not objects_button.isChecked()
+        objects_button.click()
+        QTest.keyClick(window.workspace_object_list, Qt.Key.Key_Escape)
+        assert not panel.isVisible() and not objects_button.isChecked()
         window.switch_main_tab("lattice")
         app.processEvents()
-        assert window.sticky_output_btn.menu().actions()[-2].menu() is window.workspace_objects_menu
-        assert window.sticky_output_btn.menu().actions()[-1].objectName() == "sampleSettingsAction"
-        assert not window.findChildren(QPushButton, "workspaceObjectsPlusButton")
+        assert window.feature_workbench.command_bar.isAncestorOf(objects_button)
         assert not window.findChildren(QPushButton, "sampleNamingButton")
-        menu = objects_button.menu()
-        add, send, delete, separator = menu.actions()
+        entries = window.workspace_object_list
+        add = window.workspace_object_add_button
+        open_object = window.workspace_object_open_button
+        delete = window.workspace_object_delete_button
+        assert not open_object.isEnabled()
         assert not delete.isEnabled()
-        assert not separator.isVisible()
         window.feature_workbench.begin_solid("box")
         window.feature_workbench.apply_solid_properties(window.feature_workbench.pending_solid_spec)
         source = window.current_model
         points = source.vertices.copy()
-        monkeypatch.setattr(QInputDialog, "exec", lambda dialog: _accept_object_name(dialog, "My box"))
-        send.trigger()
+        def unexpected_name_dialog(dialog):
+            pytest.fail("Adding an object opened a naming dialog")
+
+        monkeypatch.setattr(QInputDialog, "exec", unexpected_name_dialog)
+        default_name = f"{window.current_mode} 01"
+        QTest.mouseClick(add, Qt.MouseButton.LeftButton)
+        _wait(window)
+        assert not panel.isVisible() and not objects_button.isChecked()
+        assert not add.text() and not add.icon().isNull()
+        assert window._workspace_object_feedback.isActive()
+        assert control.grab().save(str(tmp_path / "objects_saved.png"))
+        QTest.qWait(1300)
+        assert add.text() == "+"
+        objects_button.click()
+        assert panel.isVisible()
+        item = entries.currentItem()
+        identifier = item.data(Qt.ItemDataRole.UserRole)
+        assert library.entries() == [(identifier, default_name)]
+        point = entries.visualItemRect(item).center()
+        QTest.mouseClick(entries.viewport(), Qt.MouseButton.LeftButton, pos=point)
+        QTest.mouseDClick(entries.viewport(), Qt.MouseButton.LeftButton, pos=point)
+        editor = entries.findChild(QLineEdit)
+        assert editor is not None
+        assert editor.parentWidget() is entries.viewport()
+        assert not editor.hasFrame()
+        assert entries.visualItemRect(item).contains(editor.geometry())
+        assert panel.grab().save(str(tmp_path / "objects_inline_rename.png"))
+        QTest.keyClicks(editor, "Cancelled")
+        QTest.keyClick(editor, Qt.Key.Key_Escape)
+        app.processEvents()
+        assert library.entries() == [(identifier, default_name)]
+        QTest.mouseDClick(entries.viewport(), Qt.MouseButton.LeftButton, pos=point)
+        editor = entries.viewport().focusWidget()
+        assert isinstance(editor, QLineEdit)
+        QTest.keyClicks(editor, "My box")
+        QTest.keyClick(editor, Qt.Key.Key_Return)
+        app.processEvents()
+        assert library.entries() == [(identifier, "My box")]
+        window.switch_main_tab("texture")
+        window.switch_sub_tab("Texture Studio")
+        open_object.click()
         _wait(window)
         assert window.current_mode == "Texture Studio", window.status.text()
         assert len(library.entries()) == 1, window.status.text()
@@ -104,10 +138,13 @@ def test_solid_menu_to_texture_and_project_reopen(monkeypatch, tmp_path):
         record = library.get(library.entries()[0][0])
         np.testing.assert_array_equal(object_surface(record).value.points, points)
         # Store the edited Texture result as another independent object.
-        add.trigger()
+        panel.close()
+        add.click()
         _wait(window)
         assert len(library.entries()) == 2
-        assert [action.text() for action in menu.actions()[4:]] == ["My box", "My box-02"]
+        assert not panel.isVisible()
+        objects_button.click()
+        assert [entries.item(i).text() for i in range(entries.count())] == ["Texture Studio 02", "My box"]
         path = tmp_path / "objects.ald.json"
         window._write_project_file(str(path))
         _wait(window)
@@ -119,22 +156,28 @@ def test_solid_menu_to_texture_and_project_reopen(monkeypatch, tmp_path):
         _wait(window)
         assert window.current_project_path == str(other_project)
         assert len(library.entries()) == 2, window.status.text()
-        menu.aboutToShow.emit()
-        menu.actions()[4].trigger()
+        window.show_workspace_objects()
+        entries.setCurrentRow(1)
+        open_object.click()
         _wait(window)
         np.testing.assert_array_equal(window.current_mesh.points, points)
-        # Add Object runs full TPMS production when there is no completed product.
+        # The shortcut requires a current surface. The product action can still generate one.
         window.switch_main_tab("tpms")
         window.switch_sub_tab("Normal")
         for key, value in (("length", "4"), ("width", "4"), ("height", "4"), ("cell", "2"), ("mesh", "0.5")):
-            control = window.inputs.get(f"Normal_{key}")
-            if control is not None and hasattr(control, "setText"):
-                control.setText(value)
+            field = window.inputs.get(f"Normal_{key}")
+            if field is not None and hasattr(field, "setText"):
+                field.setText(value)
         window.current_model = None
         window.current_mesh = None
         window.current_product_cache_key = None
-        monkeypatch.setattr(QInputDialog, "exec", lambda dialog: _accept_object_name(dialog, "TPMS sample"))
-        add.trigger()
+        tpms_default_name = f"{window.current_mode} 03"
+        panel.close()
+        add.click()
+        _wait(window)
+        assert len(library.entries()) == 2 and add.text() == "+"
+        assert not window.generation_lifecycle.has_active_thread()
+        window.add_workspace_object()
         deadline = time.monotonic() + 60
         while (window.generation_lifecycle.has_active_thread() or window._background_tasks) and time.monotonic() < deadline:
             app.processEvents()
@@ -144,53 +187,64 @@ def test_solid_menu_to_texture_and_project_reopen(monkeypatch, tmp_path):
         record = library.get(library.entries()[-1][0])
         surface = object_surface(record).value
         assert surface.n_cells > 12
-        assert separator.isVisible()
-        assert menu.actions()[-1].data() == record.identifier
+        assert entries.currentItem().data(Qt.ItemDataRole.UserRole) == record.identifier
 
         window.switch_main_tab("texture")
         window.switch_sub_tab("Pattern")
-        menu.actions()[-1].trigger()
+        open_object.click()
         _wait(window)
         assert window.current_mode == "Pattern"
         np.testing.assert_array_equal(window.current_mesh.points, surface.points)
 
-        window.switch_main_tab("printing")
-        menu.actions()[-1].trigger()
+        window.switch_main_tab("fdm")
+        open_object.click()
         _wait(window)
-        assert window.current_main_tab == "printing"
+        assert window.current_main_tab == "fdm"
         assert window.current_mode == "FDM"
         np.testing.assert_array_equal(window.current_mesh.points, surface.points)
-        np.testing.assert_array_equal(window.printing_target_model.vertices, surface.points)
-        assert "TPMS sample" in window.printing_target_summary_label.text()
+        assert window.current_model is None
         assert window.apply_fdm_printing_settings()
         _wait(window)
         assert "fdm_printing" in window.current_model.profile
 
-        def capture_objects_menu():
-            menu.grab().save(str(tmp_path / "objects_menu.png"))
-            menu.close()
+        window.switch_main_tab("sla")
+        open_object.click()
+        _wait(window)
+        plate = window.sla_slicer_controls.plate
+        # Without a selected group the opened object lands ungrouped on the build plate.
+        from ui_components.sla_plate_controls import _SPECIMEN_ROLE
+        specimen_item = plate.tree.currentItem()
+        assert specimen_item is not None and specimen_item.data(0, _SPECIMEN_ROLE) is not None
+        assert plate.has_specimens()
+        np.testing.assert_array_equal(window.current_mesh.points, surface.points)
 
-        QTimer.singleShot(200, capture_objects_menu)
+        assert entries.currentItem().data(Qt.ItemDataRole.UserRole) == record.identifier
+        window.show_workspace_objects()
+        assert panel.grab().save(str(tmp_path / "objects_window.png"))
+        assert control.grab().save(str(tmp_path / "objects_control.png"))
+        panel.close()
+        assert not panel.isVisible()
+        assert not objects_button.isChecked()
         QTest.mouseClick(objects_button, Qt.MouseButton.LeftButton)
-        QTest.qWait(250)
-        assert (tmp_path / "objects_menu.png").is_file()
-        assert menu.actions()[-1].isChecked()
+        assert panel.isVisible()
+        assert panel.geometry().bottom() < control.mapToGlobal(QPoint()).y()
 
         window.switch_main_tab("texture")
-        menu.actions()[4].trigger()
+        entries.setCurrentRow(2)
+        open_object.click()
         _wait(window)
         selected_id = library.entries()[0][0]
         deleted_record = library.get(selected_id)
         displayed_mesh = window.current_mesh
-        assert menu.actions()[4].isChecked()
-        delete.trigger()
+        assert entries.currentRow() == 2
+        delete.click()
         _wait(window)
         assert library.get(selected_id) is None
         assert library.get(record.identifier) is not None
         assert window.current_mesh is displayed_mesh
         assert len(library.entries()) == 2
         assert not delete.isEnabled()
-        assert all(action.data() != selected_id for action in menu.actions())
+        assert all(entries.item(i).data(Qt.ItemDataRole.UserRole) != selected_id for i in range(entries.count()))
 
         legacy = snapshot_surface(displayed_mesh, "Legacy box", "Normal", {}).value
         state[OBJECTS_STATE_KEY] = [asdict(deleted_record), asdict(legacy)]
@@ -200,10 +254,12 @@ def test_solid_menu_to_texture_and_project_reopen(monkeypatch, tmp_path):
         _wait(window)
         assert window.current_project_path == str(legacy_project)
         assert library.contains(legacy.identifier)
+        assert entries.findItems("Legacy box", Qt.MatchFlag.MatchExactly)
         assert not library.contains(selected_id)
         window.current_language = "TR"
         window.refresh_workspace_object_labels()
-        assert (menu.title(), add.text(), delete.text()) == ("Nesneler", "Nesne ekle...", "Nesneyi sil")
+        assert (objects_button.accessibleName(), delete.text()) == ("Nesneler", "Sil")
+        assert add.accessibleName() == "G\u00f6r\u00fcnen modeli Nesneler'e ekle"
     finally:
         window.close()
         window.deleteLater()
@@ -212,8 +268,13 @@ def test_solid_menu_to_texture_and_project_reopen(monkeypatch, tmp_path):
     reopened = new_window()
     try:
         assert not reopened.current_project_path
-        assert [action.text() for action in reopened.workspace_objects_menu.actions()[4:]] == [
-            "My box-02", "TPMS sample", "Legacy box",
+        reopened.show()
+        app.processEvents()
+        reopened.show_workspace_objects()
+        app.processEvents()
+        entries = reopened.workspace_object_list
+        assert [entries.item(i).text() for i in range(entries.count())] == [
+            "Legacy box", tpms_default_name, "Texture Studio 02",
         ]
     finally:
         reopened.close()

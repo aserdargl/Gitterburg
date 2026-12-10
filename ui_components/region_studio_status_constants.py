@@ -6,13 +6,13 @@ REGION_STUDIO_DEFAULT_WARNING_RECOMMENDATION = "Use lower mesh or larger cell si
 REGION_STUDIO_STATUS_EN_TEMPLATE = (
     "{prefix} | Surface Area: {surface_area:.3f} mm^2 | "
     "Solid Volume: {solid_volume:.4f} mm^3 | "
-    "Density: {density:.2f}% | Porosity: {porosity:.2f}% | Faces: {faces}{resolution_summary}"
+    "Volume Fraction: {volume_fraction:.4f} | Density: {density:.2f}% | Porosity: {porosity:.2f}% | Faces: {faces}{resolution_summary}"
 )
 REGION_STUDIO_STATUS_NO_STATS_TEMPLATE = "{prefix} | Faces: {faces}{resolution_summary}"
 REGION_STUDIO_STATUS_TR_TEMPLATE = (
     "{prefix} | Yuzey Alani: {surface_area:.3f} mm^2 | "
     "Kati Hacim: {solid_volume:.4f} mm^3 | "
-    "Yogunluk: {density:.2f}% | Porozite: {porosity:.2f}% | Faces: {faces}{resolution_summary}"
+    "Hacim Orani: {volume_fraction:.4f} | Yogunluk: {density:.2f}% | Porozite: {porosity:.2f}% | Faces: {faces}{resolution_summary}"
 )
 REGION_STUDIO_WARNING_APPLIED_TEMPLATE = (
     "Uygulanan: mesh {requested_mesh} -> {applied_mesh}, "

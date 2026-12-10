@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QStyle
+from PySide6.QtCore import QSignalBlocker
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QStyle, QTabBar
 
 from constants import C_BTN_BEIGE, C_BTN_BLUE, C_BTN_GREEN, C_BTN_RED
+from modules.printing.catalog import FDM_MAIN_TAB
 from services.application_edition_constants import PUBLIC_RELEASE_CAD_MAIN_TAB_ID
 from services.application_edition_policy import is_main_tab_available
 from .compact_button_tooltips import set_language_button_purpose
@@ -34,7 +36,6 @@ class WorkbenchToolbar:
 
     def build(self) -> QFrame:
         """Build the command bar without a separate menu row."""
-        self.app.build_workspace_objects_menu()
         frame = self._frame()
         layout = self._layout(frame)
         self._create_compatibility_labels()
@@ -83,17 +84,22 @@ class WorkbenchToolbar:
         return button
 
     def _create_secondary_actions(self) -> None:
+        self.app.btn_doe = self._main_tab_action("DoE", self.app.open_sample_settings)
+        self.app.btn_doe.setObjectName("DoeTabAction")
+        self.app.btn_doe.setStyleSheet(main_tab_action_style(selector="QPushButton#DoeTabAction"))
         self.app.btn_settings = self._main_tab_action("Settings", self.app.open_theme_dialog)
+        self.app.btn_rustmesh = self._main_tab_action("RustMesh", self.app.open_rustmesh)
+        self.app.btn_rustmesh.setFixedWidth(78)
+        self.app.btn_rustmesh.setObjectName("RustMeshButton")
+        self.app.btn_rustmesh.setStyleSheet(main_tab_action_style(selector="QPushButton#RustMeshButton"))
         self.app.btn_about = self._main_tab_action("About", self.app.show_about)
-        for button, icon, purpose in (
-            (self.app.btn_settings, QStyle.StandardPixmap.SP_FileDialogDetailedView, "Settings"),
-            (self.app.btn_about, QStyle.StandardPixmap.SP_MessageBoxInformation, "About"),
-        ):
-            button.setText("")
-            button.setIcon(button.style().standardIcon(icon))
-            button.setToolTip(purpose)
-            button.setAccessibleName(purpose)
-            button.setFixedWidth(28)
+        self.app.btn_about.setFixedWidth(68)
+        settings = self.app.btn_settings
+        settings.setText("")
+        settings.setIcon(settings.style().standardIcon(QStyle.StandardPixmap.SP_FileDialogDetailedView))
+        settings.setToolTip("Settings")
+        settings.setAccessibleName("Settings")
+        settings.setFixedWidth(28)
         self.app.btn_academics = self._hidden_button("Science", self.app.show_academics)
         self.app.btn_en = self._language_button("EN")
         self.app.btn_tr = self._language_button("TR")
@@ -128,7 +134,17 @@ class WorkbenchToolbar:
         self._add_separator(layout)
 
     def _add_main_navigation(self, layout: QHBoxLayout) -> None:
-        layout.addWidget(self.app.main_tab_bar)
+        bar = self.app.main_tab_bar
+        fdm_index = next(
+            (index for index in range(bar.count()) if bar.tabData(index) == FDM_MAIN_TAB[0]),
+            bar.count(),
+        )
+        # Reserve a native tab slot while keeping DoE a separately focusable action.
+        with QSignalBlocker(bar):
+            doe_index = bar.insertTab(fdm_index, "")
+            bar.setTabEnabled(doe_index, False)
+            bar.setTabButton(doe_index, QTabBar.ButtonPosition.LeftSide, self.app.btn_doe)
+        layout.addWidget(bar)
 
     def _project_buttons(self) -> tuple[QPushButton, ...]:
         return (
@@ -140,14 +156,10 @@ class WorkbenchToolbar:
 
     def _add_utility_actions(self, layout: QHBoxLayout) -> None:
         layout.addStretch(1)
-        objects = self.app.build_workspace_objects_button()
-        objects.setFixedSize(76, MAIN_MODE_TAB_HEIGHT)
-        objects.setProperty("_gitterburg_keep_button_size", True)
-        objects.setStyleSheet(main_tab_action_style())
-        layout.addWidget(objects)
         self.app.btn_region_designer.setFixedWidth(68)
         if self.app.btn_region_designer.isEnabled():
             layout.addWidget(self.app.btn_region_designer)
+        layout.addWidget(self.app.btn_rustmesh)
         layout.addWidget(self.app.btn_about)
         layout.addWidget(self.app.btn_settings)
 
@@ -162,16 +174,26 @@ class WorkbenchToolbar:
         available = frame.width() - margins.left() - margins.right() - occupied - layout.spacing() * (layout.count() - 1)
         width = max(56, min(MAIN_MODE_TAB_TOTAL_WIDTH, available // max(1, bar.count()) - 1))
         compact = width < 86
-        for i, (tab_id, label) in enumerate(self.app.main_tabs):
-            short = {"lattice": "Lattice", "printing": "Printing"}.get(tab_id, label)
+        labels = dict(self.app.main_tabs)
+        for i in range(bar.count()):
+            tab_id = bar.tabData(i)
+            if tab_id not in labels:
+                continue
+            label = labels[tab_id]
+            short = "Lattice" if tab_id == "lattice" else label
             if width < 75 and tab_id == "advanced":
                 short = "Adv."
             target = short if compact else label
             if bar.tabText(i) != target:
                 bar.setTabText(i, target)
             bar.setTabToolTip(i, label)
-            bar.setAccessibleName("Mode")
-        style = mode_navigation_stylesheet() + f"QTabBar#MainModeTabs::tab {{ width: {width - 12}px; }}"
+        bar.setAccessibleName("Mode")
+        style = mode_navigation_stylesheet() + (
+            f"QTabBar#MainModeTabs::tab {{ width: {width - 12}px; }}"
+            f"QTabBar#MainModeTabs::tab:disabled {{ width: {width}px; height: {MAIN_MODE_TAB_HEIGHT}px; "
+            "background: transparent; border: none; padding: 0; }"
+        )
+        self.app.btn_doe.setFixedWidth(width)
         if bar.styleSheet() != style:
             bar.setStyleSheet(style)
         bar.setFixedWidth((width + 1) * bar.count())

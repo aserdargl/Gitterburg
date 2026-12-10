@@ -4,6 +4,8 @@ import re
 
 from PySide6.QtWidgets import QWidget
 
+from .gui_slices import drain_slices
+
 INSPECTOR_MIN_FONT_PT = 10
 _MIN_FONT_RULE = f"\nQWidget {{ font-size: {INSPECTOR_MIN_FONT_PT}pt; }}"
 _FONT_SIZE = re.compile(r"(font-size\s*:\s*)(\d+(?:\.\d+)?)\s*(px|pt)\b", re.IGNORECASE)
@@ -20,7 +22,7 @@ def enforce_inspector_font(widget: QWidget) -> None:
     # Navigation normalization must keep the final inspector size instead of
     # lowering it and making this event-driven enforcer restyle it again.
     widget._gitterburg_inspector_min_font_pt = INSPECTOR_MIN_FONT_PT
-    adjusted = _minimum_font_stylesheet(widget)
+    adjusted = minimum_font_stylesheet(widget)
     if adjusted != widget.styleSheet():
         widget.setStyleSheet(adjusted)
     widget.ensurePolished()
@@ -39,16 +41,21 @@ def enforce_inspector_font(widget: QWidget) -> None:
 
 def prepare_inspector_fonts(root: QWidget) -> None:
     """Correct local rules before polishing the containing widget tree."""
+    drain_slices(prepare_inspector_font_steps(root))
+
+
+def prepare_inspector_font_steps(root: QWidget):
     for widget in (root, *root.findChildren(QWidget)):
-        adjusted = _minimum_font_stylesheet(widget)
+        adjusted = minimum_font_stylesheet(widget)
         if adjusted != widget.styleSheet():
             widget.setStyleSheet(adjusted)
+        yield
 
 
-def _minimum_font_stylesheet(widget: QWidget) -> str:
+def minimum_font_stylesheet(widget: QWidget, style: str | None = None) -> str:
     def minimum_size(match):
         size = float(match[2])
         points = size if match[3].lower() == "pt" else size * 72.0 / widget.logicalDpiY()
         return f"{match[1]}{INSPECTOR_MIN_FONT_PT}pt" if points < INSPECTOR_MIN_FONT_PT else match[0]
 
-    return _FONT_SIZE.sub(minimum_size, widget.styleSheet())
+    return _FONT_SIZE.sub(minimum_size, widget.styleSheet() if style is None else style)

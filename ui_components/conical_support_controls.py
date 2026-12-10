@@ -8,7 +8,8 @@ from PySide6.QtWidgets import (
     QSpinBox, QVBoxLayout, QWidget,
 )
 
-from localization import UI_LABELS
+from ui_components.form_controls import with_stepper_unit
+
 from services.conical_supports import (
     DELETED_SUPPORT_COUNT_KEY, MAX_SUPPORT_SITES, SUPPORT_REQUEST_KEY, SUPPORTS_KEY, SupportSettings,
     add_conical_supports, editable_supports, remove_conical_support, support_at_triangle, support_source,
@@ -39,7 +40,12 @@ class ConicalSupportControls(QObject):
         self.section.use_compact_header()
         self.section.setToolTip("Open to enable conical print supports. Close to remove them.")
         self.section.hide()
-        body = self.section.layout()
+        # Park the form while collapsed so changing tabs only moves its header.
+        self.form_body = QWidget(window.left_panel)
+        self.form_body.hide()
+        body = QVBoxLayout(self.form_body)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(self.section.layout().spacing())
         actions = QHBoxLayout()
         self.delete_button = QPushButton("Delete")
         self.delete_button.setCheckable(True)
@@ -64,7 +70,7 @@ class ConicalSupportControls(QObject):
             field.setAccessibleName(label)
             field.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             field.installEventFilter(self)
-            form.addRow(label, field)
+            form.addRow(label, with_stepper_unit(field))
             self.fields[key] = field
             self._bind(f"{SUPPORTS_KEY}_{key}", field)
             field.valueChanged.connect(self.schedule)
@@ -77,7 +83,7 @@ class ConicalSupportControls(QObject):
         self.message.setWordWrap(True)
         self.message.setFixedHeight(38)
         body.addWidget(self.message)
-        for widget in (self.section, *self.section.findChildren(QWidget)):
+        for widget in (self.section, self.form_body, *self.form_body.findChildren(QWidget)):
             enforce_inspector_font(widget)
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
@@ -96,47 +102,29 @@ class ConicalSupportControls(QObject):
         stack = self.window.stacked_widget
         if mode not in self.window._created_mode_pages or stack.currentIndex() != self.window.page_index_by_mode[mode]:
             return
+        if mode in {"SLA", "FDM"}:
+            self.section.hide()
+            return
         page = stack.currentWidget()
         if page not in self._page_mounts:
             self._page_mounts[page] = self._make_page_mount(mode, page)
         mount = self._page_mounts[page]
         if self.section.parentWidget() is not mount:
             mount.layout().addWidget(self.section)
-            self.section.show()
+        self.section.show()
 
     def _make_page_mount(self, mode, page):
-        meta = self.window.page_meta.setdefault(mode, {})
-        advanced = meta.get("advanced_group")
-        inspector = self.window._grouped_inspectors.get(mode)
-        if advanced is None and inspector is not None:
-            panel = inspector.advanced_panel_layout()
-            if panel is not None:
-                return self._add_mount(panel)
-        if advanced is None:
-            content = page.widget() if isinstance(page, QScrollArea) else page
-            layout = content.layout() or QVBoxLayout(content)
-            title = UI_LABELS[self.window.current_language]["inspector_advanced"]
-            advanced = CollapsibleGroupBox(title, content, collapsed=True)
-            if inspector is not None:
-                advanced.use_compact_header()
-            enforce_inspector_font(advanced)
-            index = layout.count()
-            if index and layout.itemAt(index - 1).spacerItem() is not None:
-                index -= 1
-            layout.insertWidget(index, advanced)
-            meta["advanced_group"] = advanced
-        # The parent disclosure owns the mount's visibility. The Support
-        # section can move between mounts without changing its checked state.
-        mount = self._add_mount(advanced.layout())
-        advanced.sync_collapsed_state()
-        return mount
-
-    @staticmethod
-    def _add_mount(parent_layout):
-        mount = QWidget()
+        meta = self.window.page_meta.get(mode, {})
+        content = page.widget() if isinstance(page, QScrollArea) else page
+        parent_layout = content.layout() or QVBoxLayout(content)
+        footer = meta.get("inspector_footer")
+        index = parent_layout.indexOf(footer) if footer is not None else parent_layout.count()
+        if index and parent_layout.itemAt(index - 1).spacerItem() is not None:
+            index -= 1
+        mount = QWidget(content)
         layout = QVBoxLayout(mount)
         layout.setContentsMargins(0, 0, 0, 0)
-        parent_layout.addWidget(mount)
+        parent_layout.insertWidget(index, mount)
         return mount
 
     @staticmethod
@@ -219,7 +207,13 @@ class ConicalSupportControls(QObject):
             self._build_model(model, self.options(), lambda: remove_conical_support(model, index), deleting=True)
 
     def _section_toggled(self, expanded):
-        if not expanded:
+        if expanded:
+            self.section.layout().addWidget(self.form_body)
+            self.form_body.show()
+        else:
+            self.form_body.hide()
+            if self.form_body.parentWidget() is self.section:
+                self.form_body.setParent(self.window.left_panel)
             self.delete_button.setChecked(False)
             self.message.clear()
             self.message.setToolTip("")
@@ -299,8 +293,7 @@ class ConicalSupportControls(QObject):
             self._commit(support_source(model))
             self._flush_exports()
             return
-        if (getattr(model, "beam_preview_geometry", None) is not None
-                or getattr(model, "beam_lattice_geometry", None) is not None):
+        if getattr(model, "beam_preview_geometry", None) is not None:
             # A beam-instance preview has no triangle surface to ray-test.
             self.window.run_generator(self.window.current_mode,
                                       preview=self.window.current_model_is_visual_preview)
@@ -335,7 +328,6 @@ class ConicalSupportControls(QObject):
 
     def _commit(self, model, *, preserve_camera=False):
         self.window.current_model = model
-        self.window.current_solid_mesh = None
         self.window.current_step_native_source = None
         self.window._render_current_model(self.window.current_mode,
                                           self.window.current_model_is_visual_preview,

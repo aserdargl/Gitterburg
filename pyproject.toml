@@ -1,6 +1,6 @@
 [project]
 name = "gitterburg"
-# Release source of truth: version.txt; build_setup.write_version updates this mirror.
+# Package metadata keeps the last numeric release when version.txt contains a named release.
 version = "1.1"
 requires-python = ">=3.11"
 dependencies = [
@@ -9,7 +9,6 @@ dependencies = [
     "matplotlib>=3.10,<4",
     "manifold3d>=3.5,<4",
     "meshio>=5.3,<6",
-    "netgen-mesher==6.2.2608",
     "networkx>=3.6,<4",
     "numexpr>=2.14,<3",
     "numpy>=2.4,<3",
@@ -24,7 +23,6 @@ dependencies = [
     "scikit-image>=0.26,<1",
     "scipy>=1.17,<2",
     "threadpoolctl>=3.6,<4",
-    "tetgen>=0.8,<1",
     "shiboken6>=6.11,<7",
     "trimesh>=4.12,<5",
     "vedo>=2026.6",

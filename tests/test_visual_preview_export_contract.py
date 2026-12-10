@@ -27,7 +27,7 @@ class VisualPreviewExportContractTest(unittest.TestCase):
         host.ensure_product_for_action = Mock(return_value=False)
         host._start_surface_mesh_export = Mock()
         host._start_step_solid_export = Mock()
-        with patch("ui_components.main_window_geometry_project_mixin.select_mesh_export_path", return_value=("stl", "exact.stl")):
+        with patch("ui_components.geometry_product_export_mixin.select_mesh_export_path", return_value=("stl", "exact.stl")):
             host.save_current_surface_mesh()
         host._start_surface_mesh_export.assert_not_called()
         callback = host.ensure_product_for_action.call_args.args[0]
@@ -40,9 +40,9 @@ class VisualPreviewExportContractTest(unittest.TestCase):
 
     def test_only_exact_mesh_completion_releases_pending_export(self) -> None:
         from unittest.mock import Mock
-        for preview, direct, expected in ((True, False, False), (False, True, False), (False, False, True)):
+        for preview, expected in ((True, False), (False, True)):
             host = MainWindowGenerationMixin()
-            host.generation_lifecycle = SimpleNamespace(should_ignore_result=lambda _: False, active_request=__import__("services.generation_request", fromlist=["GenerationRequest"]).GenerationRequest(1, "Gradient", {}, preview, None, None, "Balanced", "exact", direct_geometry=direct), has_pending_request=lambda: False)
+            host.generation_lifecycle = SimpleNamespace(should_ignore_result=lambda _: False, active_request=__import__("services.generation_request", fromlist=["GenerationRequest"]).GenerationRequest(1, "Gradient", {}, preview, None, None, "Balanced", "exact"), has_pending_request=lambda: False)
             host._store_generated_model = Mock()
             host.live_input_validation_controller = Mock()
             host._render_current_model = Mock()
@@ -53,7 +53,7 @@ class VisualPreviewExportContractTest(unittest.TestCase):
             host._handle_generation_finished(1, "Gradient", preview, "exact", model)
             self.assertIs(host.current_model, model)
             self.assertEqual(preview, host.current_model_is_visual_preview)
-            self.assertEqual(direct, host.current_model_is_direct_geometry)
+            self.assertFalse(host.current_model_is_direct_geometry)
             self.assertEqual("exact" if expected else None, host.current_product_cache_key)
             self.assertEqual(int(expected), host._complete_product_action.call_count)
             if expected:

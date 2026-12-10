@@ -221,7 +221,9 @@ class FeatureWorkbenchUiTest(unittest.TestCase):
         button = QPushButton("Auto Mesh")
 
         def build_auto_mesh(owner, layout, rail) -> None:
+            # Command-bar builders own the placement of the feature action rail.
             owner.sticky_mesh_auto_btn = button
+            layout.addLayout(rail)
             rail.addWidget(button)
 
         workbench = FeatureWorkbench(self.probe, build_auto_mesh)
@@ -233,6 +235,7 @@ class FeatureWorkbenchUiTest(unittest.TestCase):
         self.assertIn(button, widgets)
         self.assertIs(button.parentWidget(), tree_panel)
         self.assertIsNot(button.parentWidget(), self.probe.left_panel)
+        self.assertIs(button, workbench.auto_mesh_button)
         workbench.panel.deleteLater()
 
     def test_feature_tree_button_opens_the_operation_window(self) -> None:

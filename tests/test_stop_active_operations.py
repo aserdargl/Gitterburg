@@ -32,12 +32,11 @@ def test_clear_and_close_use_shared_stop_path():
 @pytest.mark.parametrize("stopped", [False, True])
 def test_shared_stop_cancels_every_owner(stopped):
     host = MainWindowGeometryProjectMixin()
-    host.topology_workspace = SimpleNamespace(cancel=Mock())
     host.cancel_active_generation = Mock(return_value=stopped)
     host.cancel_active_background_tasks = Mock(return_value=False)
     host.page_builder = SimpleNamespace(cancel_region_generation=Mock(return_value=False))
     assert host.stop_active_operations() is stopped
-    for callback in (host.topology_workspace.cancel, host.cancel_active_generation,
+    for callback in (host.cancel_active_generation,
                      host.cancel_active_background_tasks, host.page_builder.cancel_region_generation):
         callback.assert_called_once_with()
 

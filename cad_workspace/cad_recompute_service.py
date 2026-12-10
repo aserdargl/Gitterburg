@@ -49,8 +49,10 @@ class CadRecomputeService:
         if not created.is_success or created.value is None:
             return created
         positioned = self.cad_kernel.translate(created.value, _offset(definition.parameters))
-        if definition.result_mode == BOOLEAN_NEW_BODY or base is None:
+        if not positioned.is_success or positioned.value is None or definition.result_mode == BOOLEAN_NEW_BODY:
             return positioned
+        if base is None:
+            return Result.fail("Create a base body before applying a Boolean result.")
         return self.cad_kernel.boolean(base, positioned.value, _boolean_operation(definition.result_mode))
 
     def _create_primitive(self, definition: CadFeatureDefinition) -> Result[object]:

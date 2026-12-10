@@ -65,7 +65,14 @@ def test_dialog_automatically_uses_current_main_and_sub_tab(window):
             assert not any(key.startswith("Normal_") for key in keys)
         dialog.open_batch()
         assert dialog.batch.context == dialog.context
-        assert {key for key, _, _, _ in dialog.batch.fields} <= keys
+        # The DoE matrix may also vary the mode's end-plate settings (even while
+        # disabled in the inspector) and the TPMS morphology selector.
+        from services.tpms_morphology import TPMS_MORPHOLOGY_KEY
+        batch_only = {key for key, _, _, _ in dialog.batch.fields
+                      if key.startswith(f"{mode}_sandwich_") or key == TPMS_MORPHOLOGY_KEY}
+        assert {key for key, _, _, _ in dialog.batch.fields} - batch_only <= keys
+        if mode != "Normal":
+            assert not any(key.startswith("Normal_") for key, _, _, _ in dialog.batch.fields)
         dialog.reject()
 
 
@@ -296,45 +303,33 @@ def test_tabs_independent_filters_and_native_choice_lists(window):
     root = SampleNamingDialog(window)
     for key in ("Normal_type", "Normal_dens", "Normal_cell"):
         root.add_field(key)
-    assert root.tabs.count() == 3
+    assert root.tabs.count() == 2
     assert root.tabs.currentIndex() == 0
     root.open_batch()
     batch = root.batch
     assert not batch.isWindow()
     editor = batch.parameter_editor
-    while editor.variables.rowCount():
-        editor.variables.setCurrentCell(0, 0)
-        editor.move_selected_to_fixed()
-    editor.add_variable("Normal_type")
+    for factor in editor.factors.values():
+        factor.variable.setChecked(False)
+    source = window.inputs["Normal_type"]
+    editor.add_variable("Normal_type", [source.currentText()])
     editor.add_variable("Normal_dens", ["20", "30", "40"])
     editor.add_variable("Normal_cell", ["1", "2", "3"])
     root.show()
     QApplication.processEvents()
-    material_row = editor.variable_row("Normal_type")
-    combo = editor.variables.indexWidget(editor.variables.model().index(material_row, 2))
+    material = editor.factors["Normal_type"]
     from ui_components.custom_widgets import _NoScrollComboBox
-    assert isinstance(combo, _NoScrollComboBox)
     assert all(isinstance(control, _NoScrollComboBox) for control in root.findChildren(QComboBox))
-    source = window.inputs["Normal_type"]
-    assert [combo.itemText(row) for row in range(1, combo.count())] == [source.itemText(row) for row in range(source.count())]
-    alternative = next(row for row in range(1, combo.count()) if combo.itemText(row) != source.currentText())
-    combo.setCurrentIndex(alternative)
-    combo.activated.emit(alternative)
-    assert editor.variables.item(material_row, 2).text() == combo.currentText()
+    # The material dropdown lists the same native choices as the inspector control.
+    assert [action.text() for action in material.menu.actions()] == [
+        source.itemText(row) for row in range(source.count())
+    ]
+    alternative = next(action for action in material.menu.actions() if action.text() != source.currentText())
+    alternative.setChecked(True)
+    assert material.values() == (source.currentText(), alternative.text())
     assert batch.build_matrix(), batch.status.text()
     assert batch.plan.count == 18
-    batch.matrix_filter.column.setCurrentIndex(batch.matrix_filter.column.findData(batch.matrix_model.keys.index("Normal_dens")))
-    batch.matrix_filter.search.setText("20")
-    assert batch.matrix_proxy.rowCount() == 6
-    editor.fixed_filter.search.setText("no_such_fixed_property")
-    density_row = editor.variable_row("Normal_dens")
-    assert not editor.variables.isRowHidden(density_row)
-    editor.variable_filter.column.setCurrentIndex(editor.variable_filter.column.findData(1))
-    editor.variable_filter.search.setText("20")
-    assert not editor.variables.isRowHidden(density_row)
-    assert editor.variables.isRowHidden(editor.variable_row("Normal_cell"))
-    assert batch.matrix_proxy.rowCount() == 6
-    assert batch.plan.count == 18
+    assert sum(1 for row in range(batch.plan.count) if batch.plan.values(row)["Normal_dens"] == 20) == 6
     # A naming edit changes the matrix rule without discarding variable values.
     root.tabs.setCurrentIndex(0)
     root.labels.setChecked(True)

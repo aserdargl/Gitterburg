@@ -12,6 +12,7 @@ from services.model_entities import GeneratedModel
 from services.model_service_fields import clear_generation_stage_prefix, set_generation_stage, set_generation_stage_prefix
 from services.model_service_constants import FUSION_RESULT_MODES
 from services.mesh_auto_policy import with_auto_mesh_resolution
+from services.mesh_auto_spacing import auto_mesh_resolution
 from services.mesh_auto_spacing_constants import AUTO_MESH_ACTIVE_KEY, AUTO_MESH_QUALITY_KEY
 from services.merge_coordinate import build_merge_coordinate
 from services.multiple_design_constants import (
@@ -126,6 +127,12 @@ def generate_multiple_model(
     grid_z = max(int(values.get(MULTIPLE_GRID_Z_KEY, MULTIPLE_DEFAULT_GRID_Z) or 1), 1)
     set_generation_stage("multiple assembly")
     return _assemble_multiple_model(parts, samples, spacing, grid_x, grid_y, grid_z, mesh_chunk_reporter, cancel_check)
+
+
+def multiple_auto_mesh_spacing(values: dict[str, Any], quality: str) -> float:
+    """Report the finest spacing among the individually meshed parts."""
+    return min(auto_mesh_resolution(_values_for_sample(sample), quality=quality).spacing_mm
+               for sample in _sample_values(values))
 
 
 def _generate_sample_parts(

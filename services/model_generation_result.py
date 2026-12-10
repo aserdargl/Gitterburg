@@ -6,7 +6,6 @@ from typing import Any
 from constants import MODEL_GRID_CACHE_LIMIT_BYTES
 from core.grid import trim_grid_caches
 from services.mesh_chunk_progress import MeshChunkProgress
-from services.mesh_representation import tetrahedral_volume_requested
 from services.generation_performance_log import (
     begin_generation_performance,
     finish_generation_performance,
@@ -14,13 +13,13 @@ from services.generation_performance_log import (
 from services.model_service import GenerationCancelledError, generate_model
 from services.model_service_fields import set_generation_stage
 from services.model_service_constants import GENERATION_COMPLETED_STAGE, GENERATION_ASSEMBLY_STAGE
-from services.model_volume_mesh import attach_requested_volume_mesh
 from services.preview_generation_policy import memory_optimized_preview_requested
 from services.process_memory import memory_mib, process_memory_snapshot
 from services.persistent_streamed_field_store import PERSISTENT_STREAMED_FIELD_STORE
 from services.result import Result
 from services.preview_strategy import PreviewStrategy, resolve_preview_strategy
-from services.z_origin import apply_model_z_origin
+from services.z_origin import apply_model_z_origin, normalized_z_origin
+from services.z_origin_constants import Z_ORIGIN_CENTERED, Z_ORIGIN_MODE_KEY
 from services.cad_production_policy import cad_production_requested
 from services.generation_format import GENERATION_FORMAT_KEY, STEP_GENERATION_FORMAT
 
@@ -75,7 +74,7 @@ def _generated_result(
     is_preview, optimized, start_memory, mesh_chunk_reporter,
 ) -> Result[object]:
     if cad_production_requested(values) or values.get(GENERATION_FORMAT_KEY) == STEP_GENERATION_FORMAT:
-        result = _cad_generation_result(mode, values, is_preview, cancel_check)
+        result = _cad_generation_result(mode, values, cancel_check)
     else:
         result = _mesh_generation_result(
             mode, values, mesh_override, point_budget, cancel_check,
@@ -93,9 +92,6 @@ def _mesh_generation_result(
     mode, values, mesh_override, point_budget, cancel_check,
     is_preview, optimized, start_memory, mesh_chunk_reporter,
 ) -> Result[object]:
-    direct_geometry = _direct_geometry_model(mode, values, cancel_check)
-    if direct_geometry is not None:
-        return _complete_generation_result(apply_model_z_origin(direct_geometry, values))
     direct_preview = _direct_preview_model(mode, values, cancel_check, is_preview)
     if direct_preview is not None:
         return _complete_generation_result(apply_model_z_origin(direct_preview, values))
@@ -105,43 +101,24 @@ def _mesh_generation_result(
 
 def _generated_mesh_result(mode, values, mesh_override, point_budget, cancel_check,
                            is_preview, optimized, start_memory, mesh_chunk_reporter):
+    options = {"center_tiled_output": True} if normalized_z_origin(values.get(Z_ORIGIN_MODE_KEY)) == Z_ORIGIN_CENTERED else {}
     model = generate_model(mode, values, mesh_override, point_budget, cancel_check,
-                           is_preview, mesh_chunk_reporter)
+                           is_preview, mesh_chunk_reporter, **options)
     set_generation_stage(GENERATION_ASSEMBLY_STAGE)
     model = apply_model_z_origin(model, values)
-    volume = _attach_volume_mesh(model, values, is_preview, cancel_check)
-    if not volume.is_success or volume.value is None:
-        return volume
-    model = _finalize_preview_model(volume.value, start_memory) if optimized else volume.value
+    set_generation_stage("surface mesh finalization")
+    if optimized:
+        model = _finalize_preview_model(model, start_memory)
     return _complete_generation_result(model)
 
 
-def _cad_generation_result(mode, values, is_preview, cancel_check):
+def _cad_generation_result(mode, values, cancel_check):
     from services.cad_production import generate_cad_model
 
     result = generate_cad_model(mode, values, cancel_check)
     if result.is_success:
-        return _complete_cad_result(result.value, values, is_preview, cancel_check)
+        return _complete_generation_result(result.value)
     return Result.fail(f"Direct STEP generation failed: {result.error} No mesh conversion was performed.")
-
-
-def _complete_cad_result(model, values, is_preview, cancel_check):
-    volume = _attach_volume_mesh(model, values, is_preview, cancel_check)
-    return _complete_generation_result(volume.value) if volume.is_success else volume
-
-
-def _direct_geometry_model(mode, values, cancel_check):
-    from services.generation_request_constants import GENERATION_DIRECT_GEOMETRY_VALUE_KEY
-    from services.generated_brep_constants import GENERATED_BREP_FALLBACK_KEY
-
-    if values.get(GENERATED_BREP_FALLBACK_KEY) or not values.get(GENERATION_DIRECT_GEOMETRY_VALUE_KEY):
-        return None
-    if resolve_preview_strategy(mode, values) is not PreviewStrategy.BEAM_INSTANCES:
-        raise ValueError("Direct parametric production is not supported for this geometry yet.")
-    set_generation_stage("direct beam-lattice generation")
-    from services.beam_preview_builder import build_beam_preview_model
-
-    return build_beam_preview_model(values, cancel_check)
 
 
 def _direct_preview_model(mode, values, cancel_check, is_preview):
@@ -155,20 +132,6 @@ def _direct_preview_model(mode, values, cancel_check, is_preview):
     from services.beam_preview_builder import build_beam_preview_model
 
     return build_beam_preview_model(values, cancel_check)
-
-
-def _attach_volume_mesh(model, values, is_preview, cancel_check) -> Result[object]:
-    set_generation_stage(_mesh_representation_stage(values, is_preview))
-    volume = attach_requested_volume_mesh(model, values, is_preview, cancel_check)
-    if not volume.is_success or volume.value is None:
-        return Result.fail(volume.error or "Volume mesh generation failed.")
-    return Result.ok(volume.value)
-
-
-def _mesh_representation_stage(values: dict, is_preview: bool) -> str:
-    if not is_preview and tetrahedral_volume_requested(values):
-        return "volume mesh generation"
-    return "surface mesh finalization"
 
 
 def _complete_generation_result(model: object) -> Result[object]:

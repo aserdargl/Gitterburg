@@ -157,12 +157,23 @@ class DataWertStyleSetupTests(unittest.TestCase):
                   patch.object(build_setup, "TemporaryDirectory", wraps=tempfile.TemporaryDirectory) as workspace,
                   patch.object(build_setup, "write_version"),
                   patch.object(build_setup, "build_app", side_effect=fake_build),
+                  patch.object(build_setup, "cache_orca_runtime", return_value=root / "orca.zip"),
+                  patch.object(build_setup, "stage_orca_runtime"),
+                  patch.object(build_setup, "cache_sla_runtimes", return_value=(
+                      root / "prusa.zip", root / "uvtools.zip", root / "LICENSE",
+                  )) as cache_sla,
+                  patch.object(build_setup, "stage_sla_runtimes") as stage_sla,
                   patch.object(build_setup, "build_setup_exe", side_effect=fake_installer),
                   patch.object(build_setup, "publish_dir", return_value=drive),
                   patch.object(build_setup, "write_installer_update_manifest") as manifest):
                 build_setup.run_build_steps("V3.3", 12, False, False)
 
             manifest.assert_not_called()
+            cache_sla.assert_called_once_with()
+            stage_sla.assert_called_once()
+            archives, app_directory = stage_sla.call_args.args
+            self.assertEqual(archives, cache_sla.return_value)
+            self.assertEqual(app_directory.name, "Gitterburg")
             workspace.assert_called_once()
             self.assertEqual(list(legacy.iterdir()), [previous])
             installer, = drive.iterdir()
@@ -246,6 +257,10 @@ class DataWertStyleSetupTests(unittest.TestCase):
         progress_values = []
         with (patch.object(build_setup, "write_version"),
               patch.object(build_setup, "build_app"),
+              patch.object(build_setup, "cache_orca_runtime"),
+              patch.object(build_setup, "stage_orca_runtime"),
+              patch.object(build_setup, "cache_sla_runtimes"),
+              patch.object(build_setup, "stage_sla_runtimes"),
               patch.object(build_setup, "write_setup_zip", return_value=ROOT / "setup.zip"),
               patch.object(build_setup, "build_setup_exe", return_value=ROOT / "setup.exe"),
               patch.object(build_setup, "write_installer_update_manifest"),

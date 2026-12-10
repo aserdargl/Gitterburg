@@ -3,9 +3,12 @@
 import numpy as np
 
 from services.step_exchange_adapter import checked_step_exchange
-from services.step_quad_constants import QUAD_NO_CURVES_REASON, QUAD_PLANAR_DISTANCE_MM, QUAD_STAGE_FALLBACK, QUAD_STAGE_PLANNING
+from services.step_quad_constants import (
+    QUAD_INTEGRAL_REASON, QUAD_NO_CURVES_REASON, QUAD_PLANAR_DISTANCE_MM, QUAD_STAGE_FALLBACK, QUAD_STAGE_PLANNING,
+)
 from services.step_quad_kernel_adapter import try_quad_shape
 from services.step_quad_planner import plan_step_quads
+from services.step_quad_validation import quad_volume_exceeds_tolerance
 from services.step_shell_nesting import assemble_nested_solids
 from services.step_solid_kernel import _component_shape, _compound_shape, _geometry_shape, _mesh_components, _shell_solid
 
@@ -50,6 +53,8 @@ def _convert_component(mesh, progress):
     curved = int(np.sum(plan.bounds_mm > QUAD_PLANAR_DISTANCE_MM))
     if not curved:
         return _original_component(mesh, progress, QUAD_NO_CURVES_REASON)
+    if quad_volume_exceeds_tolerance(oriented, plan):
+        return _original_component(mesh, progress, QUAD_INTEGRAL_REASON)
     result = try_quad_shape(oriented, plan, progress, _shell_solid)
     if not result.is_success:
         return _original_component(mesh, progress, result.error)

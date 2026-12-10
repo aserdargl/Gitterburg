@@ -7,9 +7,9 @@ import pytest
 import app_version
 import app_version_fallback
 import version_display
+from setup_release_version import NUMERIC_VERSION, version_label
 
 
-EXPECTED_APP_VERSION = "1.1"
 ROOT_DIR = Path(__file__).resolve().parents[1]
 FALLBACK_FILES = (
     "application_entry.py",
@@ -27,11 +27,18 @@ def test_application_version_sources_match() -> None:
     version_file = (ROOT_DIR / "version.txt").read_text(encoding="utf-8").strip()
     project_data = tomllib.loads((ROOT_DIR / "pyproject.toml").read_text(encoding="utf-8"))
 
-    assert app_version.APP_VERSION == EXPECTED_APP_VERSION
-    assert version_display.APP_VERSION == EXPECTED_APP_VERSION
-    assert app_version_fallback.APP_VERSION == EXPECTED_APP_VERSION
-    assert version_file == EXPECTED_APP_VERSION
-    assert project_data["project"]["version"] == EXPECTED_APP_VERSION
+    # version.txt holds the release label chosen by build_setup.write_version; named
+    # releases such as "2026 1.3" are valid labels, not only bare numeric versions.
+    assert version_file == version_label(version_file)
+    assert app_version.APP_VERSION == version_file
+    assert version_display.APP_VERSION == version_file
+    assert app_version_fallback.APP_VERSION == version_file
+    project_version = project_data["project"]["version"]
+    if NUMERIC_VERSION.fullmatch(version_file):
+        assert project_version == version_file
+    else:
+        # Package metadata keeps the last numeric release for named releases.
+        assert NUMERIC_VERSION.fullmatch(project_version)
 
 
 def test_application_version_fallbacks_match() -> None:

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import replace
 from functools import partial
 
@@ -29,6 +31,8 @@ from core.porous import (
     stochastic_foam_field,
     voronoi_distance_field,
 )
+from core.rust_backend import RustGridBackend
+from core.tiled_generation_context import active_fusion_tile_generator
 from services.core_layer_geometry import (
     core_layer_region_mask,
     core_layer_structures_have_physical_ranges,
@@ -87,6 +91,7 @@ from services.tpms_morphology import (
     morphology_signed_field,
     normalized_tpms_morphology,
     normalized_tpms_solid_phase,
+    TPMS_SOLID,
 )
 from services.sequential_structure_boundaries import structure_boundaries as _sequential_boundaries
 from services.advanced_assembly_gradient import apply_advanced_gradients
@@ -94,6 +99,8 @@ from typing import Any
 
 lattice_library = _lattice_library
 tpms_library = _tpms_library
+_RUST_MERGE = RustGridBackend()
+_progress_suppressed = ContextVar("generation_progress_suppressed", default=False)
 
 
 def _float3(values: Any) -> tuple[float, float, float]:
@@ -111,15 +118,32 @@ def _float_value(value: Any, default: float = 0.0) -> float:
 class GenerationCancelledError(RuntimeError):
     pass
 
+
+@contextmanager
+def suppress_generation_progress():
+    """Allow a coordinator to report on behalf of a nested generator."""
+    token = _progress_suppressed.set(True)
+    try:
+        yield
+    finally:
+        _progress_suppressed.reset(token)
+
+
 def set_generation_stage(stage: str) -> None:
     """Record the active generation stage in the composed reporter."""
+    if _progress_suppressed.get():
+        return
     DEFAULT_GENERATION_PROGRESS.set_stage(stage)
     record_generation_stage(DEFAULT_GENERATION_PROGRESS.current_stage())
 
 
-def set_generation_progress(stage: str, percent: int) -> None:
-    """Record explicit progress inside one long-running generation stage."""
+def set_generation_progress(stage: str, percent: int, *, phase: str | None = None) -> None:
+    """Record explicit progress and optionally start a named diagnostic phase."""
+    if _progress_suppressed.get():
+        return
     DEFAULT_GENERATION_PROGRESS.set_progress(stage, percent)
+    if phase is not None:
+        record_generation_stage(phase)
 
 
 def current_generation_stage() -> str:
@@ -374,13 +398,20 @@ def _evaluate_merge_structure(
     threshold_field = np.full(field_values.shape, threshold, dtype=np.float32)
     morphology = normalized_tpms_morphology(structure)
     phase = normalized_tpms_solid_phase(structure)
-    signed_field = morphology_signed_field(field_values, threshold_field, morphology, phase)
-    if structure.get(NEGATIVE_GEOMETRY_KEY):
-        signed_field = np.negative(signed_field, dtype=np.float32)
+    negative = bool(structure.get(NEGATIVE_GEOMETRY_KEY))
+    field_values = np.asarray(field_values, dtype=np.float32)
+    signed_field = None
+    if active_fusion_tile_generator() is not None:
+        kind = phase if morphology == TPMS_SOLID else morphology
+        signed_field = _RUST_MERGE.fusion_component_signed(field_values, float(threshold), kind, negative)
+    if signed_field is None:
+        signed_field = morphology_signed_field(field_values, threshold_field, morphology, phase)
+        if negative:
+            signed_field = np.negative(signed_field, dtype=np.float32)
     return MergeFieldState(
         name=str(structure.get("name", structure.get("tpms", "Structure"))),
         family=str(structure.get("family", "tpms")),
-        raw_field=np.asarray(field_values, dtype=np.float32),
+        raw_field=field_values,
         threshold=threshold_field,
         signed_field=signed_field,
         description_lines=[porous_label] if porous_label else [],
@@ -738,8 +769,19 @@ def _build_physical_core_layer_volumes(
             )
         equation_blocks.append(method.description_block(f"Merge Region {index + 1}", states[index].name, right_state.name, params))
     domain_mask = np.logical_or.reduce([core_layer_volume_mask(real_x, real_y, real_z, item) for item in structures])
-    composite.signed_field = _sequential_signed_field(composite, structures)
-    raw, threshold, signed = _mask_core_layer_composite(composite, domain_mask)
+    fields = None
+    if active_fusion_tile_generator() is not None:
+        kind = None
+        if not composite.signed_field_authoritative and _has_shared_tpms_morphology(structures):
+            morphology = normalized_tpms_morphology(structures[0])
+            kind = normalized_tpms_solid_phase(structures[0]) if morphology == TPMS_SOLID else morphology
+        fields = _RUST_MERGE.mask_fusion_fields(
+            (composite.raw_field, composite.threshold, composite.as_signed()), domain_mask, kind,
+        )
+    if fields is None:
+        composite.signed_field = _sequential_signed_field(composite, structures)
+        fields = _mask_core_layer_composite(composite, domain_mask)
+    raw, threshold, signed = fields
     return raw, threshold, signed, _core_layer_description(structures), "\n\n".join(equation_blocks)
 
 
@@ -807,6 +849,9 @@ def _owned_values(
     merged: np.ndarray, left: np.ndarray, right: np.ndarray,
     left_mask: np.ndarray, right_mask: np.ndarray,
 ) -> np.ndarray:
+    native = _RUST_MERGE.merge_owned_values(merged, left, right, left_mask, right_mask)
+    if native is not None:
+        return native
     values = np.where(left_mask & ~right_mask, left, merged)
     values = np.where(right_mask & ~left_mask, right, values)
     return values.astype(np.float32, copy=False)

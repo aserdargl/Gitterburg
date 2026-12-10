@@ -1,39 +1,35 @@
+from contextlib import contextmanager
+
 from PySide6.QtCore import QLocale, Qt
 from PySide6.QtGui import QDoubleValidator
 from PySide6.QtWidgets import (
     QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QPushButton, QVBoxLayout, QWidget,
+    QLineEdit, QVBoxLayout, QWidget,
 )
 from shiboken6 import isValid
 
-from constants import (
-    C_BTN_BLUE, C_BTN_GREEN,
-)
 from services.merge_methods import merge_method_by_display_name
 from services.merge_parameter_presentation import (
     compact_merge_parameter_label,
     merge_parameter_detail,
     merge_parameter_equation_symbol,
 )
+from services.model_service_constants import HYBRID_MODE
 from services.fusion_mode_constants import (
     FUSION_NESTED_MODE,
     FUSION_NESTED_PARTITION_CENTER_DEFAULT,
     FUSION_NESTED_PARTITION_CENTER_KEY,
+    is_fusion_mode,
 )
 from .custom_widgets import (
     _ChoiceButtonGroup,
 )
 from .fusion_pages import (
-    collect_sequential_merge_parameters as _collect_sequential_merge_parameters_helper,
     capture_sequential_state as _capture_sequential_state_helper,
-    hybrid_structure_items as _hybrid_structure_items_helper,
     make_merge_card as _make_merge_card_helper,
-    make_structure_card as _make_structure_card_helper,
     rebuild_sequential_regions as _rebuild_sequential_regions_helper,
-    refresh_sequential_merge_labels as _refresh_sequential_merge_labels_helper,
     refresh_sequential_ui as _refresh_sequential_ui_helper,
 )
-from .sequential_structure_defaults import sequential_structure_defaults as _sequential_structure_defaults_helper
 from .region_designer_dialog import RegionDesignerDialog
 
 _SLIDER_MIN = -500   # → -5.00
@@ -46,17 +42,8 @@ def _checked_existing_widget(widget) -> bool:
 
 
 class ModePageSequentialMixin:
-        def _sequential_structure_defaults(self, mode: str, index: int) -> tuple[str, str]:
-            return _sequential_structure_defaults_helper(self, mode, index)
-
-        def _hybrid_structure_items(self) -> list[str]:
-            return _hybrid_structure_items_helper(self)
-
         def _capture_sequential_state(self, mode: str) -> tuple[list[dict], list[dict]]:
             return _capture_sequential_state_helper(self, mode)
-
-        def _make_structure_card(self, mode: str, index: int, preserved: dict | None):
-            return _make_structure_card_helper(self, mode, index, preserved)
 
         def _compact_merge_parameter_caption(self, parameter_key: str, fallback: str) -> str:
             return compact_merge_parameter_label(parameter_key, fallback)
@@ -104,6 +91,7 @@ class ModePageSequentialMixin:
                 return
 
             max_columns = 4
+            show_symbols = mode != HYBRID_MODE and not is_fusion_mode(mode)
             compact_width = 74
             input_width = 54
             label_height = 18
@@ -182,11 +170,12 @@ class ModePageSequentialMixin:
                     merge_widget["param_labels"][parameter.key] = label
                     col_layout.addWidget(label)
                     col_layout.addWidget(control)
-                    unit = QLabel(merge_parameter_equation_symbol(parameter))
-                    unit.setAlignment(Qt.AlignCenter)
-                    unit.setFixedHeight(unit_height)
-                    unit.setStyleSheet("font-size: 9px; color: #7A6E52; border: none; background: transparent;")
-                    col_layout.addWidget(unit)
+                    if show_symbols:
+                        unit = QLabel(merge_parameter_equation_symbol(parameter))
+                        unit.setAlignment(Qt.AlignCenter)
+                        unit.setFixedHeight(unit_height)
+                        unit.setStyleSheet("font-size: 9px; color: #7A6E52; border: none; background: transparent;")
+                        col_layout.addWidget(unit)
                     grid.addWidget(col, grid_index // max_columns, grid_index % max_columns, alignment=Qt.AlignLeft)
                     self._bind_dynamic_merge_slider(mode, merge_widget, parameter, label, control)
                 layout.addWidget(row, alignment=Qt.AlignLeft)
@@ -204,28 +193,26 @@ class ModePageSequentialMixin:
         def _make_merge_card(self, mode: str, index: int, preserved: dict | None):
             return _make_merge_card_helper(self, mode, index, preserved)
 
-        def _refresh_sequential_merge_labels(self, mode: str):
-            return _refresh_sequential_merge_labels_helper(self, mode)
-
         def _rebuild_sequential_regions(self, mode: str, count: int):
             return _rebuild_sequential_regions_helper(self, mode, count)
 
         def _refresh_sequential_ui(self, mode: str):
-            return _refresh_sequential_ui_helper(self, mode)
+            if mode not in getattr(self, "_deferred_sequential_refresh", ()):
+                _refresh_sequential_ui_helper(self, mode)
 
-        def _toggle_hybrid_field_view(self, button: QPushButton, checked: bool) -> None:
-            self.app.field_view_enabled = bool(checked)
-            if checked and (getattr(self.app, "gradient_enabled", False) or getattr(self.app, "csa_enabled", False)):
-                self.app.gradient_enabled = False
-                self.app.csa_enabled = False
-                self._uncheck_scalar_buttons(("gradient_button", "csa_button"))
-            if hasattr(self.app, "field_view_button"):
-                self.app.field_view_button.blockSignals(True)
-                self.app.field_view_button.setChecked(bool(checked))
-                self.app.field_view_button.blockSignals(False)
-            button.setStyleSheet(self._action_button_style(C_BTN_GREEN if checked else C_BTN_BLUE))
-            if getattr(self.app, "current_model", None) is not None:
-                self.app.apply_render_settings(reset_camera=False)
+        @contextmanager
+        def _defer_sequential_refresh(self, mode: str):
+            """Let dependent input signals run while delaying the form summary."""
+            deferred = self.__dict__.setdefault("_deferred_sequential_refresh", set())
+            if mode in deferred:
+                yield
+                return
+            deferred.add(mode)
+            try:
+                yield
+            finally:
+                deferred.remove(mode)
+            self._refresh_sequential_ui(mode)
 
         def _uncheck_scalar_buttons(self, button_names: tuple[str, ...]) -> None:
             for button_name in button_names:
@@ -235,9 +222,6 @@ class ModePageSequentialMixin:
                 button.blockSignals(True)
                 button.setChecked(False)
                 button.blockSignals(False)
-
-        def _collect_sequential_merge_parameters(self, merge_widget: dict) -> dict:
-            return _collect_sequential_merge_parameters_helper(self, merge_widget)
 
         def _twist_note_text(self, mode: str) -> str:
             from services.transformation_equation_notes import twist_equation_note

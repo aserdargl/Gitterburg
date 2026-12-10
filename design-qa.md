@@ -15,7 +15,7 @@ This review supersedes the earlier layout review preserved below.
 
 - Approved source: `artifacts/ui_design/approved_mockup.png` (1559 x 1009).
 - Native implementation: `artifacts/ui_screenshots/approved_model_live/lattice_normal__full.png` (1360 x 880), with a real generated BCC model.
-- Default-size coverage: `artifacts/ui_screenshots/current` (20 scenarios, 80 component captures).
+- Default-size coverage: `C:/test/test_gitterburg/test_assets/legacy_validation_archives/repository_ui_captures/current` (20 scenarios, 80 component captures).
 - Minimum-size coverage: `artifacts/ui_screenshots/current_minimum` (20 scenarios at 1120 x 700).
 - Popup checks: `artifacts/ui_screenshots/display_menu` and `artifacts/ui_screenshots/turkish_minimum`.
 - Structure and spacing: passed. Two content panes, inspector at the left edge, shared bottom command row, and compact camera controls above the preview.

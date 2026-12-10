@@ -67,18 +67,24 @@ def attach_core_structure_volume_controls(
     allowed_shapes: tuple[str, ...] = CORE_LAYER_VOLUME_SHAPES,
 ) -> None:
     """Attach explicit volume controls to every Core Layers structure card."""
+    from ui_components.gui_slices import drain_slices
+
+    drain_slices(attach_core_structure_volume_control_steps(
+        structure_widgets, show_coordinates, show_shape, show_subtract, default_size, allowed_shapes,
+    ))
+
+
+def attach_core_structure_volume_control_steps(
+    structure_widgets: list[dict[str, Any]], show_coordinates: bool = True,
+    show_shape: bool = True, show_subtract: bool = True,
+    default_size: Callable[[int], float] | None = None,
+    allowed_shapes: tuple[str, ...] = CORE_LAYER_VOLUME_SHAPES,
+):
     for index, structure in enumerate(structure_widgets):
-        _attach_volume_row(structure, index, show_coordinates, show_shape, show_subtract, default_size, allowed_shapes)
-
-
-def _attach_volume_row(
-    structure: dict[str, Any], index: int, show_coordinates: bool, show_shape: bool,
-    show_subtract: bool, default_size: Callable[[int], float] | None,
-    allowed_shapes: tuple[str, ...],
-) -> None:
-    size = CORE_VOLUME_DEFAULT_SIZE if default_size is None else default_size(index)
-    row = _make_volume_row(structure, show_coordinates, show_shape, show_subtract, size, allowed_shapes)
-    structure["layout"].insertWidget(2, row)
+        size = CORE_VOLUME_DEFAULT_SIZE if default_size is None else default_size(index)
+        row = yield from _volume_row_steps(structure, show_coordinates, show_shape, show_subtract, size, allowed_shapes)
+        structure["layout"].insertWidget(2, row)
+        yield
 
 
 def core_volume_widget_keys() -> tuple[str, ...]:
@@ -86,18 +92,20 @@ def core_volume_widget_keys() -> tuple[str, ...]:
     return (CORE_LAYER_VOLUME_SHAPE_KEY, *_main_volume_keys(), CORE_LAYER_SUBTRACT_ENABLED_KEY, CORE_LAYER_SUBTRACT_VOLUME_SHAPE_KEY, *_subtract_volume_keys())
 
 
-def _make_volume_row(
+def _volume_row_steps(
     structure: dict[str, Any], show_coordinates: bool, show_shape: bool,
     show_subtract: bool, default_size: float, allowed_shapes: tuple[str, ...],
-) -> QWidget:
+):
     row = QWidget()
     grid = QGridLayout(row)
     grid.setContentsMargins(0, 2, 0, 0)
     grid.setHorizontalSpacing(CORE_VOLUME_COLUMN_SPACING)
     grid.setVerticalSpacing(3)
     _add_main_volume_controls(grid, structure, show_coordinates, show_shape, default_size, allowed_shapes)
+    yield
     if show_subtract:
         _add_subtract_volume_controls(grid, structure)
+        yield
     return row
 
 

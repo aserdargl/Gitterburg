@@ -9,14 +9,14 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEd
 from services.gradient_spatial_profile_constants import (
     GRADIENT_PROFILE_AXIS_KEY, GRADIENT_PROFILE_ENABLED_KEY, GRADIENT_PROFILE_POINTS_KEY,
 )
+from ui_components.form_controls import OPTIONAL_NUMERIC_TEXT
 from ui_components.gradient_spatial_profile_editor import GradientSpatialProfileEditor, bind_profile_storage
 
 
 class AssemblyGradientControls(QWidget):
     """Collect the same gradient parameters as the standalone Gradient mode."""
 
-    def __init__(self, app) -> None:
-        super().__init__()
+    def build_steps(self, app):
         self.app = app
         self.fields: dict[str, QLineEdit] = {}
         self.axes: dict[str, QCheckBox] = {}
@@ -37,6 +37,7 @@ class AssemblyGradientControls(QWidget):
             self.system.currentTextChanged.connect(selector.set_current_system)
         body.addLayout(self._row(("Coordinates", self.system)))
         body.addLayout(self._row(("Mode", self.mode)))
+        yield
         self.cp_density = self._field("30")
         self.cp_row = QWidget()
         self.cp_row.setLayout(self._row(("Relative Density (%)", self.cp_density)))
@@ -65,6 +66,7 @@ class AssemblyGradientControls(QWidget):
             self.axes[axis] = check
             start, middle, end = (self._field("80"), self._field(""), self._field("15"))
             middle.setPlaceholderText("Auto")
+            middle.setProperty(OPTIONAL_NUMERIC_TEXT, True)
             for suffix, field in (("start", start), ("middle", middle), ("end", end)):
                 self.fields[f"{axis}_{suffix}"] = field
             row = QWidget()
@@ -75,12 +77,14 @@ class AssemblyGradientControls(QWidget):
             line.addStretch()
             body.addWidget(row)
             self.axis_rows[axis] = row
+            yield
         body.addLayout(self._row(("Helical", self.helical), ("Turns", self.turns)))
         body.addLayout(self._row(("Soft", self.soft), ("Softness", self.softness)))
         body.addWidget(QLabel("Advanced Gradient Settings"))
         self.profile = GradientSpatialProfileEditor({"x": 5.0, "y": 5.0, "z": 5.0})
         body.addWidget(self.profile)
         layout.addWidget(self.body)
+        yield
         self._register_storage()
         self.enabled.toggled.connect(self.body.setVisible)
         self.mode.currentTextChanged.connect(self._sync)

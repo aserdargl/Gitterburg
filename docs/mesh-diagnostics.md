@@ -1,4 +1,4 @@
-# STEP and tetra diagnostics
+# Surface mesh and STEP diagnostics
 
 Full generation now records request values in `logs/generation_performance.jsonl`.
 The session ID links these settings to `before_z_origin` and `after_z_origin`
@@ -6,7 +6,7 @@ reports in `logs/mesh_diagnostics`. Preview generation skips these mesh reports.
 Chunked models are inspected per chunk without forcing consolidation; open chunk
 boundaries are expected and do not establish that the assembled product is open.
 
-STEP and adaptive tetra inputs use the same report writer. Reports contain array
+Generation and STEP export use the same report writer. Reports contain array
 shapes, dtypes, exact-array SHA-256 fingerprints, zero-area face IDs, boundary edge
 counts, non-manifold edge counts, and example coordinates. Identical fingerprints
 identify identical stored arrays, not merely geometrically equivalent meshes.
@@ -24,6 +24,8 @@ Restart the application from this checkout and regenerate an existing model to
 use the correction. Already stored float32 geometry cannot recover lost digits.
 
 ## Reproduced correction
+
+The measurements below document historical runs, including the retired tetrahedral preview path.
 
 On 2026-09-14, Normal BCC and Gyroid, 4 mm cuboid, 2 mm cell, 30% density,
 0.4 mm mesh, Solid/Phase A, both had zero degenerate triangles immediately after

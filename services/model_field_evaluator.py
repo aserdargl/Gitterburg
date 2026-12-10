@@ -2,12 +2,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from math import tau
 from typing import Any
 
 import numpy as np
 
-from constants import MODEL_FIELD_BACKEND_CPU
+from constants import MODEL_FIELD_BACKEND_CPU, SCHWARZ_PRIMITIVE_NAME
 from core.libraries import (
+    _tpms_lookup_name,
     evaluate_custom_equation,
     lattice_library,
     lattice_library_with_backend,
@@ -91,6 +93,7 @@ class FieldEvaluationInput:
     lengths: list[float]
     mask: np.ndarray
     assembly_object_axes: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
+    object_offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
 
 
 def evaluate_model_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
@@ -262,13 +265,26 @@ def _with_lattice_variant(input_data: FieldEvaluationInput, field: np.ndarray) -
 
 
 def _lattice_phase_coordinates(input_data: FieldEvaluationInput) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    values = input_data.values
     coordinates = shifted_phase_coordinates(
-        input_data.values,
+        values,
         (input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid),
     )
+    if (
+        input_data.mode in {"Normal", "TPMS"}
+        and input_data.lattice_family == "tpms"
+        and values.get("sandwich_enabled")
+        and _tpms_lookup_name(values["tpms"]) == SCHWARZ_PRIMITIVE_NAME
+    ):
+        # Panel padding moves the sampling grid origin away from the core.
+        radians_per_mm = tau / float(values["cell"])
+        return tuple(
+            coordinate - radians_per_mm * offset if offset else coordinate
+            for coordinate, offset in zip(coordinates, input_data.object_offset, strict=True)
+        )
     if input_data.lattice_family != "lattice":
         return coordinates
-    return transform_lattice_phase_coordinates(input_data.values, *coordinates)
+    return transform_lattice_phase_coordinates(values, *coordinates)
 
 
 def _saved_custom_field(

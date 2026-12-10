@@ -54,7 +54,7 @@ MULTIPLE_STATUS_PROFILE_KEY = "multiple_samples"
 MULTIPLE_STATUS_PREFIX = " | Samples: "
 MULTIPLE_STATUS_SAMPLE_TEMPLATE = (
     "{name}: {family}/{structure} D {density:.2f}% P {porosity:.2f}% "
-    "A {area:.3g} V {volume:.3g}"
+    "A {area:.3g} V {volume:.3g} Volume Fraction {volume_fraction:.4f}"
 )
 PREVIEW_LABEL = "preview"
 REGION_GENERATION_ERROR_HEADLINE = "Failed to generate Region Studio."

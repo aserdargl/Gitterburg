@@ -5,12 +5,14 @@ from math import prod
 from types import SimpleNamespace
 
 import numpy as np
-from scipy.fft import fftfreq
 
+from core.rust_backend import RustGridBackend
 from services.disk_volume import DiskVolume,volume_tiles
 from services.disk_volume_transforms import disk_fft,disk_distance_transform
 from services.disk_voxel_connectivity import enforce_disk_connectivity
 from services.model_service_fields import _raise_if_cancelled,set_generation_stage
+
+_RUST_POROUS = RustGridBackend()
 
 
 class _Placement:
@@ -31,6 +33,7 @@ class DiskPorousFields:
         self.profile={}
         self.description=""
         self.label="Porous Field"
+        self.porous_tile_generator = _RUST_POROUS.porous_tile_generator(binary=True)
         self.mask=self.new("mask",bool)
         from services.advanced_porous_boundary import boundary_mask
 
@@ -59,7 +62,14 @@ class DiskPorousFields:
     def binary(self,field,threshold):
         output=self.new("binary",bool)
         for start,stop in self.points(field):
-            output.flat_write(start,(field.flat_read(start,stop)>=threshold)&self.mask.flat_read(start,stop))
+            values = field.flat_read(start, stop)
+            mask = self.mask.flat_read(start, stop)
+            binary = None
+            if self.porous_tile_generator is not None and np.result_type(values, threshold) == values.dtype:
+                binary = _RUST_POROUS.porous_threshold_binary(values, mask, float(threshold))
+            if binary is None:
+                binary = (values >= threshold) & mask
+            output.flat_write(start, binary)
         self.ensure_mixed(output)
         return output
 
@@ -154,7 +164,10 @@ class DiskPorousFields:
         return self.binary(field,p.threshold),visual
 
     def spinodal(self):
+        from scipy.fft import fftfreq
+
         import services.advanced_porous_spinodal as ch
+        from services.cahn_hilliard_step import chemical_bulk_and_curvature, step_spectrum
 
         p=ch._settings(self.values,self.preview)
         field=self.new("phi",np.float64)
@@ -169,6 +182,8 @@ class DiskPorousFields:
             field.flat_write(start,field.flat_read(start,stop)-mean+2*p.density_fraction-1.)
         settings=ch._solver_settings(p)
         waves=[(2*np.pi*fftfreq(n))**2 for n in self.shape]
+        time_mobility = settings.time_step * settings.mobility
+        epsilon_squared = settings.epsilon ** 2
         snapshot=None
         snapshot_step=max(1,p.iterations//ch.PREVIEW_STEP_DIVISOR)
         for step in range(1,p.iterations+1):
@@ -176,9 +191,9 @@ class DiskPorousFields:
             curvature=0.
             bulk=self.new("chemical",np.float64)
             for start,stop in self.points(field):
-                values=field.flat_read(start,stop)
-                curvature=max(curvature,.5*float(np.max(np.abs(3*values**2-1))))
-                bulk.flat_write(start,values**3-values)
+                values, block_curvature = chemical_bulk_and_curvature(field.flat_read(start, stop))
+                curvature = max(curvature, block_curvature)
+                bulk.flat_write(start, values)
             stabilization=max(settings.stabilization,curvature)
             spectrum=disk_fft(field,self.directory/f"fft-field-{step}",self.target,self.cancel_check)
             chemical=disk_fft(bulk,self.directory/f"fft-bulk-{step}",self.target,self.cancel_check)
@@ -186,13 +201,11 @@ class DiskPorousFields:
             numerator=self.new("spectrum",np.complex128)
             for core in volume_tiles(self.shape,self.target):
                 _raise_if_cancelled(self.cancel_check)
-                vectors=[wave[part] for wave,part in zip(waves,core)]
-                kx,ky,kz=np.meshgrid(*vectors,indexing="ij",sparse=True)
-                k2=kx+ky+kz
-                scale=settings.time_step*settings.mobility*k2
-                values=spectrum.read(core)
-                numerator.write(core,(values-scale*(chemical.read(core)-stabilization*values))/
-                                (1+scale*(stabilization+settings.epsilon**2*k2)))
+                vectors = tuple(wave[part] for wave, part in zip(waves, core))
+                numerator.write(core, step_spectrum(
+                    spectrum.read(core), chemical.read(core), vectors,
+                    time_mobility, epsilon_squared, stabilization,
+                ))
             spectrum.close(); chemical.close()
             inverse=disk_fft(numerator,self.directory/f"ifft-{step}",self.target,self.cancel_check,inverse=True)
             numerator.close()

@@ -61,10 +61,3 @@ def _write_stream(
         return Result.ok(count) if count else Result.fail("No STL triangles were generated.")
     except Exception as exc:
         return Result.fail(f"RAM-bounded STL export failed: {exc}")
-
-
-def _no_boundary_padding(
-    _values: dict[str, Any],
-    _boundary: str,
-) -> tuple[float, float, float, float, float, float]:
-    return NO_BOUNDARY_PADDING

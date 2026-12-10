@@ -76,6 +76,20 @@ class WorkspaceObjectLibrary:
         identifier, name, mode, xml, parameters, unit = row
         return WorkspaceObject(identifier, name, mode, xml, json.loads(parameters), unit)
 
+    def rename(self, identifier: str, name: str) -> str | None:
+        """Rename a live snapshot while preserving the library's unique labels."""
+        with self._connect(timeout=0.15) as database:
+            database.execute("BEGIN IMMEDIATE")
+            names = database.execute(
+                "SELECT name FROM objects WHERE identifier != ? AND surface_xml IS NOT NULL", (identifier,)
+            )
+            name = unique_name(name, (existing for existing, in names))
+            row = database.execute(
+                "UPDATE objects SET name = ? WHERE identifier = ? AND surface_xml IS NOT NULL RETURNING name",
+                (name, identifier),
+            ).fetchone()
+            return row[0] if row is not None else None
+
     def remove(self, identifier: str) -> str | None:
         """Discard geometry but retain its ID so old projects cannot resurrect it."""
         with self._connect() as database:

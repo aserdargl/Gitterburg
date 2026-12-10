@@ -41,14 +41,6 @@ class TextureSelectionMixin:
             return "coating"
         return str(getattr(self, "texture_operation", TEXTURE_OPERATION_RELIEF))
 
-    def _texture_displacement_parameters(self) -> tuple[float, float]:
-        """Return the active Texture Studio displacement settings."""
-        strength = self.inputs.get("Texture Studio_depth")
-        scale = self.inputs.get("Texture Studio_feature_size")
-        depth_mm = strength.value() if strength else 0.2
-        feature_scale = scale.value() if scale else 3.0
-        return depth_mm, feature_scale
-
     """Own Texture Studio selection, import, and undo/redo commands."""
 
     def set_selection_mode(self, mode: str) -> None:
@@ -174,9 +166,6 @@ class TextureSelectionMixin:
                                lane="texture-history", latest=False, prepare=prepare,
                                status="Restoring geometry history...")
         return True
-
-    def _restore_texture_history_state(self, operation, status: str) -> bool:
-        return self._move_texture_history(operation, lambda: None, status)
 
     def _apply_texture_history_state(self, state, controller, status: str) -> None:
         """Publish a restored disk-backed geometry state."""

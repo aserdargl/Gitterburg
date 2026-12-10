@@ -50,6 +50,78 @@ BASE = dict(length=4., width=4., height=4., mesh=.4, boundary="Cuboid", radius=0
 
 
 @pytest.mark.parametrize("mode,extra", [
+    ("Voronoi Cell", {"seed_count": 12, "compute_backend": "cpu"}),
+    ("Stochastic Foam", {"foam_sigma": 1.2}),
+    ("Gaussian Random Field", {"grid_size": 14}),
+])
+def test_native_porous_tiles_match_fallback_fields_and_vertices(monkeypatch, mode, extra):
+    from core import acceleration_settings
+    from core.rust_backend import RustGridBackend
+
+    native = pytest.importorskip("gitterburg_accel")
+    if not hasattr(native, "finish_binary_porous_tile"):
+        pytest.skip("Rust extension lacks the Porous tile kernels")
+    monkeypatch.setattr(acceleration_settings, "_settings", acceleration_settings.AccelerationSettings(rust_enabled=True))
+    kernel = RustGridBackend._call_merge_kernel
+    calls = []
+
+    def measure(self, name, *arguments):
+        result = kernel(self, name, *arguments)
+        if result is not None:
+            calls.append(name)
+        return result
+
+    def tile_generator(self, *, binary=False):
+        name = "finish_binary_porous_tile" if binary else "finish_porous_tile"
+
+        def finish(*arguments):
+            result = getattr(native, name)(*arguments)
+            calls.append(name)
+            return result
+
+        return finish
+
+    values = dict(BASE, **extra, random_seed=42, streamed_generation_requested=True)
+
+    def generate(generator):
+        monkeypatch.setattr(RustGridBackend, "porous_tile_generator", generator)
+        with use_surface_extractor(ProgressiveSurfaceExtractor(None, None, 400)):
+            return generate_model(mode, dict(values))
+
+    def close(model):
+        for name in ("mesh_chunks", "solid_field_store", "raw_field_store", "threshold_field_store"):
+            resource = getattr(model, name, None)
+            if hasattr(resource, "close"):
+                resource.close()
+
+    expected = generate(lambda self, **kwargs: None)
+    actual = None
+    try:
+        monkeypatch.setattr(RustGridBackend, "_call_merge_kernel", measure)
+        actual = generate(tile_generator)
+        blocks = actual.profile["generation_blocks"]
+        assert blocks > 1
+        if mode == "Gaussian Random Field":
+            assert calls.count("finish_binary_porous_tile") == blocks
+            assert "porous_threshold_binary" in calls
+        else:
+            assert calls.count("finish_porous_tile") == blocks
+        if mode == "Voronoi Cell":
+            assert calls.count("porous_voronoi_gap") >= blocks
+        assert actual.profile["mesh_volume"] == expected.profile["mesh_volume"]
+        assert actual.profile["mesh_topology"] == expected.profile["mesh_topology"]
+        np.testing.assert_array_equal(actual.solid_signed_field, expected.solid_signed_field)
+        np.testing.assert_array_equal(actual.field_view_field, expected.field_view_field)
+        for first, second in zip(expected.mesh_chunks, actual.mesh_chunks, strict=True):
+            np.testing.assert_array_equal(first.vertices.view(np.uint64), second.vertices.view(np.uint64))
+            np.testing.assert_array_equal(first.faces, second.faces)
+    finally:
+        close(expected)
+        if actual is not None:
+            close(actual)
+
+
+@pytest.mark.parametrize("mode,extra", [
     ("Anisotropic", dict(cell_x=1.5, cell_y=2., cell_z=2.5)),
     ("Graded", dict(gr_xs=1., gr_ys=1., gr_zs=1., gr_xe=2., gr_ye=2., gr_ze=2.)),
     ("Shift", dict(shift_angle=15., shift_axis="Z")),

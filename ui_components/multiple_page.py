@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
 from constants import C_BTN_GREEN, C_BTN_RED
 from localization import PAGE_TITLES
 from ui_components.button_factory import (
-    make_multiple_sample_button,
     make_multiple_tool_button,
     make_multiple_variant_button,
 )
@@ -199,15 +198,6 @@ class MultiplePageMixin(MultipleEmbeddedStateMixin, MultipleGridStateMixin, Mult
         row.addStretch()
         layout.addLayout(row)
 
-    def _add_multiple_property_actions(self, layout) -> None:
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(4)
-        self._add_multiple_chain_tool(row)
-        self._add_multiple_add_tool(row)
-        row.addStretch()
-        layout.addLayout(row)
-
     def _add_grid_tool(self, layout, label: str, attr: str, value: int) -> None:
         title = QLabel(label)
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -263,21 +253,6 @@ class MultiplePageMixin(MultipleEmbeddedStateMixin, MultipleGridStateMixin, Mult
         button.setStyleSheet(command_button_style("neutral"))
         button.clicked.connect(handler)
         return button
-
-    def _add_multiple_selector_group(self, layout) -> None:
-        group = self._make_group("Samples")
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(4)
-        self.app.multiple_sample_buttons = []
-        for index in range(MULTIPLE_MAX_SAMPLE_COUNT):
-            button = make_multiple_sample_button(f"S{index + 1}")
-            button.clicked.connect(lambda _checked=False, i=index: self._select_multiple_sample(i))
-            self.app.multiple_sample_buttons.append(button)
-            row.addWidget(button)
-        group.layout().addLayout(row)
-        self._add_multiple_action_row(group.layout())
-        layout.addWidget(group)
 
     def _add_multiple_action_row(self, layout) -> None:
         row = QHBoxLayout()
@@ -804,13 +779,14 @@ class MultiplePageMixin(MultipleEmbeddedStateMixin, MultipleGridStateMixin, Mult
         if renderer is not None and getattr(self.app, "current_model", None) is not None:
             renderer(False)
 
-    def _prepare_multiple_samples_for_generation(self) -> None:
+    def _prepare_multiple_samples_for_generation(self, *, reload_controls=True) -> None:
         """Store controls and refresh automatic sample placement before Generate."""
         self._normalize_multiple_origin_modes()
         self._store_selected_multiple_sample()
         self._apply_default_multiple_origins()
-        index = min(self.app.multiple_selected_index, len(self.app.multiple_samples) - 1)
-        self._load_multiple_sample(index)
+        if reload_controls:
+            index = min(self.app.multiple_selected_index, len(self.app.multiple_samples) - 1)
+            self._load_multiple_sample(index)
 
     def _on_multiple_family_changed(self, _text: str) -> None:
         family = self._family_key(self._multiple_family_combo().currentText())
@@ -927,15 +903,6 @@ class MultiplePageMixin(MultipleEmbeddedStateMixin, MultipleGridStateMixin, Mult
 
     def _multiple_variant_button_style(self, active: bool) -> str:
         return multiple_variant_button_style(active, font_px=9)
-
-    def _replace_multiple_combo_items(self, combo: QComboBox, items: list[str]) -> None:
-        current = canonical_structure_item(combo.currentText())
-        combo.blockSignals(True)
-        combo.clear()
-        combo.addItems(items)
-        apply_structure_item_tooltips(combo)
-        combo.setCurrentText(current if current in items else items[0])
-        combo.blockSignals(False)
 
     def _set_multiple_row_visible(self, key: str, visible: bool) -> None:
         meta = self.app.input_meta.get(key, {})

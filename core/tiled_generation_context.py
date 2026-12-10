@@ -11,6 +11,10 @@ def tiled_generation_state():
     return _current.get()
 
 
+def active_fusion_tile_generator():
+    return getattr(tiled_generation_state(), "fusion_tile_generator", None)
+
+
 @contextmanager
 def use_tiled_generation(state):
     token = _current.set(state)

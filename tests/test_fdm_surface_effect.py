@@ -72,10 +72,34 @@ class FdmSurfaceEffectTest(unittest.TestCase):
         self.assertEqual(4, result.metrics["layer_count"])
         self.assertAlmostEqual(0.7, surface.bounds.z_max)
 
-    def test_open_surface_cannot_be_sliced_as_solid(self) -> None:
+    def test_fdm_repairs_missing_faces_without_changing_the_source(self) -> None:
         model = _model()
+        expected = apply_fdm_surface_effect(model, _profile())
+        for missing_faces in (1, 2):
+            with self.subTest(missing_faces=missing_faces):
+                open_faces = model.faces[:-missing_faces].copy()
+                source = replace(model, faces=open_faces.copy())
+                result = apply_fdm_surface_effect(source, _profile())
+                surface = pv.PolyData.from_regular_faces(result.model.vertices, result.model.faces)
+
+                self.assertEqual(0, surface.n_open_edges)
+                self.assertEqual(expected.metrics, result.metrics)
+                self.assertAlmostEqual(expected.model.stats.solid_volume, result.model.stats.solid_volume)
+                np.testing.assert_array_equal(source.faces, open_faces)
+
+    def test_large_opening_cannot_be_sliced_as_solid(self) -> None:
+        model = _model()
+        mesh = CrossSection.circle(1, 12).extrude(1).to_mesh64()
+        vertices, faces = np.asarray(mesh.vert_properties), np.asarray(mesh.tri_verts)
+        faces = faces[~np.all(vertices[faces, 2] == 1, axis=1)]
         with self.assertRaisesRegex(ValueError, "closed solid"):
-            apply_fdm_surface_effect(replace(model, faces=model.faces[:-1]), _profile())
+            apply_fdm_surface_effect(replace(model, vertices=vertices, faces=faces), _profile())
+
+    def test_non_manifold_surface_cannot_be_sliced_as_solid(self) -> None:
+        model = _model()
+        faces = np.concatenate((model.faces, model.faces[:1]))
+        with self.assertRaisesRegex(ValueError, "closed solid"):
+            apply_fdm_surface_effect(replace(model, faces=faces), _profile())
 
     def test_original_model_is_not_modified(self) -> None:
         """FDM surface effect must preserve the original target model."""

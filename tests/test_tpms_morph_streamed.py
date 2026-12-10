@@ -10,7 +10,7 @@ import pytest
 from constants import SCHWARZ_PRIMITIVE_NAME
 import services.tpms_morph_streamed as streamed
 from services.model_service_fields import GenerationCancelledError
-from services.tpms_morph_field import MorphParameters
+from services.tpms_morph_field import MorphParameters, evaluate_morph
 from services.tpms_morph_mesh import generate_morph
 
 
@@ -32,14 +32,14 @@ def test_balanced_bricks_bound_halos_without_thin_slab_explosion(shape, target):
 @pytest.mark.parametrize("variant", ["Normal", "Phased", "TransitionPhase"])
 def test_final_mesh_reuses_prepared_phase_without_field_reevaluation(monkeypatch, variant):
     parameters = replace(BASE, variant=variant, match_density=False, thickness=.4)
-    evaluate = streamed.evaluate_morph
+    sample = streamed.sample_morph_grid
     calls = []
 
     def track(*args):
         calls.append(1)
-        return evaluate(*args)
+        return sample(*args)
 
-    monkeypatch.setattr(streamed, "evaluate_morph", track)
+    monkeypatch.setattr(streamed, "sample_morph_grid", track)
     model = generate_morph(parameters, block_target_points=2_000)
     try:
         assert len(calls) == model.profile["generation_blocks"]
@@ -47,7 +47,7 @@ def test_final_mesh_reuses_prepared_phase_without_field_reevaluation(monkeypatch
                 for n, length in zip((int(np.ceil(d / parameters.spacing))
                                       for d in parameters.dimensions), parameters.dimensions)]
         xyz = np.meshgrid(*axes, indexing="ij", sparse=True)
-        expected = evaluate(*xyz, parameters)[3]
+        expected = evaluate_morph(*xyz, parameters)[3]
         actual = model.raw_field_store.volume.read(tuple(slice(None) for _ in range(3)))
         np.testing.assert_allclose(actual, np.broadcast_to(expected, actual.shape), atol=1e-7)
     finally:
@@ -79,15 +79,15 @@ def test_large_grid_never_evaluates_a_full_field_and_stores_only_bounded_view(mo
     parameters = replace(BASE, dimensions=(20., 16., 12.), cell=4., spacing=.2,
                          match_density=False, thickness=.5)
     calls = []
-    evaluate = streamed.evaluate_morph
+    sample = streamed.sample_morph_grid
 
-    def bounded_evaluate(x, y, z, p):
-        points = prod(np.broadcast_shapes(x.shape, y.shape, z.shape))
+    def bounded_sample(axes, p):
+        points = prod(map(len, axes))
         assert points <= 8_000
         calls.append(points)
-        return evaluate(x, y, z, p)
+        return sample(axes, p)
 
-    monkeypatch.setattr(streamed, "evaluate_morph", bounded_evaluate)
+    monkeypatch.setattr(streamed, "sample_morph_grid", bounded_sample)
     model = generate_morph(parameters, block_target_points=8_000)
     assert model.profile["generation_grid_points"] > 500_000
     assert len(calls) > 1
@@ -115,7 +115,7 @@ def test_large_grid_never_evaluates_a_full_field_and_stores_only_bounded_view(mo
 def test_cancellation_releases_cached_fields(monkeypatch, tmp_path, phase):
     monkeypatch.setenv("GITTERBURG_WORK_DIR", str(tmp_path))
     calls = []
-    name = "evaluate_morph" if phase == "field" else "extract_morph_sheet"
+    name = "sample_morph_grid" if phase == "field" else "extract_morph_sheet"
     original = getattr(streamed, name)
 
     def cancel_after_two_blocks(*args, **kwargs):

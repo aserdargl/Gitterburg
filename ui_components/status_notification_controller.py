@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QFrame, QPushButton
 from .scrolling_status_label import ScrollingStatusLabel
 from .status_notification_classifier import classify_status_message
 from .status_notification_constants import (
+    STATUS_BUTTON_CHECKED_STYLE,
     STATUS_BUTTON_STYLES,
     STATUS_FRAME_STYLE,
     STATUS_NOTIFICATION_HISTORY_LIMIT,
@@ -107,7 +108,7 @@ class StatusNotificationController(QObject):
         self._frame.setStyleSheet(STATUS_FRAME_STYLE)
         self._status.setTextStyleSheet(STATUS_TEXT_STYLES[self._severity.value])
         button_key = self._button_style_key()
-        self._message_button.setStyleSheet(STATUS_BUTTON_STYLES[button_key])
+        self._message_button.setStyleSheet(STATUS_BUTTON_STYLES[button_key] + STATUS_BUTTON_CHECKED_STYLE)
 
     def _button_style_key(self) -> str:
         if not self._unread:

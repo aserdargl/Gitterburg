@@ -1,7 +1,7 @@
 """Capture stable UI screenshots for Gitterburg.
 
-The script opens the PySide6 main window, switches through representative
-screens, and writes PNG files for full-window and key component regions.
+The script renders the PySide6 main window offscreen by default, switches through
+representative screens, and writes PNG files for full-window and component regions.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
 
 from services.application_edition_policy import is_main_tab_available
 from services.fusion_mode_constants import FUSION_NESTED_MODE, FUSION_STANDARD_MODE
-from services.mesh_workbench_constants import MESH_MAIN_TAB, MESH_MODE
+from tools.capture_output import capture_output_path
 from services.tpms_morphology import TPMS_PHASE_A, TPMS_SOLID
 
 
@@ -39,7 +39,6 @@ class Scenario:
 
 
 SCENARIOS = [
-    Scenario("topology", "topology", "Topology Optimization"),
     Scenario("lattice_normal", "lattice", "Normal"),
     Scenario("lattice_morph", "lattice", "Gyroid-Diamond Morphing"),
     Scenario("lattice_morph_transition", "lattice", "Gyroid-Diamond Morphing", scroll_y=420),
@@ -67,9 +66,8 @@ SCENARIOS = [
     Scenario("advanced_equation", "advanced", "Equation"),
     Scenario("cad_region_studio", "regions", "Region Studio"),
     Scenario("cad_contacts", "regions", "Contacts"),
-    Scenario("mesh", MESH_MAIN_TAB, MESH_MODE),
-    Scenario("mesh_specimen", MESH_MAIN_TAB, MESH_MODE),
-    Scenario("printing_fdm", "printing", "FDM"),
+    Scenario("printing_fdm", "fdm", "FDM"),
+    Scenario("printing_sla", "sla", "SLA"),
 ]
 
 DEFAULT_COMPONENTS = ("full", "navigation", "left_panel", "right_panel")
@@ -100,26 +98,10 @@ def _wait_for_generation(app, window, timeout_seconds: float = 30.0) -> None:
 
 
 def _generate_for_capture(app, window, mode: str, delay: float, full_model: bool = False) -> None:
-    if mode == MESH_MODE:
-        page = window.mesh_workbench
-        page.source.setCurrentIndex(page.source.findData("specimen"))
-        page.element.setCurrentIndex(page.element.findData("HEX20"))
-        page.size.setValue(1)
-        page.period.setValue(1)
-        page.global_size.setValue(0.1)
-        window.mesh_generate_button.click()
-        deadline = time.monotonic() + 30.0
-        while page.result is None and time.monotonic() < deadline:
-            _settle(app, 0.05)
-        if page.result is None:
-            raise SystemExit(f"Volume mesh capture failed: {page.summary.text()}")
-        window.on_surface_mesh_edges_toggled(True)
-        _settle(app, delay)
-        return
     if full_model:
         window.sticky_generate_btn.click()
     else:
-        window.sticky_preview_btn.click()
+        window.run_generator(mode, preview=True)
     _wait_for_generation(app, window)
     _settle(app, max(delay, MATERIAL_RENDER_SETTLE_SECONDS))
     window.workbench_toolbar._fit_view()
@@ -286,7 +268,8 @@ def _parse_components(value: str) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", default="artifacts/ui_screenshots/current", help="Directory for PNG output.")
+    default_output = str(capture_output_path("current_x", "artifacts/ui_screenshots/current"))
+    parser.add_argument("--output", default=default_output, help="Directory for PNG output.")
     parser.add_argument("--width", type=int, default=1360, help="Window width for captures.")
     parser.add_argument("--height", type=int, default=880, help="Window height for captures.")
     parser.add_argument("--delay", type=float, default=0.35, help="Settle time after each screen switch.")
@@ -302,9 +285,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--settings", action="store_true", help="Also capture the Settings dialog.")
     parser.add_argument("--sample-naming", action="store_true", help="Also capture the sample naming dialog for each scenario.")
     parser.add_argument("--sample-batch", action="store_true", help="Also capture the combination matrix dialog.")
-    parser.add_argument("--sample-table", action="store_true", help="Also capture the explicit sample table.")
     parser.add_argument("--naming-fields", default="", help="Comma-separated naming keys to preview without saving preferences.")
-    parser.add_argument("--no-viewport", action="store_true", help="Capture Qt controls without a native VTK window.")
+    parser.add_argument("--no-viewport", action="store_true",
+                        help="Capture Qt controls without native VTK (automatic on offscreen and minimal Qt).")
     args = parser.parse_args(argv)
 
     output_dir = (ROOT / args.output).resolve() if not Path(args.output).is_absolute() else Path(args.output)
@@ -312,6 +295,9 @@ def main(argv: list[str] | None = None) -> int:
 
     scenarios = _parse_scenarios(args.scenarios)
     components = _parse_components(args.components)
+
+    if not os.environ.get("QT_QPA_PLATFORM", "").strip():
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QFontDatabase, QSurfaceFormat
@@ -327,7 +313,12 @@ def main(argv: list[str] | None = None) -> int:
     os.environ.setdefault("QT_SCALE_FACTOR", "1")
 
     app = QApplication.instance() or QApplication([sys.argv[0], "--ui-screenshot"])
+    no_viewport = args.no_viewport or app.platformName() in {"offscreen", "minimal"}
+    from ui_components.desktop_button_appearance import install_desktop_button_appearance
+    from ui_components.form_controls import install_form_control_sizing
     from ui_components.window_caption_service import install_window_captions
+    install_desktop_button_appearance(app)
+    install_form_control_sizing(app)
     install_window_captions(app)
     if os.name == "nt" and not QFontDatabase.families():
         QFontDatabase.addApplicationFont(str(Path(os.environ["WINDIR"]) / "Fonts" / "segoeui.ttf"))
@@ -342,11 +333,8 @@ def main(argv: list[str] | None = None) -> int:
     from ui_components.main_window_state import MainWindowInitialState
 
     main_ui.GitterburgApp.check_for_updates_silent = lambda self: None
-    if args.no_viewport:
-        from ui_components.topology_viewport import TopologyViewport
-
+    if no_viewport:
         main_ui.GitterburgApp._initialize_preview_viewport = lambda self: None
-        TopologyViewport.enter = lambda self: None
     main_ui.GitterburgApp._schedule_left_panel_state_save = lambda self: None
     main_ui.GitterburgApp._save_left_panel_state = lambda self: None
     window = main_ui.GitterburgApp(
@@ -378,13 +366,8 @@ def main(argv: list[str] | None = None) -> int:
     for scenario in scenarios:
         window.switch_main_tab(scenario.main_tab)
         window.switch_sub_tab(scenario.mode)
-        if scenario.main_tab not in {"topology", MESH_MAIN_TAB}:
-            _reset_feature_tree(window)
+        _reset_feature_tree(window)
         _disable_capture_live_updates(window)
-        if scenario.name == "mesh_specimen":
-            page = window.mesh_workbench
-            page.source.setCurrentIndex(page.source.findData("specimen"))
-            page.element.setCurrentIndex(page.element.findData("TET10"))
         if scenario.gradient_mode:
             window._set_gradient_mode(scenario.gradient_mode)
             window.inputs["g_z_m"].setText("6")
@@ -442,7 +425,7 @@ def main(argv: list[str] | None = None) -> int:
             written.append(name)
         if args.open_feature_menu:
             window.feature_workbench.add_button.menu().close()
-        if args.sample_naming or args.sample_batch or args.sample_table:
+        if args.sample_naming or args.sample_batch:
             from ui_components.sample_naming import SampleNamingDialog
 
             dialog = SampleNamingDialog(window)
@@ -458,25 +441,10 @@ def main(argv: list[str] | None = None) -> int:
             if args.sample_batch:
                 dialog.open_batch()
                 batch = dialog.batch
+                dialog.resize(window.size())
                 batch.build_matrix()
                 _settle(app, args.delay)
                 name = f"{scenario.name}__sample_batch.png"
-                if not dialog.grab().save(str(output_dir / name), "PNG"):
-                    raise SystemExit(f"Failed to capture {name}")
-                written.append(name)
-            if args.sample_table:
-                dialog.tabs.setCurrentIndex(2)
-                sample = dialog.sample_table
-                editor = sample.parameter_editor
-                for row, (key, *_) in enumerate(sample.fields):
-                    if key in {"Normal_cell", "Normal_dens"}:
-                        editor.fixed.item(row, 2).setCheckState(Qt.CheckState.Checked)
-                editor.add_row()
-                if editor.table.columnCount():
-                    editor.table.item(1, 0).setText("2")
-                sample.build_matrix()
-                _settle(app, args.delay)
-                name = f"{scenario.name}__sample_table.png"
                 if not dialog.grab().save(str(output_dir / name), "PNG"):
                     raise SystemExit(f"Failed to capture {name}")
                 written.append(name)
@@ -494,7 +462,7 @@ def main(argv: list[str] | None = None) -> int:
     manifest = {
         "window_size": [window.width(), window.height()],
         "minimum_size": [window.minimumWidth(), window.minimumHeight()],
-        "native_viewport": not args.no_viewport,
+        "native_viewport": not no_viewport,
         "scenarios": [scenario.__dict__ for scenario in scenarios],
         "components": components,
         "written": written,

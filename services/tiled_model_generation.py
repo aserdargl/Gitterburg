@@ -2,6 +2,7 @@
 
 from dataclasses import fields, replace
 from copy import copy
+from threading import Lock
 from contextlib import closing
 from math import prod
 from pathlib import Path
@@ -11,16 +12,25 @@ from types import SimpleNamespace
 import numpy as np
 
 from core.analysis import MeshStats
+from core.rust_backend import RustGridBackend
 from core.tiled_generation_context import tiled_generation_state, use_tiled_generation
 from core.surface_extraction_context import active_surface_extractor, use_surface_extractor
+from modules.porous.catalog import STANDARD_MODES as STANDARD_POROUS_MODES
 from services.disk_mesh_chunks import DiskMeshChunks
 from services.disk_mesh_validation import DiskMeshValidator
+from services.fusion_mode_constants import is_fusion_mode
+from services.generation_progress_constants import TILED_FIELD_PROGRESS_RANGE, TILED_VALIDATION_PROGRESS_RANGE
 from services.grid_partitioning import build_grid_partitions
 from services.mesh_chunk import MeshChunk
+from services.mesh_block_topology import BlockTopologyCache
 from services.mesh_chunk_progress import MeshChunkProgress
 from services.model_partition_plan import _partition_cuts, _view_stride
-from services.model_service_fields import _raise_if_cancelled, set_generation_stage
-from services.partition_mesh_extractor import extract_partition_surface, crop_partition_surface
+from services.model_service_constants import FUSION_STUDIO_MODE, LATTICE_FAMILY_KEY, TPMS_FAMILY
+from services.model_service_fields import (
+    _raise_if_cancelled, set_generation_progress, set_generation_stage, suppress_generation_progress,
+)
+from services.partition_mesh_extractor import extract_partition_surface, crop_partition_surface, _crop_bounds
+from services.performance_constants import MIN_GENERATION_TARGET_VOXELS
 from services.performance_runtime import current_generation_target_voxels
 from services.uniform_grid_axis import UniformGridAxis
 from services.work_directory import temporary_work_directory, disk_write_guard
@@ -30,8 +40,14 @@ from services.bounded_partition_results import bounded_partition_results
 from services.bounded_parallel_policy import bounded_parallel_workers
 
 
-FIELD_BLOCK_POINTS = 250_000
+# Each block's welded seam vertices pass through ordered SQLite work on the owning
+# thread, so many small blocks serialize generation. Measured on a 27M-point TPMS:
+# 250k blocks took 60 s, 2M blocks 10 s with identical topology. Larger blocks drop
+# below the worker count on mid-size models, so the ceiling stays at the minimum
+# hardware generation target; low-memory runtimes still lower it below.
+FIELD_BLOCK_POINTS = MIN_GENERATION_TARGET_VOXELS
 REDUCTION_SAMPLE_POINTS = 250_000
+_MAX_RAW_MESH_STAGING_BYTES = 512 * 1024**2
 _CACHEABLE_FIELD_MODES = {"Normal", "TPMS", "Lattice", "Anisotropic", "Graded", "Shift"}
 _PARALLEL_FIELD_MODES = _CACHEABLE_FIELD_MODES | {
     "Gradient", "Custom Field", "Equation", "Weierstrass Parametric",
@@ -39,6 +55,10 @@ _PARALLEL_FIELD_MODES = _CACHEABLE_FIELD_MODES | {
 }
 _SPECIALIZED = {"Multiple", "Gyroid-Diamond Morphing", "Gaussian Random Field", "Reaction-Diffusion",
                 "Wang Tile", "Stochastic Reconstruction", "Spinodal / Cahn-Hilliard"}
+_FIELD_PHASE = "Processing field and mesh blocks"
+_REDUCTION_PHASE = "Resolving global field values"
+_VALIDATION_PHASE = "Validating mesh blocks"
+_RUST_TPMS = RustGridBackend()
 
 
 class _GridPlanned(Exception):
@@ -92,9 +112,15 @@ class TiledModelState:
         self.field_store_attached=False
         self.scalar_reductions={}
         self.raw_store=self.threshold_store=self.thickness_view=None
+        self.store_lock = Lock()
         self.hybrid_metrics=None
         self.field_cache = {}
         self.field_cache_hits = self.field_cache_misses = 0
+        self.contour_cache = None
+        self.rust_contour = None
+        self.tpms_tile_generator = None
+        self.fusion_tile_generator = None
+        self.porous_tile_generator = None
         self.workers = self.validation_workers = 1
         self.array_cache = BoundedArrayCache(self.directory, streamed_field_cache_limit_bytes())
 
@@ -468,11 +494,13 @@ class TiledModelState:
         return (values-minimum)/max(maximum-minimum,1e-9)
 
     def normalized_signed(self,field):
+        from services.contact_field_reductions import normalize_contact_field
+
         key=("percentile",self.threshold_index)
         self.threshold_index+=1
         if key not in self.thresholds:
             raise _NeedVolume(key,np.abs(np.asarray(field,np.float32)),("percentile",90.))
-        return np.clip(field/max(self.thresholds[key],1e-6),-4.,4.).astype(np.float32)
+        return normalize_contact_field(field, self.thresholds[key])
 
     def shifted_field(self,field,axis,voxels):
         from services.disk_scalar_field import sample_disk_volume
@@ -487,9 +515,11 @@ class TiledModelState:
         moved=sample_disk_volume(self.volumes[key],xyz,cval=self.thresholds[(key,"maximum")])
         return np.minimum(field,moved).astype(np.float32)
 
-    def extract(self, field, real_x, real_y, real_z, *, boundary=None):
+    def extract(self, field, real_x, real_y, real_z, *, boundary=None, raw_contour=False):
         from core.tpms_surface_mesh import extract_tpms_surface_mesh
 
+        if raw_contour:
+            _raise_if_cancelled(self.cancel_check)
         coordinates = (real_x, real_y, real_z)
         offsets = tuple(float(grid.flat[0]) - float(axis[part.start]) for grid, axis, part in
                         zip(coordinates, self.axes, self.slices))
@@ -500,37 +530,64 @@ class TiledModelState:
                 vertices, faces = extract_tpms_surface_mesh(field, boundary, *coordinates)
                 return crop_partition_surface(vertices, faces, axes, self.partition)
             grid = SimpleNamespace(real_x=real_x, real_y=real_y, real_z=real_z)
-            return extract_partition_surface(field, grid, axes, self.partition, precise=True)
+            result = extract_partition_surface(field, grid, axes, self.partition, precise=True,
+                                               contour_cache=self.contour_cache, raw_contour=raw_contour,
+                                               rust_contour=self.rust_contour)
+            if raw_contour:
+                _raise_if_cancelled(self.cancel_check)
+                vertices, faces = result
+                return vertices, faces, tuple(bound.tolist() for bound in _crop_bounds(axes, self.partition))
+            return result
 
     __call__ = extract
 
     def retain_views(self, model):
-        from services.disk_scalar_field import DiskScalarField
+        solid, valid = self.retain_block(self, model)
+        self.solid += solid
+        self.valid += valid
 
-        local, output = self.view_indices()
-        shape = tuple(s.stop-s.start for s in self.slices)
+    def retain_block(self, block, model):
+        """Store one finished block's fields and views; return its (solid, valid) counts.
+
+        *block* is the state copy that generated the block and carries its
+        partition and mask. Blocks own disjoint regions of the shared stores and
+        views, so block workers may call this concurrently; lazily created
+        stores are guarded by this state's lock.
+        """
+        local, output = block.view_indices()
+        shape = tuple(s.stop-s.start for s in block.slices)
+        partition = block.partition
         destination=tuple(slice(start,stop+(position==count-1)) for start,stop,position,count in
-                          zip(self.partition.bounds[::2],self.partition.bounds[1::2],self.partition.position,self.partition.counts))
+                          zip(partition.bounds[::2],partition.bounds[1::2],partition.position,partition.counts))
+        owned = block.owned()
         if isinstance(model.field_view_field,np.ndarray) and model.field_view_field.shape==shape:
-            if self.raw_store is None:
-                self.raw_store=DiskScalarField(self.shape)
-            self.raw_store[destination]=model.field_view_field[self.owned()]
+            self._shared_store("raw_store")[destination]=model.field_view_field[owned]
         if isinstance(model.thickness_field,np.ndarray) and model.thickness_field.shape==shape:
-            if self.threshold_store is None:
-                self.threshold_store=DiskScalarField(self.shape)
-                self.thickness_view=np.empty(self.view_shape,np.float32)
-            self.threshold_store[destination]=model.thickness_field[self.owned()]
+            self._shared_store("threshold_store")[destination]=model.thickness_field[owned]
             self.thickness_view[np.ix_(*output)]=model.thickness_field[np.ix_(*local)]
         for view, values in ((self.signed_view, model.solid_signed_field),
                                     (self.visual_view, model.visualization_field), (self.field_view, model.field_view_field)):
             array = np.zeros(shape, np.float32) if values is None else np.broadcast_to(values, shape)
             view[np.ix_(*output)] = array[np.ix_(*local)]
-        mask = self.mask[self.owned()]
+        mask = block.mask[owned]
+        solid = 0
         if model.solid_signed_field is not None:
-            signed = model.solid_signed_field[self.owned()]
-            self.solid += int(np.count_nonzero((signed <= 0) & mask))
+            signed = model.solid_signed_field[owned]
+            solid = int(np.count_nonzero((signed <= 0) & mask))
             self.field_store[destination]=signed
-        self.valid += int(np.count_nonzero(mask))
+        return solid, int(np.count_nonzero(mask))
+
+    def _shared_store(self, name):
+        from services.disk_scalar_field import DiskScalarField
+
+        with self.store_lock:
+            store = getattr(self, name)
+            if store is None:
+                store = DiskScalarField(self.shape)
+                if name == "threshold_store":
+                    self.thickness_view = np.empty(self.view_shape, np.float32)
+                setattr(self, name, store)
+            return store
 
     def accumulate_hybrid_metrics(self,data):
         from services.hybrid_structure_metrics import _merge_axis,_structure_identity,_is_approximate
@@ -581,7 +638,7 @@ class TiledModelState:
 
 
 def maybe_generate_tiled_model(mode, values, mesh_override, budget, cancel_check, preview,
-                               reporter, registry, generate):
+                               reporter, registry, generate, *, center_z_output=False, use_rust_contour=True):
     from services.model_service import DEFAULT_MODEL_GENERATION_REGISTRY
 
     if registry is not DEFAULT_MODEL_GENERATION_REGISTRY:
@@ -609,12 +666,34 @@ def maybe_generate_tiled_model(mode, values, mesh_override, budget, cancel_check
             disk_source=isinstance(getattr(source,"signed_field",None),DiskScalarField)
             if prod(state.shape) <= target and not disk_source:
                 return None
+            if mode == FUSION_STUDIO_MODE or is_fusion_mode(mode):
+                state.fusion_tile_generator = _RUST_TPMS.fusion_tile_generator()
+            if mode in STANDARD_POROUS_MODES:
+                state.porous_tile_generator = _RUST_TPMS.porous_tile_generator()
+            if source is None and not hasattr(state, "graded"):
+                from services.periodic_contour_cache import build_periodic_contour_cache
+                from services.tpms_tile_generation import standard_tpms_contour
+
+                if use_rust_contour:
+                    state.rust_contour = standard_tpms_contour(mode, values)
+                state.contour_cache = build_periodic_contour_cache(
+                    mode, values, state.lengths, state.cell, state.shape, preview=preview,
+                )
+                density_gradient = mode == "Gradient" and values.get("gradient_mode", "density") == "density"
+                if (mode in ("Normal", "TPMS") or density_gradient) and values.get(LATTICE_FAMILY_KEY, TPMS_FAMILY) == TPMS_FAMILY:
+                    state.tpms_tile_generator = _RUST_TPMS.tpms_tile_generator(varying=density_gradient)
             started = perf_counter()
             state.prepare()
-            chunks = DiskMeshChunks()
+            # Keep temporary raw chunks under the same hardware-aware limits
+            # as field caching. The validated product still lives on disk.
+            staging_bytes = min(_MAX_RAW_MESH_STAGING_BYTES, state.array_cache.limit_bytes // 8)
+            state.array_cache.limit_bytes -= staging_bytes
+            chunks = DiskMeshChunks(staging_bytes=staging_bytes) if staging_bytes else DiskMeshChunks()
             try:
-                remaining = set()
+                completed = set()
                 first = None
+                volume = 0.
+                block_bounds = []
                 validation_workers = bounded_parallel_workers(len(state.partitions), target)
                 workers = validation_workers if mode in _PARALLEL_FIELD_MODES else 1
 
@@ -623,19 +702,29 @@ def maybe_generate_tiled_model(mode, values, mesh_override, budget, cancel_check
                     local.field_cache_hits = local.field_cache_misses = 0
                     local.begin(partition)
                     try:
-                        with use_tiled_generation(local), use_surface_extractor(local):
+                        with use_tiled_generation(local), use_surface_extractor(local), suppress_generation_progress():
                             model = run()
-                        return local, model, None
                     except (_NeedThreshold, _NeedVolume, _NeedScalar) as request:
-                        return local, None, request
+                        return local, None, request, None
+                    # A finished block is final: store its disjoint field region
+                    # and measure it here instead of on the ordered owner thread.
+                    counts = state.retain_block(local, model)
+                    return local, model, None, (counts, _raw_mesh_measurements(model.vertices, model.faces))
 
                 # Each pass discovers global density reductions before accepting
                 # meshes. No tile uses its own local density calibration.
+                pass_number = 0
+                total_blocks = len(state.partitions)
+                start, end = TILED_FIELD_PROGRESS_RANGE
+                percent = start
                 while True:
+                    pass_number += 1
                     missing = False
-                    partitions = [p for p in state.partitions if p.index not in remaining]
+                    partitions = [p for p in state.partitions if p.index not in completed]
+                    pass_label = f"Pass {pass_number}: processing blocks"
+                    set_generation_progress(f"{pass_label} 0/{len(partitions)}", percent, phase=_FIELD_PHASE)
                     with closing(bounded_partition_results(partitions, evaluate, workers, cancel_check)) as results:
-                        for partition, (local, model, request) in results:
+                        for done, (partition, (local, model, request, retained)) in enumerate(results, 1):
                             _raise_if_cancelled(cancel_check)
                             state.begin(partition)
                             state.field_cache_hits += local.field_cache_hits
@@ -648,18 +737,27 @@ def maybe_generate_tiled_model(mode, values, mesh_override, budget, cancel_check
                             if request is not None:
                                 state.collect(request)
                                 missing = True
-                                continue
-                            first = first or model
-                            chunks.append(MeshChunk(model.vertices, model.faces))
-                            state.retain_views(model)
-                            state.discard_cached_field()
-                            remaining.add(partition.index)
+                            else:
+                                first = first or model
+                                (solid, valid), (block_volume, bounds) = retained
+                                volume += block_volume
+                                block_bounds.append(bounds)
+                                chunks.append(MeshChunk(model.vertices, model.faces))
+                                state.solid += solid
+                                state.valid += valid
+                                state.discard_cached_field()
+                                completed.add(partition.index)
+                                percent = start + (end - start) * len(completed) // total_blocks
+                            set_generation_progress(f"{pass_label} {done}/{len(partitions)}", percent)
                     if not missing:
                         break
+                    set_generation_progress(f"Pass {pass_number}: {_REDUCTION_PHASE.lower()}", percent,
+                                            phase=_REDUCTION_PHASE)
                     state.resolve()
                 state.workers = workers
                 state.validation_workers = validation_workers
-                return _finish_model(first, chunks, state, mode, values, reporter, cancel_check, started)
+                return _finish_model(first, chunks, state, mode, values, reporter, cancel_check, started,
+                                     raw_geometry=(volume, block_bounds), center_z_output=center_z_output)
             except BaseException:
                 chunks.close()
                 raise
@@ -667,42 +765,82 @@ def maybe_generate_tiled_model(mode, values, mesh_override, budget, cancel_check
             state.close()
 
 
-def _finish_model(first, raw, state, mode, values, reporter, cancel_check, started):
+def _raw_mesh_measurements(vertices, faces):
     from services.tpms_morph_mesh import _signed_mesh_volume
-    from services.tpms_morphology import is_zero_thickness_tpms_surface
 
+    bounds = (vertices.min(axis=0), vertices.max(axis=0)) if len(vertices) else (
+        np.full(3, np.inf), np.full(3, -np.inf),
+    )
+    return _signed_mesh_volume(vertices, faces), bounds
+
+
+def _finish_model(first, raw, state, mode, values, reporter, cancel_check, started, *,
+                  raw_geometry=None, center_z_output=False):
+    from services.tpms_morphology import is_zero_thickness_tpms_surface
+    from services.z_origin import apply_model_z_origin, center_z_shift, shift_mesh_vertices_z
+
+    zero_surface = is_zero_thickness_tpms_surface(values)
+    start, end = TILED_VALIDATION_PROGRESS_RANGE
+    preparation = "Preparing mesh topology"
+    set_generation_progress(preparation, start, phase=preparation)
     # Determine one global orientation; individual open blocks have no enclosed
     # volume and must never be oriented independently.
-    volume = 0.
-    block_bounds = []
-    lower=np.asarray([axis[0]+offset for axis,offset in zip(state.axes,state.offset)],float)
-    upper=np.asarray([axis[-1]+offset for axis,offset in zip(state.axes,state.offset)],float)
-    for chunk in raw:
-        _raise_if_cancelled(cancel_check)
-        volume += _signed_mesh_volume(chunk.vertices, chunk.faces)
-        if len(chunk.vertices):
-            block_bounds.append((chunk.vertices.min(axis=0), chunk.vertices.max(axis=0)))
-            lower = np.minimum(lower, chunk.vertices.min(axis=0))
-            upper = np.maximum(upper, chunk.vertices.max(axis=0))
-        else:
-            block_bounds.append((np.full(3, np.inf), np.full(3, -np.inf)))
+    grid_min = tuple(float(axis[0] + offset) for axis, offset in zip(state.axes, state.offset))
+    grid_max = tuple(float(axis[-1] + offset) for axis, offset in zip(state.axes, state.offset))
+    lower = np.asarray(grid_min)
+    upper = np.asarray(grid_max)
+    shift = center_z_shift(grid_min, grid_max) if center_z_output else None
+    total_blocks = len(raw)
+    if raw_geometry is None:
+        volume, block_bounds = 0., []
+        for index, chunk in enumerate(raw, 1):
+            _raise_if_cancelled(cancel_check)
+            block_volume, bounds = _raw_mesh_measurements(chunk.vertices, chunk.faces)
+            volume += block_volume
+            block_bounds.append(bounds)
+            set_generation_progress(f"{preparation} {index}/{total_blocks}", start)
+    else:
+        volume, block_bounds = raw_geometry
+    block_bounds = np.asarray(block_bounds, dtype=np.float64)
+    if total_blocks:
+        lower = np.minimum(lower, block_bounds[:, 0].min(axis=0))
+        upper = np.maximum(upper, block_bounds[:, 1].max(axis=0))
+    set_generation_progress(f"{_VALIDATION_PHASE} 0/{total_blocks}", start, phase=_VALIDATION_PHASE)
     chunks = DiskMeshChunks()
+    native_blocks = state.fusion_tile_generator is not None or state.porous_tile_generator is not None or (
+        mode in ("Normal", "TPMS") and values.get(LATTICE_FAMILY_KEY, TPMS_FAMILY) == TPMS_FAMILY
+    )
+    topology_cache = None
+    if state.contour_cache is not None and state.contour_cache.hits:
+        topology_cache = BlockTopologyCache(native=native_blocks)
     try:
         with temporary_work_directory(prefix="gitterburg-tiled-topology-") as directory:
             with DiskMeshValidator(directory, upper, cancel_check, bounds_min=lower,
-                                   block_bounds=block_bounds) as validator:
-                oriented = (MeshChunk(chunk.vertices, chunk.faces[:, ::-1] if volume < 0 else chunk.faces)
-                            for chunk in raw)
-                for index, canonical in enumerate(validator.validated_chunks(oriented, state.validation_workers)):
-                    _raise_if_cancelled(cancel_check)
-                    chunks.append(canonical)
-                    if reporter is not None:
-                        reporter(MeshChunkProgress(index+1, len(raw), canonical,
-                                                   tuple(float(v) for pair in zip(lower, upper) for v in pair)))
+                                   block_bounds=block_bounds, exact_block_bounds=raw_geometry is not None,
+                                   native_blocks=native_blocks) as validator:
+                blocks = raw.read_blocks() if raw_geometry is not None else iter(raw)
+                reverse_winding = not zero_surface and volume < 0
+                oriented = (MeshChunk(chunk.vertices, chunk.faces[:, ::-1] if reverse_winding else chunk.faces)
+                            for chunk in blocks)
+                with closing(validator.validated_chunks(oriented, state.validation_workers,
+                                                       report_progress=False,
+                                                       topology_cache=topology_cache)) as validated:
+                    for index, canonical in enumerate(validated, 1):
+                        _raise_if_cancelled(cancel_check)
+                        stored = canonical if shift is None else MeshChunk(
+                            shift_mesh_vertices_z(canonical.vertices, shift), canonical.faces,
+                        )
+                        chunks.append(stored)
+                        percent = start + (end - start) * index // total_blocks
+                        set_generation_progress(f"{_VALIDATION_PHASE} {index}/{total_blocks}", percent)
+                        if reporter is not None:
+                            reporter(MeshChunkProgress(index, total_blocks, canonical,
+                                                       tuple(float(v) for pair in zip(lower, upper) for v in pair)))
+                finalization = "Finalizing mesh topology"
+                set_generation_progress(finalization, end, phase=finalization)
                 quality = validator.finish()
                 area = validator.area
-                surface_volume=abs(validator.volume)
-        zero_surface = is_zero_thickness_tpms_surface(values)
+                surface_volume = 0.0 if zero_surface else abs(validator.volume)
         # General modes also intentionally support open mathematical surfaces.
         # Report their topology without rejecting their documented geometry.
         density = state.solid / state.valid if state.valid else 0.
@@ -730,16 +868,20 @@ def _finish_model(first, raw, state, mode, values, reporter, cancel_check, start
                        mesh_disk_backed=True, topology_disk_backed=True, triangle_count=chunks.face_count,
                        mesh_volume=surface_volume,
                        total=perf_counter()-started)
+        if state.contour_cache is not None:
+            profile["generation_periodic_contour_hits"] = state.contour_cache.hits
+            profile["generation_periodic_topology_hits"] = topology_cache.hits if topology_cache is not None else 0
         result = replace(first, vertices=np.empty((0,3),np.float64), faces=np.empty((0,3),np.int32),
                          mesh_chunks=chunks, stats=stats, profile=profile, grid_shape=state.view_shape,
-                         grid_min=tuple(float(axis[0]+offset) for axis,offset in zip(state.axes,state.offset)),
-                         grid_max=tuple(float(axis[-1]+offset) for axis,offset in zip(state.axes,state.offset)),
+                         grid_min=grid_min, grid_max=grid_max,
                          solid_signed_field=None if zero_surface else state.signed_view,
                          visualization_field=state.visual_view, field_view_field=state.field_view,
                          wall_layer_parts=None,solid_field_store=None if zero_surface else state.field_store,
                          raw_field_store=None if zero_surface else state.raw_store,
                          threshold_field_store=None if zero_surface else state.threshold_store,
                          thickness_field=first.thickness_field if state.thickness_view is None else state.thickness_view)
+        if center_z_output:
+            result = apply_model_z_origin(result, values, chunks_already_centered=True)
         state.field_store_attached=not zero_surface
         return result
     except BaseException:

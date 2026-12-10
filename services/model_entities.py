@@ -34,10 +34,8 @@ class GeneratedModel:
     wall_layer_parts: dict[str, dict[str, np.ndarray]] | None = None
     solid_signed_field: np.ndarray | None = None
     solid_point_transform: dict[str, Any] | None = None
-    volume_mesh: object | None = None
     mesh_chunks: Sequence[MeshChunk] = ()
     beam_preview_geometry: object | None = None
-    beam_lattice_geometry: object | None = None
     step_native_source: object | None = None
     display_mesh: MeshChunk | None = None
     solid_field_store: object | None = None

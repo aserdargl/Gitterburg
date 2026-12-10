@@ -9,8 +9,7 @@ from .base_merge_method import (
     MergeMethodParameter,
     _as_float_array,
     interpolated_merge_state,
-    smoothstep,
-    transition_coordinate,
+    transition_weights,
 )
 
 
@@ -35,7 +34,8 @@ class ThresholdGradingMergeMethod(BaseMergeMethod):
         self, left: MergeFieldState, right: MergeFieldState, context: MergeContext,
         params: Mapping[str, float],
     ) -> MergeFieldState:
-        weight = smoothstep(transition_coordinate(context, float(params.get("grading_width", 0.2)), 0.0))
+        width = float(params.get("grading_width", 0.2))
+        weight = transition_weights(context, width, profile="smoothstep")
         left_base = _as_float_array(left.threshold, left.raw_field)
         right_base = _as_float_array(right.threshold, right.raw_field)
         left_threshold = left_base * float(params.get("start_scale", 1.0))

@@ -8,17 +8,19 @@ from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import QComboBox, QVBoxLayout, QWidget
 
 from services.tpms_morphology import TPMS_PHASE_A, TPMS_PHASE_B, TPMS_SHEET, TPMS_SOLID, TPMS_SURFACE
+
+ZERO_THICKNESS_SURFACE_LABEL = "Zero-Thickness Surface"
 MORPHOLOGY_OPTIONS = (
     ("Sheet", TPMS_SHEET, TPMS_PHASE_A),
     ("Network A", TPMS_SOLID, TPMS_PHASE_A),
     ("Network B", TPMS_SOLID, TPMS_PHASE_B),
-    ("Reference Surface", TPMS_SURFACE, TPMS_PHASE_A),
+    (ZERO_THICKNESS_SURFACE_LABEL, TPMS_SURFACE, TPMS_PHASE_A),
 )
 MORPHOLOGY_TOOLTIPS = {
     "Sheet": "Material follows both sides of the TPMS midsurface.",
     "Network A": "Fill the first continuous labyrinth network.",
     "Network B": "Fill the complementary continuous labyrinth network.",
-    "Reference Surface": "Zero-thickness F=0 reference surface; not a printable solid by itself.",
+    ZERO_THICKNESS_SURFACE_LABEL: "Zero-thickness F=0 reference surface; not a printable solid by itself.",
 }
 
 
@@ -39,6 +41,11 @@ class TpmsMorphologySelector(QWidget):
         self._build_layout()
         self.set_selection(morphology, phase)
 
+    @property
+    def combo(self) -> QComboBox:
+        """Expose the available options to the DoE parameter editor."""
+        return self._combo
+
     def set_selection(self, morphology: str, phase: str) -> None:
         """Synchronize the visible selection without emitting a change."""
         selected = self._selection_key(morphology, phase)
@@ -47,6 +54,7 @@ class TpmsMorphologySelector(QWidget):
         self._combo.setToolTip(MORPHOLOGY_TOOLTIPS[selected])
 
     def _configure_combo(self) -> None:
+        self._combo.setProperty("popupTextPadding", 44)
         self._combo.clear()
         for label, morphology, phase in MORPHOLOGY_OPTIONS:
             self._combo.addItem(label, (morphology, phase))
@@ -72,5 +80,5 @@ class TpmsMorphologySelector(QWidget):
         if morphology == TPMS_SOLID:
             return "Network B" if phase == TPMS_PHASE_B else "Network A"
         if morphology == TPMS_SURFACE:
-            return "Reference Surface"
+            return ZERO_THICKNESS_SURFACE_LABEL
         return "Sheet"

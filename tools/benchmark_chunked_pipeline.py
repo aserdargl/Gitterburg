@@ -11,8 +11,12 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import time
+from unittest.mock import patch
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.project_test_storage import verification_temporary_directory
 
 
 CASES = ("tpms", "strut", "morph", "multiple", "export")
@@ -34,7 +38,6 @@ def run_case(args):
     from services.performance_runtime import configure_runtime
     from services.streamed_generation_settings import set_streamed_generation_enabled
     from services.model_service import generate_model
-    from unittest.mock import patch
 
     configure_runtime("Max")
     set_streamed_generation_enabled(True)
@@ -73,7 +76,7 @@ def run_case(args):
             started = time.perf_counter()
             cpu, io = process.cpu_times(), process.io_counters()
             from services.export_stl import export_model_stl
-            with tempfile.TemporaryDirectory(prefix="gitterburg-bench-export-") as folder:
+            with verification_temporary_directory(prefix="gitterburg-bench-export-") as folder:
                 path = Path(folder) / "model.stl"
                 export_model_stl(str(path), model)
                 elapsed = time.perf_counter() - started
@@ -84,7 +87,7 @@ def run_case(args):
             from services.generated_model_npz import save_generated_model_npz, load_generated_model_npz
             started = time.perf_counter()
             cpu, io = process.cpu_times(), process.io_counters()
-            with tempfile.TemporaryDirectory(prefix="gitterburg-bench-transfer-") as folder:
+            with verification_temporary_directory(prefix="gitterburg-bench-transfer-") as folder:
                 path = Path(folder) / "model.npz"
                 save_generated_model_npz(model, path)
                 transferred = load_generated_model_npz(path)
@@ -123,7 +126,13 @@ def main():
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.case:
-        print(json.dumps(run_case(args), default=str))
+        if sys.platform == "win32" and not os.environ.get("GITTERBURG_WORK_DIR", "").strip():
+            with verification_temporary_directory(prefix="gitterburg-bench-work-") as work:
+                with patch.dict(os.environ, {"GITTERBURG_WORK_DIR": work}):
+                    row = run_case(args)
+        else:
+            row = run_case(args)
+        print(json.dumps(row, default=str))
         return
     rows = []
     import psutil

@@ -22,7 +22,11 @@ def test_viewport_export_button_uses_camera_icon_without_text_label(window):
 
 
 def test_all_view_buttons_have_renderable_icons_and_accessible_labels(window):
-    buttons = window.view_group.findChildren(QPushButton)
+    view_group_buttons = window.view_group.findChildren(QPushButton)
+    # The labeled Perspective toggle is the only text button in View.
+    assert window.perspective_button in view_group_buttons
+    assert window.perspective_button.text() == "Perspective"
+    buttons = [button for button in view_group_buttons if button is not window.perspective_button]
     assert len(buttons) == len(window.view_buttons) + 2
     render_buttons = window.render_group.findChildren(QPushButton)
     for button in buttons + render_buttons:

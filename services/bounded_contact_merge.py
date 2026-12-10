@@ -4,22 +4,27 @@ from math import prod
 from time import perf_counter
 
 import numpy as np
-from scipy.ndimage import map_coordinates
 
 from core.analysis import MeshStats
 from core.tiled_generation_context import use_tiled_generation
+from services.contact_field_reductions import closest_region_indices
 from services.disk_mesh_chunks import DiskMeshChunks
 from services.mesh_chunk import MeshChunk
 from services.model_entities import GeneratedModel
 from services.model_mesh_parts import model_mesh_bounds,iter_model_mesh_parts
 from services.model_service_fields import set_generation_stage
 from services.performance_runtime import current_generation_target_voxels
+from services.streamed_generation_settings import streamed_generation_enabled
 from services.tiled_model_generation import TiledModelState,FIELD_BLOCK_POINTS,_OffsetAxis,_NeedVolume,_NeedScalar,_finish_model
 from services.uniform_grid_axis import UniformGridAxis
+from services.volume_sampling import sample_volume
 from services.work_directory import temporary_work_directory
 
 
 def maybe_merge_bounded_contacts(project,models,interphases):
+    if not streamed_generation_enabled():
+        return None
+
     from services.region_contact_field_merge import (_ContactGrid,_source_fields,_merge_transition_fields,
          CONTACT_MERGE_MIN_AXIS_POINTS,_description,CONTACT_MERGE_MODE,CONTACT_MERGE_PROFILE_KEY)
     from services.mesh_spacing import normalized_mesh_spacing
@@ -30,8 +35,6 @@ def maybe_merge_bounded_contacts(project,models,interphases):
     spacing=min(normalized_mesh_spacing(recipe.mesh) for recipe in project.regions)
     shape=tuple(max(int(np.ceil((hi-lo)/spacing))+1,CONTACT_MERGE_MIN_AXIS_POINTS) for lo,hi in zip(lower,upper))
     target=max(64,min(FIELD_BLOCK_POINTS//max(1,len(models)),current_generation_target_voxels()))
-    if prod(shape)<=target and not any(getattr(model,"mesh_chunks",()) for model in models.values()):
-        return None
     started=perf_counter()
     with temporary_work_directory(prefix="gitterburg-contact-fields-") as directory:
         state=TiledModelState(target,directory,None)
@@ -65,17 +68,19 @@ def maybe_merge_bounded_contacts(project,models,interphases):
                     vertices,faces=state.extract(merged.signed,*xyz)
                     if len(faces):
                         centers=vertices[faces].mean(axis=1)
-                        query=np.asarray([(centers[:,axis]-vector[0])/max(float(vector[1]-vector[0]),1e-9)
-                                          for axis,vector in enumerate(axes)])
-                        values=np.vstack([np.abs(map_coordinates(sources[recipe.name],query,order=1,mode="nearest"))
-                                          for recipe in project.regions])
-                        owners=np.argmin(values,axis=0)
+                        query = tuple(
+                            (centers[:, axis] - vector[0]) / max(float(vector[1] - vector[0]), 1e-9)
+                            for axis, vector in enumerate(axes)
+                        )
+                        owners = closest_region_indices([
+                            sample_volume(sources[recipe.name], query) for recipe in project.regions
+                        ])
                         for index,store in enumerate(stores):
                             selected=faces[owners==index]
                             if len(selected):
                                 used,inverse=np.unique(selected,return_inverse=True)
                                 store.append(MeshChunk(vertices[used],inverse.reshape(-1,3).astype(np.int32)))
-                    owner_grid=np.argmin(np.stack([np.abs(sources[recipe.name]) for recipe in project.regions]),axis=0)
+                    owner_grid = closest_region_indices([sources[recipe.name] for recipe in project.regions])
                     density=np.asarray([recipe.density for recipe in project.regions],np.float32)[owner_grid]
                     model=GeneratedModel(vertices,faces,MeshStats(0,1,0,0),0.,density,"Region Density","Region Designer",
                                          _description(project,merged),{CONTACT_MERGE_PROFILE_KEY:1.,"contact_count":len(project.transitions)},

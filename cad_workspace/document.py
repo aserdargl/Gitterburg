@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import replace
+
 from services.result import Result
 
 from .document_snapshot import CadDocumentSnapshot
@@ -168,17 +171,33 @@ class CadDocument:
         return Result.ok(None)
 
     def update_feature_parameters(
-        self, identifier: str, parameters: dict[str, float], result_mode: str | None = None,
+        self,
+        identifier: str,
+        parameters: dict[str, float],
+        result_mode: str | None = None,
+        *,
+        recompute: Callable[[tuple[CadFeatureDefinition, ...]], Result[object | None]],
     ) -> Result[None]:
-        """Update a feature definition before deterministic recompute."""
+        """Rebuild the candidate history before committing a feature edit."""
         definition = self.feature_definitions.get(identifier)
         if definition is None:
             return Result.fail("Select a parameterized feature first.")
-        self._record_undo()
-        self.feature_definitions[identifier] = CadFeatureDefinition(
-            identifier, definition.feature_type, dict(parameters), definition.profile,
-            definition.result_mode if result_mode is None else result_mode,
+        candidate = replace(
+            definition,
+            parameters=dict(parameters),
+            result_mode=definition.result_mode if result_mode is None else result_mode,
         )
+        definitions = tuple(
+            candidate if item.identifier == identifier else item
+            for item in self.ordered_definitions()
+        )
+        result = recompute(definitions)
+        if not result.is_success:
+            return Result.fail(result.error or "Feature recompute failed.")
+
+        self._record_undo()
+        self.feature_definitions[identifier] = candidate
+        self.apply_recomputed_shape(result.value)
         return Result.ok(None)
 
     def apply_recomputed_shape(self, shape: object | None) -> None:

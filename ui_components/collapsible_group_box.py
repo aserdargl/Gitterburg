@@ -24,13 +24,15 @@ from constants import (
 class CollapsibleGroupBox(QGroupBox):
     """A shared mode-page group box that can hide or reveal its contents."""
 
-    def __init__(self, title: str, parent=None, collapsed: bool = False) -> None:
+    def __init__(self, title: str, parent=None, collapsed: bool = False, *, header_background: str | None = None) -> None:
         super().__init__("", parent)
         self._base_title = self._clean_title(title)
         self._expanded = not collapsed
         self._collapsed_visibility = {}
         self._header_hovered = False
+        self._header_background = header_background
         self._compact_header = False
+        self._content_panel = None
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCheckable(False)
@@ -70,7 +72,7 @@ class CollapsibleGroupBox(QGroupBox):
         if self._compact_header:
             return
         self._compact_header = True
-        self.layout().setSpacing(COMPACT_GROUP_SPACING)
+        self.content_layout().setSpacing(COMPACT_GROUP_SPACING)
         self._update_section_height(self.isChecked())
         self.updateGeometry()
         self.update()
@@ -94,7 +96,8 @@ class CollapsibleGroupBox(QGroupBox):
 
     def paintEvent(self, event) -> None:
         """Render the shared disclosure strip instead of the native group title."""
-        paint_section_header(self, self._base_title, self._header_hovered, compact=self._compact_header)
+        paint_section_header(self, self._base_title, self._header_hovered, compact=self._compact_header,
+                             header_background=self._header_background)
 
     def mouseMoveEvent(self, event) -> None:
         """Highlight only the clickable header without changing its dimensions."""
@@ -121,9 +124,27 @@ class CollapsibleGroupBox(QGroupBox):
 
     def _sync_collapsed_state(self, expanded: bool) -> None:
         self._apply_title()
-        self._set_layout_visible(self.layout(), bool(expanded))
+        self._set_layout_visible(self.content_layout(), bool(expanded))
+        if self._content_panel is not None:
+            self._content_panel.setVisible(expanded)
         self._update_section_height(expanded)
         self.updateGeometry()
+
+    def content_layout(self):
+        if self._content_panel is not None:
+            return self._content_panel.content.layout()
+        return self.layout()
+
+    def wrap_content(self, panel) -> None:
+        """Keep the header in place while a panel manages the form below it."""
+        panel.content.setLayout(self.layout())
+        panel.content.layout().setContentsMargins(0, 0, 0, 0)
+        self._content_panel = panel
+        outer = QVBoxLayout()
+        outer.setSpacing(0)
+        super().setLayout(outer)
+        outer.addWidget(panel)
+        self.sync_collapsed_state()
 
     def _update_section_height(self, expanded: bool) -> None:
         height = self._header_height()
@@ -182,6 +203,7 @@ class StaticSectionGroupBox(QGroupBox):
     def __init__(self, title: str, parent=None) -> None:
         super().__init__("", parent)
         self._section_title = title
+        self._compact_header = False
         self.setAccessibleName(title)
         self.setLayout(create_collapsible_group_layout())
 
@@ -191,12 +213,29 @@ class StaticSectionGroupBox(QGroupBox):
         self.update()
 
     def paintEvent(self, event) -> None:
-        paint_section_header(self, self._section_title, False, show_arrow=False)
+        paint_section_header(self, self._section_title, False, show_arrow=False, compact=self._compact_header)
+
+    def use_compact_header(self) -> None:
+        """Match other self-framed sections inside the compact inspector."""
+        if self._compact_header:
+            return
+        self._compact_header = True
+        inset = COMPACT_CARD_INSET
+        self.layout().setContentsMargins(inset, COMPACT_CARD_CONTENT_TOP, inset, inset)
+        self.layout().setSpacing(COMPACT_GROUP_SPACING)
+        self.updateGeometry()
+        self.update()
 
 
 def create_collapsible_group_box(title: str, parent=None, collapsed: bool = False) -> CollapsibleGroupBox:
     """Create the standard collapsible group container for mode pages."""
-    return CollapsibleGroupBox(title, parent, collapsed)
+    group = CollapsibleGroupBox(title, parent, collapsed)
+    if parent is not None and getattr(parent, "_gitterburg_inspector_min_font_pt", None):
+        # Normalize the group rule before Qt has a subtree to repolish.
+        from .inspector_typography import enforce_inspector_font
+
+        enforce_inspector_font(group)
+    return group
 
 
 def create_collapsible_group_layout() -> QVBoxLayout:

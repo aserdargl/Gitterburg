@@ -15,7 +15,7 @@ LOG_FILENAME = "application.log"
 LOG_MAX_BYTES = 5 * 1024 * 1024
 LOG_BACKUP_COUNT = 3
 # Only first-party packages log at DEBUG; third-party libraries stay at WARNING.
-APPLICATION_LOGGER_NAMES = ("core", "services", "ui_components", "cad_workspace", "browser")
+APPLICATION_LOGGER_NAMES = ("core", "services", "ui_components", "cad_workspace")
 
 
 class _DiagnosticFileHandler(RotatingFileHandler):

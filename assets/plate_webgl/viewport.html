@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'">
+  <title>Three.js preview</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+    canvas { display: block; }
+    #annotations { position: absolute; inset: 0; pointer-events: none;
+      font: 12px "Segoe UI", sans-serif; color: #333; }
+    #annotations > div { position: absolute; white-space: pre; }
+    .legend-colors { min-width: 125px; min-height: 12px; }
+    .legend-vertical { min-width: 14px; min-height: 110px; }
+    .legend-labels { display: flex; justify-content: space-between; }
+    .scale { text-align: center; border-bottom: 1px solid currentColor; }
+  </style>
+  <script type="module" src="viewport.js"></script>
+</head>
+<body><div id="annotations"></div></body>
+</html>

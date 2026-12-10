@@ -7,10 +7,12 @@ import numpy as np
 
 from constants import SCHWARZ_DIAMOND_NAME, SCHWARZ_PRIMITIVE_NAME
 from core.libraries import TPMS_FUNCTIONS
+from core.rust_backend import RustGridBackend
 
 MORPH_MODE = "Gyroid-Diamond Morphing"
 VARIANTS = ("Normal", "Phased", "TransitionPhase")
 REFERENCE_VARIANTS = ("Gyroid", "Diamond")
+_RUST_BACKEND = RustGridBackend()
 
 
 @dataclass(frozen=True)
@@ -58,7 +60,7 @@ class MorphParameters:
         if not self.fixed_blend and (not self.start < self.end or not math.isfinite(self.end - self.start)):
             raise ValueError(f"Transition start ({self.start:g} mm) must be less than end ({self.end:g} mm). "
                              "The interval may extend outside the specimen.")
-        if not 0 < self.target < 1:
+        if (self.match_density and not 0 < self.target < 1) or not 0 <= self.target <= 1:
             raise ValueError("Target relative density must be between 0 and 1.")
 
     @classmethod
@@ -83,12 +85,44 @@ class MorphParameters:
         )
 
 
+def sample_morph_grid(axes, p: MorphParameters):
+    """Return wall distance, blend, and phase on a rectilinear grid."""
+    native = _RUST_BACKEND.tpms_morph_sampler()
+    if native is not None:
+        return native(
+            tuple(np.ascontiguousarray(axis, dtype=np.float64) for axis in axes),
+            (p.material_1, p.material_2), (p.cell, p.cell if p.cell_2 is None else p.cell_2),
+            p.variant, "XYZ".index(p.axis), (p.start, p.end),
+            p.amplitude, p.phase_target, p.phase_shift, p.blend_ratio if p.fixed_blend else None,
+        )
+    coordinates = np.meshgrid(*axes, indexing="ij", sparse=True)
+    field, gradient, eta, phi = evaluate_morph(*coordinates, p)
+    norm = np.sqrt(sum(item * item for item in gradient))
+    distance = np.abs(field) / np.maximum(norm, (2 * np.pi / p.cell) * 1e-6)
+    return distance, eta, phi
+
+
+def sample_morph_wall_distances(p: MorphParameters):
+    """Sample nominal full wall thickness at equal-volume points for form estimates."""
+    random = np.random.default_rng(0)
+    axes = []
+    cell = min(p.cell, p.cell_2 or p.cell)
+    for length in p.dimensions:
+        count = math.ceil(32 * min(2., length / cell))
+        count = max(24, count)
+        # Stagger the positions within each stratum to avoid sampling the
+        # same phases repeatedly when many cells fit in the specimen.
+        axes.append((np.arange(count) + random.random(count)) * (length / count))
+    distance, _, _ = sample_morph_grid(axes, p)
+    return 2 * distance
+
+
 def smootherstep(t):
     t = np.clip(t, 0., 1.)
     return t**3 * (10. + t * (-15. + 6. * t))
 
 
-def evaluate_morph(x, y, z, p: MorphParameters):
+def evaluate_morph(x, y, z, p: MorphParameters, *, with_gradient=True):
     """Return F, dF/d(x,y,z), eta, phi; coordinates and gradient use mm.
 
     Chain rule includes both the transition envelope and spatial phase.
@@ -130,6 +164,8 @@ def evaluate_morph(x, y, z, p: MorphParameters):
         if p.phase_target == target:
             shifted = [c + 2 * np.pi * ratio for c, ratio in zip(shifted, p.phase_shift)]
             shifted[2] = shifted[2] + phi
+        if not with_gradient:
+            return TPMS_FUNCTIONS[name](*shifted), None
         value, partials = _field_gradient(name, shifted)
         gradient = [scale * item for item in partials]
         if p.phase_target == target:
@@ -142,9 +178,12 @@ def evaluate_morph(x, y, z, p: MorphParameters):
         return g, dg, np.zeros_like(eta), np.zeros_like(phi)
     if p.variant == "Diamond":
         return d, dd, np.ones_like(eta), np.zeros_like(phi)
+    field = (1 - eta) * g + eta * d
+    if not with_gradient:
+        return field, None, eta, phi
     gradient = [(1 - eta) * dg[i] + eta * dd[i] for i in range(3)]
     gradient[axis] = gradient[axis] + de * (d - g)
-    return (1 - eta) * g + eta * d, gradient, eta, phi
+    return field, gradient, eta, phi
 
 
 def _field_gradient(name, coordinates):

@@ -85,11 +85,9 @@
       "_auto_mesh_active": true,
       "_auto_mesh_estimated_points": 3442951,
       "_auto_mesh_feature_limited": true,
-      "mesh_representation": "surface",
-      "adaptive_tetra_interior": true,
+      "auto_mesh_quality": "moderate",
       "retain_mesh_chunks": true,
       "_preview": true,
-      "_direct_geometry": false,
       "_point_budget": 120000,
       "preview_memory_optimized": true,
       "streamed_generation_requested": true
@@ -98,8 +96,7 @@
     "mesh_override": null,
     "point_budget": 120000,
     "performance_profile": "Max",
-    "cache_key": "b6ca904304903a9d41ba915c5c5a01dbc131698c",
-    "direct_geometry": false
+    "cache_key": "f8aaab0ebf28fe3eea91d6b838dc195ecd1e82cb"
   },
   "Advanced": {
     "mode": "Normal",
@@ -153,11 +150,9 @@
       "_auto_mesh_active": true,
       "_auto_mesh_estimated_points": 3442951,
       "_auto_mesh_feature_limited": true,
-      "mesh_representation": "surface",
-      "adaptive_tetra_interior": true,
+      "auto_mesh_quality": "moderate",
       "retain_mesh_chunks": true,
       "_preview": true,
-      "_direct_geometry": false,
       "_point_budget": 120000,
       "preview_memory_optimized": true,
       "streamed_generation_requested": true
@@ -166,8 +161,7 @@
     "mesh_override": null,
     "point_budget": 120000,
     "performance_profile": "Max",
-    "cache_key": "11b3f24bbcc2480379b4345800ae8fd457d7fa04",
-    "direct_geometry": false
+    "cache_key": "34dce0b720711823e694732b7a532a979deac733"
   },
   "Architecture Regions": {
     "mode": "Hybrid",
@@ -228,11 +222,8 @@
       "generation_format": "STL",
       "cad_surface_tolerance_mm": null,
       "z_origin_mode": "positive",
-      "mesh_representation": "surface",
-      "adaptive_tetra_interior": true,
       "retain_mesh_chunks": true,
       "_preview": true,
-      "_direct_geometry": false,
       "_point_budget": 120000,
       "preview_memory_optimized": true,
       "streamed_generation_requested": true
@@ -241,8 +232,7 @@
     "mesh_override": null,
     "point_budget": 120000,
     "performance_profile": "Max",
-    "cache_key": "8e414f2e3c7630f2b20570fadc624268ba5d61b0",
-    "direct_geometry": false
+    "cache_key": "4240852e81b591ad398701591bac86d410d8f9e2"
   },
   "Core Layers": {
     "mode": "Core Layers",
@@ -362,11 +352,9 @@
       "_auto_mesh_active": true,
       "_auto_mesh_estimated_points": 3442951,
       "_auto_mesh_feature_limited": true,
-      "mesh_representation": "surface",
-      "adaptive_tetra_interior": true,
+      "auto_mesh_quality": "moderate",
       "retain_mesh_chunks": true,
       "_preview": true,
-      "_direct_geometry": false,
       "_point_budget": 120000,
       "preview_memory_optimized": true,
       "streamed_generation_requested": true
@@ -375,8 +363,7 @@
     "mesh_override": null,
     "point_budget": 120000,
     "performance_profile": "Max",
-    "cache_key": "a8575449e0126e5d7830c3df90b452608ae4c8a4",
-    "direct_geometry": false
+    "cache_key": "dd8a053f5dabc4fc68d3ffcf913f0ed7e32ee6eb"
   },
   "Fusion": {
     "mode": "Fusion",
@@ -479,11 +466,9 @@
       "_auto_mesh_active": true,
       "_auto_mesh_estimated_points": 110592,
       "_auto_mesh_feature_limited": false,
-      "mesh_representation": "surface",
-      "adaptive_tetra_interior": true,
+      "auto_mesh_quality": "moderate",
       "retain_mesh_chunks": true,
       "_preview": true,
-      "_direct_geometry": false,
       "_point_budget": 120000,
       "preview_memory_optimized": true,
       "streamed_generation_requested": true
@@ -492,8 +477,7 @@
     "mesh_override": null,
     "point_budget": 120000,
     "performance_profile": "Max",
-    "cache_key": "cdaf105782c4ad35601a668f8901fb55744aa441",
-    "direct_geometry": false
+    "cache_key": "3c8d2d77d41196c3549b1b8b946c491179cc2483"
   },
   "Nested": {
     "mode": "Nested",
@@ -610,11 +594,9 @@
       "_auto_mesh_active": true,
       "_auto_mesh_estimated_points": 110592,
       "_auto_mesh_feature_limited": false,
-      "mesh_representation": "surface",
-      "adaptive_tetra_interior": true,
+      "auto_mesh_quality": "moderate",
       "retain_mesh_chunks": true,
       "_preview": true,
-      "_direct_geometry": false,
       "_point_budget": 120000,
       "preview_memory_optimized": true,
       "streamed_generation_requested": true
@@ -623,8 +605,7 @@
     "mesh_override": null,
     "point_budget": 120000,
     "performance_profile": "Max",
-    "cache_key": "3ec5a5415b10eb18507d1fa42994b28636062ee2",
-    "direct_geometry": false
+    "cache_key": "6b38851b961b6e10e7e8e3da04a3db1b852efeb7"
   },
   "Linear": {
     "mode": "Linear",
@@ -726,11 +707,9 @@
       "_auto_mesh_active": true,
       "_auto_mesh_estimated_points": 110592,
       "_auto_mesh_feature_limited": false,
-      "mesh_representation": "surface",
-      "adaptive_tetra_interior": true,
+      "auto_mesh_quality": "moderate",
       "retain_mesh_chunks": true,
       "_preview": true,
-      "_direct_geometry": false,
       "_point_budget": 120000,
       "preview_memory_optimized": true,
       "streamed_generation_requested": true
@@ -739,8 +718,7 @@
     "mesh_override": null,
     "point_budget": 120000,
     "performance_profile": "Max",
-    "cache_key": "5a03e9ec39cd5ce350077590b533dd752e28fb1a",
-    "direct_geometry": false
+    "cache_key": "37e410f7d4d0d089d35d967c9e8a30d2af1a18cb"
   },
   "Sigmoid": {
     "mode": "Sigmoid",
@@ -843,11 +821,9 @@
       "_auto_mesh_active": true,
       "_auto_mesh_estimated_points": 110592,
       "_auto_mesh_feature_limited": false,
-      "mesh_representation": "surface",
-      "adaptive_tetra_interior": true,
+      "auto_mesh_quality": "moderate",
       "retain_mesh_chunks": true,
       "_preview": true,
-      "_direct_geometry": false,
       "_point_budget": 120000,
       "preview_memory_optimized": true,
       "streamed_generation_requested": true
@@ -856,8 +832,7 @@
     "mesh_override": null,
     "point_budget": 120000,
     "performance_profile": "Max",
-    "cache_key": "2111b75ffcfae81f782a0040fd3101c9766224a0",
-    "direct_geometry": false
+    "cache_key": "f038650f18680dfa9a10e7330a00f7d3a0d0b877"
   },
   "Radial": {
     "mode": "Radial",
@@ -966,11 +941,9 @@
       "_auto_mesh_active": true,
       "_auto_mesh_estimated_points": 110592,
       "_auto_mesh_feature_limited": false,
-      "mesh_representation": "surface",
-      "adaptive_tetra_interior": true,
+      "auto_mesh_quality": "moderate",
       "retain_mesh_chunks": true,
       "_preview": true,
-      "_direct_geometry": false,
       "_point_budget": 120000,
       "preview_memory_optimized": true,
       "streamed_generation_requested": true
@@ -979,8 +952,7 @@
     "mesh_override": null,
     "point_budget": 120000,
     "performance_profile": "Max",
-    "cache_key": "febaf04609b0a103ba2d4d12ac52048dae9b2380",
-    "direct_geometry": false
+    "cache_key": "47ad152f93c401ea4870f191bfa4f590761045cf"
   },
   "Periodic": {
     "mode": "Periodic",
@@ -1084,11 +1056,9 @@
       "_auto_mesh_active": true,
       "_auto_mesh_estimated_points": 110592,
       "_auto_mesh_feature_limited": false,
-      "mesh_representation": "surface",
-      "adaptive_tetra_interior": true,
+      "auto_mesh_quality": "moderate",
       "retain_mesh_chunks": true,
       "_preview": true,
-      "_direct_geometry": false,
       "_point_budget": 120000,
       "preview_memory_optimized": true,
       "streamed_generation_requested": true
@@ -1097,8 +1067,7 @@
     "mesh_override": null,
     "point_budget": 120000,
     "performance_profile": "Max",
-    "cache_key": "8d07053f8056f501089adcf0b6da0b2130562127",
-    "direct_geometry": false
+    "cache_key": "57415b72d0b03939e153bbae06447ca9615e9ff7"
   },
   "IQ Smooth Min": {
     "mode": "IQ Smooth Min",
@@ -1200,11 +1169,9 @@
       "_auto_mesh_active": true,
       "_auto_mesh_estimated_points": 110592,
       "_auto_mesh_feature_limited": false,
-      "mesh_representation": "surface",
-      "adaptive_tetra_interior": true,
+      "auto_mesh_quality": "moderate",
       "retain_mesh_chunks": true,
       "_preview": true,
-      "_direct_geometry": false,
       "_point_budget": 120000,
       "preview_memory_optimized": true,
       "streamed_generation_requested": true
@@ -1213,8 +1180,7 @@
     "mesh_override": null,
     "point_budget": 120000,
     "performance_profile": "Max",
-    "cache_key": "9cfedc12a93b014849886f451b7cafbd6b1c4314",
-    "direct_geometry": false
+    "cache_key": "c5fcd4e9814820f2d99def2bf61dccba4314ab8c"
   },
   "Threshold Grading": {
     "mode": "Threshold Grading",
@@ -1317,11 +1283,9 @@
       "_auto_mesh_active": true,
       "_auto_mesh_estimated_points": 110592,
       "_auto_mesh_feature_limited": false,
-      "mesh_representation": "surface",
-      "adaptive_tetra_interior": true,
+      "auto_mesh_quality": "moderate",
       "retain_mesh_chunks": true,
       "_preview": true,
-      "_direct_geometry": false,
       "_point_budget": 120000,
       "preview_memory_optimized": true,
       "streamed_generation_requested": true
@@ -1330,8 +1294,7 @@
     "mesh_override": null,
     "point_budget": 120000,
     "performance_profile": "Max",
-    "cache_key": "bbd1191b758bd5f59109b18456c5e12c8de73687",
-    "direct_geometry": false
+    "cache_key": "858ef41cf10dd918596750dcff462b8d0cd1b4bc"
   },
   "R-Function": {
     "mode": "R-Function",
@@ -1435,11 +1398,9 @@
       "_auto_mesh_active": true,
       "_auto_mesh_estimated_points": 110592,
       "_auto_mesh_feature_limited": false,
-      "mesh_representation": "surface",
-      "adaptive_tetra_interior": true,
+      "auto_mesh_quality": "moderate",
       "retain_mesh_chunks": true,
       "_preview": true,
-      "_direct_geometry": false,
       "_point_budget": 120000,
       "preview_memory_optimized": true,
       "streamed_generation_requested": true
@@ -1448,8 +1409,7 @@
     "mesh_override": null,
     "point_budget": 120000,
     "performance_profile": "Max",
-    "cache_key": "7d629208f0504d47ea71d4d103cb2b25aaab9a33",
-    "direct_geometry": false
+    "cache_key": "685f42eb0e64f05be5960ee5effc8ffffdb2d5c7"
   },
   "Union": {
     "mode": "Union",
@@ -1548,11 +1508,9 @@
       "_auto_mesh_active": true,
       "_auto_mesh_estimated_points": 110592,
       "_auto_mesh_feature_limited": false,
-      "mesh_representation": "surface",
-      "adaptive_tetra_interior": true,
+      "auto_mesh_quality": "moderate",
       "retain_mesh_chunks": true,
       "_preview": true,
-      "_direct_geometry": false,
       "_point_budget": 120000,
       "preview_memory_optimized": true,
       "streamed_generation_requested": true
@@ -1561,8 +1519,7 @@
     "mesh_override": null,
     "point_budget": 120000,
     "performance_profile": "Max",
-    "cache_key": "03d77e8174f29cdf373b0f427be61bd57e5c6b80",
-    "direct_geometry": false
+    "cache_key": "21b4e6e1df71fe0409c3e5c5117716ffb850f0eb"
   },
   "Intersection": {
     "mode": "Intersection",
@@ -1661,11 +1618,9 @@
       "_auto_mesh_active": true,
       "_auto_mesh_estimated_points": 110592,
       "_auto_mesh_feature_limited": false,
-      "mesh_representation": "surface",
-      "adaptive_tetra_interior": true,
+      "auto_mesh_quality": "moderate",
       "retain_mesh_chunks": true,
       "_preview": true,
-      "_direct_geometry": false,
       "_point_budget": 120000,
       "preview_memory_optimized": true,
       "streamed_generation_requested": true
@@ -1674,8 +1629,7 @@
     "mesh_override": null,
     "point_budget": 120000,
     "performance_profile": "Max",
-    "cache_key": "6b22fd10f7924318d5d86c65877a8a45a0d35e41",
-    "direct_geometry": false
+    "cache_key": "97018f47bbab1eb25d341fc6c0420f970aba0115"
   },
   "Difference": {
     "mode": "Difference",
@@ -1774,11 +1728,9 @@
       "_auto_mesh_active": true,
       "_auto_mesh_estimated_points": 110592,
       "_auto_mesh_feature_limited": false,
-      "mesh_representation": "surface",
-      "adaptive_tetra_interior": true,
+      "auto_mesh_quality": "moderate",
       "retain_mesh_chunks": true,
       "_preview": true,
-      "_direct_geometry": false,
       "_point_budget": 120000,
       "preview_memory_optimized": true,
       "streamed_generation_requested": true
@@ -1787,8 +1739,7 @@
     "mesh_override": null,
     "point_budget": 120000,
     "performance_profile": "Max",
-    "cache_key": "b05dccc74d24eb9c11f45dc5bfdcd6c01e0023fc",
-    "direct_geometry": false
+    "cache_key": "3625787095c7d0719d3b0448903f929b5fe2adeb"
   },
   "Masking / Spatial Partitioning": {
     "mode": "Masking / Spatial Partitioning",
@@ -1891,11 +1842,9 @@
       "_auto_mesh_active": true,
       "_auto_mesh_estimated_points": 110592,
       "_auto_mesh_feature_limited": false,
-      "mesh_representation": "surface",
-      "adaptive_tetra_interior": true,
+      "auto_mesh_quality": "moderate",
       "retain_mesh_chunks": true,
       "_preview": true,
-      "_direct_geometry": false,
       "_point_budget": 120000,
       "preview_memory_optimized": true,
       "streamed_generation_requested": true
@@ -1904,7 +1853,6 @@
     "mesh_override": null,
     "point_budget": 120000,
     "performance_profile": "Max",
-    "cache_key": "1bdd236f4a716a0fd1c9bbc7c7429cfabdaa1c17",
-    "direct_geometry": false
+    "cache_key": "8ab9720576031d71b9034788e30ca18db7bab073"
   }
 }

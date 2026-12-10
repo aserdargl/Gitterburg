@@ -12,6 +12,7 @@ from vtkmodules.vtkCommonDataModel import vtkPlane
 from vtkmodules.vtkFiltersCore import vtkPlaneCutter, vtkStripper
 
 from core.analysis import MeshStats
+from core.triangle_geometry import zero_area_triangle_mask
 from services.fdm_surface_effect_constants import (
     FDM_DEFAULT_LAYER_THICKNESS,
     FDM_DEFAULT_NOZZLE_DIAMETER,
@@ -46,9 +47,7 @@ def apply_fdm_surface_effect(
     if not len(faces):
         raise ValueError("Select a closed solid target for FDM generation.")
 
-    target = pv.PolyData.from_regular_faces(np.asarray(vertices, dtype=np.float64), faces).clean()
-    if target.n_open_edges:
-        raise ValueError("FDM requires a closed solid. Repair the open edges in the target mesh.")
+    target = _prepare_fdm_target(vertices, faces)
     z_min, z_max = target.bounds.z_min, target.bounds.z_max
     if z_max <= z_min:
         raise ValueError("The FDM target must have a positive Z height.")
@@ -93,6 +92,27 @@ def apply_fdm_surface_effect(
         "layer_count": printed_layers, "path_count": path_count, "z_min": z_min,
     }
     return FdmSurfaceEffectResult(_result_model(model, vertices, faces, volume, area, profile, metrics), metrics)
+
+
+def _prepare_fdm_target(vertices: np.ndarray, faces: np.ndarray) -> pv.PolyData:
+    target = pv.PolyData.from_regular_faces(np.asarray(vertices, dtype=np.float64), faces).clean(
+        lines_to_points=False, polys_to_lines=False,
+    )
+    if target.n_cells and not target.n_open_edges:
+        return target
+
+    if target.n_cells:
+        import trimesh
+
+        mesh = trimesh.Trimesh(vertices=target.points, faces=target.regular_faces, process=False)
+        original_face_count = len(mesh.faces)
+        # Fill only three- and four-edge boundary loops. Larger openings require a designed repair.
+        if trimesh.repair.fill_holes(mesh, use_fan=False):
+            added_faces = mesh.faces[original_face_count:]
+            if mesh.unique_faces().all() and not zero_area_triangle_mask(mesh.vertices, added_faces).any():
+                return pv.PolyData.from_regular_faces(mesh.vertices, mesh.faces)
+
+    raise ValueError("FDM requires a closed solid. Check the target mesh for open or non-manifold edges.")
 
 
 def _positive_profile_value(profile: dict, key: str, default: float) -> float:
@@ -246,8 +266,8 @@ def _result_model(model, vertices, faces, volume, area, profile, metrics) -> Gen
     return replace(
         model, vertices=vertices, faces=faces, stats=MeshStats(density, 1.0 - density, volume, area),
         profile=payload, title=f"{model.title} - FDM", description="Layered FDM extrusion geometry.",
-        display_mesh=None, beam_preview_geometry=None, beam_lattice_geometry=None,
-        wall_layer_parts=None, volume_mesh=None, step_native_source=None, mesh_chunks=(),
+        display_mesh=None, beam_preview_geometry=None,
+        wall_layer_parts=None, step_native_source=None, mesh_chunks=(),
         solid_signed_field=None, solid_point_transform=None, solid_field_store=None,
         raw_field_store=None, threshold_field_store=None, tpms_support_section=None,
         visualization_field=None, field_view_field=None,

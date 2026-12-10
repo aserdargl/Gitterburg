@@ -10,11 +10,15 @@ from scipy.ndimage import gaussian_filter
 from scipy.spatial import cKDTree
 
 from core.advanced_voronoi_field import build_advanced_voronoi_field
+from core.rust_backend import RustGridBackend
 
 if TYPE_CHECKING:
     import trimesh
 
 _log = logging.getLogger(__name__)
+_RUST_POROUS = RustGridBackend()
+# For larger seed sets the spatial index avoids a scan over every seed per voxel.
+_NATIVE_VORONOI_MAX_SEEDS = 64
 
 _VENDOR_DIR = Path(__file__).resolve().parent.parent / "vendor"
 if _VENDOR_DIR.exists():
@@ -31,17 +35,19 @@ def voronoi_distance_field(
     seed_count: int,
     rng_seed: int,
 ) -> np.ndarray:
-    """Compute a Voronoi distance field (d2 - d1) using cKDTree spatial indexing.
+    """Compute the gap between the two nearest seed distances."""
+    return voronoi_distance_field_with_backend(real_x, real_y, real_z, lengths, seed_count, rng_seed)[0]
 
-    cKDTree.query with k=2 finds the two nearest seeds for every grid point in
-    O(N log S) time where N = grid voxels and S = seed count.  This is faster
-    than the previous NumPy broadcasting path for large grids (>64 M elements)
-    and uses much less peak memory because no (N×S) intermediate array is built.
-    workers=-1 parallelises the query across all available CPU cores.
-    """
+
+def voronoi_distance_field_with_backend(real_x, real_y, real_z, lengths, seed_count, rng_seed, *, native=False):
     rng = np.random.default_rng(int(rng_seed))
     lengths_arr = np.asarray(lengths, dtype=np.float32)
     seeds = rng.random((int(seed_count), 3), dtype=np.float32) * lengths_arr
+    if native and 2 <= len(seeds) <= _NATIVE_VORONOI_MAX_SEEDS:
+        coordinates = tuple(np.asarray(axis, dtype=np.float32) for axis in (real_x, real_y, real_z))
+        field = _RUST_POROUS.porous_voronoi_gap(coordinates, seeds)
+        if field is not None:
+            return field, True
 
     original_shape = real_x.shape
     points = np.column_stack([
@@ -60,7 +66,7 @@ def voronoi_distance_field(
     distances = np.asarray(distances, dtype=np.float32)
     d1 = distances[:, 0].reshape(original_shape).astype(np.float32, copy=False)
     d2 = distances[:, 1].reshape(original_shape).astype(np.float32, copy=False)
-    return (d2 - d1).astype(np.float32, copy=False)
+    return (d2 - d1).astype(np.float32, copy=False), False
 
 
 def stochastic_foam_field(

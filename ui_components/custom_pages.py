@@ -1,26 +1,16 @@
-from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QCheckBox,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
-    QPlainTextEdit,
     QPushButton,
     QWidget,
 )
 
-from core.libraries import extract_equation_parameters, parse_custom_parameters
-from localization import PAGE_TITLES
 from services.custom_equation_catalog import (
     CUSTOM_EQUATION_FAMILIES,
     CUSTOM_EQUATION_FAMILY_LABELS,
     save_custom_equation,
 )
-from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X_LABEL, SAMPLE_WIDTH_Y_LABEL
-from .custom_widgets import _NoScrollComboBox, _NoScrollSlider
-from .collapsible_group_box import create_collapsible_group_box
-from .equation_editor_factory import create_custom_equation_editor
-from .inline_live_slider_constants import INLINE_LIVE_TOGGLE_TEXT, INLINE_LIVE_TOGGLE_TOOLTIP
+from .custom_widgets import _NoScrollComboBox
 
 _SLIDER_MIN = -500
 _SLIDER_MAX = 500
@@ -100,9 +90,6 @@ class CustomPageMixin(TPMSPageMixin):
         self.app.status.setText(result.message)
         if result.ok:
             self.app.page_builder.refresh_lattice_family_ui()
-
-    def _on_hybrid_apply(self):
-        self._on_sequential_apply("Hybrid")
 
     def _rebuild_hybrid_regions(self, count):
         self._rebuild_sequential_regions("Hybrid", count)

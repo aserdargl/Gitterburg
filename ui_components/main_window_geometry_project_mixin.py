@@ -6,44 +6,32 @@ from pathlib import Path
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QInputDialog
 
-from services.file_dialog_history import get_open_file_name, get_save_file_name
+from services.file_dialog_history import get_open_file_name
 from services.import_geometry_constants import IMPORT_GEOMETRY_FILTER
-from services.lattice_export_filename import build_lattice_export_filename
-from services.mesh_export_constants import MESH_EXPORT_DEFAULT_FILENAME, MESH_EXPORT_FORMAT_3MF, MESH_EXPORT_FORMAT_STL
-from services.mesh_exporter import export_mesh
-from services.geometry_export_source import export_geometry_sources
 from services.responsiveness_constants import (
-    ADVANCED_BRICK_PREVIEW_STATUS,
-    ADVANCED_BRICK_PREVIEW_TASK_ID,
     GEOMETRY_IMPORT_STATUS,
     GEOMETRY_IMPORT_TASK_ID,
-    STEP_EXPORT_STATUS,
-    STEP_EXPORT_TASK_ID,
-    SURFACE_EXPORT_STATUS,
-    SURFACE_EXPORT_TASK_ID,
     TEXTURE_SUBDIVISION_STATUS,
     TEXTURE_SUBDIVISION_TASK_ID,
 )
-from services.step_solid_export_constants import STEP_SOLID_EXPORT_DEFAULT_FILENAME, STEP_SOLID_EXPORT_FILTER, STEP_SOLID_EXPORT_TITLE
 from constants import C_BTN_BLUE
 from localization import UI_LABELS
 from ui_components.advanced_brick_preview_mixin import AdvancedBrickPreviewMixin
 from ui_components.left_panel_state_mixin import LeftPanelStateMixin
+from ui_components.geometry_product_export_mixin import GeometryProductExportMixin
 from ui_components.geometry_background_callbacks_mixin import GeometryBackgroundCallbacksMixin
 from ui_components.main_window_project_file_mixin import MainWindowProjectFileMixin
 from ui_components.main_window_project_state_mixin import MainWindowProjectStateMixin
 from ui_components.texture_selection_mixin import TextureSelectionMixin
 from ui_components.texture_preview_async_mixin import TexturePreviewAsyncMixin
 from ui_components.message_dialogs import show_warning_box
-from ui_components.export_notification import show_export_notification
-from ui_components.mesh_export_dialog import select_mesh_export_path
 from ui_components.render_style_constants import SURFACE_MESH_EDGE_OPACITY
 
 from app_version_fallback import APP_VERSION
 from ui_components.rustmech_transfer_mixin import RustMechTransferMixin
 
 
-class MainWindowGeometryProjectMixin(RustMechTransferMixin, AdvancedBrickPreviewMixin, GeometryBackgroundCallbacksMixin, TexturePreviewAsyncMixin, TextureSelectionMixin, MainWindowProjectStateMixin, MainWindowProjectFileMixin, LeftPanelStateMixin):
+class MainWindowGeometryProjectMixin(RustMechTransferMixin, AdvancedBrickPreviewMixin, GeometryBackgroundCallbacksMixin, GeometryProductExportMixin, TexturePreviewAsyncMixin, TextureSelectionMixin, MainWindowProjectStateMixin, MainWindowProjectFileMixin, LeftPanelStateMixin):
         def _load_imported_geometry_from_path(self, path: str, brep_deflection: float | None = None) -> None:
             """Load imported boundary geometry without blocking the UI thread."""
             self._start_background_task(
@@ -67,6 +55,7 @@ class MainWindowGeometryProjectMixin(RustMechTransferMixin, AdvancedBrickPreview
                 "Upload Custom Geometry",
                 "",
                 IMPORT_GEOMETRY_FILTER,
+                launcher=self.btn_upload_geometry,
             )
             if not filename:
                 return
@@ -125,9 +114,6 @@ class MainWindowGeometryProjectMixin(RustMechTransferMixin, AdvancedBrickPreview
             batch_stopped = batch is not None and batch.isRunning()
             if batch_stopped:
                 batch.cancel()
-            topology = getattr(self, "topology_workspace", None)
-            if topology is not None:
-                topology.cancel()
             stopped = self.cancel_active_generation()
             stopped = self.cancel_active_background_tasks() or stopped
             if hasattr(self, "page_builder"):
@@ -136,6 +122,9 @@ class MainWindowGeometryProjectMixin(RustMechTransferMixin, AdvancedBrickPreview
 
         def _clear_current_model_state(self) -> None:
             self._sample_naming_product = None
+            slicer = getattr(self, "orca_slicer_controls", None)
+            if slicer is not None:
+                slicer.reset_layer_preview()
             self._reset_texture_history()
             self._close_main_render_settings()
             self._hide_visual_preview()
@@ -145,7 +134,6 @@ class MainWindowGeometryProjectMixin(RustMechTransferMixin, AdvancedBrickPreview
                 supports.schedule()
             self.current_import_overlay_info = None
             self.current_mesh = None
-            self.current_solid_mesh = None
             self.current_vedo_mesh = None
             self.gradient_enabled = False
             self.csa_enabled = False
@@ -160,196 +148,6 @@ class MainWindowGeometryProjectMixin(RustMechTransferMixin, AdvancedBrickPreview
                 request_plotter_render(self.plotter)
             self.preview_hint.show()
             self.status.setText(UI_LABELS[self.current_language]["status_cleared"])
-
-        def save_current_surface_mesh(self) -> None:
-            """Export the current triangle surface in a standard mesh format."""
-            self._save_current_surface_mesh(None)
-
-        def save_selected_generation_format(self) -> None:
-            """Save the generated product using the shared selected format."""
-            from services.generation_format import STEP_GENERATION_FORMAT, normalized_generation_format
-
-            selected = normalized_generation_format(getattr(self, "generation_format", None))
-            if selected == STEP_GENERATION_FORMAT:
-                self.save_current_step_solid()
-            else:
-                self._save_current_surface_mesh(selected)
-
-        def save_current_stl_mesh(self) -> None:
-            """Export committed geometry as STL through the shared surface service."""
-            self._save_current_surface_mesh(MESH_EXPORT_FORMAT_STL)
-
-        def save_current_3mf_mesh(self) -> None:
-            """Export committed geometry as 3MF through the shared surface service."""
-            self._save_current_surface_mesh(MESH_EXPORT_FORMAT_3MF)
-
-        def _save_current_surface_mesh(self, mesh_format: str | None) -> None:
-            supports = getattr(self, "conical_supports", None)
-            with_supports = supports is not None and supports.options() is not None
-            if self.current_mode == "Topology Optimization" and not with_supports:
-                self.topology_workspace.export_result()
-                return
-            if not with_supports and self.current_mode in {"Region Studio", "Contacts"} and getattr(self, "region_studio_project", None) is not None:
-                self.page_builder._region_studio_export_as(mesh_format)
-                return
-            default_name = self._lattice_export_filename(MESH_EXPORT_DEFAULT_FILENAME)
-            mesh_format, filename = select_mesh_export_path(self, default_name, mesh_format=mesh_format)
-            if not mesh_format or not filename:
-                return
-            # Regeneration would restore supports the user removed in the viewport.
-            if with_supports and (self.current_mode == "Topology Optimization" or supports.exports_edited_model()):
-                self._start_surface_mesh_export(filename, mesh_format)
-                return
-            self.ensure_product_for_action(
-                lambda: self._start_surface_mesh_export(filename, mesh_format)
-            )
-
-        def _start_surface_mesh_export(self, filename: str, mesh_format: str) -> None:
-            supports = getattr(self, "conical_supports", None)
-            if supports is not None and supports.defer_export(lambda: self._start_surface_mesh_export(filename, mesh_format)):
-                return
-            model, mesh = self._current_export_sources()
-            self._start_background_task(
-                SURFACE_EXPORT_TASK_ID,
-                SURFACE_EXPORT_STATUS,
-                lambda: self._export_current_mesh_files(filename, model, mesh, mesh_format),
-                self._handle_surface_mesh_exported,
-                self._handle_surface_mesh_export_failed,
-                (getattr(self, "sticky_save_btn", None),),
-            )
-
-        def _export_mesh_files(self, filename: str, vertices, faces, wall_parts: dict, mesh_format: str) -> list[str]:
-            """Write the selected mesh and its optional wall-layer parts."""
-            export_mesh(filename, vertices, faces, mesh_format)
-            return [filename, *self._export_wall_layer_parts(filename, wall_parts, mesh_format)]
-
-        def _handle_surface_mesh_exported(self, exported: object) -> None:
-            """Report a completed surface export from the UI thread."""
-            paths = list(exported)
-            status = f"Saved {len(paths)} mesh files: {Path(paths[0]).parent}" if len(paths) > 1 else self.tr("saved").format(path=paths[0])
-            self.status.setText(status)
-            show_export_notification(self, paths[0])
-
-        def _handle_surface_mesh_export_failed(self, reason: str) -> None:
-            """Report a background surface-mesh export failure."""
-            if self.current_language == "TR":
-                self._report_error("Mesh kaydedilemedi: {reason}", "Kaydetme Hatasi", "Mesh dosyasi kaydedilemedi.", reason)
-                return
-            self._report_error("Mesh export failed: {reason}", "Save Error", "Mesh file could not be saved.", reason)
-
-        def open_fem_mesh_dialog(self) -> None:
-            """Open FEM volume-mesh preparation and solver export controls."""
-            if self.current_model is None and self.current_mesh is None:
-                self.status.setText(self.tr("save_needed"))
-                return
-            self.page_builder.open_fem_mesh_dialog()
-
-        def _lattice_export_filename(self, fallback: str) -> str:
-            """Return an export filename derived from the selected lattice."""
-            naming = getattr(self, "_configured_sample_name", None)
-            name = naming() if naming else ""
-            if name:
-                return name + Path(fallback).suffix
-            selector = getattr(self, "inputs", {}).get(f"{self.current_mode}_type")
-            model = getattr(self, "current_model", None)
-            lattice_name = selector.currentText() if selector is not None else getattr(model, "title", "")
-            return build_lattice_export_filename(lattice_name, fallback)
-
-        def save_current_step_solid(self) -> None:
-            """Export the exact product as STEP solids and open surfaces."""
-            filename = self._select_step_solid_filename()
-            if not filename:
-                return
-            if self._has_independent_step_product():
-                self._start_step_solid_export(filename)
-                return
-            self.ensure_product_for_action(lambda: self._start_step_solid_export(filename))
-
-        def _has_independent_step_product(self) -> bool:
-            """Allow imported surfaces and explicit primitives without regenerating a lattice."""
-            imported = self.current_model is None and self.current_mesh is not None
-            primitive = getattr(self.current_model, "step_native_source", None) is not None
-            return (imported or primitive) and not getattr(self, "current_model_is_visual_preview", False)
-
-        def _current_export_sources(self):
-            """Use the committed product, excluding an unapplied texture preview."""
-            return export_geometry_sources(self.current_model, self.current_mesh, self.current_mode,
-                                           getattr(self, "texture_preview_source_mesh", None))
-
-        def _select_step_solid_filename(self) -> str:
-            """Return the chosen STEP solid destination or an empty path."""
-            default_name = self._lattice_export_filename(STEP_SOLID_EXPORT_DEFAULT_FILENAME)
-            return get_save_file_name(self, STEP_SOLID_EXPORT_TITLE, default_name, STEP_SOLID_EXPORT_FILTER)
-
-        def _start_step_solid_export(self, filename: str) -> None:
-            """Write the validated STEP solid in the shared background worker."""
-            supports = getattr(self, "conical_supports", None)
-            if supports is not None and supports.options() is not None:
-                self.status.setText("Export conical supports as STL or 3MF.")
-                return
-            model, mesh = self._current_export_sources()
-            source = getattr(self.current_model, "step_native_source", None) or getattr(self, "current_step_native_source", None)
-            from services.generation_format import STEP_GENERATION_FORMAT
-            require_native = getattr(self, "generation_format", None) == STEP_GENERATION_FORMAT
-            self._start_background_task(
-                STEP_EXPORT_TASK_ID,
-                STEP_EXPORT_STATUS,
-                lambda cancel, progress: self._export_current_step_solid(filename, model, mesh, cancel, progress, source, require_native=require_native),
-                self._handle_step_solid_exported,
-                self._handle_step_solid_export_failed,
-                (getattr(self, "sticky_step_solid_btn", None),),
-                cancellable=True, reports_progress=True,
-            )
-
-        @staticmethod
-        def _export_step_solid_file(filename: str, vertices, faces, cancel_check=None, progress=None, native_source=None, *, require_native=False):
-            """Route desktop exports through the shared isolated STEP exporter."""
-            from services.step_mesh_exporter import export_step_geometry
-            from services.step_export_outcome import StepExportOutcome
-            from services.step_export_progress import ignore_step_progress
-
-            path = Path(filename)
-            output = path if path.suffix.lower() in {".step", ".stp"} else path.with_suffix(".step")
-            report = export_step_geometry(output, vertices, faces, cancel_check, progress or ignore_step_progress,
-                                          native_source, require_native=require_native)
-            return StepExportOutcome(str(output), report)
-
-        def _handle_step_solid_exported(self, output: object) -> None:
-            """Report a completed validated STEP solid export."""
-            self.status.setText(f"{output.summary} Saved: {output}")
-            show_export_notification(self, str(output))
-
-        def _handle_step_solid_export_failed(self, reason: str) -> None:
-            """Report why a surface could not become a valid STEP solid."""
-            self._report_error(
-                "STEP export failed: {reason}",
-                "STEP Export",
-                "STEP export could not be completed. See details below.",
-                reason,
-            )
-
-        def _export_wall_layer_parts(self, filename: str, wall_parts: dict, mesh_format: str) -> list[str]:
-            exported: list[str] = []
-            base_path = Path(filename)
-            for part_key, suffix in (("outer", "outer"), ("core", "core")):
-                part = wall_parts.get(part_key)
-                if not part:
-                    continue
-                exported.append(self._export_wall_layer_part(base_path, suffix, part, mesh_format))
-            return exported
-
-        def _export_wall_layer_part(self, base_path: Path, suffix: str, part: dict, mesh_format: str) -> str:
-            part_path = base_path.with_name(f"{base_path.stem}_{suffix}{base_path.suffix}")
-            export_mesh(
-                str(part_path),
-                np.asarray(part["vertices"], dtype=np.float32),
-                np.asarray(part["faces"], dtype=np.int32),
-                mesh_format,
-            )
-            return str(part_path)
-
-        def _show_export_notification(self, exported_path: str) -> None:
-            show_export_notification(self, exported_path)
 
         def on_selection_changed(self, count: int) -> None:
             from services.texture.selection_status import selected_faces_status_text
@@ -818,58 +616,6 @@ class MainWindowGeometryProjectMixin(RustMechTransferMixin, AdvancedBrickPreview
             """Report a failed adaptive surface-mesh task."""
             self._report_error("Adaptive mesh failed: {reason}", "Adaptive Mesh Error", "Unable to generate the selected adaptive mesh.", reason)
 
-        def preview_advanced_brick_pattern(self) -> None:
-            """Show a texture-only brick preview without generating brick geometry."""
-            from ui_components.texture_coating_controls import pattern_uses_coating
-            if pattern_uses_coating(self):
-                self.preview_texture_operation()
-                return
-            context = self._advanced_brick_preview_context()
-            if context is None:
-                return
-            payload, selected, pattern, alignment = context
-            self._start_advanced_brick_preview(payload, selected, pattern, alignment)
-
-        def _advanced_brick_preview_context(self):
-            """Collect validated UI state for a worker-owned brick preview."""
-            from services.advanced_brick_apply_log import log_advanced_brick_apply
-            controller = getattr(self, "selection_controller", None)
-            if controller is None or not controller.selected_face_indices or self.current_mesh is None:
-                log_advanced_brick_apply("UI visual preview rejected: no selected surface")
-                self.status.setText("Select surface faces before previewing the architectural pattern.")
-                return None
-            payload = self._texture_mesh_payload(self.current_mesh)
-            selected = set(controller.selected_face_indices)
-            pattern = self._advanced_brick_definition()
-            alignment = self._advanced_brick_alignment_definition()
-            return payload, selected, pattern, alignment
-
-        def _start_advanced_brick_preview(self, payload, selected, pattern, alignment) -> None:
-            """Dispatch procedural brick preview preparation."""
-            self._start_background_task(
-                ADVANCED_BRICK_PREVIEW_TASK_ID,
-                ADVANCED_BRICK_PREVIEW_STATUS,
-                lambda: self._build_advanced_brick_preview(payload, selected, pattern, alignment),
-                self._commit_advanced_brick_preview,
-                self._handle_advanced_brick_preview_failed,
-            )
-
-        def set_advanced_brick_angle(self, _value: float) -> None:
-            """Discard an outdated preview after its in-plane rotation changes."""
-            self._clear_brick_pattern_preview()
-            self.status.setText("Grid angle changed. Preview the brick pattern again.")
-
-        def rotate_advanced_brick_angle_quarter_turn(self, direction: int) -> None:
-            """Rotate the advanced brick grid by one signed 90-degree step."""
-            from services.texture.advanced_brick_pattern_definition import ADVANCED_BRICK_QUARTER_TURN, rotated_advanced_brick_angle
-
-            from services.texture.surface_style_catalog import TEXTURE_PATTERN_PREFIX
-            angle = self.inputs.get(f"{TEXTURE_PATTERN_PREFIX}_grid_angle")
-            if angle is None:
-                return
-            angle.setValue(rotated_advanced_brick_angle(angle.value(), direction))
-            self.status.setText(f"Grid rotated {direction * ADVANCED_BRICK_QUARTER_TURN:+.0f}°. Preview the brick pattern again.")
-
         def apply_advanced_brick_pattern(self) -> None:
             """Append closed brick shells to the current STL-compatible mesh."""
             from ui_components.texture_coating_controls import pattern_uses_coating
@@ -1014,10 +760,6 @@ class MainWindowGeometryProjectMixin(RustMechTransferMixin, AdvancedBrickPreview
                 if not getattr(self, "_morph_close_pending", False):
                     self._morph_close_pending = True
                     morph_batch.finished.connect(self.close)
-                event.ignore()
-                return
-            topology = getattr(self, "topology_workspace", None)
-            if topology is not None and not topology.prepare_close():
                 event.ignore()
                 return
             if not getattr(self, "_lifecycle_close_started", False):

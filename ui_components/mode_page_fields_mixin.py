@@ -22,6 +22,7 @@ from services.structure_equation_choice import items_with_equation_choice
 from services.lattice_variant_constants import LATTICE_VARIANT_KEY
 from services.z_origin import z_origin_input_key
 from .inspector_control_heights import FORM_LABEL_MIN_WIDTH
+from .form_controls import FORM_CONTROL_HEIGHT, OPTIONAL_NUMERIC_TEXT
 from services.z_origin_constants import (
     Z_ORIGIN_LABEL,
     Z_ORIGIN_OPTIONS,
@@ -31,6 +32,7 @@ from services.z_origin_constants import (
 from ui_components.structure_combo_tooltips import apply_structure_item_tooltips
 from ui_components.structure_equation_selection import sync_structure_equation_editor
 from ui_components.unit_cell_geometry_controls import (
+    reset_unit_cell_geometry_controls,
     unit_cell_metric_input_keys,
 )
 from services.model_service_constants import (
@@ -83,12 +85,10 @@ _SLIDER_SCALE = 100  # integer / scale = float value
 
 
 
+WALL_LAYER_INPUT_WIDTH = 46
+
+
 class ModePageFieldsMixin:
-        def _add_mode_specific_fields(self, mode, layout):
-            from ui_components.gui_slices import drain_slices
-
-            drain_slices(self._add_mode_specific_fields_steps(mode, layout))
-
         def _add_mode_specific_fields_steps(self, mode, layout):
             if mode == "Normal":
                 self._add_density_mode_input(layout, "Normal", "Normal_dens", "Relative Density")
@@ -321,6 +321,7 @@ class ModePageFieldsMixin:
                     s_field = QLineEdit("80")
                     m_field = QLineEdit()
                     m_field.setPlaceholderText("Auto")
+                    m_field.setProperty(OPTIONAL_NUMERIC_TEXT, True)
                     e_field = QLineEdit("15")
                     fields = (
                         (s_field, f"g_{axis_key}_s"),
@@ -533,15 +534,6 @@ class ModePageFieldsMixin:
                 _on_secondary_family_change(family_combo.currentText())
                 yield
 
-        def _add_wall_layers_fields(self, layout) -> None:
-            """Add Wall Layers mode parameters and layer controls."""
-            self.add_input(layout, "Wall Layers_dens", "Relative Density", 30, "%")
-            self.add_input(layout, "Wall Layers_cell", "Unit Cell Size", 1, "mm")
-            self._attach_wall_lock("Wall Layers_dens", WALL_LAYERS_LOCK_DENSITY_SUFFIX)
-            self._attach_wall_lock("Wall Layers_cell", WALL_LAYERS_LOCK_CELL_SUFFIX)
-            layout.addWidget(self._create_wall_layer_row())
-            self._connect_wall_param_coupling()
-
         def _attach_wall_lock(self, field_key: str, lock_suffix: str) -> None:
             """Insert a lock toggle next to an existing coupled-parameter field."""
             meta = self.app.input_meta.get(field_key)
@@ -594,8 +586,7 @@ class ModePageFieldsMixin:
             validator = QIntValidator(1, WALL_LAYERS_MAX_COUNT)
             validator.setLocale(QLocale(QLocale.C))
             field.setValidator(validator)
-            field.setMinimumWidth(self._numeric_input_width_px())
-            field.setMaximumWidth(self._numeric_input_width_px())
+            field.setFixedWidth(WALL_LAYER_INPUT_WIDTH)
             field.setStyleSheet(self.app._global_line_edit_style())
             return field
 
@@ -606,8 +597,7 @@ class ModePageFieldsMixin:
             validator = QDoubleValidator(0.01, 99999.9, 3)
             validator.setLocale(QLocale(QLocale.C))
             field.setValidator(validator)
-            field.setMinimumWidth(self._numeric_input_width_px())
-            field.setMaximumWidth(self._numeric_input_width_px())
+            field.setFixedWidth(WALL_LAYER_INPUT_WIDTH)
             field.setStyleSheet(self.app._global_line_edit_style())
             return field
 
@@ -732,17 +722,6 @@ class ModePageFieldsMixin:
             try:
                 return {key: float(widgets[key].text()) for key in (DENSITY_SOURCE, THICKNESS_SOURCE, _WALL_CELL)}
             except ValueError:
-                return None
-
-        def _density_thickness_calibration(self, widgets: dict):
-            """Build the selected structure's cached conversion calibration."""
-            structure = widgets.get("structure")
-            if structure is None:
-                return None
-            family = "lattice" if getattr(self.app, "current_main_tab", "tpms") == "lattice" else "tpms"
-            try:
-                return build_calibration(family, structure.currentText())
-            except (KeyError, TypeError, ValueError):
                 return None
 
         @staticmethod
@@ -933,8 +912,7 @@ class ModePageFieldsMixin:
                 widget.setValidator(self._numeric_input_validator(key, unit_text))
                 widget.setMinimumWidth(self._numeric_input_width_px())
                 widget.setMaximumWidth(self._numeric_input_width_px())
-                widget.setMinimumHeight(20)
-                widget.setMaximumHeight(20)
+                widget.setFixedHeight(FORM_CONTROL_HEIGHT)
                 widget.setStyleSheet(self.app._global_line_edit_style())
 
             yield
@@ -961,12 +939,6 @@ class ModePageFieldsMixin:
                 self._refresh_auto_mesh_value(key)
             if key.endswith("_lz"):
                 yield from self._add_z_origin_selector_steps(layout, key[:-3])
-
-        def _add_z_origin_input(self, layout, dimension_key: str) -> None:
-            """Add the shared Z-range selector after a sample-height input."""
-            if not dimension_key.endswith("_lz"):
-                return
-            self._add_z_origin_selector(layout, dimension_key[:-3])
 
         def _add_z_origin_selector(self, layout, mode: str) -> None:
             from ui_components.gui_slices import drain_slices
@@ -1077,9 +1049,6 @@ class ModePageFieldsMixin:
             if key == f"{getattr(self.app, 'current_mode', '')}_mesh" and hasattr(self.app, "_sync_sticky_mesh_control"):
                 self.app._sync_sticky_mesh_control()
 
-        def _auto_mesh_text(self, key: str) -> str:
-            return f"{self.app._auto_mesh_spacing_for_key(key):.4g}"
-
         def _is_auto_mesh_enabled(self, key: str) -> bool:
             button = self.app.input_meta.get(key, {}).get("auto")
             return bool(button is not None and button.isChecked())
@@ -1148,8 +1117,12 @@ class ModePageFieldsMixin:
             """Refresh controls while preserving valid explicit selections."""
             standard = ["Normal", "Gradient", "Anisotropic", "Graded", "Shift", "Hierarchic", "Wall Layers"]
             modes = [mode for mode in standard if not active_only or mode == self.app.current_mode]
+            target = (self.app.current_main_tab, self.app.current_mode) if active_only else None
             for mode in modes:
                 self._refresh_family_specific_controls(mode)
+                yield from self._sync_unit_cell_geometry_group_steps(mode)
+                if active_only and target != (self.app.current_main_tab, self.app.current_mode):
+                    return
                 self._replace_mode_structure_items(mode)
                 yield
             secondary = self.app.inputs.get("hi_type2")
@@ -1214,17 +1187,11 @@ class ModePageFieldsMixin:
             if variant_row is not None:
                 variant_row.setVisible(self._family_for_mode(mode) == "lattice")
             refresh_node_sphere_control(self, mode)
-            self._sync_unit_cell_geometry_group(mode)
-
-        def _sync_unit_cell_geometry_group(self, mode: str) -> None:
-            from ui_components.gui_slices import drain_slices
-
-            drain_slices(self._sync_unit_cell_geometry_group_steps(mode))
 
         def _sync_unit_cell_geometry_group_steps(self, mode):
             if self._family_for_mode(mode) == "lattice":
                 yield from self._add_unit_cell_geometry_group_steps(mode)
-            else:
+            if self._family_for_mode(mode) != "lattice":
                 self._remove_unit_cell_geometry_group(mode)
 
         def _add_unit_cell_geometry_group(self, mode: str) -> None:
@@ -1240,17 +1207,22 @@ class ModePageFieldsMixin:
                 return
             geometry["group"] = _UNIT_CELL_GROUP_BUILDING
             layout = geometry["layout"]
-            group = yield from create_unit_cell_geometry_group_steps(self, mode, layout.parentWidget())
-            group.hide()
+            cached = geometry.pop("inactive_group", None)
+            if cached is None:
+                group = yield from create_unit_cell_geometry_group_steps(self, mode, layout.parentWidget())
+                group.hide()
+            else:
+                group, inputs, metadata = cached
+                self.app.inputs.update(inputs)
+                self.app.input_meta.update(metadata)
+                group.setChecked(True)
+                reset_unit_cell_geometry_controls(self.app, mode)
             anchor = geometry["before"]
             sample = self.app.page_meta[mode].get("section_titles", {}).get("sample")
             index = layout.indexOf(anchor) + (1 if anchor is sample else 0)
             layout.insertWidget(index, group)
-            yield
             geometry["group"] = group
             group.show()
-            layout.activate()
-            layout.parentWidget().update()
 
         def _remove_unit_cell_geometry_group(self, mode: str) -> None:
             geometry = self.app.page_meta.get(mode, {}).get("unit_cell_geometry")
@@ -1261,11 +1233,11 @@ class ModePageFieldsMixin:
                 return
             geometry["layout"].removeWidget(group)
             group.hide()
-            group.deleteLater()
             geometry["group"] = None
-            for key in unit_cell_metric_input_keys(mode):
-                self.app.inputs.pop(key, None)
-                self.app.input_meta.pop(key, None)
+            keys = unit_cell_metric_input_keys(mode)
+            inputs = {key: self.app.inputs.pop(key) for key in keys if key in self.app.inputs}
+            metadata = {key: self.app.input_meta.pop(key) for key in keys if key in self.app.input_meta}
+            geometry["inactive_group"] = group, inputs, metadata
 
         def _add_graded_mode_selector(self, layout):
             mm_btn = QPushButton("Millimeters")
@@ -1355,7 +1327,3 @@ class ModePageFieldsMixin:
             unit = "cells" if text in {"count", "Unit Cell"} else "mm"
             for lbl in getattr(self.app, "_graded_unit_labels", []):
                 lbl.setText(unit)
-
-        def _default_region_name(self, index):
-            prefix = "Bolge" if self.app.current_language == "TR" else "Region"
-            return f"{prefix} {index}"

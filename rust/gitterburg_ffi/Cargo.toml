@@ -1,0 +1,11 @@
+[package]
+name = "gitterburg_ffi"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+gitterburg_core = { path = "../gitterburg_core" }

@@ -5,6 +5,7 @@ from typing import Any
 
 import numpy as np
 
+from core.rust_backend import RustGridBackend
 from services.model_service_constants import (
     CORE_LAYER_CARTESIAN,
     CORE_LAYER_CYLINDRICAL,
@@ -16,6 +17,7 @@ from services.fusion_mode_constants import FUSION_NESTED_MERGE_AXIS
 
 MIN_COORDINATE_SPAN = 1e-9
 AXIS_INDEX_BY_LABEL = {"X": 0, "Y": 1, "Z": 2}
+_RUST_GEOMETRY = RustGridBackend()
 
 
 @dataclass(frozen=True)
@@ -76,7 +78,10 @@ def _axis_coordinate(
     index = AXIS_INDEX_BY_LABEL.get(label, AXIS_INDEX_BY_LABEL[DEFAULT_FUSION_AXIS])
     fields = (real_x, real_y, real_z)
     span = max(float(_lengths_array(lengths)[index]), MIN_COORDINATE_SPAN)
-    return MergeCoordinate(label, fields[index] / span, span)
+    values = _RUST_GEOMETRY.merge_axial_coordinate(fields[index], 0.0, span)
+    if values is None:
+        values = fields[index] / span
+    return MergeCoordinate(label, values, span)
 
 
 def _cartesian_coordinate(
@@ -87,11 +92,17 @@ def _cartesian_coordinate(
 ) -> MergeCoordinate:
     half = np.maximum(_lengths_array(lengths) * 0.5, MIN_COORDINATE_SPAN)
     center_x, center_y = half[:2].tolist()
-    coord = np.maximum.reduce([
-        np.abs(real_x - center_x) / half[0],
-        np.abs(real_y - center_y) / half[1],
-    ])
-    return MergeCoordinate(CORE_LAYER_CARTESIAN, np.clip(coord, 0.0, 1.0), float(np.min(half[:2])))
+    span = float(np.min(half[:2]))
+    values = _RUST_GEOMETRY.merge_projected_coordinate(
+        (real_x, real_y), (center_x, center_y, 0.0), (center_x, center_y, 0.0), "cartesian",
+    )
+    if values is None:
+        coord = np.maximum.reduce([
+            np.abs(real_x - center_x) / half[0],
+            np.abs(real_y - center_y) / half[1],
+        ])
+        values = np.clip(coord, 0.0, 1.0)
+    return MergeCoordinate(CORE_LAYER_CARTESIAN, values, span)
 
 
 def _nested_xy_coordinate(
@@ -110,9 +121,14 @@ def _cylindrical_coordinate(
 ) -> MergeCoordinate:
     half = np.maximum(_lengths_array(lengths)[:2] * 0.5, MIN_COORDINATE_SPAN)
     center_x, center_y = half.tolist()
-    distance = np.sqrt((real_x - center_x) ** 2 + (real_y - center_y) ** 2)
     span = max(float(np.linalg.norm(half)), MIN_COORDINATE_SPAN)
-    return MergeCoordinate(CORE_LAYER_CYLINDRICAL, np.clip(distance / span, 0.0, 1.0), span)
+    values = _RUST_GEOMETRY.merge_projected_coordinate(
+        (real_x, real_y), (center_x, center_y, 0.0), (span, 0.0, 0.0), "cylindrical",
+    )
+    if values is None:
+        distance = np.sqrt((real_x - center_x) ** 2 + (real_y - center_y) ** 2)
+        values = np.clip(distance / span, 0.0, 1.0)
+    return MergeCoordinate(CORE_LAYER_CYLINDRICAL, values, span)
 
 
 def _spherical_coordinate(
@@ -123,9 +139,14 @@ def _spherical_coordinate(
 ) -> MergeCoordinate:
     half = np.maximum(_lengths_array(lengths) * 0.5, MIN_COORDINATE_SPAN)
     center_x, center_y, center_z = half.tolist()
-    distance = np.sqrt((real_x - center_x) ** 2 + (real_y - center_y) ** 2 + (real_z - center_z) ** 2)
     span = max(float(np.linalg.norm(half)), MIN_COORDINATE_SPAN)
-    return MergeCoordinate(CORE_LAYER_SPHERICAL, np.clip(distance / span, 0.0, 1.0), span)
+    values = _RUST_GEOMETRY.merge_projected_coordinate(
+        (real_x, real_y, real_z), (center_x, center_y, center_z), (span, 0.0, 0.0), "spherical",
+    )
+    if values is None:
+        distance = np.sqrt((real_x - center_x) ** 2 + (real_y - center_y) ** 2 + (real_z - center_z) ** 2)
+        values = np.clip(distance / span, 0.0, 1.0)
+    return MergeCoordinate(CORE_LAYER_SPHERICAL, values, span)
 
 
 def _lengths_array(lengths: Any) -> np.ndarray:

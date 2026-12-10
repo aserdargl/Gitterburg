@@ -31,6 +31,8 @@ py -3 -m venv .venv
 
 Use the `.venv` environment above. Installer builds also require Rust/Cargo and Visual Studio C++ build tools with the x64 MSVC runtime; `build_setup.py` builds the native Rust calculation module. The build scripts install the packaging dependencies from the `build` extra.
 
+Set `GITTERBURG_QT_SDK` to the root of an x64 MSVC Qt SDK matching the PySide6 Qt version to compile the C++ Widgets DLL during the installer or Setup Builder build. The DLL is staged in the temporary build workspace. The application specs can also collect a compatible `gitterburg_qt_widgets.dll` already installed in the build environment's `site-packages`.
+
 To build the standalone Setup Builder interface:
 
 ```powershell
@@ -50,6 +52,17 @@ The build leaves one installer EXE in the Drive folder configured as `publish_di
 ```powershell
 .\publish_github_release.ps1
 ```
+
+## RustMesh
+
+The **RustMesh** button in the main toolbar opens the RustMesh desktop workspace.
+To mesh a Gitterburg object, open **Objects**, select the object, and press **RustMesh**
+in the list. The workspace opens with the named surface in its original millimetre
+coordinates. For a closed surface, open **3D Volume Mesh** and press **Generate**.
+
+Use a RustMesh build that supports Gitterburg transfers. Gitterburg detects a
+sibling checkout's `RustMesh/target/desktop` build or searches `PATH`. To point
+Gitterburg at another build, set `GITTERBURG_RUSTMESH_EXECUTABLE` to its full path.
 
 ## Running tests
 

@@ -2,12 +2,14 @@ from __future__ import annotations
 
 """Build standards-compliant 3MF mesh packages."""
 
+from contextlib import contextmanager
 from io import BytesIO
 from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import numpy as np
 
+from services.native_indexed_mesh import create_encoder, mesh_batches, write_indexed_mesh
 from services.three_mf_package_constants import (
     CONTENT_TYPES_PATH,
     MODEL_CONTENT_TYPE,
@@ -25,11 +27,32 @@ def build_3mf_package(
 ) -> bytes:
     """Return one 3MF package containing the supplied triangle mesh."""
     output = BytesIO()
-    with ZipFile(output, "w", ZIP_DEFLATED) as package:
+    with open_3mf_package(output) as package:
+        package.writestr(THREE_MF_MODEL_PATH, _model_payload(vertices, faces, object_name))
+    return output.getvalue()
+
+
+@contextmanager
+def open_3mf_package(destination):
+    """Open a package for writing its model part."""
+    with ZipFile(destination, "w", ZIP_DEFLATED, allowZip64=True) as package:
         package.writestr(CONTENT_TYPES_PATH, _content_types_xml())
         package.writestr(RELATIONSHIP_PATH, _relationships_xml())
-        package.writestr(THREE_MF_MODEL_PATH, _model_xml(vertices, faces, object_name))
-    return output.getvalue()
+        yield package
+
+
+def _model_payload(vertices: np.ndarray, faces: np.ndarray, object_name: str) -> bytes | str:
+    if (isinstance(vertices, np.ndarray) and vertices.ndim == 2 and vertices.shape[1] >= 3
+            and vertices.dtype.kind in "fiu"
+            and isinstance(faces, np.ndarray) and faces.ndim == 2 and faces.shape[1] >= 3
+            and (faces.dtype.kind == "i" or (faces.dtype.kind == "u" and faces.dtype.itemsize < 8))
+            and isinstance(object_name, str)):
+        encoder = create_encoder("3MF", len(vertices), len(faces), object_name)
+        if encoder is not None:
+            model = BytesIO()
+            write_indexed_mesh(model, encoder, mesh_batches(vertices), mesh_batches(faces), len(faces))
+            return model.getvalue()
+    return _model_xml(vertices, faces, object_name)
 
 
 def _content_types_xml() -> str:

@@ -58,6 +58,7 @@ from ui_components.main_window_generation_constants import (
     MULTIPLE_STATUS_SAMPLE_TEMPLATE,
 )
 from ui_components.hybrid_metrics_status_formatter import format_hybrid_metrics
+from ui_components.status_product_information import cad_relative_density_line
 
 
 @dataclass(frozen=True)
@@ -142,10 +143,13 @@ class GenerationStatusFormatter:
 
     def _stats_status(self, status_input: GenerationStatusInput) -> str:
         stats = status_input.model.stats
+        cad_density = cad_relative_density_line(status_input.model)
         return status_input.stats_format.format(
             title=status_input.model.title,
             description=status_input.descriptor,
+            volume_fraction=stats.relative_density,
             density=stats.relative_density * 100,
+            cad_relative_density=f" | {cad_density}" if cad_density else "",
             porosity=stats.porosity * 100,
             area=stats.surface_area,
             volume=stats.solid_volume,
@@ -160,11 +164,13 @@ class GenerationStatusFormatter:
         )
 
     def _multiple_sample_summary(self, sample: dict[str, Any]) -> str:
+        density = self._sample_percent(sample, MULTIPLE_SAMPLE_DENSITY_KEY)
         return MULTIPLE_STATUS_SAMPLE_TEMPLATE.format(
             name=str(sample.get(MULTIPLE_SAMPLE_NAME_KEY, "S?")),
             family=str(sample.get(MULTIPLE_SAMPLE_FAMILY_KEY, "")),
             structure=str(sample.get(MULTIPLE_SAMPLE_STRUCTURE_KEY, "")),
-            density=self._sample_percent(sample, MULTIPLE_SAMPLE_DENSITY_KEY),
+            density=density,
+            volume_fraction=density / 100,
             porosity=self._sample_percent(sample, MULTIPLE_SAMPLE_POROSITY_KEY),
             area=self._sample_float(sample, MULTIPLE_SAMPLE_SURFACE_AREA_KEY),
             volume=self._sample_float(sample, MULTIPLE_SAMPLE_SOLID_VOLUME_KEY),

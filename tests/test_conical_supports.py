@@ -312,7 +312,7 @@ def test_gyroid_supports_follow_material_on_the_nominal_base(
     if sandwich_enabled:
         np.testing.assert_allclose(sites[:, 2], applied["height"])
         return
-    section, layers = bottom_section(source)
+    section, _ = bottom_section(source)
     assert section is not None
     lower, upper = np.asarray(source.grid_min), np.asarray(source.grid_max)
     axes = [np.linspace(lower[i], upper[i], section.shape[i]) for i in range(2)]
@@ -320,7 +320,7 @@ def test_gyroid_supports_follow_material_on_the_nominal_base(
     assert np.all(material(np.clip(sites[:, :2], lower[:2], upper[:2])) < 0)
     original_bottom = min(part.vertices[:, 2].min() for part in iter_model_mesh_parts(source))
     nominal_top = lower[2] - original_bottom + applied["height"]
-    assert sites[:, 2].max() <= nominal_top + .05 * (upper[2] - lower[2]) / (layers - 1) + 1e-6
+    assert sites[:, 2].max() <= nominal_top + 1e-6
     assert sites[:, 2].max() > applied["height"] + .002
     if not streamed or disk_backed:
         from services.mesh_exporter import export_model_mesh

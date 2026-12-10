@@ -19,13 +19,19 @@ class MainWindowProjectFileMixin:
 
     def save_project(self) -> None:
         """Save the current project state to the selected project file."""
-        filename = get_save_file_name(self, self.tr("project_save_title"), self._save_start_dir(), self.tr("project_filter"))
+        filename = get_save_file_name(
+            self, self.tr("project_save_title"), self._save_start_dir(), self.tr("project_filter"),
+            launcher=self.btn_save_project,
+        )
         if filename:
             self._write_project_file(filename)
 
     def open_project(self) -> None:
         """Load a project state from a selected project file."""
-        filename = get_open_file_name(self, self.tr("project_open_title"), self._open_start_dir(), self.tr("project_filter"))
+        filename = get_open_file_name(
+            self, self.tr("project_open_title"), self._open_start_dir(), self.tr("project_filter"),
+            launcher=self.btn_open_project,
+        )
         if filename:
             self._read_project_file(filename)
 

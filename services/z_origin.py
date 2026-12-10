@@ -37,13 +37,13 @@ def z_origin_input_key(mode: str) -> str:
     return f"{mode}{Z_ORIGIN_INPUT_SUFFIX}"
 
 
-def apply_model_z_origin(model: Any, values: dict[str, Any]) -> Any:
+def apply_model_z_origin(model: Any, values: dict[str, Any], *, chunks_already_centered=False) -> Any:
     """Place a generated model in the selected Z coordinate range."""
     if normalized_z_origin(values.get(Z_ORIGIN_MODE_KEY)) != Z_ORIGIN_CENTERED:
         return model
     if _origin_already_applied(model):
         return model
-    return _centered_model(model, _center_shift(model))
+    return _centered_model(model, center_z_shift(model.grid_min, model.grid_max), chunks_already_centered)
 
 
 def _origin_already_applied(model: Any) -> bool:
@@ -51,29 +51,28 @@ def _origin_already_applied(model: Any) -> bool:
     return profile.get(Z_ORIGIN_APPLIED_PROFILE_KEY) == Z_ORIGIN_CENTERED
 
 
-def _center_shift(model: Any) -> float:
-    lower = float(model.grid_min[Z_VECTOR_INDEX])
-    upper = float(model.grid_max[Z_VECTOR_INDEX])
+def center_z_shift(grid_min, grid_max) -> float:
+    lower = float(grid_min[Z_VECTOR_INDEX])
+    upper = float(grid_max[Z_VECTOR_INDEX])
     return (lower + upper) * CENTER_SCALE
 
 
-def _centered_model(model: Any, shift: float) -> Any:
+def _centered_model(model: Any, shift: float, chunks_already_centered: bool) -> Any:
     return replace(
         model,
-        vertices=_shift_vertices(model.vertices, shift),
+        vertices=shift_mesh_vertices_z(model.vertices, shift),
         grid_min=_shift_bound(model.grid_min, shift),
         grid_max=_shift_bound(model.grid_max, shift),
         profile=_origin_profile(model.profile),
         description=_origin_description(model.description),
         wall_layer_parts=_shift_wall_parts(model.wall_layer_parts, shift),
-        mesh_chunks=_shift_chunks(model.mesh_chunks, shift),
+        mesh_chunks=model.mesh_chunks if chunks_already_centered else _shift_chunks(model.mesh_chunks, shift),
         display_mesh=_shift_display_mesh(getattr(model, "display_mesh", None), shift),
         beam_preview_geometry=_shift_beam_geometry(model.beam_preview_geometry, shift),
-        beam_lattice_geometry=_shift_beam_geometry(model.beam_lattice_geometry, shift),
     )
 
 
-def _shift_vertices(vertices: np.ndarray, shift: float) -> np.ndarray:
+def shift_mesh_vertices_z(vertices: np.ndarray, shift: float) -> np.ndarray:
     shifted = np.asarray(vertices, dtype=np.float64).copy()
     if shifted.size:
         shifted[:, Z_VECTOR_INDEX] -= shift
@@ -98,9 +97,9 @@ def _shift_chunks(chunks: tuple[MeshChunk, ...], shift: float) -> tuple[MeshChun
     if isinstance(chunks, DiskMeshChunks):
         shifted = DiskMeshChunks()
         for chunk in chunks:
-            shifted.append(MeshChunk(_shift_vertices(chunk.vertices, shift), chunk.faces))
+            shifted.append(MeshChunk(shift_mesh_vertices_z(chunk.vertices, shift), chunk.faces))
         return shifted
-    return tuple(MeshChunk(_shift_vertices(chunk.vertices, shift), chunk.faces) for chunk in chunks)
+    return tuple(MeshChunk(shift_mesh_vertices_z(chunk.vertices, shift), chunk.faces) for chunk in chunks)
 
 
 def _shift_wall_parts(parts: dict | None, shift: float) -> dict | None:
@@ -112,7 +111,7 @@ def _shift_wall_parts(parts: dict | None, shift: float) -> dict | None:
 def _shift_wall_part(part: dict, shift: float) -> dict:
     shifted = dict(part)
     if "vertices" in shifted:
-        shifted["vertices"] = _shift_vertices(shifted["vertices"], shift)
+        shifted["vertices"] = shift_mesh_vertices_z(shifted["vertices"], shift)
     return shifted
 
 
@@ -121,8 +120,8 @@ def _shift_beam_geometry(geometry: object | None, shift: float) -> object | None
         return geometry
     return replace(
         geometry,
-        centers=_shift_vertices(geometry.centers, shift),
-        nodes=_shift_vertices(geometry.nodes, shift),
+        centers=shift_mesh_vertices_z(geometry.centers, shift),
+        nodes=shift_mesh_vertices_z(geometry.nodes, shift),
         bounds=_shift_beam_bounds(geometry.bounds, shift),
     )
 
@@ -137,4 +136,4 @@ def _shift_beam_bounds(bounds: tuple[float, ...], shift: float) -> tuple[float, 
 def _shift_display_mesh(chunk, shift):
     if chunk is None:
         return None
-    return MeshChunk(_shift_vertices(chunk.vertices, shift), chunk.faces)
+    return MeshChunk(shift_mesh_vertices_z(chunk.vertices, shift), chunk.faces)

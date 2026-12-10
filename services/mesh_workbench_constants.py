@@ -1,3 +1,0 @@
-MESH_MAIN_TAB = "mesh"
-MESH_MODE = "Mesh"
-MESH_ELEMENT_TYPES = ("TET4", "TET10", "HEX8", "HEX20")

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
-from constants import AXES_ITEMS, C_BTN_BLUE
+from constants import AXES_ITEMS
 from core.libraries import get_lattice_equation
 from services.custom_equation_catalog import get_custom_equation
 from services.structure_equation_choice import is_equation_structure
@@ -34,6 +34,7 @@ from services.model_service_constants import (
     CORE_LAYER_SHAPE_LABEL,
     CORE_LAYERS_MODE,
     FIELD_THICKNESS_KEY,
+    HYBRID_MODE,
     OVERLAY_AXIS_DEBUG_PREFIX,
     THICKNESS_CONTROL_MODE_KEY,
 )
@@ -49,7 +50,7 @@ from services.fusion_mode_constants import (
 from services.nested_fusion_constants import NESTED_FUSION_VOLUME_SHAPES
 from ui_components.custom_widgets import _ChoiceButtonGroup, _NoScrollComboBox
 from ui_components.core_layer_volume_controls import (
-    attach_core_structure_volume_controls,
+    attach_core_structure_volume_control_steps,
     core_volume_widget_keys,
 )
 from ui_components.fusion_structure_size_controls import (
@@ -213,6 +214,8 @@ def _structure_volume_state(widget: dict) -> dict[str, object]:
 
 
 def refresh_sequential_merge_labels(builder, mode: str):
+    if mode == HYBRID_MODE or builder._is_fusion_mode(mode):
+        return
     state = builder.app.sequential_pages[mode]
     structures = state.structures
     merges = state.merges
@@ -250,7 +253,7 @@ def rebuild_sequential_regions(builder, mode: str, count: int, prepend: bool = F
     return drain_slices(rebuild_sequential_regions_steps(builder, mode, count, prepend))
 
 
-def rebuild_sequential_regions_steps(builder, mode: str, count: int, prepend: bool = False):
+def rebuild_sequential_regions_steps(builder, mode: str, count: int, prepend: bool = False, *, refresh: bool = True):
     from ui_components.fusion_card_builders import make_structure_card_steps, make_merge_card_steps
 
     state = builder.app.sequential_pages[mode]
@@ -326,9 +329,7 @@ def rebuild_sequential_regions_steps(builder, mode: str, count: int, prepend: bo
                 row.addStretch()
                 merge_frame.layout().insertLayout(1, row)
                 merge_widget["boundary_position"] = boundary
-            if mode == ADVANCED_ASSEMBLY_MODE and index == 0:
-                layout.addWidget(merge_frame)
-            elif _is_hybrid_composer(mode):
+            if mode == ARCHITECTURE_REGIONS_MODE or (mode == ADVANCED_ASSEMBLY_MODE and index > 0):
                 widget["layout"].addWidget(merge_frame)
             else:
                 layout.addWidget(merge_frame)
@@ -345,9 +346,9 @@ def rebuild_sequential_regions_steps(builder, mode: str, count: int, prepend: bo
         retired.deleteLater()
     yield
     if mode == CORE_LAYERS_MODE:
-        attach_core_structure_volume_controls(structure_widgets)
+        yield from attach_core_structure_volume_control_steps(structure_widgets)
     elif mode == FUSION_NESTED_MODE:
-        attach_core_structure_volume_controls(
+        yield from attach_core_structure_volume_control_steps(
             structure_widgets, show_coordinates=False, show_shape=True,
             show_subtract=False, default_size=nested_volume_default_size,
             allowed_shapes=NESTED_FUSION_VOLUME_SHAPES,
@@ -385,11 +386,12 @@ def rebuild_sequential_regions_steps(builder, mode: str, count: int, prepend: bo
         heights = [widget.sizeHint().height() for widget in widgets if widget is not None]
         container.setMinimumHeight(sum(heights) + layout.spacing() * max(len(heights) - 1, 0))
     yield
-    builder._refresh_sequential_ui(mode)
-    yield
     if mode == ADVANCED_ASSEMBLY_MODE:
-        _sync_assembly_hybrid_ui(builder)
-        _sync_assembly_gradient_density_fields(builder)
+        _sync_assembly_hybrid_ui(builder, refresh=False)
+        _sync_assembly_gradient_density_fields(builder, refresh=False)
+    yield
+    if refresh:
+        builder._refresh_sequential_ui(mode)
     yield
 
 
@@ -437,9 +439,10 @@ def update_hybrid_card_opacity(builder, value: int, value_label: QLabel | None =
         _apply_hybrid_structure_card_color(builder, widget, color)
 
 
-def _create_advanced_assembly_controls(builder, mode: str) -> QWidget:
+def _create_advanced_assembly_control_steps(builder):
     group = builder._make_group("Gradient")
-    controls = AssemblyGradientControls(builder.app)
+    controls = AssemblyGradientControls()
+    yield from controls.build_steps(builder.app)
     builder.app.assembly_gradient_controls = controls
     controls.connect_dimensions()
     group.layout().addWidget(controls)
@@ -447,7 +450,7 @@ def _create_advanced_assembly_controls(builder, mode: str) -> QWidget:
     return group
 
 
-def _sync_assembly_hybrid_ui(builder) -> None:
+def _sync_assembly_hybrid_ui(builder, *, refresh: bool = True) -> None:
     enabled = builder.app.inputs.get("Advanced_hybrid_enabled")
     if enabled is None:
         return
@@ -459,10 +462,11 @@ def _sync_assembly_hybrid_ui(builder) -> None:
         frame = merge.get("frame")
         if frame is not None:
             frame.setVisible(active)
-    builder._refresh_sequential_ui(ADVANCED_ASSEMBLY_MODE)
+    if refresh:
+        builder._refresh_sequential_ui(ADVANCED_ASSEMBLY_MODE)
 
 
-def _sync_assembly_gradient_density_fields(builder) -> None:
+def _sync_assembly_gradient_density_fields(builder, *, refresh: bool = True) -> None:
     enabled = builder.app.inputs.get("Advanced_gradient_enabled")
     if enabled is None:
         return
@@ -485,7 +489,8 @@ def _sync_assembly_gradient_density_fields(builder) -> None:
             control = structure.get(key)
             if control is not None:
                 control.setEnabled(not enabled.isChecked() or (index > 0 and not gradient_all))
-    builder._refresh_sequential_ui(ADVANCED_ASSEMBLY_MODE)
+    if refresh:
+        builder._refresh_sequential_ui(ADVANCED_ASSEMBLY_MODE)
 
 
 def _toggle_assembly_hybrid(builder, checked: bool) -> None:
@@ -588,8 +593,9 @@ def bind_sequential_inline_sliders(builder, mode: str, toggle) -> None:
 
 
 def _bind_structure_inline_sliders(builder, mode: str, toggle, structure: dict) -> None:
+    density_trigger = structure["density_label"] or structure["density_mode"]
     builder._bind_external_inline_live_slider(
-        mode, structure["density_label"], structure["density"],
+        mode, density_trigger, structure["density"],
         "Density / Thickness", (0.01, 95.0, 100, False), toggle,
     )
     if structure.get("cell") is not None:
@@ -767,6 +773,7 @@ def create_sequential_merge_page(builder, mode: str):
 
 def create_sequential_merge_page_steps(builder, mode: str):
     is_fusion = builder._is_fusion_mode(mode)
+    group_before_cards = getattr(builder, "_incremental_page_build", False) and mode != ADVANCED_ASSEMBLY_MODE
     yield
     scroll, _, layout = builder._make_scroll_page()
     yield
@@ -808,7 +815,7 @@ def create_sequential_merge_page_steps(builder, mode: str):
     yield
     unit_cell_group = None
     yield
-    if _is_hybrid_composer(mode):
+    if _is_hybrid_composer(mode) and mode != HYBRID_MODE:
         cell_row = builder.app.input_meta[cell_key]["row"]
         axis_row = builder.app.input_meta[axis_key]["row"]
         axis_label = builder.app.input_meta[axis_key]["label"]
@@ -837,7 +844,7 @@ def create_sequential_merge_page_steps(builder, mode: str):
             combined_layout.addWidget(axis_row)
             combined_layout.addStretch()
             pl.addWidget(combined_row)
-    elif mode != CORE_LAYERS_MODE and not is_fusion:
+    elif mode not in (CORE_LAYERS_MODE, HYBRID_MODE) and not is_fusion:
         unit_cell_group = builder._build_unit_cell_group(mode, [cell_key])
         if unit_cell_group is not None:
             layout.addWidget(unit_cell_group)
@@ -913,9 +920,13 @@ def create_sequential_merge_page_steps(builder, mode: str):
     count_lbl.setMinimumWidth(132)
     yield
     initial_count = 1 if mode == ADVANCED_ASSEMBLY_MODE else 2 if mode == ARCHITECTURE_REGIONS_MODE else 3
+    restored_count = getattr(builder.app, "_left_panel_sequential_region_count", None)
+    if restored_count is not None:
+        initial_count = restored_count(mode, initial_count)
     yield
     if mode == ADVANCED_ASSEMBLY_MODE:
         count_input = _AssemblyCountStepper()
+        count_input.setText(str(initial_count))
     else:
         count_input = QLineEdit(str(initial_count))
         count_input.setFixedWidth(builder._numeric_input_width_px())
@@ -1025,7 +1036,8 @@ def create_sequential_merge_page_steps(builder, mode: str):
     yield
     state.merges = []
     yield
-    yield from rebuild_sequential_regions_steps(builder, mode, initial_count)
+    if not group_before_cards:
+        yield from rebuild_sequential_regions_steps(builder, mode, initial_count, refresh=False)
     yield
     if mode == ARCHITECTURE_REGIONS_MODE:
         _add_architecture_regions_activation(builder, layout, regions_group)
@@ -1037,13 +1049,15 @@ def create_sequential_merge_page_steps(builder, mode: str):
         layout.addWidget(params)
         base_group.setProperty(STRUCTURE_CONTROL, True)
         layout.addWidget(base_group)
-        gradient_group = _create_advanced_assembly_controls(builder, mode)
+        yield
+        gradient_group = yield from _create_advanced_assembly_control_steps(builder)
+        yield
         builder.app.advanced_hybrid_group = regions_group
         builder.app.assembly_gradient_controls.enabled.toggled.connect(
             lambda _checked: _sync_assembly_gradient_density_fields(builder)
         )
-        _sync_assembly_gradient_density_fields(builder)
-        _sync_assembly_hybrid_ui(builder)
+        _sync_assembly_gradient_density_fields(builder, refresh=False)
+        _sync_assembly_hybrid_ui(builder, refresh=False)
         twist_feature_toggle = QCheckBox()
         twist_feature_toggle.hide()
         builder.app.inputs["Advanced_twist_feature_enabled"] = twist_feature_toggle
@@ -1051,13 +1065,17 @@ def create_sequential_merge_page_steps(builder, mode: str):
         for key in ("Advanced_twist_enabled", "Advanced_twist_after_generated"):
             builder.app.inputs[key].hide()
         controls = _structure_control_layout(layout)
-        builder.app.assembly_feature_stack = AssemblyFeatureStack(
+        yield
+        feature_stack = AssemblyFeatureStack()
+        yield from feature_stack.build_steps(
             builder.app, controls,
             {"Gradient": gradient_group, "Hybrid": regions_group, "Twist": twist_group},
             {"Gradient": builder.app.assembly_gradient_controls.enabled,
              "Hybrid": hybrid_toggle, "Twist": twist_feature_toggle},
             lambda: _sync_assembly_feature_controls(builder),
         )
+        builder.app.assembly_feature_stack = feature_stack
+        yield
         builder.app.assembly_part_controls = AssemblyPartControls(
             builder, controls, builder.app.assembly_feature_stack.button_row,
         )
@@ -1107,17 +1125,6 @@ def create_sequential_merge_page_steps(builder, mode: str):
     yield
     live_widgets.extend(widget for key, widget in builder.app.inputs.items() if key.startswith(f"{mode}_sandwich_size_"))
     yield
-    for region in state.structures:
-        live_widgets.extend(_structure_live_widgets(region))
-        if builder._is_fusion_mode(mode):
-            live_widgets.append(region["family"])
-    yield
-    for merge in state.merges:
-        live_widgets.append(merge["method"])
-        if merge.get("boundary_position") is not None:
-            live_widgets.append(merge["boundary_position"])
-        live_widgets.extend(merge.get("param_widgets", {}).values())
-    yield
     live_keys = [] if mode == ARCHITECTURE_REGIONS_MODE else [f"{mode}_mesh"] if mode == CORE_LAYERS_MODE or is_fusion else [
         f"{mode}_radius",
         f"{mode}_mesh",
@@ -1133,14 +1140,10 @@ def create_sequential_merge_page_steps(builder, mode: str):
     yield
     _live_group, live_toggle, _live_controls_layout = builder._add_live_slider_panel(layout, mode, live_keys, live_widgets)
     yield
-    bind_sequential_inline_sliders(builder, mode, live_toggle)
-    yield
 
     equation_group, equation_box = builder._create_equation_group()
     yield
     layout.addWidget(equation_group)
-    yield
-    builder._set_equation_text(equation_box, sequential_equation_text(builder, mode))
     yield
     builder.app.page_meta[mode] = {
         "title": title,
@@ -1162,7 +1165,14 @@ def create_sequential_merge_page_steps(builder, mode: str):
     if is_fusion:
         builder.app.page_meta[mode]["inspector_sections"] = {"sample": placement}
     yield
-    refresh_sequential_ui(builder, mode)
+    if group_before_cards:
+        # Grow the large card trees in their final parent, avoiding recursive Qt
+        # restyling when the inspector groups are moved into place.
+        yield from builder.group_empty_inspector_steps(mode, scroll)
+        yield from rebuild_sequential_regions_steps(builder, mode, initial_count, refresh=False)
+    bind_sequential_inline_sliders(builder, mode, live_toggle)
+    yield
+    builder._refresh_sequential_ui(mode)
     yield
     if not is_fusion and mode != ARCHITECTURE_REGIONS_MODE:
         builder.app.update_radius_state(mode)
@@ -1181,4 +1191,3 @@ def on_sequential_apply(builder, mode: str):
     except (ValueError, AttributeError):
         count = 3
     rebuild_sequential_regions(builder, mode, count)
-    refresh_sequential_ui(builder, mode)

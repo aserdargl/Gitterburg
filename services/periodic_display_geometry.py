@@ -14,6 +14,7 @@ from services.periodic_display_policy import (
     MAX_CELL_INTERVALS, MAX_INSTANCES, periodic_display_eligible,
 )
 from services.tpms_morphology import morphology_signed_field
+from services.volume_sampling import sample_volume
 
 
 @dataclass
@@ -52,8 +53,6 @@ def instance_groups(counts, cell):
 
 def _surface_normals(signed, flags, vertices, spacing):
     """Interpolate field gradients with periodic halos for seamless lighting."""
-    from scipy.ndimage import map_coordinates
-
     extended = np.pad(signed, 1, mode="wrap")
     for axis in range(3):
         for side in range(2):
@@ -69,8 +68,8 @@ def _surface_normals(signed, flags, vertices, spacing):
                 target[axis] = 0 if side == 0 else -1
                 extended[tuple(target)] = 1.
     gradients = np.gradient(extended, spacing)
-    coordinates = (vertices / spacing + 1).T
-    normals = np.column_stack([map_coordinates(g, coordinates, order=1, mode="nearest") for g in gradients])
+    coordinates = tuple((vertices / spacing + 1).T)
+    normals = np.column_stack([sample_volume(gradient, coordinates) for gradient in gradients])
     lengths = np.linalg.norm(normals, axis=1, keepdims=True)
     # FlyingEdges' winding is opposite the positive signed-field gradient.
     return np.asarray(-normals / np.maximum(lengths, 1e-12), dtype=np.float32)

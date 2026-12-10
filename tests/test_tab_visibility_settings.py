@@ -33,7 +33,8 @@ def test_direct_cad_entrypoints_use_the_same_edition_policy(monkeypatch, clean_w
     import application_bootstrap as bootstrap
     host = QWidget()
     host.header_frame = host
-    for name in ("open_theme_dialog", "show_about", "show_academics", "set_language", "open_region_studio"):
+    for name in ("open_sample_settings", "open_theme_dialog", "open_rustmesh", "show_about",
+                 "show_academics", "set_language", "open_region_studio"):
         setattr(host, name, Mock())
     for enabled in (True, False):
         monkeypatch.setattr("ui_components.workbench_toolbar.is_main_tab_available", lambda _: enabled)

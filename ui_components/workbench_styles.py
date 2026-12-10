@@ -1,9 +1,14 @@
 """Central styling for the compact engineering workbench."""
 
+from PySide6.QtGui import QColor
+
 from constants import C_BG_PANEL, C_BORDER, C_BTN_GREEN, C_BTN_BLUE, C_BTN_RED
 from .datenburg_theme import graphcalc_workbench_surface_stylesheet
 from resources import image_asset_path
 from .button_styles import raised_button_stylesheet
+from .desktop_button_appearance import (
+    BLUE_BUTTON_EDGE, BLUE_BUTTON_FACE, GREEN_BUTTON_EDGE, GREEN_BUTTON_FACE, button_face_gradient,
+)
 from .command_bar_constants import (
     COMMAND_FONT_PX, COMMAND_FONT_FAMILY, COMMAND_MENU_ICON, COMMAND_MENU_ICON_SIZE,
     COMMAND_MENU_ICON_RIGHT, COMMAND_MENU_TEXT_PADDING, COMMAND_MENU_PROPERTY,
@@ -31,37 +36,79 @@ def inspector_section_stylesheet() -> str:
     """
 
 
-def command_button_style(role: str) -> str:
+def command_button_style(role: str, *, bottom: bool = False) -> str:
     """Return the shared bottom command style for its semantic role."""
-    background = {"primary": C_BTN_GREEN, "preview": C_BTN_BLUE,
+    background = {"primary": C_BTN_GREEN,
                   "stop": C_BTN_RED, "destructive": "#FFFFFF", "neutral": "#F1F5F9"}.get(role, C_BG_PANEL)
-    color = "#FFFFFF" if role in ("primary", "preview", "stop") else C_BTN_RED if role == "destructive" else "#18212F"
+    compact_style = "font-weight: 400; min-height: 0; " if bottom else ""
+    color = "#FFFFFF" if role in ("primary", "stop") else C_BTN_RED if role == "destructive" else "#18212F"
     border = C_BTN_RED if role == "destructive" else "#A6B8CA"
     return raised_button_stylesheet(
         f"QPushButton {{ background: {background}; color: {color}; border: 1px solid {border}; "
-        f"border-radius: 4px; padding: 0px; font-size: {COMMAND_FONT_PX}px; font-family: {COMMAND_FONT_FAMILY}; }}"
+        f"border-radius: 4px; padding: 0px; font-size: {COMMAND_FONT_PX}px; font-family: {COMMAND_FONT_FAMILY}; {compact_style}}}"
         "QPushButton:hover { border-color: #3978BE; }"
         "QPushButton:focus { border-color: #285EA6; }"
         f"QPushButton:pressed {{ background: {background}; border-color: #3978BE; }}"
         "QPushButton:checked { background: #BFDBFE; color: #194E7B; border-color: #83ACD1; }"
         "QPushButton:disabled { background: #F3F4F6; color: #929CAA; border-color: #D8DEE6; }"
-        f"QPushButton#workspaceObjectsPlusButton {{ background: #BFDBFE; border-color: {C_BTN_BLUE}; }}"
-        "QPushButton#workspaceObjectsPlusButton:hover { background: #DCEEFF; }"
-        "QPushButton#workspaceObjectsPlusButton:pressed { background: #C8E0F2; }"
-        "QPushButton#workspaceObjectsPlusButton:disabled { background: #F3F4F6; border-color: #D8DEE6; }"
+        "QPushButton#printingObjectAddButton { min-height: 0; }"
         f'QPushButton[headerOutput="true"] {{ background: #BFDBFE; border-color: {C_BTN_BLUE}; }}'
         'QPushButton[headerOutput="true"]:hover { background: #DCEEFF; }'
         'QPushButton[headerOutput="true"]:pressed { background: #C8E0F2; }'
         'QPushButton[headerOutput="true"]:disabled { background: #F3F4F6; border-color: #D8DEE6; }'
         + (command_switch_style() if role == "switch" else "")
         + (f"QPushButton:enabled {{ border-color: {C_BTN_RED}; color: {C_BTN_RED}; }}" if role == "destructive" else "")
+    ) + (
+        _bottom_command_face_style(role, background) + _objects_segment_style() if bottom else ""
     ) + command_menu_indicator_style()
+
+
+def _objects_segment_style() -> str:
+    red = QColor(C_BTN_RED)
+    edge = red.darker(130).name()
+    face = button_face_gradient(red.lighter(110).name(), edge)
+    return (
+        f"QPushButton#workspaceObjectsPlusButton:enabled {{ background: {face}; color: white; border-color: {edge}; }}"
+        f"QPushButton#workspaceObjectsPlusButton:hover:enabled {{ background: {C_BTN_RED}; }}"
+        f"QPushButton#workspaceObjectsPlusButton:pressed:enabled {{ background: {edge}; }}"
+        "QPushButton#workspaceObjectsPlusButton:focus:enabled { border-color: #18212F; }"
+        "QPushButton#workspaceObjectsPlusButton { border-top-right-radius: 0; border-bottom-right-radius: 0;"
+        " font-size: 16px; }"
+        "QPushButton#workspaceObjectsActionsButton { border-top-left-radius: 0; border-bottom-left-radius: 0;"
+        " border-left: 0; }"
+        "QPushButton#workspaceObjectsActionsButton:checked:enabled { background: #BFDBFE; color: #194E7B; }"
+    )
+
+
+def _bottom_command_face_style(role: str, background: str) -> str:
+    """Match the GraphCalc command face while preserving semantic colors."""
+    neutral = button_face_gradient("#FFFFFF", "#E4EDF6")
+    face, pressed = neutral, "#D7E6F6"
+    edge = ""
+    if role == "primary":
+        face, pressed = GREEN_BUTTON_FACE, GREEN_BUTTON_EDGE
+        edge = f"border-color: {GREEN_BUTTON_EDGE};"
+    elif role == "stop":
+        pressed = QColor(background).darker(130).name()
+        face = button_face_gradient(QColor(background).lighter(115).name(), pressed)
+    selected, selected_pressed = BLUE_BUTTON_FACE, BLUE_BUTTON_EDGE
+    if role == "switch":
+        selected, selected_pressed = GREEN_BUTTON_FACE, GREEN_BUTTON_EDGE
+    return (
+        f"QPushButton:enabled {{ background: {face}; {edge} }}"
+        f"QPushButton:checked:enabled {{ background: {selected}; color: white; border-color: {selected_pressed}; }}"
+        "QPushButton:hover:enabled { border-color: #3978BE; }"
+        f"QPushButton:pressed:enabled {{ background: {pressed}; }}"
+        f"QPushButton:checked:pressed:enabled {{ background: {selected_pressed}; }}"
+        "QPushButton:focus:enabled { border-color: #285EA6; }"
+    )
 
 
 def command_switch_style() -> str:
     """Keep inactive options neutral and reserve red for cancellation/removal."""
     return (
         "QPushButton { background: #F1F5F9; color: #0F172A; }"
+        "QPushButton#PlateSnapButton:!checked:enabled { background: #D9D9D9; }"
         f"QPushButton:checked {{ background: {C_BTN_GREEN}; color: #FFFFFF; border-color: {C_BORDER}; }}"
         "QPushButton:disabled { background: #F3F4F6; color: #929CAA; border-color: #D8DEE6; }"
     )
@@ -75,8 +122,9 @@ def command_menu_indicator_style() -> str:
         f'QPushButton::menu-indicator {{ image: url("{icon}"); '
         f"width: {COMMAND_MENU_ICON_SIZE}px; height: {COMMAND_MENU_ICON_SIZE}px; "
         f"subcontrol-position: right center; right: {COMMAND_MENU_ICON_RIGHT}px; }}"
-        "QPushButton#outputIconButton { padding: 0px; }"
-        "QPushButton#outputIconButton::menu-indicator { image: none; width: 0px; }"
+        "QPushButton#outputIconButton, QPushButton#plateDrawAreaButton { padding: 0px; }"
+        "QPushButton#outputIconButton::menu-indicator, QPushButton#plateDrawAreaButton::menu-indicator "
+        "{ image: none; width: 0px; }"
     )
 
 

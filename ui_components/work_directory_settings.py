@@ -2,6 +2,8 @@
 
 from PySide6.QtWidgets import QFileDialog, QGridLayout, QGroupBox, QLineEdit, QMessageBox, QPushButton
 
+from ui_components.form_controls import KEEP_FORM_WIDTH
+
 from services.work_directory import saved_work_directory, save_work_directory
 
 
@@ -12,6 +14,7 @@ def build_work_directory_settings(parent):
     layout.setContentsMargins(6, 10, 6, 6)
     layout.setHorizontalSpacing(5)
     editor = QLineEdit(saved_work_directory(), group)
+    editor.setProperty(KEEP_FORM_WIDTH, True)
     editor.setObjectName("temporaryWorkFolder")
     editor.setPlaceholderText("System temporary folder")
     editor.setMinimumWidth(0)

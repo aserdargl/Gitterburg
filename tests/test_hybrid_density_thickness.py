@@ -102,9 +102,13 @@ class HybridDensityThicknessTest(unittest.TestCase):
         self.assertTrue(button.isCheckable())
         button.setChecked(False)
         self.assertEqual("Thickness", button.text())
-        self.assertEqual("Thick.", region["density_label"].text())
+        # Compact Hybrid cards drop the separate label; the mode button and
+        # the field placeholder carry the active quantity.
+        self.assertIsNone(region["density_label"])
+        self.assertEqual("Thick.", region["density"].placeholderText())
         button.setChecked(True)
         self.assertEqual("Density", button.text())
+        self.assertEqual("Density", region["density"].placeholderText())
 
     def test_fusion_structure_rows_identify_density_and_cell_controls(self):
         from PySide6.QtWidgets import QLabel, QCheckBox

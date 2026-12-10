@@ -24,6 +24,8 @@ _RUNNING_TASKS = {}
 _BACKGROUND_POOL = None
 _COMPLETION_RELAY = None
 MAX_BACKGROUND_TASKS = 2
+_NAVIGATION_BACKGROUND_LANE = "navigation-page-data"
+_INTERNAL_BACKGROUND_LANES = {"texture-history", "region-result", _NAVIGATION_BACKGROUND_LANE}
 
 
 def _release_background_task(thread):
@@ -205,8 +207,10 @@ class BackgroundTaskMixin:
     ) -> None:
         """Create and start the worker objects for one registered task."""
         self._set_background_task_widgets(busy_widgets, False)
-        self.status.setText(status)
-        self._show_background_task_progress()
+        show_progress = self._background_lanes.get(task_id) != _NAVIGATION_BACKGROUND_LANE
+        if show_progress:
+            self.status.setText(status)
+            self._show_background_task_progress()
         prepare = self._background_preparations.pop(task_id, None)
         if prepare is not None:
             try:
@@ -215,7 +219,8 @@ class BackgroundTaskMixin:
                 (on_failure or self._background_error)(str(exc))
                 self._forget_background_task(task_id)
                 self._set_background_task_widgets(busy_widgets, True)
-                self._hide_background_task_progress()
+                if show_progress:
+                    self._hide_background_task_progress()
                 return
         worker = BackgroundTaskWorker(task_id, task, cancellable, reports_progress)
         thread = BackgroundTaskHandle(worker)
@@ -276,7 +281,8 @@ class BackgroundTaskMixin:
         if self._background_closed:
             return
         self._set_background_task_widgets(busy_widgets, True)
-        self._hide_background_task_progress()
+        if self._background_lanes.get(task_id) != _NAVIGATION_BACKGROUND_LANE:
+            self._hide_background_task_progress()
         keyed = self._background_key_tasks.get(task_id)
         if keyed is not None and keyed[2] and self._background_revisions.get(keyed[0]) != keyed[1]:
             return
@@ -303,19 +309,20 @@ class BackgroundTaskMixin:
 
     def cancel_active_background_tasks(self: BackgroundTaskHost) -> bool:
         """Request cancellation of every cooperative background task."""
-        pending = bool(self._background_pending)
+        pending = any(self._background_lanes.get(args[0]) not in _INTERNAL_BACKGROUND_LANES
+                      for args in self._background_pending)
         for key in tuple(self._background_revisions):
-            if key not in {"texture-history", "region-result"}:
+            if key not in _INTERNAL_BACKGROUND_LANES:
                 self.cancel_background_key(key)
         retained = []
         for args in self._background_pending:
-            if self._background_lanes.get(args[0]) in {"texture-history", "region-result"}:
+            if self._background_lanes.get(args[0]) in _INTERNAL_BACKGROUND_LANES:
                 retained.append(args)
             else:
                 self._forget_background_task(args[0])
         self._background_pending = retained
         workers = tuple(state[1] for key, state in self._background_tasks.items()
-                        if self._background_lanes.get(key) not in {"texture-history", "region-result"})
+                        if self._background_lanes.get(key) not in _INTERNAL_BACKGROUND_LANES)
         if not workers and not pending:
             return False
         for worker in workers:
@@ -338,7 +345,9 @@ class BackgroundTaskMixin:
 
     def _hide_background_task_progress(self: BackgroundTaskHost) -> None:
         """Hide task feedback after the final background task finishes."""
-        if self._background_tasks or self._background_pending or not hasattr(self, "spinner"):
+        remaining = (*self._background_tasks, *(args[0] for args in self._background_pending))
+        if (any(self._background_lanes.get(task_id) != _NAVIGATION_BACKGROUND_LANE for task_id in remaining)
+                or not hasattr(self, "spinner")):
             return
         self.spinner.setRange(0, 100)
         self.spinner.setValue(0)

@@ -3,10 +3,6 @@ from services.render_scheduler import request_plotter_render
 
 import logging
 import numpy as np
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (
-    QColorDialog,
-)
 
 from .camera_view_orientation import camera_direction
 
@@ -130,19 +126,6 @@ class CompareRenderControlsMixin:
             self._plotter.renderer.RemoveAllLights()
             self._add_lights()
             request_plotter_render(self._plotter)
-
-        def _pick_mesh_color(self) -> None:
-            selected = QColorDialog.getColor(QColor(self._color), self)
-            if not selected.isValid():
-                return
-            self._color = selected.name()
-            self._btn_mesh_color.setStyleSheet(f"background:{self._color}; border:1px solid #888; border-radius:4px;")
-            if self._vedo_mesh is not None and not self._scalar_overlay_enabled():
-                try:
-                    self._vedo_mesh.actor.GetProperty().SetColor(*self._hex_to_rgb(self._color))
-                except Exception:
-                    logger.warning('Failed to apply selected comparison color', exc_info=True)
-                request_plotter_render(self._plotter)
 
         def _toggle_axes(self, state: bool) -> None:
             if self._plotter is None or self._vedo_mesh is None:

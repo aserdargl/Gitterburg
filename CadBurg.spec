@@ -2,12 +2,14 @@
 
 from pathlib import Path
 
+from constants import RUST_ACCELERATION_MODULE_NAME
 from PyInstaller.utils.hooks import collect_all, get_package_paths
+from services.qt_widgets_bundle import qt_widgets_binaries
 
 
 datas = []
-binaries = []
-hiddenimports = ["manifold3d"]
+binaries = qt_widgets_binaries()
+hiddenimports = ["manifold3d", RUST_ACCELERATION_MODULE_NAME]
 excluded_accidental_dlls = {"icudt78.dll", "icuuc.dll"}
 
 

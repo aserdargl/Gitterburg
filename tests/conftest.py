@@ -22,20 +22,17 @@ def qt_application():
 
 def pytest_sessionstart(session):
     """Set paths before collection imports modules with log-path constants."""
-    session.config._gitterburg_log_environment = os.environ.get("GITTERBURG_LOG_DIR")
-    directory = session.config._tmp_path_factory.mktemp("diagnostic_logs")
-    os.environ["GITTERBURG_LOG_DIR"] = str(directory)
-
-
-@pytest.fixture(scope="session", autouse=True)
-def isolated_diagnostic_logs(request):
-    """Keep collection and test diagnostics outside the checkout."""
-    yield
-    original = request.config._gitterburg_log_environment
-    if original is None:
-        os.environ.pop("GITTERBURG_LOG_DIR", None)
+    environment = pytest.MonkeyPatch()
+    session.config.add_cleanup(environment.undo)
+    factory = session.config._tmp_path_factory
+    if os.name == "nt":
+        directory = factory.mktemp("diagnostic_logs_x", numbered=False)
+        if not os.environ.get("GITTERBURG_WORK_DIR", "").strip():
+            work = factory.mktemp("work_x", numbered=False)
+            environment.setenv("GITTERBURG_WORK_DIR", str(work))
     else:
-        os.environ["GITTERBURG_LOG_DIR"] = original
+        directory = factory.mktemp("diagnostic_logs")
+    environment.setenv("GITTERBURG_LOG_DIR", str(directory))
 
 
 def pytest_collection_modifyitems(items):

@@ -29,7 +29,7 @@ def test_generation_and_renderer_use_exact_mesh_parts() -> None:
     from ui_components.main_window_generation_mixin import MainWindowGenerationMixin
     vertices = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]], dtype=np.float32)
     faces = np.array([[0, 1, 2]], dtype=np.int32)
-    model = SimpleNamespace(mesh_chunks=(MeshChunk(vertices, faces),), volume_mesh=None)
+    model = SimpleNamespace(mesh_chunks=(MeshChunk(vertices, faces),))
     host = MainWindowGenerationMixin()
     host._build_pyvista_mesh(model)
     np.testing.assert_array_equal(host.current_mesh.points, vertices)
@@ -42,7 +42,7 @@ def test_generation_and_renderer_use_exact_mesh_parts() -> None:
 
     exact = _minimal_model()
     exact.vertices, exact.faces = vertices, faces
-    with patch.object(result_module, "generate_model", return_value=exact), patch.object(result_module, "_attach_volume_mesh", return_value=Result.ok(exact)):
+    with patch.object(result_module, "generate_model", return_value=exact):
         result = result_module.generate_model_result("Normal", {}, 9, None, None, False)
     assert result.is_success, result.error
     np.testing.assert_array_equal(result.value.vertices, vertices)

@@ -149,11 +149,6 @@ class GradientSpatialProfileEditor(QWidget):
         self.axis.currentIndexChanged.connect(self._axis_changed)
         return row
 
-    def _build_table(self) -> QTableWidget:
-        from ui_components.gui_slices import drain_slices
-
-        return drain_slices(self._build_table_steps())
-
     def _build_table_steps(self):
         # Build Qt's internal item-view tree before inheriting the window's
         # stylesheet; propagating it once avoids styling every child twice.

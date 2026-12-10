@@ -1,26 +1,20 @@
 from .inspector_sections import prepend_cell_rows
-from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QCheckBox, QGroupBox, QLabel, QLineEdit,
-    QHBoxLayout, QPushButton, QVBoxLayout, QWidget,
+    QGroupBox, QPushButton,
 )
 
+from constants import C_BTN_GREEN
 from localization import PAGE_TITLES
 from services.negative_geometry_constants import NEGATIVE_BUTTON_LABEL
 from services.structure_item_catalog import structure_items_for_family
 from .advanced_pages import AdvancedPageMixin
 from .custom_pages import CustomPageMixin
-from .plate_pages import create_plate_page as _create_plate_page_helper, plate_equation_text as _plate_equation_text_helper
+from .plate_pages import create_plate_page as _create_plate_page_helper
 from modules.porous.pages import PorousPageMixin
-from modules.truss.pages import TrussPageMixin, page_steps as truss_page_steps
-from modules.tpms.pages import page_steps as tpms_page_steps
-from modules.truss.catalog import MODES as TRUSS_MODES
-from modules.tpms.catalog import MODES as TPMS_MODES
+from modules.truss.pages import TrussPageMixin
 from modules.cad.pages import RegionStudioMixin
 from modules.texture.pages import TextureStudioPageMixin
 from modules.printing.pages import FdmPrintingPageMixin
-from .mesh_workspace_page import MeshWorkspacePageMixin
-from modules.topology.pages import TopologyPageMixin
 from .multiple_page import MultiplePageMixin
 from .button_styles import (
     action_button_style,
@@ -33,7 +27,7 @@ _SLIDER_MAX = 500    # →  5.00
 _SLIDER_SCALE = 100  # integer / scale = float value
 
 
-from .mode_page_core_mixin import FORM_LABEL_MIN_WIDTH, FORM_ROW_SPACING, ModePageCoreMixin
+from .mode_page_core_mixin import ModePageCoreMixin
 from .mode_page_sequential_mixin import ModePageSequentialMixin
 from .mode_page_equation_mixin import ModePageEquationMixin
 
@@ -42,8 +36,6 @@ from .mode_page_variant_mixin import ModePageVariantMixin
 from .mode_page_fields_mixin import ModePageFieldsMixin
 from .mode_page_registry import DEFAULT_MODE_PAGE_REGISTRY, ModePageRegistry
 
-COORDINATE_SELECTOR_ROW_SPACING = 3
-COORDINATE_TOGGLE_GROUP_GAP = 6
 DEFAULT_UI_LANGUAGE = "EN"
 COORDINATE_SYSTEM_LABELS = {
     "EN": {
@@ -90,8 +82,6 @@ class ModePageBuilder(
     RegionStudioMixin,
     TextureStudioPageMixin,
     FdmPrintingPageMixin,
-    MeshWorkspacePageMixin,
-    TopologyPageMixin,
     MultiplePageMixin,
     PorousPageMixin,
     CustomPageMixin,
@@ -104,7 +94,6 @@ class ModePageBuilder(
         self.app = app
         self._registry = registry
         self._mode_header_layouts = {}
-        self._mode_control_layouts = {}
 
 
     def create_mode_page(self, mode):
@@ -113,37 +102,23 @@ class ModePageBuilder(
 
         return drain_slices(ModePageBuilder.mode_page_steps(self, mode))
 
-    def _create_mesh_workbench(self):
-        from .mesh_workbench import MeshWorkbench
-
-        scroll, container, layout = self._make_scroll_page()
-        self.app.mesh_workbench = MeshWorkbench(self.app, container)
-        layout.addWidget(self.app.mesh_workbench)
-        layout.addStretch()
-        return scroll
-
     def mode_page_steps(self, mode, prepared=None):
         """Yield between construction stages; every widget stays GUI-owned."""
         yield
-        if self._registry is DEFAULT_MODE_PAGE_REGISTRY:
-            family = getattr(self.app, "current_main_tab", None)
-            if family == "lattice" and mode in TRUSS_MODES:
-                return (yield from truss_page_steps(self, mode, prepared))
-            if family == "tpms" and mode in TPMS_MODES:
-                return (yield from tpms_page_steps(self, mode, prepared))
-            from services.model_service_constants import CORE_LAYERS_MODE
-            from ui_components.fusion_pages import create_sequential_merge_page_steps
-
-            if mode == "Texture Studio":
-                page = yield from self._create_texture_studio_page_steps()
-                self._place_dimensions_first(page)
-                return page
-            sequential = {"Hybrid", "Advanced", "Architecture Regions", CORE_LAYERS_MODE}
-            if mode in sequential or self._is_fusion_mode(mode):
-                page = yield from create_sequential_merge_page_steps(self, mode)
-                self._place_dimensions_first(page)
-                return page
+        build = self._registry.find_steps(self, mode)
+        if build is not None:
+            return (yield from build(self, mode, prepared))
         return (yield from ModePageBuilder._registered_mode_page_steps(self, mode, prepared))
+
+    def group_empty_inspector_steps(self, mode, page):
+        """Place section shells before constructing their larger control trees."""
+        from ui_components.compact_inspector import CompactInspector
+
+        self._place_dimensions_first(page)
+        page._prepared_inspector = CompactInspector(
+            page, self.app.page_meta[mode], self.app.current_language, mode, incremental=True,
+        )
+        yield from page._prepared_inspector.group_steps()
 
     def _registered_mode_page_steps(self, mode, prepared=None):
         yield
@@ -197,9 +172,6 @@ class ModePageBuilder(
             return
 
 
-    def _plate_equation_text(self, mode: str) -> str:
-        return _plate_equation_text_helper(self, mode)
-
     def _create_plate_page(self, mode):
         return _create_plate_page_helper(self, mode)
 
@@ -226,7 +198,7 @@ class ModePageBuilder(
     def _header_button_style(self, color: str, font_size: int = 14, font_weight: int = 400) -> str:
         return header_button_style(color, font_size, font_weight)
 
-    def _add_coordinate_selector(self, layout, mode):
+    def _add_coordinate_selector(self, mode):
         if not hasattr(self.app, "coordinate_system_selectors"):
             self.app.coordinate_system_selectors = {}
         if not hasattr(self.app, "coordinate_systems"):
@@ -240,20 +212,13 @@ class ModePageBuilder(
             active_system = self.app.coordinate_systems.get(mode, default_system)
             self.app.coordinate_systems[mode] = active_system
 
-        selector_row = QWidget()
-        selector_row_layout = QHBoxLayout(selector_row)
-        selector_row_layout.setContentsMargins(0, 0, 0, 0)
-        selector_row_layout.setSpacing(COORDINATE_SELECTOR_ROW_SPACING)
-        self._mode_control_layouts[mode] = selector_row_layout
-        negative = self._create_negative_toggle(mode)
-        self._mode_header_layouts[mode].addWidget(negative)
         selector = self._create_coordinate_system_selector(mode, active_system)
         self.app.coordinate_system_selectors[mode] = selector
         if mode == "Gradient":
             self.app._gradient_coord_selector = selector
-        selector_row_layout.addWidget(selector)
-        selector_row_layout.addStretch()
-        layout.addWidget(selector_row)
+        header = self._mode_header_layouts[mode]
+        header.insertWidget(1, selector)
+        header.addWidget(self._create_negative_toggle(mode))
 
     def _create_coordinate_system_selector(self, mode: str, active_system: str) -> CoordinateSystemSelector:
         """Create the shared icon-only coordinate-system selector."""
@@ -264,7 +229,7 @@ class ModePageBuilder(
 
     def _create_negative_toggle(self, mode: str) -> QPushButton:
         """Create the labeled Negative button beside coordinate controls."""
-        toggle = create_mode_text_toggle("Negative", NEGATIVE_BUTTON_LABEL)
+        toggle = create_mode_text_toggle("Negative", NEGATIVE_BUTTON_LABEL, checked_color=C_BTN_GREEN)
         if not hasattr(self.app, "negative_generation_buttons"):
             self.app.negative_generation_buttons = {}
         self.app.negative_generation_buttons[mode] = toggle
@@ -296,9 +261,6 @@ class ModePageBuilder(
             return
         note.setText(self._coordinate_note_text(coord_system, boundary, mismatch))
         note.setVisible(True)
-
-    def _update_gradient_coord_note(self):
-        self._update_coord_note("Gradient")
 
     def _language_key(self) -> str:
         """Return the active UI language key with a stable English fallback."""

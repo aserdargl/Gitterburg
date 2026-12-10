@@ -3,8 +3,12 @@ from __future__ import annotations
 import unittest
 
 import numpy as np
+import pytest
 
+from constants import TPMS_ITEMS
+from services.model_mesh_parts import iter_model_mesh_parts
 from services.model_service import generate_model
+from services.model_service_constants import STREAMED_GENERATION_REQUESTED_KEY
 from services.merge_methods import MergeFieldState
 from services.model_service_fields import _sequential_signed_field
 from services.tpms_morphology import (
@@ -96,7 +100,30 @@ class TpmsMorphologyTest(unittest.TestCase):
         return morphology_signed_field(field, threshold, TPMS_SOLID, phase) <= 0.0
 
 
-def _generation_values(morphology: str) -> dict[str, float | str]:
+@pytest.mark.parametrize("structure", TPMS_ITEMS)
+@pytest.mark.parametrize("chunked", [False, True])
+def test_catalog_generates_zero_thickness_surfaces(structure, chunked, monkeypatch):
+    monkeypatch.setattr("services.tiled_model_generation.FIELD_BLOCK_POINTS", 24_000)
+    values = _generation_values(TPMS_SURFACE)
+    values.update({"tpms": structure, "mesh": 0.1, STREAMED_GENERATION_REQUESTED_KEY: chunked})
+    model = generate_model("Normal", values)
+    try:
+        parts = list(iter_model_mesh_parts(model))
+        assert parts and all(len(part.faces) and np.isfinite(part.vertices).all() for part in parts)
+        assert model.thickness_field == 0.0
+        assert model.stats.relative_density == model.stats.solid_volume == 0.0
+        assert model.stats.surface_area > 0.0
+        assert model.solid_signed_field is None
+        if chunked:
+            assert model.profile["generation_blocks"] > 1
+            assert model.profile["mesh_volume"] == 0.0
+            assert not model.profile["mesh_topology"]["watertight"]
+    finally:
+        if model.mesh_chunks:
+            model.mesh_chunks.close()
+
+
+def _generation_values(morphology: str) -> dict[str, float | str | bool]:
     """Return a compact deterministic Gyroid generation request."""
     return {
         "length": 4.0, "width": 4.0, "height": 4.0, "mesh": 0.5,

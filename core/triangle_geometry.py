@@ -2,7 +2,10 @@
 
 import numpy as np
 
+from core.rust_backend import RustGridBackend
+
 TRIANGLE_PREDICATE_BATCH_SIZE = 262_144
+_RUST_TRIANGLES = RustGridBackend()
 
 
 def triangle_cross_products(triangles: np.ndarray) -> np.ndarray:
@@ -14,6 +17,12 @@ def triangle_cross_products(triangles: np.ndarray) -> np.ndarray:
 
 def zero_area_triangle_mask(vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:
     """Identify exact zero cross products with bounded float64 working arrays."""
+    if (len(faces) and vertices.ndim == 2 and vertices.shape[1] == 3
+            and vertices.dtype in (np.float32, np.float64)
+            and faces.ndim == 2 and faces.shape[1] == 3 and faces.dtype in (np.int32, np.int64)):
+        native = _RUST_TRIANGLES.zero_area_triangle_mask(vertices, faces)
+        if native is not None:
+            return native
     result = np.empty(len(faces), dtype=bool)
     for start in range(0, len(faces), TRIANGLE_PREDICATE_BATCH_SIZE):
         stop = start + TRIANGLE_PREDICATE_BATCH_SIZE

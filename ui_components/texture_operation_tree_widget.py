@@ -16,10 +16,11 @@ from PySide6.QtWidgets import (
 )
 
 from services.texture.operation_node import TextureOperationNode
-from ui_components.button_styles import ButtonFamily, set_button_family
+from ui_components.button_styles import ButtonFamily, configure_texture_command, set_button_family
 from ui_components.texture_studio_constants import (
     TEXTURE_OPERATION_TREE_ACTION_HEIGHT,
     TEXTURE_OPERATION_TREE_ACTION_WIDTH,
+    TEXTURE_BUTTON_FONT_PX,
     TEXTURE_OPERATION_TREE_COLUMN_WIDTH,
     TEXTURE_OPERATION_TREE_HEIGHT,
 )
@@ -109,6 +110,7 @@ class TextureOperationTreeWidget(QWidget):
         for name, button in buttons.items():
             button.setFixedSize(TEXTURE_OPERATION_TREE_ACTION_WIDTH, TEXTURE_OPERATION_TREE_ACTION_HEIGHT)
             set_button_family(button, ButtonFamily.NEUTRAL_ACTION)
+            configure_texture_command(button, TEXTURE_BUTTON_FONT_PX, destructive=name == "delete")
             button.clicked.connect(lambda _checked=False, action=name: self._dispatch(action))
         return buttons
 

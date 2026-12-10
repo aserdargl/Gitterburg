@@ -23,6 +23,7 @@ from setup_builder_support import (
 )
 from setup_builder_support import REPO_PATTERN, read_version, validate_project, write_json
 from setup_release_version import compose_version_name, selected_version_label, split_version_name
+from ui_components.native_workbench import build_main_layout
 
 MAX_MAJOR_VERSION = 9999
 MINOR_VERSION_BASE = 10
@@ -39,6 +40,7 @@ class SetupBuilderWindow(QMainWindow):
         self.job = None
         self.current_version = ""
         self.job_workspace = None
+        self.stop_requested = False
         self.line_buffer = ""
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.process = QProcess(self)
@@ -59,12 +61,8 @@ class SetupBuilderWindow(QMainWindow):
         self.refresh()
 
     def _create_ui(self, project: Path) -> None:
-        central = QWidget()
-        central.setObjectName("setupSurface")
-        self.setCentralWidget(central)
-        layout = QVBoxLayout(central)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(7)
+        layout = build_main_layout(self, 8, 7)
+        self.centralWidget().setObjectName("setupSurface")
         self.inputs = QWidget()
         self.inputs.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         inputs = QVBoxLayout(self.inputs)
@@ -95,6 +93,9 @@ class SetupBuilderWindow(QMainWindow):
         self.refresh_button = button("Yenile", self.refresh)
         actions.addWidget(self.refresh_button)
         actions.addStretch()
+        self.stop_button = button("Durdur", self._stop_build)
+        self.stop_button.setEnabled(False)
+        actions.addWidget(self.stop_button)
         self.build_button = button("Kurulum oluştur", self._start_build, 125, primary=True)
         actions.addWidget(self.build_button)
         layout.addLayout(actions)
@@ -295,6 +296,7 @@ class SetupBuilderWindow(QMainWindow):
         self.inputs.setEnabled(False)
         self.build_button.setEnabled(False)
         self.refresh_button.setEnabled(False)
+        self.stop_button.setEnabled(True)
         self.progress.setValue(0)
         self.status.setText("Islem baslatiliyor...")
         self.log.clear()
@@ -310,14 +312,31 @@ class SetupBuilderWindow(QMainWindow):
 
     def build_command(self, job: dict) -> list[str]:
         """Pass the reviewed version and publication options as literal arguments."""
-        command = ["-u", "build_setup.py", "--version", job["version"]]
+        self.job_workspace = TemporaryDirectory(prefix="setupmaker-job-")
+        directory = Path(self.job_workspace.name)
+        command = ["-u", "build_setup.py", "--version", job["version"],
+                   "--setupmaker-decision", str(directory / "decision")]
         if job["publish"]:
-            self.job_workspace = TemporaryDirectory(prefix="setupmaker-job-")
-            notes_path = Path(self.job_workspace.name) / "notes.txt"
+            notes_path = directory / "notes.txt"
             notes_path.write_text(job["notes"], encoding="utf-8")
             command.extend(["--publish-github", "--github-repo", job["repo"],
                             "--release-notes-file", str(notes_path)])
         return command
+
+    def _stop_build(self) -> None:
+        if not self.stop_button.isEnabled():
+            return
+        try:
+            (Path(self.job_workspace.name) / "decision").touch(exist_ok=False)
+        except FileExistsError:
+            self.stop_button.setEnabled(False)
+            return
+        except OSError as error:
+            self.status.setText(f"Durdurma isteği gönderilemedi: {error}")
+            return
+        self.stop_requested = True
+        self.stop_button.setEnabled(False)
+        self.status.setText("Derleme durduruluyor...")
 
     def _read_output(self) -> None:
         chunk = self.decoder.decode(bytes(self.process.readAllStandardOutput()))
@@ -328,6 +347,11 @@ class SetupBuilderWindow(QMainWindow):
 
     def _line(self, line: str) -> None:
         self.log.appendPlainText(line)
+        if self.stop_requested:
+            return
+        if line.startswith("DELIVERY|"):
+            self.stop_button.setEnabled(False)
+            self.status.setText(line.split("|", 1)[1])
         if line.startswith("DETAIL|"):
             self.status.setText(line.split("|", 1)[1])
         if line.startswith("PROGRESS|"):
@@ -345,7 +369,10 @@ class SetupBuilderWindow(QMainWindow):
             self.line_buffer = ""
         success = code == 0 and exit_status == QProcess.ExitStatus.NormalExit
         completed = "Tamamlandi. Kurulum dosyasi Drive klasorunde."
-        self.status.setText(completed if success else "Islem tamamlanamadi. Gunlugu inceleyin.")
+        if self.stop_requested and code == 2 and exit_status == QProcess.ExitStatus.NormalExit:
+            self.status.setText("Derleme durduruldu.")
+        else:
+            self.status.setText(completed if success else "Islem tamamlanamadi. Gunlugu inceleyin.")
         if success:
             self.progress.setValue(100)
         self._unlock()
@@ -355,13 +382,15 @@ class SetupBuilderWindow(QMainWindow):
             self.job_workspace.cleanup()
             self.job_workspace = None
         self.job = None
+        self.stop_requested = False
+        self.stop_button.setEnabled(False)
         self.inputs.setEnabled(True)
         self.refresh_button.setEnabled(True)
         self.refresh()
 
-    def _process_error(self, _error) -> None:
+    def _process_error(self, error) -> None:
         self.status.setText(f"Islem hatasi: {self.process.errorString()}")
-        if self.process.state() == QProcess.ProcessState.NotRunning:
+        if error == QProcess.ProcessError.FailedToStart:
             self._unlock()
 
     def closeEvent(self, event: QCloseEvent) -> None:
@@ -379,13 +408,14 @@ def main() -> None:
     """Launch the standalone Gitterburg Setup Maker."""
     from PySide6.QtWidgets import QApplication
     from ui_components.window_caption_service import install_window_captions
+    from ui_components.window_icon import square_window_icon
     import sys
 
     app = QApplication(sys.argv)
     configure_application(app)
     install_window_captions(app)
     project = find_project_root()
-    app.setWindowIcon(QIcon(str(project / "installer_assets/gitterburg_icon.ico")))
+    app.setWindowIcon(square_window_icon(QIcon(str(project / "installer_assets/gitterburg_icon.ico"))))
     window = SetupBuilderWindow(project)
     window.show()
     sys.exit(app.exec())

@@ -2,6 +2,8 @@
 
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from ui_components.form_controls import with_stepper_unit
+
 from services.region_feature_values import FEATURE_AXES, FEATURE_MODES
 from services.structure_item_catalog import structure_items_for_family
 
@@ -69,7 +71,7 @@ class RegionFeatureControls(QWidget):
         row.setSpacing(4)
         for label, widget in items:
             row.addWidget(QLabel(label))
-            row.addWidget(widget)
+            row.addWidget(with_stepper_unit(widget))
         row.addStretch(1)
         return row
 

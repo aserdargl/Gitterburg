@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from services.node_sphere_field import node_spheres_enabled, union_node_spheres
 from services.periodic_display_lifecycle import prepare_periodic_display, finish_periodic_display
+from services.periodic_contour_cache import build_periodic_contour_cache
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import local
@@ -73,7 +74,6 @@ from services.model_lattice_evaluator import resolve_lattice_evaluator
 from services.mesh_chunk import MeshChunk
 from services.mesh_chunk_constants import MESH_CHUNK_VECTOR_SIZE
 from services.mesh_chunk_progress import MeshChunkProgress
-from services.mesh_edge_manifold import has_nonmanifold_edges
 from services.preview_generation_policy import memory_optimized_preview_requested
 from services.model_threshold_description import density_threshold_description
 from services.model_result_assembler import ModelAssemblyInput, assemble_generated_model
@@ -97,7 +97,6 @@ from services.model_partition_plan import (
 from services.streamed_mesh_geometry import (
     combine_mesh_chunks as _combine_mesh_chunks,
     mesh_stats as _stats,
-    offset_chunk_faces as _offset_chunk_faces,
     surface_area as _surface_area,
 )
 from services.streamed_partition_geometry import (
@@ -125,6 +124,11 @@ from services.partition_mesh_extractor import (
 from services.reported_physical_thickness import representative_threshold
 from services.streamed_mesh_stitcher import stitch_streamed_mesh
 from services.surface_compute_backend import SurfaceComputeBackend
+from services.streamed_surface_batch_validation import (
+    force_cpu_results as _force_cpu_results,
+    minimum_plan_spacing as _minimum_plan_spacing,
+    surface_batch_fell_back as _surface_batch_fell_back,
+)
 from services.surface_compute_request import SurfaceComputeRequest
 from services.streamed_field_cache import CachedStreamedField, StreamedFieldCache
 from services.streamed_field_cache_key import streamed_field_cache_namespace
@@ -161,6 +165,7 @@ from services.persistent_gradient_sample_cache import (
 from services.persistent_streamed_field_store import (
     PERSISTENT_STREAMED_FIELD_STORE,
 )
+from services.tpms_tile_generation import standard_tpms_contour, uses_standard_tpms_contour
 from services.tpms_morphology import (
     is_zero_thickness_tpms_surface,
     morphology_density_threshold,
@@ -244,9 +249,14 @@ def generate_model_streamed(
     ).backend
     bounded = prod(int(n) for n in plan.point_counts) > int(slab_target_voxels)
     zero_surface = is_zero_thickness_tpms_surface(values)
-    if has_streamed_features(values) or bounded or zero_surface:
+    if (has_streamed_features(values) or bounded or zero_surface
+            or (len(plan.partitions) == 1 and isinstance(compute_backend, SurfaceComputeBackend)
+                and uses_standard_tpms_contour(mode, values))):
         compute_backend = None
     field_cache = _generation_field_cache(mode, values, plan)
+    contour_cache = build_periodic_contour_cache(
+        mode, values, plan.lengths, plan.cell_size, plan.point_counts, preview=is_preview,
+    )
 
     try:
         stage_started = perf_counter()
@@ -272,6 +282,7 @@ def generate_model_streamed(
                 lambda partition: _chunked_partition(
                     mode, values, lattice_family, lattice_eval, context, plan,
                     threshold, gap_threshold, None, partition, field_cache, profiler,
+                    contour_cache=contour_cache,
                 ),
                 stage_reporter, cancel_check, not is_preview, zero_surface, mesh_chunk_reporter,
                 block_point_target=slab_target_voxels, profiler=profiler,
@@ -285,6 +296,7 @@ def generate_model_streamed(
                 gap_threshold, cancel_check, stage_reporter, compute_backend,
                 mesh_chunk_reporter, include_surface_area=not is_preview,
                 field_cache=field_cache, profiler=profiler,
+                contour_cache=contour_cache,
             )
         else:
             mesh = _stream_mesh(
@@ -319,6 +331,8 @@ def generate_model_streamed(
             PHYSICAL_THICKNESS_PROFILE_KEY: physical_thickness,
             PHYSICAL_THICKNESS_APPROXIMATE_PROFILE_KEY: True,
         }
+        if contour_cache is not None:
+            timings["generation_periodic_contour_hits"] = contour_cache.hits
         timings.update(profiler.snapshot())
 
         model = assemble_generated_model(ModelAssemblyInput(
@@ -650,6 +664,7 @@ def _partition_field(mode: str, values: dict[str, Any], lattice_family: str, lat
         real_z=grid.real_z,
         lengths=list(context.lengths),
         mask=grid.mask,
+        object_offset=context.object_offset,
     ))
     _PARTITION_FIELD_STATE.backend = result.backend
     return np.asarray(result.field_values, dtype=np.float32)
@@ -921,9 +936,10 @@ def _full_partition(
         cached, profiler,
     )
     accelerated = accelerated and not surface_fallback
+    rust_contour = standard_tpms_contour(mode, values) if partition.total == 1 else None
     with _profile_measure(profiler, GRADIENT_MESH_EXTRACT_SECONDS_KEY):
         vertices, faces = extract_partition_surface(
-            signed, grid, _plan_axes(plan), partition,
+            signed, grid, _plan_axes(plan), partition, rust_contour=rust_contour,
         )
     vertices = transform_partition_vertices(vertices, values, context)
     chunk = MeshChunk(vertices, faces) if len(faces) else None
@@ -1012,6 +1028,7 @@ def _stream_chunked_mesh(
     include_surface_area=True,
     field_cache=None,
     profiler=None,
+    contour_cache=None,
 ) -> _MeshAccumulation:
     profiler = profiler if mode == "Gradient" else None
     accumulator = _ChunkAccumulator(
@@ -1022,6 +1039,7 @@ def _stream_chunked_mesh(
     results = _chunked_partition_results(
         mode, values, family, evaluator, context, plan, threshold,
         gap_threshold, compute_backend, field_cache, profiler, workers,
+        contour_cache=contour_cache,
     )
     for partition, result in zip(plan.partitions, results):
         _report_stage(stage_reporter, _partition_stage("stream mesh brick", partition))
@@ -1041,11 +1059,13 @@ def _stream_chunked_mesh(
 def _chunked_partition_results(
     mode, values, family, evaluator, context, plan, threshold,
     gap_threshold, compute_backend, field_cache, profiler, workers,
+    *, contour_cache=None,
 ) -> tuple[_ChunkedPartition, ...]:
     def generate(partition):
         return _chunked_partition(
             mode, values, family, evaluator, context, plan, threshold,
             gap_threshold, compute_backend, partition, field_cache, profiler,
+            contour_cache=contour_cache,
         )
 
     results = _ordered_parallel_map(generate, plan.partitions, workers)
@@ -1055,51 +1075,12 @@ def _chunked_partition_results(
         lambda partition: _chunked_partition(
             mode, values, family, evaluator, context, plan, threshold,
             gap_threshold, None, partition, field_cache, profiler,
+            contour_cache=contour_cache,
         ),
         plan.partitions,
         workers,
     )
     return _force_cpu_results(fallback)
-
-
-def _surface_batch_fell_back(backend, results, plan) -> bool:
-    return (
-        isinstance(backend, SurfaceComputeBackend)
-        and (
-            any(not result.used_accelerator for result in results)
-            or _gpu_batch_is_nonmanifold(results, plan)
-        )
-    )
-
-
-def _gpu_batch_is_nonmanifold(results, plan) -> bool:
-    if len(results) < 2:
-        return False
-    chunks = tuple(_result_chunk(result) for result in results)
-    populated = tuple(chunk for chunk in chunks if chunk is not None)
-    if not populated:
-        return False
-    vertices = np.concatenate(tuple(chunk.vertices for chunk in populated))
-    faces = _offset_chunk_faces(list(populated))
-    vertices, faces = stitch_streamed_mesh(
-        vertices, faces, _minimum_plan_spacing(plan),
-    )
-    return has_nonmanifold_edges(faces)
-
-
-def _result_chunk(result) -> MeshChunk | None:
-    if hasattr(result, "chunk"):
-        return result.chunk
-    if len(result.faces) == 0:
-        return None
-    return MeshChunk(result.vertices, result.faces)
-
-
-def _force_cpu_results(results):
-    return tuple(
-        replace(result, used_accelerator=False)
-        for result in results
-    )
 
 
 def _ordered_parallel_map(
@@ -1121,6 +1102,7 @@ def _chunked_partition(
     mode, values, family, evaluator, context, plan, threshold,
     gap_threshold, compute_backend, partition, field_cache=None,
     profiler=None,
+    *, contour_cache=None,
 ) -> _ChunkedPartition:
     cached = _take_cached_field(field_cache, partition)
     grid = _cached_or_new_grid(cached, plan, context, partition, values)
@@ -1147,8 +1129,10 @@ def _chunked_partition(
         None if surface_fallback else compute_backend, cached, profiler,
     )
     used_accelerator = used_accelerator and not surface_fallback
+    rust_contour = standard_tpms_contour(mode, values) if partition.total == 1 else None
     chunk = _extract_partition_chunk(
-        signed, grid, plan, values, partition, profiler,
+        signed, grid, plan, values, partition, profiler, contour_cache=contour_cache,
+        rust_contour=rust_contour,
     )
     view = _partition_view_field(field, threshold)
     return _cpu_chunked_result(
@@ -1208,10 +1192,12 @@ def _extract_partition_chunk(
     values: dict[str, Any],
     partition: GridPartition,
     profiler: GenerationPhaseProfiler | None = None,
+    *, contour_cache=None, rust_contour=None,
 ) -> MeshChunk | None:
     with _profile_measure(profiler, GRADIENT_MESH_EXTRACT_SECONDS_KEY):
         vertices, faces = extract_partition_surface(
-            signed, grid, _plan_axes(plan), partition, precise=True,
+            signed, grid, _plan_axes(plan), partition, precise=True, contour_cache=contour_cache,
+            rust_contour=rust_contour,
         )
     vertices = transform_partition_vertices(vertices, values, build_model_generation_context(values, _boundary_layer_padding))
     vertices = quantize_vertices_to_fdm_layers(vertices, values)
@@ -1433,19 +1419,6 @@ def _resolved_threshold(
     )
 
 
-def _streamed_view_field(
-    field: np.ndarray,
-    threshold: StreamedThreshold,
-    values: dict[str, Any],
-    grid: ModelGrid,
-    context: ModelGenerationContext,
-) -> np.ndarray:
-    if not isinstance(threshold, StreamedGradientThreshold):
-        return field
-    resolved = _resolved_threshold(threshold, values, grid, context)
-    return np.asarray(resolved, dtype=np.float32)
-
-
 def _partition_view_field(
     field: np.ndarray,
     threshold: StreamedThreshold,
@@ -1476,15 +1449,6 @@ def _final_field_view(
             threshold, values, real_x, real_y, real_z,
             list(context.lengths), _gradient_coordinates,
         )
-
-
-def _minimum_plan_spacing(plan: _PartitionPlan) -> float:
-    spacings = (
-        abs(float(axis[1] - axis[0]))
-        for axis in (plan.x_mm, plan.y_mm, plan.z_mm)
-        if len(axis) > 1
-    )
-    return min(spacings, default=1.0)
 
 
 def _report_stage(reporter: Callable[[str], None] | None, stage: str) -> None:

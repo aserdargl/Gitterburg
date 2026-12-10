@@ -14,6 +14,7 @@ from constants import (
     MODEL_COLOR,
 )
 from ui_components.dropdown_styles import apply_dropdown_popup_style
+from ui_components.form_controls import KEEP_FORM_WIDTH
 from ui_components.main_window_startup_constants import INPUT_TEXT_FONT_SIZE_PROPERTY
 from ui_components.main_window_state_constants import DEFAULT_INPUT_TEXT_FONT_SIZE
 from ui_components.compact_button_tooltips import set_short_option_purpose
@@ -29,6 +30,7 @@ class _EditableLabel(QLineEdit):
 
     def __init__(self, text: str = "", parent=None):
         super().__init__(text, parent)
+        self.setProperty(KEEP_FORM_WIDTH, True)
         self._saved_text = text
         self._is_editing = False
         self.setReadOnly(True)
@@ -127,79 +129,6 @@ class _EditableLabel(QLineEdit):
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._apply_label_style()
 
-
-class _EditablePercentLabel(QLineEdit):
-    valueSubmitted = Signal(int)
-
-    def __init__(self, value: int = 0, parent=None):
-        super().__init__(parent)
-        self._saved_value = int(value)
-        self._is_editing = False
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setReadOnly(True)
-        self.setToolTip("Double-click to edit")
-        self.set_percent_value(self._saved_value)
-        self._apply_label_style()
-
-    def _apply_label_style(self) -> None:
-        self.setStyleSheet(
-            "QLineEdit { color: #111827; border: none; background: transparent; "
-            "font-size: 9px; font-weight: 600; padding: 0px; }"
-        )
-
-    def _apply_edit_style(self) -> None:
-        self.setStyleSheet(
-            "QLineEdit { color: #111827; background: #FFFFFF; border: 1px solid #CBD5E1; "
-            "border-radius: 4px; font-size: 9px; font-weight: 600; padding: 0px 4px; }"
-        )
-
-    def set_percent_value(self, value: int) -> None:
-        if self._is_editing:
-            return
-        self._saved_value = int(max(-100, min(100, value)))
-        text = "0%" if self._saved_value == 0 else f"{self._saved_value:+d}%"
-        self.setText(text)
-
-    def mouseDoubleClickEvent(self, event):
-        if not self._is_editing:
-            self._is_editing = True
-            self.setReadOnly(False)
-            self.setText(str(self._saved_value))
-            self._apply_edit_style()
-            self.setFocus(Qt.FocusReason.MouseFocusReason)
-            self.selectAll()
-            event.accept()
-            return
-        super().mouseDoubleClickEvent(event)
-
-    def focusOutEvent(self, event):
-        if self._is_editing:
-            self._commit()
-        super().focusOutEvent(event)
-
-    def keyPressEvent(self, event):
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            self.clearFocus()
-        elif event.key() == Qt.Key.Key_Escape:
-            self._is_editing = False
-            self.setReadOnly(True)
-            self._apply_label_style()
-            self.set_percent_value(self._saved_value)
-        else:
-            super().keyPressEvent(event)
-
-    def _commit(self) -> None:
-        try:
-            value = int(float((self.text() or "0").replace("%", "").strip()))
-        except ValueError:
-            value = self._saved_value
-        value = int(max(-100, min(100, value)))
-        self._is_editing = False
-        self.setReadOnly(True)
-        self._apply_label_style()
-        self._saved_value = value
-        self.set_percent_value(value)
-        self.valueSubmitted.emit(value)
 
 def _MeshRotationStyle():
     """Left-drag rotates the mesh actor in world space; axes stay fixed."""
@@ -351,19 +280,26 @@ class _DragScrollArea(QScrollArea):
 
     def eventFilter(self, obj, event):
         # Auto-install filter on new child widgets added after setWidget()
-        if event.type() == QEvent.Type.ChildAdded:
+        kind = event.type()
+        if kind == QEvent.Type.ChildAdded:
             child = event.child()
             if isinstance(child, QWidget):
                 self._install_drag_filter(child)
             return False
+        if kind == QEvent.Type.ParentChange and obj is not self.viewport() and not self.viewport().isAncestorOf(obj):
+            # Shared inspector sections can move between scroll areas.
+            obj.removeEventFilter(self)
+            for child in obj.findChildren(QWidget):
+                child.removeEventFilter(self)
+            return False
         is_drag_press = (
-            event.type() == QEvent.Type.MouseButtonPress and (
+            kind == QEvent.Type.MouseButtonPress and (
                 event.button() == Qt.MouseButton.MiddleButton or
                 (event.button() == Qt.MouseButton.LeftButton and (event.modifiers() & Qt.KeyboardModifier.AltModifier))
             )
         )
         is_drag_release = (
-            event.type() == QEvent.Type.MouseButtonRelease and self._dragging and (
+            kind == QEvent.Type.MouseButtonRelease and self._dragging and (
                 event.button() == Qt.MouseButton.MiddleButton or
                 (event.button() == Qt.MouseButton.LeftButton and (event.modifiers() & Qt.KeyboardModifier.AltModifier))
             )
@@ -372,7 +308,7 @@ class _DragScrollArea(QScrollArea):
             self._begin_drag(obj, event.globalPosition().toPoint())
             event.accept()
             return True
-        if event.type() == QEvent.Type.MouseMove and self._dragging:
+        if kind == QEvent.Type.MouseMove and self._dragging:
             self._move_drag(event.globalPosition().toPoint())
             event.accept()
             return True
@@ -444,7 +380,8 @@ def _fit_combo_popup_width(combo: QComboBox) -> None:
     max_text_width = 0
     for index in range(combo.count()):
         max_text_width = max(max_text_width, metrics.horizontalAdvance(combo.itemText(index)))
-    popup_width = min(max(combo.width(), max_text_width + 24), 720)
+    popup_padding = combo.property("popupTextPadding") or 24
+    popup_width = min(max(combo.width(), max_text_width + popup_padding), 720)
     view.setMinimumWidth(popup_width)
     view.setTextElideMode(Qt.TextElideMode.ElideNone)
 

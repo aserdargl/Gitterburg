@@ -4,9 +4,9 @@ import sys
 from collections.abc import Callable, Sequence
 from multiprocessing import freeze_support
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QIcon, QPixmap, QSurfaceFormat
-from PySide6.QtWidgets import QApplication, QMainWindow, QSplashScreen, QStyleFactory
+from PySide6.QtWidgets import QApplication, QMainWindow, QSplashScreen, QStyleFactory, QWidget
 
 from ui_components.text_selection import install_text_selection
 
@@ -141,16 +141,20 @@ def build_application(arguments: Sequence[str]) -> QApplication:
     """Build the Qt application after applying process-level configuration."""
     configure_windows_taskbar_identity()
     configure_surface_format()
+    from ui_components.plate_webgl_scheme import register_plate_scheme
+    register_plate_scheme()
     app = QApplication(list(arguments))
     install_text_selection(app)
-    from ui_components.datenburg_theme import install_button_shadows
-    install_button_shadows(app)
     app.setApplicationName(active_brand().display_name)
     app.setApplicationDisplayName(active_brand().display_name)
     _apply_classic_windows_style(app)
+    from ui_components.desktop_button_appearance import install_desktop_button_appearance
+    install_desktop_button_appearance(app)
     apply_application_icon(app)
+    from ui_components.form_controls import install_form_control_sizing
     from ui_components.window_caption_service import install_window_captions
     install_window_captions(app)
+    install_form_control_sizing(app)
     return app
 
 
@@ -195,7 +199,17 @@ def apply_application_icon(app: QApplication) -> None:
     """Apply the application icon when the bundled icon exists."""
     icon_path = brand_asset_path(active_brand().icon_relative_path)
     if icon_path.exists():
-        app.setWindowIcon(QIcon(str(icon_path)))
+        from ui_components.window_icon import square_window_icon
+
+        app.setWindowIcon(square_window_icon(QIcon(str(icon_path))))
+
+
+class StartupSplash(QSplashScreen):
+    def event(self, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.Show:
+            # QSplashScreen waits here for a window Qt maps after Show returns.
+            return QWidget.event(self, event)
+        return super().event(event)
 
 
 def show_splash_screen(app: QApplication, app_version: str) -> QSplashScreen | None:
@@ -217,7 +231,7 @@ def show_splash_screen(app: QApplication, app_version: str) -> QSplashScreen | N
         Qt.AspectRatioMode.KeepAspectRatio,
         Qt.TransformationMode.SmoothTransformation,
     )
-    splash = QSplashScreen(
+    splash = StartupSplash(
         build_splash_pixmap(scaled, app_version, profile.display_name),
     )
     splash.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)

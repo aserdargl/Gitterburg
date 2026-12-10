@@ -8,8 +8,9 @@ name = "gitterburg_accel"
 crate-type = ["cdylib"]
 
 [dependencies]
+lyon_tessellation = "1.0"
 ndarray = "0.15"
 numpy = "0.21"
 pyo3 = { version = "0.21", features = ["extension-module"] }
-rayon = "1"
+gitterburg_core = { path = "../gitterburg_core" }
 

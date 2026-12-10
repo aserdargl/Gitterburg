@@ -141,7 +141,22 @@ def test_font_rules_are_prepared_before_tree_polish(qt_application):
     root.deleteLater()
 
 
-def test_inspector_observes_new_controls_without_global_filter(qt_application):
+def test_inspector_group_is_styled_before_its_controls_are_added(qt_application):
+    from ui_components.collapsible_group_box import create_collapsible_group_box
+
+    root = QWidget()
+    enforce_inspector_font(root)
+    group = create_collapsible_group_box("Settings", root)
+    style = group.styleSheet()
+    assert "font-size: 10pt" in style
+
+    group.layout().addWidget(QPushButton("Apply"))
+    enforce_inspector_font(group)
+    assert group.styleSheet() == style
+    root.deleteLater()
+
+
+def test_inspector_observes_new_controls_without_global_filter(qt_application, monkeypatch):
     from PySide6.QtTest import QTest
     from ui_components.inspector_control_heights import InspectorControlHeights
 
@@ -159,6 +174,26 @@ def test_inspector_observes_new_controls_without_global_filter(qt_application):
     assert added.minimumHeight() == added.maximumHeight() == 25
     assert font_points(added) >= 10
     assert added in enforcer._watched_widgets
+
+    visited = []
+    sync_widget = enforcer._sync_widget
+
+    def record_sync(widget):
+        visited.append(widget)
+        sync_widget(widget)
+
+    monkeypatch.setattr(enforcer, "_sync_widget", record_sync)
+    root.hide()
+    root.show()
+    QTest.qWait(20)
+    assert not visited
+
+    root.hide()
+    added.setStyleSheet("QPushButton { font-size: 8pt; }")
+    root.show()
+    QTest.qWait(20)
+    assert visited == [added]
+    assert font_points(added) >= 10
 
     # Building another page must not pass its events through this inspector.
     unrelated = QWidget()

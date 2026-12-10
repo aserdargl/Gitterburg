@@ -1,4 +1,4 @@
-from constants import C_BG_SOFT, C_BORDER
+from constants import C_BG_SOFT, C_BORDER, C_BTN_BLUE
 
 STATUS_NOTIFICATION_HISTORY_LIMIT = 50
 STATUS_FRAME_STYLE = (
@@ -12,11 +12,13 @@ STATUS_TEXT_STYLES = {
     "error": "font-weight: 700; color: #8D261B; font-size: 12px;",
 }
 
+# Keep the same border width in each state so Qt preserves the status row height.
 STATUS_BUTTON_STYLES = {
     "normal": (
-        "QPushButton { background: #F7F4E8; color: #261E08; border: 1px solid #9D8740; "
+        "QPushButton { background: #F7F4E8; color: #261E08; border: 2px solid #9D8740; "
         "border-radius: 6px; padding: 0px; }"
         "QPushButton:hover { background: #FFF9DC; border: 1px solid #6F5B1E; }"
+        "QPushButton:checked { background: #DBEAFE; }"
     ),
     "information_on": (
         "QPushButton { background: #78A870; color: #FFFFFF; border: 2px solid #356032; "
@@ -31,6 +33,7 @@ STATUS_BUTTON_STYLES = {
         "border-radius: 6px; padding: 0px; }"
     ),
 }
+STATUS_BUTTON_CHECKED_STYLE = f"QPushButton:checked {{ border: 2px solid {C_BTN_BLUE}; }}"
 
 STATUS_ERROR_MARKERS = (
     " error",

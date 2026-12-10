@@ -3,6 +3,9 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QTabBar, QVBoxLayout
 
+from modules.printing.catalog import FDM_GCODE_WORKFLOW, FDM_MAIN_TAB, FDM_MODEL_WORKFLOW, SLA_MAIN_TAB
+
+from .native_workbench import set_tab_entries
 from .navigation_constants import (
     MAIN_MODE_TAB_OBJECT_NAME,
     MAIN_MODE_TAB_HEIGHT,
@@ -19,6 +22,7 @@ class NavigationBuilder:
 
     def __init__(self, app) -> None:
         self.app = app
+        self.fdm_workflow = FDM_MODEL_WORKFLOW
 
     def build(self) -> QFrame:
         """Build the two-row native tab navigation surface."""
@@ -58,10 +62,7 @@ class NavigationBuilder:
     def _main_tab_bar(self) -> QTabBar:
         bar = self._tab_bar(MAIN_MODE_TAB_OBJECT_NAME)
         bar.setFixedHeight(MAIN_MODE_TAB_HEIGHT)
-        bar.blockSignals(True)
-        for tab_id, label in self.app.main_tabs:
-            bar.setTabData(bar.addTab(label), tab_id)
-        bar.blockSignals(False)
+        set_tab_entries(bar, list(self.app.main_tabs))
         bar.currentChanged.connect(self._on_main_tab_changed)
         return bar
 
@@ -89,13 +90,21 @@ class NavigationBuilder:
         self._refresh_workbench_selection()
 
     def _replace_sub_tabs(self, bar: QTabBar) -> None:
-        bar.blockSignals(True)
-        while bar.count():
-            bar.removeTab(0)
-        for mode in self.app.sub_tabs_by_main.get(self.app.current_main_tab, []):
-            bar.setTabData(bar.addTab(self.app.mode_titles.get(mode, mode)), mode)
-        bar.setCurrentIndex(self._index_for_data(bar, self.app.current_mode))
-        bar.blockSignals(False)
+        modes = self.app.sub_tabs_by_main.get(self.app.current_main_tab, [])
+        if self.app.current_main_tab == FDM_MAIN_TAB[0]:
+            model_label = "FDM Modeli" if self.app.current_language == "TR" else "FDM Model"
+            entries = [(FDM_MODEL_WORKFLOW, model_label), (FDM_GCODE_WORKFLOW, "G-code")]
+            selected = self.fdm_workflow
+        else:
+            entries = [(mode, self.app.mode_titles.get(mode, mode)) for mode in modes]
+            selected = self.app.current_mode
+        if entries == [(bar.tabData(index), bar.tabText(index)) for index in range(bar.count())]:
+            self._set_current_data(bar, selected)
+        else:
+            set_tab_entries(bar, entries, selected)
+        frame = getattr(self.app, "mode_navigation_frame", None)
+        if frame is not None:
+            frame.setVisible(self.app.current_main_tab != SLA_MAIN_TAB[0])
         self.fit_sub_tabs()
 
     def fit_sub_tabs(self):
@@ -110,8 +119,14 @@ class NavigationBuilder:
         if bar.styleSheet() != style:
             bar.setStyleSheet(style)
         for i in range(bar.count()):
-            mode = str(bar.tabData(i))
-            bar.setTabToolTip(i, mode)
+            data = bar.tabData(i)
+            if data == FDM_MODEL_WORKFLOW:
+                title = "FDM Modeli" if self.app.current_language == "TR" else "FDM Model"
+                if bar.tabText(i) != title:
+                    bar.setTabText(i, title)
+            tooltip = bar.tabText(i) if data in (FDM_MODEL_WORKFLOW, FDM_GCODE_WORKFLOW) else str(data)
+            if bar.tabToolTip(i) != tooltip:
+                bar.setTabToolTip(i, tooltip)
 
     def refresh_theme(self) -> None:
         """Refresh shared tab styling and active selection."""
@@ -125,7 +140,10 @@ class NavigationBuilder:
         self._sync_main_tab()
         bar = getattr(self.app, "sub_tab_bar", None)
         if bar is not None:
-            self._set_current_data(bar, self.app.current_mode)
+            if self.app.current_main_tab == FDM_MAIN_TAB[0]:
+                self._replace_sub_tabs(bar)
+            else:
+                self._set_current_data(bar, self.app.current_mode)
         self._refresh_workbench_selection()
 
     def _sync_main_tab(self) -> None:
@@ -137,9 +155,9 @@ class NavigationBuilder:
     def _set_current_data(bar: QTabBar, value: str) -> None:
         index = NavigationBuilder._index_for_data(bar, value)
         if index >= 0 and index != bar.currentIndex():
-            bar.blockSignals(True)
+            blocked = bar.blockSignals(True)
             bar.setCurrentIndex(index)
-            bar.blockSignals(False)
+            bar.blockSignals(blocked)
 
     @staticmethod
     def _index_for_data(bar: QTabBar, value: str) -> int:
@@ -152,7 +170,12 @@ class NavigationBuilder:
 
     def _on_sub_tab_changed(self, index: int) -> None:
         mode = self.app.sub_tab_bar.tabData(index)
-        if mode is not None:
+        if mode in (FDM_MODEL_WORKFLOW, FDM_GCODE_WORKFLOW):
+            self.fdm_workflow = mode
+            controls = getattr(self.app, "orca_slicer_controls", None)
+            if controls is not None:
+                controls.set_workflow(mode == FDM_GCODE_WORKFLOW)
+        elif mode is not None:
             getattr(self.app, "request_sub_tab_switch", self.app.switch_sub_tab)(str(mode))
 
     def _refresh_workbench_selection(self) -> None:
