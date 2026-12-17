@@ -12,7 +12,7 @@ from services.tpms_morph_clipping import extract_morph_sheet as extract_solid_me
 from core.surface_extraction_context import active_surface_extractor, use_surface_extractor
 from services.model_entities import GeneratedModel
 from services.model_service_fields import _raise_if_cancelled, set_generation_stage
-from services.tpms_morph_field import MORPH_MODE, MorphParameters, evaluate_morph
+from services.tpms_morph_field import MORPH_MODE, MorphParameters, sample_morph_grid
 from services.tpms_morph_clipping import clip_morph_mesh
 
 
@@ -113,14 +113,7 @@ def generate_morph(p: MorphParameters, cancel_check=None, *, point_budget=None,
     for axis, length in zip(axes, p.dimensions):
         axis[1], axis[-2] = 0., length
     xyz = np.meshgrid(*axes, indexing="ij")
-    # Keep axis-only trigonometric work and numerical ordering identical to
-    # the bounded field path.
-    coordinates = np.meshgrid(*axes, indexing="ij", sparse=True)
-    field, gradient, eta, phi = evaluate_morph(*coordinates, p)
-    norm = np.sqrt(sum(g * g for g in gradient))
-    # First-order physical signed-distance approximation, regularized at
-    # critical points. This is an approximation, not exact wall thickness.
-    distance = np.abs(field) / np.maximum(norm, (2 * np.pi / p.cell) * 1e-6)
+    distance, eta, phi = sample_morph_grid(axes, p)
     boundary = np.maximum.reduce([np.maximum(-c, c - length)
                                   for c, length in zip(xyz, p.dimensions)])
     volume = float(np.prod(p.dimensions))
@@ -157,7 +150,7 @@ def generate_morph(p: MorphParameters, cancel_check=None, *, point_budget=None,
     # Use the same retained-volume correction as the bounded generation path.
     for _ in range(5):
         raw_density = _signed_mesh_volume(mesh.vertices, mesh.faces) / volume
-        mesh, removed = retain_morph_body(mesh)
+        mesh, removed = (mesh, 0) if p.hybrid else retain_morph_body(mesh)
         mesh.metadata["morph_removed_components"] = removed
         density = _signed_mesh_volume(mesh.vertices, mesh.faces) / volume
         if not p.match_density or abs(density - p.target) <= .001:
@@ -183,7 +176,7 @@ def generate_morph(p: MorphParameters, cancel_check=None, *, point_budget=None,
         signed_volume = _signed_mesh_volume(vertices, faces)
         if signed_volume < 0:
             mesh.invert()
-        mesh, removed = retain_morph_body(mesh)
+        mesh, removed = (mesh, 0) if p.hybrid else retain_morph_body(mesh)
         mesh.metadata["morph_removed_components"] = removed
         density = _signed_mesh_volume(mesh.vertices, mesh.faces) / volume
         if p.match_density and abs(density - p.target) > .001:
@@ -266,7 +259,7 @@ def assemble_morph_model(p, axes, mesh, signed, eta, phi, profile, *,
     set_generation_stage("morph mesh validation")
     if quality is None:
         quality = validate_morph_mesh(mesh, p.dimensions, solid_volume=density * volume)
-    if not quality["valid"] or quality.get("connected_components", 1) != 1:
+    if not quality["valid"] or (not p.hybrid and quality.get("connected_components", 1) != 1):
         raise ValueError(f"Morph mesh validation failed: {quality}")
     composition = (f"Fixed blend: {100 * (1 - p.blend_ratio):g}% / {100 * p.blend_ratio:g}%"
                    if p.fixed_blend else f"{p.axis}: {p.start:g}-{p.end:g} mm")
@@ -275,6 +268,12 @@ def assemble_morph_model(p, axes, mesh, signed, eta, phi, profile, *,
                    f" | {composition} | density {density:.4f}"
                    f" (error {density - p.target:+.5f}) | sheet {thickness:.4f} mm (distance approximation)"
                    f" | {triangle_count:,} triangles | {quality['connected_components']} components | watertight")
+    if p.hybrid:
+        diameter = p.diameter * thickness if p.match_density else p.diameter
+        profile["morph_strut_diameter"] = diameter
+        description += f" | strut diameter {diameter:.4f} mm"
+        if quality["connected_components"] > 1:
+            description = f"Warning: {quality['connected_components']} disconnected components | " + description
     profile["morph_quality"] = quality
     profile["morph_validation_seconds"] = profile.get("morph_validation_seconds", 0.) + perf_counter() - validation_started
     profile["total"] += perf_counter() - validation_started

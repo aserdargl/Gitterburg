@@ -16,7 +16,7 @@ from services.mesh_chunk_progress import MeshChunkProgress
 from services.model_service_fields import _raise_if_cancelled, set_generation_stage
 from services.partition_mesh_extractor import crop_partition_surface, _global_extraction_coordinates
 from services.tpms_morph_clipping import clip_morph_mesh, extract_morph_sheet
-from services.tpms_morph_field import evaluate_morph
+from services.tpms_morph_field import evaluate_morph, sample_morph_grid
 from services.work_directory import temporary_work_directory
 from services.bounded_array_cache import BoundedArrayCache
 from services.bounded_parallel_policy import bounded_parallel_workers
@@ -81,12 +81,7 @@ def _boundary(xyz, dimensions):
 
 
 def _fields(xyz, parameters):
-    # Trigonometric terms on a rectilinear grid only need their own axis.
-    coordinates = (xyz[0][:, :1, :1], xyz[1][:1, :, :1], xyz[2][:1, :1, :])
-    field, gradient, eta, phi = evaluate_morph(*coordinates, parameters)
-    norm = np.sqrt(sum(item * item for item in gradient))
-    distance = np.abs(field) / np.maximum(norm, (2 * np.pi / parameters.cell) * 1e-6)
-    return distance, eta, phi
+    return sample_morph_grid((xyz[0][:, 0, 0], xyz[1][0, :, 0], xyz[2][0, 0, :]), parameters, evaluate_morph)
 
 
 def _view_axes(axes):
@@ -373,7 +368,7 @@ def _clean_morph_chunks(fields, p, thickness, orientation, cancel_check):
                 set_generation_stage("morph global edge validation")
                 quality = validator.finish()
                 removed = max(0, quality.get("connected_components", 1) - 1)
-                if not quality["valid"] or not removed:
+                if fields.parameters.hybrid or not quality["valid"] or not removed:
                     return raw, quality, validator.volume, validator.area, 0, 0.
                 cleaned = DiskMeshChunks()
                 with temporary_work_directory(prefix="gitterburg-morph-retained-") as retained:

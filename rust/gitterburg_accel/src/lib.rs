@@ -12,6 +12,8 @@ mod mesh;
 mod research_lattice;
 mod surface_stats;
 mod tpms;
+mod tpms_morph;
+mod morph_grid;
 mod topology;
 
 use surface_stats::{surface_area_value, MeshVertices};
@@ -771,6 +773,7 @@ fn gitterburg_accel(_py: Python<'_>, module: &PyModule) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(topology::topology_update, module)?)?;
     module.add_function(wrap_pyfunction!(build_boundary_field, module)?)?;
     module.add_function(wrap_pyfunction!(evaluate_tpms_field, module)?)?;
+    module.add_function(wrap_pyfunction!(morph_grid::sample_tpms_morph_grid, module)?)?;
     module.add_function(wrap_pyfunction!(evaluate_lattice_field, module)?)?;
     module.add_function(wrap_pyfunction!(evaluate_weighted_voronoi_field, module)?)?;
     module.add_function(wrap_pyfunction!(build_cartesian_gradient_field, module)?)?;

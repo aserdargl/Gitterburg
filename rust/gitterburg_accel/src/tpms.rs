@@ -23,32 +23,129 @@ const BATWING: &str = "Batwing (genus 25)";
 const MANTA: &str = "Manta (genus 19)";
 const C_I2_Y: &str = "C(I₂−Y**) (PNS)";
 
-type FieldEvaluator = fn(f32, f32, f32) -> f32;
+pub(crate) type FieldEvaluator<T> = fn(T, T, T) -> T;
 
-const SUPPORTED_FIELDS: &[(&str, FieldEvaluator)] = &[
-    (GYROID, gyroid),
-    (SCHWARZ_PRIMITIVE, schwarz_primitive),
-    (SCHWARZ_DIAMOND_SURFACE, schwarz_diamond_surface),
-    (SCHWARZ_DIAMOND, schwarz_diamond),
-    (NEOVIUS, neovius),
-    (LIDINOID, lidinoid),
-    (IWP, iwp),
-    (FRD, frd),
-    (PMY, pmy),
-    (FISCHER_KOCH_S, fischer_koch_s),
-    (FISCHER_KOCH_Y, fischer_koch_y),
-    (SPLIT_P, split_p),
-    (TUBULAR_P, tubular_p),
-    (TUBULAR_G, tubular_g),
-    (SCHWARZ_CLP, schwarz_clp),
-    (LONSDALEITE, lonsdaleite),
-    (OCTO, octo),
-    (SCHWARZ_H, schwarz_h),
-    (KP_MINIMAL, kp_minimal),
-    (BATWING, batwing),
-    (MANTA, manta),
-    (C_I2_Y, c_i2_y),
-];
+trait Trig:
+    Copy + std::ops::Add<Output = Self> + std::ops::Sub<Output = Self> + std::ops::Mul<Output = Self>
+{
+    fn constant(value: f64) -> Self;
+    fn sin(self) -> Self;
+    fn cos(self) -> Self;
+}
+
+impl Trig for f32 {
+    fn constant(value: f64) -> Self {
+        value as f32
+    }
+    fn sin(self) -> Self {
+        self.sin()
+    }
+    fn cos(self) -> Self {
+        self.cos()
+    }
+}
+
+/// A nodal value and its three analytic partial derivatives.
+#[derive(Clone, Copy)]
+pub(crate) struct FieldGradient {
+    pub value: f64,
+    pub partials: [f64; 3],
+}
+
+impl Trig for FieldGradient {
+    fn constant(value: f64) -> Self {
+        Self {
+            value,
+            partials: [0.0; 3],
+        }
+    }
+
+    fn sin(self) -> Self {
+        let (value, slope) = self.value.sin_cos();
+        Self {
+            value,
+            partials: self.partials.map(|d| d * slope),
+        }
+    }
+
+    fn cos(self) -> Self {
+        let (slope, value) = self.value.sin_cos();
+        Self {
+            value,
+            partials: self.partials.map(|d| -d * slope),
+        }
+    }
+}
+
+impl std::ops::Add for FieldGradient {
+    type Output = Self;
+
+    fn add(self, rhs: Self) -> Self {
+        Self {
+            value: self.value + rhs.value,
+            partials: std::array::from_fn(|i| self.partials[i] + rhs.partials[i]),
+        }
+    }
+}
+
+impl std::ops::Sub for FieldGradient {
+    type Output = Self;
+
+    fn sub(self, rhs: Self) -> Self {
+        Self {
+            value: self.value - rhs.value,
+            partials: std::array::from_fn(|i| self.partials[i] - rhs.partials[i]),
+        }
+    }
+}
+
+impl std::ops::Mul for FieldGradient {
+    type Output = Self;
+
+    fn mul(self, rhs: Self) -> Self {
+        Self {
+            value: self.value * rhs.value,
+            partials: std::array::from_fn(|i| {
+                self.partials[i] * rhs.value + self.value * rhs.partials[i]
+            }),
+        }
+    }
+}
+
+const fn supported_fields<T: Trig>() -> [(&'static str, FieldEvaluator<T>); 22] {
+    [
+        (GYROID, gyroid),
+        (SCHWARZ_PRIMITIVE, schwarz_primitive),
+        (SCHWARZ_DIAMOND_SURFACE, schwarz_diamond_surface),
+        (SCHWARZ_DIAMOND, schwarz_diamond),
+        (NEOVIUS, neovius),
+        (LIDINOID, lidinoid),
+        (IWP, iwp),
+        (FRD, frd),
+        (PMY, pmy),
+        (FISCHER_KOCH_S, fischer_koch_s),
+        (FISCHER_KOCH_Y, fischer_koch_y),
+        (SPLIT_P, split_p),
+        (TUBULAR_P, tubular_p),
+        (TUBULAR_G, tubular_g),
+        (SCHWARZ_CLP, schwarz_clp),
+        (LONSDALEITE, lonsdaleite),
+        (OCTO, octo),
+        (SCHWARZ_H, schwarz_h),
+        (KP_MINIMAL, kp_minimal),
+        (BATWING, batwing),
+        (MANTA, manta),
+        (C_I2_Y, c_i2_y),
+    ]
+}
+
+/// Return all supported TPMS family names in display order.
+pub fn supported_names() -> Vec<&'static str> {
+    supported_fields::<f32>()
+        .iter()
+        .map(|(name, _)| *name)
+        .collect()
+}
 
 /// Evaluate a supported TPMS field over equally sized coordinate arrays.
 pub fn evaluate_field(name: &str, x: &[f32], y: &[f32], z: &[f32]) -> Option<Vec<f32>> {
@@ -62,127 +159,150 @@ pub fn evaluate_field(name: &str, x: &[f32], y: &[f32], z: &[f32]) -> Option<Vec
     )
 }
 
-fn evaluator_for(name: &str) -> Option<FieldEvaluator> {
-    SUPPORTED_FIELDS
+pub(crate) fn evaluator_for(name: &str) -> Option<FieldEvaluator<f32>> {
+    evaluator(name)
+}
+
+pub(crate) fn gradient_evaluator_for(name: &str) -> Option<FieldEvaluator<FieldGradient>> {
+    evaluator(name)
+}
+
+fn evaluator<T: Trig>(name: &str) -> Option<FieldEvaluator<T>> {
+    supported_fields::<T>()
         .iter()
         .find_map(|(field_name, evaluator)| (*field_name == name).then_some(*evaluator))
 }
 
-fn gyroid(x: f32, y: f32, z: f32) -> f32 {
+fn gyroid<T: Trig>(x: T, y: T, z: T) -> T {
     x.sin() * y.cos() + y.sin() * z.cos() + z.sin() * x.cos()
 }
 
-fn schwarz_primitive(x: f32, y: f32, z: f32) -> f32 {
+fn schwarz_primitive<T: Trig>(x: T, y: T, z: T) -> T {
     x.cos() + y.cos() + z.cos()
 }
 
-fn schwarz_diamond_surface(x: f32, y: f32, z: f32) -> f32 {
+fn schwarz_diamond_surface<T: Trig>(x: T, y: T, z: T) -> T {
     x.cos() * y.cos() * z.cos() - x.sin() * y.sin() * z.sin()
 }
 
-fn schwarz_diamond(x: f32, y: f32, z: f32) -> f32 {
+fn schwarz_diamond<T: Trig>(x: T, y: T, z: T) -> T {
     x.sin() * y.sin() * z.sin()
         + x.sin() * y.cos() * z.cos()
         + x.cos() * y.sin() * z.cos()
         + x.cos() * y.cos() * z.sin()
 }
 
-fn neovius(x: f32, y: f32, z: f32) -> f32 {
-    3.0 * (x.cos() + y.cos() + z.cos()) + 4.0 * x.cos() * y.cos() * z.cos()
+fn neovius<T: Trig>(x: T, y: T, z: T) -> T {
+    T::constant(3.0) * (x.cos() + y.cos() + z.cos())
+        + T::constant(4.0) * x.cos() * y.cos() * z.cos()
 }
 
-fn lidinoid(x: f32, y: f32, z: f32) -> f32 {
-    x.sin() * (2.0 * y).sin() * z.cos()
-        + (2.0 * x).sin() * y.cos() * z.sin()
-        + x.cos() * y.sin() * (2.0 * z).sin()
-        - (2.0 * x).cos() * (2.0 * y).cos()
-        - (2.0 * x).cos() * (2.0 * z).cos()
-        - (2.0 * y).cos() * (2.0 * z).cos()
-        + 0.3
+fn lidinoid<T: Trig>(x: T, y: T, z: T) -> T {
+    x.sin() * (T::constant(2.0) * y).sin() * z.cos()
+        + (T::constant(2.0) * x).sin() * y.cos() * z.sin()
+        + x.cos() * y.sin() * (T::constant(2.0) * z).sin()
+        - (T::constant(2.0) * x).cos() * (T::constant(2.0) * y).cos()
+        - (T::constant(2.0) * x).cos() * (T::constant(2.0) * z).cos()
+        - (T::constant(2.0) * y).cos() * (T::constant(2.0) * z).cos()
+        + T::constant(0.3)
 }
 
-fn iwp(x: f32, y: f32, z: f32) -> f32 {
-    2.0 * (x.cos() * y.cos() + y.cos() * z.cos() + z.cos() * x.cos())
-        - ((2.0 * x).cos() + (2.0 * y).cos() + (2.0 * z).cos())
+fn iwp<T: Trig>(x: T, y: T, z: T) -> T {
+    T::constant(2.0) * (x.cos() * y.cos() + y.cos() * z.cos() + z.cos() * x.cos())
+        - ((T::constant(2.0) * x).cos()
+            + (T::constant(2.0) * y).cos()
+            + (T::constant(2.0) * z).cos())
 }
 
-fn frd(x: f32, y: f32, z: f32) -> f32 {
-    4.0 * x.cos() * y.cos() * z.cos()
-        - ((2.0 * x).cos() * (2.0 * y).cos()
-            + (2.0 * y).cos() * (2.0 * z).cos()
-            + (2.0 * z).cos() * (2.0 * x).cos())
+fn frd<T: Trig>(x: T, y: T, z: T) -> T {
+    T::constant(4.0) * x.cos() * y.cos() * z.cos()
+        - ((T::constant(2.0) * x).cos() * (T::constant(2.0) * y).cos()
+            + (T::constant(2.0) * y).cos() * (T::constant(2.0) * z).cos()
+            + (T::constant(2.0) * z).cos() * (T::constant(2.0) * x).cos())
 }
 
-fn pmy(x: f32, y: f32, z: f32) -> f32 {
-    2.0 * x.cos() * y.cos() * z.cos()
-        + (2.0 * x).sin() * y.sin()
-        + (2.0 * y).sin() * z.sin()
-        + (2.0 * z).sin() * x.sin()
+fn pmy<T: Trig>(x: T, y: T, z: T) -> T {
+    T::constant(2.0) * x.cos() * y.cos() * z.cos()
+        + (T::constant(2.0) * x).sin() * y.sin()
+        + (T::constant(2.0) * y).sin() * z.sin()
+        + (T::constant(2.0) * z).sin() * x.sin()
 }
 
-fn fischer_koch_s(x: f32, y: f32, z: f32) -> f32 {
-    (2.0 * x).cos() * y.sin() * z.cos()
-        + x.cos() * (2.0 * y).cos() * z.sin()
-        + x.sin() * y.cos() * (2.0 * z).cos()
+fn fischer_koch_s<T: Trig>(x: T, y: T, z: T) -> T {
+    (T::constant(2.0) * x).cos() * y.sin() * z.cos()
+        + x.cos() * (T::constant(2.0) * y).cos() * z.sin()
+        + x.sin() * y.cos() * (T::constant(2.0) * z).cos()
 }
 
-fn fischer_koch_y(x: f32, y: f32, z: f32) -> f32 {
+fn fischer_koch_y<T: Trig>(x: T, y: T, z: T) -> T {
     x.cos() * y.cos() * z.cos()
         + x.sin() * y.sin() * z.sin()
-        + (2.0 * x).sin() * y.sin()
-        + x.cos() * (2.0 * y).sin()
-        + x.sin() * (2.0 * z).sin()
-        + (2.0 * x).sin() * z.cos()
-        + (2.0 * y).sin() * z.sin()
-        + y.cos() * (2.0 * z).sin()
+        + (T::constant(2.0) * x).sin() * y.sin()
+        + x.cos() * (T::constant(2.0) * y).sin()
+        + x.sin() * (T::constant(2.0) * z).sin()
+        + (T::constant(2.0) * x).sin() * z.cos()
+        + (T::constant(2.0) * y).sin() * z.sin()
+        + y.cos() * (T::constant(2.0) * z).sin()
 }
 
-fn split_p(x: f32, y: f32, z: f32) -> f32 {
-    1.1 * ((2.0 * x).sin() * y.cos() * z.sin()
-        + (2.0 * y).sin() * z.cos() * x.sin()
-        + (2.0 * z).sin() * x.cos() * y.sin())
-        - 0.2
-            * ((2.0 * x).cos() * (2.0 * y).cos()
-                + (2.0 * y).cos() * (2.0 * z).cos()
-                + (2.0 * z).cos() * (2.0 * x).cos())
-        - 0.4 * ((2.0 * x).cos() + (2.0 * y).cos() + (2.0 * z).cos())
+fn split_p<T: Trig>(x: T, y: T, z: T) -> T {
+    T::constant(1.1)
+        * ((T::constant(2.0) * x).sin() * y.cos() * z.sin()
+            + (T::constant(2.0) * y).sin() * z.cos() * x.sin()
+            + (T::constant(2.0) * z).sin() * x.cos() * y.sin())
+        - T::constant(0.2)
+            * ((T::constant(2.0) * x).cos() * (T::constant(2.0) * y).cos()
+                + (T::constant(2.0) * y).cos() * (T::constant(2.0) * z).cos()
+                + (T::constant(2.0) * z).cos() * (T::constant(2.0) * x).cos())
+        - T::constant(0.4)
+            * ((T::constant(2.0) * x).cos()
+                + (T::constant(2.0) * y).cos()
+                + (T::constant(2.0) * z).cos())
 }
 
-fn tubular_p(x: f32, y: f32, z: f32) -> f32 {
-    x.cos() + y.cos() + z.cos() - 0.5 * (x.cos() * y.cos() + y.cos() * z.cos() + z.cos() * x.cos())
+fn tubular_p<T: Trig>(x: T, y: T, z: T) -> T {
+    x.cos() + y.cos() + z.cos()
+        - T::constant(0.5) * (x.cos() * y.cos() + y.cos() * z.cos() + z.cos() * x.cos())
 }
 
-fn tubular_g(x: f32, y: f32, z: f32) -> f32 {
-    gyroid(x, y, z) - 0.2 * ((2.0 * x).cos() + (2.0 * y).cos() + (2.0 * z).cos())
-}
-
-fn schwarz_clp(x: f32, y: f32, z: f32) -> f32 {
+fn tubular_g<T: Trig>(x: T, y: T, z: T) -> T {
     gyroid(x, y, z)
-        + 0.3
-            * ((2.0 * x).cos() * (2.0 * y).cos()
-                + (2.0 * y).cos() * (2.0 * z).cos()
-                + (2.0 * z).cos() * (2.0 * x).cos())
+        - T::constant(0.2)
+            * ((T::constant(2.0) * x).cos()
+                + (T::constant(2.0) * y).cos()
+                + (T::constant(2.0) * z).cos())
 }
 
-fn lonsdaleite(x: f32, y: f32, z: f32) -> f32 {
-    x.cos() * y.cos() + y.cos() * z.cos() + z.cos() * x.cos() + 0.5 * (x.cos() + y.cos() + z.cos())
+fn schwarz_clp<T: Trig>(x: T, y: T, z: T) -> T {
+    gyroid(x, y, z)
+        + T::constant(0.3)
+            * ((T::constant(2.0) * x).cos() * (T::constant(2.0) * y).cos()
+                + (T::constant(2.0) * y).cos() * (T::constant(2.0) * z).cos()
+                + (T::constant(2.0) * z).cos() * (T::constant(2.0) * x).cos())
 }
 
-fn octo(x: f32, y: f32, z: f32) -> f32 {
-    4.0 * (x.cos() * y.cos() + y.cos() * z.cos() + z.cos() * x.cos())
-        - 3.0 * x.cos() * y.cos() * z.cos()
+fn lonsdaleite<T: Trig>(x: T, y: T, z: T) -> T {
+    x.cos() * y.cos()
+        + y.cos() * z.cos()
+        + z.cos() * x.cos()
+        + T::constant(0.5) * (x.cos() + y.cos() + z.cos())
 }
 
-fn schwarz_h(x: f32, y: f32, z: f32) -> f32 {
+fn octo<T: Trig>(x: T, y: T, z: T) -> T {
+    T::constant(4.0) * (x.cos() * y.cos() + y.cos() * z.cos() + z.cos() * x.cos())
+        - T::constant(3.0) * x.cos() * y.cos() * z.cos()
+}
+
+fn schwarz_h<T: Trig>(x: T, y: T, z: T) -> T {
     x.cos() + y.cos() + z.cos() + x.cos() * y.cos() + y.cos() * z.cos() + z.cos() * x.cos()
 }
 
-fn kp_minimal(x: f32, y: f32, z: f32) -> f32 {
-    0.5 * (x.cos() + y.cos() + z.cos()) + x.cos() * y.cos() * z.cos()
+fn kp_minimal<T: Trig>(x: T, y: T, z: T) -> T {
+    T::constant(0.5) * (x.cos() + y.cos() + z.cos()) + x.cos() * y.cos() * z.cos()
 }
 
 // Brakke model fits and the harmonic order are documented in core/tpms_nodal_fields.py.
-fn batwing(x: f32, y: f32, z: f32) -> f32 {
+fn batwing<T: Trig>(x: T, y: T, z: T) -> T {
     cubic_fourier(
         x,
         y,
@@ -191,7 +311,7 @@ fn batwing(x: f32, y: f32, z: f32) -> f32 {
     )
 }
 
-fn manta(x: f32, y: f32, z: f32) -> f32 {
+fn manta<T: Trig>(x: T, y: T, z: T) -> T {
     cubic_fourier(
         x,
         y,
@@ -200,10 +320,19 @@ fn manta(x: f32, y: f32, z: f32) -> f32 {
     )
 }
 
-fn cubic_fourier(x: f32, y: f32, z: f32, [a, b, c, d, e, f, g]: [f32; 7]) -> f32 {
+fn cubic_fourier<T: Trig>(x: T, y: T, z: T, [a, b, c, d, e, f, g]: [f64; 7]) -> T {
+    let [a, b, c, d, e, f, g] = [a, b, c, d, e, f, g].map(T::constant);
     let (cx, cy, cz) = (x.cos(), y.cos(), z.cos());
-    let (c2x, c2y, c2z) = ((2.0 * x).cos(), (2.0 * y).cos(), (2.0 * z).cos());
-    let (c3x, c3y, c3z) = ((3.0 * x).cos(), (3.0 * y).cos(), (3.0 * z).cos());
+    let (c2x, c2y, c2z) = (
+        (T::constant(2.0) * x).cos(),
+        (T::constant(2.0) * y).cos(),
+        (T::constant(2.0) * z).cos(),
+    );
+    let (c3x, c3y, c3z) = (
+        (T::constant(3.0) * x).cos(),
+        (T::constant(3.0) * y).cos(),
+        (T::constant(3.0) * z).cos(),
+    );
     a * (cx + cy + cz)
         + b * cx * cy * cz
         + c * (cx * (c2y + c2z) + cy * (c2x + c2z) + cz * (c2x + c2y))
@@ -213,11 +342,16 @@ fn cubic_fourier(x: f32, y: f32, z: f32, [a, b, c, d, e, f, g]: [f32; 7]) -> f32
         + g * (c3x * (c2y + c2z) + c3y * (c2x + c2z) + c3z * (c2x + c2y))
 }
 
-fn c_i2_y(x: f32, y: f32, z: f32) -> f32 {
-    let (c2x, c2y, c2z) = ((2.0 * x).cos(), (2.0 * y).cos(), (2.0 * z).cos());
-    2.0 * ((2.0 * x).sin() * y.cos() * z.sin()
-        + x.sin() * (2.0 * y).sin() * z.cos()
-        + x.cos() * y.sin() * (2.0 * z).sin())
+fn c_i2_y<T: Trig>(x: T, y: T, z: T) -> T {
+    let (c2x, c2y, c2z) = (
+        (T::constant(2.0) * x).cos(),
+        (T::constant(2.0) * y).cos(),
+        (T::constant(2.0) * z).cos(),
+    );
+    T::constant(2.0)
+        * ((T::constant(2.0) * x).sin() * y.cos() * z.sin()
+            + x.sin() * (T::constant(2.0) * y).sin() * z.cos()
+            + x.cos() * y.sin() * (T::constant(2.0) * z).sin())
         + c2x * c2y
         + c2y * c2z
         + c2x * c2z
