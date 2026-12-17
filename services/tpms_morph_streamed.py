@@ -406,7 +406,7 @@ def _clean_morph_chunks(fields, thickness, orientation, cancel_check):
                 set_generation_stage("morph global edge validation")
                 quality = validator.finish()
                 removed = max(0, quality.get("connected_components", 1) - 1)
-                if not quality["valid"] or not removed:
+                if fields.parameters.hybrid or not quality["valid"] or not removed:
                     return raw, quality, validator.volume, validator.area, 0, 0.
                 cleaned = DiskMeshChunks()
                 with temporary_work_directory(prefix="gitterburg-morph-retained-") as retained:

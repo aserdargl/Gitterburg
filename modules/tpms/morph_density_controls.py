@@ -25,12 +25,19 @@ def connect_morph_density_controls(app, hint, field_key, collect_geometry):
             value = float(source.text())
             if not isfinite(value) or value <= 0 or (by_density and value >= 100):
                 raise ValueError
-            geometry = MorphParameters.from_values({**collect_geometry(), "mesh": .2, "density": 30.})
+            geometry = MorphParameters.from_values({
+                **collect_geometry(), "mesh": .2, "density": 30.,
+                "morph_match_density": by_density, "morph_thickness": 1. if by_density else value,
+            })
         except ValueError:
             hint.setText("Enter valid Morph inputs to update the estimate.")
             return
         if geometry != cached_geometry:
-            distances = sample_morph_wall_distances(geometry)
+            try:
+                distances = sample_morph_wall_distances(geometry)
+            except (ValueError, TypeError) as exc:
+                hint.setText(str(exc))
+                return
             cached_geometry = geometry
         if by_density:
             estimate = float(np.quantile(distances, value / 100))
@@ -38,6 +45,8 @@ def connect_morph_density_controls(app, hint, field_key, collect_geometry):
             estimate = 100 * np.count_nonzero(distances <= value) / distances.size
         result.setText(f"{estimate:.6g}")
         show_source(by_density)
+        if geometry.hybrid and by_density:
+            hint.setText(f"Estimated wall and strut diameter scale together. Diameter {estimate*geometry.diameter:.3g} mm.")
 
     def edit(by_density):
         match.setChecked(by_density)
@@ -52,9 +61,11 @@ def connect_morph_density_controls(app, hint, field_key, collect_geometry):
     density.textEdited.connect(lambda: edit(True))
     thickness.textEdited.connect(lambda: edit(False))
     for key in ("length", "width", "height", "cell", "start", "end", "amplitude",
+                "angle", "inclined", "vertical", "diameter", "period_x", "period_y", "period_z",
                 "blend_ratio", "phase_x", "phase_y", "phase_z"):
         inputs[field_key(key)].editingFinished.connect(update)
     for key in ("material_1", "material_2", "variant", "phase_target", "axis", "extent", "blend_mode"):
         inputs[f"morph_{key}"].activated.connect(lambda: update())
+    inputs["morph_independent_periods"].clicked.connect(lambda: update())
     inputs["morph_phase_enabled"].clicked.connect(lambda: update())
     update()

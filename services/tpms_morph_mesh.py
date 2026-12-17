@@ -212,7 +212,7 @@ def _generate_morph(p, cancel_check, *, point_budget, block_target_points, chunk
     # Use the same retained-volume correction as the bounded generation path.
     for _ in range(5):
         raw_density = _signed_mesh_volume(mesh.vertices, mesh.faces) / volume
-        mesh, removed = retain_morph_body(mesh)
+        mesh, removed = (mesh, 0) if p.hybrid else retain_morph_body(mesh)
         mesh.metadata["morph_removed_components"] = removed
         density = _signed_mesh_volume(mesh.vertices, mesh.faces) / volume
         if not p.match_density or abs(density - p.target) <= .001:
@@ -238,7 +238,7 @@ def _generate_morph(p, cancel_check, *, point_budget, block_target_points, chunk
         signed_volume = _signed_mesh_volume(vertices, faces)
         if signed_volume < 0:
             mesh.invert()
-        mesh, removed = retain_morph_body(mesh)
+        mesh, removed = (mesh, 0) if p.hybrid else retain_morph_body(mesh)
         mesh.metadata["morph_removed_components"] = removed
         density = _signed_mesh_volume(mesh.vertices, mesh.faces) / volume
         if p.match_density and abs(density - p.target) > .001:
@@ -333,7 +333,7 @@ def assemble_morph_model(p, axes, mesh, signed, eta, phi, profile, *,
     set_generation_stage("morph mesh validation")
     if quality is None:
         quality = validate_morph_mesh(mesh, dimensions, solid_volume=solid_volume)
-    if not quality["valid"] or quality.get("connected_components", 1) != 1:
+    if not quality["valid"] or (not p.hybrid and quality.get("connected_components", 1) != 1):
         raise ValueError(f"Morph mesh validation failed: {quality}")
     composition = (f"Fixed blend: {100 * (1 - p.blend_ratio):g}% / {100 * p.blend_ratio:g}%"
                    if p.fixed_blend else f"{p.axis}: {p.start:g}-{p.end:g} mm")
@@ -343,6 +343,12 @@ def assemble_morph_model(p, axes, mesh, signed, eta, phi, profile, *,
                    f" | {composition} | density {density:.4f}"
                    f"{density_error} | sheet {thickness:.4f} mm (distance approximation)"
                    f" | {triangle_count:,} triangles | {quality['connected_components']} components | watertight")
+    if p.hybrid:
+        diameter = p.diameter * thickness if p.match_density else p.diameter
+        profile["morph_strut_diameter"] = diameter
+        description += f" | strut diameter {diameter:.4f} mm"
+        if quality["connected_components"] > 1:
+            description = f"Warning: {quality['connected_components']} disconnected components | " + description
     profile["morph_quality"] = quality
     profile["morph_validation_seconds"] = profile.get("morph_validation_seconds", 0.) + perf_counter() - validation_started
     profile["total"] += perf_counter() - validation_started
@@ -394,7 +400,11 @@ def _generate_morph_surface(p, cancel_check, *, chunked, is_preview):
             set_generation_stage(f"morph surface block {index}/{total}")
             xyz = np.meshgrid(*(axis[start:stop + 1] for axis, start, stop in
                                 zip(axes, bounds[::2], bounds[1::2])), indexing="ij", sparse=True)
-            field, _, _, _ = evaluate_morph(*xyz, p, with_gradient=False)
+            if p.hybrid:
+                distance, _, _ = sample_morph_grid([c.ravel() for c in xyz], p)
+                field = distance - p.thickness / 2
+            else:
+                field, _, _, _ = evaluate_morph(*xyz, p, with_gradient=False)
             coordinates = np.broadcast_arrays(*xyz)
             # The grid already ends at the specimen faces, so no cap or clipping is needed.
             with use_surface_extractor(None):
@@ -412,7 +422,10 @@ def _generate_morph_surface(p, cancel_check, *, chunked, is_preview):
         view_axes = _view_axes(axes)
         view_shape = tuple(map(len, view_axes))
         view_xyz = np.meshgrid(*(axis[:] for axis in view_axes), indexing="ij", sparse=True)
-        _, _, eta, phi = evaluate_morph(*view_xyz, p, with_gradient=False)
+        if p.hybrid:
+            _, eta, phi = sample_morph_grid(view_axes, p)
+        else:
+            _, _, eta, phi = evaluate_morph(*view_xyz, p, with_gradient=False)
         profile = {"morph_thickness": 0., "morph_actual_density": 0., "mesh_spacing_mm": p.spacing,
                    "total": perf_counter() - started}
         if chunked:
@@ -441,7 +454,8 @@ def generate_morph_command(command):
     set_generation_stage("morph grid planning")
     _raise_if_cancelled(command.cancel_check)
     surface = normalized_tpms_morphology(command.values) == TPMS_SURFACE
-    values = (dict(command.values, morph_match_density=False, morph_thickness=1., density=0.)
+    values = (dict(command.values, morph_match_density=False, morph_thickness=(command.values.get("morph_thickness", 1.)
+                  if command.values.get("morph_material_1") == "Re-Entrant" else 1.), density=0.)
               if surface else command.values)
     p = MorphParameters.from_values(values)
     plates = None if surface else MorphPlates.from_values(values, p.dimensions)

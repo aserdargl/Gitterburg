@@ -97,12 +97,76 @@ pub struct MorphTransition {
     pub phase_shift: [f64; 3],
 }
 
+/// Checkerboard columns connected by inward-sloping struts along X and Y.
+/// Reflecting into one octant gives the nearest copy of every segment.
+struct ReEntrant {
+    span: f64,
+    rise: f64,
+    half_height: f64,
+    diameter_ratio: f64,
+    radius_offset: f64,
+}
+
+impl ReEntrant {
+    fn new(
+        ([angle, length, height, diameter, wall], matching): ([f64; 5], bool),
+    ) -> Result<Self, &'static str> {
+        let (sin, cos) = angle.to_radians().sin_cos();
+        let rise = length * sin;
+        if ![angle, length, height, diameter, wall]
+            .iter()
+            .all(|v| v.is_finite() && *v > 0.)
+            || angle >= 90.
+            || height <= 2. * rise
+        {
+            return Err(
+                "Use positive dimensions, 0 < angle < 90 and vertical length > 2 L sin(angle).",
+            );
+        }
+        Ok(Self {
+            span: length * cos,
+            rise,
+            half_height: height / 2.,
+            diameter_ratio: if matching { diameter / wall } else { 1. },
+            radius_offset: if matching { 0. } else { (wall - diameter) / 2. },
+        })
+    }
+
+    fn center_distance(&self, [x, y, z]: [f64; 3]) -> f64 {
+        let a = self.span;
+        let h = self.half_height;
+        let b = 2. * h - self.rise;
+        let fold = |v: f64, half: f64| ((v + half).rem_euclid(2. * half) - half).abs();
+        let (x, y, z) = (fold(x, a), fold(y, a), fold(z, b));
+        // Center even columns at z=0 to avoid isolated end caps. In the folded
+        // cell they run from 0 to h, odd columns from h-rise to b.
+        let corner = |u: f64, v: f64, w: f64| {
+            let dz = (w - h).max(0.);
+            let vertical = u * u + v * v + dz * dz;
+            let diagonal = |along: f64, side: f64| {
+                let t = ((along * a - (w - h) * self.rise) / (a * a + self.rise * self.rise))
+                    .clamp(0., 1.);
+                (along - t * a).powi(2) + side * side + (w - h + t * self.rise).powi(2)
+            };
+            vertical.min(diagonal(u, v)).min(diagonal(v, u))
+        };
+        // Two even corners own all four diagonals. Odd corners own the
+        // opposite verticals.
+        let odd_z = (b - h - z).max(0.);
+        corner(x, y, z)
+            .min(corner(a - x, a - y, z))
+            .min(((a - x).powi(2) + y * y).min(x * x + (a - y).powi(2)) + odd_z * odd_z)
+            .sqrt()
+    }
+}
+
 pub struct MorphField {
+    truss: Option<ReEntrant>,
     transition: MorphTransition,
-    first: FieldEvaluator<FieldGradient>,
+    first: Option<FieldEvaluator<FieldGradient>>,
     second: FieldEvaluator<FieldGradient>,
     first_frequency: [f64; 3],
-    second_frequency: f64,
+    second_frequency: [f64; 3],
     phase_shift: [f64; 3],
 }
 
@@ -119,6 +183,22 @@ impl MorphField {
         second_cell: f64,
         transition: MorphTransition,
     ) -> Result<Self, &'static str> {
+        Self::with_periods(materials, first_cells, [second_cell; 3], transition, None)
+    }
+
+    pub fn with_periods(
+        materials: [&str; 2],
+        first_cells: [f64; 3],
+        periods: [f64; 3],
+        transition: MorphTransition,
+        geometry: Option<([f64; 5], bool)>,
+    ) -> Result<Self, &'static str> {
+        let truss = geometry.map(ReEntrant::new).transpose()?;
+        if (materials[0] == "Re-Entrant") != truss.is_some()
+            || (truss.is_some() && transition.phase_material != 1)
+        {
+            return Err("Re-Entrant requires strut parameters and phase on material 2.");
+        }
         let [start, end] = transition.interval;
         let valid_blend = match transition.fixed_blend {
             Some(ratio) => (0.0..=1.0).contains(&ratio),
@@ -129,17 +209,22 @@ impl MorphField {
         }
         if !first_cells
             .into_iter()
-            .chain([second_cell])
+            .chain(periods)
             .all(|v| v > 0.0 && v.is_finite())
         {
             return Err("Morph cell sizes must be positive and finite.");
         }
         Ok(Self {
-            first: gradient_evaluator_for(materials[0]).ok_or("Unknown primary TPMS material.")?,
+            first: if truss.is_some() {
+                None
+            } else {
+                Some(gradient_evaluator_for(materials[0]).ok_or("Unknown primary TPMS material.")?)
+            },
+            truss,
             second: gradient_evaluator_for(materials[1])
                 .ok_or("Unknown secondary TPMS material.")?,
             first_frequency: first_cells.map(|cell| TAU / cell),
-            second_frequency: TAU / second_cell,
+            second_frequency: periods.map(|v| TAU / v),
             phase_shift: transition.phase_shift.map(|ratio| TAU * ratio),
             transition,
         })
@@ -225,15 +310,42 @@ impl MorphField {
                 });
                 evaluate(x, y, z)
             };
-        let first = || material(first_angles, self.first_frequency, 0, self.first);
+        let first = || {
+            material(
+                first_angles,
+                self.first_frequency,
+                0,
+                self.first.expect("TPMS material"),
+            )
+        };
         let second = || {
             material(
-                point.map(|v| v * self.second_frequency),
-                [self.second_frequency; 3],
+                std::array::from_fn(|i| point[i] * self.second_frequency[i]),
+                self.second_frequency,
                 1,
                 self.second,
             )
         };
+        if let Some(cell) = &self.truss {
+            let sheet = second();
+            let norm = sheet.partials.iter().map(|v| v * v).sum::<f64>().sqrt();
+            let epsilon = self
+                .second_frequency
+                .into_iter()
+                .fold(f64::INFINITY, f64::min)
+                * 1e-6;
+            let distance = sheet.value.abs() / norm.max(epsilon);
+            // The mesh solver subtracts half the trial wall thickness. Divide
+            // by the positive local radius factor to preserve the zero set of
+            // (1-w)(D_strut-d/2) + w(D_sheet-t/2) for every density trial.
+            let scale = (1. - blend) * cell.diameter_ratio + blend;
+            return (
+                ((1. - blend) * (cell.center_distance(point) + cell.radius_offset)
+                    + blend * distance)
+                    / scale,
+                phase.value,
+            );
+        }
         let field = match self.transition.variant {
             MorphVariant::FirstMaterial => first(),
             MorphVariant::SecondMaterial => second(),

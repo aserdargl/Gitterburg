@@ -13,6 +13,19 @@ from ui_components.gui_slices import drain_slices
 PREFIX = "morph_"
 
 
+def _extra_geometry(app):
+    values = {}
+    if app.inputs["morph_material_1"].currentText() == "Re-Entrant":
+        for name in ("angle", "inclined", "vertical", "diameter"):
+            values[PREFIX + name] = app.get_val(PREFIX + name)
+    if app.inputs["morph_independent_periods"].isChecked():
+        values["morph_independent_periods"] = True
+        for axis in "xyz":
+            key = "morph_period_" + axis
+            values[key] = app.get_val(key)
+    return values
+
+
 def field_key(key):
     suffix = {"length": "lx", "width": "ly", "height": "lz", "mesh": "mesh", "cell": "cell"}.get(key)
     return f"{MORPH_MODE}_{suffix}" if suffix else PREFIX + key
@@ -34,10 +47,13 @@ def _collect_morph_geometry(app):
         "morph_variant": VARIANTS[app.inputs["morph_variant"].currentIndex()],
         "morph_phase_enabled": app.inputs["morph_phase_enabled"].isChecked(),
         "morph_full_transition": app.inputs["morph_extent"].currentIndex() == 1,
+        **_extra_geometry(app),
         "morph_material_1": app.inputs["morph_material_1"].currentText(),
         "morph_material_2": app.inputs["morph_material_2"].currentText(),
         "morph_cell_2": dimensions["cell"],
-        "tpms": app.inputs["morph_material_1"].currentText(), "lattice_family": "tpms", "boundary": "Cuboid", "radius": 0.,
+        "tpms": (app.inputs["morph_material_2"].currentText()
+                 if app.inputs["morph_material_1"].currentText() == "Re-Entrant"
+                 else app.inputs["morph_material_1"].currentText()), "lattice_family": "tpms", "boundary": "Cuboid", "radius": 0.,
     }
 
 
@@ -74,7 +90,7 @@ class MorphPageMixin:
 
         scroll, _, layout = self._make_scroll_page()
         title, subtitle = self._add_mode_page_header(
-            layout, MORPH_MODE, "Transition between two selected TPMS materials.")
+            layout, MORPH_MODE, "Blend two TPMS fields or a Re-Entrant truss and a TPMS sheet.")
         title.setText("Morph")
         materials = self._make_group("Dimensions")
         geometry = self._make_group("Morphing")
@@ -91,7 +107,7 @@ class MorphPageMixin:
             yield from self.group_empty_inspector_steps(MORPH_MODE, scroll)
         for index, default in ((1, "Gyroid"), (2, SCHWARZ_DIAMOND_NAME)):
             self.add_input(materials.layout(), f"morph_material_{index}", f"Material {index}",
-                           is_dropdown=True, combo_items=list(TPMS_FUNCTIONS), wide=172)
+                           is_dropdown=True, combo_items=list(TPMS_FUNCTIONS) + (["Re-Entrant"] if index == 1 else []), wide=172)
             self.app.inputs[f"morph_material_{index}"].setCurrentText(default)
             yield
         sample = materials
@@ -105,6 +121,18 @@ class MorphPageMixin:
         self.app.inputs[field_key("mesh")].setText("0.20")
         form = geometry.layout()
         self.add_input(sample.layout(), field_key("cell"), "Unit-cell size", 10, "mm")
+        for key, label, value, unit in (
+            ("angle", "Inward angle", 25, "deg"), ("inclined", "Inclined length", 5, "mm"),
+            ("vertical", "Vertical length", 8, "mm"), ("diameter", "Strut diameter", 1, "mm"),
+        ):
+            self.add_input(materials.layout(), PREFIX + key, label, value, unit)
+        set_field_tooltip("morph_angle", "Measured down from horizontal. Vertical length must exceed 2 L sin(angle).")
+        set_field_tooltip("morph_diameter", "Fixed wall: actual diameter. Density matching: diameter at 1 mm wall thickness.")
+        independent = QCheckBox("Material 2: independent XYZ periods")
+        self.app.inputs["morph_independent_periods"] = independent
+        materials.layout().addWidget(independent)
+        for axis in "xyz":
+            self.add_input(materials.layout(), "morph_period_" + axis, "Period " + axis.upper(), 10, "mm")
         self.add_input(form, "morph_blend_mode", "Blend mode", is_dropdown=True,
                        combo_items=["Graded transition", "Fixed blend"], wide=172)
         self.add_input(form, "morph_blend_ratio", "Blend ratio", 50, "%")
@@ -218,6 +246,20 @@ class MorphPageMixin:
                 "Strength of the extra spatial phase modulation, in radians; separate from fixed X/Y/Z shifts.\n"
                 + reason)
 
+        def update_structure(*_):
+            hybrid = self.app.inputs["morph_material_1"].currentText() == "Re-Entrant"
+            for key in ("angle", "inclined", "vertical", "diameter"):
+                self.app.input_meta[PREFIX + key]["row"].setVisible(hybrid)
+            for axis in "xyz":
+                self.app.input_meta["morph_period_" + axis]["row"].setVisible(independent.isChecked())
+            target = self.app.inputs["morph_phase_target"]
+            if hybrid:
+                target.setCurrentIndex(1)
+            target.setEnabled(not hybrid)
+
+        independent.toggled.connect(update_structure)
+        self.app.inputs["morph_material_1"].currentTextChanged.connect(update_structure)
+        update_structure()
         self.app.inputs["morph_variant"].currentIndexChanged.connect(update_phase_controls)
         self.app.inputs["morph_phase_enabled"].toggled.connect(update_phase_controls)
         update_phase_controls()

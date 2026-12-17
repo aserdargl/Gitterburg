@@ -37,14 +37,34 @@ class MorphParameters:
     phase_target: int = 2
     phase_shift: tuple[float, float, float] = (0., 0., 0.)
 
+    periods: tuple[float, float, float] | None = None
+    angle: float = 25.
+    inclined: float = 5.
+    vertical: float = 8.
+    diameter: float = 1.
+
+    @property
+    def hybrid(self):
+        return self.material_1 == "Re-Entrant"
+
     def __post_init__(self):
+        if self.periods is not None and (len(self.periods) != 3 or
+                not all(math.isfinite(v) and v > 0 for v in self.periods)):
+            raise ValueError("Material 2 periods must be positive and finite.")
+        if self.hybrid:
+            object.__setattr__(self, "phase_target", 2)
+            if not all(math.isfinite(v) and v > 0 for v in
+                       (self.angle, self.inclined, self.vertical, self.diameter)):
+                raise ValueError("Re-Entrant dimensions and angle must be positive and finite.")
+            if self.angle >= 90 or self.vertical <= 2*self.inclined*math.sin(math.radians(self.angle)):
+                raise ValueError("Use angle < 90 degrees and vertical length > 2 L sin(angle).")
         if self.phase_target not in (1, 2) or len(self.phase_shift) != 3:
             raise ValueError("Choose a phase material and three phase shift ratios.")
         numbers = (*self.phase_shift, *self.dimensions, self.cell, self.blend_ratio,
                    self.amplitude, self.spacing, self.target, self.thickness)
         if len(self.dimensions) != 3 or not all(math.isfinite(x) for x in numbers):
             raise ValueError("Morph parameters must be finite, with three dimensions.")
-        if self.material_1 not in TPMS_FUNCTIONS or self.material_2 not in TPMS_FUNCTIONS:
+        if (not self.hybrid and self.material_1 not in TPMS_FUNCTIONS) or self.material_2 not in TPMS_FUNCTIONS:
             raise ValueError("Unknown TPMS material.")
         if self.cell_2 is not None and (not math.isfinite(self.cell_2) or self.cell_2 <= 0):
             raise ValueError("Material 2 cell size must be positive and finite.")
@@ -76,6 +96,12 @@ class MorphParameters:
             spacing=float(values["mesh"]), target=float(values["density"]) / 100,
             match_density=bool(values.get("morph_match_density", True)),
             thickness=float(values.get("morph_thickness", 1.)),
+            periods=tuple(float(values[f"morph_period_{a}"]) for a in "xyz")
+            if values.get("morph_independent_periods", False) else None,
+            angle=float(values.get("morph_angle", 25.)),
+            inclined=float(values.get("morph_inclined", 5.)),
+            vertical=float(values.get("morph_vertical", 8.)),
+            diameter=float(values.get("morph_diameter", 1.)),
             material_1=values.get("morph_material_1", "Gyroid"),
             material_2=values.get("morph_material_2", SCHWARZ_DIAMOND_NAME),
             cell_2=float(values["morph_cell_2"]) if "morph_cell_2" in values else None,
@@ -88,12 +114,21 @@ class MorphParameters:
 def sample_morph_grid(axes, p: MorphParameters):
     """Return wall distance, blend, and phase on a rectilinear grid."""
     native = _RUST_BACKEND.tpms_morph_sampler()
+    extra = {}
+    if p.hybrid or p.periods is not None:
+        if native is None or "periods" not in (getattr(native, "__text_signature__", "") or ""):
+            raise ValueError("Install the current Gitterburg Rust extension for Re-Entrant or XYZ periods.")
+        extra["periods"] = p.periods
+        if p.hybrid:
+            # Density mode scales the entered diameter relative to a 1 mm reference sheet.
+            extra["geometry"] = ((p.angle, p.inclined, p.vertical, p.diameter,
+                                 1. if p.match_density else p.thickness), p.match_density)
     if native is not None:
         return native(
             tuple(np.ascontiguousarray(axis, dtype=np.float64) for axis in axes),
             (p.material_1, p.material_2), (p.cell, p.cell if p.cell_2 is None else p.cell_2),
             p.variant, "XYZ".index(p.axis), (p.start, p.end),
-            p.amplitude, p.phase_target, p.phase_shift, p.blend_ratio if p.fixed_blend else None,
+            p.amplitude, p.phase_target, p.phase_shift, p.blend_ratio if p.fixed_blend else None, **extra,
         )
     coordinates = np.meshgrid(*axes, indexing="ij", sparse=True)
     field, gradient, eta, phi = evaluate_morph(*coordinates, p)
@@ -160,14 +195,15 @@ def evaluate_morph(x, y, z, p: MorphParameters, *, with_gradient=True):
         dphi = [phi, phi, phi]
     k2 = 2 * np.pi / (p.cell_2 if p.cell_2 is not None else p.cell)
     def material_field(name, scale, target):
-        shifted = [scale * c for c in coords]
+        frequencies = [2 * np.pi / v for v in p.periods] if target == 2 and p.periods else [scale]*3
+        shifted = [freq * c for freq, c in zip(frequencies, coords)]
         if p.phase_target == target:
             shifted = [c + 2 * np.pi * ratio for c, ratio in zip(shifted, p.phase_shift)]
             shifted[2] = shifted[2] + phi
         if not with_gradient:
             return TPMS_FUNCTIONS[name](*shifted), None
         value, partials = _field_gradient(name, shifted)
-        gradient = [scale * item for item in partials]
+        gradient = [freq * item for freq, item in zip(frequencies, partials)]
         if p.phase_target == target:
             gradient = [gradient[i] + partials[2] * dphi[i] for i in range(3)]
         return value, gradient

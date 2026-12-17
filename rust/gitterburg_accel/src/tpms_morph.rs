@@ -159,6 +159,8 @@ pub fn sample_tpms_morph_grid<'py>(
     phase_target: usize,
     phase_shift: [f64; 3],
     fixed_blend: Option<f64>,
+    periods: Option<[f64; 3]>,
+    geometry: Option<([f64; 5], bool)>,
 ) -> PyResult<MorphGrid<'py>> {
     let variant = match variant {
         "Normal" => MorphVariant::Normal,
@@ -171,10 +173,10 @@ pub fn sample_tpms_morph_grid<'py>(
     let phase_material = phase_target
         .checked_sub(1)
         .ok_or_else(|| value_error("Unknown phase target."))?;
-    let field = MorphField::new(
+    let field = MorphField::with_periods(
         [&materials[0], &materials[1]],
         [cells[0]; 3],
-        cells[1],
+        periods.unwrap_or([cells[1]; 3]),
         MorphTransition {
             axis,
             variant,
@@ -184,6 +186,7 @@ pub fn sample_tpms_morph_grid<'py>(
             phase_material,
             phase_shift,
         },
+        geometry,
     )
     .map_err(value_error)?;
     let [x, y, z] = &axes;
