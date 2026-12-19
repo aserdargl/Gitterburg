@@ -172,6 +172,12 @@ class ModePageBuilder(
             return
 
 
+    def _create_weave_page(self):
+        from .weave_page import WeaveEditor
+
+        self.app.weave_editor = WeaveEditor(self)
+        return self.app.weave_editor.page
+
     def _create_plate_page(self, mode):
         return _create_plate_page_helper(self, mode)
 

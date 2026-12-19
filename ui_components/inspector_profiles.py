@@ -6,32 +6,12 @@ from modules.printing.catalog import TAB_BY_MODE as PRINTING_TAB_BY_MODE
 WORKSPACE_BY_MODE = {mode: workspace for workspace, modes in SUB_TABS.items() for mode in modes}
 
 DEFAULT_PROFILE = (
-    ("structure", ("parameters", "unit_cell", "regions", "pattern")),
+    ("structure", ("parameters", "unit_cell", "pattern")),
     ("boundary", ("sample",)),
     ("advanced", ()),
 )
 
 WORKSPACE_PROFILES = {
-    "porous": (
-        ("parameters", ("parameters",)),
-        ("boundary", ("sample",)),
-        ("analysis", ()),
-    ),
-    "multiple": (
-        ("workspace", ("workspace",)),
-        ("structure", ("parameters", "porous", "variant_buttons", "variants")),
-        ("advanced", ()),
-    ),
-    "fusion": (
-        ("composition", ("regions", "parameters", "unit_cell")),
-        ("placement", ("sample",)),
-        ("advanced", ()),
-    ),
-    "advanced": (
-        ("equation", ("equation", "parameters")),
-        ("boundary", ("sample",)),
-        ("analysis", ()),
-    ),
     "texture": (
         ("select_surface", ("selection",)),
         (None, ("resolution",)),
@@ -53,17 +33,13 @@ WORKSPACE_PROFILES = {
 }
 
 MODE_PROFILES = {
-    "Gyroid-Diamond Morphing": (
-        ("dimensions", ("sample",)),
-        ("structure", ("morph",)),
+    "Weave": ((None, ("body",)), (None, ("network",)), (None, ("solid",)), (None, ("thickness",)), (None, ("fem",)), (None, ("wrap",)), (None, ("cut",)), (None, ("frame",)), (None, ("straps",)), (None, ("surfaces",)), (None, ("density",)), (None, ("profile",)), (None, ("axis",)), (None, ("modifiers",)), (None, ("ffd",)), (None, ("sketch",)), (None, ("spline",)), (None, ("links",))),
+    "Architecture Regions": (
+        ("structure", ("parameters", "regions")),
+        *DEFAULT_PROFILE[1:],
     ),
     "Region Studio": (("source", ("source",)), ("regions", ("regions",))),
     "Contacts": (("contacts", ("contacts",)),),
-    "Custom Field": (
-        ("equation", ("equation", "parameters", "unit_cell")),
-        ("boundary", ("sample",)),
-        ("advanced", ()),
-    ),
 }
 
 

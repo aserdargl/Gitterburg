@@ -46,6 +46,9 @@ class MainWindowProjectRestoreMixin:
             self._refresh_workspace_object_list()
         self._reset_texture_history()
         version = int(state.get("version", 1) or 1)
+        if state.get("weave") or getattr(self, "weave_editor", None):
+            self._ensure_mode_page("Weave")
+            self.weave_editor.restore(state.get("weave"), warnings)
         self._restore_project_values(state, version, warnings)
         self.apply_language()
         return warnings
@@ -75,6 +78,10 @@ class MainWindowProjectRestoreMixin:
         gradient = state.get("gradient_mode", "density")
         self._set_gradient_mode(gradient if gradient in {"density", "cell_pitch"} else "density")
         yield
+        for tree in getattr(self, "family_trees", {}).values():
+            for mode in (state.get(tree.state_key) or {}).get("features", {}):
+                if mode in tree.modes:
+                    yield from self._ensure_mode_page_steps(mode)
         yield from self._restore_project_inputs_steps(state, version)
         self._restore_coordinate_systems(state)
         self._restore_imported_geometry(state, warnings)
@@ -83,6 +90,11 @@ class MainWindowProjectRestoreMixin:
         for mode in self.all_modes:
             if self._is_fusion_mode(mode) or mode == CORE_LAYERS_MODE:
                 yield from self._restore_sequential_steps(mode, fusion.get(mode, {}), "Structure ")
+        if state.get("weave") or getattr(self, "weave_editor", None):
+            yield from self._ensure_mode_page_steps("Weave")
+            self.weave_editor.restore(state.get("weave"), warnings)
+        for tree in getattr(self, "family_trees", {}).values():
+            tree.restore(state)
         yield from self._restore_project_navigation_steps(state)
         yield
         self._restore_project_appearance(state, version)
@@ -149,10 +161,16 @@ class MainWindowProjectRestoreMixin:
         self._ensure_mode_page("Gradient")
         gradient_mode = state.get("gradient_mode", "density")
         self._set_gradient_mode(gradient_mode if gradient_mode in {"density", "cell_pitch"} else "density")
+        for tree in getattr(self, "family_trees", {}).values():
+            for mode in (state.get(tree.state_key) or {}).get("features", {}):
+                if mode in tree.modes:
+                    self._ensure_mode_page(mode)
         self._restore_project_inputs(state, version)
         self._restore_coordinate_systems(state)
         self._restore_imported_geometry(state, warnings)
         self._restore_fusion_states(state)
+        for tree in getattr(self, "family_trees", {}).values():
+            tree.restore(state)
         self._restore_project_navigation(state)
         self._restore_project_appearance(state, version)
         self._restore_boundary_controls()
@@ -336,6 +354,9 @@ class MainWindowProjectRestoreMixin:
             self._tpms_default_pending_modes = set(self.sub_tabs_by_main[main_tab])
         self._leave_current_mode(mode)
         self.current_main_tab = main_tab
+        if main_tab in getattr(self, "family_trees", {}):
+            from .family_feature_state import apply_pages
+            apply_pages(self.family_trees[main_tab])
         self.current_mode = self.live_preview_mode = mode
         self.navigation_builder.refresh_sub_tabs()
         yield

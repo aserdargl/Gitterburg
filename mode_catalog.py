@@ -49,9 +49,11 @@ TPMS_MAIN_TAB_ID = TPMS_MAIN_TAB[0]
 MAIN_TABS = [
     TRUSS_MAIN_TAB,
     TPMS_MAIN_TAB,
+    ("morph", "Morph"),
     POROUS_MAIN_TAB,
     (MULTIPLE_MAIN_TAB, MULTIPLE_MODE),
     ("fusion", "Fusion"),
+    ("weave", "Weave"),
     ("advanced", "Advanced"),
     CAD_MAIN_TAB,
     TEXTURE_MAIN_TAB,
@@ -60,6 +62,8 @@ MAIN_TABS = [
 ]
 
 SUB_TABS = {
+    "morph": ["Gyroid-Diamond Morphing"],
+    "weave": ["Weave"],
     "advanced": [
         "Equation",
         "Weierstrass Parametric",
@@ -88,6 +92,7 @@ PLACEHOLDER_MODES = {
 }
 
 NON_GENERATIVE_MODES = {
+    "Weave",
     *PRINTING_NON_GENERATIVE,
     *TEXTURE_NON_GENERATIVE,
 }

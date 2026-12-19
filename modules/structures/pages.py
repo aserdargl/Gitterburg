@@ -190,11 +190,9 @@ def standard_page_steps(self, mode, prepared=None):
     elif parameters_layout.count() > 0:
         layout.addWidget(parameters)
     yield
-    if mode == "Gradient" and hasattr(self.app, "_gradient_parameter_host"):
-        self.app._gradient_parameter_host.setProperty(STRUCTURE_CONTROL, True)
-        layout.addWidget(self.app._gradient_parameter_host)
-    yield
     layout.addWidget(sample)
+    if mode == "Gradient" and hasattr(self.app, "_gradient_parameter_host"):
+        layout.addWidget(self.app._gradient_parameter_host)
     yield
     if mode in getattr(self.app, "coordinate_system_selectors", {}):
         layout.addWidget(coord_note)

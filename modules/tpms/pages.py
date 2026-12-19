@@ -165,6 +165,8 @@ class TPMSPageMixin(MorphPageMixin):
 
         parameters = self._make_group(PAGE_TITLES["EN"]["parameters"])
         parameters_layout = parameters.layout()
+        morphology_selector = self.app.tpms_morphology_selectors[mode]
+        parameters_layout.addWidget(morphology_selector, alignment=Qt.AlignmentFlag.AlignLeft)
         self._add_density_mode_input(
             parameters_layout,
             "Custom Field",
@@ -174,9 +176,6 @@ class TPMSPageMixin(MorphPageMixin):
             thickness_default=1.0,
         )
         self.add_input(parameters_layout, "cf_cell", "Unit Cell Size", 1, "mm")
-        unit_cell_group = self._build_unit_cell_group(mode, ["cf_cell"])
-        if unit_cell_group is not None:
-            layout.addWidget(unit_cell_group)
         layout.addWidget(parameters)
         yield
 
@@ -235,12 +234,11 @@ class TPMSPageMixin(MorphPageMixin):
             "subtitle": subtitle,
             "section_titles": {
                 "equation": equation_group,
-                "unit_cell": unit_cell_group,
                 "parameters": parameters,
                 "twist": twist_group,
                 "sample": sample,
             },
-            "groups": [g for g in [equation_group, unit_cell_group, parameters, twist_group, sample] if g is not None],
+            "groups": [equation_group, parameters, twist_group, sample],
         }
         self.app.update_radius_state(mode)
         layout.addStretch()

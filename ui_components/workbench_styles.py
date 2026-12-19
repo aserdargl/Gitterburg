@@ -5,7 +5,7 @@ from PySide6.QtGui import QColor
 from constants import C_BG_PANEL, C_BORDER, C_BTN_GREEN, C_BTN_BLUE, C_BTN_RED
 from .datenburg_theme import graphcalc_workbench_surface_stylesheet
 from resources import image_asset_path
-from .button_styles import raised_button_stylesheet
+from .button_styles import menu_popup_style, raised_button_stylesheet
 from .desktop_button_appearance import (
     BLUE_BUTTON_EDGE, BLUE_BUTTON_FACE, GREEN_BUTTON_EDGE, GREEN_BUTTON_FACE, button_face_gradient,
 )
@@ -182,36 +182,11 @@ def workbench_stylesheet() -> str:
             padding: 0px;
         }
         QPushButton#PrimaryWorkbenchAction:hover { background: #0F5FAD; }
-        QMenu { border: 1px solid #8E8E8E; padding: 2px; }
-        QMenu::item { min-height: 24px; padding: 2px 22px; }
-        QMenu::item:selected { background: #DCEEFF; color: #111111; }
-    """ + graphcalc_workbench_surface_stylesheet()
+    """ + menu_popup_style() + graphcalc_workbench_surface_stylesheet()
 
 
 def workspace_objects_menu_stylesheet() -> str:
-    """Match the GraphCalc Edit command popup."""
-    return """
-        QMenu#workspaceObjectsMenu {
-            background: #F8FAFC;
-            border: 1px solid #334155;
-            border-radius: 8px;
-            padding: 4px;
-            font-family: "Segoe UI";
-            font-size: 11px;
-        }
-        QMenu#workspaceObjectsMenu::item {
-            color: #111827;
-            border: 1px solid transparent;
-            border-radius: 4px;
-            min-height: 20px;
-            padding: 3px 22px 3px 10px;
-        }
-        QMenu#workspaceObjectsMenu::item:selected {
-            background: #E2E8F0;
-            border-color: #CBD5E1;
-            color: #0F172A;
-        }
-        QMenu#workspaceObjectsMenu::item:disabled { color: #94A3B8; }
+    return menu_popup_style(selector="QMenu#workspaceObjectsMenu") + """
         QMenu#workspaceObjectsMenu::indicator {
             width: 6px;
             height: 6px;
@@ -221,10 +196,5 @@ def workspace_objects_menu_stylesheet() -> str:
             background: #2563EB;
             border: 1px solid #1D4ED8;
             border-radius: 3px;
-        }
-        QMenu#workspaceObjectsMenu::separator {
-            height: 1px;
-            background: #334155;
-            margin: 4px 6px;
         }
     """

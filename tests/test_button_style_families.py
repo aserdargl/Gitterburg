@@ -340,7 +340,7 @@ class ButtonStyleFamiliesTest(unittest.TestCase):
                 return inspect(self, pos)
         with patch("ui_components.region_studio_visual_sync_mixin.QMenu", Menu):
             RegionStudioVisualSyncMixin._region_studio_show_color_menu(host, {"color_chip": QPushButton()})
-        self.assertEqual([menu_popup_style(bg="#FFFFFF", text="#18212F", border="#D5DFEA", selected="#DEE4D6", selected_text="#0F172A", hover="#E8F0FA", item_height=20)], captured)
+        self.assertEqual([menu_popup_style()], captured)
 
 
 if __name__ == "__main__":

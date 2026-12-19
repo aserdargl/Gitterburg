@@ -10,7 +10,7 @@ from core.surface_extraction_context import active_surface_extractor
 from core.tiled_generation_context import use_tiled_generation
 from services.disk_mesh_chunks import DiskMeshChunks, transient_staging_bytes
 from services.disk_porous_fields import DiskPorousFields
-from services.fdm_layer_quantizer import quantize_vertices_to_fdm_layers
+from services.advanced_porous_model_builder import finish_vertices, generated_transform
 from services.mesh_chunk import MeshChunk
 from services.model_entities import GeneratedModel
 from services.model_service_fields import _raise_if_cancelled,set_generation_stage
@@ -191,7 +191,7 @@ def _build_binary_model(binary,visual,runner,generator,values,target,cancel_chec
                     vertices, faces = state.extract(signed, *xyz)
                 state.mask=mask
                 state.peak_points=max(state.peak_points,signed.size)
-                vertices=quantize_vertices_to_fdm_layers(vertices,values)
+                vertices=finish_vertices(vertices,values,state.lengths)
                 raw.append(MeshChunk(vertices,faces))
                 visible=visual.read(np.ix_(*indices))
                 model=GeneratedModel(vertices,faces,MeshStats(0.,1.,0.,0.),0.,visible,runner.label,
@@ -205,6 +205,7 @@ def _build_binary_model(binary,visual,runner,generator,values,target,cancel_chec
                 break
             state.resolve()
         result=_finish_model(first,raw,state,generator.key,values,reporter,cancel_check,started)
+        result.solid_point_transform = generated_transform(values, state.lengths)
         density=state.solid/state.valid if state.valid else 0.
         spacing=state.lengths/np.maximum(np.asarray(state.shape)-1,1)
         result.stats=MeshStats(density,1-density,state.solid*float(prod(spacing)),result.stats.surface_area)

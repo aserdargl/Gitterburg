@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import tau
 from typing import Any
 
@@ -47,6 +47,7 @@ from services.model_service_fields import (
 from services.rbf_equation_field import evaluate_default_rbf_field
 from services.unit_cell_metric import transform_lattice_phase_coordinates
 from services.phase_origin import shifted_phase_coordinates
+from services.truss_chain import SIMPLE, shear_coordinates
 from services.weierstrass_surfaces import (
     WEIERSTRASS_IMPLICIT_MODE,
     WEIERSTRASS_PARAMETRIC_MODE,
@@ -100,6 +101,19 @@ def evaluate_model_field(input_data: FieldEvaluationInput) -> FieldEvaluationRes
     """Evaluate the scalar field for a generation mode."""
     custom_parameters = parse_custom_parameters(input_data.values.get("custom_parameters", ""))
     custom_globals = _custom_globals(input_data, custom_parameters)
+    chain = input_data.values.get("truss_chain", ())
+    if chain and input_data.mode in SIMPLE:
+        coords = _lattice_phase_coordinates(input_data)
+        if "Shift" in chain:
+            coords = shear_coordinates(*coords, input_data.values)
+        transformed = replace(input_data, eval_x_grid=coords[0], eval_y_grid=coords[1], eval_z_grid=coords[2])
+        if input_data.values.get("custom_enabled"):
+            result = _enabled_custom_field(transformed, custom_parameters, custom_globals)
+        else:
+            result = _lattice_field_at(transformed, *coords)
+        if "Hierarchic" in chain:
+            return _hierarchic_field(transformed, result.field_values)
+        return result
     if input_data.mode == "Equation":
         return _equation_surface_field(input_data, custom_parameters)
     if input_data.mode == WEIERSTRASS_PARAMETRIC_MODE:
@@ -216,6 +230,13 @@ def _enabled_custom_field(input_data: FieldEvaluationInput, custom_parameters: d
 
 def _standard_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
     mode = input_data.mode
+    if mode in ("Voronoi Cell", "Advanced Voronoi") and input_data.values.get("porous_shift"):
+        # Shear sample coordinates while retaining the original seeds and envelope.
+        coords = (input_data.eval_real_x, input_data.eval_real_y, input_data.eval_real_z)
+        center = tuple(length * 0.5 for length in input_data.lengths)
+        shifted = shear_coordinates(*(v - c for v, c in zip(coords, center)), input_data.values)
+        x, y, z = (v + c for v, c in zip(shifted, center))
+        input_data = replace(input_data, eval_real_x=x, eval_real_y=y, eval_real_z=z)
     if mode == "Voronoi Cell":
         return _voronoi_field(input_data)
     if mode == "Stochastic Foam":
@@ -232,7 +253,10 @@ def _standard_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
 
 
 def _lattice_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
-    x_grid, y_grid, z_grid = _lattice_phase_coordinates(input_data)
+    return _lattice_field_at(input_data, *_lattice_phase_coordinates(input_data))
+
+
+def _lattice_field_at(input_data, x_grid, y_grid, z_grid):
     custom_field = _saved_custom_field(input_data, input_data.values["tpms"], x_grid, y_grid, z_grid)
     if custom_field is not None:
         return FieldEvaluationResult(_with_lattice_variant(input_data, custom_field))
@@ -357,19 +381,10 @@ def _combined_backend(backends: list[str]) -> str:
 
 def _shift_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
     values = input_data.values
-    shear = np.tan(np.radians(values["shift_angle"]))
-    axis = values.get("shift_axis", "Z")
-    field = _shifted_lattice(input_data, shear, axis)
+    coordinates = shear_coordinates(input_data.eval_x_grid, input_data.eval_y_grid,
+                                    input_data.eval_z_grid, values)
+    field = _family_field(input_data, *coordinates)
     return FieldEvaluationResult(field)
-
-
-def _shifted_lattice(input_data: FieldEvaluationInput, shear: float, axis: str) -> np.ndarray:
-    x_grid, y_grid, z_grid = input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid
-    if axis == "X":
-        return _family_field(input_data, x_grid, y_grid + shear * x_grid, z_grid + shear * x_grid)
-    if axis == "Y":
-        return _family_field(input_data, x_grid + shear * y_grid, y_grid, z_grid + shear * y_grid)
-    return _family_field(input_data, x_grid + shear * z_grid, y_grid + shear * z_grid, z_grid)
 
 
 def _family_field(
@@ -384,10 +399,11 @@ def _family_field(
     return _with_lattice_variant(input_data, field)
 
 
-def _hierarchic_field(input_data: FieldEvaluationInput) -> FieldEvaluationResult:
+def _hierarchic_field(input_data: FieldEvaluationInput, field_a=None) -> FieldEvaluationResult:
     values = input_data.values
     ratio = values["primary_cell"] / values["secondary_cell"]
-    field_a = _family_field(input_data, input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid)
+    if field_a is None:
+        field_a = _family_field(input_data, input_data.eval_x_grid, input_data.eval_y_grid, input_data.eval_z_grid)
     field_b, label = _secondary_hierarchic_field(input_data, ratio)
     field = (1 - values["blend_ratio"]) * field_a + values["blend_ratio"] * (field_a * np.sign(field_b))
     return FieldEvaluationResult(field, visualization_label=label)

@@ -131,6 +131,10 @@ class MainWindowProjectStateMixin(MainWindowProjectRestoreMixin):
     def _project_state_payload(self, inputs: dict, hybrid_state: dict, fusion_states: dict) -> dict:
         return {
             "version": 5,
+            "porous_features": self.porous_features.snapshot() if hasattr(self, "porous_features") else None,
+            "tpms_features": self.tpms_features.snapshot() if hasattr(self, "tpms_features") else None,
+            "truss_features": self.truss_features.snapshot() if hasattr(self, "truss_features") else None,
+            "weave": self.weave_editor.snapshot() if getattr(self, "weave_editor", None) else None,
             "language": self.current_language,
             "main_tab_id": self.current_main_tab,
             "sub_tab_id": self.current_mode,

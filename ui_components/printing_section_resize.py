@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QScrollArea, QTreeWidget, QVB
 
 from constants import C_BORDER, C_BTN_BLUE
 from services.app_data_paths import app_data_file
+from ui_components.gui_slices import drain_slices
 
 
 MIN_BODY_HEIGHT = 48
@@ -13,6 +14,10 @@ KEYBOARD_STEP = 16
 
 
 def enable_printing_section_resize(mode, sections):
+    drain_slices(enable_printing_section_resize_steps(mode, sections))
+
+
+def enable_printing_section_resize_steps(mode, sections):
     path = app_data_file("printing_inspector.ini", create_parent=False)
     settings = QSettings(str(path), QSettings.Format.IniFormat)
     for name, group in sections.items():
@@ -21,6 +26,7 @@ def enable_printing_section_resize(mode, sections):
         body.scroll.setWidget(body.content)
         if name not in {"plate", "objects"}:
             body.content.layout().addStretch()
+        yield
 
 
 class PrintingSectionTree(QTreeWidget):

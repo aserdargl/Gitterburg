@@ -14,6 +14,7 @@ from .workbench_styles import inspector_section_stylesheet
 STRUCTURE_CONTROL = "latticeStructureControl"
 CELL_CONTROL = "latticeCellControl"
 SAMPLE_CONTROL = "latticeSampleControl"
+PREVIOUS_SECTION_TITLES = "previousInspectorSectionTitles"
 STRUCTURE, SAMPLE = 0, 1
 SECTION_SPACING = 4
 FORM_SPACING = 3
@@ -35,6 +36,7 @@ class CompactInspector:
         host_layout.setContentsMargins(0, 0, 0, 0)
         host_layout.setSpacing(SECTION_SPACING)
         self.headings = []
+        self._section_captions = {}
         self.panels = [self._add_panel(host_layout) for _ in self.profile]
         self.set_language(language)
         if not incremental:
@@ -47,8 +49,8 @@ class CompactInspector:
 
     def group_steps(self):
         yield from self._populate_steps()
-        for panel, heading in zip(self.panels, self.headings):
-            self._present_panel(panel, heading)
+        for panel, heading, (key, _) in zip(self.panels, self.headings, self.profile):
+            self._present_panel(panel, heading, key)
             yield
             for widget in _layout_widgets(panel):
                 if isinstance(widget, (CollapsibleGroupBox, StaticSectionGroupBox)):
@@ -71,7 +73,7 @@ class CompactInspector:
         host_layout.addWidget(frame)
         return layout
 
-    def _present_panel(self, panel, heading):
+    def _present_panel(self, panel, heading, key):
         widgets = _layout_widgets(panel)
         frame = panel.parentWidget()
         frame.setVisible(bool(widgets))
@@ -82,6 +84,12 @@ class CompactInspector:
         if groups and not has_form_rows:
             # Existing section boxes already supply the frame and caption.
             if len(groups) == 1:
+                if key in {"structure", "boundary"}:
+                    group = groups[0]
+                    if group.property(PREVIOUS_SECTION_TITLES) is None:
+                        group.setProperty(PREVIOUS_SECTION_TITLES, [group.accessibleName()])
+                    self._section_captions[key] = group
+                    group.setTitle(heading.text())
                 heading.hide()
             else:
                 heading.setObjectName("InspectorSectionDivider")
@@ -102,6 +110,8 @@ class CompactInspector:
                 continue
             heading.setText(labels[f"inspector_{key}"])
             heading.setToolTip(heading.text())
+            if key in self._section_captions:
+                self._section_captions[key].setTitle(heading.text())
 
     def _populate_steps(self):
         widgets = _layout_widgets(self.layout)

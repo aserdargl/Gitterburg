@@ -50,6 +50,7 @@ from constants import (
     WINDOW_GEOMETRY_KEY_REGION_DESIGNER_DIALOG,
 )
 from styles import get_global_stylesheet
+from ui_components.dropdown_styles import standard_dropdown_popup_style
 from ui_components.button_styles import (
     ButtonFamily,
     axis_button_style,
@@ -107,8 +108,7 @@ ALD_FIELD_HOVER = "#909EB1"
 ALD_FIELD_FOCUS = "#7F8B9D"
 ALD_FIELD_DISABLED_BG = "#ECF1F7"
 ALD_FIELD_DISABLED_TEXT = "#8B98A9"
-ALD_POPUP_SELECTED = "#DEE4D6"
-ALD_POPUP_HOVER = "#F1F4EE"
+ALD_POPUP_SELECTED = "#E5F1FF"
 
 
 class _LightPopupComboBox(QComboBox):
@@ -116,15 +116,7 @@ class _LightPopupComboBox(QComboBox):
         menu = QMenu(self)
         menu.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         menu.setMinimumWidth(max(self.width(), self.view().minimumWidth() if self.view() is not None else 0))
-        menu.setStyleSheet(menu_popup_style(
-            bg=ALD_FIELD_BG,
-            text=ALD_TEXT_PRIMARY,
-            border="#D5DFEA",
-            selected=ALD_POPUP_SELECTED,
-            selected_text=ALD_TEXT_HEADING,
-            hover=ALD_POPUP_HOVER,
-            item_height=25,
-        ))
+        menu.setStyleSheet(menu_popup_style(item_height=25))
         palette = menu.palette()
         palette.setColor(QPalette.ColorRole.Window, QColor(ALD_FIELD_BG))
         palette.setColor(QPalette.ColorRole.Base, QColor(ALD_FIELD_BG))
@@ -609,35 +601,15 @@ class RegionDesignerDialog(BackgroundTaskMixin, RegionDesignerTableMixin, Region
             f"QComboBox:disabled {{ background: {ALD_FIELD_DISABLED_BG}; color: {ALD_FIELD_DISABLED_TEXT}; "
             "border: 1px solid #D5DFEA; }}"
             "QComboBox:disabled::drop-down { background: transparent; }"
-            f"QComboBox QAbstractItemView {{ background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY}; "
-            f"border: 1px solid #D5DFEA; border-radius: 4px; selection-background-color: {ALD_POPUP_SELECTED}; "
-            f"selection-color: {ALD_TEXT_HEADING}; outline: 0px; padding: 0px; }}"
-            "QComboBox QAbstractItemView::item { min-height: 24px; padding: 0px; "
-            "border-radius: 8px; font-size: 10pt; }"
-            f"QComboBox QAbstractItemView::item:hover {{ background: {ALD_POPUP_HOVER}; }}"
+            + standard_dropdown_popup_style()
         )
 
     @staticmethod
     def _combo_popup_style() -> str:
         return (
-            f"QAbstractItemView {{ background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY}; "
-            f"alternate-background-color: {ALD_FIELD_BG}; border: 1px solid #D5DFEA; "
-            f"border-radius: 4px; selection-background-color: {ALD_POPUP_SELECTED}; "
-            f"selection-color: {ALD_TEXT_HEADING}; outline: 0px; padding: 0px; }}"
-            f"QListView {{ background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY}; "
-            f"alternate-background-color: {ALD_FIELD_BG}; border: 1px solid #D5DFEA; "
-            f"selection-background-color: {ALD_POPUP_SELECTED}; selection-color: {ALD_TEXT_HEADING}; "
-            "outline: 0px; padding: 0px; }}"
-            "QAbstractItemView::item { min-height: 24px; padding: 0px; "
-            f"background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY}; }}"
-            "QListView::item { min-height: 24px; padding: 0px; "
-            f"background: {ALD_FIELD_BG}; color: {ALD_TEXT_PRIMARY}; }}"
-            f"QAbstractItemView::item:hover {{ background: {ALD_POPUP_HOVER}; color: {ALD_TEXT_PRIMARY}; }}"
-            f"QAbstractItemView::item:selected {{ background: {ALD_POPUP_SELECTED}; color: {ALD_TEXT_HEADING}; }}"
-            f"QAbstractItemView::item:selected:hover {{ background: {ALD_POPUP_SELECTED}; color: {ALD_TEXT_HEADING}; }}"
-            f"QListView::item:hover {{ background: {ALD_POPUP_HOVER}; color: {ALD_TEXT_PRIMARY}; }}"
-            f"QListView::item:selected {{ background: {ALD_POPUP_SELECTED}; color: {ALD_TEXT_HEADING}; }}"
-            f"QListView::item:selected:hover {{ background: {ALD_POPUP_SELECTED}; color: {ALD_TEXT_HEADING}; }}"
+            standard_dropdown_popup_style("QAbstractItemView")
+            + standard_dropdown_popup_style("QListView")
+            + "QAbstractItemView::item, QListView::item { min-height: 24px; padding: 0 2px; font-size: 10pt; }"
         )
 
     @staticmethod

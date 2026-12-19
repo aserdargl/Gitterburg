@@ -65,3 +65,28 @@ def _node(identifier: str) -> TextureOperationNode:
 
 def _application() -> QApplication:
     return QApplication.instance() or QApplication([])
+
+
+def test_context_menu_targets_clicked_operation_and_keeps_multiple_selection():
+    _application()
+    edited, deleted = [], []
+    widget = TextureOperationTreeWidget(edited.append, deleted.append, lambda _: None)
+    widget.set_operations((_node("a"), _node("b")), 1)
+    widget.show()
+    tree = widget._tree
+    root = tree.topLevelItem(0)
+    tree.setCurrentItem(root.child(0))
+    tree.customContextMenuRequested.emit(tree.visualItemRect(root).center())
+    assert not widget._tree_menu.isVisible()
+    pos = tree.visualItemRect(root.child(1)).center()
+    tree.customContextMenuRequested.emit(pos)
+    assert widget._tree_menu.isVisible()
+    widget._edit_action.trigger()
+    widget._tree_menu.close()
+    assert edited == ["b"]
+    root.child(0).setSelected(True)
+    tree.customContextMenuRequested.emit(pos)
+    assert not widget._edit_action.isEnabled()
+    widget._delete_action.trigger()
+    assert deleted == [("a", "b")]
+    widget.close()

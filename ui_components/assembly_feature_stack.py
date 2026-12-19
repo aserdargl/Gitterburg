@@ -101,3 +101,6 @@ class AssemblyFeatureStack:
             self.order_field.setText(text)
             self.order_field.blockSignals(False)
         self.on_change()
+        tree = getattr(self.app, "family_trees", {}).get(getattr(self.app, "current_main_tab", None))
+        if tree is not None:
+            tree.assembly_changed(order)

@@ -16,7 +16,8 @@ from ui_components.gradient_spatial_profile_editor import GradientSpatialProfile
 class AssemblyGradientControls(QWidget):
     """Collect the same gradient parameters as the standalone Gradient mode."""
 
-    def build_steps(self, app):
+    def build_steps(self, app, owner_mode="Advanced", family=None):
+        self.owner_mode = owner_mode
         self.app = app
         self.fields: dict[str, QLineEdit] = {}
         self.axes: dict[str, QCheckBox] = {}
@@ -31,10 +32,14 @@ class AssemblyGradientControls(QWidget):
         body.setSpacing(5)
         self.system = self._choice(("cartesian", "cylindrical", "spherical"))
         self.mode = self._choice(("density", "cell_pitch"))
-        selector = getattr(app, "coordinate_system_selectors", {}).get("Advanced")
+        selector = getattr(app, "coordinate_system_selectors", {}).get(owner_mode)
         if selector is not None:
-            selector.systemChanged.connect(self.system.setCurrentText)
-            self.system.currentTextChanged.connect(selector.set_current_system)
+            def active():
+                return family is None or app.current_main_tab == family
+            selector.systemChanged.connect(lambda value: active() and self.system.setCurrentText(value))
+            self.system.currentTextChanged.connect(lambda value: active() and selector.set_current_system(value))
+            if family and active():
+                self.system.setCurrentText(app.page_builder._coordinate_system_for_mode(owner_mode))
         body.addLayout(self._row(("Coordinates", self.system)))
         body.addLayout(self._row(("Mode", self.mode)))
         yield
@@ -130,11 +135,13 @@ class AssemblyGradientControls(QWidget):
         }
         controls.update({f"{axis}_enabled": check for axis, check in self.axes.items()})
         controls.update(self.fields)
-        self.app.inputs.update({f"Advanced_gradient_{key}": widget for key, widget in controls.items()})
+        self.storage = controls
+        if self.owner_mode == "Advanced":
+            self.app.inputs.update({f"Advanced_gradient_{key}": widget for key, widget in controls.items()})
 
     def connect_dimensions(self) -> None:
         for axis, suffix in (("x", "lx"), ("y", "ly"), ("z", "lz")):
-            field = self.app.inputs[f"Advanced_{suffix}"]
+            field = self.app.inputs[f"{self.owner_mode}_{suffix}"]
             field.textChanged.connect(lambda value, key=axis: self.profile.set_assembly_axis_length(key, float(value or 0)))
             self.profile.set_assembly_axis_length(axis, float(field.text() or 0))
 

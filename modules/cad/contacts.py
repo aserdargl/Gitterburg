@@ -62,8 +62,8 @@ class RegionStudioContactsMixin(RegionAttachmentMixin, RegionStudioMergeCardMixi
             self._region_contact_style_state_button(button)
             return button
 
-        def _region_studio_import(self) -> None:
-            paths = get_open_file_names(
+        def _region_studio_import(self, *, sources=None) -> None:
+            paths = sources if sources is not None else get_open_file_names(
                 self.app,
                 "Import Region Geometry",
                 "",
@@ -118,6 +118,8 @@ class RegionStudioContactsMixin(RegionAttachmentMixin, RegionStudioMergeCardMixi
 
         def _region_studio_refresh_table(self) -> None:
             self._region_studio_sanitize_transitions()
+            if hasattr(self.app, "anatomy_panel"):
+                self.app.anatomy_panel.refresh()
             layout = getattr(self.app, "region_studio_stack_layout", None)
             if layout is None:
                 return

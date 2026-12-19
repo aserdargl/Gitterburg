@@ -374,6 +374,11 @@ def _evaluate_merge_structure(
         eval_z_grid = (2.0 * np.pi * eval_real_z / local_cell).astype(np.float32, copy=False)
         if str(structure.get("family", "")).lower() == "porous" and "scale" not in structure:
             structure = {**structure, "scale": 1.0 / local_cell}
+    if structure.get("truss_shift"):
+        from services.truss_chain import shear_coordinates
+        eval_x_grid, eval_y_grid, eval_z_grid = shear_coordinates(
+            eval_x_grid, eval_y_grid, eval_z_grid, structure["truss_shift"]
+        )
     field_values, porous_label = _evaluate_structure_field(
         structure,
         eval_x_grid,

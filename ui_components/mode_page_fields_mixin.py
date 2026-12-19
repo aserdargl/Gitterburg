@@ -384,6 +384,9 @@ class ModePageFieldsMixin:
                             mf.clear()
                             ef.setText(str(de))
                         mf.setVisible(True)
+                    tree = getattr(self.app, "family_trees", {}).get(getattr(self.app, "current_main_tab", None))
+                    if tree is not None and self.app.current_mode == "Gradient":
+                        tree.sync()
 
                 self.app._set_gradient_mode = _set_gradient_mode
                 btn_dens.clicked.connect(lambda: _set_gradient_mode("density"))

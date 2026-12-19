@@ -4,10 +4,12 @@ from typing import Any, Callable
 
 from PySide6.QtWidgets import QCheckBox, QLabel
 
-from core.libraries import TPMS_FUNCTIONS
+from core.libraries import LATTICE_FUNCTIONS, TPMS_FUNCTIONS
 from constants import SCHWARZ_DIAMOND_NAME
 from modules.tpms.morph_density_controls import connect_morph_density_controls
+from services.morph_porous import POROUS_MORPH
 from services.tpms_morph_field import MORPH_MODE, VARIANTS
+from ui_components.compact_inspector import PREVIOUS_SECTION_TITLES
 from ui_components.gui_slices import drain_slices
 
 PREFIX = "morph_"
@@ -15,6 +17,14 @@ PREFIX = "morph_"
 
 def _extra_geometry(app):
     values = {}
+    third = app.inputs["morph_material_3"]
+    if third.currentIndex() > 0:
+        values["morph_material_3"] = third.currentText()
+        values["morph_third_ratio"] = app.get_val("morph_third_ratio")
+    if any(app.inputs[f"morph_material_{i}"].currentText() in POROUS_MORPH for i in (1, 2, 3)):
+        values["morph_porous_seed"] = app.get_val("morph_porous_seed")
+    if any(app.inputs[f"morph_material_{i}"].currentText() in LATTICE_FUNCTIONS for i in (1, 2, 3)):
+        values["morph_diameter"] = app.get_val("morph_diameter")
     if app.inputs["morph_material_1"].currentText() == "Re-Entrant":
         for name in ("angle", "inclined", "vertical", "diameter"):
             values[PREFIX + name] = app.get_val(PREFIX + name)
@@ -90,27 +100,39 @@ class MorphPageMixin:
 
         scroll, _, layout = self._make_scroll_page()
         title, subtitle = self._add_mode_page_header(
-            layout, MORPH_MODE, "Blend two TPMS fields or a Re-Entrant truss and a TPMS sheet.")
+            layout, MORPH_MODE, "Blend TPMS, truss and porous structures with a graded transition or fixed weights.")
         title.setText("Morph")
-        materials = self._make_group("Dimensions")
+        materials = self._make_group("Structure")
+        sample = self._make_group("Sample and Boundary")
+        for group in (materials, sample):
+            group.setProperty(PREVIOUS_SECTION_TITLES, ["Dimensions", "Sample and Boundary"])
         geometry = self._make_group("Morphing")
         layout.addWidget(materials)
+        layout.addWidget(sample)
         layout.addWidget(geometry)
         self.app.page_meta[MORPH_MODE] = {
             "title": title, "subtitle": subtitle,
-            "section_titles": {"morph": geometry, "sample": materials},
-            "groups": [materials, geometry],
+            "section_titles": {"parameters": materials, "morph": geometry, "sample": sample},
+            "groups": [materials, sample, geometry],
         }
         layout.addStretch()
         yield
         if getattr(self, "_incremental_page_build", False):
             yield from self.group_empty_inspector_steps(MORPH_MODE, scroll)
-        for index, default in ((1, "Gyroid"), (2, SCHWARZ_DIAMOND_NAME)):
+        choices = [*TPMS_FUNCTIONS, *LATTICE_FUNCTIONS, *POROUS_MORPH]
+        for index, default in ((1, "Gyroid"), (2, SCHWARZ_DIAMOND_NAME), (3, "None")):
+            items = ["None", *choices] if index == 3 else choices
             self.add_input(materials.layout(), f"morph_material_{index}", f"Material {index}",
-                           is_dropdown=True, combo_items=list(TPMS_FUNCTIONS) + (["Re-Entrant"] if index == 1 else []), wide=172)
-            self.app.inputs[f"morph_material_{index}"].setCurrentText(default)
+                           is_dropdown=True, combo_items=items + (["Re-Entrant"] if index == 1 else []), wide=172)
+            selector = self.app.inputs[f"morph_material_{index}"]
+            selector.setCurrentText(default)
+            selector.view().setMinimumWidth(190)
+            set_field_tooltip(f"morph_material_{index}", "Choose a TPMS sheet, truss lattice or porous structure.")
             yield
-        sample = materials
+        self.add_input(materials.layout(), "morph_porous_seed", "Porous seed", 42)
+        set_field_tooltip("morph_porous_seed", "Use the same integer seed to repeat a porous pattern.")
+        self.add_input(materials.layout(), "morph_third_ratio", "Material 3 weight", 25, "%")
+        set_field_tooltip("morph_third_ratio", "Uniform field weight. Materials 1 and 2 share the remaining weight.")
         form = sample.layout()
         for key, label, value in (("length", "Length X", 30), ("width", "Width Y", 30),
                                   ("height", "Core height Z", 30), ("mesh", "Mesh spacing", .2)):
@@ -120,7 +142,7 @@ class MorphPageMixin:
         self.app.inputs["morph_mesh_auto"].setChecked(False)
         self.app.inputs[field_key("mesh")].setText("0.20")
         form = geometry.layout()
-        self.add_input(sample.layout(), field_key("cell"), "Unit-cell size", 10, "mm")
+        self.add_input(materials.layout(), field_key("cell"), "Unit-cell size", 10, "mm")
         for key, label, value, unit in (
             ("angle", "Inward angle", 25, "deg"), ("inclined", "Inclined length", 5, "mm"),
             ("vertical", "Vertical length", 8, "mm"), ("diameter", "Strut diameter", 1, "mm"),
@@ -137,7 +159,7 @@ class MorphPageMixin:
                        combo_items=["Graded transition", "Fixed blend"], wide=172)
         self.add_input(form, "morph_blend_ratio", "Blend ratio", 50, "%")
         set_field_tooltip("morph_blend_ratio",
-                          "Contribution of the second selected TPMS, uniform throughout the specimen. "
+                          "Contribution of the second structure within the first pair, uniform throughout the specimen. "
                           "50% means equal field weights; this is not a material volume fraction.")
         blend_summary = QLabel()
         blend_summary.setObjectName("morph_blend_summary")
@@ -152,12 +174,19 @@ class MorphPageMixin:
                     raise ValueError()
                 first = self.app.inputs["morph_material_1"].currentText()
                 second = self.app.inputs["morph_material_2"].currentText()
-                blend_summary.setText(f"{first}: {100 - ratio:g}% / {second}: {ratio:g}%")
+                third = self.app.inputs["morph_material_3"]
+                share = float(self.app.inputs["morph_third_ratio"].text()) if third.currentIndex() > 0 else 0.
+                if not 0 <= share <= 100:
+                    raise ValueError()
+                second_share = ratio * (100 - share) / 100
+                summary = f"{first}: {100 - share - second_share:g}% / {second}: {second_share:g}%"
+                blend_summary.setText(summary + (f" / {third.currentText()}: {share:g}%" if share else ""))
             except ValueError:
                 blend_summary.setText("Enter a blend ratio from 0 to 100%.")
 
         self.app.inputs["morph_blend_ratio"].textChanged.connect(update_blend_summary)
-        for index in (1, 2):
+        self.app.inputs["morph_third_ratio"].textChanged.connect(update_blend_summary)
+        for index in (1, 2, 3):
             self.app.inputs[f"morph_material_{index}"].currentTextChanged.connect(update_blend_summary)
         update_blend_summary()
         yield
@@ -214,19 +243,19 @@ class MorphPageMixin:
             check = QCheckBox(text)
             check.setChecked(True)
             self.app.inputs[PREFIX + key] = check
-            (form if key == "phase_enabled" else sample.layout()).addWidget(check)
+            (form if key == "phase_enabled" else materials.layout()).addWidget(check)
         self.app.inputs["morph_phase_enabled"].setToolTip(
             "Enable extra spatial phase modulation in Persistent phase or Local phase mode.\n"
             "Fixed X/Y/Z phase shifts remain active when unchecked. Normal mode has no extra modulation.")
         density, thickness = self._add_density_thickness_row(
-            sample.layout(), "morph_density", "morph_thickness", "Target density", 30, 1, input_width=64,
+            materials.layout(), "morph_density", "morph_thickness", "Target density", 30, 1, input_width=64,
         )
         density.setValidator(self._numeric_input_validator("morph_density", "%"))
         thickness.setValidator(self._numeric_input_validator("morph_thickness", "mm"))
         density_hint = QLabel()
         density_hint.setWordWrap(True)
         density_hint.setObjectName("morph_density_hint")
-        sample.layout().addWidget(density_hint)
+        materials.layout().addWidget(density_hint)
         yield
 
         sample.layout().addWidget((yield from self._create_sandwich_row_steps(MORPH_MODE)))
@@ -248,7 +277,18 @@ class MorphPageMixin:
 
         def update_structure(*_):
             hybrid = self.app.inputs["morph_material_1"].currentText() == "Re-Entrant"
-            for key in ("angle", "inclined", "vertical", "diameter"):
+            names = [self.app.inputs[f"morph_material_{i}"].currentText() for i in (1, 2, 3)]
+            for index, name in enumerate(names, 1):
+                family = "TPMS" if name in TPMS_FUNCTIONS else "Truss Lattice"
+                if name in POROUS_MORPH:
+                    family = "Porous"
+                self.app.input_meta[f"morph_material_{index}"]["unit"].setText(
+                    family if name != "None" else "Optional")
+            self.app.input_meta["morph_porous_seed"]["row"].setVisible(any(n in POROUS_MORPH for n in names))
+            self.app.input_meta["morph_third_ratio"]["row"].setVisible(names[2] != "None")
+            self.app.input_meta["morph_diameter"]["row"].setVisible(
+                hybrid or any(name in LATTICE_FUNCTIONS for name in names))
+            for key in ("angle", "inclined", "vertical"):
                 self.app.input_meta[PREFIX + key]["row"].setVisible(hybrid)
             for axis in "xyz":
                 self.app.input_meta["morph_period_" + axis]["row"].setVisible(independent.isChecked())
@@ -258,7 +298,8 @@ class MorphPageMixin:
             target.setEnabled(not hybrid)
 
         independent.toggled.connect(update_structure)
-        self.app.inputs["morph_material_1"].currentTextChanged.connect(update_structure)
+        for index in (1, 2, 3):
+            self.app.inputs[f"morph_material_{index}"].currentTextChanged.connect(update_structure)
         update_structure()
         self.app.inputs["morph_variant"].currentIndexChanged.connect(update_phase_controls)
         self.app.inputs["morph_phase_enabled"].toggled.connect(update_phase_controls)

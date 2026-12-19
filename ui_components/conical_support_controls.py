@@ -102,7 +102,7 @@ class ConicalSupportControls(QObject):
         stack = self.window.stacked_widget
         if mode not in self.window._created_mode_pages or stack.currentIndex() != self.window.page_index_by_mode[mode]:
             return
-        if mode in {"SLA", "FDM"}:
+        if mode in {"FDM", "SLA", "Weave"}:
             self.section.hide()
             return
         page = stack.currentWidget()

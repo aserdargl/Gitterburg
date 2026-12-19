@@ -89,7 +89,7 @@ def build_advanced_porous_model_from_binary(
     """Build an advanced porous model from a binary solid/void field."""
     geometry = _binary_geometry(input_data, dependencies)
     field_geometry = _field_geometry(input_data, dependencies, geometry)
-    vertices, faces = _extract_mesh(field_geometry, input_data.values, input_data.profile)
+    vertices, faces = _extract_mesh(field_geometry, input_data.values, input_data.profile, geometry.lengths)
     return AdvancedPorousModel(**_model_payload(input_data, dependencies, geometry, field_geometry, vertices, faces))
 
 
@@ -282,22 +282,39 @@ def _signed_field(binary: np.ndarray, mask: np.ndarray) -> np.ndarray:
     return signed_field
 
 
+def generated_transform(values, lengths):
+    if not values.get("twist_after_generated"):
+        return None
+    return {"lengths": tuple(float(n) for n in lengths),
+            "system": values.get("twist_system", "cartesian"),
+            "components": dict(values.get("twist_components", {}))}
+
+
+def finish_vertices(vertices, values, lengths):
+    if values.get("twist_after_generated"):
+        from services.model_service_shape_fields import _apply_twist_to_vertices
+        vertices = _apply_twist_to_vertices(vertices, lengths, values.get("twist_system", "cartesian"),
+                                            values.get("twist_components", {}))
+    return quantize_vertices_to_fdm_layers(vertices, values)
+
+
 def _extract_mesh(
     field_geometry: _FieldGeometry,
     values: dict[str, Any],
     profile: dict[str, float],
+    lengths: tuple[float, float, float],
 ) -> tuple[np.ndarray, np.ndarray]:
     start = perf_counter()
     from services.progressive_generation import progressive_mesh_transform
 
-    with progressive_mesh_transform(lambda vertices: quantize_vertices_to_fdm_layers(vertices, values)):
+    with progressive_mesh_transform(lambda vertices: finish_vertices(vertices, values, lengths)):
         vertices, faces = extract_partitioned_solid_mesh(
             field_geometry.signed_field,
             field_geometry.real_x,
             field_geometry.real_y,
             field_geometry.real_z,
         )
-    vertices = quantize_vertices_to_fdm_layers(vertices, values)
+    vertices = finish_vertices(vertices, values, lengths)
     profile[MESH_EXTRACT_KEY] = perf_counter() - start
     return vertices, faces
 
@@ -325,6 +342,7 @@ def _model_payload(
         "grid_max": geometry.lengths,
         "grid_shape": geometry.shape,
         "solid_signed_field": field_geometry.signed_field,
+        "solid_point_transform": generated_transform(input_data.values, geometry.lengths),
     }
 
 

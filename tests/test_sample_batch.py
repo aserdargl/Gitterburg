@@ -159,17 +159,29 @@ def test_doe_workspace_selectors_open_as_tab_height_dropdowns(window):
     try:
         root.open_batch()
         root.show()
+        inspector = root.batch.parameter_editor.inspector
+        assert inspector.copies[window.page_meta["Normal"]["title"]].isHidden()
+        selector_row = root.batch_main_tab.parentWidget()
+        assert inspector.isAncestorOf(selector_row)
         for index, combo in enumerate((root.batch_main_tab, root.batch_sub_tab)):
-            assert root.studio_header_layout.itemAt(index).widget() is combo
+            assert selector_row.layout().itemAt(index).widget() is combo
             assert combo.height() == MAIN_MODE_TAB_HEIGHT
             assert combo.accessibleName()
             QTest.mouseClick(combo, Qt.MouseButton.LeftButton, pos=combo.rect().center())
             assert combo.view().isVisible()
             combo.hidePopup()
-        assert root.studio_header_layout.itemAt(2).widget() is root.batch.format
+        footer = root.batch.parameter_editor.layout().itemAt(1).layout()
+        assert [footer.itemAt(index).widget() for index in range(1, footer.count())] == [
+            root.batch.format, root.batch.auto_mesh, root.batch.mesh_quality, root.batch.build_button,
+        ]
+        assert root.rename_button.parentWidget() is root.batch.matrix_heading
         root.batch_main_tab.setCurrentIndex(root.batch_main_tab.findData("tpms"))
         root.batch_sub_tab.setCurrentIndex(root.batch_sub_tab.findData("Gradient"))
+        QTest.qWait(10)
         assert root.batch.context == "tpms/Gradient"
+        assert root.batch.parameter_editor.inspector.isAncestorOf(root.batch_main_tab)
+        assert root.batch.parameter_editor.inspector.isAncestorOf(root.batch_sub_tab)
+        assert root.rename_button.parentWidget() is root.batch.matrix_heading
     finally:
         root.reject()
         root.deleteLater()
@@ -249,17 +261,19 @@ def test_doe_sections_follow_morph_inspector_and_checks_control_variables(window
     try:
         dialog.show()
         parameters = dialog.parameter_editor
-        assert list(parameters.sections)[:2] == ["Dimensions", "Morphing"]
+        assert list(parameters.sections)[:3] == ["Structure", "Sample and Boundary", "Morphing"]
         material = parameters.factors["morph_material_1"]
         cell = parameters.factors[f"{MORPH_MODE}_cell"]
+        length = parameters.factors[f"{MORPH_MODE}_lx"]
         phase = parameters.factors["morph_phase_x"]
-        dimensions = parameters.sections["Dimensions"]
-        assert dimensions.isAncestorOf(material.editor)
-        assert dimensions.isAncestorOf(cell.editor)
+        structure = parameters.sections["Structure"]
+        assert structure.isAncestorOf(material.editor)
+        assert structure.isAncestorOf(cell.editor)
+        assert parameters.sections["Sample and Boundary"].isAncestorOf(length.editor)
         assert parameters.sections["Morphing"].isAncestorOf(phase.editor)
         assert material.variable.x() < material.editor.x()
-        assert material.editor.mapTo(dimensions, material.editor.rect().topLeft()).y() < cell.editor.mapTo(
-            dimensions, cell.editor.rect().topLeft()).y()
+        assert material.editor.mapTo(structure, material.editor.rect().topLeft()).y() < cell.editor.mapTo(
+            structure, cell.editor.rect().topLeft()).y()
         old_value = window.inputs[cell.key].text()
         cell.editor.setText("5")
         assert cell.fixed_text == "5"
@@ -271,6 +285,27 @@ def test_doe_sections_follow_morph_inspector_and_checks_control_variables(window
         assert material.raw_values() == [material.fixed_text]
         QTest.mouseClick(material.variable, Qt.MouseButton.LeftButton)
         assert parameters.variables.isRowHidden(variable_row)
+    finally:
+        dialog.reject()
+
+
+def test_doe_morph_restores_previous_dimensions_disclosure(window, tmp_path, monkeypatch):
+    from services.sample_naming import save_rule
+    from services.tpms_morph_field import MORPH_MODE
+    from ui_components.sample_batch_dialog import SampleBatchDialog
+    from ui_components.sample_naming import naming_context
+
+    window.switch_main_tab("tpms")
+    window.switch_sub_tab(MORPH_MODE)
+    settings = tmp_path / "batch_settings.json"
+    monkeypatch.setattr("ui_components.sample_batch_dialog.app_data_file", lambda _name: settings)
+    save_rule(naming_context(window), {"doe_sections": {"Dimensions": False, "Structure": True}}, settings)
+    dialog = SampleBatchDialog(window, {})
+    try:
+        sections = dialog.parameter_editor.sections
+        assert sections["Structure"].isChecked()
+        assert not sections["Sample and Boundary"].isChecked()
+        assert sections["Morphing"].isChecked()
     finally:
         dialog.reject()
 
@@ -405,6 +440,7 @@ def test_value_lists_expand_three_by_three_to_nine_samples(window):
     _set_axis(dialog, "Normal_cell", "1; 2; 3")
     dialog.variables_apply_button.click()
     assert dialog.plan is not None and dialog.plan.count == 9, dialog.status.text()
+    assert dialog.matrix_count.text().startswith("9 ")
     assert dialog.status.isHidden()
     assert dialog.start_button.isEnabled()
     pairs = {(dialog.plan.values(row)["Normal_dens"], dialog.plan.values(row)["Normal_cell"])
@@ -412,6 +448,7 @@ def test_value_lists_expand_three_by_three_to_nine_samples(window):
     assert pairs == {(density, cell) for density in (20, 30, 40) for cell in (1, 2, 3)}
     assert dialog.matrix_model.rowCount() == 9
     _set_axis(dialog, "Normal_dens", "20; 30")
+    assert dialog.matrix_count.text() == ""
     assert dialog.build_matrix() and dialog.plan.count == 6
     _set_axis(dialog, "Normal_dens", "20; 30; 40")
     assert dialog.build_matrix() and dialog.plan.count == 9
@@ -806,7 +843,7 @@ def test_doe_morph_end_plates_export_as_one_connected_mesh(window, tmp_path, mon
                            **{f"size_{name}": str(span) for name, span in zip("xyz", spans)}}.items():
             factor = factors[f"{MORPH_MODE}_sandwich_{key}"]
             factor.set_fixed_text(value)
-            assert dialog.parameter_editor.sections["Dimensions"].isAncestorOf(factor.variable)
+            assert dialog.parameter_editor.sections["Sample and Boundary"].isAncestorOf(factor.variable)
         assert "Plates" not in dialog.parameter_editor.sections
         assert dialog.build_matrix(), dialog.status.text()
         request, _ = dialog._sample_inputs(0)

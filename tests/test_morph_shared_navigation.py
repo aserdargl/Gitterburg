@@ -170,6 +170,10 @@ def test_morph_all_inputs_survive_a_new_window(window, tmp_path, monkeypatch, me
     window.inputs["morph_phase_enabled"].setChecked(False)
     window.inputs["morph_blend_mode"].setCurrentIndex(int(fixed))
     window.inputs["morph_blend_ratio"].setText("35")
+    if fixed:
+        window.inputs["morph_material_2"].setCurrentText("BCC")
+        window.inputs["morph_material_3"].setCurrentText("Octet Truss")
+        window.inputs["morph_third_ratio"].setText("15")
     window.inputs["morph_mesh_auto"].setChecked(mesh_auto)
     expected = window._collect_mode_values(MORPH_MODE)
     path = tmp_path / "preferences.json"

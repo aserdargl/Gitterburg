@@ -88,8 +88,7 @@ ALD_FIELD_HOVER = "#909EB1"
 ALD_FIELD_FOCUS = "#7F8B9D"
 ALD_FIELD_DISABLED_BG = "#ECF1F7"
 ALD_FIELD_DISABLED_TEXT = "#8B98A9"
-ALD_POPUP_SELECTED = "#DEE4D6"
-ALD_POPUP_HOVER = "#F1F4EE"
+ALD_POPUP_SELECTED = "#E5F1FF"
 
 
 class _LightPopupComboBox(QComboBox):
@@ -97,15 +96,7 @@ class _LightPopupComboBox(QComboBox):
         menu = QMenu(self)
         menu.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         menu.setMinimumWidth(max(self.width(), self.view().minimumWidth() if self.view() is not None else 0))
-        menu.setStyleSheet(menu_popup_style(
-            bg=ALD_FIELD_BG,
-            text=ALD_TEXT_PRIMARY,
-            border="#D5DFEA",
-            selected=ALD_POPUP_SELECTED,
-            selected_text=ALD_TEXT_HEADING,
-            hover=ALD_POPUP_HOVER,
-            item_height=25,
-        ))
+        menu.setStyleSheet(menu_popup_style(item_height=25))
         palette = menu.palette()
         palette.setColor(QPalette.ColorRole.Window, QColor(ALD_FIELD_BG))
         palette.setColor(QPalette.ColorRole.Base, QColor(ALD_FIELD_BG))

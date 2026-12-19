@@ -638,7 +638,7 @@ class SectionAdvancedPage(QWidget):
             button = QPushButton(axis)
             set_axis_selection_purpose(button, axis)
             button.setObjectName("sectionAdvancedAxisMenuItem")
-            button.setFixedSize(36, 24)
+            button.setFixedSize(36, 26)
             button.clicked.connect(lambda _checked=False, value=axis, menu_ref=menu: self._choose_axis(value, menu_ref))
             action.setDefaultWidget(button)
             menu.addAction(action)

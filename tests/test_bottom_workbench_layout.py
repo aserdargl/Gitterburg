@@ -591,7 +591,7 @@ def test_invalid_or_missing_saved_format_defaults_to_stl(window, settings):
 
 
 @pytest.mark.parametrize("size", [(1360, 880), (1120, 700)])
-@pytest.mark.parametrize("family,mode", [("lattice", "Normal"), ("lattice", "Hybrid"), ("tpms", "Custom Field"), ("multiple", "Multiple"), ("texture", "Texture Studio"), ("fdm", "FDM")])
+@pytest.mark.parametrize("family,mode", [("lattice", "Normal"), ("lattice", "Hybrid"), ("tpms", "Custom Field"), ("multiple", "Multiple"), ("texture", "Texture Studio"), ("fdm", "FDM"), ("weave", "Weave")])
 def test_commands_fit_on_one_bottom_row(window, size, family, mode):
     """Every visible command must stay below the two panes, without overlap or clipping."""
     window.resize(*size)
@@ -602,7 +602,15 @@ def test_commands_fit_on_one_bottom_row(window, size, family, mode):
     assert window.width() == size[0]
     assert window.content_splitter.count() == 2
     assert window.content_splitter.widget(0) is window.left_panel
-    assert not window.left_panel.findChildren(QSplitter)
+    # The lazy Weave page keeps its own tree/properties splitter when switched away.
+    editor = getattr(window, "weave_editor", None)
+    splitters = window.left_panel.findChildren(QSplitter)
+    assert splitters == ([editor.workbench.splitter] if editor else [])
+    if editor:
+        assert editor.workbench.splitter.isVisible() == (mode == "Weave")
+    if mode == "Weave":
+        assert window.sticky_actions_group.isVisible()
+        assert window.sticky_mesh_auto_btn.isVisible()
     assert bar.mapTo(window, QPoint()).y() >= window.content_splitter.mapTo(window, QPoint()).y() + window.content_splitter.height()
     buttons = [b for b in bar.findChildren(QPushButton) if b.isVisibleTo(bar)]
     selector = window.production_model_btn

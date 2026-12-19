@@ -151,6 +151,7 @@ SEQUENTIAL_MODES = frozenset({"Hybrid", ADVANCED_ASSEMBLY_MODE, ARCHITECTURE_REG
 
 
 DEFAULT_MODE_PAGE_REGISTRY = ModePageRegistry((
+    exact_route("Weave", "_create_weave_page"),
     *texture_page_routes(exact_route),
     *printing_page_routes(exact_route),
     exact_route(MULTIPLE_MODE, "_create_multiple_page"),

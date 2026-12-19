@@ -155,6 +155,16 @@ def build_application(arguments: Sequence[str]) -> QApplication:
     from ui_components.window_caption_service import install_window_captions
     install_window_captions(app)
     install_form_control_sizing(app)
+    if sys.platform == "win32" and not getattr(sys, "frozen", False) and "__compiled__" not in globals():
+        from pathlib import Path
+        bridge = Path.home() / ".mysoftware/Library/Bindings/live.py"
+        if (Path(__file__).parent / ".git").exists() and bridge.is_file() and "pytest" not in sys.modules:
+            import runpy
+            try:
+                runpy.run_path(str(bridge))["install"](app, "Gitterburg")
+            except Exception:
+                import traceback
+                traceback.print_exc()
     return app
 
 

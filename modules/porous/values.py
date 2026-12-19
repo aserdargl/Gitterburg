@@ -41,6 +41,7 @@ class PorousValueMixin:
     def _porous_base_values(self, mode: str) -> dict:
         values = collect_density_boundary_base_values(mode, self.get_val, self.inputs)
         values.update({"tpms": mode, "lattice_family": "porous"})
+        self._add_twist_values(values, mode)
         return values
 
     def _collect_advanced_porous_values(self, mode: str) -> dict:

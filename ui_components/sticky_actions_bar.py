@@ -197,7 +197,7 @@ class MeshQualityComboBox(_NoScrollComboBox):
         self.spacing_text = ""
 
     def set_spacing(self, value, unit):
-        self.spacing_text = f"{value:.2f}"
+        self.spacing_text = f"{value:.4g}" if 0 < value < .01 else f"{value:.2f}"
         self.setAccessibleDescription(f"Calculated mesh spacing: {self.spacing_text} {unit}")
         self.update()
 

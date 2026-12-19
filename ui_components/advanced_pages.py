@@ -1,6 +1,7 @@
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QLineEdit, QPlainTextEdit, QVBoxLayout, QWidget
 
+from localization import PAGE_TITLES
 from services.advanced_equation_notes import (
     DEFAULT_ADVANCED_EQUATION,
     advanced_equation_checks,
@@ -39,8 +40,10 @@ class AdvancedPageMixin:
         scroll, _, layout = self._make_scroll_page()
         existing_input_keys = set(self.app.inputs)
         title, _subtitle = self._add_mode_page_header(layout, mode, self._weierstrass_subtitle(mode))
-        dimensions = self._make_group("Surface Parameters")
-        yield from self._add_weierstrass_control_steps(dimensions.layout(), mode)
+        parameters = self._make_group("Surface Parameters")
+        dimensions = self._make_group(PAGE_TITLES["EN"]["sample"])
+        yield from self._add_weierstrass_control_steps(parameters.layout(), dimensions.layout(), mode)
+        layout.addWidget(parameters)
         layout.addWidget(dimensions)
         yield
         if mode == WEIERSTRASS_IMPLICIT_MODE:
@@ -55,8 +58,8 @@ class AdvancedPageMixin:
             layout, mode, slider_keys, live_widgets
         )
         self.app.page_meta[mode] = {
-            "title": title, "subtitle": _subtitle, "groups": [dimensions], "live_toggle": live_toggle,
-            "inspector_sections": {"parameters": dimensions},
+            "title": title, "subtitle": _subtitle, "groups": [parameters, dimensions], "live_toggle": live_toggle,
+            "section_titles": {"parameters": parameters, "sample": dimensions},
         }
         layout.addStretch()
         return scroll
@@ -66,7 +69,7 @@ class AdvancedPageMixin:
             return "Editable F(X,Y,Z)=0 form for custom equation generation."
         return "Sample a Weierstrass minimal surface in (u,v) and generate a shell mesh."
 
-    def _add_weierstrass_control_steps(self, layout, mode: str):
+    def _add_weierstrass_control_steps(self, layout, sample_layout, mode: str):
         self.add_input(layout, f"{mode}_surface", "Surface", is_dropdown=True, combo_items=list(WEIERSTRASS_SURFACES), wide=196)
         yield
         if mode == WEIERSTRASS_IMPLICIT_MODE:
@@ -80,13 +83,13 @@ class AdvancedPageMixin:
             self.add_input(layout, f"{mode}_thickness", "Shell Half-Width", 0.12, "mm")
         yield
         self._add_weierstrass_repeat_controls(layout, mode)
-        self.add_input(layout, f"{mode}_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
-        self.add_input(layout, f"{mode}_radius", "Radius", 1, "mm")
+        self.add_input(sample_layout, f"{mode}_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
+        self.add_input(sample_layout, f"{mode}_radius", "Radius", 1, "mm")
         yield
-        self.add_input(layout, f"{mode}_lx", SAMPLE_LENGTH_X_LABEL, 5, "mm")
-        self.add_input(layout, f"{mode}_ly", SAMPLE_WIDTH_Y_LABEL, 5, "mm")
-        self.add_input(layout, f"{mode}_lz", SAMPLE_HEIGHT_Z_LABEL, 5, "mm")
-        self.add_input(layout, f"{mode}_mesh", "Mesh Spacing", 0.08, "mm")
+        self.add_input(sample_layout, f"{mode}_lx", SAMPLE_LENGTH_X_LABEL, 5, "mm")
+        self.add_input(sample_layout, f"{mode}_ly", SAMPLE_WIDTH_Y_LABEL, 5, "mm")
+        self.add_input(sample_layout, f"{mode}_lz", SAMPLE_HEIGHT_Z_LABEL, 5, "mm")
+        self.add_input(sample_layout, f"{mode}_mesh", "Mesh Spacing", 0.08, "mm")
         self.app.inputs[f"{mode}_bound"].currentTextChanged.connect(lambda _text: self.app.update_radius_state(mode))
 
     def _add_weierstrass_repeat_controls(self, layout, mode: str) -> None:
@@ -160,10 +163,12 @@ class AdvancedPageMixin:
         equation, equation_type, example = self._advanced_equation_controls(controls_layout)
         yield
         checks = yield from self._advanced_equation_check_steps()
-        controls_layout.addWidget(checks["panel"])
+        analysis = self._make_group("Analysis")
+        analysis.layout().addWidget(checks["panel"])
         box, text = self._advanced_equation_box()
-        controls_layout.addWidget(box)
+        analysis.layout().addWidget(box)
         layout.addWidget(controls)
+        layout.addWidget(analysis)
         yield
 
         def show_summary(summary):
@@ -187,8 +192,8 @@ class AdvancedPageMixin:
         else:
             show_summary(initial_summary)
         self.app.page_meta["Equation"] = {
-            "title": title, "subtitle": subtitle, "groups": [controls],
-            "inspector_sections": {"sample": dimensions, "equation": controls},
+            "title": title, "subtitle": subtitle, "groups": [controls, dimensions, analysis],
+            "section_titles": {"sample": dimensions, "parameters": controls},
         }
         layout.addStretch()
         return scroll

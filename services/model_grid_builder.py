@@ -56,11 +56,12 @@ def build_model_grid(
     source = values.get(EXISTING_HYBRID_SOURCE_KEY)
     if isinstance(source, ExistingHybridSource) and not values.get(CORE_LAYER_ENABLED_KEY):
         return _existing_hybrid_grid(values, source, context, boundary_type)
-    if mode == "Anisotropic":
+    chain = values.get("truss_chain", ())
+    if mode == "Anisotropic" or "Anisotropic" in chain:
         return _anisotropic_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
     if mode in POROUS_GRID_MODES:
         return _porous_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
-    if mode == "Graded":
+    if mode == "Graded" or "Graded" in chain:
         return _graded_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)
     if (mode == "Gradient" or values.get(ASSEMBLY_HYBRID_ENABLED_KEY)) and values.get("gradient_mode") == CELL_PITCH_MODE:
         return _cell_pitch_gradient_grid(values, context, mesh_points, point_budget, boundary_type, mesh_spacing_mm)

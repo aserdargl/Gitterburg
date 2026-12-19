@@ -40,6 +40,8 @@ class Scenario:
 
 SCENARIOS = [
     Scenario("lattice_normal", "lattice", "Normal"),
+    Scenario("morph", "morph", "Gyroid-Diamond Morphing"),
+    Scenario("morph_mixed", "morph", "Gyroid-Diamond Morphing"),
     Scenario("lattice_morph", "lattice", "Gyroid-Diamond Morphing"),
     Scenario("lattice_morph_transition", "lattice", "Gyroid-Diamond Morphing", scroll_y=420),
     Scenario("lattice_gradient", "lattice", "Gradient", scroll_y=120),
@@ -63,6 +65,7 @@ SCENARIOS = [
     Scenario("fusion", "fusion", FUSION_STANDARD_MODE),
     Scenario("fusion_stack", "fusion", FUSION_STANDARD_MODE, scroll_y=280),
     Scenario("fusion_nested", "fusion", FUSION_NESTED_MODE),
+    Scenario("weave", "weave", "Weave"),
     Scenario("advanced_equation", "advanced", "Equation"),
     Scenario("cad_region_studio", "regions", "Region Studio"),
     Scenario("cad_contacts", "regions", "Contacts"),
@@ -374,6 +377,10 @@ def main(argv: list[str] | None = None) -> int:
         if scenario.solid_kind:
             window.feature_workbench.begin_solid(scenario.solid_kind)
         _set_capture_density(window, 30)
+        if scenario.name == "morph_mixed":
+            for i, name in enumerate(("Gyroid", "BCC", "Voronoi Cell"), 1):
+                window.inputs[f"morph_material_{i}"].setCurrentText(name)
+            window.inputs["morph_material_3"].activated.emit(window.inputs["morph_material_3"].currentIndex())
         if scenario.name == "tpms_periodic":
             window.sticky_mesh_auto_btn.setChecked(False)
             for suffix in ("sandwich_en", "boundary_layers_en"):

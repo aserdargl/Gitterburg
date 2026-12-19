@@ -90,6 +90,9 @@ class MainWindowModeValueMixin(PorousValueMixin, TPMSValueMixin, TrussValueMixin
         supports = getattr(self, "conical_supports", None)
         if supports is not None and supports.options():
             values["conical_supports"] = supports.options()
+        tree = getattr(self, "family_trees", {}).get(getattr(self, "current_main_tab", None))
+        if tree is not None and tree.app is self and mode in tree.features:
+            tree.apply_features(mode, values)
         return self._with_z_origin(mode, values)
 
     def _mode_values_before_z_origin(self, mode: str) -> dict:

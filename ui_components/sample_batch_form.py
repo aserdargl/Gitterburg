@@ -7,8 +7,10 @@ from PySide6.QtWidgets import (
     QSpacerItem, QSpinBox, QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
 )
 
+from localization import PAGE_TITLES
 from services.tpms_morph_field import MORPH_MODE
 from ui_components.collapsible_group_box import CollapsibleGroupBox, StaticSectionGroupBox
+from ui_components.compact_inspector import PREVIOUS_SECTION_TITLES
 from ui_components.custom_widgets import _NoScrollComboBox
 from ui_components.form_controls import KEEP_FORM_WIDTH, OPTIONAL_NUMERIC_TEXT
 from ui_components.inspector_typography import enforce_inspector_font
@@ -107,11 +109,32 @@ class BatchInspector(QScrollArea):
             self._connect_sandwich(owner, factors)
         for title, group in self.sections.items():
             if isinstance(group, CollapsibleGroupBox):
-                group.setChecked(expanded.get(title, True))
+                previous = group.property(PREVIOUS_SECTION_TITLES) or []
+                translated = [PAGE_TITLES["TR"][key] for key, name in PAGE_TITLES["EN"].items()
+                              if name in previous]
+                group.setChecked(next((expanded[name] for name in (title, *previous, *translated)
+                                       if name in expanded), True))
         self._labels.clear()
         self._fields.clear()
         if owner is not None and owner.current_mode == MORPH_MODE and "morph_blend_mode" in factors:
             self._connect_morph(owner, factors)
+
+    def place_workspace_selectors(self, source_title, selectors):
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        for selector in selectors:
+            layout.addWidget(selector)
+        layout.addStretch()
+        title = self.copies.get(source_title)
+        if title is not None and self.form.replaceWidget(title, row) is not None:
+            title.hide()
+        else:
+            self.form.insertWidget(0, row)
+        margins = self.form.contentsMargins()
+        margins.setTop(0)
+        self.form.setContentsMargins(margins)
 
     def _register_fields(self, owner, factors):
         mode = owner.current_mode
@@ -407,6 +430,7 @@ class BatchInspector(QScrollArea):
                 content = source.layout()
             QWidget().setLayout(target.layout())
             target.setLayout(self._copy_layout(content))
+            target.setProperty(PREVIOUS_SECTION_TITLES, source.property(PREVIOUS_SECTION_TITLES))
             if source._compact_header:
                 target.use_compact_header()
             self.sections.setdefault(title, target)

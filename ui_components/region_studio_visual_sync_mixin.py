@@ -102,17 +102,7 @@ class RegionStudioVisualSyncMixin:
                 if chip is None:
                     return
                 menu = QMenu(chip)
-                menu.setStyleSheet(
-                    menu_popup_style(
-                        bg="#FFFFFF",
-                        text="#18212F",
-                        border="#D5DFEA",
-                        selected="#DEE4D6",
-                        selected_text="#0F172A",
-                        hover="#E8F0FA",
-                        item_height=20,
-                    )
-                )
+                menu.setStyleSheet(menu_popup_style())
                 for color in REGION_COLORS:
                     action = menu.addAction(self._region_studio_color_icon(color), color)
                     action.setData(color)

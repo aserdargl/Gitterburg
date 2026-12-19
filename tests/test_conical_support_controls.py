@@ -268,7 +268,7 @@ def test_support_settings_persist_and_section_is_shared_across_tabs(window, monk
         QApplication.processEvents()
         mode = window.current_mode
         page = window.stacked_widget.currentWidget()
-        if mode in {"FDM", "SLA"}:
+        if mode in {"FDM", "SLA", "Weave"}:
             assert not controls.section.isVisible()
             continue
         assert page.isAncestorOf(controls.section), tab

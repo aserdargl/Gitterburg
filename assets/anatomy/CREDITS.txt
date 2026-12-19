@@ -1,0 +1,23 @@
+Z-Anatomy, The libre 3D atlas of anatomy
+Human model by Gauthier Kervyn and Kousaku Okubo.
+Based on BodyParts3D, The Database Center for Life Science (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+Source and additional credits:
+https://github.com/Z-Anatomy/Models-of-human-anatomy/tree/bb293be456f6d2245191f37752d14ec76894740d
+https://github.com/Z-Anatomy/Models-of-human-anatomy/blob/master/License.txt
+
+The skeletal and joint mesh collection in atlas.npz and parts.json is
+adapted from Z-Anatomy.zip (Startup.blend, 2023) by Gitterburg contributors.
+Meshes selected, triangulated, transformed to world coordinates in mm and
+repacked. skin.npz joins the exterior surface patches from the same archive
+into seven regions with welded seams. picker.npz contains projected skeletal
+views, outer surface shading and part IDs.
+volumes.npz contains voxelized muscle and bone masks and a depth field
+derived from the exterior surfaces. Skin and fat are parameterized
+estimates by Gitterburg contributors, not measurements from the atlas.
+Some joint landmarks reference the Z-Biomechanics armature from the same
+repository. STL copies may include scale, rigid pose and tissue deformation.
+These model assets and their adaptations are shared under CC BY-SA 4.0.
+https://creativecommons.org/licenses/by-sa/4.0/
+Retain attribution and indicate further changes when sharing adaptations.
+No endorsement implied. Reference geometry only, not for clinical use.

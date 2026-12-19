@@ -195,7 +195,7 @@ def warm_field_compute_backends() -> tuple[str, ...]:
 
 def streaming_supported(mode: str, values: dict[str, Any]) -> bool:
     """Return True when *mode*/*values* are handled by the streamed engine."""
-    if mode not in _STREAMABLE_MODES:
+    if values.get("truss_chain") or mode not in _STREAMABLE_MODES:
         return False
     for blocker in (
         "wall_layers_enabled",

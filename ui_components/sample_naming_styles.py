@@ -9,20 +9,20 @@ def doe_stylesheet():
     check = image_asset_path("doe_check.svg").as_posix()
     return f"""
     QWidget#DoePage, QDialog#DoeStudio, QDialog#DoeRunSettings, QDialog#DoeRename {{ background: #F5F5F3; }}
-    QWidget#DoePage, QWidget#DoeHeader, QDialog#DoeRunSettings, QDialog#DoeRename {{
+    QWidget#DoePage, QDialog#DoeRunSettings, QDialog#DoeRename {{
         color: #111827; font-family: "Segoe UI"; font-size: 12px; font-weight: normal;
     }}
-    #DoeHeader QPushButton, #DoePage QPushButton, #DoeRunSettings QPushButton, #DoeRename QPushButton {{
+    #DoePage QPushButton, #DoeRunSettings QPushButton, #DoeRename QPushButton {{
         background: #EFF3F7; border: 1px solid #A5BACF; border-radius: 4px;
         color: #111827; padding: 0 8px; font-weight: normal;
     }}
-    #DoeHeader QPushButton:hover, #DoePage QPushButton:hover, #DoeRunSettings QPushButton:hover, #DoeRename QPushButton:hover {{
+    #DoePage QPushButton:hover, #DoeRunSettings QPushButton:hover, #DoeRename QPushButton:hover {{
         background: #E7EFF8; border-color: #3978BE;
     }}
-    #DoeHeader QPushButton:checked, #DoePage QPushButton#DoeAutoMesh:checked, QPushButton#DoePrimary {{
+    #DoePage QPushButton#DoeAutoMesh:checked, QPushButton#DoePrimary {{
         background: #265AA1; color: white; border-color: #1E4D8D;
     }}
-    #DoeHeader QPushButton:disabled, #DoePage QPushButton:disabled, #DoeRename QPushButton:disabled {{
+    #DoePage QPushButton:disabled, #DoeRename QPushButton:disabled {{
         background: #E9EDF2; color: #526174; border-color: {C_BORDER};
     }}
     #DoePage QPushButton#DoeGenerate:enabled {{
@@ -42,17 +42,22 @@ def doe_stylesheet():
     #DoePage QLabel#DoeSelectedValue:disabled {{ color: #526174; }}
     #DoePage QToolButton#DoeSectionArrow {{ background: transparent; border: 0; padding: 0; margin: 0; }}
     QFrame#DoeSection {{ background: white; border: 1px solid #D5DBE2; border-radius: 5px; }}
+    QWidget#DoePaneHeading {{
+        background: {C_BG_SOFT}; border: 1px solid {C_BORDER}; border-radius: 4px;
+    }}
+    QLabel#DoePaneTitle {{ color: #243449; font-size: 13px; font-weight: 600; }}
+    QLabel#DoeMatrixCount {{ color: #526174; font-size: 12px; }}
     #DoePage QScrollArea, #DoePage QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
     #DoePage QTableView {{
-        background: #FEFEFE; alternate-background-color: #F5F7F9; border: 1px solid #AAAAAA;
+        background: {C_BG_PANEL}; alternate-background-color: {C_BG_SOFT}; border: 1px solid {C_BORDER};
         color: #111827; gridline-color: #CDD4DB; selection-background-color: #DDE9F9;
         selection-color: #111827; border-radius: 0;
     }}
     #DoePage QHeaderView::section {{
-        background: #E7E7E7; color: #111827; border: 0; border-right: 1px solid #CDD4DB;
+        background: #EEF2F6; color: #243449; border: 0; border-right: 1px solid #CDD4DB;
         border-bottom: 1px solid #CDD4DB; padding: 1px 3px; font-weight: normal;
     }}
-    #DoePage QHeaderView {{ background: #F0F0F0; }}
+    #DoePage QHeaderView {{ background: #EEF2F6; }}
     #DoePage QTableView::item {{ padding: 1px 3px; }}
     #DoeRename QListWidget {{
         background: #FEFEFE; border: 1px solid #AAAAAA; selection-background-color: #DDE9F9;
@@ -79,7 +84,9 @@ def doe_stylesheet():
     #DoePage QComboBox#DoeLevelEditor {{
         min-height: 0; max-height: 16777215px;
     }}
-    #DoePage QSplitter::handle:horizontal {{ background: transparent; border-left: 1px solid #D5DBE2; }}
+    #DoePage QSplitter::handle:horizontal {{
+        background: transparent; border-left: 1px solid #D5DBE2; margin: 0 4px;
+    }}
     #DoePage QSplitter::handle:hover {{ border-color: #3978BE; }}
     """
 

@@ -856,14 +856,16 @@ def create_sequential_merge_page_steps(builder, mode: str):
         layout.addWidget(mesh_state_host)
     yield
     if is_fusion:
-        placement = builder._make_group("Placement")
-        builder._add_z_origin_selector(placement.layout(), mode)
-        layout.addWidget(placement)
+        params = builder._make_group("Structure")
+        layout.addWidget(params)
     yield
 
-    sample = None if is_fusion or mode == ARCHITECTURE_REGIONS_MODE else builder._make_group(PAGE_TITLES["EN"]["sample"])
+    sample = None if mode == ARCHITECTURE_REGIONS_MODE else builder._make_group(PAGE_TITLES["EN"]["sample"])
     yield
-    if sample is not None:
+    if is_fusion:
+        builder._add_z_origin_selector(sample.layout(), mode)
+        layout.addWidget(sample)
+    elif sample is not None:
         sl = sample.layout()
         builder.add_input(sl, f"{mode}_bound", "Boundary Shape", is_dropdown=True, combo_items=["Cuboid", "Cylindrical", "Spherical"], wide=196)
         builder.add_input(sl, f"{mode}_radius", "Radius", 1, "mm")
@@ -987,7 +989,7 @@ def create_sequential_merge_page_steps(builder, mode: str):
     yield
     count_row.addStretch()
     yield
-    region_layout.addLayout(count_row)
+    (params.layout() if is_fusion else region_layout).addLayout(count_row)
     yield
     if _is_hybrid_composer(mode):
         opacity_row = QHBoxLayout()
@@ -1162,8 +1164,6 @@ def create_sequential_merge_page_steps(builder, mode: str):
         "live_toggle": live_toggle,
         "debug_label": debug_label,
     }
-    if is_fusion:
-        builder.app.page_meta[mode]["inspector_sections"] = {"sample": placement}
     yield
     if group_before_cards:
         # Grow the large card trees in their final parent, avoiding recursive Qt

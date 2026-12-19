@@ -7,6 +7,7 @@ from constants import (
 )
 from resources import image_asset_path
 from ui_components.datenburg_theme import datenburg_stylesheet
+from ui_components.button_styles import menu_popup_style
 from ui_components.dropdown_styles import standard_dropdown_popup_style
 from tooltip_style import tooltip_stylesheet_rule
 
@@ -36,7 +37,7 @@ def get_global_stylesheet(theme: dict | None = None) -> str:
     return f"""
         QMainWindow {{ background: {c_bg_main}; }}
         QColorDialog {{ background: {c_bg_panel}; color: {text_primary}; }}
-        QMenu {{ background: {c_bg_panel}; color: {text_primary}; }}
+        {menu_popup_style()}
         QComboBoxPrivateContainer {{ background: {popup_bg}; }}
 
         QFrame#PanelFrame, QGroupBox {{
@@ -130,6 +131,7 @@ def get_global_stylesheet(theme: dict | None = None) -> str:
             background: {dropdown_bg} !important;
         }}
         QComboBox {{
+            combobox-popup: 0;
             padding: 2px 0px 2px 6px;
             background: {dropdown_bg} !important;
             background-color: {dropdown_bg} !important;
@@ -482,15 +484,13 @@ def get_section_advanced_stylesheet(theme: dict | None = None) -> str:
             image: url("{arrow}"); subcontrol-origin: padding;
             subcontrol-position: center right; right: 4px; width: 8px; height: 8px;
         }}
-        QMenu#sectionAdvancedAxisMenu {{
-            background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 4px; padding: 2px;
-        }}
+        {menu_popup_style(selector="QMenu#sectionAdvancedAxisMenu")}
         QPushButton#sectionAdvancedAxisMenuItem {{
-            background: #FFFFFF; border: 1px solid transparent;
+            background: #FFFFFF; border: none; border-left: 3px solid transparent; border-radius: 0;
         }}
         QPushButton#sectionAdvancedAxisMenuItem:hover,
         QPushButton#sectionAdvancedAxisMenuItem:focus {{
-            background: #DBEAFE; border-color: #93C5FD;
+            background: #E5F1FF; color: #123F76; border-left: 3px solid #2563EB;
         }}
         QProgressBar#sectionAdvancedProgressBar {{
             background: #E5ECF4; border: 1px solid #D5DBE2; border-radius: 5px;

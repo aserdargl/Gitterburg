@@ -119,6 +119,8 @@ def _apply_single_mode_page_language(app: Any, mode: str, ui: dict[str, str], se
     if meta is None:
         return
     _apply_mode_subtitle_language(app, mode, meta)
+    if mode == "Weave":
+        app.weave_editor.language()
     _apply_custom_editor_language(meta, ui)
     _apply_section_title_language(meta, section_titles)
     if mode in {"Texture Studio", "Pattern"}:

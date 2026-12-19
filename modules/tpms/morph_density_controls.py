@@ -62,9 +62,9 @@ def connect_morph_density_controls(app, hint, field_key, collect_geometry):
     thickness.textEdited.connect(lambda: edit(False))
     for key in ("length", "width", "height", "cell", "start", "end", "amplitude",
                 "angle", "inclined", "vertical", "diameter", "period_x", "period_y", "period_z",
-                "blend_ratio", "phase_x", "phase_y", "phase_z"):
+                "blend_ratio", "third_ratio", "porous_seed", "phase_x", "phase_y", "phase_z"):
         inputs[field_key(key)].editingFinished.connect(update)
-    for key in ("material_1", "material_2", "variant", "phase_target", "axis", "extent", "blend_mode"):
+    for key in ("material_1", "material_2", "material_3", "variant", "phase_target", "axis", "extent", "blend_mode"):
         inputs[f"morph_{key}"].activated.connect(lambda: update())
     inputs["morph_independent_periods"].clicked.connect(lambda: update())
     inputs["morph_phase_enabled"].clicked.connect(lambda: update())

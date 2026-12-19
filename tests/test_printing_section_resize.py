@@ -4,7 +4,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QSizePolicy, QTreeWidget, QVBoxLayout, QWidget
 
 from modules.printing.catalog import FDM_GCODE_WORKFLOW
-from source_behavior_fixtures import behavior_window, select_mode  # noqa: F401
+from source_behavior_fixtures import behavior_window  # noqa: F401
 from tests.qt_runtime_isolation import drain_qt_runtime
 from ui_components import printing_section_resize
 from ui_components.collapsible_group_box import CollapsibleGroupBox
@@ -62,7 +62,9 @@ def test_printing_inspector_resizes_every_section(window, mode, tmp_path, monkey
     path = tmp_path / "printing_inspector.ini"
     monkeypatch.setattr(printing_section_resize, "app_data_file", lambda *args, **kwargs: path)
     monkeypatch.setattr(OrcaSlicerControls, "_load_configured_executable", lambda self: None)
-    select_mode(window, mode.lower(), mode)
+    window.request_main_tab_switch(mode.lower())
+    drain_qt_runtime()
+    assert window.current_mode == mode and mode in window._created_mode_pages
     if mode == "FDM":
         tabs = window.sub_tab_bar
         tabs.setCurrentIndex(next(index for index in range(tabs.count()) if tabs.tabData(index) == FDM_GCODE_WORKFLOW))

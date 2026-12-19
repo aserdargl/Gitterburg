@@ -187,6 +187,10 @@ class MainWindowLanguageAudioMixin:
 
         def apply_language_steps(self) -> None:
             self.refresh_workspace_object_labels()
+            if hasattr(self, "anatomy_panel"):
+                self.anatomy_panel.language()
+            for tree in getattr(self, "family_trees", {}).values():
+                tree.set_language(self.current_language)
             yield
             ui = UI_LABELS[self.current_language]
             yield

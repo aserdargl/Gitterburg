@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QScrollArea, QVBoxLayout, QWidget,
 )
 
+import constants
 from constants import (
     C_BTN_GREEN, C_BTN_RED, TRUSS_LATTICE_LABEL,
 )
@@ -33,6 +34,35 @@ class RegionStudioMixin(RegionStudioGenerationMixin, RegionStudioContactsMixin, 
     ModePageBuilder that are resolved at runtime via Python's MRO.
     """
 
+    def _open_sketch(self):
+        if not constants.SKETCH_UI_ENABLED:
+            return
+        from ui_components.cad_sketch_dialog import SketchEditor
+        app = self.app
+        if not hasattr(app, "cad_sketch_editor"):
+            editor = app.cad_sketch_editor = SketchEditor(app)
+            app.content_layout.addWidget(editor, 1)
+            editor.finished.connect(self._leave_sketch)
+            app.stacked_widget.currentChanged.connect(self._sketch_mode_changed)
+        app.content_splitter.hide()
+        app.feature_workbench.command_bar.hide()
+        app.cad_sketch_editor.show()
+        app.cad_sketch_editor.operation.setFocus()
+
+    def _sketch_mode_changed(self, index):
+        if index != self.app.page_index_by_mode["Region Studio"]:
+            self._leave_sketch()
+
+    def _leave_sketch(self, path=""):
+        app = self.app
+        if app.cad_sketch_editor.isHidden():
+            return
+        app.cad_sketch_editor.hide()
+        app.content_splitter.show()
+        app.feature_workbench.command_bar.show()
+        if path:
+            self._region_studio_import(sources=[path])
+
     def _create_region_studio_page(self):
         scroll, _, layout = self._make_scroll_page()
         self.app.region_studio_project = RegionProject()
@@ -53,15 +83,19 @@ class RegionStudioMixin(RegionStudioGenerationMixin, RegionStudioContactsMixin, 
         self._region_studio_style_live_button(live_btn)
         self.app.inputs["Region Studio_live_preview"] = live_btn
         self.app.register_live_preview_widget(live_btn, "Region Studio")
-        import_btn = self._region_studio_button("Import", C_BTN_GREEN, 80)
-        clear_btn = self._region_studio_button("Clear", C_BTN_RED, 70)
+        sketch = self._region_studio_button("Sketch", C_BTN_GREEN, 64)
+        sketch.setEnabled(constants.SKETCH_UI_ENABLED)
+        sketch.clicked.connect(self._open_sketch)
+        import_btn = self._region_studio_button("Import", C_BTN_GREEN, 62)
+        clear_btn = self._region_studio_button("Clear", C_BTN_RED, 54)
         import_btn.clicked.connect(self._region_studio_import)
         clear_btn.clicked.connect(self._region_studio_clear)
         header_row.addWidget(live_btn)
+        header_row.addWidget(sketch)
         header_row.addWidget(import_btn)
         header_row.addWidget(clear_btn)
         subtitle = QLabel(
-            "Import geometry and auto-detect separate regions.\n"
+            "Import geometry.\n"
             f"Choose Solid, TPMS, {TRUSS_LATTICE_LABEL}, or Porous per region."
         )
         subtitle.setProperty("role", "subtle")
@@ -71,6 +105,11 @@ class RegionStudioMixin(RegionStudioGenerationMixin, RegionStudioContactsMixin, 
         self.app.region_studio_status = QLabel("No geometry imported.")
         self.app.region_studio_status.setProperty("role", "subtle")
         layout.addWidget(self.app.region_studio_status)
+        from ui_components.anatomy_panel import AnatomyPanel
+        self.app.anatomy_panel = AnatomyPanel(self)
+        layout.addWidget(self.app.anatomy_panel.pick)
+        layout.addWidget(self.app.anatomy_panel.group)
+        layout.addWidget(self.app.anatomy_panel.motion.group)
 
         if not hasattr(self.app, "region_card_alpha"):
             self.app.region_card_alpha = 62
@@ -126,6 +165,8 @@ class RegionStudioMixin(RegionStudioGenerationMixin, RegionStudioContactsMixin, 
         self.app.region_studio_stack_scroll.setMinimumHeight(340)
         self.app.region_studio_stack_widget = QWidget()
         self.app.region_studio_stack_layout = QVBoxLayout(self.app.region_studio_stack_widget)
+        from PySide6.QtWidgets import QLayout
+        self.app.region_studio_stack_layout.setSizeConstraint(QLayout.SetMinimumSize)
         self.app.region_studio_stack_layout.setContentsMargins(0, 0, 0, 0)
         self.app.region_studio_stack_layout.setSpacing(REGION_INNER_GAP)
         self.app.region_studio_stack_scroll.setWidget(self.app.region_studio_stack_widget)

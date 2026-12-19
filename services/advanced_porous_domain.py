@@ -24,3 +24,4 @@ class AdvancedPorousModel:
     grid_max: tuple[float, float, float]
     grid_shape: tuple[int, int, int]
     solid_signed_field: np.ndarray | None = None
+    solid_point_transform: dict | None = None

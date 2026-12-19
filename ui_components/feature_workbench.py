@@ -353,6 +353,8 @@ class FeatureWorkbench:
         stack = getattr(self.app, "stacked_widget", None)
         if stack is not None:
             stack.hide()
+            for tree in getattr(self.app, "family_trees", {}).values():
+                tree.sync()
         self.solid_properties.load(spec)
         self.solid_properties.show()
         self._set_auto_mesh_visible(False)
@@ -663,6 +665,8 @@ class FeatureWorkbench:
         stack = getattr(self.app, "stacked_widget", None)
         if stack is not None:
             stack.show()
+            for tree in getattr(self.app, "family_trees", {}).values():
+                tree.sync()
         self._set_auto_mesh_visible(True)
 
     def _set_auto_mesh_visible(self, visible: bool) -> None:

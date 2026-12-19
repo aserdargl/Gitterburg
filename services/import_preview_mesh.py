@@ -36,6 +36,11 @@ def load_import_preview_mesh(paths: Sequence[str]):
 def load_region_import_preview(recipes: Sequence[Any]) -> ImportedRegionPreview:
     """Build a colored immediate preview from ordered R1, R2 region recipes."""
     meshes = [_load_recipe_surface(recipe) for recipe in recipes]
+    return region_preview_from_meshes(recipes, meshes)
+
+
+def region_preview_from_meshes(recipes, meshes):
+    """Use the same face ranges for in-memory articulated previews."""
     if not meshes:
         raise ValueError("No imported regions are available for preview.")
     mesh = _combine_meshes(meshes)

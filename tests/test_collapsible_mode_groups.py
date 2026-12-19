@@ -123,10 +123,9 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_fusion_does_not_restore_geometry_parameters_group(window):
+def test_fusion_keeps_mesh_spacing_out_of_inspector(window):
     window.switch_main_tab("fusion")
     mode = window.current_mode
-    assert window.page_meta[mode]["section_titles"]["parameters"] is None
     assert f"{mode}_mesh" in window.inputs
     assert not window.inputs[f"{mode}_mesh"].isVisible()
 
@@ -140,7 +139,7 @@ def test_multiple_geometry_uses_shared_group_factory(window):
     while group is not None and not isinstance(group, CollapsibleGroupBox):
         group = group.parentWidget()
     assert isinstance(group, CollapsibleGroupBox)
-    assert "Parameters" in group.title()
+    assert group.accessibleName() == "Sample and Boundary"
 
 
 def test_unit_cell_geometry_is_a_standalone_parameter_group(window):
@@ -183,9 +182,9 @@ def test_grouped_inspector_preserves_inputs_and_disclosure_across_navigation(win
 
 def test_grouped_inspector_uses_workspace_sections_and_preserves_controls(window):
     for workspace, mode, caption, section_key in (
-        ("porous", "Stochastic Foam", "Generation", "parameters"),
-        ("multiple", "Multiple", "Workspace", "workspace"),
-        ("advanced", "Equation", "Equation", "equation"),
+        ("porous", "Stochastic Foam", "Structure", "parameters"),
+        ("multiple", "Multiple", "Structure", "parameters"),
+        ("advanced", "Equation", "Structure", "parameters"),
         ("regions", "Region Studio", "Source", "source"),
         ("texture", "Texture Studio", "Select Surface", "selection"),
         ("fdm", "FDM", "", "printer"),

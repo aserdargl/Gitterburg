@@ -8,6 +8,14 @@ from services.dimension_label_text import SAMPLE_HEIGHT_Z_LABEL, SAMPLE_LENGTH_X
 
 
 class PorousPageMixin:
+    def _generated_twist_group(self, mode):
+        group = self._add_twist_fields(mode)
+        # Binary volumes and sampled noise have no coordinate evaluator to twist.
+        toggle = self.app.twist_controls[mode]["toggle"]
+        toggle.setEnabled(False)
+        toggle.hide()
+        return group
+
     def _create_advanced_porous_page(self, mode):
         generator = get_advanced_porous_generator(mode)
         scroll, _, layout = self._make_scroll_page()
@@ -32,6 +40,8 @@ class PorousPageMixin:
         self.app.inputs[f"{mode}_bound"].currentTextChanged.connect(lambda _, m=mode: self.app.update_radius_state(m))
         layout.addWidget(sample)
 
+        twist_group = self._generated_twist_group(mode)
+        layout.addWidget(twist_group)
         preview_group = self._make_group("Preview")
         preview_label = QLabel(
             f"{generator.preview_hint}\n\n3D Live uses preview-quality mesh generation so parameter changes update directly in the viewport."
@@ -72,10 +82,11 @@ class PorousPageMixin:
             "section_titles": {
                 "parameters": parameters,
                 "sample": sample,
+                "twist": twist_group,
                 "preview": preview_group,
                 "equation": equation_group,
             },
-            "groups": [parameters, sample, preview_group, equation_group],
+            "groups": [parameters, sample, twist_group, preview_group, equation_group],
             "equation_group": equation_group,
             "equation_box": equation_box,
             "preview_label": preview_label,
@@ -136,10 +147,9 @@ class PorousPageMixin:
         sl.addWidget(self._create_sandwich_row(mode, default_thickness=1.0))
         self.app.inputs[f"{mode}_bound"].currentTextChanged.connect(lambda _, m=mode: self.app.update_radius_state(m))
         layout.addWidget(sample)
-        twist_group = None
-        if mode != "Stochastic Foam":
-            twist_group = self._add_twist_fields(mode)
-            layout.addWidget(twist_group)
+        twist_group = (self._generated_twist_group(mode) if mode == "Stochastic Foam"
+                       else self._add_twist_fields(mode))
+        layout.addWidget(twist_group)
 
         live_keys = [
             f"{mode}_dens",

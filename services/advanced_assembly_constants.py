@@ -17,6 +17,12 @@ ASSEMBLY_PARTS_KEY = "assembly_parts"
 ASSEMBLY_PARTS_PLACED_KEY = "assembly_parts_placed"
 def generation_mode(mode: str, values: dict | None = None) -> str:
     """Return the shared generation engine mode for an Advanced assembly."""
+    if mode in {"Normal", "Anisotropic", "Graded", "Shift", "Hierarchic", "Custom Field"} and values and values.get("truss_gradient"):
+        return "Gradient"
+    if mode == "Normal" and values and values.get("truss_chain"):
+        # Choose the appropriate native validator and avoid the uniform beam preview.
+        return next(key for key in ("Graded", "Anisotropic", "Hierarchic", "Shift", "Wall Layers")
+                    if key in values["truss_chain"])
     if mode == ADVANCED_ASSEMBLY_MODE:
         if values is None or values.get(ASSEMBLY_HYBRID_ENABLED_KEY) or values.get(ASSEMBLY_PARTS_KEY):
             return "Hybrid"

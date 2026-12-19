@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
+    QMenu,
     QPushButton,
     QTreeWidget,
     QTreeWidgetItem,
@@ -54,7 +55,23 @@ class TextureOperationTreeWidget(QWidget):
         self._tree = self._build_tree()
         self._buttons = self._build_buttons()
         self._build_layout()
+        self._tree_menu = QMenu(self._tree)
+        self._edit_action = self._tree_menu.addAction("Edit", self._buttons["edit"].click)
+        self._delete_action = self._tree_menu.addAction("Delete", self._buttons["delete"].click)
+        self._tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self._tree.customContextMenuRequested.connect(self._show_tree_menu)
         self._tree.itemSelectionChanged.connect(self._sync_buttons)
+
+    def _show_tree_menu(self, position) -> None:
+        item = self._tree.itemAt(position)
+        if item is None or item.data(0, Qt.ItemDataRole.UserRole) not in self._nodes:
+            return
+        if not item.isSelected():
+            self._tree.setCurrentItem(item)
+        self._edit_action.setText(self._buttons["edit"].text())
+        self._edit_action.setEnabled(self._buttons["edit"].isEnabled())
+        self._delete_action.setText(self._buttons["delete"].text())
+        self._tree_menu.popup(self._tree.viewport().mapToGlobal(position))
 
     def set_language(self, is_tr: bool) -> None:
         """Update tree headers and commands without rebuilding the page."""

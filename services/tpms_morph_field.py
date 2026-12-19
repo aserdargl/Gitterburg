@@ -1,13 +1,14 @@
-"""Continuous two-material TPMS morph and its complete physical gradient."""
+"""TPMS gradient morphing and weighted TPMS/truss distance fields."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 
 import numpy as np
 
 from constants import SCHWARZ_DIAMOND_NAME, SCHWARZ_PRIMITIVE_NAME
-from core.libraries import TPMS_FUNCTIONS
+from core.libraries import LATTICE_FUNCTIONS, TPMS_FUNCTIONS
 from core.rust_backend import RustGridBackend
+from services.morph_porous import POROUS_MORPH, porous_distance
 
 MORPH_MODE = "Gyroid-Diamond Morphing"
 VARIANTS = ("Normal", "Phased", "TransitionPhase")
@@ -42,16 +43,30 @@ class MorphParameters:
     inclined: float = 5.
     vertical: float = 8.
     diameter: float = 1.
+    material_3: str = ""
+    third_ratio: float = 0.
+    porous_seed: int = 42
+
+    @property
+    def materials(self):
+        pair = (self.material_1, self.material_2)
+        return (*pair, self.material_3) if self.third_ratio else pair
+
+    @property
+    def distance_blend(self):
+        return self.hybrid or bool(self.third_ratio) or any(n in POROUS_MORPH for n in self.materials)
 
     @property
     def hybrid(self):
-        return self.material_1 == "Re-Entrant"
+        return any(name in LATTICE_FUNCTIONS or name == "Re-Entrant" for name in self.materials)
 
     def __post_init__(self):
         if self.periods is not None and (len(self.periods) != 3 or
                 not all(math.isfinite(v) and v > 0 for v in self.periods)):
             raise ValueError("Material 2 periods must be positive and finite.")
-        if self.hybrid:
+        if self.hybrid and (not math.isfinite(self.diameter) or self.diameter <= 0):
+            raise ValueError("Strut diameter must be positive and finite.")
+        if self.material_1 == "Re-Entrant":
             object.__setattr__(self, "phase_target", 2)
             if not all(math.isfinite(v) and v > 0 for v in
                        (self.angle, self.inclined, self.vertical, self.diameter)):
@@ -64,8 +79,14 @@ class MorphParameters:
                    self.amplitude, self.spacing, self.target, self.thickness)
         if len(self.dimensions) != 3 or not all(math.isfinite(x) for x in numbers):
             raise ValueError("Morph parameters must be finite, with three dimensions.")
-        if (not self.hybrid and self.material_1 not in TPMS_FUNCTIONS) or self.material_2 not in TPMS_FUNCTIONS:
-            raise ValueError("Unknown TPMS material.")
+        if not 0 <= self.porous_seed <= 2**32 - 1 or int(self.porous_seed) != self.porous_seed:
+            raise ValueError("Porous seed must be a nonnegative 32-bit integer.")
+        catalog = TPMS_FUNCTIONS.keys() | LATTICE_FUNCTIONS.keys() | set(POROUS_MORPH)
+        if (self.material_1 not in catalog | {"Re-Entrant"} or self.material_2 not in catalog
+                or (self.material_3 and self.material_3 not in catalog)):
+            raise ValueError("Unknown TPMS, truss or porous material.")
+        if not 0 <= self.third_ratio <= 1 or (self.third_ratio and not self.material_3):
+            raise ValueError("Choose a third material and a weight from 0 to 100%.")
         if self.cell_2 is not None and (not math.isfinite(self.cell_2) or self.cell_2 <= 0):
             raise ValueError("Material 2 cell size must be positive and finite.")
         if self.axis not in ("X", "Y", "Z") or self.variant not in (*VARIANTS, *REFERENCE_VARIANTS):
@@ -102,6 +123,9 @@ class MorphParameters:
             inclined=float(values.get("morph_inclined", 5.)),
             vertical=float(values.get("morph_vertical", 8.)),
             diameter=float(values.get("morph_diameter", 1.)),
+            porous_seed=float(values.get("morph_porous_seed", 42)),
+            material_3=values.get("morph_material_3", ""),
+            third_ratio=float(values.get("morph_third_ratio", 0.)) / 100,
             material_1=values.get("morph_material_1", "Gyroid"),
             material_2=values.get("morph_material_2", SCHWARZ_DIAMOND_NAME),
             cell_2=float(values["morph_cell_2"]) if "morph_cell_2" in values else None,
@@ -113,6 +137,9 @@ class MorphParameters:
 
 def sample_morph_grid(axes, p: MorphParameters):
     """Return wall distance, blend, and phase on a rectilinear grid."""
+    if p.third_ratio or any(name in LATTICE_FUNCTIONS or name in POROUS_MORPH for name in p.materials):
+        coords = np.meshgrid(*axes, indexing="ij", sparse=True)
+        return _evaluate_fields(*coords, p, with_gradient=True, distances=True)
     native = _RUST_BACKEND.tpms_morph_sampler()
     extra = {}
     if p.hybrid or p.periods is not None:
@@ -163,6 +190,10 @@ def evaluate_morph(x, y, z, p: MorphParameters, *, with_gradient=True):
     Chain rule includes both the transition envelope and spatial phase.
     Canonical equations for both selected materials come from the TPMS catalog.
     """
+    return _evaluate_fields(x, y, z, p, with_gradient=with_gradient, distances=False)
+
+
+def _evaluate_fields(x, y, z, p, *, with_gradient, distances):
     coords = (x, y, z)
     k = 2 * np.pi / p.cell
     axis = "XYZ".index(p.axis)
@@ -200,6 +231,13 @@ def evaluate_morph(x, y, z, p: MorphParameters, *, with_gradient=True):
         if p.phase_target == target:
             shifted = [c + 2 * np.pi * ratio for c, ratio in zip(shifted, p.phase_shift)]
             shifted[2] = shifted[2] + phi
+        if name in POROUS_MORPH:
+            cell = 2*np.pi / math.prod(frequencies)**(1/3)
+            return cell * porous_distance(name, shifted, int(p.porous_seed)), None
+        if name in LATTICE_FUNCTIONS:
+            # Catalog distances use radians. Convert to the nominal physical
+            # scale of the cell (geometric mean for stretched cells).
+            return LATTICE_FUNCTIONS[name](*shifted) / math.prod(frequencies)**(1/3), None
         if not with_gradient:
             return TPMS_FUNCTIONS[name](*shifted), None
         value, partials = _field_gradient(name, shifted)
@@ -207,6 +245,39 @@ def evaluate_morph(x, y, z, p: MorphParameters, *, with_gradient=True):
         if p.phase_target == target:
             gradient = [gradient[i] + partials[2] * dphi[i] for i in range(3)]
         return value, gradient
+
+    if distances:
+        if p.variant in REFERENCE_VARIANTS:
+            eta = np.full_like(eta, REFERENCE_VARIANTS.index(p.variant))
+            p = replace(p, third_ratio=0.)
+        weights = ((1 - eta) * (1 - p.third_ratio), eta * (1 - p.third_ratio), p.third_ratio)
+        total, scale = 0., 0.
+        for index, (name, weight) in enumerate(zip(p.materials, weights), 1):
+            if not np.any(weight):
+                continue
+            if name == "Re-Entrant":
+                # Sample the existing native truss alone with unit diameter
+                # and no wall offset so it returns centerline distance.
+                truss = replace(p, material_2="Gyroid", material_3="", third_ratio=0.,
+                                fixed_blend=True, blend_ratio=0., diameter=1., match_density=True,
+                                variant="Normal", target=.3)
+                value = sample_morph_grid([c.ravel() for c in coords], truss)[0]
+                gradient = None
+            else:
+                value, gradient = material_field(name, k2 if index == 2 else k, index)
+            if name in POROUS_MORPH:
+                scale = scale + weight
+            elif gradient is None:
+                # The solver subtracts half the trial thickness after blending.
+                if not p.match_density:
+                    value = value + (p.thickness - p.diameter) / 2
+                scale = scale + weight * (p.diameter if p.match_density else 1.)
+            else:
+                norm = np.sqrt(sum(item * item for item in gradient))
+                value = np.abs(value) / np.maximum(norm, k * 1e-6)
+                scale = scale + weight
+            total = total + weight * value
+        return total / scale, eta, phi
 
     g, dg = material_field(p.material_1, k, 1)
     d, dd = material_field(p.material_2, k2, 2)

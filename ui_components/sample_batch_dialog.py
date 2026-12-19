@@ -133,8 +133,8 @@ class SampleBatchDialog(QDialog):
             self.resize(1120, 700)
         self.setStyleSheet(doe_stylesheet())
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(2, 2, 2, 2)
-        layout.setSpacing(2)
+        layout.setContentsMargins(6, 4, 6, 4)
+        layout.setSpacing(4)
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setChildrenCollapsible(False)
         self.parameter_editor = SampleBatchParameters(owner, self.fields, settings, self.tr_mode)
@@ -144,10 +144,15 @@ class SampleBatchDialog(QDialog):
         matrix_panel = QWidget()
         matrix_layout = QVBoxLayout(matrix_panel)
         matrix_layout.setContentsMargins(0, 0, 0, 0)
-        matrix_layout.setSpacing(2)
+        matrix_layout.setSpacing(4)
+        matrix_title = self.t("Deney matrisi", "Experiment matrix")
+        self.matrix_count = QLabel()
+        self.matrix_count.setObjectName("DoeMatrixCount")
+        self.matrix_heading = self._pane_heading(matrix_title, self.matrix_count)
+        matrix_layout.addWidget(self.matrix_heading)
         self.matrix = QTableView()
         self.matrix.setObjectName("DoeMatrix")
-        self.matrix.setAccessibleName(self.t("Deney matrisi", "Experiment matrix"))
+        self.matrix.setAccessibleName(matrix_title)
         self.matrix.setAlternatingRowColors(True)
         self.matrix.setMinimumHeight(120)
         self.matrix.setMinimumWidth(220)
@@ -341,26 +346,34 @@ class SampleBatchDialog(QDialog):
         self.auto_mesh.toggled.connect(self.invalidate)
         mesh_group.body.addLayout(mesh_row)
         inspector_actions = QHBoxLayout()
+        inspector_actions.setSpacing(4)
         inspector_actions.addStretch()
+        self.format.setFixedSize(104, 25)
+        self.format.setToolTip(self.format.accessibleName())
+        inspector_actions.addWidget(self.format)
         inspector_actions.addWidget(self.auto_mesh)
         inspector_actions.addWidget(self.mesh_quality)
         inspector_actions.addWidget(self.build_button)
         self.parameter_editor.layout().addLayout(inspector_actions)
+        self.parameter_editor.layout().setContentsMargins(0, 0, 0, 0)
+        self.parameter_editor.layout().setSpacing(4)
         self.parameter_editor.setMinimumWidth(395)
         self._update_mesh_controls()
         self.format.currentTextChanged.connect(self._update_mesh_controls)
 
         right = QWidget()
         layout = QVBoxLayout(right)
-        layout.setContentsMargins(0, 4, 3, 0)
-        layout.setSpacing(1)
+        layout.setContentsMargins(0, 0, 0, 0)
         self.variables_splitter = QSplitter(Qt.Orientation.Horizontal)
         self.variables_splitter.setChildrenCollapsible(False)
         self.variables_splitter.setHandleWidth(9)
         variables_panel = QWidget()
         variables_layout = QVBoxLayout(variables_panel)
         variables_layout.setContentsMargins(0, 0, 0, 0)
-        variables_layout.setSpacing(2)
+        variables_layout.setSpacing(4)
+        variables_title = self.t("Değişkenler", "Variables")
+        self.parameter_editor.variables.setAccessibleName(variables_title)
+        variables_layout.addWidget(self._pane_heading(variables_title))
         variables_layout.addWidget(self.parameter_editor.variables, 1)
         variables_layout.addWidget(self.variables_apply_button, alignment=Qt.AlignmentFlag.AlignRight)
         self.variables_splitter.addWidget(variables_panel)
@@ -377,7 +390,7 @@ class SampleBatchDialog(QDialog):
         self.splitter.addWidget(right)
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setSizes([410, 760])
-        actions.setSpacing(3)
+        actions.setSpacing(4)
         self.run_settings = QPushButton(QIcon(str(image_asset_path("doe_run_settings.svg"))), "")
         label = self.t("Üretim ayarları", "Generation settings")
         self.run_settings.setAccessibleName(label)
@@ -394,13 +407,6 @@ class SampleBatchDialog(QDialog):
         self.progress.setParent(self.action_bar)
         self.progress.hide()
 
-        self.format.setFixedSize(104, 25)
-        self.format.setToolTip(self.format.accessibleName())
-        self.format_bar = QHBoxLayout()
-        self.format_bar.setContentsMargins(8, 0, 3, 0)
-        self.format_bar.addWidget(self.format)
-        self.format_bar.addStretch()
-        self.layout().insertLayout(0, self.format_bar)
         self.run_options = QDialog(self)
         self.run_options.setObjectName("DoeRunSettings")
         self.run_options.setWindowTitle(label)
@@ -434,6 +440,21 @@ class SampleBatchDialog(QDialog):
         self.options_error = QLabel()
         run_layout.addWidget(self.options_error)
         run_layout.addWidget(self.run_buttons)
+
+    @staticmethod
+    def _pane_heading(title, detail=None):
+        heading = QWidget()
+        heading.setObjectName("DoePaneHeading")
+        heading.setFixedHeight(28)
+        layout = QHBoxLayout(heading)
+        layout.setContentsMargins(8, 0, 8, 0)
+        label = QLabel(title)
+        label.setObjectName("DoePaneTitle")
+        layout.addWidget(label)
+        layout.addStretch()
+        if detail is not None:
+            layout.addWidget(detail)
+        return heading
 
     def _update_mesh_controls(self):
         label = self.t("Ağ boyutu (mm)", "Mesh size (mm)")
@@ -674,6 +695,11 @@ class SampleBatchDialog(QDialog):
     def _set_matrix(self, plan, labels):
         self._restoring_matrix_widths = True
         try:
+            text = ""
+            if plan is not None:
+                count = self.locale().toString(plan.count)
+                text = self.t(f"{count} deney", f"{count} experiment" if plan.count == 1 else f"{count} experiments")
+            self.matrix_count.setText(text)
             previous = self.matrix_model
             variable_keys = None
             if self._morph:

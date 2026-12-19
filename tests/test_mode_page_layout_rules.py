@@ -15,6 +15,51 @@ import pytest
 from source_behavior_fixtures import behavior_window  # noqa: F401
 
 
+@pytest.mark.parametrize(
+    ("family", "mode", "structure_input", "sample_input"),
+    [
+        ("lattice", "Normal", "Normal_type", "Normal_lx"),
+        ("lattice", "Gradient", "Gradient_type", "Gradient_lx"),
+        ("lattice", "Hybrid", "hy_cell", "Hybrid_lx"),
+        ("tpms", "Normal", "Normal_type", "Normal_lx"),
+        ("tpms", "Custom Field", "cf_cell", "Custom Field_lx"),
+        ("tpms", "Gyroid-Diamond Morphing", "morph_material_1", "Gyroid-Diamond Morphing_lx"),
+        ("porous", "Stochastic Foam", "Stochastic Foam_cell", "Stochastic Foam_lx"),
+        ("multiple", "Multiple", "Multiple_structure", "Multiple_lx"),
+        ("advanced", "Equation", "Equation_type", "Equation_lx"),
+        ("advanced", "Weierstrass Parametric", "Weierstrass Parametric_surface", "Weierstrass Parametric_lx"),
+    ],
+)
+def test_model_inspector_starts_with_structure_and_sample(
+    window, family, mode, structure_input, sample_input,
+):
+    from PySide6.QtWidgets import QApplication
+
+    select_mode(window, family, mode)
+    QApplication.processEvents()
+    structure, sample, *_ = window._grouped_inspectors[mode].panels
+    for section, key, title in (
+        (structure, structure_input, "Structure"),
+        (sample, sample_input, "Sample and Boundary"),
+    ):
+        assert section.parentWidget().isAncestorOf(window.inputs[key])
+        heading = section.itemAt(0).widget()
+        if hasattr(heading, "title"):
+            assert heading.accessibleName() == title
+        else:
+            assert heading.text() == title
+    assert structure.parentWidget().y() < sample.parentWidget().y()
+
+
+@pytest.mark.parametrize("mode", ["Fusion", "Nested"])
+def test_fusion_placement_stays_above_region_cards(window, mode):
+    select_mode(window, "fusion", mode)
+    structure, sample, details = window._grouped_inspectors[mode].panels
+    assert structure.parentWidget().isAncestorOf(window.sequential_pages[mode].count_input)
+    assert sample.parentWidget().isAncestorOf(window.inputs[f"{mode}_z_origin"])
+    assert details.parentWidget().isAncestorOf(window.sequential_pages[mode].container)
+
+
 def _item_after_header_stretch(header):
     """Return the first widget after the header stretch (Live comes before Negative)."""
     stretches = [i for i in range(header.count()) if header.itemAt(i).spacerItem() is not None]

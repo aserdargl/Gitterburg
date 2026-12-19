@@ -753,7 +753,11 @@ class MainWindowGenerationMixin:
                 return values
             if mode == "Gradient":
                 return self._apply_new_way_gradient(values, source)
+            if any(s.get("truss_shift") for s in values.get("structures", ())):
+                raise ValueError("Hybrid Shift requires editable periodic regions.")
             result = source.apply_geometry_to(values)
+            result.pop("truss_chain", None)
+            result.pop("truss_gradient", None)
             result[EXISTING_HYBRID_SOURCE_KEY] = source
             result[EXISTING_HYBRID_SOURCE_FINGERPRINT_KEY] = source.fingerprint
             result["structures"][0].update({"name": source.name, "family": "existing"})
@@ -1124,6 +1128,10 @@ class MainWindowGenerationMixin:
                 request = self._prepare_generation_request(mode, preview, negative)
                 if not request:
                     return
+                tree = getattr(self, "family_trees", {}).get(getattr(self, "current_main_tab", None))
+                if (tree is not None and not preview
+                        and mode in tree.modes and mode not in tree.features):
+                    tree.open_mode(mode)
                 request.display_timing.started_at = submitted_at
                 request.display_timing.mark("request_preparation_seconds")
                 self._begin_generation_request_feedback(request)
@@ -1136,6 +1144,12 @@ class MainWindowGenerationMixin:
             """Run an action now or after an exact current product is generated."""
             if self.current_mode in REGION_GENERATION_MODES:
                 return self._generate_region_product_for_action(action)
+            if self.current_mode == "Weave":
+                editor = getattr(self, "weave_editor", None)
+                if editor is None or not editor.solid.current():
+                    self.status.setText("Aktarmadan \u00f6nce Weave kat\u0131 modelini olu\u015fturun."
+                                        if self.current_language == "TR" else "Generate the current Weave solid before export.")
+                    return False
             if self.current_mode in NON_GENERATIVE_MODES:
                 return self._run_non_generative_product_action(action)
             request = self._prepare_product_request()

@@ -15,7 +15,8 @@ class DropdownBackgroundTest(unittest.TestCase):
         popup_style = standard_dropdown_popup_style()
 
         self.assertIn(f"background: {DROPDOWN_BACKGROUND} !important", global_style)
-        self.assertIn("background: #F8FAFC", popup_style)
+        self.assertIn("background: #FFFFFF", popup_style)
+        self.assertIn("border-left-color: #2563EB", popup_style)
         self.assertIn("background: transparent", popup_style)
         self.assertIn("padding: 2px; margin: 0px", popup_style)
 

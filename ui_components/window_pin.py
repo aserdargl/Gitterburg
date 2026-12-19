@@ -299,8 +299,8 @@ class WindowCaption(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         title_height = self.height() - 1
-        painter.fillRect(event.rect(), QColor(CAPTION_BACKGROUND))
-        painter.fillRect(0, title_height, self.width(), 1, QColor(CAPTION_SEPARATOR))
+        painter.fillRect(event.rect(), QColor(self.property("libraryTitleColor") or CAPTION_BACKGROUND))
+        painter.fillRect(0, title_height, self.width(), 1, QColor(self.property("libraryTitleLine") or CAPTION_SEPARATOR))
         left = TITLE_INSET
         icon = self.owner.windowIcon()
         icon_rect = self.icon_rect()

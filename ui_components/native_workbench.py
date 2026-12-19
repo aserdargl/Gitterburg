@@ -124,6 +124,10 @@ def create_mode_stack(parent: QWidget, page_count: int) -> QStackedWidget:
 
 
 def install_mode_page(stack: QStackedWidget, index: int, page: QWidget, select: bool) -> None:
+    # replaceWidget can queue a show even when the user has already left this tab.
+    # An explicit hide lets the stack show the page on its next selection.
+    if not select and stack.currentIndex() != index:
+        page.hide()
     native = _native_workbench()
     if native is not None:
         # Transfer ownership through PySide before C++ inserts the page into the layout.

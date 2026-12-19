@@ -52,7 +52,8 @@ class MeshExportDialogTest(unittest.TestCase):
         view = combo.view()
         self.assertIn(standard_dropdown_popup_style("QAbstractItemView"), view.styleSheet())
         self.assertIn(standard_dropdown_popup_style("QListView"), view.styleSheet())
-        self.assertEqual("#f8fafc", view.palette().color(view.palette().ColorRole.Base).name())
+        self.assertEqual("#ffffff", view.palette().color(view.palette().ColorRole.Base).name())
+        self.assertEqual("#e5f1ff", view.palette().color(view.palette().ColorRole.Highlight).name())
 
 
 def test_direct_3mf_skips_format_dialog_and_replaces_stl_suffix(tmp_path, monkeypatch):

@@ -5,7 +5,7 @@ from ui_components.command_bar_constants import (
     COMMAND_BAR_SPACING, COMMAND_BUTTON_HEIGHT, COMMAND_DESTRUCTIVE, COMMAND_NEUTRAL, COMMAND_PRIMARY,
 )
 from ui_components.gui_slices import drain_slices
-from ui_components.printing_section_resize import enable_printing_section_resize
+from ui_components.printing_section_resize import enable_printing_section_resize_steps
 from modules.printing.catalog import FDM_GCODE_WORKFLOW
 
 from PySide6.QtCore import QLocale, Qt
@@ -52,37 +52,38 @@ class FdmPrintingPageMixin:
         plate = self._make_group("Build Plate")
         supports = self._make_group("Supports")
         yield
-        plate_controls = SlaPlateControls()
-        yield from plate_controls.build_steps(self, scroll, plate.layout())
-        plate.layout().insertWidget(0, plate_controls)
-        yield
+        yield from enable_printing_section_resize_steps("SLA", {"plate": plate})
+        plate_layout = plate.content_layout()
+        plate_controls = SlaPlateControls(plate_layout.parentWidget())
         import_button = self._make_printing_import_button(
             plate_controls._add_files, "Import specimen meshes to the SLA plate."
         )
         import_button.setAccessibleName("Import specimens to the SLA plate")
         title, subtitle = self._add_printing_header(layout, "SLA", import_button)
+        sections = {"printer": printer, "plate": plate, "parameters": parameters, "supports": supports}
+        self.app.page_meta["SLA"] = {
+            "title": title, "subtitle": subtitle, "groups": list(sections.values()),
+            "inspector_sections": sections,
+        }
+        yield from self._place_printing_sections(scroll, layout, "SLA", sections)
+        yield from plate_controls.build_steps(self, scroll, plate_layout)
+        plate_layout.insertWidget(0, plate_controls)
+        yield
         controls = SlaSlicerControls(parameters)
         yield from controls.build_steps(
             self, plate_controls, printer.layout(), parameters.layout(), supports.layout(), prepared_printers,
         )
         self.app.sla_slicer_controls = controls
-        groups = [printer, plate, parameters, supports]
-        for group in groups:
-            self._keep_printing_widget_compact(group)
-            layout.addWidget(group)
-            yield
         for group in (parameters, supports):
             group.setChecked(False)
+            yield
         objects = self.app.build_printing_objects_group(scroll.widget(), plate_controls.add_library_object)
         layout.addWidget(objects)
         layout.addStretch()
-        sections = {"printer": printer, "plate": plate, "parameters": parameters, "supports": supports}
-        enable_printing_section_resize("SLA", {**sections, "objects": objects})
-        self.app.page_meta["SLA"] = {
-            "title": title, "subtitle": subtitle, "groups": groups,
-            "inspector_sections": sections,
-            "inspector_footer": objects,
-        }
+        yield from enable_printing_section_resize_steps("SLA", {
+            "printer": printer, "parameters": parameters, "supports": supports, "objects": objects,
+        })
+        self.app.page_meta["SLA"]["inspector_footer"] = objects
         return scroll
 
     def _create_fdm_printing_page(self):
@@ -99,27 +100,36 @@ class FdmPrintingPageMixin:
         supports = self._register_fdm_group(self._make_group("Supports"))
         self.app.fdm_actions_group = self._create_fdm_actions_group()
         yield
-        controls = yield from self._create_fdm_slicer_control_steps(scroll, printer, parameters, supports)
-        plate.layout().addWidget(controls)
+        sections = {"printer": printer, "plate": plate, "parameters": parameters, "supports": supports}
+        self.app.page_meta[FDM_MODE]["inspector_sections"] = sections
+        yield from enable_printing_section_resize_steps(FDM_MODE, {"plate": plate})
+        yield from self._place_printing_sections(scroll, layout, FDM_MODE, sections)
+        controls = yield from self._create_fdm_slicer_control_steps(scroll, printer, plate, parameters, supports)
+        plate.content_layout().addWidget(controls)
         controls.plate_group = plate
-        for group in (printer, plate, parameters, supports):
-            layout.addWidget(group)
-            yield
         supports.setChecked(False)
         controls.set_workflow(self.app.navigation_builder.fdm_workflow == FDM_GCODE_WORKFLOW)
-        sections = {
-            "printer": printer, "plate": plate, "parameters": parameters, "supports": supports,
-        }
-        self.app.page_meta[FDM_MODE]["inspector_sections"] = sections
+        yield
         objects = self.app.build_printing_objects_group(
             scroll.widget(), controls.open_library_object,
         )
         layout.addWidget(objects)
         layout.addStretch()
-        enable_printing_section_resize(FDM_MODE, {**sections, "objects": objects})
+        yield from enable_printing_section_resize_steps(FDM_MODE, {
+            "printer": printer, "parameters": parameters, "supports": supports, "objects": objects,
+        })
         self.app.page_meta[FDM_MODE]["inspector_footer"] = objects
         self.app.mesh_command_slot.addWidget(self.app.fdm_actions_group, 0, 0, Qt.AlignmentFlag.AlignLeft)
         return scroll
+
+    def _place_printing_sections(self, page, layout, mode, sections):
+        for group in sections.values():
+            if mode == "SLA":
+                self._keep_printing_widget_compact(group)
+            layout.addWidget(group)
+            yield
+        if getattr(self, "_incremental_page_build", False):
+            yield from self.group_empty_inspector_steps(mode, page)
 
     def _add_fdm_header(self, layout) -> None:
         import_button = self._make_printing_import_button(
@@ -147,7 +157,7 @@ class FdmPrintingPageMixin:
         self._add_fdm_number(group.layout(), FDM_MESH_SIZE_INPUT_NAME, "Mesh Size", 0.5, "mm", 0.05, 5.0)
         return self._register_fdm_group(group)
 
-    def _create_fdm_slicer_control_steps(self, page, printer, parameters, supports):
+    def _create_fdm_slicer_control_steps(self, page, printer, plate, parameters, supports):
         from ui_components.orca_slicer_controls import OrcaSlicerControls
 
         yield
@@ -155,7 +165,7 @@ class FdmPrintingPageMixin:
         configure_command_button(slice_button, role=COMMAND_PRIMARY, bottom=True)
         slice_button.setParent(self.app.fdm_actions_group)
         slice_button.hide()
-        controls = OrcaSlicerControls()
+        controls = OrcaSlicerControls(plate.content_layout().parentWidget())
         yield from controls.build_steps(self, slice_button, page, printer, parameters.layout(), supports.layout())
         self.app.orca_slicer_controls = controls
         return controls

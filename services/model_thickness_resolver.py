@@ -93,7 +93,7 @@ def _base_thickness(input_data: ThicknessInput, dependencies: ThicknessDependenc
         return _cell_pitch_thickness(input_data, dependencies)
     if input_data.mode == "Gradient":
         return _gradient_thickness(input_data, dependencies)
-    if input_data.values.get(MULTIPLE_CHAIN_GRADIENT_THICKNESS_KEY):
+    if input_data.values.get(MULTIPLE_CHAIN_GRADIENT_THICKNESS_KEY) or input_data.values.get("porous_gradient"):
         return _gradient_thickness(input_data, dependencies)
     if input_data.mode == "Hybrid" or input_data.mode in {"Fusion", "Fusion Studio"} or input_data.existing_thickness_field is not None:
         return _existing_thickness(input_data)

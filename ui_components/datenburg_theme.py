@@ -3,13 +3,14 @@ from pathlib import Path
 import re
 import sys
 
+from .button_styles import menu_popup_style
 from .dropdown_styles import standard_dropdown_popup_style
 
 _ASSETS = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "assets" / "datenburg"
 
 
 def datenburg_stylesheet(scope: str = "") -> str:
-    style = (_STYLE + standard_dropdown_popup_style()).replace("@UP@", (_ASSETS / "spin-up-blue.svg").as_posix()).replace("@DOWN@", (_ASSETS / "spin-down-blue.svg").as_posix())
+    style = (_STYLE + menu_popup_style() + standard_dropdown_popup_style()).replace("@UP@", (_ASSETS / "spin-up-blue.svg").as_posix()).replace("@DOWN@", (_ASSETS / "spin-down-blue.svg").as_posix())
     if not scope:
         return style
     return "\n".join(
@@ -106,11 +107,6 @@ QScrollBar::handle:vertical { background: #64748B; min-height: 15px; }
 QScrollBar::handle:horizontal { background: #64748B; min-width: 15px; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0px; height: 0px; border: none; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
-QMenu { background: #F8FAFC; border: 1px solid #334155; color: #111827; padding: 4px; }
-QMenu::item { min-height: 20px; padding: 3px 22px 3px 10px; border: 1px solid transparent; border-radius: 4px; }
-QMenu::item:selected { background: #E2E8F0; border-color: #CBD5E1; color: #0F172A; }
-QMenu::item:disabled { color: #94A3B8; }
-
         QDoubleSpinBox {
             background: #E5E7EB;
             border: 1px solid #9CA3AF;
@@ -237,6 +233,7 @@ QMenu::item:disabled { color: #94A3B8; }
 
         QComboBox {
             background: #FFFFFF;
+            combobox-popup: 0;
             border: 1px solid #CBD5E1;
             border-radius: 4px;
             color: #0F172A;

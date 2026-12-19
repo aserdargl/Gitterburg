@@ -211,27 +211,21 @@ def density_thickness_mode_button_style(is_density: bool, font_px: int = 11) -> 
     return _choice_style(C_BTN_GREEN, "white", "#21491A", font_px, 5)
 
 
-def menu_popup_style(
-    bg: str = "#FFFFFF",
-    text: str = "#18212F",
-    border: str = "#D5DFEA",
-    selected: str = "#DEE4D6",
-    selected_text: str = "#0F172A",
-    hover: str = "#F1F4EE",
-    item_height: int = 20,
-) -> str:
-    """Return shared popup menu style."""
-    return (
-        f"QMenu {{ background: {bg}; color: {text}; border: 1px solid {border}; "
-        "border-radius: 4px; padding: 4px; }"
-        f"QMenu::item {{ background: {bg}; color: {text}; min-height: {item_height}px; "
-        "padding: 3px 24px 3px 6px; border-radius: 4px; }}"
-        f"QMenu::item:selected {{ background: {selected}; color: {selected_text}; }}"
-        f"QMenu::item:checked {{ background: {selected}; color: {selected_text}; }}"
-        f"QMenu::item:disabled {{ background: {bg}; color: #8B98A9; }}"
-        f"QMenu::separator {{ height: 1px; background: {selected}; margin: 4px 3px; }}"
-        f"QMenu::item:hover {{ background: {hover}; }}"
-    )
+def menu_popup_style(*, item_height: int = 20, selector: str = "QMenu") -> str:
+    """Keep the selection stripe inside the row, including in nested menus."""
+    return f"""
+{selector} {{
+    background: #FFFFFF; color: #202C3D; border: 1px solid #A5B3C4;
+    border-radius: 0; padding: 4px; font-family: "Segoe UI"; font-size: 10pt;
+}}
+{selector}::item {{
+    background: transparent; color: #202C3D; min-height: {item_height}px; padding: 5px 24px 5px 10px;
+    border: none; border-left: 3px solid transparent; border-radius: 0;
+}}
+{selector}::item:selected {{ background: #E5F1FF; color: #123F76; border-left-color: #2563EB; }}
+{selector}::item:disabled {{ color: #838D9A; }}
+{selector}::separator {{ height: 1px; background: #DCE3EC; margin: 3px 9px; }}
+"""
 
 
 def view_tool_button_style(active: bool = False) -> str:

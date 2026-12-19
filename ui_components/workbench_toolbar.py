@@ -172,7 +172,7 @@ class WorkbenchToolbar:
         occupied = sum(layout.itemAt(i).widget().width() for i in range(layout.count())
                        if layout.itemAt(i).widget() is not None and layout.itemAt(i).widget() is not bar)
         available = frame.width() - margins.left() - margins.right() - occupied - layout.spacing() * (layout.count() - 1)
-        width = max(56, min(MAIN_MODE_TAB_TOTAL_WIDTH, available // max(1, bar.count()) - 1))
+        width = max(44, min(MAIN_MODE_TAB_TOTAL_WIDTH, available // max(1, bar.count()) - 1))
         compact = width < 86
         labels = dict(self.app.main_tabs)
         for i in range(bar.count()):
@@ -193,6 +193,12 @@ class WorkbenchToolbar:
             f"QTabBar#MainModeTabs::tab:disabled {{ width: {width}px; height: {MAIN_MODE_TAB_HEIGHT}px; "
             "background: transparent; border: none; padding: 0; }"
         )
+        if width < 65:
+            style += (f"QTabBar#MainModeTabs::tab:enabled {{width:{width - 4}px; "
+                      "padding-left:0px; padding-right:0px; font-size:11px;}")
+        if bar.tabData(0) == "lattice" and bar.tabButton(0, QTabBar.RightSide) is not None:
+            style += (f"QTabBar#MainModeTabs::tab:first {{width:{width - 4}px; "
+                      "padding-left:0px; padding-right:0px;}")
         self.app.btn_doe.setFixedWidth(width)
         if bar.styleSheet() != style:
             bar.setStyleSheet(style)

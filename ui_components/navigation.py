@@ -102,9 +102,13 @@ class NavigationBuilder:
             self._set_current_data(bar, selected)
         else:
             set_tab_entries(bar, entries, selected)
+        trees = getattr(self.app, "family_trees", {})
+        using_tree = self.app.current_main_tab in trees
+        for tree in trees.values():
+            tree.sync()
         frame = getattr(self.app, "mode_navigation_frame", None)
         if frame is not None:
-            frame.setVisible(self.app.current_main_tab != SLA_MAIN_TAB[0])
+            frame.setVisible(not using_tree and self.app.current_main_tab not in (SLA_MAIN_TAB[0], "weave", "morph"))
         self.fit_sub_tabs()
 
     def fit_sub_tabs(self):
@@ -140,6 +144,8 @@ class NavigationBuilder:
         self._sync_main_tab()
         bar = getattr(self.app, "sub_tab_bar", None)
         if bar is not None:
+            for tree in getattr(self.app, "family_trees", {}).values():
+                tree.sync()
             if self.app.current_main_tab == FDM_MAIN_TAB[0]:
                 self._replace_sub_tabs(bar)
             else:

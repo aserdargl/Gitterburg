@@ -14,6 +14,7 @@ from services.application_edition_policy import is_main_tab_available
 from services.mesh_auto_spacing import auto_mesh_resolution, auto_mesh_spacing
 from services.mesh_auto_spacing_constants import AUTO_MESH_DEFAULT_QUALITY
 from services.mesh_spacing import (
+    MESH_SPACING_UNIT_TO_MM,
     mesh_spacing_from_mm,
     mesh_spacing_text,
     mesh_spacing_unit_range,
@@ -160,6 +161,9 @@ class MainWindowModeStateMixin(
             return combo.currentData() if combo is not None else AUTO_MESH_DEFAULT_QUALITY
 
         def _on_auto_mesh_quality_changed(self, _index: int) -> None:
+            editor = getattr(self, "weave_editor", None)
+            if editor is not None:
+                editor.solid.check_geometry()
             for key in self.input_meta:
                 if key.endswith("_mesh") and self._is_auto_mesh_enabled(key):
                     self.page_builder._refresh_auto_mesh_value(key)
@@ -246,24 +250,43 @@ class MainWindowModeStateMixin(
                 return str(combo.currentText())
             return "mm"
 
+        def _sticky_spacing_mm(self, value, unit):
+            if self.current_mode == "Weave":
+                return value * MESH_SPACING_UNIT_TO_MM[unit]
+            return normalized_mesh_spacing(value, unit)
+
         def _set_sticky_mesh_value_mm(self, spacing_mm: float) -> None:
             unit = self._sticky_mesh_unit()
             minimum, maximum = mesh_spacing_unit_range(unit)
             self.sticky_mesh_input.blockSignals(True)
+            from .sticky_actions_bar_constants import STICKY_MESH_INPUT_DECIMALS
+            if self.current_mode == "Weave":
+                from core.weave_units import MIN_PITCH_MM
+                factor = MESH_SPACING_UNIT_TO_MM[unit]
+                minimum = MIN_PITCH_MM / factor
+                value = spacing_mm / factor
+                decimals = {"um": 5, "nm": 3, "cm": 9, "m": 11, "in": 10}.get(unit, 8)
+            else:
+                value = mesh_spacing_from_mm(spacing_mm, unit)
+                decimals = STICKY_MESH_INPUT_DECIMALS
+            self.sticky_mesh_input.setDecimals(decimals)
             self.sticky_mesh_input.setRange(minimum, maximum)
-            value = mesh_spacing_from_mm(spacing_mm, unit)
             self.sticky_mesh_input.setValue(value)
             self.sticky_mesh_input.blockSignals(False)
             self.sticky_mesh_quality_combo.set_spacing(value, unit)
 
         def _on_sticky_mesh_unit_changed(self, unit: str) -> None:
             old_unit = str(getattr(self, "_sticky_mesh_previous_unit", "mm"))
-            spacing_mm = normalized_mesh_spacing(self.sticky_mesh_input.value(), old_unit)
+            spacing_mm = self._sticky_spacing_mm(self.sticky_mesh_input.value(), old_unit)
             self._sticky_mesh_previous_unit = unit
             self._set_sticky_mesh_value_mm(spacing_mm)
             self._on_sticky_mesh_changed(self.sticky_mesh_input.value())
 
         def _on_sticky_mesh_auto_toggled(self, checked: bool) -> None:
+            if self.current_mode == "Weave":
+                spacing = self._sticky_spacing_mm(self.sticky_mesh_input.value(), self._sticky_mesh_unit())
+                self.weave_editor.solid.set_mesh(None if checked else spacing)
+                return
             button = self._current_mesh_auto_button()
             if button is None:
                 self._sync_sticky_mesh_control()
@@ -439,10 +462,17 @@ class MainWindowModeStateMixin(
             if main_tab_id not in self.sub_tabs_by_main:
                 return
             available_modes = self.sub_tabs_by_main[main_tab_id]
+            from .family_feature_state import capture_pages, apply_pages
+            trees = getattr(self, "family_trees", {})
+            changed = main_tab_id != self.current_main_tab
+            if changed and self.current_main_tab in trees:
+                capture_pages(trees[self.current_main_tab])
             entering_tpms = main_tab_id == TPMS_MAIN_TAB_ID and self.current_main_tab != main_tab_id
             if entering_tpms:
                 self._tpms_default_pending_modes = set(available_modes)
             self.current_main_tab = main_tab_id
+            if changed and main_tab_id in trees:
+                apply_pages(trees[main_tab_id])
             if self.current_mode not in available_modes:
                 self.current_mode = available_modes[0]
             self.navigation_builder.refresh_sub_tabs()
@@ -457,6 +487,8 @@ class MainWindowModeStateMixin(
             self.tpms_solid_phase = phase
             for selector in self.tpms_morphology_selectors.values():
                 selector.set_selection(morphology, phase)
+            if hasattr(self, "tpms_features"):
+                self.tpms_features.sync()
             self.schedule_live_preview(self.current_mode)
 
         def _sync_tpms_morphology_selector_visibility(self) -> None:
@@ -543,6 +575,12 @@ class MainWindowModeStateMixin(
 
         def _sync_mode_workspace(self, mode: str) -> None:
             self._sync_global_surface_interaction()
+            editor = getattr(self, "weave_editor", None)
+            if editor is not None:
+                if mode == "Weave":
+                    self.right_preview_stack.setCurrentWidget(editor.view)
+                elif self.right_preview_stack.currentWidget() in (editor.view, editor.solid.image_view):
+                    self.right_preview_stack.setCurrentWidget(self.geometry_preview_panel)
             if mode == "Region Studio":
                 self.page_builder._region_studio_refresh_table()
             elif mode == "Contacts":
@@ -641,7 +679,7 @@ class MainWindowModeStateMixin(
                 surface_workspace = self.current_mode in TEXTURE_WORKSPACE_MODES
                 hidden = self.current_mode in NON_GENERATIVE_MODES and not surface_workspace
                 shared_actions = not hidden or self.current_mode in {"FDM", "SLA"}
-                self.sticky_actions_group.setVisible(not hidden and not surface_workspace)
+                self.sticky_actions_group.setVisible(self.current_mode == "Weave" or (not hidden and not surface_workspace))
                 self.production_model_btn.setEnabled(not surface_workspace)
                 self.sticky_mesh_auto_btn.setVisible(not hidden)
                 self.sticky_cad_mesh_btn.setVisible(cad_region)
@@ -657,6 +695,11 @@ class MainWindowModeStateMixin(
                     fdm_actions.setVisible(self.current_mode == "FDM")
                 if hasattr(self, "workspace_commands"):
                     self.workspace_commands.sync()
+            if self.current_mode == "Weave":
+                editor = getattr(self, "weave_editor", None)
+                if editor is not None:
+                    editor.solid.sync_mesh()
+                return
             if self.current_mode in NON_GENERATIVE_MODES:
                 return
             if cad_region:
@@ -684,7 +727,11 @@ class MainWindowModeStateMixin(
             self.sticky_mesh_input.setEnabled(not self._is_auto_mesh_enabled(f"{self.current_mode}_mesh"))
 
         def _on_sticky_mesh_changed(self, value: float) -> None:
-            spacing_mm = normalized_mesh_spacing(value, self._sticky_mesh_unit())
+            spacing_mm = self._sticky_spacing_mm(value, self._sticky_mesh_unit())
+            if self.current_mode == "Weave":
+                if self.weave_editor.solid.manual_mm is not None:
+                    self.weave_editor.solid.set_mesh(spacing_mm)
+                return
             if self.current_mode in {"Region Studio", "Contacts"}:
                 if bool(getattr(self, "general_cad_mesh_enabled", False)):
                     self.apply_sticky_mesh_to_cad_regions()

@@ -122,8 +122,11 @@ class MultiplePageMixin(MultipleEmbeddedStateMixin, MultipleGridStateMixin, Mult
         scroll, _, layout = self._make_scroll_page()
         self._add_multiple_header(layout)
         self._add_multiple_properties_group(layout)
-        self._add_multiple_structure_group(layout)
-        self._add_multiple_sample_group(layout)
+        sample = self._make_group(PAGE_TITLES["EN"]["sample"])
+        self.app.page_meta[MULTIPLE_MODE]["section_titles"] = {"sample": sample}
+        self._add_multiple_structure_group(layout, sample.layout())
+        layout.addWidget(sample)
+        self._add_multiple_mesh_input(layout)
         self._add_multiple_porous_group(layout)
         self._add_multiple_variant_buttons(layout)
         self._add_multiple_variant_content(layout)
@@ -267,7 +270,7 @@ class MultiplePageMixin(MultipleEmbeddedStateMixin, MultipleGridStateMixin, Mult
             row.addWidget(button)
         layout.addLayout(row)
 
-    def _add_multiple_structure_group(self, layout) -> None:
+    def _add_multiple_structure_group(self, layout, sample_layout) -> None:
         group = self._make_group(PAGE_TITLES["EN"]["parameters"])
         self.app.page_meta[MULTIPLE_MODE]["inspector_sections"]["parameters"] = group
         group_layout = group.layout()
@@ -278,13 +281,13 @@ class MultiplePageMixin(MultipleEmbeddedStateMixin, MultipleGridStateMixin, Mult
         self.add_input(group_layout, "Multiple_structure", "Cell Definition", is_dropdown=True, combo_items=structure_items_for_family("tpms"), wide=196)
         self.add_input(group_layout, "Multiple_density", "Relative Density", MULTIPLE_DEFAULT_DENSITY, "%")
         self.add_input(group_layout, "Multiple_cell", "Unit Cell / Feature", MULTIPLE_DEFAULT_CELL_MM, "mm")
-        self.add_input(group_layout, "Multiple_lx", "Length (X)", MULTIPLE_DEFAULT_LENGTH_MM, "mm")
-        self.add_input(group_layout, "Multiple_ly", "Width (Y)", MULTIPLE_DEFAULT_WIDTH_MM, "mm")
-        self.add_input(group_layout, "Multiple_lz", "Height (Z)", MULTIPLE_DEFAULT_HEIGHT_MM, "mm")
-        self.add_input(group_layout, "Multiple_origin_x", "Position X", MULTIPLE_DEFAULT_ORIGIN_X_MM, "mm")
-        self.add_input(group_layout, "Multiple_origin_y", "Position Y", MULTIPLE_DEFAULT_ORIGIN_Y_MM, "mm")
-        self.add_input(group_layout, "Multiple_origin_z", "Position Z", MULTIPLE_DEFAULT_ORIGIN_Z_MM, "mm")
-        self.add_input(group_layout, MULTIPLE_SPACING_INPUT_KEY, "Spacing Between", self._initial_multiple_spacing_value(), "mm")
+        self.add_input(sample_layout, "Multiple_lx", "Length (X)", MULTIPLE_DEFAULT_LENGTH_MM, "mm")
+        self.add_input(sample_layout, "Multiple_ly", "Width (Y)", MULTIPLE_DEFAULT_WIDTH_MM, "mm")
+        self.add_input(sample_layout, "Multiple_lz", "Height (Z)", MULTIPLE_DEFAULT_HEIGHT_MM, "mm")
+        self.add_input(sample_layout, "Multiple_origin_x", "Position X", MULTIPLE_DEFAULT_ORIGIN_X_MM, "mm")
+        self.add_input(sample_layout, "Multiple_origin_y", "Position Y", MULTIPLE_DEFAULT_ORIGIN_Y_MM, "mm")
+        self.add_input(sample_layout, "Multiple_origin_z", "Position Z", MULTIPLE_DEFAULT_ORIGIN_Z_MM, "mm")
+        self.add_input(sample_layout, MULTIPLE_SPACING_INPUT_KEY, "Spacing Between", self._initial_multiple_spacing_value(), "mm")
         self._connect_multiple_origin_controls()
         self._connect_multiple_spacing_control()
         self._connect_multiple_shared_geometry_controls()
@@ -301,7 +304,7 @@ class MultiplePageMixin(MultipleEmbeddedStateMixin, MultipleGridStateMixin, Mult
         self.app.multiple_shared_geometry_check = check
         layout.addWidget(check)
 
-    def _add_multiple_sample_group(self, layout) -> None:
+    def _add_multiple_mesh_input(self, layout) -> None:
         group = self._make_group(PAGE_TITLES["EN"]["dimensions"])
         group_layout = group.layout()
         self.add_input(group_layout, "Multiple_mesh", "Mesh Spacing", MULTIPLE_DEFAULT_MESH_MM, "mm")

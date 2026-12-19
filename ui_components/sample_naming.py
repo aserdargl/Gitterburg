@@ -199,19 +199,11 @@ class SampleNamingDialog(QDialog):
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(2, 1, 2, 1)
         root_layout.setSpacing(2)
-        self.studio_header = QWidget()
-        self.studio_header.setObjectName("DoeHeader")
-        self.studio_header.hide()
-        self.studio_header_layout = QHBoxLayout(self.studio_header)
-        self.studio_header_layout.setContentsMargins(8, 0, 3, 0)
-        self.studio_header_layout.setSpacing(4)
-        self.rename_button = QPushButton("Yeniden adlandır" if tr else "Rename")
+        self.rename_button = QPushButton("Yeniden adlandır" if tr else "Rename", self)
         self.rename_button.setAutoDefault(False)
-        self.studio_header_layout.addStretch()
-        self.studio_header_layout.addWidget(self.rename_button)
+        self.rename_button.hide()
         self.rename_button.clicked.connect(self._open_rename)
         self.rename_button.setEnabled(False)
-        root_layout.addWidget(self.studio_header)
         self.tabs = QTabWidget()
         self.tabs.setObjectName("SampleSettingsTabs")
         self.tabs.setDocumentMode(True)
@@ -405,8 +397,6 @@ class SampleNamingDialog(QDialog):
         self.update_preview()
         self.tabs.currentChanged.connect(self._tab_changed)
         compact_naming_widgets(self)
-        self.studio_header_layout.setContentsMargins(8, 0, 3, 0)
-        self.studio_header_layout.setSpacing(4)
         self.rename_button.setFixedSize(120 if tr else 100, 25)
         bind_window_size_state(self, "SampleNamingDialog")
 
@@ -436,7 +426,6 @@ class SampleNamingDialog(QDialog):
         if index != 1:
             return
         from ui_components.sample_naming_styles import doe_stylesheet
-        self.studio_header.show()
         self.tabs.tabBar().hide()
         self.tabs.setStyleSheet("QTabWidget::pane { border: 0; background: transparent; }")
         self.setObjectName("DoeStudio")
@@ -452,8 +441,8 @@ class SampleNamingDialog(QDialog):
         owner = self.owner
         excluded = NON_GENERATIVE_MODES | owner.placeholder_modes
         self._batch_modes = {}
-        self.batch_main_tab = _NoScrollComboBox()
-        self.batch_sub_tab = _NoScrollComboBox()
+        self.batch_main_tab = _NoScrollComboBox(self)
+        self.batch_sub_tab = _NoScrollComboBox(self)
         for index, (combo, label, width) in enumerate((
             (self.batch_main_tab, "Ana sekme" if self.tr_mode else "Main tab", 130),
             (self.batch_sub_tab, "Alt sekme" if self.tr_mode else "Sub-tab", 165),
@@ -461,7 +450,6 @@ class SampleNamingDialog(QDialog):
             combo.setAccessibleName(label)
             combo.setFixedSize(width, MAIN_MODE_TAB_HEIGHT)
             combo.setStyleSheet(mode_selector_style(main=index == 0))
-            self.studio_header_layout.insertWidget(index, combo)
 
         for key, label in owner.main_tabs:
             modes = [mode for mode in owner.sub_tabs_by_main[key] if mode not in excluded]
@@ -499,12 +487,8 @@ class SampleNamingDialog(QDialog):
             return
         if previous is not None:
             previous.done(QDialog.DialogCode.Rejected)
-            self.studio_header_layout.removeWidget(previous.format)
-            previous.format.hide()
-            previous.format.deleteLater()
             self.batch_layout.removeWidget(previous)
             previous.hide()
-            previous.deleteLater()
 
         if self.owner.current_main_tab != main_tab:
             self.owner.switch_main_tab(main_tab)
@@ -513,10 +497,15 @@ class SampleNamingDialog(QDialog):
         if rule is None:
             rule = load_rules().get(context, {})
         batch = self.batch = SampleBatchDialog(self.owner, rule, self.batch_page, embedded=True)
+        selectors = self.batch_main_tab, self.batch_sub_tab
+        title = self.owner.page_meta.get(mode, {}).get("title")
+        batch.parameter_editor.inspector.place_workspace_selectors(title, selectors)
+        batch.matrix_heading.layout().addWidget(self.rename_button)
         self.batch_layout.addWidget(batch)
-        batch.layout().removeItem(batch.format_bar)
-        self.studio_header_layout.insertWidget(2, batch.format)
-        batch.format.show()
+        for control in (*selectors, self.rename_button):
+            control.show()
+        if previous is not None:
+            previous.deleteLater()
         batch.runningChanged.connect(self._batch_running_changed)
         batch.readyToClose.connect(lambda: self.done(self._pending_close_result))
         batch.matrixReady.connect(self.rename_button.setEnabled)

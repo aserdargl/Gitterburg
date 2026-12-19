@@ -6,6 +6,7 @@ from .conical_support_controls import ConicalSupportControls
 from .view_cube import ViewCube
 from .camera_view_orientation import camera_vectors
 from .fdm_plate_view import BuildPlateView
+from .weave_view import WeaveView
 from .right_toolbar_controls import (
     CameraViewButton, ClickableGroupBox, RightToolbarScrollArea, RIGHT_TOOLBAR_CONTROLS_OBJECT_NAME,
     RIGHT_TOOLBAR_DISPLAY_BOTTOM_MARGIN, RIGHT_TOOLBAR_GROUP_BOTTOM_MARGIN, RIGHT_TOOLBAR_GROUP_TOP_MARGIN,
@@ -360,6 +361,19 @@ class MainWindowLayoutMixin:
         self.page_index_by_mode = {mode: index for index, mode in enumerate(self.all_modes)}
         self._created_mode_pages = set()
         self._grouped_inspectors = {}
+        from .truss_feature_tree import TrussFeatureTree
+        from modules.tpms.catalog import MAIN_TAB as tpms_tab
+        self.truss_features = TrussFeatureTree(self, panel)
+        self.tpms_features = TrussFeatureTree(self, panel, tpms_tab)
+        from modules.porous.catalog import MAIN_TAB as porous_tab
+        self.porous_features = TrussFeatureTree(self, panel, porous_tab)
+        self.family_defaults = {}
+        self.family_trees = {"lattice": self.truss_features, "tpms": self.tpms_features,
+                             "porous": self.porous_features}
+        for tree in self.family_trees.values():
+            tree.ribbon.install_menu(tree)
+            self.main_layout.addWidget(tree.ribbon)
+            layout.addWidget(tree)
         layout.addWidget(self.stacked_widget, 1)
         self.left_panel_default_width = INPUT_PANEL_DEFAULT_WIDTH
         self.left_panel = panel
@@ -380,9 +394,10 @@ class MainWindowLayoutMixin:
     def _build_mode_page_incrementally(self, mode, on_done, on_failed, prepared=None) -> None:
         from ui_components.gui_slices import GuiSlices
 
-        # Leave time for paints and input between short batches of construction.
+        # Batch cheap construction steps so timer wakeups don't dominate first open.
+        # Leave time for paints and input between batches.
         GuiSlices(self, self._ensure_mode_page_steps(mode, prepared), on_done, on_failed,
-                  budget_seconds=.005, interval_ms=1)
+                  budget_seconds=.008, interval_ms=1)
 
     def _ensure_mode_page_steps(self, mode, prepared=None):
         if mode in self._created_mode_pages:
@@ -435,6 +450,9 @@ class MainWindowLayoutMixin:
 
     def _bind_mode_page_state(self, mode: str, new_input_keys: set[str]) -> None:
         """Restore persisted values and attach future state-save bindings."""
+        if hasattr(self, "family_trees") and mode in self.truss_features.modes and mode in self.tpms_features.modes:
+            from .family_feature_state import capture_page
+            self.family_defaults[mode] = capture_page(self, mode, new_input_keys)
         if hasattr(self, "_apply_pending_left_panel_state_for_mode"):
             self._apply_pending_left_panel_state_for_mode(mode, new_input_keys)
         record_ui_performance_step(UI_STEP_RESTORED_STATE_APPLIED)
@@ -692,7 +710,7 @@ class MainWindowLayoutMixin:
             nonlocal active_plate
             widget = self.right_preview_stack.widget(index)
             geometry_active = widget is self.geometry_preview_panel
-            plate_active = isinstance(widget, BuildPlateView)
+            plate_active = isinstance(widget, (BuildPlateView, WeaveView))
             self.view_cube.setEnabled(geometry_active or plate_active)
             self.view_group.setEnabled(geometry_active or plate_active)
             self.perspective_button.setEnabled(geometry_active and self.plotter is not None)
@@ -727,7 +745,7 @@ class MainWindowLayoutMixin:
 
     def _set_viewport_view(self, name):
         widget = self.right_preview_stack.currentWidget()
-        if not isinstance(widget, BuildPlateView):
+        if not isinstance(widget, (BuildPlateView, WeaveView)):
             self.set_camera_view(name)
             return
         axis = CAMERA_VIEW_AXIS_NAMES.get(name, name)
@@ -740,7 +758,7 @@ class MainWindowLayoutMixin:
 
     def _set_viewport_cube_orientation(self, direction):
         widget = self.right_preview_stack.currentWidget()
-        if not isinstance(widget, BuildPlateView):
+        if not isinstance(widget, (BuildPlateView, WeaveView)):
             self._select_view_cube_orientation(direction)
             return
         axis = CAMERA_AXIS_DIRECTIONS.get(direction)
@@ -751,16 +769,17 @@ class MainWindowLayoutMixin:
 
     def _roll_viewport_view(self, angle):
         widget = self.right_preview_stack.currentWidget()
-        if not isinstance(widget, BuildPlateView):
+        if not isinstance(widget, (BuildPlateView, WeaveView)):
             self.rotate_camera_roll(angle)
             return
         angle = radians(angle)
-        right, up, direction = widget.orbit.camera_axes()
+        camera = widget.orbit if isinstance(widget, BuildPlateView) else widget
+        right, up, direction = camera.camera_axes()
         widget.request_camera(direction, up * cos(angle) + right * sin(angle))
 
     def _orbit_viewport_cube(self, direction, up):
         widget = self.right_preview_stack.currentWidget()
-        if isinstance(widget, BuildPlateView):
+        if isinstance(widget, (BuildPlateView, WeaveView)):
             widget.set_camera(direction, up)
         else:
             self._orbit_from_view_cube(direction, up)

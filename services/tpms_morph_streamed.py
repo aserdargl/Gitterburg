@@ -109,7 +109,11 @@ def _copy_owned(output, values, slices, partition):
         upper = stop + 1 if position == count - 1 else stop
         destination.append(slice(start, upper))
         local.append(slice(start - slices[axis].start, upper - slices[axis].start))
-    output[tuple(destination)] = np.broadcast_to(values, tuple(s.stop - s.start for s in slices))[tuple(local)]
+    owned = np.broadcast_to(values, tuple(s.stop - s.start for s in slices))[tuple(local)]
+    if hasattr(output, "write"):
+        output.write(tuple(destination), owned)
+    else:
+        output[tuple(destination)] = owned
 
 
 class MorphBlockFields:
@@ -118,6 +122,7 @@ class MorphBlockFields:
     def __init__(self, parameters, counts, target, directory, cancel_check, *, plates=None):
         self.parameters, self.target = parameters, target
         self.plates = plates
+        self.bridges = None
         self.dimensions = plates.dimensions(parameters.dimensions) if plates else parameters.dimensions
         self.directory, self.cancel_check = Path(directory), cancel_check
         self.axes = tuple(_Axis(-length / n, length / n, n + 3, length)
@@ -214,6 +219,10 @@ class MorphBlockFields:
         sheet = self.distance_view - thickness / 2
         if self.plates is not None:
             sheet = self.plates.union(sheet, xyz, self.parameters.dimensions)
+        if self.bridges is not None:
+            indices = [np.rint(axis[:] / full.step + 1).astype(int)
+                       for axis, full in zip(self.view_axes, self.axes)]
+            sheet = np.minimum(sheet, self.bridges.read(np.ix_(*indices)))
         return np.maximum(sheet, _boundary(xyz, self.dimensions)).astype(np.float32)
 
     def _plate_sheet(self, partition, slices, xyz, sheet, thickness):
@@ -234,6 +243,15 @@ class MorphBlockFields:
                 return rounded[owned].copy()
         return plates.union(sheet, xyz, self.parameters.dimensions)
 
+    def sheet(self, partition, slices, xyz, thickness):
+        distance = self.cache.get((partition.index, "distance"))
+        sheet = (distance - thickness / 2).astype(np.float32)
+        if self.plates is not None:
+            sheet = self._plate_sheet(partition, slices, xyz, sheet, thickness)
+        if self.bridges is not None:
+            sheet = np.minimum(sheet, self.bridges.read(slices))
+        return sheet
+
     def sample(self, thickness, *, chunks=None, reporter=None, invert=False, chunk_transform=None,
                validator=None):
         from services.tpms_morph_mesh import _signed_mesh_volume
@@ -245,10 +263,7 @@ class MorphBlockFields:
 
         def evaluate(partition):
             slices, xyz = _coordinates(self.axes, partition)
-            distance = self.cache.get((partition.index, "distance"))
-            sheet = (distance - thickness / 2).astype(np.float32)
-            if self.plates is not None:
-                sheet = self._plate_sheet(partition, slices, xyz, sheet, thickness)
+            sheet = self.sheet(partition, slices, xyz, thickness)
             boundary = _boundary(xyz, self.dimensions)
             signed = np.maximum(sheet, boundary).astype(np.float32)
             grid = SimpleNamespace(real_x=xyz[0], real_y=xyz[1], real_z=xyz[2])
@@ -321,6 +336,19 @@ def _generate_with_fields(fields, p, target, cancel_check, started):
     _, orientation, density, thickness, iterations = solve_morph_thickness(
         p, fields.sample, fields.estimate_thickness,
     )
+    bridge_voxels = 0
+    if p.distance_blend:
+        from services.morph_connectivity import join_blocks
+        for attempt in range(3):
+            count = join_blocks(fields, thickness, attempt)
+            if not count:
+                break
+            bridge_voxels += count
+            previous = thickness
+            _, orientation, density, thickness, extra = solve_morph_thickness(p, fields.sample, lambda: previous)
+            iterations += extra
+            if thickness >= previous:
+                break
     density_seconds = perf_counter() - density_started
     extractor = active_surface_extractor()
     reporter = getattr(extractor, "report_external", None)
@@ -350,7 +378,7 @@ def _generate_with_fields(fields, p, target, cancel_check, started):
         if p.match_density and abs(density - p.target) > .001:
             raise ValueError(f"Morph density matching failed: target {p.target:.4f}, actual {density:.4f}.")
         profile = {
-            "morph_removed_components": removed,
+            "morph_bridge_voxels": bridge_voxels, "morph_removed_components": removed,
             "morph_thickness": thickness, "morph_actual_density": density,
             "morph_density_error": density - p.target, "morph_density_matched": p.match_density,
             "morph_iterations": iterations, "morph_mesh_evaluations": fields.mesh_evaluations,
@@ -406,7 +434,7 @@ def _clean_morph_chunks(fields, thickness, orientation, cancel_check):
                 set_generation_stage("morph global edge validation")
                 quality = validator.finish()
                 removed = max(0, quality.get("connected_components", 1) - 1)
-                if fields.parameters.hybrid or not quality["valid"] or not removed:
+                if not quality["valid"] or not removed:
                     return raw, quality, validator.volume, validator.area, 0, 0.
                 cleaned = DiskMeshChunks()
                 with temporary_work_directory(prefix="gitterburg-morph-retained-") as retained:
